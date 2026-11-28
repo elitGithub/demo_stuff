@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
+import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
 import { CampaignModal } from '../public/components/CampaignModal.mjs';
 import { CharacterModal } from '../public/components/CharacterModal.mjs';
 import { ChatView } from '../public/components/ChatView.mjs';
@@ -18,6 +19,7 @@ import { WorldsServer } from '../src/server.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
@@ -200,6 +202,24 @@ function createFakeDomEnvironment() {
     }
   }
 
+  class FakeTextNode {
+    /**
+     * @param {string} text
+     */
+    constructor(text) {
+      this.textContent = String(text);
+      this.parentNode = null;
+    }
+
+    /**
+     * @param {object} node
+     * @returns {boolean}
+     */
+    contains(node) {
+      return node === this;
+    }
+  }
+
   class FakeElement {
     #tagName;
     #attributes = new Map();
@@ -292,6 +312,13 @@ function createFakeDomEnvironment() {
      * @returns {Array<FakeElement>}
      */
     get children() {
+      return this.#children.filter((child) => child instanceof FakeElement);
+    }
+
+    /**
+     * @returns {Array<FakeElement | FakeTextNode>}
+     */
+    get childNodes() {
       return this.#children;
     }
 
@@ -381,7 +408,7 @@ function createFakeDomEnvironment() {
     }
 
     /**
-     * @param {...FakeElement} nodes
+     * @param {...(FakeElement | FakeTextNode)} nodes
      * @returns {void}
      */
     append(...nodes) {
@@ -576,6 +603,13 @@ function createFakeDomEnvironment() {
      */
     createElement(tagName) {
       return new FakeElement(tagName);
+    },
+    /**
+     * @param {string} text
+     * @returns {FakeTextNode}
+     */
+    createTextNode(text) {
+      return new FakeTextNode(text);
     },
     /**
      * @param {string} eventType
@@ -927,7 +961,7 @@ function listAlertTexts(root, levelClass) {
 }
 
 /**
- * @param {{catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean}} [options]
+ * @param {{catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean, routeOverride?: ((request: object) => Promise<{status: number, body: object} | null> | {status: number, body: object} | null) | null, ignoreAbortForOverride?: boolean}} [options]
  * @returns {{app: WorldsApp, shell: object, documentRef: object, requests: Array<object>, unexpected: Array<string>}}
  * @throws {TypeError}
  */
@@ -943,6 +977,8 @@ function createBrowserHarness({
   secondCastItems = [],
   turnsByCampaign = null,
   ignoreAbortForModels = false,
+  routeOverride = null,
+  ignoreAbortForOverride = false,
 } = {}) {
   const { documentRef, createRootShell } = createFakeDomEnvironment();
   const shell = createRootShell();
@@ -965,9 +1001,18 @@ function createBrowserHarness({
         path: parsed.pathname,
         headers: init.headers,
         body: init.body === undefined ? null : JSON.parse(init.body),
+        search: parsed.searchParams,
+        signal: init.signal ?? null,
       };
       requests.push(record);
       const routeKey = `${record.method} ${record.path}`;
+      if (routeOverride !== null) {
+        const overrideSignal = ignoreAbortForOverride ? undefined : init.signal;
+        const overridden = await awaitUnlessAborted(Promise.resolve(routeOverride(record)), overrideSignal);
+        if (overridden !== null) {
+          return jsonResponse(overridden.status, overridden.body);
+        }
+      }
       const modelsSignal = ignoreAbortForModels ? undefined : init.signal;
       if (routeKey === 'GET /api/models') {
         const answer = await awaitUnlessAborted(Promise.resolve(catalogHandler(record)), modelsSignal);
@@ -1139,6 +1184,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
     assert.deepEqual(relativePaths, [
       'api.mjs',
       'app.mjs',
+      'components/BeatTextFormatter.mjs',
       'components/CampaignModal.mjs',
       'components/CharacterModal.mjs',
       'components/ChatView.mjs',
@@ -1202,6 +1248,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.avatar-coral',
       '.avatar-narrator',
       '.avatar-player',
+      '.beat-action',
       '.beat-thoughts-toggle',
       '.beat-thoughts',
       '.scene-style-meta',
@@ -1640,6 +1687,20 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
         },
       ],
     });
+    drawer.setSceneCast([
+      {
+        id: 'char-1',
+        slug: 'lize',
+        name: xssImg,
+        aliases: [xssScript],
+        tier: 'main',
+        card: { personalitySummary: xssScript },
+        avatarToken: 'rose',
+        avatarInitials: 'LZ',
+        isPlayer: false,
+        archived: false,
+      },
+    ]);
     drawer.setMemoryPage({
       section: 'facts',
       total: 1,
@@ -1683,6 +1744,13 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
       assert.equal(drawerElement.querySelectorAll('script').length, 0);
       assert.ok(drawerElement.textContent.includes(xssImg) || drawerElement.textContent.includes(xssScript));
     }
+    drawer.setTab('scene');
+    assert.ok(drawerElement.textContent.includes(`Other off-screen notes: ${xssScript}: ${xssImg}`));
+    const sceneFilterInput = drawerElement.querySelector('#scene-cast-search');
+    sceneFilterInput.value = xssScript;
+    await sceneFilterInput.dispatchEvent('input');
+    assert.equal(drawerElement.querySelectorAll('script').length, 0);
+    assert.ok(drawerElement.textContent.includes(xssImg));
 
     drawer.setOpen(true);
     assert.equal(drawer.isOpen(), true);
@@ -1972,6 +2040,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/app.mjs', 'application/javascript; charset=utf-8'],
       ['/api.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ChatView.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/BeatTextFormatter.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ComposerBar.mjs', 'application/javascript; charset=utf-8'],
       ['/components/InspectorDrawer.mjs', 'application/javascript; charset=utf-8'],
       ['/components/CampaignModal.mjs', 'application/javascript; charset=utf-8'],
@@ -4318,9 +4387,13 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
       beatRows.map((row) => row.querySelector('.beat-text').textContent),
       [
         'Salt spray drifted across the pier.',
-        '"Watch the dock," *Lize murmured.*',
-        '*Yumi nodded slowly.* "I see them."',
+        '"Watch the dock," Lize murmured.',
+        'Yumi nodded slowly. "I see them."',
       ],
+    );
+    assert.deepEqual(
+      beatRows.map((row) => row.querySelectorAll('.beat-action').map((span) => span.textContent)),
+      [[], ['Lize murmured.'], ['Yumi nodded slowly.']],
     );
 
     assert.equal(beatRows[0].querySelector('.beat-thoughts-toggle'), null);
@@ -4347,7 +4420,7 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     assert.equal(thoughtsPanel.className, 'beat-thoughts');
     assert.equal(thoughtsPanel.textContent, 'Keep my dagger hidden.');
     const refreshedRows = chatContainer.querySelectorAll('.turn-card')[1].querySelectorAll('.beat-row');
-    assert.equal(refreshedRows[1].querySelector('.beat-text').textContent, '"Watch the dock," *Lize murmured.*');
+    assert.equal(refreshedRows[1].querySelector('.beat-text').textContent, '"Watch the dock," Lize murmured.');
     assert.equal(refreshedRows[1].querySelector('.beat-text').textContent.includes('Keep my dagger hidden.'), false);
     assert.equal(refreshedRows[2].querySelector('.beat-thoughts-toggle').getAttribute('aria-expanded'), 'false');
     assert.equal(chatContainer.textContent.includes('Lize looks tense.'), false);
@@ -5037,3 +5110,3007 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     assert.deepEqual(harness.unexpected, []);
   });
 });
+
+const PolishConstants = Object.freeze({
+  Id: Object.freeze({
+    CastSearch: 'cast-search-input',
+    SceneSearch: 'scene-cast-search',
+    WalkOn: 'scene-walkon-input',
+    PresencePrefix: 'scene-presence-',
+    Location: 'scene-location-input',
+    IncludeArchived: 'cast-include-archived',
+    ThoughtsTogglePrefix: 'beat-thoughts-toggle-',
+    TabPrefix: 'drawer-tab-',
+    InspectorToggle: '#inspector-toggle-btn',
+    EditCampaign: '#edit-campaign-btn',
+    FindingsBadge: '#findings-badge',
+    GlobalBanner: '#global-status-banner',
+    Drawer: '#inspector-drawer',
+    ScenePill: '#scene-pill',
+    CharacterName: 'char-name-input',
+    ModalRoot: '#modal-root',
+    ChatView: '#chat-view',
+  }),
+  Selector: Object.freeze({
+    DrawerBody: '.drawer-body',
+    ItemTitle: '.item-title',
+    ItemCard: '.item-card',
+    SectionTitle: '.section-title',
+    PillButton: '.pill-btn',
+    PagerFooter: '.pager-footer',
+    BeatText: '.beat-text',
+    BeatAction: '.beat-action',
+    Alert: '.inline-alert',
+    Thoughts: '.beat-thoughts',
+    Editor: '.inline-editor',
+    TextArea: 'textarea',
+    Form: 'form',
+    Input: 'input',
+    Script: 'script',
+  }),
+  Tab: Object.freeze({ Scene: 'scene', Cast: 'cast', Memory: 'memory', Findings: 'findings' }),
+  TabLabel: Object.freeze({ Scene: 'Scene', Cast: 'Cast', Memory: 'Memory', Findings: 'Findings' }),
+  Mode: Object.freeze({ Present: 'present', Remote: 'remote', Absent: 'absent' }),
+  Label: Object.freeze({
+    Search: 'Search',
+    Clear: 'Clear',
+    Loading: 'Loading...',
+    LoadMore: 'Load more',
+    Remove: 'Remove',
+    Adding: 'Adding...',
+    Archive: 'Archive',
+    Edit: 'Edit',
+    Delete: 'Delete',
+    DeleteCampaign: 'Delete Campaign',
+    AddCharacter: 'Add Character',
+  }),
+  Message: Object.freeze({
+    TooLong: 'Search text must be 100 characters or fewer.',
+    ControlChar: 'Search text must not contain control characters.',
+    NoMatch: 'No active characters match your filter.',
+    SearchFailed: 'Cast search failed.',
+    ReloadFailed: 'Cast reload failed.',
+    LoadMoreFailed: 'Cast page failed.',
+    PresenceFailed: 'Presence save failed.',
+    WalkOnFailed: 'Walk-on save failed.',
+    OldCampaignFailed: 'Old campaign failed.',
+    SearchExploded: 'Search exploded.',
+    TurnsExploded: 'Turns exploded.',
+    NoCampaign: 'Select or create a campaign to manage Scene and Presence.',
+    CastLoading: 'Loading cast...',
+    CastFailed: 'Cast could not be loaded.',
+    NoCharacters: 'No active characters yet',
+    CastDown: 'Cast list down.',
+    CastExploded: 'Cast exploded.',
+    FindingsDown: 'Findings down.',
+    MemoryDown: 'Memory down.',
+    SearchXFailed: 'Search x failed.',
+    OldFindingsFailed: 'Old findings page failed.',
+    OldRulingsFailed: 'Old rulings page failed.',
+  }),
+  Event: Object.freeze({ Input: 'input', Submit: 'submit', Click: 'click', Change: 'change' }),
+  Path: Object.freeze({
+    FirstCharacters: '/api/campaigns/camp-1/characters',
+    FirstCampaignPrefix: '/api/campaigns/camp-1/',
+    FirstCampaign: '/api/campaigns/camp-1',
+    SecondCampaignPrefix: '/api/campaigns/camp-2/',
+    SecondCharacters: '/api/campaigns/camp-2/characters',
+    SecondCampaign: '/api/campaigns/camp-2',
+    TurnsSuffix: '/turns',
+    FindingsSuffix: '/findings',
+    MemorySuffix: '/memory',
+  }),
+  Query: Object.freeze({ Memory: 'query', Limit: 'limit', After: 'after', Text: 'q', Section: 'section', IncludeArchived: 'includeArchived' }),
+  Limit: Object.freeze({ Page: '25', Scene: '50' }),
+  Cursor: Object.freeze({ First: 'cursor-1', Search: 'cursor-search', Plain: 'cursor-plain', SceneSecond: 'cursor-scene-2' }),
+  Text: Object.freeze({
+    Ann: 'Ann',
+    Draft: 'Unsaved Harbor Edit',
+    Innkeeper: 'Innkeeper',
+    NewDraft: 'New draft',
+    ScriptMarkup: '<script>alert(1)</script>',
+    AlphaName: 'Alpha',
+    BetaName: 'Beta',
+    AlphaLine: 'Alpha line',
+    GoneName: 'Gone One',
+    NewFinding: 'Brand new finding',
+    NameFilter: 'name',
+    ZeroBadge: '0',
+    Betty: 'Betty',
+    BetaLine: 'Beta line',
+    TailName: 'Name 25',
+    LeadName: 'Name 00',
+    LastName: 'Name 29',
+    UnsavedLocation: 'Unsaved Harbor Edit',
+  }),
+  CampaignId: Object.freeze({ First: 'camp-1', Second: 'camp-2' }),
+  Heading: Object.freeze({
+    CastPresence: 'Cast Presence',
+    WalkOns: 'Active Walk-ons',
+    Rulings: 'Active Rulings',
+    RulingsEmpty: 'Active Rulings (0)',
+    SubjectsEmpty: 'Subjects (0)',
+    CastOne: 'Cast (1)',
+    Cast: 'Cast',
+    CastTwo: 'Cast (2)',
+    CastEmpty: 'Cast (0)',
+  }),
+  Flag: Object.freeze({ True: 'true', False: 'false' }),
+  Http: Object.freeze({ Get: 'GET', Patch: 'PATCH', Delete: 'DELETE', Post: 'POST' }),
+  Section: Object.freeze({ Rulings: 'rulings', Subjects: 'subjects', Facts: 'facts' }),
+  CharactersSuffix: '/characters',
+  ActiveClass: 'is-active',
+  BackdropSelector: '#drawer-backdrop',
+  Names: Object.freeze({
+    Bob: 'Bob',
+    Bea: 'Bea',
+    Lize: 'Lize',
+    LizeSlug: 'lize',
+    Rose: 'rose',
+    BoomQuery: 'boom',
+    ShortQuery: 'x',
+    GoText: 'go',
+    CharOne: 'char-1',
+    TurnOne: 'turn-1',
+    BeatOne: 'beat-1',
+    TurnBeta: 'turn-b',
+    BeatBeta: 'beat-b',
+    CharAlpha: 'char-a',
+    CharBeta: 'char-b',
+    CharBetty: 'char-t',
+    CharAnn: 'char-ann',
+    CharBob: 'char-bob',
+    FindingNew: 'finding-new',
+    CharNew: 'char-n',
+    NewbieName: 'Newbie',
+    FactSubject: 'Maya',
+    FactCategory: 'secret',
+    FactTitle: 'Maya · secret',
+    FactsPill: 'Facts (1)',
+    FactsPillEmpty: 'Facts (0)',
+    FactsPillFull: 'Facts (30)',
+    YQuery: 'y',
+    YaraName: 'Yara',
+    YaraTitle: 'Yara (person)',
+    FactText: 'Maya hides a key.',
+    FactId: 'F1',
+    SubjectKind: 'person',
+    XavierTitle: 'Xavier (person)',
+    XavierName: 'Xavier',
+    SubjectOne: 'Subject A',
+    SubjectTwo: 'Subject B',
+    NarratorName: 'Narrator',
+    CharLast: 'char-29',
+    CharLead: 'char-00',
+  }),
+  StaleTotal: 7,
+  FreshTotal: 3,
+  ScrollTop: 240,
+  OverLimitLength: 101,
+  LimitLength: 100,
+  SceneCastSize: 30,
+  FullCastSize: 70,
+  PerformanceBudgetMs: 5000,
+  MillionAsterisks: 1000000,
+  TenThousandAsterisks: 10000,
+  FindingsLate: 7,
+  MemoryLate: 41,
+  RulingsLate: 9,
+  Banner: Object.freeze({ Hidden: 'is-hidden', Danger: 'is-danger' }),
+  Class: Object.freeze({ Loading: 'is-loading', Danger: 'is-danger' }),
+});
+
+/**
+ * @param {string} text
+ * @returns {{kind: string, text: string}}
+ */
+function plainSegment(text) {
+  return { kind: BeatTextFormatter.Kind.Plain, text };
+}
+
+/**
+ * @param {string} text
+ * @returns {{kind: string, text: string}}
+ */
+function actionSegment(text) {
+  return { kind: BeatTextFormatter.Kind.Action, text };
+}
+
+const FormatterCases = Object.freeze([
+  { name: 'plain text', input: 'plain text', expected: [plainSegment('plain text')] },
+  { name: 'one asterisk', input: '*', expected: [plainSegment('*')] },
+  { name: 'two asterisks', input: '**', expected: [plainSegment('**')] },
+  { name: 'three asterisks', input: '***', expected: [plainSegment('***')] },
+  { name: 'four asterisks', input: '****', expected: [plainSegment('****')] },
+  { name: 'a line of five asterisks', input: '*****', expected: [plainSegment('*****')] },
+  { name: 'an adjacent pair inside a word', input: 'a**b', expected: [plainSegment('a**b')] },
+  { name: 'a paired action', input: 'She *waves* hello', expected: [plainSegment('She '), actionSegment('waves'), plainSegment(' hello')] },
+  { name: 'a whitespace-only action', input: '* *', expected: [actionSegment(' ')] },
+  { name: 'an odd line that starts and ends with an asterisk', input: '*a*b*', expected: [actionSegment('ab')] },
+  { name: 'two pairs with a double asterisk between', input: '*a**b*', expected: [actionSegment('a'), actionSegment('b')] },
+  {
+    name: 'the Collette nested asterisk line',
+    input: '*Yelps loudly. *Cracks a smile.*',
+    expected: [actionSegment('Yelps loudly. Cracks a smile.')],
+  },
+  {
+    name: 'an odd line with dialogue quotes kept as general pairs',
+    input: '*She waves.* "Wait — 2 * 3?" *smiles.*',
+    expected: [actionSegment('She waves.'), plainSegment(' "Wait — 2 '), actionSegment(' 3?" '), plainSegment('smiles.*')],
+  },
+  { name: 'an odd line with a quote that starts and ends with an asterisk', input: '*a "q" *b*', expected: [actionSegment('a "q" '), plainSegment('b*')] },
+  { name: 'an odd line that starts but does not end with an asterisk', input: '*a*b*c', expected: [actionSegment('a'), plainSegment('b*c')] },
+  { name: 'an odd line that ends but does not start with an asterisk', input: 'x*a*b*', expected: [plainSegment('x'), actionSegment('a'), plainSegment('b*')] },
+  { name: 'a streaming unclosed asterisk', input: '*walking', expected: [plainSegment('*walking')] },
+  { name: 'a closed streaming asterisk', input: '*walking*', expected: [actionSegment('walking')] },
+  {
+    name: 'an unclosed asterisk followed by more lines',
+    input: '*walking\nthen *ran*',
+    expected: [plainSegment('*walking\nthen '), actionSegment('ran')],
+  },
+  { name: 'the odd rule applied per line', input: '*a*b*\nx', expected: [actionSegment('ab'), plainSegment('\nx')] },
+  { name: 'CRLF line breaks', input: 'a\r\n*b*\r\nc', expected: [plainSegment('a\n'), actionSegment('b'), plainSegment('\nc')] },
+  { name: 'a lone carriage return', input: 'a\rb*c*', expected: [plainSegment('a\rb'), actionSegment('c')] },
+  { name: 'empty lines around an action', input: '\n*a*\n\n', expected: [plainSegment('\n'), actionSegment('a'), plainSegment('\n\n')] },
+  { name: 'a lone line break', input: '\n', expected: [plainSegment('\n')] },
+  { name: 'markup inside an action', input: '*<b>x</b>*', expected: [actionSegment('<b>x</b>')] },
+]);
+
+describe('BeatTextFormatter tokenize and renderInto', () => {
+  for (const formatterCase of FormatterCases) {
+    it(`tokenizes ${formatterCase.name}`, () => {
+      const segments = BeatTextFormatter.tokenize(formatterCase.input);
+      assert.deepEqual(segments, formatterCase.expected);
+      assert.equal(Object.isFrozen(segments), true);
+      assert.equal(segments.every((segment) => Object.isFrozen(segment)), true);
+    });
+  }
+
+  it('returns a frozen empty list for the empty string and throws TypeError for every non-string', () => {
+    const emptyResult = BeatTextFormatter.tokenize('');
+    assert.deepEqual(emptyResult, []);
+    assert.equal(Object.isFrozen(emptyResult), true);
+    for (const nonString of [null, undefined, 5, true, {}, ['*a*']]) {
+      assert.throws(() => BeatTextFormatter.tokenize(nonString), TypeError);
+    }
+  });
+
+  it('keeps the joined text of plain input unchanged and exposes the action class and kinds', () => {
+    const sampleText = 'No marks here, only words.\nSecond line.';
+    const segments = BeatTextFormatter.tokenize(sampleText);
+    assert.equal(segments.map((segment) => segment.text).join(''), sampleText);
+    assert.equal(BeatTextFormatter.ActionClass, 'beat-action');
+    assert.deepEqual({ ...BeatTextFormatter.Kind }, { Plain: 'plain', Action: 'action' });
+    assert.equal(Object.isFrozen(BeatTextFormatter), true);
+  });
+
+  it('scans ten thousand and one million asterisks in linear time and keeps every character', () => {
+    for (const count of [PolishConstants.TenThousandAsterisks, PolishConstants.MillionAsterisks, PolishConstants.MillionAsterisks - 1]) {
+      const input = '*'.repeat(count);
+      const startedAt = performance.now();
+      const segments = BeatTextFormatter.tokenize(input);
+      assert.ok(performance.now() - startedAt < PolishConstants.PerformanceBudgetMs);
+      assert.deepEqual(segments, [plainSegment(input)]);
+    }
+    const pairedInput = '*a'.repeat(PolishConstants.MillionAsterisks / 2);
+    const startedAt = performance.now();
+    const pairedSegments = BeatTextFormatter.tokenize(pairedInput);
+    assert.ok(performance.now() - startedAt < PolishConstants.PerformanceBudgetMs);
+    assert.equal(pairedSegments.filter((segment) => segment.kind === BeatTextFormatter.Kind.Action).length, PolishConstants.MillionAsterisks / 4);
+  });
+
+  it('renders plain nodes and action spans, keeps markup as inert text, and leaves no stale nodes on repeated calls', () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement('div');
+
+    BeatTextFormatter.renderInto(container, 'a *b* c', documentRef);
+    assert.equal(container.childNodes.length, 3);
+    assert.equal(container.children.length, 1);
+    assert.equal(container.children[0].className, BeatTextFormatter.ActionClass);
+    assert.equal(container.children[0].textContent, 'b');
+    assert.equal(container.textContent, 'a b c');
+
+    BeatTextFormatter.renderInto(container, `*${PolishConstants.Text.ScriptMarkup}*`, documentRef);
+    assert.equal(container.childNodes.length, 1);
+    assert.equal(container.children[0].textContent, PolishConstants.Text.ScriptMarkup);
+    assert.equal(container.querySelectorAll('script').length, 0);
+
+    BeatTextFormatter.renderInto(container, 'only plain', documentRef);
+    assert.equal(container.childNodes.length, 1);
+    assert.equal(container.children.length, 0);
+    assert.equal(container.textContent, 'only plain');
+
+    BeatTextFormatter.renderInto(container, '', documentRef);
+    assert.equal(container.childNodes.length, 0);
+    assert.equal(container.textContent, '');
+  });
+
+  it('throws TypeError for a non-string and leaves the container as it was', () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement('div');
+    BeatTextFormatter.renderInto(container, 'kept *text*', documentRef);
+    assert.throws(() => BeatTextFormatter.renderInto(container, null, documentRef), TypeError);
+    assert.equal(container.textContent, 'kept text');
+  });
+});
+
+/**
+ * @returns {{chatView: ChatView, container: object, documentRef: object, savedEdits: Array<object>}}
+ * @throws {TypeError}
+ */
+function createPolishChatHarness() {
+  const { documentRef, createRootShell } = createFakeDomEnvironment();
+  const shell = createRootShell();
+  const container = shell.querySelector(PolishConstants.Id.ChatView);
+  const savedEdits = [];
+  const chatView = new ChatView({
+    container,
+    documentRef,
+    onLoadEarlier: async () => {},
+    onRegenerate: async () => {},
+    onSaveEdit: async (turnId, payload) => {
+      savedEdits.push({ turnId, payload });
+    },
+    onRequestDelete: () => {},
+  });
+  chatView.setCampaignActive(true);
+  chatView.setCharacters([
+    {
+      id: PolishConstants.Names.CharOne,
+      slug: PolishConstants.Names.LizeSlug,
+      name: PolishConstants.Names.Lize,
+      avatarToken: PolishConstants.Names.Rose,
+      avatarInitials: 'LZ',
+      isPlayer: false,
+      archived: false,
+    },
+  ]);
+  return { chatView, container, documentRef, savedEdits };
+}
+
+describe('ChatView renders *action* text', () => {
+  it('styles actions in committed beats, keeps the Thoughts panel raw, and shows the raw text with asterisks in the editor', async () => {
+    const { chatView, container, savedEdits } = createPolishChatHarness();
+    chatView.setTurnsPage({
+      total: 1,
+      nextCursor: null,
+      items: [
+        {
+          id: PolishConstants.Names.TurnOne,
+          seq: 1,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          sceneNumber: 1,
+          rawText: 'Hi *there* friend.',
+          beats: [
+            {
+              id: PolishConstants.Names.BeatOne,
+              speakerType: SpeakerType.Character,
+              characterId: PolishConstants.Names.CharOne,
+              speakerName: PolishConstants.Names.Lize,
+              text: 'Hi *there* friend.',
+              mindPacket: { thoughts: 'She *really* wants out.' },
+            },
+          ],
+        },
+      ],
+    });
+
+    const beatText = container.querySelector(PolishConstants.Selector.BeatText);
+    assert.equal(beatText.textContent, 'Hi there friend.');
+    assert.deepEqual(beatText.querySelectorAll(PolishConstants.Selector.BeatAction).map((span) => span.textContent), ['there']);
+
+    await container.querySelector(`#${PolishConstants.Id.ThoughtsTogglePrefix}${PolishConstants.Names.BeatOne}`).dispatchEvent(PolishConstants.Event.Click);
+    const thoughtsPanel = container.querySelector(PolishConstants.Selector.Thoughts);
+    assert.equal(thoughtsPanel.textContent, 'She *really* wants out.');
+    assert.equal(thoughtsPanel.querySelectorAll(PolishConstants.Selector.BeatAction).length, 0);
+
+    await findButton(container, PolishConstants.Label.Edit).dispatchEvent(PolishConstants.Event.Click);
+    const editorForm = container.querySelector(PolishConstants.Selector.Editor);
+    assert.equal(editorForm.querySelector(PolishConstants.Selector.TextArea).value, 'Hi *there* friend.');
+    await editorForm.dispatchEvent(PolishConstants.Event.Submit);
+    assert.deepEqual(savedEdits, [{ turnId: PolishConstants.Names.TurnOne, payload: { text: 'Hi *there* friend.', beatId: PolishConstants.Names.BeatOne } }]);
+  });
+
+  it('keeps an unclosed streaming asterisk plain until it closes, then styles it', () => {
+    const { chatView, container } = createPolishChatHarness();
+    chatView.startStreaming({ userText: PolishConstants.Names.GoText });
+
+    /**
+     * @param {string} text
+     * @returns {{beatIndex: number, speakerType: string, slug: string, speakerName: string, delta: string}}
+     */
+    const delta = (text) => ({
+      beatIndex: 0,
+      speakerType: SpeakerType.Character,
+      slug: PolishConstants.Names.LizeSlug,
+      speakerName: PolishConstants.Names.Lize,
+      delta: text,
+    });
+
+    /**
+     * @returns {object}
+     */
+    const lastBeatText = () => container.querySelectorAll(PolishConstants.Selector.BeatText).at(-1);
+
+    chatView.appendStreamDelta(delta('*walk'));
+    chatView.appendStreamDelta(delta('ing'));
+    assert.equal(lastBeatText().textContent, '*walking');
+    assert.equal(lastBeatText().querySelectorAll(PolishConstants.Selector.BeatAction).length, 0);
+
+    chatView.appendStreamDelta(delta('*'));
+    assert.equal(lastBeatText().textContent, 'walking');
+    assert.deepEqual(lastBeatText().querySelectorAll(PolishConstants.Selector.BeatAction).map((span) => span.textContent), ['walking']);
+
+    chatView.appendStreamDelta(delta(' on'));
+    assert.equal(lastBeatText().textContent, 'walking on');
+    assert.equal(lastBeatText().querySelectorAll(PolishConstants.Selector.BeatAction).length, 1);
+  });
+
+  it('leaves the pending user preview as plain spans with the asterisks it was typed with', () => {
+    const { chatView, container } = createPolishChatHarness();
+    chatView.startStreaming({ userText: 'I *wave* hello' });
+    assert.equal(container.querySelectorAll(PolishConstants.Selector.BeatAction).length, 0);
+    assert.equal(container.querySelector(PolishConstants.Selector.BeatText).textContent, 'I *wave* hello');
+  });
+});
+
+/**
+ * @param {{id?: string, presentIds?: Array<string>, remoteIds?: Array<string>, offscreenNotes?: Record<string, string>, activeWalkOns?: Array<string>}} [options]
+ * @returns {object}
+ */
+function buildPolishCampaign({
+  id = PolishConstants.CampaignId.First,
+  presentIds = [],
+  remoteIds = [],
+  offscreenNotes = {},
+  activeWalkOns = [],
+} = {}) {
+  return {
+    ...BrowserCampaign,
+    id,
+    sceneState: { ...BrowserCampaign.sceneState, presentIds, remoteIds, offscreenNotes, activeWalkOns },
+  };
+}
+
+/**
+ * @param {string} id
+ * @param {string} name
+ * @param {{slug?: string, aliases?: unknown, archived?: boolean}} [options]
+ * @returns {object}
+ */
+function buildPolishCharacter(id, name, { slug = id, aliases = [], archived = false } = {}) {
+  return { ...buildCharacter({ id, name, slug }), aliases, archived };
+}
+
+/**
+ * @param {Array<object>} items
+ * @param {{total?: number, nextCursor?: string | null}} [options]
+ * @returns {{items: Array<object>, total: number, nextCursor: string | null}}
+ */
+function buildCastPage(items, { total = items.length, nextCursor = null } = {}) {
+  return { items, total, nextCursor };
+}
+
+/**
+ * @param {number} count
+ * @returns {Array<object>}
+ */
+function buildNumberedCast(count) {
+  return [...Array(count).keys()].map((index) => {
+    const serial = String(index).padStart(2, '0');
+    return buildPolishCharacter(`char-${serial}`, `Name ${serial}`);
+  });
+}
+
+/**
+ * @param {{handlers?: Record<string, Function>, campaign?: object}} [options]
+ * @returns {{drawer: InspectorDrawer, drawerEl: object, documentRef: object, shell: object, calls: Record<string, Array<Array<unknown>>>}}
+ * @throws {TypeError}
+ */
+function createPolishDrawerHarness({ handlers = {}, campaign = buildPolishCampaign() } = {}) {
+  const { documentRef, createRootShell } = createFakeDomEnvironment();
+  const shell = createRootShell();
+  const drawerEl = shell.querySelector(PolishConstants.Id.Drawer);
+  const calls = { search: [], reload: [], loadMore: [], presence: [], addWalkOn: [], removeWalkOn: [] };
+
+  /**
+   * @param {string} name
+   * @param {Function | undefined} handler
+   * @returns {Function}
+   */
+  const track = (name, handler) => async (...args) => {
+    calls[name].push(args);
+    if (handler !== undefined) {
+      return await handler(...args);
+    }
+    return undefined;
+  };
+
+  const drawer = new InspectorDrawer({
+    drawerElement: drawerEl,
+    backdropElement: shell.querySelector(PolishConstants.BackdropSelector),
+    documentRef,
+    callbacks: {
+      onOpenChange: () => {},
+      onTabChange: async () => {},
+      onSaveSettings: async () => {},
+      onSearchCast: track('search', handlers.search),
+      onReloadCast: track('reload', handlers.reload),
+      onLoadMoreCast: track('loadMore', handlers.loadMore),
+      onSetPresence: track('presence', handlers.presence),
+      onAddWalkOn: track('addWalkOn', handlers.addWalkOn),
+      onRemoveWalkOn: track('removeWalkOn', handlers.removeWalkOn),
+      onToggleArchiveCharacter: async () => {},
+    },
+  });
+  drawer.setCampaign(campaign);
+  return { drawer, drawerEl, documentRef, shell, calls };
+}
+
+/**
+ * @param {object} drawerEl
+ * @param {string} inputId
+ * @param {string} text
+ * @returns {Promise<void>}
+ * @throws {TypeError}
+ */
+async function typeInto(drawerEl, inputId, text) {
+  const input = drawerEl.querySelector(`#${inputId}`);
+  input.value = text;
+  await input.dispatchEvent(PolishConstants.Event.Input);
+}
+
+/**
+ * @param {object} drawerEl
+ * @param {string} inputId
+ * @returns {object}
+ * @throws {TypeError}
+ */
+function formOf(drawerEl, inputId) {
+  return drawerEl.querySelector(`#${inputId}`).parentNode;
+}
+
+/**
+ * @param {object} drawerEl
+ * @param {string} label
+ * @returns {Array<object>}
+ */
+function buttonsLabelled(drawerEl, label) {
+  return drawerEl.querySelectorAll('button').filter((button) => button.textContent === label);
+}
+
+/**
+ * @param {object} drawerEl
+ * @returns {Array<string>}
+ * @throws {TypeError}
+ */
+function listCardNames(drawerEl) {
+  return drawerEl
+    .querySelectorAll(PolishConstants.Selector.ItemCard)
+    .map((card) => card.querySelector(PolishConstants.Selector.ItemTitle).textContent);
+}
+
+/**
+ * @param {object} drawerEl
+ * @returns {string}
+ * @throws {TypeError}
+ */
+function readSectionTitle(drawerEl) {
+  return drawerEl.querySelector(PolishConstants.Selector.SectionTitle).textContent;
+}
+
+/**
+ * @param {object} drawerEl
+ * @param {string} title
+ * @returns {string}
+ */
+function findSectionTitle(drawerEl, title) {
+  return drawerEl
+    .querySelectorAll(PolishConstants.Selector.SectionTitle)
+    .map((element) => element.textContent)
+    .find((text) => text.startsWith(title));
+}
+
+describe('Cast tab search', () => {
+  it('sends the trimmed query, shows the loading state and keeps focus at once, and commits the query only when the page lands', async () => {
+    const gate = createDeferred();
+    const { drawer, drawerEl, documentRef, calls } = createPolishDrawerHarness({ handlers: { search: () => gate.promise } });
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setCastPage(buildCastPage([buildPolishCharacter(PolishConstants.Names.CharOne, PolishConstants.Text.Ann)], { total: 40, nextCursor: PolishConstants.Cursor.First }));
+    drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`).focus();
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, `  ${PolishConstants.Text.Ann}  `);
+
+    const pending = formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    assert.deepEqual(calls.search, [[PolishConstants.Text.Ann]]);
+    const busyButton = buttonsLabelled(drawerEl, PolishConstants.Label.Loading)[0];
+    assert.equal(busyButton.disabled, true);
+    assert.equal(busyButton.classList.contains(PolishConstants.Class.Loading), true);
+    assert.equal(documentRef.activeElement.id, PolishConstants.Id.CastSearch);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Clear).length, 0);
+
+    gate.resolve();
+    drawer.setCastPage(buildCastPage([buildPolishCharacter(PolishConstants.Names.CharOne, PolishConstants.Text.Ann)]), { query: PolishConstants.Text.Ann });
+    await pending;
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.CastOne);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Clear).length, 1);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search).length, 1);
+    assert.equal(documentRef.activeElement.id, PolishConstants.Id.CastSearch);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`).value, `  ${PolishConstants.Text.Ann}  `);
+  });
+
+  it('rejects 101 characters of whitespace and control characters inline without a request, and accepts exactly 100 and whitespace only', async () => {
+    const { drawer, drawerEl, calls } = createPolishDrawerHarness();
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setCastPage(buildCastPage([]));
+
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, ' '.repeat(PolishConstants.OverLimitLength));
+    await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.TooLong]);
+
+    for (const controlText of ['\u0007', 'a\tb', 'a\u0000b']) {
+      await typeInto(drawerEl, PolishConstants.Id.CastSearch, controlText);
+      await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+      assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.ControlChar]);
+    }
+    assert.deepEqual(calls.search, []);
+
+    const limitText = PolishConstants.Names.ShortQuery.repeat(PolishConstants.LimitLength);
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, limitText);
+    await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    drawer.setCastPage(buildCastPage([]), { query: limitText });
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, '   ');
+    await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    assert.deepEqual(calls.search, [[limitText], ['']]);
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), []);
+  });
+
+  it('ignores Enter, Clear and the archived checkbox while a search is loading', async () => {
+    const gate = createDeferred();
+    const { drawer, drawerEl, calls } = createPolishDrawerHarness({ handlers: { search: () => gate.promise } });
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setCastPage(buildCastPage([buildPolishCharacter(PolishConstants.Names.CharOne, PolishConstants.Text.Ann)]), { query: PolishConstants.Text.Ann });
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Names.Bob);
+    const pending = formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+
+    await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    const clearButton = buttonsLabelled(drawerEl, PolishConstants.Label.Clear)[0];
+    assert.equal(clearButton.disabled, true);
+    await clearButton.dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`).disabled, true);
+    await drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`).dispatchEvent(PolishConstants.Event.Change);
+    assert.deepEqual(calls.search, [[PolishConstants.Names.Bob]]);
+    assert.deepEqual(calls.reload, []);
+
+    gate.resolve();
+    drawer.setCastPage(buildCastPage([]), { query: PolishConstants.Names.Bob });
+    await pending;
+  });
+
+  it('keeps the committed query and cursor when a search fails, then Load more uses them', async () => {
+    const { drawer, drawerEl, calls } = createPolishDrawerHarness({
+      handlers: {
+        search: async () => {
+          throw new Error(PolishConstants.Message.SearchFailed);
+        },
+      },
+    });
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setCastPage(
+      buildCastPage([buildPolishCharacter(PolishConstants.Names.CharOne, PolishConstants.Text.Ann)], { total: 3, nextCursor: PolishConstants.Cursor.First }),
+      { query: PolishConstants.Text.Ann },
+    );
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Names.Bob);
+    await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.SearchFailed]);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search)[0].disabled, false);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Clear).length, 1);
+    assert.equal(drawerEl.querySelector(PolishConstants.Selector.PagerFooter).textContent.startsWith('Showing 1 of 3'), true);
+
+    await buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    assert.deepEqual(calls.loadMore, [[PolishConstants.Cursor.First, false, PolishConstants.Text.Ann]]);
+  });
+
+  it('appends the next page with the committed query, and shows a failed Load more as an error with the button enabled again', async () => {
+    let failNext = false;
+    const { drawer, drawerEl, calls } = createPolishDrawerHarness({
+      handlers: {
+        loadMore: async (cursor, includeArchived, query) => {
+          if (failNext) {
+            throw new Error(PolishConstants.Message.LoadMoreFailed);
+          }
+          drawer.setCastPage(buildCastPage([buildPolishCharacter('char-2', PolishConstants.Names.Bea)], { total: 2 }), { append: true, includeArchived, query });
+        },
+      },
+    });
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setCastPage(
+      buildCastPage([buildPolishCharacter(PolishConstants.Names.CharOne, PolishConstants.Text.Ann)], { total: 2, nextCursor: PolishConstants.Cursor.First }),
+      { query: PolishConstants.Text.Ann },
+    );
+    failNext = true;
+    await buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.LoadMoreFailed]);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].disabled, false);
+
+    failNext = false;
+    await buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    assert.deepEqual(calls.loadMore, [
+      [PolishConstants.Cursor.First, false, PolishConstants.Text.Ann],
+      [PolishConstants.Cursor.First, false, PolishConstants.Text.Ann],
+    ]);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.Ann, PolishConstants.Names.Bea]);
+    assert.equal(drawerEl.querySelector(PolishConstants.Selector.PagerFooter).textContent, 'Showing 2 of 2');
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), []);
+  });
+
+  it('clears the committed query with an empty search and empties the draft', async () => {
+    const { drawer, drawerEl, calls } = createPolishDrawerHarness({
+      handlers: {
+        search: async () => {
+          drawer.setCastPage(buildCastPage([]), { query: '' });
+        },
+      },
+    });
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setCastPage(buildCastPage([]), { query: PolishConstants.Text.Ann });
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Text.Ann);
+    await buttonsLabelled(drawerEl, PolishConstants.Label.Clear)[0].dispatchEvent(PolishConstants.Event.Click);
+
+    assert.deepEqual(calls.search, [['']]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`).value, '');
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Clear).length, 0);
+  });
+
+  it('reloads with the committed query for the archived checkbox, shows it checked while loading, and restores it when the reload fails', async () => {
+    const gate = createDeferred();
+    let failReload = false;
+    const { drawer, drawerEl, calls } = createPolishDrawerHarness({
+      handlers: {
+        reload: async () => {
+          await gate.promise;
+          if (failReload) {
+            throw new Error(PolishConstants.Message.ReloadFailed);
+          }
+        },
+      },
+    });
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setCastPage(
+      buildCastPage([buildPolishCharacter(PolishConstants.Names.CharOne, PolishConstants.Text.Ann)], { total: 5, nextCursor: PolishConstants.Cursor.First }),
+      { query: PolishConstants.Text.Ann },
+    );
+    failReload = true;
+    const checkbox = drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`);
+    checkbox.checked = true;
+    const pending = checkbox.dispatchEvent(PolishConstants.Event.Change);
+    assert.deepEqual(calls.reload, [[true, PolishConstants.Text.Ann]]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`).checked, true);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`).disabled, true);
+
+    gate.resolve();
+    await pending;
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`).checked, false);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`).disabled, false);
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.ReloadFailed]);
+    await buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    assert.deepEqual(calls.loadMore, [[PolishConstants.Cursor.First, false, PolishConstants.Text.Ann]]);
+  });
+
+  it('drops a search that fails after the campaign changed, without an error, a stuck loading state or a stale query', async () => {
+    let rejectSearch = () => {};
+    const { drawer, drawerEl } = createPolishDrawerHarness({
+      handlers: {
+        search: () => new Promise((resolve, reject) => {
+          rejectSearch = reject;
+        }),
+      },
+    });
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setCastPage(buildCastPage([]), { query: PolishConstants.Text.Ann });
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Names.Bob);
+    const pending = formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+
+    drawer.setCampaign(buildPolishCampaign({ id: PolishConstants.CampaignId.Second }));
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`), null);
+    drawer.setCastPage(buildCastPage([]));
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search)[0].disabled, false);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`).value, '');
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Clear).length, 0);
+
+    rejectSearch(new Error(PolishConstants.Message.OldCampaignFailed));
+    await pending;
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), []);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search)[0].disabled, false);
+  });
+});
+
+describe('Scene tab cast presence', () => {
+  it('shows every active character beyond one page, never an archived one, and no pager', () => {
+    const { drawer, drawerEl } = createPolishDrawerHarness();
+    drawer.setSceneCast([...buildNumberedCast(PolishConstants.SceneCastSize), buildPolishCharacter('char-gone', 'Archived One', { archived: true })]);
+
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, PolishConstants.SceneCastSize);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `Cast Presence (${PolishConstants.SceneCastSize})`);
+    assert.equal(drawerEl.textContent.includes('Archived One'), false);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.PagerFooter).length, 0);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore).length, 0);
+  });
+
+  it('filters by name, slug and alias without case, treats regex characters as plain text, and survives a missing or non-list alias field', async () => {
+    const { drawer, drawerEl, documentRef } = createPolishDrawerHarness();
+    const ann = buildPolishCharacter(PolishConstants.Names.CharAnn, 'Ann Lee', { slug: 'ann', aliases: ['Annie'] });
+    const bob = { ...buildPolishCharacter(PolishConstants.Names.CharBob, PolishConstants.Names.Bob, { slug: 'bobby' }) };
+    delete bob.aliases;
+    const cy = buildPolishCharacter('char-cy', 'Cy', { slug: 'cy-x', aliases: 'not a list' });
+    const dot = buildPolishCharacter('char-dot', 'Dot.Star', { slug: 'dot' });
+    drawer.setSceneCast([ann, bob, cy, dot]);
+
+    /**
+     * @param {string} text
+     * @returns {Promise<void>}
+     */
+    const filterTo = async (text) => {
+      await typeInto(drawerEl, PolishConstants.Id.SceneSearch, text);
+    };
+
+    await filterTo('ANNIE');
+    assert.deepEqual(listCardNames(drawerEl), ['Ann Lee']);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), 'Cast Presence (1/4)');
+    await filterTo('BoBBy');
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Names.Bob]);
+    await filterTo('CY-X');
+    assert.deepEqual(listCardNames(drawerEl), ['Cy']);
+    await filterTo('not a list');
+    assert.deepEqual(listCardNames(drawerEl), []);
+    await filterTo('dot.');
+    assert.deepEqual(listCardNames(drawerEl), ['Dot.Star']);
+    for (const regexText of ['.*', '[', '(', 'a|b', '\\']) {
+      await filterTo(regexText);
+      assert.deepEqual(listCardNames(drawerEl), [], `filter ${regexText}`);
+    }
+    assert.deepEqual(
+      drawerEl.querySelectorAll(PolishConstants.Selector.Alert).map((alertBox) => alertBox.textContent),
+      [PolishConstants.Message.NoMatch],
+    );
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), 'Cast Presence (0/4)');
+
+    await filterTo('   ');
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), 'Cast Presence (4)');
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, 4);
+
+    const filterInput = drawerEl.querySelector(`#${PolishConstants.Id.SceneSearch}`);
+    filterInput.focus();
+    filterInput.value = 'anni';
+    filterInput.setSelectionRange(1, 3);
+    await filterInput.dispatchEvent(PolishConstants.Event.Input);
+    assert.equal(documentRef.activeElement.id, PolishConstants.Id.SceneSearch);
+    assert.equal(documentRef.activeElement.selectionStart, 1);
+    assert.equal(documentRef.activeElement.selectionEnd, 3);
+    await buttonsLabelled(drawerEl, PolishConstants.Label.Clear)[0].dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.SceneSearch}`).value, '');
+    assert.equal(documentRef.activeElement.id, PolishConstants.Id.SceneSearch);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, 4);
+  });
+
+  it('sorts Present, then Remote, then Absent, by name without case, then by id', () => {
+    const { drawer, drawerEl } = createPolishDrawerHarness({
+      campaign: buildPolishCampaign({ presentIds: ['char-zed'], remoteIds: ['char-yan'] }),
+    });
+    drawer.setSceneCast([
+      buildPolishCharacter(PolishConstants.Names.CharBob, 'bob'),
+      buildPolishCharacter('same-b', 'Same'),
+      buildPolishCharacter('char-yan', 'Yan'),
+      buildPolishCharacter('same-a', 'Same'),
+      buildPolishCharacter('char-alice', 'Alice'),
+      buildPolishCharacter('char-zed', 'Zed'),
+    ]);
+
+    assert.deepEqual(listCardNames(drawerEl), ['Zed', 'Yan', 'Alice', 'bob', 'Same', 'Same']);
+    const lastTwoPillIds = drawerEl
+      .querySelectorAll(PolishConstants.Selector.ItemCard)
+      .slice(4)
+      .map((card) => card.querySelector(PolishConstants.Selector.PillButton).id);
+    assert.deepEqual(lastTwoPillIds, [
+      `${PolishConstants.Id.PresencePrefix}same-a-${PolishConstants.Mode.Present}`,
+      `${PolishConstants.Id.PresencePrefix}same-b-${PolishConstants.Mode.Present}`,
+    ]);
+  });
+
+  it('keeps the off-screen notes of filtered-out characters out of Other off-screen notes', async () => {
+    const { drawer, drawerEl } = createPolishDrawerHarness({
+      campaign: buildPolishCampaign({ offscreenNotes: { [PolishConstants.Names.CharAnn]: 'by the door', bobby: 'in the cellar', ghost: 'unknown' } }),
+    });
+    drawer.setSceneCast([
+      buildPolishCharacter(PolishConstants.Names.CharAnn, 'Ann'),
+      buildPolishCharacter(PolishConstants.Names.CharBob, PolishConstants.Names.Bob, { slug: 'bobby' }),
+      buildPolishCharacter('char-cy', 'Cy'),
+    ]);
+    assert.ok(drawerEl.textContent.includes('Off-screen: by the door'));
+    assert.ok(drawerEl.textContent.includes('Off-screen: in the cellar'));
+    assert.ok(drawerEl.textContent.includes('Other off-screen notes: ghost: unknown'));
+
+    await typeInto(drawerEl, PolishConstants.Id.SceneSearch, 'cy');
+    assert.equal(drawerEl.textContent.includes('by the door'), false);
+    assert.equal(drawerEl.textContent.includes('in the cellar'), false);
+    assert.ok(drawerEl.textContent.includes('Other off-screen notes: ghost: unknown'));
+  });
+});
+
+/**
+ * @param {object} drawerEl
+ * @returns {object}
+ */
+function readDrawerBody(drawerEl) {
+  return drawerEl.querySelector(PolishConstants.Selector.DrawerBody);
+}
+
+describe('Scene tab presence and walk-on saves', () => {
+  const pillId = `${PolishConstants.Id.PresencePrefix}${PolishConstants.Names.CharAnn}-${PolishConstants.Mode.Present}`;
+  const otherPillId = `${PolishConstants.Id.PresencePrefix}${PolishConstants.Names.CharAnn}-${PolishConstants.Mode.Remote}`;
+
+  /**
+   * @param {Record<string, Function>} handlers
+   * @returns {{drawer: InspectorDrawer, drawerEl: object, documentRef: object, calls: Record<string, Array<Array<unknown>>>}}
+   * @throws {TypeError}
+   */
+  function createSceneHarness(handlers) {
+    const harness = createPolishDrawerHarness({ handlers });
+    harness.drawer.setSceneCast([buildPolishCharacter(PolishConstants.Names.CharAnn, 'Ann'), buildPolishCharacter(PolishConstants.Names.CharBob, PolishConstants.Names.Bob)]);
+    return harness;
+  }
+
+  it('keeps scroll, focus on the pill and the unsaved Location draft across a presence save, and shows the loading state at once', async () => {
+    const gate = createDeferred();
+    const holder = {};
+    const { drawer, drawerEl, documentRef, calls } = createSceneHarness({
+      presence: async () => {
+        await gate.promise;
+        holder.drawer.setCampaign(buildPolishCampaign({ presentIds: [PolishConstants.Names.CharAnn] }), { resetDraft: false });
+      },
+    });
+    holder.drawer = drawer;
+    await typeInto(drawerEl, PolishConstants.Id.Location, PolishConstants.Text.Draft);
+    readDrawerBody(drawerEl).scrollTop = PolishConstants.ScrollTop;
+    const pill = drawerEl.querySelector(`#${pillId}`);
+    pill.focus();
+
+    const pending = pill.dispatchEvent(PolishConstants.Event.Click);
+    assert.deepEqual(calls.presence, [[PolishConstants.Names.CharAnn, PolishConstants.Mode.Present]]);
+    assert.equal(drawerEl.querySelector(`#${pillId}`).disabled, true);
+    assert.equal(drawerEl.querySelector(`#${pillId}`).classList.contains(PolishConstants.Class.Loading), true);
+    assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
+    await drawerEl.querySelector(`#${otherPillId}`).dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(calls.presence.length, 1);
+
+    gate.resolve();
+    await pending;
+    assert.equal(drawerEl.querySelector(`#${pillId}`).disabled, false);
+    assert.equal(drawerEl.querySelector(`#${pillId}`).classList.contains(PolishConstants.ActiveClass), true);
+    assert.equal(documentRef.activeElement.id, pillId);
+    assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.Draft);
+  });
+
+  it('shows a failed presence save where the click was, with scroll and focus kept and the busy state cleared', async () => {
+    const { drawerEl, documentRef } = createSceneHarness({
+      presence: async () => {
+        throw new Error(PolishConstants.Message.PresenceFailed);
+      },
+    });
+    readDrawerBody(drawerEl).scrollTop = PolishConstants.ScrollTop;
+    const pill = drawerEl.querySelector(`#${pillId}`);
+    pill.focus();
+    await pill.dispatchEvent(PolishConstants.Event.Click);
+
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.PresenceFailed]);
+    assert.equal(drawerEl.querySelector(`#${pillId}`).disabled, false);
+    assert.equal(documentRef.activeElement.id, pillId);
+    assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
+  });
+
+  it('drops a presence failure that lands after a campaign switch, without an error, a re-render or a stolen focus, and frees the new campaign', async () => {
+    let rejectPresence = () => {};
+    const { drawer, drawerEl, documentRef, calls } = createSceneHarness({
+      presence: () => new Promise((resolve, reject) => {
+        rejectPresence = reject;
+      }),
+    });
+    const pending = drawerEl.querySelector(`#${pillId}`).dispatchEvent(PolishConstants.Event.Click);
+
+    drawer.setCampaign(buildPolishCampaign({ id: PolishConstants.CampaignId.Second }));
+    drawer.setSceneCast([buildPolishCharacter('char-new', 'Newcomer')]);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.PillButton).every((button) => !button.disabled), true);
+    const locationInput = drawerEl.querySelector(`#${PolishConstants.Id.Location}`);
+    locationInput.focus();
+
+    rejectPresence(new Error(PolishConstants.Message.OldCampaignFailed));
+    await pending;
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), []);
+    assert.equal(documentRef.activeElement, locationInput);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`), locationInput);
+
+    const newPill = drawerEl.querySelector(`#${PolishConstants.Id.PresencePrefix}char-new-${PolishConstants.Mode.Present}`);
+    void newPill.dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(calls.presence.length, 2);
+  });
+
+  it('does not re-render or move focus when a presence save lands after a tab switch', async () => {
+    const gate = createDeferred();
+    const { drawer, drawerEl, documentRef } = createSceneHarness({ presence: () => gate.promise });
+    const pending = drawerEl.querySelector(`#${pillId}`).dispatchEvent(PolishConstants.Event.Click);
+
+    drawer.setTab(PolishConstants.Tab.Cast);
+    const castInput = drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`);
+    castInput.focus();
+    gate.resolve();
+    await pending;
+    assert.equal(documentRef.activeElement, castInput);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`), castInput);
+    assert.equal(drawerEl.textContent.includes(PolishConstants.Heading.CastPresence), false);
+
+    drawer.setTab(PolishConstants.Tab.Scene);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.PillButton).every((button) => !button.disabled), true);
+  });
+
+  it('keeps scroll, focus on the walk-on input and the Location draft across an add, clears the draft on success and keeps it on failure', async () => {
+    const gate = createDeferred();
+    let failAdd = false;
+    const holder = {};
+    const { drawer, drawerEl, documentRef } = createSceneHarness({
+      addWalkOn: async (name) => {
+        await gate.promise;
+        if (failAdd) {
+          throw new Error(PolishConstants.Message.WalkOnFailed);
+        }
+        holder.drawer.setCampaign(buildPolishCampaign({ activeWalkOns: [name] }), { resetDraft: false });
+      },
+    });
+    holder.drawer = drawer;
+    await typeInto(drawerEl, PolishConstants.Id.Location, PolishConstants.Text.Draft);
+    readDrawerBody(drawerEl).scrollTop = PolishConstants.ScrollTop;
+    drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).focus();
+    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.Innkeeper);
+
+    failAdd = true;
+    const failing = formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).disabled, true);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Adding).length, 1);
+    gate.resolve();
+    await failing;
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.WalkOnFailed]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).value, PolishConstants.Text.Innkeeper);
+    assert.equal(documentRef.activeElement.id, PolishConstants.Id.WalkOn);
+    assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
+
+    failAdd = false;
+    await formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).value, '');
+    assert.equal(documentRef.activeElement.id, PolishConstants.Id.WalkOn);
+    assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.Draft);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.WalkOns), 'Active Walk-ons (1)');
+  });
+
+  it('returns focus to the walk-on input after Remove and keeps the scroll position', async () => {
+    const holder = {};
+    const { drawer, drawerEl, documentRef, calls } = createPolishDrawerHarness({
+      campaign: buildPolishCampaign({ activeWalkOns: [PolishConstants.Text.Innkeeper] }),
+      handlers: {
+        removeWalkOn: async () => {
+          holder.drawer.setCampaign(buildPolishCampaign({ activeWalkOns: [] }), { resetDraft: false });
+        },
+      },
+    });
+    holder.drawer = drawer;
+    drawer.setSceneCast([buildPolishCharacter(PolishConstants.Names.CharAnn, 'Ann')]);
+    readDrawerBody(drawerEl).scrollTop = PolishConstants.ScrollTop;
+    const removeButton = buttonsLabelled(drawerEl, PolishConstants.Label.Remove)[0];
+    removeButton.focus();
+    await removeButton.dispatchEvent(PolishConstants.Event.Click);
+
+    assert.deepEqual(calls.removeWalkOn, [[PolishConstants.Text.Innkeeper]]);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.WalkOns), 'Active Walk-ons (0)');
+    assert.equal(documentRef.activeElement.id, PolishConstants.Id.WalkOn);
+    assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
+  });
+
+  it('keeps a draft typed in the new campaign and frees the walk-on input when an add from the old campaign lands late', async () => {
+    const gate = createDeferred();
+    const { drawer, drawerEl } = createSceneHarness({ addWalkOn: () => gate.promise });
+    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.Innkeeper);
+    const pending = formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
+
+    drawer.setCampaign(buildPolishCampaign({ id: PolishConstants.CampaignId.Second }));
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).disabled, false);
+    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.NewDraft);
+
+    gate.resolve();
+    await pending;
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).value, PolishConstants.Text.NewDraft);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).disabled, false);
+  });
+});
+
+/**
+ * @param {object} body
+ * @returns {{status: number, body: object}}
+ */
+function jsonAnswer(body) {
+  return { status: 200, body };
+}
+
+/**
+ * @param {{shell: object}} harness
+ * @param {string} tabId
+ * @returns {Promise<void>}
+ * @throws {TypeError}
+ */
+async function openDrawerTab(harness, tabId) {
+  const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+  await drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${tabId}`).dispatchEvent(PolishConstants.Event.Click);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * @param {{shell: object}} harness
+ * @returns {string}
+ * @throws {TypeError}
+ */
+function readBannerText(harness) {
+  return harness.shell.querySelector(PolishConstants.Id.GlobalBanner).textContent;
+}
+
+const LateTurn = Object.freeze({
+  id: 'turn-a',
+  seq: 1,
+  role: TurnRole.Assistant,
+  mode: TurnMode.Normal,
+  sceneNumber: 1,
+  rawText: PolishConstants.Text.AlphaLine,
+  beats: Object.freeze([
+    Object.freeze({ id: 'beat-a', speakerType: SpeakerType.Narrator, characterId: null, speakerName: PolishConstants.Names.NarratorName, text: PolishConstants.Text.AlphaLine }),
+  ]),
+});
+
+/**
+ * @param {{path: string, search: URLSearchParams}} record
+ * @returns {{status: number, body: object} | null}
+ */
+function buildLateCampaignAnswer(record) {
+  if (record.path.endsWith(PolishConstants.Path.FindingsSuffix)) {
+    return jsonAnswer({ items: [], total: PolishConstants.FindingsLate, nextCursor: null });
+  }
+  if (record.path.endsWith(PolishConstants.Path.MemorySuffix)) {
+    const isRulings = record.search.get(PolishConstants.Query.Section) === PolishConstants.Section.Rulings;
+    return jsonAnswer({
+      items: [],
+      total: isRulings ? PolishConstants.RulingsLate : 0,
+      nextCursor: null,
+      section: record.search.get(PolishConstants.Query.Section),
+      dirty: false,
+      lastTurnSeq: 0,
+      turnsSinceScribe: 0,
+      counts: { subjects: PolishConstants.MemoryLate, facts: 0, relations: 0, threads: 0, rulings: 0 },
+    });
+  }
+  return null;
+}
+
+const SlowLoadCases = Object.freeze([
+  {
+    name: 'turns',
+    tab: PolishConstants.Tab.Scene,
+    matches: (record) => record.path.endsWith(PolishConstants.Path.TurnsSuffix),
+    assertClean: (harness) => {
+      assert.equal(harness.shell.querySelector(PolishConstants.Id.ChatView).textContent.includes(PolishConstants.Text.AlphaLine), false);
+    },
+  },
+  {
+    name: 'cast page',
+    tab: PolishConstants.Tab.Cast,
+    matches: (record) => record.path.endsWith(PolishConstants.CharactersSuffix) && record.search.get(PolishConstants.Query.Limit) === PolishConstants.Limit.Page,
+    assertClean: (harness) => {
+      assert.deepEqual(listCardNames(harness.shell.querySelector(PolishConstants.Id.Drawer)), [PolishConstants.Text.BetaName]);
+    },
+  },
+  {
+    name: 'scene cast',
+    tab: PolishConstants.Tab.Scene,
+    matches: (record) => record.path.endsWith(PolishConstants.CharactersSuffix) && record.search.get(PolishConstants.Query.Limit) === PolishConstants.Limit.Scene,
+    assertClean: (harness) => {
+      assert.deepEqual(listCardNames(harness.shell.querySelector(PolishConstants.Id.Drawer)), [PolishConstants.Text.BetaName]);
+    },
+  },
+  {
+    name: 'findings',
+    tab: PolishConstants.Tab.Scene,
+    matches: (record) => record.path.endsWith(PolishConstants.Path.FindingsSuffix),
+    assertClean: (harness) => {
+      const badge = harness.shell.querySelector(PolishConstants.Id.FindingsBadge);
+      assert.equal(badge.classList.contains(PolishConstants.Banner.Hidden), true);
+      assert.equal(badge.textContent, PolishConstants.Text.ZeroBadge);
+    },
+  },
+  {
+    name: 'memory',
+    tab: PolishConstants.Tab.Memory,
+    matches: (record) => record.path.endsWith(PolishConstants.Path.MemorySuffix) && record.search.get(PolishConstants.Query.Section) !== PolishConstants.Section.Rulings,
+    assertClean: (harness) => {
+      assert.equal(buttonsLabelled(harness.shell.querySelector(PolishConstants.Id.Drawer), PolishConstants.Heading.SubjectsEmpty).length, 1);
+    },
+  },
+  {
+    name: 'rulings',
+    tab: PolishConstants.Tab.Findings,
+    matches: (record) => record.path.endsWith(PolishConstants.Path.MemorySuffix) && record.search.get(PolishConstants.Query.Section) === PolishConstants.Section.Rulings,
+    assertClean: (harness) => {
+      assert.equal(findSectionTitle(harness.shell.querySelector(PolishConstants.Id.Drawer), PolishConstants.Heading.Rulings), PolishConstants.Heading.RulingsEmpty);
+    },
+  },
+]);
+
+describe('WorldsApp cast search, scene cast and campaign isolation (fake network)', () => {
+  it('searches the cast with q, loads more with the same q, and keeps the Scene tab on the full active cast', async () => {
+    const fullCast = buildNumberedCast(PolishConstants.FullCastSize);
+    const matches = fullCast.slice(0, PolishConstants.SceneCastSize);
+    const harness = createBrowserHarness({
+      routeOverride: (record) => {
+        if (record.method !== PolishConstants.Http.Get || record.path !== PolishConstants.Path.FirstCharacters) {
+          return null;
+        }
+        const after = record.search.get(PolishConstants.Query.After);
+        if (record.search.get(PolishConstants.Query.Limit) === PolishConstants.Limit.Scene) {
+          return after === null
+            ? jsonAnswer(buildCastPage(fullCast.slice(0, 50), { total: PolishConstants.FullCastSize, nextCursor: PolishConstants.Cursor.SceneSecond }))
+            : jsonAnswer(buildCastPage(fullCast.slice(50), { total: PolishConstants.FullCastSize }));
+        }
+        if (record.search.get(PolishConstants.Query.Text) === PolishConstants.Text.Ann) {
+          return after === null
+            ? jsonAnswer(buildCastPage(matches.slice(0, 25), { total: PolishConstants.SceneCastSize, nextCursor: PolishConstants.Cursor.Search }))
+            : jsonAnswer(buildCastPage(matches.slice(25), { total: PolishConstants.SceneCastSize }));
+        }
+        return jsonAnswer(buildCastPage(fullCast.slice(0, 25), { total: PolishConstants.FullCastSize, nextCursor: PolishConstants.Cursor.Plain }));
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await harness.shell.querySelector(PolishConstants.Id.InspectorToggle).dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `Cast Presence (${PolishConstants.FullCastSize})`);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, PolishConstants.FullCastSize);
+
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    assert.equal(readSectionTitle(drawerEl), `Cast (${PolishConstants.FullCastSize})`);
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, `  ${PolishConstants.Text.Ann} `);
+    await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+
+    const searchRequest = harness.requests.find((request) => {
+      return request.search.get(PolishConstants.Query.Text) === PolishConstants.Text.Ann
+        && request.search.get(PolishConstants.Query.Limit) === PolishConstants.Limit.Page
+        && request.search.get(PolishConstants.Query.After) === null;
+    });
+    assert.notEqual(searchRequest, undefined);
+    assert.equal(searchRequest.search.get(PolishConstants.Query.IncludeArchived), PolishConstants.Flag.False);
+    assert.equal(readSectionTitle(drawerEl), `Cast (${PolishConstants.SceneCastSize})`);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, 25);
+
+    await buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    const moreRequest = harness.requests.find((request) => request.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.Search);
+    assert.equal(moreRequest.search.get(PolishConstants.Query.Text), PolishConstants.Text.Ann);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, PolishConstants.SceneCastSize);
+    assert.equal(drawerEl.querySelector(PolishConstants.Selector.PagerFooter).textContent, `Showing ${PolishConstants.SceneCastSize} of ${PolishConstants.SceneCastSize}`);
+
+    await openDrawerTab(harness, PolishConstants.Tab.Scene);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `Cast Presence (${PolishConstants.FullCastSize})`);
+    assert.equal(readBannerText(harness), '');
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('drops a cast search that a newer cast refresh superseded, without a banner or an alert, and keeps the refresh result', async () => {
+    const gate = createDeferred();
+    const ann = buildPolishCharacter(PolishConstants.Names.CharAnn, PolishConstants.Text.Ann);
+    const bob = buildPolishCharacter(PolishConstants.Names.CharBob, PolishConstants.Names.Bob);
+    const searchRecords = [];
+    let archived = false;
+    const harness = createBrowserHarness({
+      routeOverride: async (record) => {
+        if (record.method === PolishConstants.Http.Get && record.path === PolishConstants.Path.FirstCharacters) {
+          if (record.search.get(PolishConstants.Query.Text) === PolishConstants.Text.Ann) {
+            searchRecords.push(record);
+            await gate.promise;
+            return jsonAnswer(buildCastPage([ann]));
+          }
+          return jsonAnswer(buildCastPage(archived ? [bob] : [ann, bob]));
+        }
+        if (record.method === PolishConstants.Http.Patch && record.path === `${PolishConstants.Path.FirstCharacters}/${PolishConstants.Names.CharAnn}`) {
+          archived = true;
+          return jsonAnswer({ ...ann, archived: true });
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.Ann, PolishConstants.Names.Bob]);
+
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Text.Ann);
+    const pendingSearch = formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    await waitUntil(() => searchRecords.length === 1);
+    await buttonsLabelled(drawerEl, PolishConstants.Label.Archive)[0].dispatchEvent(PolishConstants.Event.Click);
+    await pendingSearch;
+    gate.resolve();
+
+    assert.equal(searchRecords[0].signal.aborted, true);
+    assert.equal(readBannerText(harness), '');
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), []);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Names.Bob]);
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.CastOne);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search).length, 1);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  for (const slowCase of SlowLoadCases) {
+    it(`drops what campaign A returns late at its ${slowCase.name} request after campaign B was selected`, async () => {
+      const gate = createDeferred();
+      let armed = false;
+      let reached = false;
+      const harness = createBrowserHarness({
+        secondCampaign: true,
+        castItems: [buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)],
+        secondCastItems: [buildPolishCharacter(PolishConstants.Names.CharBeta, PolishConstants.Text.BetaName)],
+        turnsByCampaign: { [PolishConstants.CampaignId.First]: [LateTurn], [PolishConstants.CampaignId.Second]: [] },
+        routeOverride: async (record) => {
+          if (!armed || !record.path.startsWith(PolishConstants.Path.FirstCampaignPrefix)) {
+            return null;
+          }
+          if (slowCase.matches(record)) {
+            reached = true;
+            await gate.promise;
+          }
+          return buildLateCampaignAnswer(record);
+        },
+      });
+      await harness.app.init();
+      await openDrawerTab(harness, slowCase.tab);
+
+      armed = true;
+      const slowSelect = harness.app.selectCampaign(PolishConstants.CampaignId.First);
+      await waitUntil(() => reached);
+      await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+      gate.resolve();
+      await slowSelect;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      assert.equal(readBannerText(harness), '');
+      slowCase.assertClean(harness);
+      assert.equal(harness.shell.querySelector(PolishConstants.Id.FindingsBadge).classList.contains(PolishConstants.Banner.Hidden), true);
+      assert.deepEqual(harness.unexpected, []);
+    });
+  }
+
+  it('aborts the running cast request and empties the drawer when the last campaign is deleted', async () => {
+    const gate = createDeferred();
+    const searchRecords = [];
+    const harness = createBrowserHarness({
+      routeOverride: (record) => {
+        if (record.method === PolishConstants.Http.Get && record.path === PolishConstants.Path.FirstCharacters && record.search.get(PolishConstants.Query.Text) === PolishConstants.Names.ShortQuery) {
+          searchRecords.push(record);
+          return gate.promise.then(() => jsonAnswer(buildCastPage([])));
+        }
+        if (record.method === PolishConstants.Http.Delete && record.path === PolishConstants.Path.FirstCampaign) {
+          return jsonAnswer({});
+        }
+        return null;
+      },
+      castItems: [buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)],
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Names.ShortQuery);
+    const pendingSearch = formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    await waitUntil(() => searchRecords.length === 1);
+
+    const modalRoot = harness.shell.querySelector(PolishConstants.Id.ModalRoot);
+    await harness.shell.querySelector(PolishConstants.Id.EditCampaign).dispatchEvent(PolishConstants.Event.Click);
+    await findButton(modalRoot, PolishConstants.Label.Delete).dispatchEvent(PolishConstants.Event.Click);
+    await findButton(modalRoot, PolishConstants.Label.DeleteCampaign).dispatchEvent(PolishConstants.Event.Click);
+    await pendingSearch;
+    gate.resolve();
+
+    assert.equal(searchRecords[0].signal.aborted, true);
+    assert.equal(readBannerText(harness), '');
+    await openDrawerTab(harness, PolishConstants.Tab.Scene);
+    assert.ok(drawerEl.textContent.includes(PolishConstants.Message.NoCampaign));
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, 0);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('aborts a running search when the campaign changes, and shows the new campaign without an error or a stuck loading state', async () => {
+    const gate = createDeferred();
+    const searchRecords = [];
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      castItems: [buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)],
+      secondCastItems: [buildPolishCharacter(PolishConstants.Names.CharBeta, PolishConstants.Text.BetaName)],
+      routeOverride: (record) => {
+        if (record.method === PolishConstants.Http.Get && record.path === PolishConstants.Path.FirstCharacters && record.search.get(PolishConstants.Query.Text) === PolishConstants.Text.Ann) {
+          searchRecords.push(record);
+          return gate.promise.then(() => jsonAnswer(buildCastPage([])));
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Text.Ann);
+    const pendingSearch = formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    await waitUntil(() => searchRecords.length === 1);
+
+    await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    await pendingSearch;
+    gate.resolve();
+
+    assert.equal(searchRecords[0].signal.aborted, true);
+    assert.equal(readBannerText(harness), '');
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), []);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.BetaName]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`).value, '');
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search).length, 1);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Clear).length, 0);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('shows a real load error in the banner and a real search error in the Cast tab, with the committed query kept', async () => {
+    let armed = false;
+    const harness = createBrowserHarness({
+      routeOverride: (record) => {
+        if (armed && record.path === `${PolishConstants.Path.FirstCampaign}${PolishConstants.Path.TurnsSuffix}`) {
+          return { status: 500, body: { error: PolishConstants.Message.TurnsExploded } };
+        }
+        if (record.method === PolishConstants.Http.Get && record.path === PolishConstants.Path.FirstCharacters && record.search.get(PolishConstants.Query.Text) === PolishConstants.Names.BoomQuery) {
+          return { status: 500, body: { error: PolishConstants.Message.SearchExploded } };
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+    assert.equal(readBannerText(harness), '');
+
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Text.Ann);
+    await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Clear).length, 1);
+
+    await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Names.BoomQuery);
+    await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.SearchExploded]);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Clear).length, 1);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search)[0].disabled, false);
+    assert.equal(readBannerText(harness), '');
+
+    armed = true;
+    await harness.app.selectCampaign(PolishConstants.CampaignId.First);
+    assert.equal(readBannerText(harness), PolishConstants.Message.TurnsExploded);
+    assert.equal(harness.shell.querySelector(PolishConstants.Id.GlobalBanner).classList.contains(PolishConstants.Banner.Danger), true);
+  });
+});
+
+const BetaTurn = Object.freeze({
+  ...LateTurn,
+  id: PolishConstants.Names.TurnBeta,
+  rawText: PolishConstants.Text.BetaLine,
+  beats: Object.freeze([
+    Object.freeze({
+      id: PolishConstants.Names.BeatBeta,
+      speakerType: SpeakerType.Narrator,
+      characterId: null,
+      speakerName: PolishConstants.Names.NarratorName,
+      text: PolishConstants.Text.BetaLine,
+    }),
+  ]),
+});
+
+/**
+ * @param {{requests: Array<{path: string, search: URLSearchParams}>}} harness
+ * @param {string} suffix
+ * @param {string | null} section
+ * @returns {boolean}
+ */
+function hasSecondCampaignRequest(harness, suffix, section) {
+  return harness.requests.some((request) => {
+    return request.path.startsWith(PolishConstants.Path.SecondCampaignPrefix)
+      && request.path.endsWith(suffix)
+      && (section === null || request.search.get(PolishConstants.Query.Section) === section);
+  });
+}
+
+/**
+ * @returns {Promise<void>}
+ */
+async function settleApp() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * @returns {{created: boolean, malformedTurns: boolean, armed: boolean, reached: boolean, down: boolean, findingsDown: boolean, holdCast: boolean, castHeld: boolean, castGate: {promise: Promise<unknown>, resolve: Function}}}
+ */
+function createLoadRaceState() {
+  return {
+    created: false,
+    malformedTurns: false,
+    armed: false,
+    reached: false,
+    down: false,
+    findingsDown: false,
+    holdCast: false,
+    castHeld: false,
+    castGate: createDeferred(),
+  };
+}
+
+/**
+ * @param {{gate: {promise: Promise<unknown>}, state: {created: boolean, malformedTurns: boolean, armed: boolean, reached: boolean, down: boolean, findingsDown: boolean, holdCast: boolean, castHeld: boolean, castGate: {promise: Promise<unknown>}}}} options
+ * @returns {object}
+ * @throws {TypeError}
+ */
+function createLoadRaceHarness({ gate, state }) {
+  const beta = buildPolishCharacter(PolishConstants.Names.CharBeta, PolishConstants.Text.BetaName);
+  const betty = buildPolishCharacter(PolishConstants.Names.CharBetty, PolishConstants.Text.Betty);
+  const newbie = buildPolishCharacter(PolishConstants.Names.CharNew, PolishConstants.Names.NewbieName);
+  return createBrowserHarness({
+    secondCampaign: true,
+    castItems: [buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)],
+    turnsByCampaign: {
+      [PolishConstants.CampaignId.First]: [],
+      [PolishConstants.CampaignId.Second]: [BetaTurn],
+    },
+    routeOverride: async (record) => {
+      if (record.method === PolishConstants.Http.Get && record.path === PolishConstants.Path.SecondCharacters) {
+        if (state.holdCast) {
+          state.castHeld = true;
+          await state.castGate.promise;
+        }
+        if (state.down) {
+          return { status: 500, body: { error: PolishConstants.Message.CastDown } };
+        }
+        return jsonAnswer(buildCastPage(state.created ? [beta, betty, newbie] : [beta, betty]));
+      }
+      if (record.method === PolishConstants.Http.Post && record.path === PolishConstants.Path.SecondCharacters) {
+        state.created = true;
+        return jsonAnswer({ ...newbie, warnings: [] });
+      }
+      if (state.malformedTurns && record.path === `${PolishConstants.Path.SecondCampaign}${PolishConstants.Path.TurnsSuffix}`) {
+        return jsonAnswer({ items: null, total: 0, nextCursor: null });
+      }
+      if (state.findingsDown && record.path.startsWith(PolishConstants.Path.SecondCampaignPrefix) && record.path.endsWith(PolishConstants.Path.FindingsSuffix)) {
+        return { status: 500, body: { error: PolishConstants.Message.FindingsDown } };
+      }
+      if (state.armed && record.path.startsWith(PolishConstants.Path.SecondCampaignPrefix) && record.path.endsWith(PolishConstants.Path.TurnsSuffix)) {
+        state.reached = true;
+        await gate.promise;
+      }
+      return null;
+    },
+  });
+}
+
+const LoadRefreshCases = Object.freeze([
+  {
+    name: 'a Scene tab click',
+    prepTab: PolishConstants.Tab.Cast,
+    expectedNames: [PolishConstants.Text.BetaName, PolishConstants.Text.Betty],
+    trigger: async (harness) => {
+      await openDrawerTab(harness, PolishConstants.Tab.Scene);
+    },
+  },
+  {
+    name: 'a Cast tab click',
+    prepTab: PolishConstants.Tab.Scene,
+    expectedNames: [PolishConstants.Text.BetaName, PolishConstants.Text.Betty],
+    trigger: async (harness) => {
+      await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    },
+  },
+  {
+    name: 'the top-bar Scene pill',
+    prepTab: PolishConstants.Tab.Cast,
+    expectedNames: [PolishConstants.Text.BetaName, PolishConstants.Text.Betty],
+    trigger: async (harness) => {
+      await harness.shell.querySelector(PolishConstants.Id.ScenePill).dispatchEvent(PolishConstants.Event.Click);
+      await settleApp();
+    },
+  },
+]);
+
+describe('WorldsApp campaign load next to cast refreshes (fake network)', () => {
+  for (const refreshCase of LoadRefreshCases) {
+    it(`still delivers the new campaign's turns, findings, memory and rulings when ${refreshCase.name} starts a cast refresh during the load`, async () => {
+      const gate = createDeferred();
+      const state = createLoadRaceState();
+      const harness = createLoadRaceHarness({ gate, state });
+      await harness.app.init();
+      await openDrawerTab(harness, refreshCase.prepTab);
+
+      state.armed = true;
+      const slowSelect = harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+      await waitUntil(() => state.reached);
+      await refreshCase.trigger(harness);
+      gate.resolve();
+      await slowSelect;
+      await settleApp();
+
+      assert.equal(harness.shell.querySelector(PolishConstants.Id.ChatView).textContent.includes(PolishConstants.Text.BetaLine), true);
+      assert.equal(hasSecondCampaignRequest(harness, PolishConstants.Path.FindingsSuffix, null), true);
+      assert.equal(hasSecondCampaignRequest(harness, PolishConstants.Path.MemorySuffix, PolishConstants.Section.Subjects), true);
+      assert.equal(hasSecondCampaignRequest(harness, PolishConstants.Path.MemorySuffix, PolishConstants.Section.Rulings), true);
+      assert.deepEqual(listCardNames(harness.shell.querySelector(PolishConstants.Id.Drawer)), refreshCase.expectedNames);
+      assert.equal(readBannerText(harness), '');
+      assert.deepEqual(harness.unexpected, []);
+    });
+  }
+});
+
+/**
+ * @param {{ignoreAbortForOverride?: boolean, downAfterArchive?: boolean}} [options]
+ * @returns {{harness: object, state: {gate: {promise: Promise<unknown>, resolve: Function}, searchRecords: Array<object>, archived: boolean, down: boolean}}}
+ * @throws {TypeError}
+ */
+function createSupersedeHarness({ ignoreAbortForOverride = false, downAfterArchive = false } = {}) {
+  const ann = buildPolishCharacter(PolishConstants.Names.CharAnn, PolishConstants.Text.Ann);
+  const bob = buildPolishCharacter(PolishConstants.Names.CharBob, PolishConstants.Names.Bob);
+  const state = { gate: createDeferred(), searchRecords: [], archived: false, down: false };
+  const harness = createBrowserHarness({
+    ignoreAbortForOverride,
+    routeOverride: async (record) => {
+      if (record.method === PolishConstants.Http.Get && record.path === PolishConstants.Path.FirstCharacters) {
+        if (record.search.get(PolishConstants.Query.Text) === PolishConstants.Text.Ann) {
+          state.searchRecords.push(record);
+          await state.gate.promise;
+          return jsonAnswer(buildCastPage([ann]));
+        }
+        if (state.down) {
+          return { status: 500, body: { error: PolishConstants.Message.CastDown } };
+        }
+        return jsonAnswer(buildCastPage(state.archived ? [bob] : [ann, bob]));
+      }
+      if (record.method === PolishConstants.Http.Patch && record.path === `${PolishConstants.Path.FirstCharacters}/${PolishConstants.Names.CharAnn}`) {
+        state.archived = true;
+        state.down = downAfterArchive;
+        return jsonAnswer({ ...ann, archived: true });
+      }
+      return null;
+    },
+  });
+  return { harness, state };
+}
+
+/**
+ * @param {{harness: object, state: {searchRecords: Array<object>}}} setup
+ * @returns {Promise<{drawerEl: object, pendingSearch: Promise<void>}>}
+ * @throws {TypeError}
+ */
+async function startSupersededSearch({ harness, state }) {
+  await harness.app.init();
+  const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+  await openDrawerTab(harness, PolishConstants.Tab.Cast);
+  await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Text.Ann);
+  const pendingSearch = formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+  await waitUntil(() => state.searchRecords.length === 1);
+  return { drawerEl, pendingSearch };
+}
+
+describe('Superseded cast requests (fake network)', () => {
+  it('drops the late answer of a superseded refresh that the network did not abort', async () => {
+    const setup = createSupersedeHarness({ ignoreAbortForOverride: true });
+    const { drawerEl, pendingSearch } = await startSupersededSearch(setup);
+    await buttonsLabelled(drawerEl, PolishConstants.Label.Archive)[0].dispatchEvent(PolishConstants.Event.Click);
+    setup.state.gate.resolve();
+    await pendingSearch;
+
+    assert.equal(setup.state.searchRecords[0].signal.aborted, true);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Names.Bob]);
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.CastOne);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search).length, 1);
+  });
+
+  it('shows the committed query again when a newer refresh dropped the search', async () => {
+    const setup = createSupersedeHarness();
+    const { drawerEl, pendingSearch } = await startSupersededSearch(setup);
+    await buttonsLabelled(drawerEl, PolishConstants.Label.Archive)[0].dispatchEvent(PolishConstants.Event.Click);
+    await pendingSearch;
+    setup.state.gate.resolve();
+
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`).value, '');
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Clear).length, 0);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Names.Bob]);
+  });
+
+  const FailedSupersedeCases = Object.freeze([
+    {
+      name: 'an archive click whose refresh answers 500',
+      downAfterArchive: true,
+      trigger: async (harness, drawerEl) => {
+        await buttonsLabelled(drawerEl, PolishConstants.Label.Archive)[0].dispatchEvent(PolishConstants.Event.Click);
+      },
+    },
+    {
+      name: 'a tab switch whose refresh answers 500',
+      downAfterArchive: false,
+      trigger: async (harness) => {
+        await openDrawerTab(harness, PolishConstants.Tab.Scene);
+      },
+    },
+  ]);
+
+  for (const failedCase of FailedSupersedeCases) {
+    it(`leaves the Cast tab usable after a search was superseded by ${failedCase.name}`, async () => {
+      const setup = createSupersedeHarness({ downAfterArchive: failedCase.downAfterArchive });
+      const { drawerEl, pendingSearch } = await startSupersededSearch(setup);
+      setup.state.down = !failedCase.downAfterArchive;
+      await failedCase.trigger(setup.harness, drawerEl);
+      await pendingSearch;
+      setup.state.gate.resolve();
+      await openDrawerTab(setup.harness, PolishConstants.Tab.Cast);
+
+      assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Loading).length, 0);
+      assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search).length, 1);
+      assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`).disabled, false);
+      await typeInto(drawerEl, PolishConstants.Id.CastSearch, PolishConstants.Names.Bob);
+      await formOf(drawerEl, PolishConstants.Id.CastSearch).dispatchEvent(PolishConstants.Event.Submit);
+      assert.equal(
+        setup.harness.requests.filter((request) => request.search.get(PolishConstants.Query.Text) === PolishConstants.Names.Bob).length,
+        1,
+      );
+    });
+  }
+});
+
+const NewestAnswerCases = Object.freeze([
+  {
+    name: 'findings',
+    tab: PolishConstants.Tab.Scene,
+    matches: (record) => record.path.endsWith(PolishConstants.Path.FindingsSuffix),
+    answer: (total) => ({ items: [], total, nextCursor: null }),
+    assertFresh: (harness) => {
+      assert.equal(harness.shell.querySelector(PolishConstants.Id.FindingsBadge).textContent, String(PolishConstants.FreshTotal));
+      assert.equal(
+        harness.shell.querySelector(PolishConstants.Id.Drawer).querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Findings}`).textContent,
+        `${PolishConstants.TabLabel.Findings}${PolishConstants.FreshTotal}`,
+      );
+    },
+  },
+  {
+    name: 'memory',
+    tab: PolishConstants.Tab.Memory,
+    matches: (record) => record.path.endsWith(PolishConstants.Path.MemorySuffix) && record.search.get(PolishConstants.Query.Section) !== PolishConstants.Section.Rulings,
+    answer: (total) => ({
+      items: [],
+      total: 0,
+      nextCursor: null,
+      section: PolishConstants.Section.Subjects,
+      dirty: false,
+      lastTurnSeq: 0,
+      turnsSinceScribe: 0,
+      counts: { subjects: total, facts: 0, relations: 0, threads: 0, rulings: 0 },
+    }),
+    assertFresh: (harness) => {
+      const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+      assert.equal(buttonsLabelled(drawerEl, `Subjects (${PolishConstants.FreshTotal})`).length, 1);
+    },
+  },
+  {
+    name: 'rulings',
+    tab: PolishConstants.Tab.Findings,
+    matches: (record) => record.path.endsWith(PolishConstants.Path.MemorySuffix) && record.search.get(PolishConstants.Query.Section) === PolishConstants.Section.Rulings,
+    answer: (total) => ({ items: [], total, nextCursor: null, section: PolishConstants.Section.Rulings }),
+    assertFresh: (harness) => {
+      const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+      assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.Rulings), `${PolishConstants.Heading.Rulings} (${PolishConstants.FreshTotal})`);
+    },
+  },
+]);
+
+describe('WorldsApp keeps the newest answer (fake network)', () => {
+  for (const answerCase of NewestAnswerCases) {
+    it(`keeps the second load's ${answerCase.name} when the first load of the same campaign answers last (A, B, A)`, async () => {
+      const gate = createDeferred();
+      let armed = false;
+      let calls = 0;
+      let reached = false;
+      const harness = createBrowserHarness({
+        secondCampaign: true,
+        routeOverride: async (record) => {
+          if (!armed || !record.path.startsWith(PolishConstants.Path.FirstCampaignPrefix) || !answerCase.matches(record)) {
+            return null;
+          }
+          calls += 1;
+          if (calls === 1) {
+            reached = true;
+            await gate.promise;
+            return jsonAnswer(answerCase.answer(PolishConstants.StaleTotal));
+          }
+          return jsonAnswer(answerCase.answer(PolishConstants.FreshTotal));
+        },
+      });
+      await harness.app.init();
+      await openDrawerTab(harness, answerCase.tab);
+
+      armed = true;
+      const firstLoad = harness.app.selectCampaign(PolishConstants.CampaignId.First);
+      await waitUntil(() => reached);
+      await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+      await harness.app.selectCampaign(PolishConstants.CampaignId.First);
+      gate.resolve();
+      await firstLoad;
+      await settleApp();
+
+      answerCase.assertFresh(harness);
+      assert.equal(readBannerText(harness), '');
+    });
+  }
+});
+
+describe('WorldsApp Load more and the Location draft (fake network)', () => {
+  const alphas = buildNumberedCast(PolishConstants.SceneCastSize);
+
+  /**
+   * @param {{gate: {promise: Promise<unknown>}}} options
+   * @returns {object}
+   * @throws {TypeError}
+   */
+  function createLoadMoreHarness({ gate }) {
+    return createBrowserHarness({
+      secondCampaign: true,
+      secondCastItems: [buildPolishCharacter(PolishConstants.Names.CharBeta, PolishConstants.Text.BetaName)],
+      routeOverride: async (record) => {
+        if (record.method === PolishConstants.Http.Patch && record.path.startsWith(`${PolishConstants.Path.FirstCharacters}/`)) {
+          return jsonAnswer({ id: PolishConstants.Names.CharLead, isPlayer: false });
+        }
+        if (record.method !== PolishConstants.Http.Get || record.path !== PolishConstants.Path.FirstCharacters) {
+          return null;
+        }
+        if (record.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First) {
+          await gate.promise;
+          return jsonAnswer(buildCastPage(alphas.slice(25), { total: PolishConstants.SceneCastSize }));
+        }
+        if (record.search.get(PolishConstants.Query.Limit) === PolishConstants.Limit.Scene) {
+          return jsonAnswer(buildCastPage(alphas));
+        }
+        return jsonAnswer(buildCastPage(alphas.slice(0, 25), { total: PolishConstants.SceneCastSize, nextCursor: PolishConstants.Cursor.First }));
+      },
+    });
+  }
+
+  it('drops a Load more page that lands after another campaign was selected', async () => {
+    const gate = createDeferred();
+    const harness = createLoadMoreHarness({ gate });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    const pendingMore = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => harness.requests.some((request) => request.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First));
+
+    await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    gate.resolve();
+    await pendingMore;
+    await settleApp();
+
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.BetaName]);
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.CastOne);
+  });
+
+  it('drops a Load more page that lands after a newer cast refresh in the same campaign', async () => {
+    const gate = createDeferred();
+    const harness = createLoadMoreHarness({ gate });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    const pendingMore = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => harness.requests.some((request) => request.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First));
+
+    await buttonsLabelled(drawerEl, PolishConstants.Label.Archive)[0].dispatchEvent(PolishConstants.Event.Click);
+    gate.resolve();
+    await pendingMore;
+    await settleApp();
+
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, 25);
+    assert.equal(listCardNames(drawerEl).includes(PolishConstants.Text.TailName), false);
+  });
+
+  it('keeps an unsaved Location draft across a presence change, a walk-on add and a walk-on remove sent to the server', async () => {
+    const harness = createBrowserHarness({
+      castItems: [buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)],
+      campaignPatchHandler: (request) => ({
+        status: 200,
+        body: { ...BrowserCampaign, sceneState: request.body.sceneState },
+      }),
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await typeInto(drawerEl, PolishConstants.Id.Location, PolishConstants.Text.UnsavedLocation);
+
+    /**
+     * @returns {Array<object>}
+     */
+    const patches = () => harness.requests.filter((request) => request.method === PolishConstants.Http.Patch);
+    await drawerEl.querySelector(`#${PolishConstants.Id.PresencePrefix}${PolishConstants.Names.CharAlpha}-${PolishConstants.Mode.Present}`).dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(patches().length, 1);
+    assert.deepEqual(patches()[0].body.sceneState.presentIds, [PolishConstants.Names.CharAlpha]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.UnsavedLocation);
+
+    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.Innkeeper);
+    await formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
+    assert.equal(patches().length, 2);
+    assert.deepEqual(patches()[1].body.sceneState.activeWalkOns, [PolishConstants.Text.Innkeeper]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.UnsavedLocation);
+
+    await buttonsLabelled(drawerEl, PolishConstants.Label.Remove)[0].dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(patches().length, 3);
+    assert.deepEqual(patches()[2].body.sceneState.activeWalkOns, []);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.UnsavedLocation);
+    assert.deepEqual(harness.unexpected, []);
+  });
+});
+
+describe('Scene cast order across presence changes', () => {
+  /**
+   * @returns {Promise<{drawer: InspectorDrawer, drawerEl: object, documentRef: object, namesBefore: Array<string>, pillId: string}>}
+   * @throws {TypeError}
+   */
+  async function clickPresentOnLastCard() {
+    const holder = {};
+    const harness = createPolishDrawerHarness({
+      handlers: {
+        presence: async (characterId) => {
+          holder.drawer.setCampaign(buildPolishCampaign({ presentIds: [characterId] }), { resetDraft: false });
+        },
+        addWalkOn: async (name) => {
+          holder.drawer.setCampaign(
+            buildPolishCampaign({ presentIds: [PolishConstants.Names.CharLast], activeWalkOns: [name] }),
+            { resetDraft: false },
+          );
+        },
+        removeWalkOn: async () => {
+          holder.drawer.setCampaign(buildPolishCampaign({ presentIds: [PolishConstants.Names.CharLast] }), { resetDraft: false });
+        },
+      },
+    });
+    holder.drawer = harness.drawer;
+    harness.drawer.setSceneCast(buildNumberedCast(PolishConstants.SceneCastSize));
+    const namesBefore = listCardNames(harness.drawerEl);
+    readDrawerBody(harness.drawerEl).scrollTop = PolishConstants.ScrollTop;
+    const pillId = `${PolishConstants.Id.PresencePrefix}${PolishConstants.Names.CharLast}-${PolishConstants.Mode.Present}`;
+    const pill = harness.drawerEl.querySelector(`#${pillId}`);
+    pill.focus();
+    await pill.dispatchEvent(PolishConstants.Event.Click);
+    return { ...harness, namesBefore, pillId };
+  }
+
+  it('keeps the clicked card in place, shows its new state there, and keeps scroll and focus', async () => {
+    const { drawerEl, documentRef, namesBefore, pillId } = await clickPresentOnLastCard();
+
+    assert.deepEqual(listCardNames(drawerEl), namesBefore);
+    assert.equal(listCardNames(drawerEl).at(-1), PolishConstants.Text.LastName);
+    assert.equal(drawerEl.querySelector(`#${pillId}`).classList.contains(PolishConstants.ActiveClass), true);
+    assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
+    assert.equal(documentRef.activeElement.id, pillId);
+  });
+
+  it('puts the card first when the Scene tab is entered again or the drawer is reopened on it', async () => {
+    const { drawer, drawerEl } = await clickPresentOnLastCard();
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setTab(PolishConstants.Tab.Scene);
+    assert.equal(listCardNames(drawerEl)[0], PolishConstants.Text.LastName);
+
+    const reopened = await clickPresentOnLastCard();
+    reopened.drawer.setOpen(false);
+    reopened.drawer.setOpen(true);
+    assert.equal(listCardNames(reopened.drawerEl)[0], PolishConstants.Text.LastName);
+  });
+
+  it('keeps the order when a delivery brings the same characters', async () => {
+    const { drawer, drawerEl, namesBefore } = await clickPresentOnLastCard();
+    drawer.setSceneCast(buildNumberedCast(PolishConstants.SceneCastSize));
+    assert.deepEqual(listCardNames(drawerEl), namesBefore);
+  });
+
+  it('puts the card first when a delivery adds a character or swaps one for another', async () => {
+    const added = await clickPresentOnLastCard();
+    added.drawer.setSceneCast([...buildNumberedCast(PolishConstants.SceneCastSize), buildPolishCharacter(PolishConstants.Names.CharAnn, PolishConstants.Text.Ann)]);
+    assert.equal(listCardNames(added.drawerEl)[0], PolishConstants.Text.LastName);
+
+    const swapped = await clickPresentOnLastCard();
+    swapped.drawer.setSceneCast([...buildNumberedCast(PolishConstants.SceneCastSize - 1), buildPolishCharacter(PolishConstants.Names.CharAnn, PolishConstants.Text.Ann)]);
+    assert.equal(listCardNames(swapped.drawerEl)[0], PolishConstants.Text.Ann);
+  });
+
+  it('puts the card first when the filter text changes or is cleared', async () => {
+    const { drawerEl } = await clickPresentOnLastCard();
+    await typeInto(drawerEl, PolishConstants.Id.SceneSearch, PolishConstants.Text.NameFilter);
+    assert.equal(listCardNames(drawerEl)[0], PolishConstants.Text.LastName);
+
+    const cleared = await clickPresentOnLastCard();
+    await typeInto(cleared.drawerEl, PolishConstants.Id.SceneSearch, PolishConstants.Text.NameFilter);
+    await typeInto(cleared.drawerEl, PolishConstants.Id.SceneSearch, '');
+    assert.equal(listCardNames(cleared.drawerEl)[0], PolishConstants.Text.LastName);
+  });
+
+  it('puts the card first after a switch to another campaign and back with the cast delivered again', async () => {
+    const { drawer, drawerEl } = await clickPresentOnLastCard();
+    drawer.setCampaign(buildPolishCampaign({ id: PolishConstants.CampaignId.Second }));
+    drawer.setCampaign(buildPolishCampaign({ presentIds: [PolishConstants.Names.CharLast] }));
+    drawer.setSceneCast(buildNumberedCast(PolishConstants.SceneCastSize));
+    assert.equal(listCardNames(drawerEl)[0], PolishConstants.Text.LastName);
+  });
+
+  it('moves no card for a walk-on add or remove', async () => {
+    const { drawerEl, namesBefore } = await clickPresentOnLastCard();
+    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.Innkeeper);
+    await formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
+    assert.deepEqual(listCardNames(drawerEl), namesBefore);
+
+    await buttonsLabelled(drawerEl, PolishConstants.Label.Remove)[0].dispatchEvent(PolishConstants.Event.Click);
+    assert.deepEqual(listCardNames(drawerEl), namesBefore);
+  });
+});
+
+describe('Scene cast loading and failure lines (fake network)', () => {
+  /**
+   * @param {object} drawerEl
+   * @returns {Array<string>}
+   */
+  function readAlertTexts(drawerEl) {
+    return drawerEl.querySelectorAll(PolishConstants.Selector.Alert).map((alertBox) => alertBox.textContent);
+  }
+
+  it('shows Loading cast... without a count while a campaign loads, and No active characters only once it is ready', async () => {
+    const gate = createDeferred();
+    let armed = false;
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      castItems: [buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)],
+      secondCastItems: [],
+      routeOverride: async (record) => {
+        if (armed && record.path.startsWith(PolishConstants.Path.SecondCampaignPrefix)) {
+          await gate.promise;
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (1)`);
+
+    armed = true;
+    const slowSelect = harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    await waitUntil(() => harness.requests.some((request) => request.path.startsWith(PolishConstants.Path.SecondCampaignPrefix)));
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), PolishConstants.Heading.CastPresence);
+    assert.deepEqual(readAlertTexts(drawerEl), [PolishConstants.Message.CastLoading]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.SceneSearch}`), null);
+    assert.equal(drawerEl.textContent.includes(PolishConstants.Message.NoCharacters), false);
+
+    gate.resolve();
+    await slowSelect;
+    await settleApp();
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (0)`);
+    assert.equal(drawerEl.textContent.includes(PolishConstants.Message.NoCharacters), true);
+    assert.equal(drawerEl.textContent.includes(PolishConstants.Message.CastLoading), false);
+  });
+
+  it('shows Cast could not be loaded. and the banner after a failed load, and the cast after a later successful refresh', async () => {
+    let failing = false;
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      secondCastItems: [buildPolishCharacter(PolishConstants.Names.CharBeta, PolishConstants.Text.BetaName)],
+      routeOverride: (record) => {
+        if (failing && record.path === PolishConstants.Path.SecondCharacters) {
+          return { status: 500, body: { error: PolishConstants.Message.CastExploded } };
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+
+    failing = true;
+    await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    assert.equal(readBannerText(harness), PolishConstants.Message.CastExploded);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), PolishConstants.Heading.CastPresence);
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.CastFailed]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.SceneSearch}`), null);
+
+    failing = false;
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    await openDrawerTab(harness, PolishConstants.Tab.Scene);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (1)`);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.BetaName]);
+    assert.equal(drawerEl.textContent.includes(PolishConstants.Message.CastFailed), false);
+  });
+
+  it('leaves a delivered cast on screen when a later refresh fails', async () => {
+    let failing = false;
+    const harness = createBrowserHarness({
+      castItems: [buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)],
+      routeOverride: (record) => {
+        if (failing && record.path === PolishConstants.Path.FirstCharacters) {
+          return { status: 500, body: { error: PolishConstants.Message.CastExploded } };
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+
+    failing = true;
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    await openDrawerTab(harness, PolishConstants.Tab.Scene);
+    assert.equal(readBannerText(harness), PolishConstants.Message.CastExploded);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (1)`);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.AlphaName]);
+    assert.equal(drawerEl.textContent.includes(PolishConstants.Message.CastFailed), false);
+  });
+});
+
+describe('Cast tab during a campaign load (fake network)', () => {
+  /**
+   * @param {{failCast: boolean}} options
+   * @returns {Promise<{harness: object, drawerEl: object, gate: {resolve: Function}, slowSelect: Promise<void>}>}
+   * @throws {TypeError}
+   */
+  async function startSlowSwitch({ failCast }) {
+    const gate = createDeferred();
+    let armed = false;
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      castItems: [buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)],
+      secondCastItems: [buildPolishCharacter(PolishConstants.Names.CharBeta, PolishConstants.Text.BetaName)],
+      routeOverride: async (record) => {
+        if (!armed || !record.path.startsWith(PolishConstants.Path.SecondCampaignPrefix)) {
+          return null;
+        }
+        await gate.promise;
+        if (failCast && record.path === PolishConstants.Path.SecondCharacters) {
+          return { status: 500, body: { error: PolishConstants.Message.CastDown } };
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.AlphaName]);
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.CastOne);
+
+    armed = true;
+    const slowSelect = harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    await waitUntil(() => harness.requests.some((request) => request.path.startsWith(PolishConstants.Path.SecondCampaignPrefix)));
+    return { harness, drawerEl, gate, slowSelect };
+  }
+
+  it('empties the Cast tab and shows Loading cast... until the new campaign delivers its cast', async () => {
+    const { harness, drawerEl, gate, slowSelect } = await startSlowSwitch({ failCast: false });
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.Cast);
+    assert.deepEqual(drawerEl.querySelectorAll(PolishConstants.Selector.Alert).map((alertBox) => alertBox.textContent), [PolishConstants.Message.CastLoading]);
+    assert.deepEqual(listCardNames(drawerEl), []);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`), null);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`), null);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.AddCharacter).length, 1);
+
+    gate.resolve();
+    await slowSelect;
+    await settleApp();
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.BetaName]);
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.CastOne);
+    assert.notEqual(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`), null);
+    assert.notEqual(drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`), null);
+    assert.equal(readBannerText(harness), '');
+  });
+
+  it('shows Cast could not be loaded. and none of the old cards when the new campaign fails to load', async () => {
+    const { drawerEl, gate, slowSelect } = await startSlowSwitch({ failCast: true });
+    gate.resolve();
+    await slowSelect;
+    await settleApp();
+
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.Cast);
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.CastFailed]);
+    assert.deepEqual(listCardNames(drawerEl), []);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`), null);
+  });
+
+  it('shows Cast could not be loaded. when the refresh a load made way for fails, and the cast after a later successful refresh', async () => {
+    const gate = createDeferred();
+    const state = createLoadRaceState();
+    const harness = createLoadRaceHarness({ gate, state });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Scene);
+
+    state.armed = true;
+    const slowSelect = harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    await waitUntil(() => state.reached);
+    state.down = true;
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    gate.resolve();
+    await slowSelect;
+    await settleApp();
+    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.CastFailed]);
+    assert.deepEqual(listCardNames(drawerEl), []);
+
+    state.down = false;
+    await openDrawerTab(harness, PolishConstants.Tab.Scene);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.BetaName, PolishConstants.Text.Betty]);
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.CastTwo);
+  });
+
+  it('does not call the cast failed when the load fails at findings while its cast refresh is still open', async () => {
+    const gate = createDeferred();
+    const state = createLoadRaceState();
+    const harness = createLoadRaceHarness({ gate, state });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+
+    state.armed = true;
+    const slowSelect = harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    await waitUntil(() => state.reached);
+    state.holdCast = true;
+    void harness.shell.querySelector(PolishConstants.Id.ScenePill).dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.castHeld);
+    state.findingsDown = true;
+    gate.resolve();
+    await slowSelect;
+    await settleApp();
+
+    assert.equal(readBannerText(harness), PolishConstants.Message.FindingsDown);
+    assert.equal(drawerEl.textContent.includes(PolishConstants.Message.CastFailed), false);
+    assert.equal(drawerEl.textContent.includes(PolishConstants.Message.CastLoading), true);
+
+    state.castGate.resolve();
+    await settleApp();
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (2)`);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.BetaName, PolishConstants.Text.Betty]);
+  });
+});
+
+describe('Include archived after a dropped reload and the lists after a superseded Load more (fake network)', () => {
+  const liveCast = buildNumberedCast(PolishConstants.SceneCastSize);
+  const goneCharacter = buildPolishCharacter(PolishConstants.Names.CharAnn, PolishConstants.Text.GoneName, { archived: true });
+
+  for (const refreshDown of [true, false]) {
+    it(`puts the checkbox and the list back when the reload is dropped behind a superseding refresh that ${refreshDown ? 'fails' : 'succeeds'}`, async () => {
+      const state = { down: false, reloadGate: createDeferred(), reloadHeld: false };
+      const harness = createBrowserHarness({
+        castItems: liveCast,
+        routeOverride: async (record) => {
+          if (record.method !== PolishConstants.Http.Get || record.path !== PolishConstants.Path.FirstCharacters) {
+            return null;
+          }
+          const includesArchived = record.search.get(PolishConstants.Query.IncludeArchived) === PolishConstants.Flag.True;
+          if (includesArchived && record.search.get(PolishConstants.Query.Limit) === PolishConstants.Limit.Page) {
+            state.reloadHeld = true;
+            await state.reloadGate.promise;
+            return jsonAnswer(buildCastPage([...liveCast.slice(0, 25), goneCharacter], { total: PolishConstants.SceneCastSize + 1 }));
+          }
+          if (state.down) {
+            return { status: 500, body: { error: PolishConstants.Message.CastDown } };
+          }
+          if (record.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First) {
+            return jsonAnswer(buildCastPage(liveCast.slice(25), { total: PolishConstants.SceneCastSize }));
+          }
+          if (record.search.get(PolishConstants.Query.Limit) === PolishConstants.Limit.Scene) {
+            return jsonAnswer(buildCastPage(liveCast));
+          }
+          return jsonAnswer(buildCastPage(liveCast.slice(0, 25), { total: PolishConstants.SceneCastSize, nextCursor: PolishConstants.Cursor.First }));
+        },
+      });
+      await harness.app.init();
+      const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+      await openDrawerTab(harness, PolishConstants.Tab.Cast);
+      const namesBefore = listCardNames(drawerEl);
+
+      const checkbox = drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`);
+      checkbox.checked = true;
+      const pendingReload = checkbox.dispatchEvent(PolishConstants.Event.Change);
+      await waitUntil(() => state.reloadHeld);
+      state.down = refreshDown;
+      await openDrawerTab(harness, PolishConstants.Tab.Scene);
+      await openDrawerTab(harness, PolishConstants.Tab.Cast);
+      state.reloadGate.resolve();
+      await pendingReload;
+      state.down = false;
+
+      assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.IncludeArchived}`).checked, false);
+      assert.deepEqual(listCardNames(drawerEl), namesBefore);
+      await buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+      const moreRequest = harness.requests.find((request) => request.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First);
+      assert.equal(moreRequest.search.get(PolishConstants.Query.IncludeArchived), PolishConstants.Flag.False);
+      assert.equal(listCardNames(drawerEl).length, PolishConstants.SceneCastSize);
+    });
+  }
+
+  /**
+   * @param {number} count
+   * @returns {Array<object>}
+   */
+  function buildFindings(count) {
+    return [...Array(count).keys()].map((index) => ({
+      id: `finding-${index}`,
+      kind: FindingKind.SecretLeak,
+      subjectName: null,
+      speakerCharacterId: null,
+      factId: null,
+      summary: `Finding ${String(index).padStart(2, '0')}`,
+    }));
+  }
+
+  /**
+   * @param {{state: {moreGate: {promise: Promise<unknown>}, moreHeld: boolean, down: boolean, refreshHold: boolean, refreshHeld: boolean, refreshGate: {promise: Promise<unknown>}}, findings: Array<object>}} options
+   * @returns {object}
+   * @throws {TypeError}
+   */
+  function createFindingsHarness({ state, findings }) {
+    return createBrowserHarness({
+      routeOverride: async (record) => {
+        if (record.method !== PolishConstants.Http.Get || !record.path.endsWith(PolishConstants.Path.FindingsSuffix)) {
+          return null;
+        }
+        if (record.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First) {
+          state.moreHeld = true;
+          await state.moreGate.promise;
+          return jsonAnswer(buildCastPage(findings.slice(25), { total: findings.length }));
+        }
+        if (state.down) {
+          return { status: 500, body: { error: PolishConstants.Message.FindingsDown } };
+        }
+        if (state.refreshHold) {
+          state.refreshHeld = true;
+          await state.refreshGate.promise;
+          return jsonAnswer(buildCastPage([...buildFindings(1).map((item) => ({ ...item, id: PolishConstants.Names.FindingNew, summary: PolishConstants.Text.NewFinding })), ...findings.slice(0, 25)], { total: findings.length + 1, nextCursor: PolishConstants.Cursor.First }));
+        }
+        return jsonAnswer(buildCastPage(findings.slice(0, 25), { total: findings.length, nextCursor: PolishConstants.Cursor.First }));
+      },
+    });
+  }
+
+  /**
+   * @returns {{moreGate: {promise: Promise<unknown>, resolve: Function}, moreHeld: boolean, down: boolean, refreshHold: boolean, refreshHeld: boolean, refreshGate: {promise: Promise<unknown>, resolve: Function}}}
+   */
+  function createFindingsState() {
+    return { moreGate: createDeferred(), moreHeld: false, down: false, refreshHold: false, refreshHeld: false, refreshGate: createDeferred() };
+  }
+
+  it('appends a Load more page of findings that was open while a newer refresh failed, and keeps the pager usable', async () => {
+    const state = createFindingsState();
+    const harness = createFindingsHarness({ state, findings: buildFindings(PolishConstants.SceneCastSize) });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Findings);
+    const pendingMore = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.moreHeld);
+
+    state.down = true;
+    await openDrawerTab(harness, PolishConstants.Tab.Findings);
+    state.moreGate.resolve();
+    await pendingMore;
+    await settleApp();
+
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, PolishConstants.SceneCastSize);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Loading).length, 0);
+  });
+
+  it('lets a findings refresh that was open when Load more was clicked land, with the badge in agreement', async () => {
+    const state = createFindingsState();
+    state.moreGate.resolve();
+    const harness = createFindingsHarness({ state, findings: buildFindings(PolishConstants.SceneCastSize) });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Findings);
+
+    state.refreshHold = true;
+    void drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Findings}`).dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.refreshHeld);
+    await buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    state.refreshGate.resolve();
+    await settleApp();
+
+    assert.equal(listCardNames(drawerEl).includes(PolishConstants.Text.NewFinding), true);
+    assert.equal(harness.shell.querySelector(PolishConstants.Id.FindingsBadge).textContent, String(PolishConstants.SceneCastSize + 1));
+  });
+
+  it('appends a Load more page of memory that was open while a newer refresh failed', async () => {
+    const subjects = buildNumberedCast(PolishConstants.SceneCastSize).map((character) => ({ label: character.name, kind: PolishConstants.Names.SubjectKind }));
+    const state = { moreGate: createDeferred(), moreHeld: false, down: false };
+    const harness = createBrowserHarness({
+      routeOverride: async (record) => {
+        if (record.method !== PolishConstants.Http.Get || !record.path.endsWith(PolishConstants.Path.MemorySuffix) || record.search.get(PolishConstants.Query.Section) === PolishConstants.Section.Rulings) {
+          return null;
+        }
+        const base = { section: PolishConstants.Section.Subjects, dirty: false, lastTurnSeq: 0, turnsSinceScribe: 0, counts: { subjects: PolishConstants.SceneCastSize, facts: 0, relations: 0, threads: 0, rulings: 0 } };
+        if (record.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First) {
+          state.moreHeld = true;
+          await state.moreGate.promise;
+          return jsonAnswer({ ...base, ...buildCastPage(subjects.slice(25), { total: PolishConstants.SceneCastSize }) });
+        }
+        if (state.down) {
+          return { status: 500, body: { error: PolishConstants.Message.MemoryDown } };
+        }
+        return jsonAnswer({ ...base, ...buildCastPage(subjects.slice(0, 25), { total: PolishConstants.SceneCastSize, nextCursor: PolishConstants.Cursor.First }) });
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Memory);
+    const pendingMore = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.moreHeld);
+
+    state.down = true;
+    await openDrawerTab(harness, PolishConstants.Tab.Memory);
+    state.moreGate.resolve();
+    await pendingMore;
+    await settleApp();
+
+    assert.equal(drawerEl.querySelector(PolishConstants.Selector.PagerFooter).textContent, `Showing ${PolishConstants.SceneCastSize} of ${PolishConstants.SceneCastSize}`);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Loading).length, 0);
+  });
+});
+
+describe('Scene cast order while the Scene tab refresh is open (fake network)', () => {
+  it('keeps the clicked card last when the Scene tab cast refresh lands after the click', async () => {
+    const state = { hold: false, held: false, gate: createDeferred() };
+    const cast = buildNumberedCast(PolishConstants.SceneCastSize);
+    const harness = createBrowserHarness({
+      castItems: cast,
+      campaignPatchHandler: (request) => ({ status: 200, body: { ...BrowserCampaign, sceneState: request.body.sceneState } }),
+      routeOverride: async (record) => {
+        if (state.hold && record.method === PolishConstants.Http.Get && record.path === PolishConstants.Path.FirstCharacters) {
+          state.held = true;
+          await state.gate.promise;
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+
+    state.hold = true;
+    void drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Scene}`).dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.held);
+    state.hold = false;
+    const pill = drawerEl.querySelector(`#${PolishConstants.Id.PresencePrefix}${PolishConstants.Names.CharLast}-${PolishConstants.Mode.Present}`);
+    await pill.dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(listCardNames(drawerEl).at(-1), PolishConstants.Text.LastName);
+
+    state.gate.resolve();
+    await settleApp();
+    assert.equal(listCardNames(drawerEl).at(-1), PolishConstants.Text.LastName);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, PolishConstants.SceneCastSize);
+  });
+});
+
+describe('Malformed load, memory sections, Add Character during a load and the emptied cast page', () => {
+  for (const prepTab of [PolishConstants.Tab.Scene, PolishConstants.Tab.Cast]) {
+    it(`says Cast could not be loaded. on the ${prepTab} tab when the new campaign's turns answer is malformed`, async () => {
+      const gate = createDeferred();
+      const state = createLoadRaceState();
+      const harness = createLoadRaceHarness({ gate, state });
+      await harness.app.init();
+      const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+      await openDrawerTab(harness, prepTab);
+
+      state.malformedTurns = true;
+      await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+      await settleApp();
+
+      assert.notEqual(readBannerText(harness), '');
+      assert.equal(harness.shell.querySelector(PolishConstants.Id.GlobalBanner).classList.contains(PolishConstants.Banner.Danger), true);
+      assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.CastFailed]);
+      assert.equal(drawerEl.textContent.includes(PolishConstants.Message.CastLoading), false);
+    });
+  }
+
+  it('drops a Subjects memory answer that lands after the player moved to Facts', async () => {
+    const state = { hold: false, held: false, gate: createDeferred() };
+    const harness = createBrowserHarness({
+      routeOverride: async (record) => {
+        if (record.method !== PolishConstants.Http.Get || !record.path.endsWith(PolishConstants.Path.MemorySuffix) || record.search.get(PolishConstants.Query.Section) === PolishConstants.Section.Rulings) {
+          return null;
+        }
+        const section = record.search.get(PolishConstants.Query.Section);
+        const base = { dirty: false, lastTurnSeq: 0, turnsSinceScribe: 0, counts: { subjects: 0, facts: 1, relations: 0, threads: 0, rulings: 0 }, nextCursor: null };
+        if (section === PolishConstants.Section.Facts) {
+          const fact = {
+            id: PolishConstants.Names.FactId,
+            subjectLabel: PolishConstants.Names.FactSubject,
+            category: PolishConstants.Names.FactCategory,
+            text: PolishConstants.Names.FactText,
+            hidden: false,
+            pinned: false,
+            knownByLabels: [],
+          };
+          return jsonAnswer({ ...base, section, items: [fact], total: 1 });
+        }
+        if (state.hold) {
+          state.held = true;
+          await state.gate.promise;
+        }
+        return jsonAnswer({ ...base, section, items: [], total: 0 });
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Memory);
+
+    state.hold = true;
+    void drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Memory}`).dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.held);
+    await buttonsLabelled(drawerEl, PolishConstants.Names.FactsPill)[0].dispatchEvent(PolishConstants.Event.Click);
+    state.gate.resolve();
+    await settleApp();
+
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Names.FactsPill)[0].classList.contains(PolishConstants.ActiveClass), true);
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Names.FactTitle]);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('delivers the new campaign while an Add Character save starts the cast refresh during its load', async () => {
+    const gate = createDeferred();
+    const state = createLoadRaceState();
+    const harness = createLoadRaceHarness({ gate, state });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Cast);
+
+    state.armed = true;
+    const slowSelect = harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    await waitUntil(() => state.reached);
+    const modalRoot = harness.shell.querySelector(PolishConstants.Id.ModalRoot);
+    await buttonsLabelled(drawerEl, PolishConstants.Label.AddCharacter)[0].dispatchEvent(PolishConstants.Event.Click);
+    await typeInto(modalRoot, PolishConstants.Id.CharacterName, PolishConstants.Names.NewbieName);
+    await modalRoot.querySelector(PolishConstants.Selector.Form).dispatchEvent(PolishConstants.Event.Submit);
+    gate.resolve();
+    await slowSelect;
+    await settleApp();
+
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.BetaName, PolishConstants.Text.Betty, PolishConstants.Names.NewbieName]);
+    assert.equal(harness.shell.querySelector(PolishConstants.Id.ChatView).textContent.includes(PolishConstants.Text.BetaLine), true);
+    assert.equal(hasSecondCampaignRequest(harness, PolishConstants.Path.FindingsSuffix, null), true);
+    assert.equal(hasSecondCampaignRequest(harness, PolishConstants.Path.MemorySuffix, PolishConstants.Section.Subjects), true);
+    assert.equal(hasSecondCampaignRequest(harness, PolishConstants.Path.MemorySuffix, PolishConstants.Section.Rulings), true);
+    assert.equal(readBannerText(harness), '');
+  });
+
+  it('shows no card of the old campaign and the count of an empty page when only the scene cast is delivered after a switch', () => {
+    const { drawer, drawerEl } = createPolishDrawerHarness();
+    drawer.setTab(PolishConstants.Tab.Cast);
+    drawer.setCastPage(buildCastPage([buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)], { total: 1 }));
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.AlphaName]);
+
+    drawer.setCampaign(buildPolishCampaign({ id: PolishConstants.CampaignId.Second }));
+    drawer.setSceneCast([]);
+    assert.deepEqual(listCardNames(drawerEl), []);
+    assert.equal(readSectionTitle(drawerEl), PolishConstants.Heading.CastEmpty);
+  });
+});
+
+/**
+ * @param {{path: string, method: string, search: URLSearchParams}} record
+ * @returns {boolean}
+ */
+function isSubjectsMemoryRequest(record) {
+  return record.method === PolishConstants.Http.Get
+    && record.path.endsWith(PolishConstants.Path.MemorySuffix)
+    && record.search.get(PolishConstants.Query.Section) !== PolishConstants.Section.Rulings;
+}
+
+describe('Memory and findings controls after a dropped answer (fake network)', () => {
+  /**
+   * @param {number} count
+   * @returns {Array<{label: string, kind: string}>}
+   */
+  function buildSubjects(count) {
+    return buildNumberedCast(count).map((character) => ({ label: character.name, kind: PolishConstants.Names.SubjectKind }));
+  }
+
+  /**
+   * @param {Array<object>} items
+   * @param {{total?: number, nextCursor?: string | null}} [options]
+   * @returns {object}
+   */
+  function buildMemoryAnswer(items, { total = items.length, nextCursor = null } = {}) {
+    return {
+      section: PolishConstants.Section.Subjects,
+      dirty: false,
+      lastTurnSeq: 0,
+      turnsSinceScribe: 0,
+      counts: { subjects: total, facts: 0, relations: 0, threads: 0, rulings: 0 },
+      ...buildCastPage(items, { total, nextCursor }),
+    };
+  }
+
+  it('releases Load more when its page is dropped behind a section change that failed', async () => {
+    const subjects = buildSubjects(PolishConstants.SceneCastSize);
+    const state = { gate: createDeferred(), held: false, moreCalls: 0 };
+    const harness = createBrowserHarness({
+      routeOverride: async (record) => {
+        if (!isSubjectsMemoryRequest(record)) {
+          return null;
+        }
+        if (record.search.get(PolishConstants.Query.Section) === PolishConstants.Section.Facts) {
+          return { status: 500, body: { error: PolishConstants.Message.MemoryDown } };
+        }
+        if (record.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First) {
+          state.moreCalls += 1;
+          if (state.moreCalls === 1) {
+            state.held = true;
+            await state.gate.promise;
+          }
+          return jsonAnswer(buildMemoryAnswer(subjects.slice(25), { total: PolishConstants.SceneCastSize }));
+        }
+        return jsonAnswer(buildMemoryAnswer(subjects.slice(0, 25), { total: PolishConstants.SceneCastSize, nextCursor: PolishConstants.Cursor.First }));
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Memory);
+    const pendingMore = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.held);
+
+    await buttonsLabelled(drawerEl, PolishConstants.Names.FactsPillEmpty)[0].dispatchEvent(PolishConstants.Event.Click);
+    state.gate.resolve();
+    await pendingMore;
+    await settleApp();
+
+    const loadMoreButton = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0];
+    assert.equal(loadMoreButton.disabled, false);
+    await loadMoreButton.dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(
+      harness.requests.filter((request) => request.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First).length,
+      2,
+    );
+  });
+
+  it('releases the Memory search of the new campaign when a held search of the old campaign is dropped', async () => {
+    const state = { gate: createDeferred(), held: false };
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      routeOverride: async (record) => {
+        if (record.method === PolishConstants.Http.Get && record.path === `${PolishConstants.Path.SecondCampaign}${PolishConstants.Path.TurnsSuffix}`) {
+          return { status: 500, body: { error: PolishConstants.Message.TurnsExploded } };
+        }
+        if (isSubjectsMemoryRequest(record) && record.search.get(PolishConstants.Query.Memory) === PolishConstants.Names.ShortQuery) {
+          state.held = true;
+          await state.gate.promise;
+          return jsonAnswer(buildMemoryAnswer([]));
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Memory);
+    const searchInput = drawerEl.querySelector(PolishConstants.Selector.Input);
+    searchInput.value = PolishConstants.Names.ShortQuery;
+    await searchInput.dispatchEvent(PolishConstants.Event.Input);
+    const pendingSearch = searchInput.parentNode.dispatchEvent(PolishConstants.Event.Submit);
+    await waitUntil(() => state.held);
+
+    await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    state.gate.resolve();
+    await pendingSearch;
+    await settleApp();
+
+    assert.equal(readBannerText(harness), PolishConstants.Message.TurnsExploded);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Loading).length, 0);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Search)[0].disabled, false);
+  });
+
+  it('releases the findings Load more of the new campaign when a held page of the old campaign is dropped', async () => {
+    const state = { gate: createDeferred(), held: false };
+    const findings = [...Array(PolishConstants.SceneCastSize).keys()].map((index) => ({
+      id: `finding-${index}`,
+      kind: FindingKind.SecretLeak,
+      subjectName: null,
+      speakerCharacterId: null,
+      factId: null,
+      summary: `Finding ${String(index).padStart(2, '0')}`,
+    }));
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      routeOverride: async (record) => {
+        if (record.method !== PolishConstants.Http.Get || !record.path.endsWith(PolishConstants.Path.FindingsSuffix)) {
+          return null;
+        }
+        if (record.path.startsWith(PolishConstants.Path.SecondCampaignPrefix)) {
+          return { status: 500, body: { error: PolishConstants.Message.FindingsDown } };
+        }
+        if (record.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First) {
+          state.held = true;
+          await state.gate.promise;
+          return jsonAnswer(buildCastPage(findings.slice(25), { total: PolishConstants.SceneCastSize }));
+        }
+        return jsonAnswer(buildCastPage(findings.slice(0, 25), { total: PolishConstants.SceneCastSize, nextCursor: PolishConstants.Cursor.First }));
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Findings);
+    const pendingMore = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.held);
+
+    await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+    state.gate.resolve();
+    await pendingMore;
+    await settleApp();
+
+    assert.equal(readBannerText(harness), PolishConstants.Message.FindingsDown);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Loading).length, 0);
+  });
+
+  it('keeps the filtered Memory list when the unfiltered refresh a tab change started lands after the search', async () => {
+    const state = { hold: false, held: false, gate: createDeferred() };
+    const unfiltered = [PolishConstants.Names.SubjectOne, PolishConstants.Names.SubjectTwo].map((label) => ({ label, kind: PolishConstants.Names.SubjectKind }));
+    const harness = createBrowserHarness({
+      routeOverride: async (record) => {
+        if (!isSubjectsMemoryRequest(record)) {
+          return null;
+        }
+        if (record.search.get(PolishConstants.Query.Memory) === PolishConstants.Names.ShortQuery) {
+          return jsonAnswer(buildMemoryAnswer([{ label: PolishConstants.Names.XavierName, kind: PolishConstants.Names.SubjectKind }]));
+        }
+        if (state.hold) {
+          state.held = true;
+          await state.gate.promise;
+        }
+        return jsonAnswer(buildMemoryAnswer(unfiltered));
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Memory);
+
+    state.hold = true;
+    void drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Memory}`).dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.held);
+    const searchInput = drawerEl.querySelector(PolishConstants.Selector.Input);
+    searchInput.value = PolishConstants.Names.ShortQuery;
+    await searchInput.dispatchEvent(PolishConstants.Event.Input);
+    await searchInput.parentNode.dispatchEvent(PolishConstants.Event.Submit);
+    state.gate.resolve();
+    await settleApp();
+
+    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Names.XavierTitle]);
+    assert.equal(drawerEl.querySelector(PolishConstants.Selector.Input).value, PolishConstants.Names.ShortQuery);
+  });
+});
+
+describe('Memory releases only its own request, and old Load more failures stay out of the new campaign (fake network)', () => {
+  /**
+   * @param {string} section
+   * @param {Array<object>} items
+   * @param {{total?: number, nextCursor?: string | null}} [options]
+   * @returns {object}
+   */
+  function buildSectionAnswer(section, items, { total = items.length, nextCursor = null } = {}) {
+    return {
+      section,
+      dirty: false,
+      lastTurnSeq: 0,
+      turnsSinceScribe: 0,
+      counts: { subjects: PolishConstants.SceneCastSize, facts: PolishConstants.SceneCastSize, relations: 0, threads: 0, rulings: 0 },
+      ...buildCastPage(items, { total, nextCursor }),
+    };
+  }
+
+  /**
+   * @param {number} count
+   * @returns {Array<object>}
+   */
+  function buildFacts(count) {
+    return [...Array(count).keys()].map((index) => ({
+      id: `fact-${index}`,
+      subjectLabel: `Fact ${String(index).padStart(2, '0')}`,
+      category: PolishConstants.Names.FactCategory,
+      text: PolishConstants.Names.FactText,
+      hidden: false,
+      pinned: false,
+      knownByLabels: [],
+    }));
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @returns {Array<object>}
+   */
+  function listPills(drawerEl) {
+    return drawerEl.querySelectorAll(PolishConstants.Selector.PillButton);
+  }
+
+  for (const isOlderAnswerFailing of [false, true]) {
+    it(`keeps Search and the section pills busy and shows no error while a newer search is open when an older answer is dropped (older answer failing: ${isOlderAnswerFailing})`, async () => {
+      const gateX = createDeferred();
+      const gateY = createDeferred();
+      const state = { xCalls: 0, heldX: false, heldY: false };
+      const harness = createBrowserHarness({
+        routeOverride: async (record) => {
+          if (!isSubjectsMemoryRequest(record)) {
+            return null;
+          }
+          const query = record.search.get(PolishConstants.Query.Memory);
+          if (query === PolishConstants.Names.ShortQuery) {
+            state.xCalls += 1;
+            if (state.xCalls === 1) {
+              state.heldX = true;
+              await gateX.promise;
+              if (isOlderAnswerFailing) {
+                return { status: 500, body: { error: PolishConstants.Message.SearchXFailed } };
+              }
+            }
+            return jsonAnswer(buildSectionAnswer(PolishConstants.Section.Subjects, [{ label: PolishConstants.Names.XavierName, kind: PolishConstants.Names.SubjectKind }]));
+          }
+          if (query === PolishConstants.Names.YQuery) {
+            state.heldY = true;
+            await gateY.promise;
+            return jsonAnswer(buildSectionAnswer(PolishConstants.Section.Subjects, [{ label: PolishConstants.Names.YaraName, kind: PolishConstants.Names.SubjectKind }]));
+          }
+          return jsonAnswer(buildSectionAnswer(PolishConstants.Section.Subjects, []));
+        },
+      });
+      await harness.app.init();
+      const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+      await openDrawerTab(harness, PolishConstants.Tab.Memory);
+
+      const firstInput = drawerEl.querySelector(PolishConstants.Selector.Input);
+      firstInput.value = PolishConstants.Names.ShortQuery;
+      await firstInput.dispatchEvent(PolishConstants.Event.Input);
+      const pendingX = firstInput.parentNode.dispatchEvent(PolishConstants.Event.Submit);
+      await waitUntil(() => state.heldX);
+      await openDrawerTab(harness, PolishConstants.Tab.Memory);
+
+      const secondInput = drawerEl.querySelector(PolishConstants.Selector.Input);
+      secondInput.value = PolishConstants.Names.YQuery;
+      await secondInput.dispatchEvent(PolishConstants.Event.Input);
+      const pendingY = secondInput.parentNode.dispatchEvent(PolishConstants.Event.Submit);
+      await waitUntil(() => state.heldY);
+
+      gateX.resolve();
+      await pendingX;
+      await settleApp();
+      assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Loading).length, 1);
+      assert.equal(listPills(drawerEl).every((pill) => pill.disabled), true);
+      assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), []);
+
+      gateY.resolve();
+      await pendingY;
+      await settleApp();
+      assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Names.YaraTitle]);
+      assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Loading).length, 0);
+      assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), []);
+    });
+  }
+
+  it('keeps Load more busy while a newer Load more is open when an older page is dropped, and lists each card once', async () => {
+    const gateSubjects = createDeferred();
+    const gateFacts = createDeferred();
+    const facts = buildFacts(PolishConstants.SceneCastSize);
+    const subjects = buildNumberedCast(PolishConstants.SceneCastSize).map((character) => ({ label: character.name, kind: PolishConstants.Names.SubjectKind }));
+    const state = { heldSubjects: false, heldFacts: false };
+    const harness = createBrowserHarness({
+      routeOverride: async (record) => {
+        if (!isSubjectsMemoryRequest(record)) {
+          return null;
+        }
+        const isFacts = record.search.get(PolishConstants.Query.Section) === PolishConstants.Section.Facts;
+        const isMore = record.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First;
+        const items = isFacts ? facts : subjects;
+        const section = isFacts ? PolishConstants.Section.Facts : PolishConstants.Section.Subjects;
+        if (isMore) {
+          if (isFacts) {
+            state.heldFacts = true;
+            await gateFacts.promise;
+          } else {
+            state.heldSubjects = true;
+            await gateSubjects.promise;
+          }
+          return jsonAnswer(buildSectionAnswer(section, items.slice(25), { total: PolishConstants.SceneCastSize }));
+        }
+        return jsonAnswer(buildSectionAnswer(section, items.slice(0, 25), { total: PolishConstants.SceneCastSize, nextCursor: PolishConstants.Cursor.First }));
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await openDrawerTab(harness, PolishConstants.Tab.Memory);
+    const pendingSubjects = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.heldSubjects);
+
+    await buttonsLabelled(drawerEl, PolishConstants.Names.FactsPillFull)[0].dispatchEvent(PolishConstants.Event.Click);
+    const pendingFacts = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+    await waitUntil(() => state.heldFacts);
+
+    gateSubjects.resolve();
+    await pendingSubjects;
+    await settleApp();
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Loading).length, 1);
+    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore).length, 0);
+
+    gateFacts.resolve();
+    await pendingFacts;
+    await settleApp();
+    const names = listCardNames(drawerEl);
+    assert.equal(names.length, PolishConstants.SceneCastSize);
+    assert.equal(new Set(names).size, PolishConstants.SceneCastSize);
+    assert.equal(drawerEl.querySelector(PolishConstants.Selector.PagerFooter).textContent, `Showing ${PolishConstants.SceneCastSize} of ${PolishConstants.SceneCastSize}`);
+  });
+
+  const OldLoadMoreCases = Object.freeze([
+    {
+      name: PolishConstants.Tab.Findings,
+      message: PolishConstants.Message.OldFindingsFailed,
+      matches: (record) => record.path.endsWith(PolishConstants.Path.FindingsSuffix),
+      buildItems: () => buildFindingsFixture(PolishConstants.SceneCastSize).slice(0, 25),
+      buildAnswer: (items) => buildCastPage(items, { total: PolishConstants.SceneCastSize, nextCursor: PolishConstants.Cursor.First }),
+    },
+    {
+      name: PolishConstants.Section.Rulings,
+      message: PolishConstants.Message.OldRulingsFailed,
+      matches: (record) => record.path.endsWith(PolishConstants.Path.MemorySuffix) && record.search.get(PolishConstants.Query.Section) === PolishConstants.Section.Rulings,
+      buildItems: () => buildFacts(PolishConstants.SceneCastSize).slice(0, 25),
+      buildAnswer: (items) => buildSectionAnswer(PolishConstants.Section.Rulings, items, { total: PolishConstants.SceneCastSize, nextCursor: PolishConstants.Cursor.First }),
+    },
+  ]);
+
+  for (const oldCase of OldLoadMoreCases) {
+    it(`does not show a late ${oldCase.name} Load more failure of the old campaign in the new campaign`, async () => {
+      const gate = createDeferred();
+      const state = { held: false };
+      const harness = createBrowserHarness({
+        secondCampaign: true,
+        routeOverride: async (record) => {
+          if (record.method !== PolishConstants.Http.Get || !record.path.startsWith(PolishConstants.Path.FirstCampaignPrefix) || !oldCase.matches(record)) {
+            return null;
+          }
+          if (record.search.get(PolishConstants.Query.After) === PolishConstants.Cursor.First) {
+            state.held = true;
+            await gate.promise;
+            return { status: 500, body: { error: oldCase.message } };
+          }
+          return jsonAnswer(oldCase.buildAnswer(oldCase.buildItems()));
+        },
+      });
+      await harness.app.init();
+      const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+      await openDrawerTab(harness, PolishConstants.Tab.Findings);
+      const pendingMore = buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
+      await waitUntil(() => state.held);
+
+      await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
+      gate.resolve();
+      await pendingMore;
+      await settleApp();
+
+      assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), []);
+      assert.equal(drawerEl.textContent.includes(oldCase.message), false);
+    });
+  }
+});
+
+/**
+ * @param {number} count
+ * @returns {Array<object>}
+ */
+function buildFindingsFixture(count) {
+  return [...Array(count).keys()].map((index) => ({
+    id: `finding-${index}`,
+    kind: FindingKind.SecretLeak,
+    subjectName: null,
+    speakerCharacterId: null,
+    factId: null,
+    summary: `Finding ${String(index).padStart(2, '0')}`,
+  }));
+}

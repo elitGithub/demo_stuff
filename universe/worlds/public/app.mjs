@@ -30,6 +30,8 @@ const SseEvent = Object.freeze({
   Done: 'done',
 });
 
+const AbortErrorName = 'AbortError';
+
 export class WorldsApp {
   #api;
   #rootElement;
@@ -70,6 +72,10 @@ export class WorldsApp {
 
   #activeCharacters = [];
   #castIncludeArchived = false;
+  #castQuery = '';
+  #castRequestSeq = 0;
+  #castAbortController = null;
+  #campaignLoadSeq = 0;
   #memorySection = 'subjects';
   #memoryQuery = '';
   #openFindingsTotal = 0;
@@ -150,9 +156,11 @@ export class WorldsApp {
               if (nextCampaign !== null) {
                 await this.selectCampaign(nextCampaign.id);
               } else {
+                this.#cancelCampaignLoads();
                 this.#activeCampaignId = null;
                 this.#openFindingsTotal = 0;
                 this.#activeCharacters = [];
+                this.#inspectorDrawer.setSceneCast([]);
                 this.#chatView.setCampaignActive(false);
                 this.#composerBar.setCampaignActive(false);
                 this.#inspectorDrawer.setCampaign(null);
@@ -367,7 +375,7 @@ export class WorldsApp {
               remoteIds,
             },
           });
-          this.#applyUpdatedCampaign(updated);
+          this.#applyUpdatedCampaign(updated, { resetDraft: false });
         },
         onAddWalkOn: async (walkOnName) => {
           const campaign = this.#getActiveCampaign();
@@ -386,7 +394,7 @@ export class WorldsApp {
               activeWalkOns: [...currentWalkOns, walkOnName],
             },
           });
-          this.#applyUpdatedCampaign(updated);
+          this.#applyUpdatedCampaign(updated, { resetDraft: false });
         },
         onRemoveWalkOn: async (walkOnName) => {
           const campaign = this.#getActiveCampaign();
@@ -402,7 +410,7 @@ export class WorldsApp {
               activeWalkOns: currentWalkOns.filter((entry) => entry !== walkOnName),
             },
           });
-          this.#applyUpdatedCampaign(updated);
+          this.#applyUpdatedCampaign(updated, { resetDraft: false });
         },
         onAddCharacter: () => {
           this.#characterModal.open({
@@ -472,12 +480,28 @@ export class WorldsApp {
             },
           });
         },
-        onReloadCast: async (includeArchived) => {
-          this.#castIncludeArchived = includeArchived;
-          await this.#refreshCast({ includeArchived });
+        onSearchCast: async (query) => {
+          await this.#refreshCast({ includeArchived: this.#castIncludeArchived, query });
         },
-        onLoadMoreCast: async (afterCursor, includeArchived) => {
-          await this.#refreshCast({ after: afterCursor, append: true, includeArchived });
+        onReloadCast: async (includeArchived, query) => {
+          await this.#refreshCast({ includeArchived, query });
+        },
+        onLoadMoreCast: async (afterCursor, includeArchived, query) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          const requestSeq = this.#castRequestSeq;
+          const page = await this.#api.listCharacters(campaignId, {
+            includeArchived,
+            limit: 25,
+            after: afterCursor,
+            query,
+          });
+          if (this.#activeCampaignId !== campaignId || this.#castRequestSeq !== requestSeq) {
+            return;
+          }
+          this.#inspectorDrawer.setCastPage(page, { append: true, includeArchived, query });
         },
         onLoadMemory: async ({ section, query, after = null, append = false }) => {
           const campaignId = this.#activeCampaignId;
@@ -710,6 +734,8 @@ export class WorldsApp {
    * @returns {Promise<void>}
    */
   async selectCampaign(campaignId) {
+    this.#cancelCampaignLoads();
+    const loadSeq = this.#campaignLoadSeq;
     this.#activeCampaignId = campaignId;
     this.#memorySection = 'subjects';
     this.#memoryQuery = '';
@@ -724,38 +750,67 @@ export class WorldsApp {
       return;
     }
 
+    const castSeqAtStart = this.#castRequestSeq;
     try {
       const [turnsPage, castPage, allActiveCast] = await Promise.all([
         this.#api.listTurns(campaignId, { limit: 50 }),
         this.#api.listCharacters(campaignId, { includeArchived: this.#castIncludeArchived, limit: 25 }),
         this.#loadAllActiveCharacters(campaignId),
       ]);
+      if (loadSeq !== this.#campaignLoadSeq || this.#activeCampaignId !== campaignId) {
+        return;
+      }
 
       this.#turnsNextCursor = turnsPage.nextCursor ?? null;
       this.#oldestTurnSeq = turnsPage.items.length > 0
         ? Math.min(...turnsPage.items.map((turn) => turn.seq))
         : null;
-      this.#activeCharacters = allActiveCast;
-
-      this.#chatView.setCharacters(allActiveCast);
+      if (castSeqAtStart === this.#castRequestSeq) {
+        this.#activeCharacters = allActiveCast;
+        this.#chatView.setCharacters(allActiveCast);
+        this.#inspectorDrawer.setSceneCast(allActiveCast.filter((character) => !character.archived));
+        this.#inspectorDrawer.setCastPage(castPage, {
+          includeArchived: this.#castIncludeArchived,
+          query: this.#castQuery,
+        });
+      }
       this.#chatView.setTurnsPage(turnsPage);
-      this.#inspectorDrawer.setCastPage(castPage, { includeArchived: this.#castIncludeArchived });
 
       await Promise.all([
-        this.#refreshFindings(campaignId),
-        this.#refreshMemory(campaignId),
-        this.#refreshRulings(campaignId),
+        this.#refreshFindings(campaignId, { loadSeq }),
+        this.#refreshMemory(campaignId, { loadSeq }),
+        this.#refreshRulings(campaignId, { loadSeq }),
       ]);
     } catch (loadError) {
+      if (loadSeq !== this.#campaignLoadSeq || this.#activeCampaignId !== campaignId) {
+        return;
+      }
+      if (castSeqAtStart === this.#castRequestSeq) {
+        this.#inspectorDrawer.setSceneCastFailed();
+      }
       this.#setGlobalBanner(loadError instanceof Error ? loadError.message : String(loadError), 'danger');
     }
   }
 
   /**
+   * @returns {void}
+   */
+  #cancelCampaignLoads() {
+    this.#campaignLoadSeq += 1;
+    this.#castRequestSeq += 1;
+    if (this.#castAbortController !== null) {
+      this.#castAbortController.abort();
+      this.#castAbortController = null;
+    }
+    this.#castQuery = '';
+  }
+
+  /**
    * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<Array<object>>}
    */
-  async #loadAllActiveCharacters(campaignId) {
+  async #loadAllActiveCharacters(campaignId, { signal = null } = {}) {
     const collected = [];
     let afterCursor = null;
     while (true) {
@@ -763,6 +818,7 @@ export class WorldsApp {
         includeArchived: true,
         limit: 50,
         after: afterCursor,
+        signal,
       });
       collected.push(...(page.items ?? []));
       if (page.nextCursor === null) {
@@ -983,31 +1039,64 @@ export class WorldsApp {
   }
 
   /**
-   * @param {{after?: string | null, append?: boolean, includeArchived?: boolean}} [options]
+   * @param {{includeArchived?: boolean, query?: string}} [options]
    * @returns {Promise<void>}
+   * @throws {Error}
    */
-  async #refreshCast({ after = null, append = false, includeArchived = this.#castIncludeArchived } = {}) {
+  async #refreshCast({ includeArchived = this.#castIncludeArchived, query = this.#castQuery } = {}) {
     const campaignId = this.#activeCampaignId;
     if (campaignId === null) {
       return;
     }
-    const [page, allActiveCast] = await Promise.all([
-      this.#api.listCharacters(campaignId, { includeArchived, limit: 25, after }),
-      this.#loadAllActiveCharacters(campaignId),
-    ]);
+    this.#castRequestSeq += 1;
+    const requestSeq = this.#castRequestSeq;
+    if (this.#castAbortController !== null) {
+      this.#castAbortController.abort();
+    }
+    const controller = new AbortController();
+    this.#castAbortController = controller;
+    const { signal } = controller;
+
+    /**
+     * @returns {boolean}
+     */
+    const isStale = () => {
+      return signal.aborted || requestSeq !== this.#castRequestSeq || this.#activeCampaignId !== campaignId;
+    };
+
+    let page;
+    let allActiveCast;
+    try {
+      [page, allActiveCast] = await Promise.all([
+        this.#api.listCharacters(campaignId, { includeArchived, limit: 25, query, signal }),
+        this.#loadAllActiveCharacters(campaignId, { signal }),
+      ]);
+    } catch (refreshError) {
+      if (isStale()) {
+        return;
+      }
+      this.#inspectorDrawer.setSceneCastFailed();
+      throw refreshError;
+    }
+    if (isStale()) {
+      return;
+    }
+    this.#castIncludeArchived = includeArchived;
+    this.#castQuery = query;
     this.#activeCharacters = allActiveCast;
     this.#chatView.setCharacters(allActiveCast);
-    this.#inspectorDrawer.setCastPage(page, { append, includeArchived });
+    this.#inspectorDrawer.setSceneCast(allActiveCast.filter((character) => !character.archived));
+    this.#inspectorDrawer.setCastPage(page, { includeArchived, query });
   }
 
   /**
    * @param {string} campaignId
-   * @param {{section?: string, query?: string, after?: string | null, append?: boolean}} [options]
+   * @param {{section?: string, query?: string, after?: string | null, append?: boolean, loadSeq?: number | null}} [options]
    * @returns {Promise<void>}
    */
   async #refreshMemory(
     campaignId,
-    { section = this.#memorySection, query = this.#memoryQuery, after = null, append = false } = {},
+    { section = this.#memorySection, query = this.#memoryQuery, after = null, append = false, loadSeq = null } = {},
   ) {
     const page = await this.#api.getMemory(campaignId, {
       section,
@@ -1015,20 +1104,28 @@ export class WorldsApp {
       limit: 25,
       after,
     });
+    const isStaleLoad = loadSeq !== null && loadSeq !== this.#campaignLoadSeq;
+    const isLeftSection = section !== this.#memorySection || query !== this.#memoryQuery;
+    if (this.#activeCampaignId !== campaignId || isStaleLoad || isLeftSection) {
+      return;
+    }
     this.#inspectorDrawer.setMemoryPage(page, { append });
   }
 
   /**
    * @param {string} campaignId
-   * @param {{after?: string | null, append?: boolean}} [options]
+   * @param {{after?: string | null, append?: boolean, loadSeq?: number | null}} [options]
    * @returns {Promise<void>}
    */
-  async #refreshFindings(campaignId, { after = null, append = false } = {}) {
+  async #refreshFindings(campaignId, { after = null, append = false, loadSeq = null } = {}) {
     const page = await this.#api.listFindings(campaignId, {
       status: 'open',
       limit: 25,
       after,
     });
+    if (this.#activeCampaignId !== campaignId || (loadSeq !== null && loadSeq !== this.#campaignLoadSeq)) {
+      return;
+    }
     this.#openFindingsTotal = Number.isInteger(page.total) ? page.total : (page.items?.length ?? 0);
     this.#inspectorDrawer.setFindingsPage(page, { append });
     this.#renderTopBar();
@@ -1036,15 +1133,18 @@ export class WorldsApp {
 
   /**
    * @param {string} campaignId
-   * @param {{after?: string | null, append?: boolean}} [options]
+   * @param {{after?: string | null, append?: boolean, loadSeq?: number | null}} [options]
    * @returns {Promise<void>}
    */
-  async #refreshRulings(campaignId, { after = null, append = false } = {}) {
+  async #refreshRulings(campaignId, { after = null, append = false, loadSeq = null } = {}) {
     const page = await this.#api.getMemory(campaignId, {
       section: 'rulings',
       limit: 25,
       after,
     });
+    if (this.#activeCampaignId !== campaignId || (loadSeq !== null && loadSeq !== this.#campaignLoadSeq)) {
+      return;
+    }
     this.#inspectorDrawer.setRulingsPage(page, { append });
   }
 
@@ -1187,7 +1287,7 @@ export class WorldsApp {
       }
     } catch (turnError) {
       this.#chatView.clearStreaming();
-      if (turnError instanceof Error && turnError.name === 'AbortError') {
+      if (turnError instanceof Error && turnError.name === AbortErrorName) {
         this.#composerBar.setAlert(
           turnCommitted
             ? 'Post-turn checks stopped (turn was already committed).'

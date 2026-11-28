@@ -71,6 +71,36 @@ export class InspectorDrawer {
   static #SaveButtonId = 'settings-save';
   static #ScrollSelector = '.drawer-body';
 
+  static #CastSearchInputId = 'cast-search-input';
+  static #CastArchiveCheckId = 'cast-include-archived';
+  static #SceneCastSearchInputId = 'scene-cast-search';
+  static #SceneWalkOnInputId = 'scene-walkon-input';
+  static #ScenePresenceIdPrefix = 'scene-presence-';
+  static #MaxCastQueryLength = 100;
+  static #ControlCharPattern = /\p{Cc}/u;
+  static #CastSearchPlaceholder = 'Search cast by name, slug, or alias...';
+  static #SceneFilterPlaceholder = 'Filter cast by name, slug, or alias...';
+  static #SearchLabel = 'Search';
+  static #ClearLabel = 'Clear';
+  static #LoadingLabel = 'Loading...';
+  static #QueryTooLongMessage = `Search text must be ${InspectorDrawer.#MaxCastQueryLength} characters or fewer.`;
+  static #QueryControlCharMessage = 'Search text must not contain control characters.';
+  static #NoSceneMatchMessage = 'No active characters match your filter.';
+  static #PresenceTitle = 'Cast Presence';
+  static #CastLoadingMessage = 'Loading cast...';
+  static #CastFailedMessage = 'Cast could not be loaded.';
+  static #CastTitle = 'Cast';
+  static #MemoryBusyKey = Object.freeze({ Loading: 'loading', LoadingMore: 'loadingMore' });
+  static #CastLoadState = Object.freeze({ Loading: 'loading', Ready: 'ready', Failed: 'failed' });
+  static #PresentMode = Object.freeze({ value: 'present', label: 'Present', rank: 0 });
+  static #RemoteMode = Object.freeze({ value: 'remote', label: 'Remote', rank: 1 });
+  static #AbsentMode = Object.freeze({ value: 'absent', label: 'Absent', rank: 2 });
+  static #PresenceModes = Object.freeze([
+    InspectorDrawer.#PresentMode,
+    InspectorDrawer.#RemoteMode,
+    InspectorDrawer.#AbsentMode,
+  ]);
+
   #drawerElement;
   #backdropElement;
   #documentRef;
@@ -93,14 +123,27 @@ export class InspectorDrawer {
   #sceneStyleBusy = false;
   #sceneStyleRequestSeq = 0;
   #presenceBusyId = null;
+  #presenceRequestSeq = 0;
   #walkOnBusy = false;
+  #walkOnRequestSeq = 0;
   #sceneError = '';
+  #sceneCast = [];
+  #sceneCastOrder = [];
+  #castLoadState = InspectorDrawer.#CastLoadState.Ready;
+  #sceneCastFilter = '';
+  #castRequestSeq = 0;
+  #memoryBusySeq = {
+    [InspectorDrawer.#MemoryBusyKey.Loading]: 0,
+    [InspectorDrawer.#MemoryBusyKey.LoadingMore]: 0,
+  };
 
   #castData = {
     items: [],
     total: 0,
     nextCursor: null,
     includeArchived: false,
+    query: '',
+    queryDraft: '',
     loadingMore: false,
     busyCharId: null,
     openingCharId: null,
@@ -211,6 +254,10 @@ export class InspectorDrawer {
     if (this.#isOpen) {
       this.#drawerElement.classList.add('is-open');
       this.#backdropElement.classList.remove('is-hidden');
+      if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+        this.#resortSceneCast();
+        this.#renderKeepingFocus();
+      }
       if (this.#escapeHandler === null && this.#documentRef !== null && typeof this.#documentRef.addEventListener === 'function') {
         this.#escapeHandler = (event) => {
           if (event.key === 'Escape' && this.#isOpen) {
@@ -248,6 +295,9 @@ export class InspectorDrawer {
       return;
     }
     this.#activeTab = tabId;
+    if (tabId === InspectorDrawer.#SceneTabId) {
+      this.#resortSceneCast();
+    }
     this.render();
     if (typeof this.#callbacks.onTabChange === 'function') {
       void this.#callbacks.onTabChange(tabId);
@@ -274,9 +324,31 @@ export class InspectorDrawer {
       this.#sceneError = '';
     }
     if (previousId !== nextId) {
-      this.#sceneStyleBusy = false;
       this.#sceneStyleRequestSeq += 1;
+      this.#presenceRequestSeq += 1;
+      this.#walkOnRequestSeq += 1;
+      this.#castRequestSeq += 1;
+      this.#sceneStyleBusy = false;
+      this.#presenceBusyId = null;
+      this.#walkOnBusy = false;
+      this.#sceneCast = [];
+      this.#sceneCastOrder = [];
+      this.#castLoadState = nextId === null
+        ? InspectorDrawer.#CastLoadState.Ready
+        : InspectorDrawer.#CastLoadState.Loading;
+      this.#castData.items = [];
+      this.#castData.total = 0;
+      this.#castData.nextCursor = null;
+      this.#sceneCastFilter = '';
+      this.#castData.query = '';
+      this.#castData.queryDraft = '';
+      this.#castData.loadingMore = false;
+      this.#castData.error = '';
       this.#walkOnDraft = '';
+      this.#memoryData.loading = false;
+      this.#memoryData.loadingMore = false;
+      this.#findingsData.loadingMore = false;
+      this.#findingsData.rulingsLoadingMore = false;
       this.#memoryData.tellInstruction = '';
       this.#memoryData.tellPreview = null;
       this.#memoryData.tellError = '';
@@ -304,18 +376,49 @@ export class InspectorDrawer {
 
   /**
    * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
-   * @param {{append?: boolean, includeArchived?: boolean}} [options]
+   * @param {{append?: boolean, includeArchived?: boolean, query?: string}} [options]
    * @returns {void}
    */
-  setCastPage(page, { append = false, includeArchived = this.#castData.includeArchived } = {}) {
+  setCastPage(
+    page,
+    { append = false, includeArchived = this.#castData.includeArchived, query = this.#castData.query } = {},
+  ) {
     this.#castData.includeArchived = Boolean(includeArchived);
+    this.#castData.query = query;
     this.#castData.items = append ? [...this.#castData.items, ...(page.items ?? [])] : [...(page.items ?? [])];
     this.#castData.total = Number.isInteger(page.total) ? page.total : this.#castData.items.length;
     this.#castData.nextCursor = page.nextCursor ?? null;
     this.#castData.loadingMore = false;
     this.#castData.error = '';
     this.#castData.editFailure = null;
-    this.render();
+    this.#castLoadState = InspectorDrawer.#CastLoadState.Ready;
+    this.#renderKeepingFocus();
+  }
+
+  /**
+   * @param {Array<object>} characters
+   * @returns {void}
+   */
+  setSceneCast(characters) {
+    this.#sceneCast = Array.isArray(characters) ? characters.filter((character) => !character.archived) : [];
+    this.#castLoadState = InspectorDrawer.#CastLoadState.Ready;
+    const keptIds = new Set(this.#sceneCastOrder);
+    const isSameSet = keptIds.size === this.#sceneCast.length
+      && this.#sceneCast.every((character) => keptIds.has(character.id));
+    if (!isSameSet) {
+      this.#resortSceneCast();
+    }
+    this.#renderKeepingFocus();
+  }
+
+  /**
+   * @returns {void}
+   */
+  setSceneCastFailed() {
+    if (this.#castLoadState === InspectorDrawer.#CastLoadState.Loading) {
+      this.#castLoadState = InspectorDrawer.#CastLoadState.Failed;
+      this.#renderKeepingFocus();
+    }
   }
 
   /**
@@ -772,20 +875,92 @@ export class InspectorDrawer {
         presenceHead.className = 'section-header';
         const presenceTitle = this.#documentRef.createElement('h3');
         presenceTitle.className = 'section-title';
-        presenceTitle.textContent = `Cast Presence (${this.#castData.total})`;
-        presenceHead.append(presenceTitle);
-        presenceSection.append(presenceHead);
-
-        const presentSet = new Set(Array.isArray(sceneState.presentIds) ? sceneState.presentIds : []);
-        const remoteSet = new Set(Array.isArray(sceneState.remoteIds) ? sceneState.remoteIds : []);
         const offscreenNotes = sceneState.offscreenNotes !== null && typeof sceneState.offscreenNotes === 'object'
           ? sceneState.offscreenNotes
           : {};
         const shownNoteKeys = new Set();
+        const noteByCharacterId = new Map();
+        for (const character of this.#sceneCast) {
+          for (const noteKey of [character.id, character.slug]) {
+            const noteValue = offscreenNotes[noteKey];
+            if (!noteByCharacterId.has(character.id) && typeof noteValue === 'string' && noteValue.trim().length > 0) {
+              noteByCharacterId.set(character.id, noteValue.trim());
+              shownNoteKeys.add(noteKey);
+            }
+          }
+        }
 
-        const activeCast = this.#castData.items.filter((character) => !character.archived);
-        if (activeCast.length === 0) {
+        const filterNeedle = this.#sceneCastFilter.trim().toLowerCase();
+        const isFiltered = filterNeedle.length > 0;
+        const modeOf = this.#buildModeResolver();
+        const sceneCastById = new Map(this.#sceneCast.map((character) => [character.id, character]));
+        const activeCast = this.#sceneCastOrder
+          .map((characterId) => sceneCastById.get(characterId))
+          .filter((character) => {
+            if (!isFiltered) {
+              return true;
+            }
+            const aliases = Array.isArray(character.aliases) ? character.aliases : [];
+            return [character.name, character.slug, ...aliases].some((candidate) => {
+              return typeof candidate === 'string' && candidate.toLowerCase().includes(filterNeedle);
+            });
+          });
+
+        const isCastStateReady = this.#castLoadState === InspectorDrawer.#CastLoadState.Ready;
+        if (!isCastStateReady) {
+          presenceTitle.textContent = InspectorDrawer.#PresenceTitle;
+        } else if (isFiltered) {
+          presenceTitle.textContent = `${InspectorDrawer.#PresenceTitle} (${activeCast.length}/${this.#sceneCast.length})`;
+        } else {
+          presenceTitle.textContent = `${InspectorDrawer.#PresenceTitle} (${this.#sceneCast.length})`;
+        }
+        presenceHead.append(presenceTitle);
+        presenceSection.append(presenceHead);
+
+        if (isCastStateReady && this.#sceneCast.length > 0) {
+          const sceneFilterForm = this.#documentRef.createElement('form');
+          sceneFilterForm.className = 'action-row-split';
+          sceneFilterForm.addEventListener('submit', (event) => {
+            event.preventDefault();
+          });
+          const sceneFilterInput = this.#documentRef.createElement('input');
+          sceneFilterInput.id = InspectorDrawer.#SceneCastSearchInputId;
+          sceneFilterInput.type = 'search';
+          sceneFilterInput.className = 'field-control';
+          sceneFilterInput.maxLength = InspectorDrawer.#MaxCastQueryLength;
+          sceneFilterInput.placeholder = InspectorDrawer.#SceneFilterPlaceholder;
+          sceneFilterInput.setAttribute('aria-label', InspectorDrawer.#SceneFilterPlaceholder);
+          sceneFilterInput.value = this.#sceneCastFilter;
+          sceneFilterInput.addEventListener('input', () => {
+            this.#sceneCastFilter = sceneFilterInput.value;
+            this.#resortSceneCast();
+            this.#renderKeepingFocus();
+          });
+          sceneFilterForm.append(sceneFilterInput);
+          if (this.#sceneCastFilter.length > 0) {
+            sceneFilterForm.append(
+              this.#buildButton(InspectorDrawer.#ClearLabel, {
+                variant: 'ghost',
+                compact: true,
+                onClick: () => {
+                  this.#sceneCastFilter = '';
+                  this.#resortSceneCast();
+                  this.#renderKeepingFocus(InspectorDrawer.#SceneCastSearchInputId);
+                },
+              }),
+            );
+          }
+          presenceSection.append(sceneFilterForm);
+        }
+
+        if (this.#castLoadState === InspectorDrawer.#CastLoadState.Loading) {
+          presenceSection.append(this.#buildAlert(InspectorDrawer.#CastLoadingMessage, 'info'));
+        } else if (this.#castLoadState === InspectorDrawer.#CastLoadState.Failed) {
+          presenceSection.append(this.#buildAlert(InspectorDrawer.#CastFailedMessage, 'danger'));
+        } else if (this.#sceneCast.length === 0) {
           presenceSection.append(this.#buildAlert('No active characters yet. Add characters in the Cast tab.', 'info'));
+        } else if (activeCast.length === 0) {
+          presenceSection.append(this.#buildAlert(InspectorDrawer.#NoSceneMatchMessage, 'info'));
         } else {
           const castList = this.#documentRef.createElement('div');
           castList.className = 'card-list';
@@ -811,21 +986,14 @@ export class InspectorDrawer {
             }
             topRow.append(identity);
 
-            const currentMode = presentSet.has(character.id)
-              ? 'present'
-              : remoteSet.has(character.id)
-                ? 'remote'
-                : 'absent';
+            const currentMode = modeOf(character).value;
             const isCharBusy = this.#presenceBusyId === character.id;
 
             const pills = this.#documentRef.createElement('div');
             pills.className = 'pill-group';
-            for (const modeOpt of [
-              { value: 'present', label: 'Present' },
-              { value: 'remote', label: 'Remote' },
-              { value: 'absent', label: 'Absent' },
-            ]) {
+            for (const modeOpt of InspectorDrawer.#PresenceModes) {
               const pill = this.#documentRef.createElement('button');
+              pill.id = `${InspectorDrawer.#ScenePresenceIdPrefix}${character.id}-${modeOpt.value}`;
               pill.type = 'button';
               const activeClass = currentMode === modeOpt.value ? ' is-active' : '';
               const loadingClass = isCharBusy ? ' is-loading' : '';
@@ -836,30 +1004,30 @@ export class InspectorDrawer {
                 if (this.#presenceBusyId !== null || currentMode === modeOpt.value) {
                   return;
                 }
+                const requestSeq = this.#presenceRequestSeq;
                 this.#presenceBusyId = character.id;
                 this.#sceneError = '';
-                this.render();
+                this.#renderKeepingFocus(pill.id);
                 try {
                   await this.#callbacks.onSetPresence(character.id, modeOpt.value);
                 } catch (presenceError) {
-                  this.#sceneError = presenceError instanceof Error ? presenceError.message : String(presenceError);
+                  if (requestSeq === this.#presenceRequestSeq) {
+                    this.#sceneError = presenceError instanceof Error ? presenceError.message : String(presenceError);
+                  }
                 } finally {
-                  this.#presenceBusyId = null;
-                  this.render();
+                  if (requestSeq === this.#presenceRequestSeq) {
+                    this.#presenceBusyId = null;
+                    if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+                      this.#renderKeepingFocus(pill.id);
+                    }
+                  }
                 }
               });
               pills.append(pill);
             }
             card.append(topRow, pills);
 
-            let noteText = '';
-            if (typeof offscreenNotes[character.id] === 'string' && offscreenNotes[character.id].trim().length > 0) {
-              noteText = offscreenNotes[character.id].trim();
-              shownNoteKeys.add(character.id);
-            } else if (typeof offscreenNotes[character.slug] === 'string' && offscreenNotes[character.slug].trim().length > 0) {
-              noteText = offscreenNotes[character.slug].trim();
-              shownNoteKeys.add(character.slug);
-            }
+            const noteText = noteByCharacterId.get(character.id) ?? '';
             if (noteText.length > 0) {
               const noteEl = this.#documentRef.createElement('div');
               noteEl.className = 'item-meta';
@@ -875,34 +1043,13 @@ export class InspectorDrawer {
         const extraNotes = Object.entries(offscreenNotes).filter(([noteKey, noteValue]) => {
           return !shownNoteKeys.has(noteKey) && typeof noteValue === 'string' && noteValue.trim().length > 0;
         });
-        if (extraNotes.length > 0) {
+        if (isCastStateReady && extraNotes.length > 0) {
           const notesMeta = this.#documentRef.createElement('div');
           notesMeta.className = 'item-meta';
           notesMeta.textContent = `Other off-screen notes: ${extraNotes.map(([noteKey, noteVal]) => `${noteKey}: ${noteVal}`).join(' | ')}`;
           presenceSection.append(notesMeta);
         }
 
-        if (this.#castData.nextCursor !== null || activeCast.length > 0) {
-          presenceSection.append(
-            this.#buildPager({
-              shownCount: this.#castData.items.length,
-              totalCount: this.#castData.total,
-              nextCursor: this.#castData.nextCursor,
-              loading: this.#castData.loadingMore,
-              onLoadMore: async () => {
-                this.#castData.loadingMore = true;
-                this.render();
-                try {
-                  await this.#callbacks.onLoadMoreCast(this.#castData.nextCursor, this.#castData.includeArchived);
-                } catch (loadError) {
-                  this.#castData.loadingMore = false;
-                  this.#sceneError = loadError instanceof Error ? loadError.message : String(loadError);
-                  this.render();
-                }
-              },
-            }),
-          );
-        }
         body.append(presenceSection);
 
         const walkOnSection = this.#documentRef.createElement('section');
@@ -931,16 +1078,23 @@ export class InspectorDrawer {
                 if (this.#walkOnBusy) {
                   return;
                 }
+                const requestSeq = this.#walkOnRequestSeq;
                 this.#walkOnBusy = true;
                 this.#sceneError = '';
-                this.render();
+                this.#renderKeepingFocus(InspectorDrawer.#SceneWalkOnInputId);
                 try {
                   await this.#callbacks.onRemoveWalkOn(walkOnName);
                 } catch (walkOnError) {
-                  this.#sceneError = walkOnError instanceof Error ? walkOnError.message : String(walkOnError);
+                  if (requestSeq === this.#walkOnRequestSeq) {
+                    this.#sceneError = walkOnError instanceof Error ? walkOnError.message : String(walkOnError);
+                  }
                 } finally {
-                  this.#walkOnBusy = false;
-                  this.render();
+                  if (requestSeq === this.#walkOnRequestSeq) {
+                    this.#walkOnBusy = false;
+                    if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+                      this.#renderKeepingFocus(InspectorDrawer.#SceneWalkOnInputId);
+                    }
+                  }
                 }
               },
             });
@@ -953,6 +1107,7 @@ export class InspectorDrawer {
         const addWalkOnForm = this.#documentRef.createElement('form');
         addWalkOnForm.className = 'action-row-split';
         const walkOnInput = this.#documentRef.createElement('input');
+        walkOnInput.id = InspectorDrawer.#SceneWalkOnInputId;
         walkOnInput.type = 'text';
         walkOnInput.className = 'field-control';
         walkOnInput.placeholder = 'Add walk-on NPC (e.g. Innkeeper)';
@@ -974,17 +1129,26 @@ export class InspectorDrawer {
           if (this.#walkOnBusy || trimmedWalkOn.length === 0) {
             return;
           }
+          const requestSeq = this.#walkOnRequestSeq;
           this.#walkOnBusy = true;
           this.#sceneError = '';
-          this.render();
+          this.#renderKeepingFocus(InspectorDrawer.#SceneWalkOnInputId);
           try {
             await this.#callbacks.onAddWalkOn(trimmedWalkOn);
-            this.#walkOnDraft = '';
+            if (requestSeq === this.#walkOnRequestSeq) {
+              this.#walkOnDraft = '';
+            }
           } catch (walkOnError) {
-            this.#sceneError = walkOnError instanceof Error ? walkOnError.message : String(walkOnError);
+            if (requestSeq === this.#walkOnRequestSeq) {
+              this.#sceneError = walkOnError instanceof Error ? walkOnError.message : String(walkOnError);
+            }
           } finally {
-            this.#walkOnBusy = false;
-            this.render();
+            if (requestSeq === this.#walkOnRequestSeq) {
+              this.#walkOnBusy = false;
+              if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+                this.#renderKeepingFocus(InspectorDrawer.#SceneWalkOnInputId);
+              }
+            }
           }
         });
         walkOnSection.append(addWalkOnForm);
@@ -1004,7 +1168,10 @@ export class InspectorDrawer {
         castHeader.className = 'section-header';
         const castTitle = this.#documentRef.createElement('h3');
         castTitle.className = 'section-title';
-        castTitle.textContent = `Cast (${this.#castData.total})`;
+        const isCastReady = this.#castLoadState === InspectorDrawer.#CastLoadState.Ready;
+        castTitle.textContent = isCastReady
+          ? `${InspectorDrawer.#CastTitle} (${this.#castData.total})`
+          : InspectorDrawer.#CastTitle;
         const addCharBtn = this.#buildButton('Add Character', {
           variant: 'primary',
           compact: true,
@@ -1015,27 +1182,108 @@ export class InspectorDrawer {
         castHeader.append(castTitle, addCharBtn);
         castSection.append(castHeader);
 
+        if (!isCastReady) {
+          castSection.append(
+            this.#castLoadState === InspectorDrawer.#CastLoadState.Loading
+              ? this.#buildAlert(InspectorDrawer.#CastLoadingMessage, 'info')
+              : this.#buildAlert(InspectorDrawer.#CastFailedMessage, 'danger'),
+          );
+          body.append(castSection);
+          break;
+        }
+
         const archiveRow = this.#documentRef.createElement('label');
         archiveRow.className = 'checkbox-row';
         const archiveCheck = this.#documentRef.createElement('input');
         archiveCheck.type = 'checkbox';
+        archiveCheck.id = InspectorDrawer.#CastArchiveCheckId;
         archiveCheck.checked = this.#castData.includeArchived;
+        archiveCheck.disabled = this.#castData.loadingMore;
         archiveCheck.addEventListener('change', async () => {
+          if (this.#castData.loadingMore) {
+            return;
+          }
+          const requestSeq = this.#castRequestSeq;
+          const previousIncludeArchived = this.#castData.includeArchived;
           this.#castData.includeArchived = archiveCheck.checked;
           this.#castData.loadingMore = true;
-          this.render();
+          this.#castData.error = '';
+          this.#renderKeepingFocus(InspectorDrawer.#CastArchiveCheckId);
           try {
-            await this.#callbacks.onReloadCast(archiveCheck.checked);
+            await this.#callbacks.onReloadCast(this.#castData.includeArchived, this.#castData.query);
+            this.#releaseCastRequest(requestSeq, InspectorDrawer.#CastArchiveCheckId, previousIncludeArchived);
           } catch (loadError) {
-            this.#castData.loadingMore = false;
-            this.#castData.error = loadError instanceof Error ? loadError.message : String(loadError);
-            this.render();
+            if (requestSeq === this.#castRequestSeq) {
+              this.#castData.includeArchived = previousIncludeArchived;
+              this.#castData.loadingMore = false;
+              this.#castData.error = loadError instanceof Error ? loadError.message : String(loadError);
+              this.#renderKeepingFocus(InspectorDrawer.#CastArchiveCheckId);
+            }
           }
         });
         const archiveLabel = this.#documentRef.createElement('span');
         archiveLabel.textContent = 'Include archived';
         archiveRow.append(archiveCheck, archiveLabel);
         castSection.append(archiveRow);
+
+        const castSearchForm = this.#documentRef.createElement('form');
+        castSearchForm.className = 'action-row-split';
+        const castSearchInput = this.#documentRef.createElement('input');
+        castSearchInput.id = InspectorDrawer.#CastSearchInputId;
+        castSearchInput.type = 'search';
+        castSearchInput.className = 'field-control';
+        castSearchInput.maxLength = InspectorDrawer.#MaxCastQueryLength;
+        castSearchInput.placeholder = InspectorDrawer.#CastSearchPlaceholder;
+        castSearchInput.setAttribute('aria-label', InspectorDrawer.#CastSearchPlaceholder);
+        castSearchInput.value = this.#castData.queryDraft;
+        castSearchInput.addEventListener('input', () => {
+          this.#castData.queryDraft = castSearchInput.value;
+        });
+        castSearchForm.append(
+          castSearchInput,
+          this.#buildButton(InspectorDrawer.#SearchLabel, {
+            variant: 'secondary',
+            compact: true,
+            type: 'submit',
+            busy: this.#castData.loadingMore,
+            busyLabel: InspectorDrawer.#LoadingLabel,
+          }),
+        );
+        if (this.#castData.query.length > 0) {
+          castSearchForm.append(
+            this.#buildButton(InspectorDrawer.#ClearLabel, {
+              variant: 'ghost',
+              compact: true,
+              disabled: this.#castData.loadingMore,
+              onClick: async () => {
+                if (this.#castData.loadingMore) {
+                  return;
+                }
+                this.#castData.queryDraft = '';
+                await this.#searchCast('');
+              },
+            }),
+          );
+        }
+        castSearchForm.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          if (this.#castData.loadingMore) {
+            return;
+          }
+          const draft = this.#castData.queryDraft;
+          if (draft.length > InspectorDrawer.#MaxCastQueryLength) {
+            this.#castData.error = InspectorDrawer.#QueryTooLongMessage;
+            this.#renderKeepingFocus(InspectorDrawer.#CastSearchInputId);
+            return;
+          }
+          if (InspectorDrawer.#ControlCharPattern.test(draft)) {
+            this.#castData.error = InspectorDrawer.#QueryControlCharMessage;
+            this.#renderKeepingFocus(InspectorDrawer.#CastSearchInputId);
+            return;
+          }
+          await this.#searchCast(draft.trim());
+        });
+        castSection.append(castSearchForm);
 
         if (this.#castData.error.length > 0) {
           castSection.append(this.#buildAlert(this.#castData.error, 'danger'));
@@ -1178,14 +1426,26 @@ export class InspectorDrawer {
             nextCursor: this.#castData.nextCursor,
             loading: this.#castData.loadingMore,
             onLoadMore: async () => {
+              if (this.#castData.loadingMore) {
+                return;
+              }
+              const requestSeq = this.#castRequestSeq;
               this.#castData.loadingMore = true;
-              this.render();
+              this.#castData.error = '';
+              this.#renderKeepingFocus();
               try {
-                await this.#callbacks.onLoadMoreCast(this.#castData.nextCursor, this.#castData.includeArchived);
+                await this.#callbacks.onLoadMoreCast(
+                  this.#castData.nextCursor,
+                  this.#castData.includeArchived,
+                  this.#castData.query,
+                );
+                this.#releaseCastRequest(requestSeq);
               } catch (loadError) {
-                this.#castData.loadingMore = false;
-                this.#castData.error = loadError instanceof Error ? loadError.message : String(loadError);
-                this.render();
+                if (requestSeq === this.#castRequestSeq) {
+                  this.#castData.loadingMore = false;
+                  this.#castData.error = loadError instanceof Error ? loadError.message : String(loadError);
+                  this.#renderKeepingFocus();
+                }
               }
             },
           }),
@@ -1261,18 +1521,10 @@ export class InspectorDrawer {
               return;
             }
             this.#memoryData.section = sectionEntry.id;
-            this.#memoryData.loading = true;
-            this.render();
-            try {
-              await this.#callbacks.onLoadMemory({
-                section: sectionEntry.id,
-                query: this.#memoryData.query,
-              });
-            } catch (memError) {
-              this.#memoryData.loading = false;
-              this.#memoryData.error = memError instanceof Error ? memError.message : String(memError);
-              this.render();
-            }
+            await this.#loadMemory(InspectorDrawer.#MemoryBusyKey.Loading, {
+              section: sectionEntry.id,
+              query: this.#memoryData.query,
+            });
           });
           sectionPills.append(btn);
         }
@@ -1305,15 +1557,10 @@ export class InspectorDrawer {
               onClick: async () => {
                 this.#memoryData.query = '';
                 this.#memoryData.queryDraft = '';
-                this.#memoryData.loading = true;
-                this.render();
-                try {
-                  await this.#callbacks.onLoadMemory({ section: this.#memoryData.section, query: '' });
-                } catch (clearError) {
-                  this.#memoryData.loading = false;
-                  this.#memoryData.error = clearError instanceof Error ? clearError.message : String(clearError);
-                  this.render();
-                }
+                await this.#loadMemory(InspectorDrawer.#MemoryBusyKey.Loading, {
+                  section: this.#memoryData.section,
+                  query: '',
+                });
               },
             }),
           );
@@ -1324,18 +1571,10 @@ export class InspectorDrawer {
             return;
           }
           this.#memoryData.query = this.#memoryData.queryDraft.trim();
-          this.#memoryData.loading = true;
-          this.render();
-          try {
-            await this.#callbacks.onLoadMemory({
-              section: this.#memoryData.section,
-              query: this.#memoryData.query,
-            });
-          } catch (searchError) {
-            this.#memoryData.loading = false;
-            this.#memoryData.error = searchError instanceof Error ? searchError.message : String(searchError);
-            this.render();
-          }
+          await this.#loadMemory(InspectorDrawer.#MemoryBusyKey.Loading, {
+            section: this.#memoryData.section,
+            query: this.#memoryData.query,
+          });
         });
         bookSection.append(searchForm);
 
@@ -1413,20 +1652,12 @@ export class InspectorDrawer {
             nextCursor: this.#memoryData.nextCursor,
             loading: this.#memoryData.loadingMore,
             onLoadMore: async () => {
-              this.#memoryData.loadingMore = true;
-              this.render();
-              try {
-                await this.#callbacks.onLoadMemory({
-                  section: this.#memoryData.section,
-                  query: this.#memoryData.query,
-                  after: this.#memoryData.nextCursor,
-                  append: true,
-                });
-              } catch (loadError) {
-                this.#memoryData.loadingMore = false;
-                this.#memoryData.error = loadError instanceof Error ? loadError.message : String(loadError);
-                this.render();
-              }
+              await this.#loadMemory(InspectorDrawer.#MemoryBusyKey.LoadingMore, {
+                section: this.#memoryData.section,
+                query: this.#memoryData.query,
+                after: this.#memoryData.nextCursor,
+                append: true,
+              });
             },
           }),
         );
@@ -1817,14 +2048,17 @@ export class InspectorDrawer {
             nextCursor: this.#findingsData.nextCursor,
             loading: this.#findingsData.loadingMore,
             onLoadMore: async () => {
+              const switchSeq = this.#castRequestSeq;
               this.#findingsData.loadingMore = true;
               this.render();
               try {
                 await this.#callbacks.onLoadMoreFindings(this.#findingsData.nextCursor);
               } catch (loadError) {
-                this.#findingsData.loadingMore = false;
-                this.#findingsData.error = loadError instanceof Error ? loadError.message : String(loadError);
-                this.render();
+                if (switchSeq === this.#castRequestSeq) {
+                  this.#findingsData.loadingMore = false;
+                  this.#findingsData.error = loadError instanceof Error ? loadError.message : String(loadError);
+                  this.render();
+                }
               }
             },
           }),
@@ -1866,14 +2100,17 @@ export class InspectorDrawer {
             nextCursor: this.#findingsData.rulingsNextCursor,
             loading: this.#findingsData.rulingsLoadingMore,
             onLoadMore: async () => {
+              const switchSeq = this.#castRequestSeq;
               this.#findingsData.rulingsLoadingMore = true;
               this.render();
               try {
                 await this.#callbacks.onLoadMoreRulings(this.#findingsData.rulingsNextCursor);
               } catch (loadError) {
-                this.#findingsData.rulingsLoadingMore = false;
-                this.#findingsData.error = loadError instanceof Error ? loadError.message : String(loadError);
-                this.render();
+                if (switchSeq === this.#castRequestSeq) {
+                  this.#findingsData.rulingsLoadingMore = false;
+                  this.#findingsData.error = loadError instanceof Error ? loadError.message : String(loadError);
+                  this.render();
+                }
               }
             },
           }),
@@ -2341,6 +2578,120 @@ export class InspectorDrawer {
     }
 
     this.#drawerElement.replaceChildren(header, tabBar, body);
+  }
+
+  /**
+   * @param {string} [returnFocusId]
+   * @returns {void}
+   */
+  #renderKeepingFocus(returnFocusId = '') {
+    FocusKeeper.keep({
+      documentRef: this.#documentRef,
+      containerElement: this.#drawerElement,
+      scrollSelector: InspectorDrawer.#ScrollSelector,
+      renderFn: () => {
+        this.render();
+      },
+      returnFocusId,
+    });
+  }
+
+  /**
+   * @returns {(character: {id: string}) => {value: string, label: string, rank: number}}
+   */
+  #buildModeResolver() {
+    const sceneState = this.#campaign?.sceneState ?? null;
+    const presentSet = new Set(Array.isArray(sceneState?.presentIds) ? sceneState.presentIds : []);
+    const remoteSet = new Set(Array.isArray(sceneState?.remoteIds) ? sceneState.remoteIds : []);
+    return (character) => {
+      if (presentSet.has(character.id)) {
+        return InspectorDrawer.#PresentMode;
+      }
+      return remoteSet.has(character.id) ? InspectorDrawer.#RemoteMode : InspectorDrawer.#AbsentMode;
+    };
+  }
+
+  /**
+   * @returns {void}
+   */
+  #resortSceneCast() {
+    const modeOf = this.#buildModeResolver();
+    this.#sceneCastOrder = [...this.#sceneCast]
+      .sort((first, second) => {
+        return modeOf(first).rank - modeOf(second).rank
+          || first.name.localeCompare(second.name, undefined, { sensitivity: 'base' })
+          || first.id.localeCompare(second.id);
+      })
+      .map((character) => character.id);
+  }
+
+  /**
+   * @param {string} busyKey
+   * @param {{section: string, query: string, after?: string | null, append?: boolean}} loadOptions
+   * @returns {Promise<void>}
+   */
+  async #loadMemory(busyKey, loadOptions) {
+    const switchSeq = this.#castRequestSeq;
+    this.#memoryBusySeq[busyKey] += 1;
+    const busySeq = this.#memoryBusySeq[busyKey];
+    this.#memoryData[busyKey] = true;
+    this.render();
+    try {
+      await this.#callbacks.onLoadMemory(loadOptions);
+      if (switchSeq === this.#castRequestSeq && busySeq === this.#memoryBusySeq[busyKey] && this.#memoryData[busyKey]) {
+        this.#memoryData[busyKey] = false;
+        this.#renderKeepingFocus();
+      }
+    } catch (memoryError) {
+      if (switchSeq === this.#castRequestSeq && busySeq === this.#memoryBusySeq[busyKey]) {
+        this.#memoryData[busyKey] = false;
+        this.#memoryData.error = memoryError instanceof Error ? memoryError.message : String(memoryError);
+        this.render();
+      }
+    }
+  }
+
+  /**
+   * @param {number} requestSeq
+   * @param {string} [returnFocusId]
+   * @param {boolean | null} [includeArchivedToRestore]
+   * @returns {void}
+   */
+  #releaseCastRequest(requestSeq, returnFocusId = '', includeArchivedToRestore = null) {
+    if (requestSeq === this.#castRequestSeq && this.#castData.loadingMore) {
+      if (includeArchivedToRestore !== null) {
+        this.#castData.includeArchived = includeArchivedToRestore;
+      }
+      this.#castData.loadingMore = false;
+      this.#renderKeepingFocus(returnFocusId);
+    }
+  }
+
+  /**
+   * @param {string} nextQuery
+   * @returns {Promise<void>}
+   */
+  async #searchCast(nextQuery) {
+    const requestSeq = this.#castRequestSeq;
+    this.#castData.loadingMore = true;
+    this.#castData.error = '';
+    this.#renderKeepingFocus(InspectorDrawer.#CastSearchInputId);
+    try {
+      await this.#callbacks.onSearchCast(nextQuery);
+      if (requestSeq === this.#castRequestSeq) {
+        if (this.#castData.query !== nextQuery) {
+          this.#castData.queryDraft = this.#castData.query;
+        }
+        this.#castData.loadingMore = false;
+        this.#renderKeepingFocus(InspectorDrawer.#CastSearchInputId);
+      }
+    } catch (searchError) {
+      if (requestSeq === this.#castRequestSeq) {
+        this.#castData.loadingMore = false;
+        this.#castData.error = searchError instanceof Error ? searchError.message : String(searchError);
+        this.#renderKeepingFocus(InspectorDrawer.#CastSearchInputId);
+      }
+    }
   }
 
   /**

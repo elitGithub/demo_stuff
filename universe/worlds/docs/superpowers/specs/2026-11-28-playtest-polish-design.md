@@ -69,7 +69,7 @@ All user-supplied inputs (search queries, character text, model output, query pa
   - `#loadAllActiveCharacters(campaignId, { signal = null } = {})`: forward `signal` to each `this.#api.listCharacters(...)` call.
   - On `selectCampaign(campaignId)` and on last-campaign deletion (`app.mjs:153-159`):
     - Increment `#campaignLoadSeq` and `#castRequestSeq`, abort `#castAbortController` (if active), reset `#castQuery = ''`, and pass `[]` to `this.#inspectorDrawer.setSceneCast([])` when clearing to no campaign.
-    - Guard post-await updates in `selectCampaign` on `loadSeq === this.#campaignLoadSeq && this.#activeCampaignId === campaignId` so a slow Campaign A load never overwrites Campaign B's cast, scene cast, turns, findings, memory, or rulings.
+    - Guard post-await updates in `selectCampaign` on `loadSeq === this.#campaignLoadSeq && this.#activeCampaignId === campaignId` so a slow Campaign A load never overwrites Campaign B's cast, scene cast, turns, findings, memory, or rulings. The load has no abort controller; it applies its cast part (`#activeCharacters`, `setCharacters`, `setSceneCast`, `setCastPage`) only when no cast refresh started since it began, passes its `loadSeq` to `#refreshFindings`, `#refreshMemory` and `#refreshRulings`, which drop the answers of a superseded load and of another campaign, and calls `setSceneCastFailed()` when it fails and no cast refresh started since it began (the drawer ignores the call unless the cast is still loading). `#refreshMemory` applies an answer only for the current section and search. On a campaign switch the drawer clears the busy state of the Memory, findings and rulings lists, and a Memory control releases its busy state when its request was dropped.
     - Pass `allActiveCast.filter((character) => !character.archived)` to `this.#inspectorDrawer.setSceneCast(...)` whenever a campaign loads (`selectCampaign`) or cast mutates (`#refreshCast`, character save/archive/delete).
   - Update `#refreshCast({ includeArchived = this.#castIncludeArchived, query = this.#castQuery } = {})`:
     - Increment `#castRequestSeq`, abort previous `#castAbortController`, create a new `AbortController`, and capture `campaignId`, `requestSeq`, and `signal`.
@@ -114,6 +114,8 @@ All user-supplied inputs (search queries, character text, model output, query pa
     2. Remote (`remoteSet.has(id)`) -> rank `1`
     3. Absent -> rank `2`
     Within each rank, sort by `name.localeCompare(other.name, undefined, { sensitivity: 'base' })`, then `id.localeCompare(other.id)`.
+    The order is taken (as a list of character ids, from the presence in `#campaign.sceneState` at that moment) only when `setSceneCast` delivers the cast, the Scene tab is entered or the drawer is opened on it, the filter text changes, or the campaign changes; a presence change, walk-on change or scene save keeps the order, so the clicked card stays in place (operator ruling 2026-11-28).
+  - The Scene cast has three states (loading, ready, failed): `setCampaign` with another campaign sets loading (title `Cast Presence` without a count and an info alert `Loading cast...`, no filter bar), `setSceneCast` or `setCastPage` sets ready (one state drives both the Scene and the Cast tab), and `setSceneCastFailed()` sets failed only from loading (title without a count and a danger alert `Cast could not be loaded.`, no filter bar); `public/app.mjs` calls it when a load or refresh fails for the active campaign and is not stale. "Other off-screen notes" is not shown while the Scene cast is loading or failed, and a delivery with the same character ids keeps the order. On a campaign switch the Cast tab is emptied and shows the same two messages as the Scene tab (title `Cast` without a count, no search form, checkbox, list or pager) until the cast is delivered (operator ruling 2026-11-28).
   - Section title reflects honest counts: `Cast Presence (${totalActive})` when unfiltered, `Cast Presence (${filtered.length}/${totalActive})` when filtered. When filter matches zero characters, render an info alert (`No active characters match your filter.`).
   - Populate `shownNoteKeys` from ALL characters in `#sceneCast` (before filtering) so filtering the presence list never dumps hidden characters' off-screen notes into `"Other off-screen notes"`.
 - **Scroll & focus preservation + async isolation on Presence & Walk-on actions:**
@@ -131,7 +133,7 @@ All user-supplied inputs (search queries, character text, model output, query pa
 
 ### 3.1 Pure Linear-Time Formatter (`BeatTextFormatter`)
 
-Export `BeatTextFormatter` (`Object.freeze({ ActionClass: 'beat-action', Kind: Object.freeze({ Plain: 'plain', Action: 'action' }), tokenize(text), renderInto(container, text, documentRef) })`):
+Export `BeatTextFormatter` (`Object.freeze({ ActionClass: 'beat-action', Kind: Object.freeze({ Plain: 'plain', Action: 'action' }), Marker: '*', PairedMarkers: '**', Quote: '"', LineBreak: '\n', LineSplitPattern: /\r?\n/, SpanTag: 'span', Empty: '', MinimumActionLineMarkers: 3, PairSize: 2, tokenize(text), renderInto(container, text, documentRef) })`):
 
 - `tokenize(text)`:
   - Validates `typeof text === 'string'` (throws `TypeError` otherwise).

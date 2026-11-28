@@ -647,6 +647,11 @@ textarea.field-control {
   overflow-wrap: anywhere;
 }
 
+.beat-action {
+  font-style: italic;
+  color: var(--text-muted);
+}
+
 .beat-narration {
   display: block;
   margin-top: var(--space-1);

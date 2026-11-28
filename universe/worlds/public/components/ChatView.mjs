@@ -1,3 +1,5 @@
+import { BeatTextFormatter } from './BeatTextFormatter.mjs';
+
 export class ChatView {
   static #NarrationTagPattern = /<narration>([\s\S]*?)<\/narration>/gi;
   static #NarrationClass = 'beat-narration';
@@ -246,7 +248,7 @@ export class ChatView {
       beatEntry.text += deltaText;
       const textElement = this.#streamingBeatElements.get(beatIndex);
       if (textElement !== undefined) {
-        textElement.textContent = beatEntry.text;
+        BeatTextFormatter.renderInto(textElement, beatEntry.text, this.#documentRef);
       } else {
         this.render();
       }
@@ -783,7 +785,8 @@ export class ChatView {
 
     const textElement = this.#documentRef.createElement('div');
     textElement.className = 'beat-text';
-    textElement.textContent = typeof text === 'string' ? text : '';
+    const rawText = typeof text === 'string' ? text : '';
+    BeatTextFormatter.renderInto(textElement, rawText, this.#documentRef);
 
     bodyElement.append(speakerElement, textElement);
     if (beatId !== null && thoughtsText.length > 0) {

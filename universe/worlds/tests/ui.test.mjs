@@ -28,6 +28,8 @@ import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
 const PublicDirPath = path.resolve(import.meta.dirname, '..', 'public');
 
+const UnusedApi = Object.freeze({});
+
 const UiConstants = Object.freeze({
   PhaseLabel: Object.freeze({
     Directing: 'Directing...',
@@ -227,6 +229,7 @@ function createFakeDomEnvironment() {
     #children = [];
     #textContent = '';
     #className = '';
+    #open = false;
     #classList;
 
     /**
@@ -277,6 +280,27 @@ function createFakeDomEnvironment() {
         node = node.parentNode;
       }
       return false;
+    }
+
+    /**
+     * @returns {boolean}
+     */
+    get open() {
+      return this.#open;
+    }
+
+    /**
+     * @param {boolean} nextOpen
+     */
+    set open(nextOpen) {
+      const isOpen = Boolean(nextOpen);
+      if (isOpen === this.#open) {
+        return;
+      }
+      this.#open = isOpen;
+      if (this.#tagName === 'DETAILS') {
+        queueMicrotask(() => this.dispatchEvent('toggle'));
+      }
     }
 
     /**
@@ -1093,11 +1117,17 @@ function createModalHarness({ character = null, catalog = buildCatalog(2) } = {}
   const modal = new CharacterModal({
     modalRoot,
     documentRef,
+    api: UnusedApi,
     onSave: async (payload) => {
       savedPayloads.push(payload);
     },
   });
-  modal.open({ character, modelCatalog: catalog, onRefreshModels: async () => {} });
+  modal.open({
+    character,
+    campaignId: UiConstants.CampaignId.First,
+    modelCatalog: catalog,
+    onRefreshModels: async () => {},
+  });
   return { modal, modalRoot, documentRef, shell, savedPayloads };
 }
 
@@ -1192,6 +1222,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/ConfirmModal.mjs',
       'components/FocusKeeper.mjs',
       'components/InspectorDrawer.mjs',
+      'components/LorebookSection.mjs',
       'components/ModelCatalogView.mjs',
       'index.html',
       'styles.css',
@@ -1858,6 +1889,7 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     const charModal = new CharacterModal({
       modalRoot,
       documentRef,
+      api: UnusedApi,
       onSave: async (payload) => {
         savedChars.push(payload);
       },
@@ -2461,6 +2493,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     const charModal = new CharacterModal({
       modalRoot,
       documentRef,
+      api: UnusedApi,
       onSave: async (payload) => {
         overrideSaves.push(payload);
       },
@@ -2669,19 +2702,19 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     assert.equal(directorPicker.value, '');
   });
 
-  it('renders the six groups in order with Basics open and every card field as the right control with its label', () => {
+  it('renders the seven groups in order with Basics open and every card field as the right control with its label', () => {
     const { modalRoot } = createModalHarness();
 
     const groups = modalRoot.querySelectorAll('details');
     assert.deepEqual(
       groups.map((group) => group.id),
-      ['char-section-basics', 'char-section-appearance', 'char-section-personality', 'char-section-intimacy', 'char-section-voice', 'char-section-role'],
+      ['char-section-basics', 'char-section-appearance', 'char-section-personality', 'char-section-intimacy', 'char-section-voice', 'char-section-role', 'char-section-lorebook'],
     );
     assert.deepEqual(
       groups.map((group) => group.querySelector('summary').textContent),
-      ['Basics', 'Appearance', 'Personality', 'Intimacy', 'Voice', 'Role and portrayal'],
+      ['Basics', 'Appearance', 'Personality', 'Intimacy', 'Voice', 'Role and portrayal', LorebookSuite.Label.SectionTitle],
     );
-    assert.deepEqual(groups.map((group) => group.open), [true, false, false, false, false, false]);
+    assert.deepEqual(groups.map((group) => group.open), [true, false, false, false, false, false, false]);
 
     const expectedFields = [
       ['age', 'Age', 'INPUT'],
@@ -3112,7 +3145,7 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
   it('shows the four status line texts, the loading state, and the warning and danger alerts in Settings and in the Character modal', async () => {
     const { drawer, drawerEl, documentRef, shell } = createDrawerHarness();
     const modalRoot = shell.querySelector('#modal-root');
-    const characterModal = new CharacterModal({ modalRoot, documentRef, onSave: async () => {} });
+    const characterModal = new CharacterModal({ modalRoot, documentRef, api: UnusedApi, onSave: async () => {} });
     characterModal.open({ modelCatalog: buildCatalog(2), onRefreshModels: async () => {} });
 
     drawer.setModelCatalogLoading(true);
@@ -8114,3 +8147,2564 @@ function buildFindingsFixture(count) {
     summary: `Finding ${String(index).padStart(2, '0')}`,
   }));
 }
+
+const LorebookSuite = Object.freeze({
+  PageSize: 25,
+  CampaignId: UiConstants.CampaignId.First,
+  CharacterId: 'char-1',
+  OtherCharacterId: 'char-2',
+  SavedCharacterId: 'char-9',
+  SectionId: 'char-section-lorebook',
+  ApiRoot: '/api/campaigns/camp-1/characters/',
+  EntriesSegment: '/entries',
+  RoutePattern: /^\/api\/campaigns\/camp-1\/characters\/([^/]+)\/entries(?:\/([^/]+)(?:\/(retire|restore|keep|history))?)?$/,
+  Method: Object.freeze({ Get: 'GET', Post: 'POST', Patch: 'PATCH' }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Toggle: 'toggle',
+    Keydown: 'keydown',
+    Submit: 'submit',
+  }),
+  Key: Object.freeze({ Enter: 'Enter', Escape: 'Escape' }),
+  State: Object.freeze({ Current: 'current', Retired: 'retired', Replaced: 'replaced' }),
+  Author: Object.freeze({ Operator: 'operator', Round: 'round' }),
+  Param: Object.freeze({ State: 'state', Limit: 'limit', After: 'after' }),
+  Action: Object.freeze({ Retire: '/retire', Restore: '/restore', History: '/history' }),
+  Kind: Object.freeze({
+    Direction: 'direction',
+    Status: 'status',
+    Relationship: 'relationship',
+    Want: 'want',
+    Belief: 'belief',
+    Like: 'like',
+    Dislike: 'dislike',
+    SexualPreference: 'sexual_preference',
+    Trait: 'trait',
+    Habit: 'habit',
+    Ability: 'ability',
+    Other: 'other',
+  }),
+  KindOrder: Object.freeze([
+    'direction',
+    'status',
+    'relationship',
+    'want',
+    'belief',
+    'like',
+    'dislike',
+    'sexual_preference',
+    'trait',
+    'habit',
+    'ability',
+    'other',
+  ]),
+  KindLabels: Object.freeze([
+    'Direction',
+    'Status',
+    'Relationship',
+    'Want',
+    'Belief',
+    'Like',
+    'Dislike',
+    'Sexual preference',
+    'Trait',
+    'Habit',
+    'Ability',
+    'Other',
+  ]),
+  Id: Object.freeze({
+    Retry: 'lorebook-retry',
+    Add: 'lorebook-add',
+    Kind: 'lorebook-kind',
+    About: 'lorebook-about',
+    Text: 'lorebook-text',
+    Cancel: 'lorebook-cancel',
+    Save: 'lorebook-save',
+    LoadMore: 'lorebook-load-more',
+    RetiredToggle: 'lorebook-retired-toggle',
+    RetiredLoadMore: 'lorebook-retired-load-more',
+    EditPrefix: 'lorebook-entry-edit-',
+    RemovePrefix: 'lorebook-entry-remove-',
+    RestorePrefix: 'lorebook-entry-restore-',
+    HistoryPrefix: 'lorebook-entry-history-',
+    TextPrefix: 'lorebook-entry-text-',
+    CancelPrefix: 'lorebook-entry-cancel-',
+    SavePrefix: 'lorebook-entry-save-',
+    HistoryMorePrefix: 'lorebook-history-load-more-',
+    WindowSave: 'char-modal-save',
+    WindowCancel: 'char-modal-cancel',
+    PlayerCheckbox: 'char-player-checkbox',
+    NameInput: 'char-name-input',
+    ExampleAdd: 'char-example-add',
+    VoiceSection: 'char-section-voice',
+    VoiceSummary: 'char-section-voice-summary',
+    Summary: 'lorebook-summary',
+  }),
+  Selector: Object.freeze({
+    Form: 'form',
+    Footer: '.modal-footer',
+    ModalRoot: '#modal-root',
+    Drawer: '#inspector-drawer',
+    DrawerToggle: '#inspector-toggle-btn',
+  }),
+  CastTab: 'Cast',
+  AboutField: 'about',
+  Route: Object.freeze({ Retire: 'retire', Restore: 'restore', History: 'history' }),
+  Label: Object.freeze({
+    Unsaved: 'Save the character first, then add entries.',
+    Loading: 'Loading entries...',
+    Retry: 'Retry',
+    AddEntry: 'Add entry',
+    KindField: 'Kind',
+    PersonField: 'Person',
+    TextField: 'Text',
+    Cancel: 'Cancel',
+    Save: 'Save',
+    Saving: 'Saving...',
+    Edit: 'Edit',
+    Remove: 'Remove',
+    Removing: 'Removing...',
+    Restore: 'Restore',
+    Restoring: 'Restoring...',
+    History: 'History',
+    Working: 'Loading...',
+    LoadMore: 'Load more',
+    NeedsReview: 'Needs review',
+    DirectionNote: 'Read only by the brain round.',
+    RelationshipPrefix: 'Relationship with ',
+    EmptyCurrent: 'No entries yet.',
+    EmptyRetired: 'No retired entries.',
+    TextRequired: 'Text is required.',
+    PersonRequired: 'Person is required for a relationship.',
+    You: 'You',
+    Brain: 'Brain',
+    RequiredMarker: '*',
+    ShowingTemplate: 'Showing {shown} of {total}',
+    RetiredTemplate: 'Retired ({total})',
+    ShowingExample: 'Showing 25 of 61',
+    RetiredExample: 'Retired (2)',
+    SectionTitle: 'Lorebook',
+    EmptyHistory: 'No earlier versions.',
+    RefreshFailed: 'The list could not be refreshed.',
+  }),
+  Message: Object.freeze({
+    ListFailed: 'The entry list is unavailable.',
+    BadText: 'text must be 1 to 500 characters.',
+    StatusTaken: 'Maya already has a status entry. Edit that one.',
+    NotCurrent: 'This entry is not current.',
+    NotFound: 'Not found.',
+    TurnRunning: 'A turn is running.',
+    Offline: 'Network is down.',
+    Warning: 'The save finished with a warning.',
+    CallbackFailed: 'The change callback failed.',
+  }),
+  Css: Object.freeze({
+    Card: '.item-card',
+    Title: '.item-title',
+    Copy: '.item-copy',
+    Pill: '.tag-pill',
+    Meta: '.item-meta',
+    Pager: '.pager-footer',
+    List: '.lorebook-list',
+    Form: '.lorebook-form',
+    Alert: '.inline-alert',
+    Danger: 'is-danger',
+    Loading: 'is-loading',
+    RequiredMarker: '.required-marker',
+    History: '.lorebook-history',
+    HistoryItem: '.lorebook-history-item',
+    Details: 'details',
+    Summary: 'summary',
+    Option: 'option',
+    Label: 'label',
+    Button: 'button',
+    Input: 'input',
+    ModalBackdrop: '.modal-backdrop',
+  }),
+  Attribute: Object.freeze({
+    Expanded: 'aria-expanded',
+    AriaRequired: 'aria-required',
+    For: 'for',
+    True: 'true',
+    False: 'false',
+  }),
+  Text: Object.freeze({
+    Typed: 'Half-typed words',
+    TypedPerson: 'Frost',
+    Added: 'Wants the harbour lights back.',
+    Edited: 'Green pepper, mostly.',
+    DirectionText: 'Never turns on Frost.',
+    RelationshipText: 'In love.',
+    LikeText: 'Green pepper.',
+    WantText: 'Old want.',
+    TraitText: 'Old trait.',
+    PartnerName: 'Frost',
+    SavedName: 'Zed',
+    SavedSlug: 'zed',
+    OtherName: 'Nia',
+    OtherSlug: 'nia',
+    OtherEntry: 'Nia keeps a ledger.',
+    NumberedPrefix: 'Numbered ',
+    VersionPrefix: 'Version ',
+    CsrfToken: 'lorebook-test-csrf',
+    NewestVersionDay: '2026-11-30',
+  }),
+  PagerPattern: /^Showing (\d+) of (\d+)$/,
+  RetiredPattern: /^Retired \((\d+)\)$/,
+  Token: Object.freeze({ Shown: '{shown}', Total: '{total}' }),
+  EntryId: Object.freeze({
+    Direction: 'e-dir',
+    Relationship: 'e-rel',
+    Like: 'e-like',
+    Status: 'e-status',
+    RetiredWant: 'r-want',
+    RetiredTrait: 'r-trait',
+    VersionHead: 'v-head',
+    Other: 'o-1',
+    Saved: 's-1',
+    NumberedPrefix: 'n',
+    RetiredNumberedPrefix: 'r',
+    VersionPrefix: 'v',
+    CreatedPrefix: 'created',
+    EditedPrefix: 'edited',
+  }),
+  LateRow: 28,
+  LastRow: 29,
+  RetiredRow: 27,
+  BeyondTotal: 61,
+  SixtyRows: 60,
+  Year: 2026,
+  MonthIndex: 10,
+  Noon: 12,
+  Host: 'http://worlds.example',
+  NoSuffix: '',
+  CursorSeparator: ':',
+  Tz: Object.freeze({ Name: 'America/New_York', Stamp: '2026-11-21T02:00:00.000Z', Day: '2026-11-20' }),
+  EntryDefaults: Object.freeze({
+    characterId: 'char-1',
+    aboutName: null,
+    author: 'operator',
+    state: 'current',
+    needsReview: false,
+    hasHistory: false,
+    replacesEntryId: null,
+    createdAt: '2026-11-20T10:00:00.000Z',
+  }),
+  PlayerOverrides: Object.freeze({ isPlayer: true }),
+  PagedCount: 30,
+  CreatedStatus: 201,
+  Status: Object.freeze({ Ok: 200, BadRequest: 400, NotFound: 404, Conflict: 409, ServerError: 500 }),
+});
+
+const LorebookFailures = Object.freeze([
+  Object.freeze({ name: 'a bad input answer', status: LorebookSuite.Status.BadRequest, message: LorebookSuite.Message.BadText }),
+  Object.freeze({ name: 'a conflict answer', status: LorebookSuite.Status.Conflict, message: LorebookSuite.Message.TurnRunning }),
+  Object.freeze({ name: 'a not found answer', status: LorebookSuite.Status.NotFound, message: LorebookSuite.Message.NotFound }),
+  Object.freeze({ name: 'a network failure', status: null, message: LorebookSuite.Message.Offline }),
+]);
+
+/**
+ * @param {Partial<object>} fields
+ * @returns {object}
+ */
+function buildLorebookEntry(fields) {
+  return { ...LorebookSuite.EntryDefaults, ...fields };
+}
+
+/**
+ * @returns {Array<object>}
+ */
+function buildStandardEntries() {
+  return [
+    buildLorebookEntry({ id: LorebookSuite.EntryId.Direction, kind: LorebookSuite.Kind.Direction, text: LorebookSuite.Text.DirectionText, position: 1 }),
+    buildLorebookEntry({
+      id: LorebookSuite.EntryId.Relationship,
+      kind: LorebookSuite.Kind.Relationship,
+      aboutName: LorebookSuite.Text.PartnerName,
+      text: LorebookSuite.Text.RelationshipText,
+      author: LorebookSuite.Author.Round,
+      needsReview: true,
+      hasHistory: true,
+      position: 2,
+    }),
+    buildLorebookEntry({
+      id: LorebookSuite.EntryId.Like,
+      kind: LorebookSuite.Kind.Like,
+      text: LorebookSuite.Text.LikeText,
+      author: LorebookSuite.Author.Round,
+      position: 3,
+    }),
+    buildLorebookEntry({
+      id: LorebookSuite.EntryId.RetiredWant,
+      kind: LorebookSuite.Kind.Want,
+      text: LorebookSuite.Text.WantText,
+      state: LorebookSuite.State.Retired,
+      position: 4,
+    }),
+    buildLorebookEntry({
+      id: LorebookSuite.EntryId.RetiredTrait,
+      kind: LorebookSuite.Kind.Trait,
+      text: LorebookSuite.Text.TraitText,
+      state: LorebookSuite.State.Retired,
+      position: 5,
+    }),
+  ];
+}
+
+/**
+ * @param {string} idPrefix
+ * @param {number} index
+ * @returns {string}
+ */
+function buildNumberedId(idPrefix, index) {
+  return `${idPrefix}-${index}`;
+}
+
+/**
+ * @param {number} shown
+ * @param {number} total
+ * @returns {string}
+ */
+function formatShowing(shown, total) {
+  return LorebookSuite.Label.ShowingTemplate
+    .replace(LorebookSuite.Token.Shown, String(shown))
+    .replace(LorebookSuite.Token.Total, String(total));
+}
+
+/**
+ * @param {number} total
+ * @returns {string}
+ */
+function formatRetired(total) {
+  return LorebookSuite.Label.RetiredTemplate.replace(LorebookSuite.Token.Total, String(total));
+}
+
+/**
+ * @param {number} count
+ * @param {{state?: string, idPrefix?: string, kind?: string}} [options]
+ * @returns {Array<object>}
+ */
+function buildNumberedEntries(
+  count,
+  { state = LorebookSuite.State.Current, idPrefix = LorebookSuite.EntryId.NumberedPrefix, kind = LorebookSuite.Kind.Want } = {},
+) {
+  return [...Array(count).keys()].map((index) => buildLorebookEntry({
+    id: buildNumberedId(idPrefix, index),
+    kind,
+    text: `${LorebookSuite.Text.NumberedPrefix}${idPrefix} ${index}`,
+    state,
+    position: index + 1,
+  }));
+}
+
+/**
+ * @param {number} count
+ * @returns {Array<object>}
+ */
+function buildVersionChain(count) {
+  const chain = [...Array(count).keys()].map((index) => buildLorebookEntry({
+    id: buildNumberedId(LorebookSuite.EntryId.VersionPrefix, index),
+    kind: LorebookSuite.Kind.Want,
+    text: `${LorebookSuite.Text.VersionPrefix}${index}`,
+    state: LorebookSuite.State.Replaced,
+    replacesEntryId: index === 0 ? null : buildNumberedId(LorebookSuite.EntryId.VersionPrefix, index - 1),
+    hasHistory: index > 0,
+    position: 1,
+    createdAt: new Date(LorebookSuite.Year, LorebookSuite.MonthIndex, index + 1, LorebookSuite.Noon).toISOString(),
+  }));
+  chain.push(buildLorebookEntry({
+    id: LorebookSuite.EntryId.VersionHead,
+    kind: LorebookSuite.Kind.Want,
+    text: `${LorebookSuite.Text.VersionPrefix}${count}`,
+    replacesEntryId: buildNumberedId(LorebookSuite.EntryId.VersionPrefix, count - 1),
+    hasHistory: true,
+    position: 1,
+  }));
+  return chain;
+}
+
+/**
+ * @param {{entries?: Array<object>}} [options]
+ * @returns {{rows: Array<object>, requests: Array<object>, handle: (record: object) => Promise<{status: number, body: object}>, hold: (matches: (record: object) => boolean) => {reached: object, release: () => void}, failNext: (matches: (record: object) => boolean, failure: {status: number, message: string}) => void, failNetworkNext: (matches: (record: object) => boolean, message: string) => void, failAlways: (matches: (record: object) => boolean, failure: {status: number, message: string}) => void, answerNext: (matches: (record: object) => boolean, answer: {status: number, body: unknown}, isHeld: boolean) => {reached: object, release: () => void}}}
+ */
+function createEntryServer({ entries = [] } = {}) {
+  const rows = entries.map((entry) => ({ ...entry }));
+  const requests = [];
+  const interceptors = [];
+  let counter = 0;
+
+  /**
+   * @param {object} first
+   * @param {object} second
+   * @returns {number}
+   */
+  const compareRows = (first, second) => (
+    LorebookSuite.KindOrder.indexOf(first.kind) - LorebookSuite.KindOrder.indexOf(second.kind)
+    || first.position - second.position
+  );
+
+  /**
+   * @param {Array<object>} items
+   * @param {URLSearchParams} search
+   * @returns {{status: number, body: object}}
+   */
+  const pageOf = (items, search) => {
+    const limit = Number(search.get(LorebookSuite.Param.Limit));
+    const after = search.get(LorebookSuite.Param.After);
+    const offset = after === null ? 0 : Number(after);
+    const nextOffset = offset + limit;
+    return {
+      status: LorebookSuite.Status.Ok,
+      body: {
+        items: items.slice(offset, nextOffset),
+        total: items.length,
+        nextCursor: nextOffset < items.length ? String(nextOffset) : null,
+      },
+    };
+  };
+
+  /**
+   * @param {object} row
+   * @returns {string}
+   */
+  const placeOf = (row) => [LorebookSuite.KindOrder.indexOf(row.kind), row.position].join(LorebookSuite.CursorSeparator);
+
+  /**
+   * @param {Array<object>} sortedRows
+   * @param {URLSearchParams} search
+   * @returns {{status: number, body: object}}
+   */
+  const pageByPlace = (sortedRows, search) => {
+    const limit = Number(search.get(LorebookSuite.Param.Limit));
+    const after = search.get(LorebookSuite.Param.After);
+    const remaining = after === null
+      ? sortedRows
+      : sortedRows.filter((row) => {
+        const [rank, position] = after.split(LorebookSuite.CursorSeparator).map(Number);
+        const rowRank = LorebookSuite.KindOrder.indexOf(row.kind);
+        return rowRank > rank || (rowRank === rank && row.position > position);
+      });
+    const items = remaining.slice(0, limit);
+    return {
+      status: LorebookSuite.Status.Ok,
+      body: {
+        items,
+        total: sortedRows.length,
+        nextCursor: remaining.length > limit ? placeOf(items.at(-1)) : null,
+      },
+    };
+  };
+
+  /**
+   * @param {object} record
+   * @returns {{status: number, body: object}}
+   */
+  const apply = (record) => {
+    const match = LorebookSuite.RoutePattern.exec(record.path);
+    const characterId = match[1];
+    const entryId = match[2] ?? null;
+    const action = match[3] ?? null;
+    const own = rows.filter((row) => row.characterId === characterId);
+    if (entryId === null && record.method === LorebookSuite.Method.Get) {
+      const wanted = record.search.get(LorebookSuite.Param.State);
+      return pageByPlace(own.filter((row) => row.state === wanted).sort(compareRows), record.search);
+    }
+    if (entryId === null) {
+      const slotTaken = record.body.kind === LorebookSuite.Kind.Status
+        && own.some((row) => row.kind === LorebookSuite.Kind.Status && row.state === LorebookSuite.State.Current);
+      if (slotTaken) {
+        return { status: LorebookSuite.Status.Conflict, body: { error: LorebookSuite.Message.StatusTaken } };
+      }
+      if (record.body.text.trim().length === 0) {
+        return { status: LorebookSuite.Status.BadRequest, body: { error: LorebookSuite.Message.BadText } };
+      }
+      counter += 1;
+      const created = buildLorebookEntry({
+        id: buildNumberedId(LorebookSuite.EntryId.CreatedPrefix, counter),
+        characterId,
+        kind: record.body.kind,
+        aboutName: record.body.about ?? null,
+        text: record.body.text,
+        position: Math.max(0, ...own.map((row) => row.position)) + 1,
+      });
+      rows.push(created);
+      return { status: LorebookSuite.CreatedStatus, body: created };
+    }
+    const target = own.find((row) => row.id === entryId);
+    if (target === undefined) {
+      return { status: LorebookSuite.Status.NotFound, body: { error: LorebookSuite.Message.NotFound } };
+    }
+    if (action === LorebookSuite.Route.History) {
+      const versions = [];
+      let cursor = rows.find((row) => row.id === target.replacesEntryId);
+      while (cursor !== undefined) {
+        versions.push(cursor);
+        cursor = rows.find((row) => row.id === cursor.replacesEntryId);
+      }
+      return pageOf(versions, record.search);
+    }
+    if (action === LorebookSuite.Route.Retire) {
+      target.state = LorebookSuite.State.Retired;
+      return { status: LorebookSuite.Status.Ok, body: target };
+    }
+    if (action === LorebookSuite.Route.Restore) {
+      target.state = LorebookSuite.State.Current;
+      return { status: LorebookSuite.Status.Ok, body: target };
+    }
+    if (target.state !== LorebookSuite.State.Current) {
+      return { status: LorebookSuite.Status.Conflict, body: { error: LorebookSuite.Message.NotCurrent } };
+    }
+    counter += 1;
+    target.state = LorebookSuite.State.Replaced;
+    const edited = {
+      ...target,
+      id: buildNumberedId(LorebookSuite.EntryId.EditedPrefix, counter),
+      text: record.body.text,
+      state: LorebookSuite.State.Current,
+      hasHistory: true,
+      replacesEntryId: target.id,
+      author: LorebookSuite.Author.Operator,
+      needsReview: false,
+    };
+    rows.push(edited);
+    return { status: LorebookSuite.Status.Ok, body: edited };
+  };
+
+  return {
+    rows,
+    requests,
+    /**
+     * @param {object} record
+     * @returns {Promise<{status: number, body: object}>}
+     * @throws {Error}
+     */
+    async handle(record) {
+      requests.push(record);
+      const index = interceptors.findIndex((interceptor) => interceptor.matches(record));
+      if (index < 0) {
+        return apply(record);
+      }
+      const interceptor = interceptors[index];
+      if (!interceptor.persistent) {
+        interceptors.splice(index, 1);
+      }
+      if (interceptor.answer !== undefined) {
+        if (interceptor.gate !== null) {
+          interceptor.reached.resolve();
+          await interceptor.gate.promise;
+        }
+        return interceptor.answer;
+      }
+      if (interceptor.failure !== null) {
+        return { status: interceptor.failure.status, body: { error: interceptor.failure.message } };
+      }
+      if (interceptor.offlineMessage !== null) {
+        throw new Error(interceptor.offlineMessage);
+      }
+      const answer = apply(record);
+      interceptor.reached.resolve();
+      await interceptor.gate.promise;
+      return answer;
+    },
+    /**
+     * @param {(record: object) => boolean} matches
+     * @returns {{reached: object, release: () => void}}
+     */
+    hold(matches) {
+      const gate = createDeferred();
+      const reached = createDeferred();
+      interceptors.push({ matches, failure: null, offlineMessage: null, gate, reached, persistent: false });
+      return { reached, release: () => gate.resolve() };
+    },
+    /**
+     * @param {(record: object) => boolean} matches
+     * @param {{status: number, body: unknown}} answer
+     * @param {boolean} isHeld
+     * @returns {{reached: object, release: () => void}}
+     */
+    answerNext(matches, answer, isHeld) {
+      const gate = isHeld ? createDeferred() : null;
+      const reached = createDeferred();
+      interceptors.push({ matches, answer, failure: null, offlineMessage: null, gate, reached, persistent: false });
+      return { reached, release: () => gate.resolve() };
+    },
+    /**
+     * @param {(record: object) => boolean} matches
+     * @param {{status: number, message: string}} failure
+     * @returns {void}
+     */
+    failAlways(matches, failure) {
+      interceptors.push({ matches, failure, offlineMessage: null, gate: null, reached: null, persistent: true });
+    },
+    /**
+     * @param {(record: object) => boolean} matches
+     * @param {{status: number, message: string}} failure
+     * @returns {void}
+     */
+    failNext(matches, failure) {
+      interceptors.push({ matches, failure, offlineMessage: null, gate: null, reached: null, persistent: false });
+    },
+    /**
+     * @param {(record: object) => boolean} matches
+     * @param {string} message
+     * @returns {void}
+     */
+    failNetworkNext(matches, message) {
+      interceptors.push({ matches, failure: null, offlineMessage: message, gate: null, reached: null, persistent: false });
+    },
+  };
+}
+
+/**
+ * @param {{server: object}} harness
+ * @param {{method: string, suffix: string}} route
+ * @returns {void}
+ */
+function refuseNext(harness, { method, suffix }) {
+  harness.server.failNext(
+    matchEntryRoute({ method, suffix }),
+    { status: LorebookSuite.Status.Conflict, message: LorebookSuite.Message.TurnRunning },
+  );
+}
+
+/**
+ * @param {{method: string, suffix?: string, state?: string | null, characterId?: string}} options
+ * @returns {(record: object) => boolean}
+ */
+function matchEntryRoute({ method, suffix = LorebookSuite.NoSuffix, state = null, characterId = LorebookSuite.CharacterId }) {
+  const path = `${LorebookSuite.ApiRoot}${characterId}${LorebookSuite.EntriesSegment}${suffix}`;
+  return (record) => (
+    record.method === method
+    && record.path === path
+    && (state === null || record.search.get(LorebookSuite.Param.State) === state)
+  );
+}
+
+/**
+ * @param {{character?: object | null, entries?: Array<object>, saveAnswer?: object | null, throwOnFirstChange?: boolean}} [options]
+ * @returns {{modal: CharacterModal, modalRoot: object, documentRef: object, shell: object, server: object, savedPayloads: Array<object>, changes: {count: number}}}
+ * @throws {TypeError}
+ */
+function createLorebookHarness({
+  character = buildCharacter(),
+  entries = buildStandardEntries(),
+  saveAnswer = null,
+  throwOnFirstChange = false,
+} = {}) {
+  const { documentRef, createRootShell } = createFakeDomEnvironment();
+  const shell = createRootShell();
+  const modalRoot = shell.querySelector(LorebookSuite.Selector.ModalRoot);
+  const server = createEntryServer({ entries });
+  const api = new WorldsApi({
+    csrfToken: LorebookSuite.Text.CsrfToken,
+    /**
+     * @param {string} url
+     * @param {{method: string, body?: string}} init
+     * @returns {Promise<Response>}
+     * @throws {Error}
+     */
+    fetchImpl: async (url, init) => {
+      const parsed = new URL(url, LorebookSuite.Host);
+      const answer = await server.handle({
+        method: init.method,
+        path: parsed.pathname,
+        search: parsed.searchParams,
+        body: init.body === undefined ? null : JSON.parse(init.body),
+      });
+      return jsonResponse(answer.status, answer.body);
+    },
+  });
+  const savedPayloads = [];
+  const changes = { count: 0 };
+  const modal = new CharacterModal({
+    modalRoot,
+    documentRef,
+    api,
+    onSave: async (payload) => {
+      savedPayloads.push(payload);
+      return saveAnswer;
+    },
+    onEntriesChanged: () => {
+      changes.count += 1;
+      if (throwOnFirstChange && changes.count === 1) {
+        throw new Error(LorebookSuite.Message.CallbackFailed);
+      }
+    },
+  });
+  modal.open({
+    character,
+    campaignId: LorebookSuite.CampaignId,
+    modelCatalog: buildCatalog(2),
+    onRefreshModels: async () => {},
+  });
+  return { modal, modalRoot, documentRef, shell, server, savedPayloads, changes };
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @returns {object}
+ */
+function lorebookSection(harness) {
+  return harness.modalRoot.querySelector(`#${LorebookSuite.SectionId}`);
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @param {string} elementId
+ * @returns {object | null}
+ */
+function lorebookById(harness, elementId) {
+  return harness.modalRoot.querySelector(`#${elementId}`);
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @param {string} elementId
+ * @returns {Promise<void>}
+ * @throws {TypeError}
+ */
+async function clickLorebook(harness, elementId) {
+  const element = lorebookById(harness, elementId);
+  element.focus();
+  await element.dispatchEvent(LorebookSuite.Event.Click);
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @param {string} elementId
+ * @param {string} value
+ * @returns {Promise<void>}
+ * @throws {TypeError}
+ */
+async function typeIntoLorebook(harness, elementId, value) {
+  const input = lorebookById(harness, elementId);
+  input.value = value;
+  await input.dispatchEvent(LorebookSuite.Event.Input);
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function openLorebook(harness) {
+  const details = lorebookSection(harness);
+  details.open = true;
+  await details.dispatchEvent(LorebookSuite.Event.Toggle);
+  await waitUntil(() => !lorebookSection(harness).textContent.includes(LorebookSuite.Label.Loading));
+}
+
+/**
+ * @param {object} listElement
+ * @returns {Array<string>}
+ */
+function readRowTexts(listElement) {
+  return listElement
+    .querySelectorAll(LorebookSuite.Css.Card)
+    .map((card) => card.querySelector(LorebookSuite.Css.Copy).textContent);
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @returns {Array<string>}
+ */
+function readCurrentTexts(harness) {
+  return readRowTexts(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.List)[0]);
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @returns {Array<string>}
+ */
+function readRetiredTexts(harness) {
+  return readRowTexts(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.List)[1]);
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @returns {Array<string>}
+ */
+function readPagerTexts(harness) {
+  return lorebookSection(harness)
+    .querySelectorAll(LorebookSuite.Css.Pager)
+    .map((footer) => footer.querySelector(LorebookSuite.Css.Meta).textContent);
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @returns {Array<string>}
+ */
+function readAlertTexts(harness) {
+  return lorebookSection(harness)
+    .querySelectorAll(LorebookSuite.Css.Alert)
+    .filter((element) => element.classList.contains(LorebookSuite.Css.Danger))
+    .map((element) => element.textContent);
+}
+
+/**
+ * @param {{modalRoot: object}} harness
+ * @returns {number}
+ */
+function readRetiredCount(harness) {
+  return Number(LorebookSuite.RetiredPattern.exec(lorebookById(harness, LorebookSuite.Id.RetiredToggle).textContent)[1]);
+}
+
+/**
+ * @param {string} text
+ * @returns {{shown: number, total: number}}
+ */
+function parsePager(text) {
+  const match = LorebookSuite.PagerPattern.exec(text);
+  return { shown: Number(match[1]), total: Number(match[2]) };
+}
+
+/**
+ * @param {{modalRoot: object, server: object}} harness
+ * @param {string} state
+ * @returns {number}
+ */
+function countServerRows(harness, state) {
+  return harness.server.rows.filter((row) => row.state === state).length;
+}
+
+/**
+ * @param {{server: object}} harness
+ * @param {string} method
+ * @returns {Array<object>}
+ */
+function listServerRequests(harness, method) {
+  return harness.server.requests.filter((record) => record.method === method);
+}
+
+describe('Card window Lorebook section (fake network)', () => {
+  it('is the seventh group, closed at first, and absent for the saved player but not for a ticked checkbox', async () => {
+    const harness = createLorebookHarness();
+    const groups = harness.modalRoot.querySelectorAll(LorebookSuite.Css.Details);
+    assert.equal(groups.length, 7);
+    assert.equal(groups[6].id, LorebookSuite.SectionId);
+    assert.equal(groups[6].open, false);
+    assert.equal(harness.server.requests.length, 0);
+
+    const checkbox = lorebookById(harness, LorebookSuite.Id.PlayerCheckbox);
+    checkbox.checked = true;
+    await checkbox.dispatchEvent(LorebookSuite.Event.Change);
+    harness.modal.setModelCatalog(buildCatalog(3));
+    assert.notEqual(lorebookSection(harness), null);
+
+    const player = createLorebookHarness({ character: { ...buildCharacter(), ...LorebookSuite.PlayerOverrides } });
+    assert.equal(player.modalRoot.querySelectorAll(LorebookSuite.Css.Details).length, 6);
+    assert.equal(lorebookSection(player), null);
+    assert.equal(player.server.requests.length, 0);
+  });
+
+  it('shows only the save-first line for an unsaved character and sends no request when opened', async () => {
+    const harness = createLorebookHarness({ character: null });
+    const details = lorebookSection(harness);
+    details.open = true;
+    await details.dispatchEvent(LorebookSuite.Event.Toggle);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Button).length, 0);
+    assert.ok(lorebookSection(harness).textContent.includes(LorebookSuite.Label.Unsaved));
+    assert.equal(harness.server.requests.length, 0);
+  });
+
+  it('loads both first pages on the first open only, showing the loading line until both are in', async () => {
+    const harness = createLorebookHarness();
+    const heldRetired = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Retired }));
+    const details = lorebookSection(harness);
+    details.open = true;
+    const pendingToggle = details.dispatchEvent(LorebookSuite.Event.Toggle);
+    await heldRetired.reached.promise;
+    assert.ok(lorebookSection(harness).textContent.includes(LorebookSuite.Label.Loading));
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Add), null);
+
+    heldRetired.release();
+    await pendingToggle;
+    await waitUntil(() => lorebookById(harness, LorebookSuite.Id.Add) !== null);
+    const gets = listServerRequests(harness, LorebookSuite.Method.Get);
+    assert.deepEqual(
+      gets.map((record) => [record.search.get(LorebookSuite.Param.State), record.search.get(LorebookSuite.Param.Limit)]),
+      [
+        [LorebookSuite.State.Current, String(LorebookSuite.PageSize)],
+        [LorebookSuite.State.Retired, String(LorebookSuite.PageSize)],
+      ],
+    );
+
+    lorebookSection(harness).open = false;
+    await lorebookSection(harness).dispatchEvent(LorebookSuite.Event.Toggle);
+    lorebookSection(harness).open = true;
+    await lorebookSection(harness).dispatchEvent(LorebookSuite.Event.Toggle);
+    assert.equal(listServerRequests(harness, LorebookSuite.Method.Get).length, 2);
+  });
+
+  it('shows the rows in the server order with kind, author, review pill, direction note and history only where earlier versions exist', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    const cards = readCurrentTexts(harness);
+    assert.deepEqual(cards, [LorebookSuite.Text.DirectionText, LorebookSuite.Text.RelationshipText, LorebookSuite.Text.LikeText]);
+    const titles = lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Title).map((title) => title.textContent);
+    assert.deepEqual(titles, [
+      LorebookSuite.KindLabels[0],
+      `${LorebookSuite.Label.RelationshipPrefix}${LorebookSuite.Text.PartnerName}`,
+      LorebookSuite.KindLabels[5],
+    ]);
+    const pillsByRow = lorebookSection(harness)
+      .querySelectorAll(LorebookSuite.Css.Card)
+      .map((card) => card.querySelectorAll(LorebookSuite.Css.Pill).map((pill) => pill.textContent));
+    assert.deepEqual(pillsByRow, [
+      [LorebookSuite.Label.You],
+      [LorebookSuite.Label.Brain, LorebookSuite.Label.NeedsReview],
+      [LorebookSuite.Label.Brain],
+    ]);
+    const notes = lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Meta).map((meta) => meta.textContent);
+    assert.equal(notes.filter((note) => note === LorebookSuite.Label.DirectionNote).length, 1);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.Relationship}`).textContent, LorebookSuite.Label.History);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Relationship}`).textContent, LorebookSuite.Label.Edit);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`).textContent, LorebookSuite.Label.Remove);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.Like}`), null);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.Direction}`), null);
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(3, 3)]);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.RetiredToggle).textContent, formatRetired(2));
+    assert.equal(lorebookById(harness, LorebookSuite.Id.RetiredToggle).getAttribute(LorebookSuite.Attribute.Expanded), LorebookSuite.Attribute.False);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.List).length, 1);
+  });
+
+  it('shows the fixed texts: empty lists, the add form labels with required markers and its option list', async () => {
+    const harness = createLorebookHarness({ entries: [] });
+    await openLorebook(harness);
+    assert.ok(lorebookSection(harness).textContent.includes(LorebookSuite.Label.EmptyCurrent));
+    assert.deepEqual(readPagerTexts(harness), []);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.RetiredToggle).textContent, formatRetired(0));
+    await clickLorebook(harness, LorebookSuite.Id.RetiredToggle);
+    assert.ok(lorebookSection(harness).textContent.includes(LorebookSuite.Label.EmptyRetired));
+    assert.equal(lorebookById(harness, LorebookSuite.Id.RetiredToggle).getAttribute(LorebookSuite.Attribute.Expanded), LorebookSuite.Attribute.True);
+
+    assert.equal(findButton(lorebookSection(harness), LorebookSuite.Label.AddEntry).id, LorebookSuite.Id.Add);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    const labels = lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Label).map((label) => label.textContent);
+    assert.deepEqual(labels, [
+      `${LorebookSuite.Label.KindField}${LorebookSuite.Label.RequiredMarker}`,
+      `${LorebookSuite.Label.TextField}${LorebookSuite.Label.RequiredMarker}`,
+    ]);
+    const optionLabels = lorebookById(harness, LorebookSuite.Id.Kind)
+      .querySelectorAll(LorebookSuite.Css.Option)
+      .map((option) => option.textContent);
+    assert.deepEqual(optionLabels, [...LorebookSuite.KindLabels]);
+    const optionValues = lorebookById(harness, LorebookSuite.Id.Kind)
+      .querySelectorAll(LorebookSuite.Css.Option)
+      .map((option) => option.value);
+    assert.deepEqual(optionValues, [...LorebookSuite.KindOrder]);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.About), null);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Kind));
+    assert.deepEqual(
+      findAllButtonLabels(lorebookSection(harness).querySelector(LorebookSuite.Css.Form)),
+      [LorebookSuite.Label.Cancel, LorebookSuite.Label.Save],
+    );
+  });
+
+  it('shows the load failure with Retry, and a second press of Retry sends one more pair of requests', async () => {
+    const harness = createLorebookHarness();
+    harness.server.failNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      { status: LorebookSuite.Status.ServerError, message: LorebookSuite.Message.ListFailed },
+    );
+    await openLorebook(harness);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.ListFailed]);
+    assert.equal(findButton(lorebookSection(harness), LorebookSuite.Label.Retry).id, LorebookSuite.Id.Retry);
+    const requestsBefore = harness.server.requests.length;
+
+    const retry = lorebookById(harness, LorebookSuite.Id.Retry);
+    const first = retry.dispatchEvent(LorebookSuite.Event.Click);
+    const second = retry.dispatchEvent(LorebookSuite.Event.Click);
+    await Promise.all([first, second]);
+    await waitUntil(() => lorebookById(harness, LorebookSuite.Id.Add) !== null);
+    assert.equal(harness.server.requests.length - requestsBefore, 2);
+    assert.deepEqual(readAlertTexts(harness), []);
+    assert.equal(readCurrentTexts(harness).length, 3);
+  });
+
+  it('adds an entry of a plain kind: busy form, refusal of empty text before any request, then the entry at its place and focus on Add entry', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Label.TextRequired]);
+    assert.equal(listServerRequests(harness, LorebookSuite.Method.Post).length, 0);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Text));
+
+    const kindSelect = lorebookById(harness, LorebookSuite.Id.Kind);
+    kindSelect.value = LorebookSuite.Kind.Want;
+    await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    const held = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Post }));
+    const pendingSave = lorebookById(harness, LorebookSuite.Id.Save).dispatchEvent(LorebookSuite.Event.Click);
+    await held.reached.promise;
+    const busySave = lorebookById(harness, LorebookSuite.Id.Save);
+    assert.equal(busySave.textContent, LorebookSuite.Label.Saving);
+    assert.equal(busySave.disabled, true);
+    assert.ok(busySave.classList.contains(LorebookSuite.Css.Loading));
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Cancel).disabled, true);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).disabled, true);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.WindowSave).disabled, false);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.WindowCancel).disabled, false);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Direction}`).disabled, false);
+
+    held.release();
+    await pendingSave;
+    const post = listServerRequests(harness, LorebookSuite.Method.Post)[0];
+    assert.deepEqual(post.body, { kind: LorebookSuite.Kind.Want, text: LorebookSuite.Text.Added });
+    assert.deepEqual(readCurrentTexts(harness), [
+      LorebookSuite.Text.DirectionText,
+      LorebookSuite.Text.RelationshipText,
+      LorebookSuite.Text.Added,
+      LorebookSuite.Text.LikeText,
+    ]);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text), null);
+    assert.deepEqual(readAlertTexts(harness), []);
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(4, 4)]);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Add));
+    assert.equal(harness.changes.count, 1);
+
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).value, '');
+  });
+
+  it('adds a relationship: the person field appears with its marker, is required, and is sent with the entry', async () => {
+    const harness = createLorebookHarness({ entries: [] });
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    const kindSelect = lorebookById(harness, LorebookSuite.Id.Kind);
+    kindSelect.value = LorebookSuite.Kind.Relationship;
+    await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
+    assert.ok(lorebookById(harness, LorebookSuite.Id.About) !== null);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.RequiredMarker).length, 3);
+    assert.deepEqual(
+      lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Label).map((label) => label.textContent),
+      [
+        `${LorebookSuite.Label.KindField}${LorebookSuite.Label.RequiredMarker}`,
+        `${LorebookSuite.Label.PersonField}${LorebookSuite.Label.RequiredMarker}`,
+        `${LorebookSuite.Label.TextField}${LorebookSuite.Label.RequiredMarker}`,
+      ],
+    );
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Kind));
+
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.RelationshipText);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Label.PersonRequired]);
+    assert.equal(listServerRequests(harness, LorebookSuite.Method.Post).length, 0);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).value, LorebookSuite.Text.RelationshipText);
+
+    await typeIntoLorebook(harness, LorebookSuite.Id.About, LorebookSuite.Text.TypedPerson);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.deepEqual(listServerRequests(harness, LorebookSuite.Method.Post)[0].body, {
+      kind: LorebookSuite.Kind.Relationship,
+      about: LorebookSuite.Text.TypedPerson,
+      text: LorebookSuite.Text.RelationshipText,
+    });
+    assert.deepEqual(
+      lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Title).map((title) => title.textContent),
+      [`${LorebookSuite.Label.RelationshipPrefix}${LorebookSuite.Text.TypedPerson}`],
+    );
+
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    const secondKind = lorebookById(harness, LorebookSuite.Id.Kind);
+    secondKind.value = LorebookSuite.Kind.Want;
+    await secondKind.dispatchEvent(LorebookSuite.Event.Change);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.equal(Object.hasOwn(listServerRequests(harness, LorebookSuite.Method.Post)[1].body, LorebookSuite.AboutField), false);
+  });
+
+  for (const failure of LorebookFailures) {
+    it(`keeps the add form and what was typed after ${failure.name}, ends the busy state, and clears the message on the next success`, async () => {
+      const harness = createLorebookHarness();
+      await openLorebook(harness);
+      await clickLorebook(harness, LorebookSuite.Id.Add);
+      await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+      const matches = matchEntryRoute({ method: LorebookSuite.Method.Post });
+      if (failure.status === null) {
+        harness.server.failNetworkNext(matches, failure.message);
+      } else {
+        harness.server.failNext(matches, failure);
+      }
+      await clickLorebook(harness, LorebookSuite.Id.Save);
+      assert.deepEqual(readAlertTexts(harness), [failure.message]);
+      assert.equal(lorebookById(harness, LorebookSuite.Id.Text).value, LorebookSuite.Text.Added);
+      assert.equal(lorebookById(harness, LorebookSuite.Id.Save).disabled, false);
+      assert.equal(lorebookById(harness, LorebookSuite.Id.Save).textContent, LorebookSuite.Label.Save);
+      assert.equal(lorebookById(harness, LorebookSuite.Id.Cancel).disabled, false);
+      assert.equal(harness.changes.count, 0);
+      assert.equal(readCurrentTexts(harness).length, 3);
+
+      await clickLorebook(harness, LorebookSuite.Id.Save);
+      assert.deepEqual(readAlertTexts(harness), []);
+      assert.equal(readCurrentTexts(harness).length, 4);
+      assert.equal(harness.changes.count, 1);
+    });
+  }
+
+  it('shows the server refusal of a taken slot as it is and leaves the entry list alone', async () => {
+    const harness = createLorebookHarness({
+      entries: [buildLorebookEntry({ id: LorebookSuite.EntryId.Status, kind: LorebookSuite.Kind.Status, text: LorebookSuite.Text.LikeText, position: 1 })],
+    });
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    const kindSelect = lorebookById(harness, LorebookSuite.Id.Kind);
+    kindSelect.value = LorebookSuite.Kind.Status;
+    await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.StatusTaken]);
+    assert.deepEqual(readCurrentTexts(harness), [LorebookSuite.Text.LikeText]);
+    await clickLorebook(harness, LorebookSuite.Id.Cancel);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text), null);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Add));
+  });
+
+  it('keeps the form text, and sends no card request, when Enter is pressed in the entry fields', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    let prevented = 0;
+    await lorebookById(harness, LorebookSuite.Id.Text).dispatchEvent(LorebookSuite.Event.Keydown, {
+      key: LorebookSuite.Key.Enter,
+      preventDefault: () => {
+        prevented += 1;
+      },
+    });
+    await waitUntil(() => readCurrentTexts(harness).includes(LorebookSuite.Text.Added));
+    assert.equal(prevented, 1);
+    assert.equal(harness.savedPayloads.length, 0);
+    assert.equal(listServerRequests(harness, LorebookSuite.Method.Post).length, 1);
+  });
+
+  it('edits a row in place: cancel and unchanged text send nothing, a change replaces the row, adds History and moves focus to its Edit button', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    const likeEdit = `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`;
+    await clickLorebook(harness, likeEdit);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`).value, LorebookSuite.Text.LikeText);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`));
+    assert.deepEqual(
+      findAllButtonLabels(lorebookById(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`).parentNode),
+      [LorebookSuite.Label.Cancel, LorebookSuite.Label.Save],
+    );
+
+    await clickLorebook(harness, `${LorebookSuite.Id.CancelPrefix}${LorebookSuite.EntryId.Like}`);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`), null);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, likeEdit));
+
+    await clickLorebook(harness, likeEdit);
+    await clickLorebook(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`), null);
+    assert.equal(listServerRequests(harness, LorebookSuite.Method.Patch).length, 0);
+    assert.equal(harness.changes.count, 0);
+
+    await clickLorebook(harness, likeEdit);
+    await clickLorebook(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Direction}`);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Input).length, 1);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`), null);
+
+    await clickLorebook(harness, `${LorebookSuite.Id.CancelPrefix}${LorebookSuite.EntryId.Direction}`);
+    await clickLorebook(harness, likeEdit);
+    await typeIntoLorebook(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`, LorebookSuite.Text.Edited);
+    const held = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Patch, suffix: `/${LorebookSuite.EntryId.Like}` }));
+    const pendingSave = lorebookById(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`).dispatchEvent(LorebookSuite.Event.Click);
+    await held.reached.promise;
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`).textContent, LorebookSuite.Label.Saving);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Direction}`).disabled, true);
+    held.release();
+    await pendingSave;
+
+    const editedId = harness.server.rows.find((row) => row.replacesEntryId === LorebookSuite.EntryId.Like).id;
+    assert.deepEqual(listServerRequests(harness, LorebookSuite.Method.Patch)[0].body, { text: LorebookSuite.Text.Edited });
+    assert.deepEqual(readCurrentTexts(harness), [
+      LorebookSuite.Text.DirectionText,
+      LorebookSuite.Text.RelationshipText,
+      LorebookSuite.Text.Edited,
+    ]);
+    assert.ok(lorebookById(harness, `${LorebookSuite.Id.HistoryPrefix}${editedId}`) !== null);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, `${LorebookSuite.Id.EditPrefix}${editedId}`));
+    assert.equal(harness.changes.count, 1);
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(3, 3)]);
+  });
+
+  for (const failure of LorebookFailures) {
+    it(`keeps the edit text and ends the busy state after ${failure.name} on a save, and a retry succeeds`, async () => {
+      const harness = createLorebookHarness();
+      await openLorebook(harness);
+      await clickLorebook(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`);
+      await typeIntoLorebook(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`, LorebookSuite.Text.Edited);
+      const matches = matchEntryRoute({ method: LorebookSuite.Method.Patch, suffix: `/${LorebookSuite.EntryId.Like}` });
+      if (failure.status === null) {
+        harness.server.failNetworkNext(matches, failure.message);
+      } else {
+        harness.server.failNext(matches, failure);
+      }
+      await clickLorebook(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`);
+      assert.deepEqual(readAlertTexts(harness), [failure.message]);
+      assert.equal(lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`).value, LorebookSuite.Text.Edited);
+      assert.equal(lorebookById(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`).disabled, false);
+      assert.equal(harness.changes.count, 0);
+
+      await clickLorebook(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`);
+      assert.deepEqual(readAlertTexts(harness), []);
+      assert.ok(readCurrentTexts(harness).includes(LorebookSuite.Text.Edited));
+      assert.equal(harness.changes.count, 1);
+    });
+  }
+
+  it('removes at once without a prompt: the row goes, Retired grows, the retired list holds it, and focus moves on in order', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.RetiredToggle);
+    assert.deepEqual(readRetiredTexts(harness), [LorebookSuite.Text.WantText, LorebookSuite.Text.TraitText]);
+
+    const held = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Post, suffix: `/${LorebookSuite.EntryId.Relationship}${LorebookSuite.Action.Retire}` }));
+    lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`).focus();
+    const first = lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`).dispatchEvent(LorebookSuite.Event.Click);
+    const second = lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`).dispatchEvent(LorebookSuite.Event.Click);
+    await held.reached.promise;
+    const busyRemove = lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`);
+    assert.equal(busyRemove.textContent, LorebookSuite.Label.Removing);
+    assert.equal(busyRemove.disabled, true);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Relationship}`).disabled, true);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`).disabled, false);
+    held.release();
+    await Promise.all([first, second]);
+
+    assert.equal(listServerRequests(harness, LorebookSuite.Method.Post).length, 1);
+    assert.deepEqual(readCurrentTexts(harness), [LorebookSuite.Text.DirectionText, LorebookSuite.Text.LikeText]);
+    assert.equal(readRetiredCount(harness), 3);
+    assert.ok(readRetiredTexts(harness).includes(LorebookSuite.Text.RelationshipText));
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(2, 2), formatShowing(3, 3)]);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`));
+    assert.equal(harness.changes.count, 1);
+
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Direction}`));
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Direction}`);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Add));
+    assert.ok(lorebookSection(harness).textContent.includes(LorebookSuite.Label.EmptyCurrent));
+    assert.equal(readRetiredCount(harness), 5);
+  });
+
+  for (const failure of LorebookFailures) {
+    it(`leaves the row and its buttons usable after ${failure.name} on Remove, shows the message, and clears it on the next success`, async () => {
+      const harness = createLorebookHarness();
+      await openLorebook(harness);
+      const matches = matchEntryRoute({ method: LorebookSuite.Method.Post, suffix: `/${LorebookSuite.EntryId.Like}${LorebookSuite.Action.Retire}` });
+      if (failure.status === null) {
+        harness.server.failNetworkNext(matches, failure.message);
+      } else {
+        harness.server.failNext(matches, failure);
+      }
+      await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+      assert.deepEqual(readAlertTexts(harness), [failure.message]);
+      assert.equal(readCurrentTexts(harness).length, 3);
+      assert.equal(lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`).disabled, false);
+      assert.equal(lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`).textContent, LorebookSuite.Label.Remove);
+      assert.equal(readRetiredCount(harness), 2);
+      assert.equal(harness.changes.count, 0);
+
+      await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+      assert.deepEqual(readAlertTexts(harness), []);
+      assert.equal(readCurrentTexts(harness).length, 2);
+      assert.equal(readRetiredCount(harness), 3);
+      assert.equal(harness.changes.count, 1);
+    });
+  }
+
+  it('restores a retired row to its place with a busy label, focus on the Retired toggle, and a refusal when the slot is taken', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.RetiredToggle);
+    harness.server.failNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Post, suffix: `/${LorebookSuite.EntryId.RetiredWant}${LorebookSuite.Action.Restore}` }),
+      { status: LorebookSuite.Status.Conflict, message: LorebookSuite.Message.StatusTaken },
+    );
+    await clickLorebook(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredWant}`);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.StatusTaken]);
+    assert.deepEqual(readRetiredTexts(harness), [LorebookSuite.Text.WantText, LorebookSuite.Text.TraitText]);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredWant}`).disabled, false);
+
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredWant}`).textContent, LorebookSuite.Label.Restore);
+    const held = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Post, suffix: `/${LorebookSuite.EntryId.RetiredWant}${LorebookSuite.Action.Restore}` }));
+    const pending = lorebookById(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredWant}`).dispatchEvent(LorebookSuite.Event.Click);
+    await held.reached.promise;
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredWant}`).textContent, LorebookSuite.Label.Restoring);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredTrait}`).disabled, false);
+    held.release();
+    await pending;
+
+    assert.deepEqual(readRetiredTexts(harness), [LorebookSuite.Text.TraitText]);
+    assert.equal(readRetiredCount(harness), 1);
+    assert.deepEqual(readCurrentTexts(harness), [
+      LorebookSuite.Text.DirectionText,
+      LorebookSuite.Text.RelationshipText,
+      LorebookSuite.Text.WantText,
+      LorebookSuite.Text.LikeText,
+    ]);
+    assert.deepEqual(readAlertTexts(harness), []);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.RetiredToggle));
+    assert.equal(harness.changes.count, 1);
+  });
+
+  it('pages the current list 25 at a time, ignores a second Load more press, and keeps counts true after acting on a row loaded by Load more', async () => {
+    const harness = createLorebookHarness({
+      entries: [
+        ...buildNumberedEntries(LorebookSuite.PagedCount),
+        ...buildNumberedEntries(LorebookSuite.PagedCount, { idPrefix: LorebookSuite.EntryId.RetiredNumberedPrefix, state: LorebookSuite.State.Retired }),
+      ],
+    });
+    await openLorebook(harness);
+    assert.equal(readCurrentTexts(harness).length, LorebookSuite.PageSize);
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(LorebookSuite.PageSize, LorebookSuite.PagedCount)]);
+    assert.equal(readRetiredCount(harness), LorebookSuite.PagedCount);
+
+    const requestsBefore = harness.server.requests.length;
+    const loadMore = lorebookById(harness, LorebookSuite.Id.LoadMore);
+    assert.equal(loadMore.textContent, LorebookSuite.Label.LoadMore);
+    const first = loadMore.dispatchEvent(LorebookSuite.Event.Click);
+    const second = loadMore.dispatchEvent(LorebookSuite.Event.Click);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.LoadMore).textContent, LorebookSuite.Label.Working);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.LoadMore).disabled, true);
+    await Promise.all([first, second]);
+    assert.equal(harness.server.requests.length - requestsBefore, 1);
+    assert.equal(readCurrentTexts(harness).length, LorebookSuite.PagedCount);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.LoadMore), null);
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(LorebookSuite.PagedCount, LorebookSuite.PagedCount)]);
+
+    const lateId = buildNumberedId(LorebookSuite.EntryId.NumberedPrefix, LorebookSuite.LateRow);
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${lateId}`);
+    assert.equal(readCurrentTexts(harness).length, LorebookSuite.PagedCount - 1);
+    assert.deepEqual(readPagerTexts(harness), [
+      formatShowing(LorebookSuite.PagedCount - 1, LorebookSuite.PagedCount - 1),
+    ]);
+    assert.equal(readRetiredCount(harness), LorebookSuite.PagedCount + 1);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, `${LorebookSuite.Id.EditPrefix}${buildNumberedId(LorebookSuite.EntryId.NumberedPrefix, LorebookSuite.LastRow)}`));
+
+    await clickLorebook(harness, LorebookSuite.Id.RetiredToggle);
+    const retiredCounts = parsePager(readPagerTexts(harness)[1]);
+    assert.equal(retiredCounts.shown, readRetiredTexts(harness).length);
+    assert.equal(retiredCounts.total, countServerRows(harness, LorebookSuite.State.Retired));
+    assert.ok(readRetiredTexts(harness).includes(`${LorebookSuite.Text.NumberedPrefix}${LorebookSuite.EntryId.NumberedPrefix} ${LorebookSuite.LateRow}`));
+  });
+
+  it('pages the retired list and restores a row loaded by its Load more with counts that agree with the server', async () => {
+    const harness = createLorebookHarness({
+      entries: buildNumberedEntries(LorebookSuite.PagedCount, { idPrefix: LorebookSuite.EntryId.RetiredNumberedPrefix, state: LorebookSuite.State.Retired }),
+    });
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.RetiredToggle);
+    assert.equal(readRetiredTexts(harness).length, LorebookSuite.PageSize);
+    assert.deepEqual(readPagerTexts(harness), [
+      formatShowing(LorebookSuite.PageSize, LorebookSuite.PagedCount),
+    ]);
+    await clickLorebook(harness, LorebookSuite.Id.RetiredLoadMore);
+    assert.equal(readRetiredTexts(harness).length, LorebookSuite.PagedCount);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.RetiredLoadMore), null);
+
+    await clickLorebook(
+      harness,
+      `${LorebookSuite.Id.RestorePrefix}${buildNumberedId(LorebookSuite.EntryId.RetiredNumberedPrefix, LorebookSuite.RetiredRow)}`,
+    );
+    const retiredPager = parsePager(readPagerTexts(harness).at(-1));
+    assert.equal(retiredPager.total, LorebookSuite.PagedCount - 1);
+    assert.equal(retiredPager.shown, readRetiredTexts(harness).length);
+    assert.equal(readRetiredCount(harness), LorebookSuite.PagedCount - 1);
+    assert.deepEqual(readCurrentTexts(harness), [`${LorebookSuite.Text.NumberedPrefix}${LorebookSuite.EntryId.RetiredNumberedPrefix} ${LorebookSuite.RetiredRow}`]);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.RetiredToggle));
+  });
+
+  it('shows earlier versions newest first with author and date, pages them, hides them on a second press', async () => {
+    const harness = createLorebookHarness({ entries: buildVersionChain(LorebookSuite.PagedCount) });
+    await openLorebook(harness);
+    const historyId = `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.VersionHead}`;
+    const held = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Get, suffix: `/${LorebookSuite.EntryId.VersionHead}${LorebookSuite.Action.History}` }));
+    const pending = lorebookById(harness, historyId).dispatchEvent(LorebookSuite.Event.Click);
+    await held.reached.promise;
+    assert.equal(lorebookById(harness, historyId).textContent, LorebookSuite.Label.Working);
+    assert.equal(lorebookById(harness, historyId).disabled, true);
+    held.release();
+    await pending;
+
+    const versions = lorebookSection(harness).querySelectorAll(LorebookSuite.Css.HistoryItem);
+    assert.equal(versions.length, LorebookSuite.PageSize);
+    assert.equal(
+      versions[0].querySelector(LorebookSuite.Css.Copy).textContent,
+      `${LorebookSuite.Text.VersionPrefix}${LorebookSuite.PagedCount - 1}`,
+    );
+    assert.deepEqual(
+      versions[0].querySelectorAll(LorebookSuite.Css.Pill).map((pill) => pill.textContent),
+      [LorebookSuite.Label.You],
+    );
+    assert.equal(versions[0].querySelector(LorebookSuite.Css.Meta).textContent, LorebookSuite.Text.NewestVersionDay);
+    assert.ok(readPagerTexts(harness).includes(formatShowing(LorebookSuite.PageSize, LorebookSuite.PagedCount)));
+
+    const moreId = `${LorebookSuite.Id.HistoryMorePrefix}${LorebookSuite.EntryId.VersionHead}`;
+    const loadFirst = lorebookById(harness, moreId).dispatchEvent(LorebookSuite.Event.Click);
+    const loadSecond = lorebookById(harness, moreId).dispatchEvent(LorebookSuite.Event.Click);
+    await Promise.all([loadFirst, loadSecond]);
+    const historyRequests = harness.server.requests.filter((record) => record.path.endsWith(LorebookSuite.Action.History));
+    assert.equal(historyRequests.length, 2);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.HistoryItem).length, LorebookSuite.PagedCount);
+    assert.equal(lorebookById(harness, moreId), null);
+
+    await clickLorebook(harness, historyId);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.History).length, 0);
+  });
+
+  it('drops a history answer that lands after its row was edited, and after its row was removed', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    const heldEdit = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Get, suffix: `/${LorebookSuite.EntryId.Relationship}${LorebookSuite.Action.History}` }));
+    const pendingHistory = lorebookById(harness, `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.Relationship}`).dispatchEvent(LorebookSuite.Event.Click);
+    await heldEdit.reached.promise;
+    await clickLorebook(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Relationship}`);
+    await typeIntoLorebook(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Relationship}`, LorebookSuite.Text.Edited);
+    await clickLorebook(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Relationship}`);
+    heldEdit.release();
+    await pendingHistory;
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.History).length, 0);
+    assert.deepEqual(readAlertTexts(harness), []);
+    assert.ok(readCurrentTexts(harness).includes(LorebookSuite.Text.Edited));
+
+    const editedId = harness.server.rows.find((row) => row.replacesEntryId === LorebookSuite.EntryId.Relationship).id;
+    const heldRemove = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Get, suffix: `/${editedId}${LorebookSuite.Action.History}` }));
+    const pendingSecond = lorebookById(harness, `${LorebookSuite.Id.HistoryPrefix}${editedId}`).dispatchEvent(LorebookSuite.Event.Click);
+    await heldRemove.reached.promise;
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${editedId}`);
+    heldRemove.release();
+    await pendingSecond;
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.History).length, 0);
+    assert.equal(readCurrentTexts(harness).includes(LorebookSuite.Text.Edited), false);
+  });
+
+  it('settles two removals answered in the opposite order with counts that agree with the server', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.RetiredToggle);
+    const heldRel = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Post, suffix: `/${LorebookSuite.EntryId.Relationship}${LorebookSuite.Action.Retire}` }));
+    const heldLike = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Post, suffix: `/${LorebookSuite.EntryId.Like}${LorebookSuite.Action.Retire}` }));
+    const pendingRel = lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`).dispatchEvent(LorebookSuite.Event.Click);
+    const pendingLike = lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`).dispatchEvent(LorebookSuite.Event.Click);
+    await Promise.all([heldRel.reached.promise, heldLike.reached.promise]);
+
+    heldLike.release();
+    await waitUntil(() => harness.changes.count === 1);
+    heldRel.release();
+    await Promise.all([pendingRel, pendingLike]);
+
+    assert.deepEqual(readCurrentTexts(harness), [LorebookSuite.Text.DirectionText]);
+    assert.equal(readRetiredCount(harness), 4);
+    assert.equal(readRetiredTexts(harness).length, 4);
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(1, 1), formatShowing(4, 4)]);
+    assert.equal(harness.changes.count, 2);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Direction}`).disabled, false);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Button).filter((button) => button.disabled).length, 0);
+  });
+
+  it('keeps the counts true and reports the message when the list reload after a successful change fails', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    harness.server.failNetworkNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      LorebookSuite.Message.Offline,
+    );
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.Offline, LorebookSuite.Label.RefreshFailed]);
+    assert.deepEqual(readCurrentTexts(harness), [LorebookSuite.Text.DirectionText, LorebookSuite.Text.RelationshipText]);
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(2, 2)]);
+    assert.equal(readRetiredCount(harness), 3);
+    assert.equal(harness.changes.count, 1);
+    assert.equal(findButton(lorebookSection(harness), LorebookSuite.Label.Retry).id, LorebookSuite.Id.Retry);
+
+    await clickLorebook(harness, LorebookSuite.Id.Retry);
+    assert.deepEqual(readAlertTexts(harness), []);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Retry), null);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Add));
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(2, 2)]);
+  });
+
+  it('shows the missing row after a reload failure that left the counts ahead of the rows, once Retry reloads the lists', async () => {
+    const harness = createLorebookHarness({ entries: buildNumberedEntries(LorebookSuite.PagedCount) });
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.LoadMore);
+    harness.server.failNetworkNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      LorebookSuite.Message.Offline,
+    );
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.Offline, LorebookSuite.Label.RefreshFailed]);
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(LorebookSuite.PagedCount, LorebookSuite.PagedCount + 1)]);
+
+    await clickLorebook(harness, LorebookSuite.Id.Retry);
+    assert.ok(readCurrentTexts(harness).includes(LorebookSuite.Text.Added));
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(LorebookSuite.PagedCount + 1, LorebookSuite.PagedCount + 1)]);
+  });
+
+  for (const failure of LorebookFailures) {
+    it(`keeps the list and releases Load more after ${failure.name}, and a second press loads the page`, async () => {
+      const harness = createLorebookHarness({ entries: buildNumberedEntries(LorebookSuite.PagedCount) });
+      await openLorebook(harness);
+      const matches = matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current });
+      if (failure.status === null) {
+        harness.server.failNetworkNext(matches, failure.message);
+      } else {
+        harness.server.failNext(matches, failure);
+      }
+      await clickLorebook(harness, LorebookSuite.Id.LoadMore);
+      assert.deepEqual(readAlertTexts(harness), [failure.message]);
+      assert.equal(readCurrentTexts(harness).length, LorebookSuite.PageSize);
+      assert.equal(lorebookById(harness, LorebookSuite.Id.LoadMore).disabled, false);
+      assert.equal(lorebookById(harness, LorebookSuite.Id.LoadMore).textContent, LorebookSuite.Label.LoadMore);
+
+      await clickLorebook(harness, LorebookSuite.Id.LoadMore);
+      assert.deepEqual(readAlertTexts(harness), []);
+      assert.equal(readCurrentTexts(harness).length, LorebookSuite.PagedCount);
+    });
+
+    it(`leaves the retired row and its Restore button usable after ${failure.name} on Restore`, async () => {
+      const harness = createLorebookHarness();
+      await openLorebook(harness);
+      await clickLorebook(harness, LorebookSuite.Id.RetiredToggle);
+      const matches = matchEntryRoute({ method: LorebookSuite.Method.Post, suffix: `/${LorebookSuite.EntryId.RetiredTrait}${LorebookSuite.Action.Restore}` });
+      if (failure.status === null) {
+        harness.server.failNetworkNext(matches, failure.message);
+      } else {
+        harness.server.failNext(matches, failure);
+      }
+      await clickLorebook(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredTrait}`);
+      assert.deepEqual(readAlertTexts(harness), [failure.message]);
+      assert.equal(readRetiredTexts(harness).length, 2);
+      assert.equal(lorebookById(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredTrait}`).disabled, false);
+      assert.equal(readRetiredCount(harness), 2);
+      assert.equal(harness.changes.count, 0);
+
+      await clickLorebook(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredTrait}`);
+      assert.deepEqual(readAlertTexts(harness), []);
+      assert.equal(readRetiredTexts(harness).length, 1);
+      assert.equal(readCurrentTexts(harness).length, 4);
+      assert.equal(harness.changes.count, 1);
+    });
+  }
+
+  it('drops answers that land after the window closed or after it opened for another character', async () => {
+    const harness = createLorebookHarness({
+      entries: [
+        ...buildStandardEntries(),
+        buildLorebookEntry({
+          id: LorebookSuite.EntryId.Other,
+          characterId: LorebookSuite.OtherCharacterId,
+          kind: LorebookSuite.Kind.Want,
+          text: LorebookSuite.Text.OtherEntry,
+          position: 1,
+        }),
+      ],
+    });
+    const heldLoad = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }));
+    const details = lorebookSection(harness);
+    details.open = true;
+    const pendingLoad = details.dispatchEvent(LorebookSuite.Event.Toggle);
+    await heldLoad.reached.promise;
+
+    harness.modal.open({
+      character: buildCharacter({ id: LorebookSuite.OtherCharacterId, name: LorebookSuite.Text.OtherName, slug: LorebookSuite.Text.OtherSlug }),
+      campaignId: LorebookSuite.CampaignId,
+      modelCatalog: buildCatalog(2),
+      onRefreshModels: async () => {},
+    });
+    heldLoad.release();
+    await pendingLoad;
+    await settleApp();
+    assert.equal(lorebookSection(harness).textContent.includes(LorebookSuite.Text.LikeText), false);
+    assert.equal(lorebookSection(harness).open, false);
+
+    await openLorebook(harness);
+    assert.deepEqual(readCurrentTexts(harness), [LorebookSuite.Text.OtherEntry]);
+
+    const heldRemove = harness.server.hold(matchEntryRoute({
+      method: LorebookSuite.Method.Post,
+      suffix: `/${LorebookSuite.EntryId.Other}${LorebookSuite.Action.Retire}`,
+      characterId: LorebookSuite.OtherCharacterId,
+    }));
+    const pendingRemove = lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Other}`).dispatchEvent(LorebookSuite.Event.Click);
+    await heldRemove.reached.promise;
+    harness.modal.close();
+    heldRemove.release();
+    await pendingRemove;
+    await settleApp();
+    assert.equal(harness.modalRoot.querySelector(LorebookSuite.Css.ModalBackdrop), null);
+    assert.equal(harness.changes.count, 1);
+  });
+
+  it('closes on Escape while an entry request is in flight, and the late answer changes nothing', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    const held = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Post }));
+    const pendingSave = lorebookById(harness, LorebookSuite.Id.Save).dispatchEvent(LorebookSuite.Event.Click);
+    await held.reached.promise;
+
+    await harness.documentRef.dispatchKeydown(LorebookSuite.Key.Escape);
+    assert.equal(harness.modalRoot.querySelector(LorebookSuite.Css.ModalBackdrop), null);
+    held.release();
+    await pendingSave;
+    await settleApp();
+    assert.equal(harness.modalRoot.querySelector(LorebookSuite.Css.ModalBackdrop), null);
+    assert.equal(harness.changes.count, 1);
+    assert.equal(harness.savedPayloads.length, 0);
+  });
+
+  it('calls the change notification once for an add answered after the window closed, and never for a refused one', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    const held = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Post }));
+    const pendingSave = lorebookById(harness, LorebookSuite.Id.Save).dispatchEvent(LorebookSuite.Event.Click);
+    await held.reached.promise;
+    harness.modal.close();
+    held.release();
+    await pendingSave;
+    await settleApp();
+    assert.equal(harness.changes.count, 1);
+    assert.equal(harness.modalRoot.querySelector(LorebookSuite.Css.ModalBackdrop), null);
+
+    const refused = createLorebookHarness();
+    await openLorebook(refused);
+    await clickLorebook(refused, LorebookSuite.Id.Add);
+    await typeIntoLorebook(refused, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    const heldRefusal = refused.server.answerNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Post }),
+      { status: LorebookSuite.Status.Conflict, body: { error: LorebookSuite.Message.TurnRunning } },
+      true,
+    );
+    const pendingRefused = lorebookById(refused, LorebookSuite.Id.Save).dispatchEvent(LorebookSuite.Event.Click);
+    await heldRefusal.reached.promise;
+    refused.modal.close();
+    heldRefusal.release();
+    await pendingRefused;
+    await settleApp();
+    assert.equal(refused.changes.count, 0);
+    assert.equal(refused.modalRoot.querySelector(LorebookSuite.Css.ModalBackdrop), null);
+  });
+
+  it('calls the change notification once for an add answered during a card save that turns the character into the player', async () => {
+    const savedCharacter = { ...buildCharacter(), ...LorebookSuite.PlayerOverrides, warnings: [LorebookSuite.Message.Warning] };
+    const harness = createLorebookHarness({ saveAnswer: savedCharacter });
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    const held = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Post }));
+    const pendingSave = lorebookById(harness, LorebookSuite.Id.Save).dispatchEvent(LorebookSuite.Event.Click);
+    await held.reached.promise;
+
+    await harness.modalRoot.querySelector(LorebookSuite.Selector.Form).dispatchEvent(LorebookSuite.Event.Submit);
+    assert.equal(lorebookSection(harness), null);
+    held.release();
+    await pendingSave;
+    await settleApp();
+    assert.equal(harness.changes.count, 1);
+    assert.equal(lorebookSection(harness), null);
+  });
+
+  it('opens one pair of requests and no more when the list keeps failing, however many redraws follow, and loads again only on Retry', async () => {
+    const harness = createLorebookHarness();
+    harness.server.failAlways(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      { status: LorebookSuite.Status.ServerError, message: LorebookSuite.Message.ListFailed },
+    );
+    await openLorebook(harness);
+    await settleApp();
+    assert.equal(harness.server.requests.length, 2);
+    for (const catalogSize of [3, 4, 5]) {
+      harness.modal.setModelCatalog(buildCatalog(catalogSize));
+      await settleApp();
+    }
+    await settleApp();
+    assert.equal(harness.server.requests.length, 2);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.ListFailed]);
+
+    await clickLorebook(harness, LorebookSuite.Id.Retry);
+    await settleApp();
+    harness.modal.setModelCatalog(buildCatalog(3));
+    await settleApp();
+    assert.equal(harness.server.requests.length, 4);
+    await clickLorebook(harness, LorebookSuite.Id.Retry);
+    await settleApp();
+    assert.equal(harness.server.requests.length, 6);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Retry));
+  });
+
+  it('queues a toggle event in the fake DOM only when a details element changes its open state', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const details = documentRef.createElement(LorebookSuite.Css.Details);
+    let toggles = 0;
+    details.addEventListener(LorebookSuite.Event.Toggle, () => {
+      toggles += 1;
+    });
+    details.open = false;
+    await settleApp();
+    assert.equal(toggles, 0);
+    details.open = true;
+    details.open = true;
+    await settleApp();
+    assert.equal(toggles, 1);
+    details.open = false;
+    await settleApp();
+    assert.equal(toggles, 2);
+  });
+
+  it('puts focus back on the control that was pressed after a refused add, edit, remove, restore and Load more', async () => {
+    const harness = createLorebookHarness({
+      entries: [...buildStandardEntries(), ...buildNumberedEntries(LorebookSuite.PagedCount, { kind: LorebookSuite.Kind.Other })],
+    });
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.RetiredToggle);
+
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    refuseNext(harness, { method: LorebookSuite.Method.Post, suffix: LorebookSuite.NoSuffix });
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Save));
+    refuseNext(harness, { method: LorebookSuite.Method.Post, suffix: LorebookSuite.NoSuffix });
+    lorebookById(harness, LorebookSuite.Id.Text).focus();
+    await lorebookById(harness, LorebookSuite.Id.Text).dispatchEvent(LorebookSuite.Event.Keydown, { key: LorebookSuite.Key.Enter });
+    await waitUntil(() => harness.documentRef.activeElement === lorebookById(harness, LorebookSuite.Id.Text));
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.TurnRunning]);
+    await clickLorebook(harness, LorebookSuite.Id.Cancel);
+
+    const likeEdit = `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`;
+    await clickLorebook(harness, likeEdit);
+    await typeIntoLorebook(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`, LorebookSuite.Text.Edited);
+    refuseNext(harness, { method: LorebookSuite.Method.Patch, suffix: `/${LorebookSuite.EntryId.Like}` });
+    await clickLorebook(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.equal(
+      harness.documentRef.activeElement,
+      lorebookById(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`),
+    );
+    refuseNext(harness, { method: LorebookSuite.Method.Patch, suffix: `/${LorebookSuite.EntryId.Like}` });
+    const editInput = lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`);
+    editInput.focus();
+    await editInput.dispatchEvent(LorebookSuite.Event.Keydown, { key: LorebookSuite.Key.Enter });
+    await waitUntil(() => harness.documentRef.activeElement === lorebookById(harness, editInput.id));
+    await clickLorebook(harness, `${LorebookSuite.Id.CancelPrefix}${LorebookSuite.EntryId.Like}`);
+
+    refuseNext(harness, {
+      method: LorebookSuite.Method.Post,
+      suffix: `/${LorebookSuite.EntryId.Like}${LorebookSuite.Action.Retire}`,
+    });
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.equal(
+      harness.documentRef.activeElement,
+      lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`),
+    );
+
+    refuseNext(harness, {
+      method: LorebookSuite.Method.Post,
+      suffix: `/${LorebookSuite.EntryId.RetiredWant}${LorebookSuite.Action.Restore}`,
+    });
+    await clickLorebook(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredWant}`);
+    assert.equal(
+      harness.documentRef.activeElement,
+      lorebookById(harness, `${LorebookSuite.Id.RestorePrefix}${LorebookSuite.EntryId.RetiredWant}`),
+    );
+
+    harness.server.failNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      { status: LorebookSuite.Status.ServerError, message: LorebookSuite.Message.ListFailed },
+    );
+    await clickLorebook(harness, LorebookSuite.Id.LoadMore);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.LoadMore));
+  });
+
+  it('keeps focus on the History button when history opens and closes, and moves it to Add entry after a Retry that succeeds', async () => {
+    const harness = createLorebookHarness();
+    harness.server.failNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      { status: LorebookSuite.Status.ServerError, message: LorebookSuite.Message.ListFailed },
+    );
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Retry);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Add));
+
+    const historyId = `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.Relationship}`;
+    await clickLorebook(harness, historyId);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.History).length, 1);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, historyId));
+    await clickLorebook(harness, historyId);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.History).length, 0);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, historyId));
+  });
+
+  it('shows the no-earlier-versions line for an entry whose history comes back empty', async () => {
+    const harness = createLorebookHarness({
+      entries: [buildLorebookEntry({ id: LorebookSuite.EntryId.Like, kind: LorebookSuite.Kind.Like, text: LorebookSuite.Text.LikeText, hasHistory: true, position: 1 })],
+    });
+    await openLorebook(harness);
+    await clickLorebook(harness, `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.Like}`);
+    assert.ok(lorebookSection(harness).textContent.includes(LorebookSuite.Label.EmptyHistory));
+  });
+
+  it('pins the section title and the counted texts, and shows an added entry that lands beyond the loaded rows', async () => {
+    const harness = createLorebookHarness({
+      entries: [
+        ...buildNumberedEntries(LorebookSuite.BeyondTotal),
+        ...buildNumberedEntries(2, { idPrefix: LorebookSuite.EntryId.RetiredNumberedPrefix, state: LorebookSuite.State.Retired }),
+      ],
+    });
+    assert.equal(lorebookSection(harness).querySelector(LorebookSuite.Css.Summary).textContent, LorebookSuite.Label.SectionTitle);
+    await openLorebook(harness);
+    assert.deepEqual(readPagerTexts(harness), [LorebookSuite.Label.ShowingExample]);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.RetiredToggle).textContent, LorebookSuite.Label.RetiredExample);
+
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    const kindSelect = lorebookById(harness, LorebookSuite.Id.Kind);
+    kindSelect.value = LorebookSuite.Kind.Other;
+    await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.ok(readCurrentTexts(harness).includes(LorebookSuite.Text.Added));
+    const counts = parsePager(readPagerTexts(harness)[0]);
+    assert.equal(counts.total, LorebookSuite.BeyondTotal + 1);
+    assert.equal(counts.shown, readCurrentTexts(harness).length);
+  });
+
+  it('marks every required entry input and gives the row editor a visible Text label with the marker', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    const kindSelect = lorebookById(harness, LorebookSuite.Id.Kind);
+    kindSelect.value = LorebookSuite.Kind.Relationship;
+    await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
+    for (const inputId of [LorebookSuite.Id.Kind, LorebookSuite.Id.About, LorebookSuite.Id.Text]) {
+      assert.equal(lorebookById(harness, inputId).required, true, inputId);
+      assert.equal(lorebookById(harness, inputId).getAttribute(LorebookSuite.Attribute.AriaRequired), LorebookSuite.Attribute.True, inputId);
+    }
+    await clickLorebook(harness, LorebookSuite.Id.Cancel);
+
+    await clickLorebook(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`);
+    const editInput = lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`);
+    assert.equal(editInput.required, true);
+    assert.equal(editInput.getAttribute(LorebookSuite.Attribute.AriaRequired), LorebookSuite.Attribute.True);
+    const labels = lorebookSection(harness).querySelectorAll(LorebookSuite.Css.Label);
+    assert.deepEqual(labels.map((label) => label.textContent), [`${LorebookSuite.Label.TextField}${LorebookSuite.Label.RequiredMarker}`]);
+    assert.equal(labels[0].getAttribute(LorebookSuite.Attribute.For), editInput.id);
+  });
+
+  it('keeps going after an error inside an entry task, shows it, and leaves no control stuck busy', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    harness.server.answerNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Post }),
+      { status: LorebookSuite.CreatedStatus, body: null },
+      false,
+    );
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.equal(readAlertTexts(harness).length, 1);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Save).disabled, false);
+    assert.equal(harness.changes.count, 1);
+
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.equal(readCurrentTexts(harness).includes(LorebookSuite.Text.LikeText), false);
+    assert.equal(harness.changes.count, 2);
+  });
+
+  it('does not let a history answer clear a refusal that is on screen', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    const heldHistory = harness.server.hold(matchEntryRoute({
+      method: LorebookSuite.Method.Get,
+      suffix: `/${LorebookSuite.EntryId.Relationship}${LorebookSuite.Action.History}`,
+    }));
+    const pendingHistory = lorebookById(harness, `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.Relationship}`)
+      .dispatchEvent(LorebookSuite.Event.Click);
+    await heldHistory.reached.promise;
+    harness.server.failNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Post, suffix: `/${LorebookSuite.EntryId.Like}${LorebookSuite.Action.Retire}` }),
+      { status: LorebookSuite.Status.Conflict, message: LorebookSuite.Message.TurnRunning },
+    );
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    heldHistory.release();
+    await pendingHistory;
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.TurnRunning]);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.History).length, 1);
+  });
+
+  it('keeps the same section, with its typed text, editor, retired list and pages, when a card save of a saved character returns warnings', async () => {
+    const savedCharacter = { ...buildCharacter(), warnings: [LorebookSuite.Message.Warning] };
+    const harness = createLorebookHarness({
+      saveAnswer: savedCharacter,
+      entries: [
+        ...buildNumberedEntries(LorebookSuite.PagedCount),
+        ...buildNumberedEntries(2, { idPrefix: LorebookSuite.EntryId.RetiredNumberedPrefix, state: LorebookSuite.State.Retired }),
+      ],
+    });
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.LoadMore);
+    await clickLorebook(harness, LorebookSuite.Id.RetiredToggle);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Typed);
+    const firstId = buildNumberedId(LorebookSuite.EntryId.NumberedPrefix, 0);
+    await clickLorebook(harness, `${LorebookSuite.Id.EditPrefix}${firstId}`);
+    await typeIntoLorebook(harness, `${LorebookSuite.Id.TextPrefix}${firstId}`, LorebookSuite.Text.Edited);
+    const requestsBefore = harness.server.requests.length;
+
+    await harness.modalRoot.querySelector(LorebookSuite.Selector.Form).dispatchEvent(LorebookSuite.Event.Submit);
+    assert.equal(harness.savedPayloads.length, 1);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).value, LorebookSuite.Text.Typed);
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${firstId}`).value, LorebookSuite.Text.Edited);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.RetiredToggle).getAttribute(LorebookSuite.Attribute.Expanded), LorebookSuite.Attribute.True);
+    assert.equal(
+      lorebookSection(harness).querySelectorAll(LorebookSuite.Css.List)[0].querySelectorAll(LorebookSuite.Css.Card).length,
+      LorebookSuite.PagedCount,
+    );
+    assert.equal(lorebookSection(harness).open, true);
+    await settleApp();
+    assert.equal(harness.server.requests.length, requestsBefore);
+  });
+
+  it('shows a busy Retry while a refresh reload runs, ignores a second press, and ends the busy state on success and on failure', async () => {
+    for (const isFailing of [false, true]) {
+      const harness = createLorebookHarness();
+      await openLorebook(harness);
+      harness.server.failNetworkNext(
+        matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+        LorebookSuite.Message.Offline,
+      );
+      await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+      const matchesCurrent = matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current });
+      const held = isFailing
+        ? harness.server.answerNext(
+          matchesCurrent,
+          { status: LorebookSuite.Status.ServerError, body: { error: LorebookSuite.Message.ListFailed } },
+          true,
+        )
+        : harness.server.hold(matchesCurrent);
+      const requestsBefore = harness.server.requests.length;
+      const first = lorebookById(harness, LorebookSuite.Id.Retry).dispatchEvent(LorebookSuite.Event.Click);
+      await held.reached.promise;
+      const busyRetry = lorebookById(harness, LorebookSuite.Id.Retry);
+      assert.equal(busyRetry.disabled, true);
+      assert.equal(busyRetry.textContent, LorebookSuite.Label.Working);
+      assert.ok(busyRetry.classList.contains(LorebookSuite.Css.Loading));
+      const second = busyRetry.dispatchEvent(LorebookSuite.Event.Click);
+      assert.equal(harness.server.requests.length - requestsBefore, 1);
+      held.release();
+      await Promise.all([first, second]);
+      if (isFailing) {
+        assert.equal(lorebookById(harness, LorebookSuite.Id.Retry).disabled, false);
+        assert.equal(lorebookById(harness, LorebookSuite.Id.Retry).textContent, LorebookSuite.Label.Retry);
+      } else {
+        assert.equal(lorebookById(harness, LorebookSuite.Id.Retry), null);
+      }
+      assert.equal(harness.server.requests.length - requestsBefore, 2);
+    }
+  });
+
+  it('keeps focus on a section title across redraws: the Lorebook title while it loads, and another title after a Lorebook redraw', async () => {
+    const harness = createLorebookHarness();
+    const heldRetired = harness.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Retired }));
+    lorebookById(harness, LorebookSuite.Id.Summary).focus();
+    lorebookSection(harness).open = true;
+    await heldRetired.reached.promise;
+    assert.ok(lorebookSection(harness).textContent.includes(LorebookSuite.Label.Loading));
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Summary));
+    heldRetired.release();
+    await waitUntil(() => lorebookById(harness, LorebookSuite.Id.Add) !== null);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Summary));
+
+    lorebookById(harness, LorebookSuite.Id.VoiceSummary).focus();
+    await lorebookById(harness, LorebookSuite.Id.RetiredToggle).dispatchEvent(LorebookSuite.Event.Click);
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.VoiceSummary));
+  });
+
+  it('puts focus on an enabled control while an edit is being saved: the neighbour Remove after a remove, the first new row Remove after Load more', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Direction}`);
+    await typeIntoLorebook(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Direction}`, LorebookSuite.Text.Edited);
+    const held = harness.server.hold(matchEntryRoute({
+      method: LorebookSuite.Method.Patch,
+      suffix: `/${LorebookSuite.EntryId.Direction}`,
+    }));
+    const pendingSave = lorebookById(harness, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Direction}`)
+      .dispatchEvent(LorebookSuite.Event.Click);
+    await held.reached.promise;
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`);
+    const likeRemove = lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.equal(likeRemove.disabled, false);
+    assert.equal(harness.documentRef.activeElement, likeRemove);
+    held.release();
+    await pendingSave;
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`));
+
+    const paged = createLorebookHarness({ entries: buildNumberedEntries(LorebookSuite.PagedCount) });
+    await openLorebook(paged);
+    const firstId = buildNumberedId(LorebookSuite.EntryId.NumberedPrefix, 0);
+    await clickLorebook(paged, `${LorebookSuite.Id.EditPrefix}${firstId}`);
+    await typeIntoLorebook(paged, `${LorebookSuite.Id.TextPrefix}${firstId}`, LorebookSuite.Text.Edited);
+    const heldPaged = paged.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Patch, suffix: `/${firstId}` }));
+    const pendingPaged = lorebookById(paged, `${LorebookSuite.Id.SavePrefix}${firstId}`).dispatchEvent(LorebookSuite.Event.Click);
+    await heldPaged.reached.promise;
+    await clickLorebook(paged, LorebookSuite.Id.LoadMore);
+    const newRowId = buildNumberedId(LorebookSuite.EntryId.NumberedPrefix, LorebookSuite.PageSize);
+    assert.equal(paged.documentRef.activeElement, lorebookById(paged, `${LorebookSuite.Id.RemovePrefix}${newRowId}`));
+    heldPaged.release();
+    await pendingPaged;
+    assert.equal(paged.documentRef.activeElement, lorebookById(paged, `${LorebookSuite.Id.RemovePrefix}${newRowId}`));
+  });
+
+  it('ends every busy state, refreshes the lists, shows the message and keeps working when the change callback throws on an add, an edit and a remove', async () => {
+    const added = createLorebookHarness({ throwOnFirstChange: true });
+    await openLorebook(added);
+    await clickLorebook(added, LorebookSuite.Id.Add);
+    await typeIntoLorebook(added, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    await clickLorebook(added, LorebookSuite.Id.Save);
+    assert.deepEqual(readAlertTexts(added), [LorebookSuite.Message.CallbackFailed]);
+    assert.ok(readCurrentTexts(added).includes(LorebookSuite.Text.Added));
+    assert.equal(lorebookById(added, LorebookSuite.Id.Text), null);
+    assert.equal(added.changes.count, 1);
+    await clickLorebook(added, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.equal(added.changes.count, 2);
+    assert.deepEqual(readAlertTexts(added), []);
+
+    const edited = createLorebookHarness({ throwOnFirstChange: true });
+    await openLorebook(edited);
+    await clickLorebook(edited, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`);
+    await typeIntoLorebook(edited, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`, LorebookSuite.Text.Edited);
+    await clickLorebook(edited, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.deepEqual(readAlertTexts(edited), [LorebookSuite.Message.CallbackFailed]);
+    assert.ok(readCurrentTexts(edited).includes(LorebookSuite.Text.Edited));
+    const editButtons = lorebookSection(edited).querySelectorAll(LorebookSuite.Css.Button).filter((button) => button.disabled);
+    assert.equal(editButtons.length, 0);
+    assert.equal(edited.changes.count, 1);
+
+    const removed = createLorebookHarness({ throwOnFirstChange: true });
+    await openLorebook(removed);
+    await clickLorebook(removed, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.deepEqual(readAlertTexts(removed), [LorebookSuite.Message.CallbackFailed]);
+    assert.equal(readCurrentTexts(removed).includes(LorebookSuite.Text.LikeText), false);
+    assert.equal(readRetiredCount(removed), 3);
+    assert.equal(lorebookById(removed, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Direction}`).disabled, false);
+    assert.equal(removed.changes.count, 1);
+  });
+
+  it('clears a message only by the control that produced it: a read leaves another action refusal alone', async () => {
+    const harness = createLorebookHarness({ entries: buildNumberedEntries(LorebookSuite.PagedCount) });
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    refuseNext(harness, { method: LorebookSuite.Method.Post, suffix: LorebookSuite.NoSuffix });
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.TurnRunning]);
+    await clickLorebook(harness, LorebookSuite.Id.LoadMore);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.TurnRunning]);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).value, LorebookSuite.Text.Added);
+  });
+
+  it('clears a Load more message with the next successful Load more, and a History message with the next successful History of the same row', async () => {
+    const paged = createLorebookHarness({ entries: buildNumberedEntries(LorebookSuite.PagedCount) });
+    await openLorebook(paged);
+    paged.server.failNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      { status: LorebookSuite.Status.ServerError, message: LorebookSuite.Message.ListFailed },
+    );
+    await clickLorebook(paged, LorebookSuite.Id.LoadMore);
+    assert.deepEqual(readAlertTexts(paged), [LorebookSuite.Message.ListFailed]);
+    await clickLorebook(paged, LorebookSuite.Id.LoadMore);
+    assert.deepEqual(readAlertTexts(paged), []);
+
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    const historyId = `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.Relationship}`;
+    harness.server.failNext(
+      matchEntryRoute({
+        method: LorebookSuite.Method.Get,
+        suffix: `/${LorebookSuite.EntryId.Relationship}${LorebookSuite.Action.History}`,
+      }),
+      { status: LorebookSuite.Status.ServerError, message: LorebookSuite.Message.ListFailed },
+    );
+    await clickLorebook(harness, historyId);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.ListFailed]);
+    await clickLorebook(harness, historyId);
+    assert.deepEqual(readAlertTexts(harness), []);
+    assert.equal(lorebookSection(harness).querySelectorAll(LorebookSuite.Css.History).length, 1);
+  });
+
+  it('keeps a refused add on screen when a Retry succeeds after a failed refresh, and drops only the refresh message', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    harness.server.failNetworkNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      LorebookSuite.Message.Offline,
+    );
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.Offline, LorebookSuite.Label.RefreshFailed]);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    refuseNext(harness, { method: LorebookSuite.Method.Post, suffix: LorebookSuite.NoSuffix });
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    await clickLorebook(harness, LorebookSuite.Id.Retry);
+    assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.TurnRunning]);
+  });
+
+  it('lets a close the operator just made stand when a redraw lands before the toggle event, for the Lorebook and for another group', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    lorebookSection(harness).open = false;
+    harness.modal.setModelCatalog(buildCatalog(3));
+    await settleApp();
+    assert.equal(lorebookSection(harness).open, false);
+    harness.modal.setModelCatalog(buildCatalog(2));
+    await settleApp();
+    assert.equal(lorebookSection(harness).open, false);
+
+    const voice = lorebookById(harness, LorebookSuite.Id.VoiceSection);
+    voice.open = true;
+    await settleApp();
+    lorebookById(harness, LorebookSuite.Id.VoiceSection).open = false;
+    harness.modal.setModelCatalog(buildCatalog(3));
+    await settleApp();
+    assert.equal(lorebookById(harness, LorebookSuite.Id.VoiceSection).open, false);
+    harness.modal.setModelCatalog(buildCatalog(2));
+    await settleApp();
+    assert.equal(lorebookById(harness, LorebookSuite.Id.VoiceSection).open, false);
+  });
+
+  it('keeps a section open that the operator opened when a redraw lands before the toggle event, with one pair of list requests', async () => {
+    const harness = createLorebookHarness();
+    lorebookSection(harness).open = true;
+    harness.modal.setModelCatalog(buildCatalog(3));
+    await waitUntil(() => lorebookById(harness, LorebookSuite.Id.Add) !== null);
+    await settleApp();
+    assert.equal(lorebookSection(harness).open, true);
+    assert.equal(harness.server.requests.length, 2);
+  });
+
+  it('sends no further request for an add and a remove answered after the window closed, and reports each change once', async () => {
+    const added = createLorebookHarness();
+    await openLorebook(added);
+    await clickLorebook(added, LorebookSuite.Id.Add);
+    await typeIntoLorebook(added, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    const heldAdd = added.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Post }));
+    const pendingAdd = lorebookById(added, LorebookSuite.Id.Save).dispatchEvent(LorebookSuite.Event.Click);
+    await heldAdd.reached.promise;
+    added.modal.close();
+    const addRequests = added.server.requests.length;
+    heldAdd.release();
+    await pendingAdd;
+    await settleApp();
+    assert.equal(added.server.requests.length, addRequests);
+    assert.equal(added.changes.count, 1);
+
+    const removed = createLorebookHarness();
+    await openLorebook(removed);
+    const heldRemove = removed.server.hold(matchEntryRoute({
+      method: LorebookSuite.Method.Post,
+      suffix: `/${LorebookSuite.EntryId.Like}${LorebookSuite.Action.Retire}`,
+    }));
+    const pendingRemove = lorebookById(removed, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`)
+      .dispatchEvent(LorebookSuite.Event.Click);
+    await heldRemove.reached.promise;
+    removed.modal.close();
+    const removeRequests = removed.server.requests.length;
+    heldRemove.release();
+    await pendingRemove;
+    await settleApp();
+    assert.equal(removed.server.requests.length, removeRequests);
+    assert.equal(removed.changes.count, 1);
+  });
+
+  it('pages by place: a row removed before the cursor does not shift the next page, even when the reload after the remove failed', async () => {
+    const harness = createLorebookHarness({ entries: buildNumberedEntries(LorebookSuite.PagedCount) });
+    await openLorebook(harness);
+    harness.server.failNetworkNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      LorebookSuite.Message.Offline,
+    );
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${buildNumberedId(LorebookSuite.EntryId.NumberedPrefix, 0)}`);
+    await clickLorebook(harness, LorebookSuite.Id.LoadMore);
+    assert.deepEqual(readPagerTexts(harness), [formatShowing(LorebookSuite.PagedCount - 1, LorebookSuite.PagedCount - 1)]);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.LoadMore), null);
+  });
+
+  it('shows a history date in the local zone of the operator, not the UTC day', async () => {
+    const previousZone = process.env.TZ;
+    try {
+      process.env.TZ = LorebookSuite.Tz.Name;
+      const olderId = buildNumberedId(LorebookSuite.EntryId.VersionPrefix, 0);
+      const harness = createLorebookHarness({
+        entries: [
+          buildLorebookEntry({
+            id: olderId,
+            kind: LorebookSuite.Kind.Want,
+            text: LorebookSuite.Text.VersionPrefix,
+            state: LorebookSuite.State.Replaced,
+            position: 1,
+            createdAt: LorebookSuite.Tz.Stamp,
+          }),
+          buildLorebookEntry({
+            id: LorebookSuite.EntryId.VersionHead,
+            kind: LorebookSuite.Kind.Want,
+            text: LorebookSuite.Text.Added,
+            replacesEntryId: olderId,
+            hasHistory: true,
+            position: 1,
+          }),
+        ],
+      });
+      await openLorebook(harness);
+      await clickLorebook(harness, `${LorebookSuite.Id.HistoryPrefix}${LorebookSuite.EntryId.VersionHead}`);
+      const dateText = lorebookSection(harness)
+        .querySelector(LorebookSuite.Css.HistoryItem)
+        .querySelector(LorebookSuite.Css.Meta).textContent;
+      assert.equal(dateText, LorebookSuite.Tz.Day);
+    } finally {
+      if (previousZone === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousZone;
+      }
+    }
+  });
+
+  it('puts focus on the text box of a neighbour row open in the editor, and skips a neighbour that is busy', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`);
+    await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`);
+    assert.equal(
+      harness.documentRef.activeElement,
+      lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`),
+    );
+
+    const busy = createLorebookHarness();
+    await openLorebook(busy);
+    const likeRow = busy.server.rows.find((row) => row.id === LorebookSuite.EntryId.Like);
+    const heldRemove = busy.server.answerNext(
+      matchEntryRoute({
+        method: LorebookSuite.Method.Post,
+        suffix: `/${LorebookSuite.EntryId.Like}${LorebookSuite.Action.Retire}`,
+      }),
+      { status: LorebookSuite.Status.Ok, body: likeRow },
+      true,
+    );
+    const pendingRemove = lorebookById(busy, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`)
+      .dispatchEvent(LorebookSuite.Event.Click);
+    await heldRemove.reached.promise;
+    await clickLorebook(busy, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`);
+    assert.equal(
+      busy.documentRef.activeElement,
+      lorebookById(busy, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Direction}`),
+    );
+    heldRemove.release();
+    await pendingRemove;
+  });
+
+  it('sends no request once the section is discarded: a late toggle, a second reload, further pages and a second refresh reload', async () => {
+    const toggled = createLorebookHarness();
+    lorebookSection(toggled).open = true;
+    toggled.modal.close();
+    await settleApp();
+    assert.equal(toggled.server.requests.length, 0);
+
+    const removed = createLorebookHarness();
+    await openLorebook(removed);
+    const heldCurrent = removed.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }));
+    const pendingRemove = lorebookById(removed, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`)
+      .dispatchEvent(LorebookSuite.Event.Click);
+    await heldCurrent.reached.promise;
+    removed.modal.close();
+    const removeRequests = removed.server.requests.length;
+    heldCurrent.release();
+    await pendingRemove;
+    await settleApp();
+    assert.equal(removed.server.requests.length, removeRequests);
+    assert.equal(removed.changes.count, 1);
+
+    const added = createLorebookHarness({ entries: buildNumberedEntries(LorebookSuite.SixtyRows) });
+    await openLorebook(added);
+    await clickLorebook(added, LorebookSuite.Id.Add);
+    const kindSelect = lorebookById(added, LorebookSuite.Id.Kind);
+    kindSelect.value = LorebookSuite.Kind.Other;
+    await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
+    await typeIntoLorebook(added, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    const heldPage = added.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }));
+    const pendingAdd = lorebookById(added, LorebookSuite.Id.Save).dispatchEvent(LorebookSuite.Event.Click);
+    await heldPage.reached.promise;
+    added.modal.close();
+    const addRequests = added.server.requests.length;
+    heldPage.release();
+    await pendingAdd;
+    await settleApp();
+    assert.equal(added.server.requests.length, addRequests);
+    assert.equal(added.changes.count, 1);
+
+    const refreshed = createLorebookHarness();
+    await openLorebook(refreshed);
+    refreshed.server.failNetworkNext(
+      matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+      LorebookSuite.Message.Offline,
+    );
+    await clickLorebook(refreshed, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    const heldRefresh = refreshed.server.hold(matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }));
+    const pendingRetry = lorebookById(refreshed, LorebookSuite.Id.Retry).dispatchEvent(LorebookSuite.Event.Click);
+    await heldRefresh.reached.promise;
+    refreshed.modal.close();
+    const refreshRequests = refreshed.server.requests.length;
+    heldRefresh.release();
+    await pendingRetry;
+    await settleApp();
+    assert.equal(refreshed.server.requests.length, refreshRequests);
+  });
+
+  it('drops a message together with the add form, the row editor or the kind that produced it, and leaves other messages alone', async () => {
+    const form = createLorebookHarness();
+    await openLorebook(form);
+    await clickLorebook(form, LorebookSuite.Id.Add);
+    await clickLorebook(form, LorebookSuite.Id.Save);
+    assert.deepEqual(readAlertTexts(form), [LorebookSuite.Label.TextRequired]);
+    await clickLorebook(form, LorebookSuite.Id.Cancel);
+    assert.deepEqual(readAlertTexts(form), []);
+
+    const otherForm = createLorebookHarness();
+    await openLorebook(otherForm);
+    refuseNext(otherForm, {
+      method: LorebookSuite.Method.Post,
+      suffix: `/${LorebookSuite.EntryId.Like}${LorebookSuite.Action.Retire}`,
+    });
+    await clickLorebook(otherForm, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    await clickLorebook(otherForm, LorebookSuite.Id.Add);
+    await clickLorebook(otherForm, LorebookSuite.Id.Cancel);
+    assert.deepEqual(readAlertTexts(otherForm), [LorebookSuite.Message.TurnRunning]);
+
+    const editor = createLorebookHarness();
+    await openLorebook(editor);
+    await clickLorebook(editor, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`);
+    await typeIntoLorebook(editor, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`, LorebookSuite.Text.Edited);
+    refuseNext(editor, { method: LorebookSuite.Method.Patch, suffix: `/${LorebookSuite.EntryId.Like}` });
+    await clickLorebook(editor, `${LorebookSuite.Id.SavePrefix}${LorebookSuite.EntryId.Like}`);
+    assert.deepEqual(readAlertTexts(editor), [LorebookSuite.Message.TurnRunning]);
+    await clickLorebook(editor, `${LorebookSuite.Id.CancelPrefix}${LorebookSuite.EntryId.Like}`);
+    assert.deepEqual(readAlertTexts(editor), []);
+
+    const otherEditor = createLorebookHarness();
+    await openLorebook(otherEditor);
+    await clickLorebook(otherEditor, LorebookSuite.Id.Add);
+    await clickLorebook(otherEditor, LorebookSuite.Id.Save);
+    await clickLorebook(otherEditor, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`);
+    await clickLorebook(otherEditor, `${LorebookSuite.Id.CancelPrefix}${LorebookSuite.EntryId.Like}`);
+    assert.deepEqual(readAlertTexts(otherEditor), [LorebookSuite.Label.TextRequired]);
+
+    const kind = createLorebookHarness();
+    await openLorebook(kind);
+    await clickLorebook(kind, LorebookSuite.Id.Add);
+    const kindSelect = lorebookById(kind, LorebookSuite.Id.Kind);
+    kindSelect.value = LorebookSuite.Kind.Relationship;
+    await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
+    await typeIntoLorebook(kind, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    await clickLorebook(kind, LorebookSuite.Id.Save);
+    assert.deepEqual(readAlertTexts(kind), [LorebookSuite.Label.PersonRequired]);
+    const changedKind = lorebookById(kind, LorebookSuite.Id.Kind);
+    changedKind.value = LorebookSuite.Kind.Want;
+    await changedKind.dispatchEvent(LorebookSuite.Event.Change);
+    assert.deepEqual(readAlertTexts(kind), []);
+
+    const otherKind = createLorebookHarness();
+    await openLorebook(otherKind);
+    refuseNext(otherKind, {
+      method: LorebookSuite.Method.Post,
+      suffix: `/${LorebookSuite.EntryId.Like}${LorebookSuite.Action.Retire}`,
+    });
+    await clickLorebook(otherKind, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+    await clickLorebook(otherKind, LorebookSuite.Id.Add);
+    const otherSelect = lorebookById(otherKind, LorebookSuite.Id.Kind);
+    otherSelect.value = LorebookSuite.Kind.Want;
+    await otherSelect.dispatchEvent(LorebookSuite.Event.Change);
+    assert.deepEqual(readAlertTexts(otherKind), [LorebookSuite.Message.TurnRunning]);
+  });
+
+  it('drops a row message when a reload shows the row is gone, and keeps a message of another source', async () => {
+    for (const hasRowMessage of [true, false]) {
+      const harness = createLorebookHarness();
+      await openLorebook(harness);
+      harness.server.failNetworkNext(
+        matchEntryRoute({ method: LorebookSuite.Method.Get, state: LorebookSuite.State.Current }),
+        LorebookSuite.Message.Offline,
+      );
+      await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Relationship}`);
+      if (hasRowMessage) {
+        refuseNext(harness, {
+          method: LorebookSuite.Method.Post,
+          suffix: `/${LorebookSuite.EntryId.Like}${LorebookSuite.Action.Retire}`,
+        });
+        await clickLorebook(harness, `${LorebookSuite.Id.RemovePrefix}${LorebookSuite.EntryId.Like}`);
+      } else {
+        await clickLorebook(harness, LorebookSuite.Id.Add);
+        await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+        refuseNext(harness, { method: LorebookSuite.Method.Post, suffix: LorebookSuite.NoSuffix });
+        await clickLorebook(harness, LorebookSuite.Id.Save);
+      }
+      assert.deepEqual(readAlertTexts(harness), [LorebookSuite.Message.TurnRunning, LorebookSuite.Label.RefreshFailed]);
+      harness.server.rows.find((row) => row.id === LorebookSuite.EntryId.Like).state = LorebookSuite.State.Replaced;
+      await clickLorebook(harness, LorebookSuite.Id.Retry);
+      assert.deepEqual(readAlertTexts(harness), hasRowMessage ? [] : [LorebookSuite.Message.TurnRunning]);
+    }
+  });
+
+  it('ignores the toggle event of an element that was replaced, so a close made on the new element stands without a request', async () => {
+    const harness = createLorebookHarness();
+    lorebookSection(harness).open = true;
+    harness.modal.setModelCatalog(buildCatalog(3));
+    lorebookSection(harness).open = false;
+    await settleApp();
+    assert.equal(harness.server.requests.length, 0);
+    assert.equal(lorebookSection(harness).open, false);
+  });
+
+  it('removes the section when a card save turns a saved character into the player', async () => {
+    const harness = createLorebookHarness({
+      saveAnswer: { ...buildCharacter(), ...LorebookSuite.PlayerOverrides, warnings: [LorebookSuite.Message.Warning] },
+    });
+    await openLorebook(harness);
+    await harness.modalRoot.querySelector(LorebookSuite.Selector.Form).dispatchEvent(LorebookSuite.Event.Submit);
+    assert.equal(lorebookSection(harness), null);
+  });
+
+  it('keeps typed entry text and focus across a catalog refresh, a toggled group and a speech example', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Typed);
+    const textInput = lorebookById(harness, LorebookSuite.Id.Text);
+    textInput.focus();
+    textInput.selectionStart = 2;
+    textInput.selectionEnd = 4;
+
+    harness.modal.setModelCatalog(buildCatalog(3));
+    assert.equal(harness.documentRef.activeElement, lorebookById(harness, LorebookSuite.Id.Text));
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).selectionStart, 2);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).selectionEnd, 4);
+
+    const voice = lorebookById(harness, LorebookSuite.Id.VoiceSection);
+    voice.open = true;
+    await voice.dispatchEvent(LorebookSuite.Event.Toggle);
+    await clickLorebook(harness, LorebookSuite.Id.ExampleAdd);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).value, LorebookSuite.Text.Typed);
+    assert.equal(lorebookSection(harness).open, true);
+
+    harness.modal.setModelCatalog(buildCatalog(2));
+    await clickLorebook(harness, `${LorebookSuite.Id.EditPrefix}${LorebookSuite.EntryId.Like}`);
+    await typeIntoLorebook(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`, LorebookSuite.Text.Edited);
+    harness.modal.setModelCatalog(buildCatalog(3));
+    assert.equal(lorebookById(harness, `${LorebookSuite.Id.TextPrefix}${LorebookSuite.EntryId.Like}`).value, LorebookSuite.Text.Edited);
+    assert.equal(lorebookById(harness, LorebookSuite.Id.Text).value, LorebookSuite.Text.Typed);
+  });
+
+  it('leaves the card alone: no entry data in the card payload, window Cancel after an add sends no card request and keeps the entry', async () => {
+    const harness = createLorebookHarness();
+    await openLorebook(harness);
+    await clickLorebook(harness, LorebookSuite.Id.Add);
+    await typeIntoLorebook(harness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    await clickLorebook(harness, LorebookSuite.Id.Save);
+    assert.deepEqual(
+      findAllButtonLabels(harness.modalRoot.querySelector(LorebookSuite.Selector.Footer)),
+      [LorebookSuite.Label.Cancel, LorebookSuite.Label.Save],
+    );
+
+    await harness.modalRoot.querySelector(LorebookSuite.Selector.Form).dispatchEvent(LorebookSuite.Event.Submit);
+    assert.equal(harness.savedPayloads.length, 1);
+    assert.deepEqual(
+      Object.keys(harness.savedPayloads[0]).sort(),
+      ['aliases', 'avatarInitials', 'avatarToken', 'card', 'isPlayer', 'modelOverride', 'name', 'slug', 'tier'],
+    );
+    assert.equal(JSON.stringify(harness.savedPayloads[0]).includes(LorebookSuite.Text.Added), false);
+
+    const second = createLorebookHarness();
+    await openLorebook(second);
+    await clickLorebook(second, LorebookSuite.Id.Add);
+    await typeIntoLorebook(second, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+    await clickLorebook(second, LorebookSuite.Id.Save);
+    await clickLorebook(second, LorebookSuite.Id.WindowCancel);
+    assert.equal(second.savedPayloads.length, 0);
+    assert.equal(second.modalRoot.querySelector(LorebookSuite.Css.ModalBackdrop), null);
+    assert.ok(second.server.rows.some((row) => row.text === LorebookSuite.Text.Added));
+    assert.equal(listServerRequests(second, LorebookSuite.Method.Patch).length, 0);
+  });
+
+  it('rebuilds the section for a character that becomes saved in the same window, and drops it when she became the player', async () => {
+    const savedCharacter = {
+      ...buildCharacter({ id: LorebookSuite.SavedCharacterId, name: LorebookSuite.Text.SavedName, slug: LorebookSuite.Text.SavedSlug }),
+      warnings: [LorebookSuite.Message.Warning],
+    };
+    const harness = createLorebookHarness({
+      character: null,
+      saveAnswer: savedCharacter,
+      entries: [
+        buildLorebookEntry({
+          id: LorebookSuite.EntryId.Saved,
+          characterId: LorebookSuite.SavedCharacterId,
+          kind: LorebookSuite.Kind.Want,
+          text: LorebookSuite.Text.Added,
+          position: 1,
+        }),
+      ],
+    });
+    const details = lorebookSection(harness);
+    details.open = true;
+    await details.dispatchEvent(LorebookSuite.Event.Toggle);
+    assert.ok(lorebookSection(harness).textContent.includes(LorebookSuite.Label.Unsaved));
+
+    await typeIntoLorebook(harness, LorebookSuite.Id.NameInput, LorebookSuite.Text.SavedName);
+    await harness.modalRoot.querySelector(LorebookSuite.Selector.Form).dispatchEvent(LorebookSuite.Event.Submit);
+    await waitUntil(() => lorebookById(harness, LorebookSuite.Id.Add) !== null);
+    assert.equal(lorebookSection(harness).open, true);
+    assert.deepEqual(readCurrentTexts(harness), [LorebookSuite.Text.Added]);
+    assert.ok(harness.server.requests.every((record) => record.path.includes(LorebookSuite.SavedCharacterId)));
+
+    const playerAnswer = { ...savedCharacter, ...LorebookSuite.PlayerOverrides };
+    const asPlayer = createLorebookHarness({ character: null, saveAnswer: playerAnswer });
+    await typeIntoLorebook(asPlayer, LorebookSuite.Id.NameInput, LorebookSuite.Text.SavedName);
+    await asPlayer.modalRoot.querySelector(LorebookSuite.Selector.Form).dispatchEvent(LorebookSuite.Event.Submit);
+    assert.equal(lorebookSection(asPlayer), null);
+  });
+
+  it('reaches the entry routes of the open character through the app, with the active campaign', async () => {
+    const entries = createEntryServer({ entries: buildStandardEntries() });
+    const harness = createBrowserHarness({
+      castItems: [buildCharacter()],
+      routeOverride: async (request) => (
+        LorebookSuite.RoutePattern.test(request.path) ? entries.handle(request) : null
+      ),
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(LorebookSuite.Selector.Drawer);
+    const modalRoot = harness.shell.querySelector(LorebookSuite.Selector.ModalRoot);
+    await harness.shell.querySelector(LorebookSuite.Selector.DrawerToggle).dispatchEvent(LorebookSuite.Event.Click);
+    await findButton(drawerEl, LorebookSuite.CastTab).dispatchEvent(LorebookSuite.Event.Click);
+    await findButton(drawerEl, LorebookSuite.Label.Edit).dispatchEvent(LorebookSuite.Event.Click);
+
+    const details = modalRoot.querySelector(`#${LorebookSuite.SectionId}`);
+    details.open = true;
+    await details.dispatchEvent(LorebookSuite.Event.Toggle);
+    await waitUntil(() => modalRoot.querySelector(`#${LorebookSuite.Id.Add}`) !== null);
+    assert.deepEqual(
+      entries.requests.map((record) => record.path),
+      [
+        `${LorebookSuite.ApiRoot}${LorebookSuite.CharacterId}${LorebookSuite.EntriesSegment}`,
+        `${LorebookSuite.ApiRoot}${LorebookSuite.CharacterId}${LorebookSuite.EntriesSegment}`,
+      ],
+    );
+    assert.deepEqual(harness.unexpected, []);
+  });
+});

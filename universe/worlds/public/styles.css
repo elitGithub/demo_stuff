@@ -1162,6 +1162,44 @@ textarea.field-control {
   border-top: 1px solid var(--border-subtle);
 }
 
+.lorebook-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.lorebook-form,
+.lorebook-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.lorebook-form {
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+}
+
+.lorebook-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border-accent);
+}
+
+.lorebook-history-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.lorebook-retired-toggle {
+  align-self: flex-start;
+}
+
 .field-hint {
   margin: 0;
   font-size: 0.8125rem;

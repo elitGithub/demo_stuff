@@ -177,6 +177,7 @@ export class WorldsApp {
     this.#characterModal = new CharacterModal({
       modalRoot,
       documentRef: this.#documentRef,
+      api: this.#api,
       onSave: async (payload, existingCharacter) => {
         const campaignId = this.#activeCampaignId;
         if (campaignId === null) {
@@ -415,6 +416,7 @@ export class WorldsApp {
         onAddCharacter: () => {
           this.#characterModal.open({
             character: null,
+            campaignId: this.#activeCampaignId,
             modelCatalog: this.#modelCatalog,
             modelCatalogLoading: this.#modelCatalogLoading,
             modelCatalogError: this.#modelCatalogError,
@@ -441,6 +443,7 @@ export class WorldsApp {
           }
           this.#characterModal.open({
             character: fullCharacter,
+            campaignId,
             modelCatalog: this.#modelCatalog,
             modelCatalogLoading: this.#modelCatalogLoading,
             modelCatalogError: this.#modelCatalogError,

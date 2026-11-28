@@ -223,11 +223,14 @@ Inputs the spec implies and that are most likely to bite the operator. Each has 
 
 **Interfaces:**
 - Consumes: the client methods of Task 1.
-- Produces: `LorebookSection` with `constructor({ documentRef, api, campaignId, character, requestRender,
-  onChanged })` (`character` is `null` for an unsaved character; `requestRender(returnFocusId)` asks the window to
-  redraw keeping focus; `onChanged()` is called after every successful entry action), `build() -> HTMLElement` (the
+- Produces: `LorebookSection` with `constructor({ documentRef, api, campaignId, character, sectionId,
+  requestRender, onChanged, isCurrent, isOpen })` (`character` is `null` for an unsaved character; `sectionId` is
+  the element's id; `requestRender(returnFocusId, { takeFocus })` asks the window to redraw keeping focus;
+  `onChanged()` is called once after every successful entry action; `isCurrent()` says whether the section is
+  still the one on screen; `isOpen` is the open state it starts with), `build() -> HTMLElement` (the
   `<details>` element, id `char-section-lorebook`, title `Lorebook`), `load()` (first open), and no other public
-  member. `CharacterModal` gains constructor options `api` and `onEntriesChanged`; `app.mjs` passes them.
+  member. `CharacterModal` gains constructor options `api` and `onEntriesChanged`; `app.mjs` passes `api` here and
+  `onEntriesChanged` in Task 13, when the notice's recount gives it something to do.
 
 - [ ] **Step 1: Section.** A seventh `<details>` after "Role and portrayal", built by `LorebookSection`, not shown
   when the character is the player, and for an unsaved character showing only `Save the character first, then add

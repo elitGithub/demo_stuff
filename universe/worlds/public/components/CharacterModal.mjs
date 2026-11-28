@@ -1,4 +1,5 @@
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { LorebookSection } from './LorebookSection.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 
 export class CharacterModal {
@@ -21,6 +22,8 @@ export class CharacterModal {
   static #CardFieldIdPrefix = 'char-card-';
   static #CardHintIdPrefix = 'char-card-hint-';
   static #SectionIdPrefix = 'char-section-';
+  static #LorebookSectionKey = 'lorebook';
+  static #SummaryIdSuffix = '-summary';
 
   static #CardSections = Object.freeze([
     Object.freeze({
@@ -96,36 +99,45 @@ export class CharacterModal {
   #modalRoot;
   #documentRef;
   #onSave;
+  #api;
+  #onEntriesChanged;
+  #lorebook = null;
   #state = null;
   #keyHandler = null;
   #firstWarningElement = null;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>}} options
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new TypeError('CharacterModal options must be a plain object.');
     }
-    const { modalRoot, documentRef = null, onSave } = options;
+    const { modalRoot, documentRef = null, onSave, api, onEntriesChanged = null } = options;
     if (modalRoot === null || typeof modalRoot !== 'object') {
       throw new TypeError('modalRoot element is required.');
     }
     if (typeof onSave !== 'function') {
       throw new TypeError('onSave callback is required.');
     }
+    if (api === null || typeof api !== 'object') {
+      throw new TypeError('api client is required.');
+    }
     this.#modalRoot = modalRoot;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSave = onSave;
+    this.#api = api;
+    this.#onEntriesChanged = onEntriesChanged;
   }
 
   /**
-   * @param {{character?: object | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string, onRefreshModels?: (() => Promise<void>) | null}} [options]
+   * @param {{character?: object | null, campaignId?: string | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string, onRefreshModels?: (() => Promise<void>) | null}} [options]
    * @returns {void}
    */
   open({
     character = null,
+    campaignId = null,
     modelCatalog = null,
     modelCatalogLoading = false,
     modelCatalogError = '',
@@ -135,6 +147,7 @@ export class CharacterModal {
     const isEdit = character !== null && typeof character === 'object';
     this.#state = {
       character: isEdit ? character : null,
+      campaignId,
       modelCatalog,
       onRefreshModels,
       catalogLoading: Boolean(modelCatalogLoading),
@@ -148,6 +161,7 @@ export class CharacterModal {
       errorMessage: '',
       warnings: [],
     };
+    this.#lorebook = this.#createLorebook(this.#state.character, { isOpen: false });
 
     if (this.#documentRef !== null && typeof this.#documentRef.addEventListener === 'function') {
       this.#keyHandler = (event) => {
@@ -213,6 +227,7 @@ export class CharacterModal {
     }
     this.#keyHandler = null;
     this.#state = null;
+    this.#lorebook = null;
     this.#modalRoot.replaceChildren();
   }
 
@@ -264,6 +279,17 @@ export class CharacterModal {
 
     const state = this.#state;
     const isEdit = state.character !== null;
+
+    for (const sectionKey of [CharacterModal.#BasicsSectionKey, ...CharacterModal.#CardSections.map((section) => section.key)]) {
+      const shownSection = this.#modalRoot.querySelector(`#${CharacterModal.#SectionIdPrefix}${sectionKey}`);
+      if (shownSection !== null) {
+        if (shownSection.open) {
+          state.openSections.add(sectionKey);
+        } else {
+          state.openSections.delete(sectionKey);
+        }
+      }
+    }
 
     const backdrop = this.#documentRef.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -638,6 +664,9 @@ export class CharacterModal {
       }
       body.append(cardSection.details);
     }
+    if (this.#lorebook !== null) {
+      body.append(this.#lorebook.build());
+    }
 
     if (state.errorMessage.length > 0) {
       const errorBox = this.#documentRef.createElement('div');
@@ -757,13 +786,27 @@ export class CharacterModal {
         if (saveWarnings.length === 0) {
           this.close();
         } else if (this.#state === state) {
+          const lorebookElement = this.#modalRoot.querySelector(
+            `#${CharacterModal.#SectionIdPrefix}${CharacterModal.#LorebookSectionKey}`,
+          );
+          const wasLorebookOpen = lorebookElement !== null && lorebookElement.open === true;
+          const keepsLorebook = this.#lorebook !== null
+            && state.character !== null
+            && state.character.id === savedCharacter.id
+            && savedCharacter.isPlayer !== true;
           state.character = savedCharacter;
           state.values = CharacterModal.#buildValues(savedCharacter);
           state.slugManuallyEdited = true;
           state.warnings = saveWarnings;
           state.busy = false;
+          if (!keepsLorebook) {
+            this.#lorebook = this.#createLorebook(savedCharacter, { isOpen: wasLorebookOpen });
+          }
           this.#render({ focusName: false });
           FocusKeeper.reveal(this.#firstWarningElement);
+          if (wasLorebookOpen && this.#lorebook !== null) {
+            this.#lorebook.load();
+          }
         }
       } catch (saveError) {
         if (this.#state === state) {
@@ -795,6 +838,9 @@ export class CharacterModal {
     details.className = 'card-section';
     details.open = state.openSections.has(sectionKey);
     details.addEventListener('toggle', () => {
+      if (!details.isConnected) {
+        return;
+      }
       if (details.open) {
         state.openSections.add(sectionKey);
       } else {
@@ -802,6 +848,7 @@ export class CharacterModal {
       }
     });
     const summary = this.#documentRef.createElement('summary');
+    summary.id = `${details.id}${CharacterModal.#SummaryIdSuffix}`;
     summary.className = 'card-section-title';
     summary.textContent = title;
     const content = this.#documentRef.createElement('div');
@@ -812,9 +859,10 @@ export class CharacterModal {
 
   /**
    * @param {string} [returnFocusId]
+   * @param {{takeFocus?: boolean}} [options]
    * @returns {void}
    */
-  #keepRender(returnFocusId = '') {
+  #keepRender(returnFocusId = '', { takeFocus = false } = {}) {
     FocusKeeper.keep({
       documentRef: this.#documentRef,
       containerElement: this.#modalRoot,
@@ -824,6 +872,47 @@ export class CharacterModal {
       },
       returnFocusId,
     });
+    if (
+      returnFocusId.length > 0
+      && this.#documentRef !== null
+      && (takeFocus || this.#documentRef.activeElement === this.#documentRef.body)
+    ) {
+      const target = this.#modalRoot.querySelector(`#${returnFocusId}`);
+      if (target !== null) {
+        target.focus();
+      }
+    }
+  }
+
+  /**
+   * @param {{id: string, isPlayer?: boolean} | null} character
+   * @param {{isOpen: boolean}} options
+   * @returns {LorebookSection | null}
+   */
+  #createLorebook(character, { isOpen }) {
+    if (character !== null && character.isPlayer === true) {
+      return null;
+    }
+    const section = new LorebookSection({
+      documentRef: this.#documentRef,
+      api: this.#api,
+      campaignId: this.#state.campaignId,
+      character,
+      sectionId: `${CharacterModal.#SectionIdPrefix}${CharacterModal.#LorebookSectionKey}`,
+      isOpen,
+      requestRender: (returnFocusId, options) => {
+        if (this.#lorebook === section) {
+          this.#keepRender(returnFocusId, options);
+        }
+      },
+      onChanged: () => {
+        if (typeof this.#onEntriesChanged === 'function') {
+          this.#onEntriesChanged();
+        }
+      },
+      isCurrent: () => this.#lorebook === section,
+    });
+    return section;
   }
 
   /**

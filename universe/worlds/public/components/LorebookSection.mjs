@@ -10,7 +10,9 @@ export class LorebookSection {
     Form: 'form',
     Refresh: 'refresh',
     Task: 'task',
-    RowPrefix: 'row:',
+    EditorPrefix: 'editor:',
+    RemovePrefix: 'remove:',
+    RestorePrefix: 'restore:',
     MorePrefix: 'more:',
     HistoryPrefix: 'history:',
   });
@@ -479,6 +481,14 @@ export class LorebookSection {
     retiredToggle.textContent = LorebookSection.#Format.retired(retired.total);
     retiredToggle.addEventListener('click', () => {
       this.#retiredOpen = !this.#retiredOpen;
+      if (!this.#retiredOpen && this.#alertSource !== null) {
+        const { MorePrefix, RestorePrefix } = LorebookSection.#AlertSource;
+        const isRetiredSource = this.#alertSource === `${MorePrefix}${LorebookSection.#ListKey.Retired}`
+          || this.#alertSource.startsWith(RestorePrefix);
+        if (isRetiredSource) {
+          this.#clearAlert();
+        }
+      }
       this.#requestRender();
     });
     body.append(retiredToggle);
@@ -569,6 +579,17 @@ export class LorebookSection {
         isRefreshed = results.every(Boolean);
         if (isRefreshed) {
           this.#clearAlert(LorebookSection.#AlertSource.Refresh);
+          const { EditorPrefix, RemovePrefix, RestorePrefix, HistoryPrefix } = LorebookSection.#AlertSource;
+          const rowPrefix = [EditorPrefix, RemovePrefix, RestorePrefix, HistoryPrefix].find(
+            (prefix) => this.#alertSource !== null && this.#alertSource.startsWith(prefix),
+          );
+          if (rowPrefix !== undefined) {
+            const rowId = this.#alertSource.slice(rowPrefix.length);
+            const isShown = Object.values(this.#lists).some((list) => list.items.some((item) => item.id === rowId));
+            if (!isShown) {
+              this.#clearAlert();
+            }
+          }
         }
       } finally {
         this.#isRefreshing = false;
@@ -595,21 +616,6 @@ export class LorebookSection {
     if (source === null || this.#alertSource === source) {
       this.#alertMessage = '';
       this.#alertSource = null;
-    }
-  }
-
-  /**
-   * @returns {void}
-   */
-  #dropMissingRowAlert() {
-    const prefix = LorebookSection.#AlertSource.RowPrefix;
-    if (this.#alertSource === null || !this.#alertSource.startsWith(prefix)) {
-      return;
-    }
-    const rowId = this.#alertSource.slice(prefix.length);
-    const isShown = Object.values(this.#lists).some((list) => list.items.some((item) => item.id === rowId));
-    if (!isShown) {
-      this.#clearAlert();
     }
   }
 
@@ -678,7 +684,6 @@ export class LorebookSection {
       const minimumRows = this.#lists[listKey].items.length + extraRows;
       this.#lists[listKey] = await this.#fetchList(listKey, { minimumRows, mustContainId });
       this.#staleLists.delete(listKey);
-      this.#dropMissingRowAlert();
       return true;
     } catch (error) {
       if (fallback !== null) {
@@ -836,7 +841,7 @@ export class LorebookSection {
       return;
     }
     const text = editor.text.trim();
-    const rowSource = `${LorebookSection.#AlertSource.RowPrefix}${entry.id}`;
+    const rowSource = `${LorebookSection.#AlertSource.EditorPrefix}${entry.id}`;
     if (text.length === 0) {
       this.#setAlert(Text.TextRequired, rowSource);
       this.#requestRender(`${Ids.TextPrefix}${entry.id}`, LorebookSection.#TakeFocus);
@@ -844,6 +849,7 @@ export class LorebookSection {
     }
     if (text === entry.text) {
       this.#editor = null;
+      this.#clearAlert(rowSource);
       this.#requestRender(`${Ids.EditPrefix}${entry.id}`, LorebookSection.#TakeFocus);
       return;
     }
@@ -899,7 +905,8 @@ export class LorebookSection {
       await request();
     } catch (error) {
       this.#rowBusy.delete(entry.id);
-      this.#setAlert(error.message, `${LorebookSection.#AlertSource.RowPrefix}${entry.id}`);
+      const movePrefix = isRemoval ? LorebookSection.#AlertSource.RemovePrefix : LorebookSection.#AlertSource.RestorePrefix;
+      this.#setAlert(error.message, `${movePrefix}${entry.id}`);
       this.#requestRender(buttonId);
       return;
     }
@@ -1146,7 +1153,7 @@ export class LorebookSection {
           disabled: editor.busy,
           onClick: () => {
             this.#editor = null;
-            this.#clearAlert(`${LorebookSection.#AlertSource.RowPrefix}${entry.id}`);
+            this.#clearAlert(`${LorebookSection.#AlertSource.EditorPrefix}${entry.id}`);
             this.#requestRender(`${Ids.EditPrefix}${entry.id}`, LorebookSection.#TakeFocus);
           },
         }),
@@ -1207,6 +1214,9 @@ export class LorebookSection {
           if (this.#rowBusy.has(entry.id) || isEditSaving) {
             return;
           }
+          if (this.#editor !== null) {
+            this.#clearAlert(`${LorebookSection.#AlertSource.EditorPrefix}${this.#editor.entryId}`);
+          }
           this.#editor = { entryId: entry.id, text: entry.text, busy: false };
           this.#requestRender(`${Ids.TextPrefix}${entry.id}`, LorebookSection.#TakeFocus);
         },
@@ -1236,6 +1246,7 @@ export class LorebookSection {
             if (existing !== undefined) {
               if (existing.loaded) {
                 this.#histories.delete(entry.id);
+                this.#clearAlert(`${LorebookSection.#AlertSource.HistoryPrefix}${entry.id}`);
                 this.#requestRender(`${Ids.HistoryPrefix}${entry.id}`);
               }
               return;

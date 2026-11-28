@@ -2,10 +2,16 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { CardEntryRules } from './CardEntryRules.mjs';
+import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
+import { ConflictError } from './ConflictError.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
 import { CharacterTier } from './enums/CharacterTier.mjs';
+import { EntryAuthor } from './enums/EntryAuthor.mjs';
+import { EntryKind } from './enums/EntryKind.mjs';
+import { EntryState } from './enums/EntryState.mjs';
 import { FindingKind } from './enums/FindingKind.mjs';
 import { FindingStatus } from './enums/FindingStatus.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
@@ -22,6 +28,43 @@ export class SqliteStore {
     MaxCharacterQueryLength: 100,
     LikeEscapeChar: '\\',
     ControlCharPattern: /\p{Cc}/u,
+    EntryListKindOrder: Object.freeze([EntryKind.Direction, ...CardEntryRules.Settings.RequestOrder]),
+    EntryListStates: Object.freeze([EntryState.Current, EntryState.Retired]),
+    DigitsPattern: /^\d+$/,
+    EntryListCursorKeys: Object.freeze(['characterId', 'state', 'kindRank', 'position']),
+    EntryHistoryCursorKeys: Object.freeze(['entryId', 'depth']),
+    EntryMessages: Object.freeze({
+      PayloadNotObject: 'Entry payload must be an object.',
+      CharacterIdsNotArray: 'characterIds must be an array.',
+      UnknownKind: 'kind is not a known entry kind.',
+      BadListState: 'state must be "current" or "retired".',
+      BadCursor: 'Invalid pagination cursor.',
+      PlayerHasNoLorebook: 'The player character has no lorebook.',
+      NotCurrent: 'This entry is not current.',
+      NotRetired: 'This entry is not retired.',
+      /**
+       * @param {string} characterName
+       * @returns {string}
+       */
+      statusTaken(characterName) {
+        return `${characterName} already has a status entry. Edit that one.`;
+      },
+      /**
+       * @param {string} characterName
+       * @param {string} aboutName
+       * @returns {string}
+       */
+      relationshipTaken(characterName, aboutName) {
+        return `${characterName} already has a relationship entry for ${aboutName}. Edit that one.`;
+      },
+    }),
+    HistoryChainSql: `WITH RECURSIVE chain(entry_id, depth) AS (
+      SELECT replaces_entry_id, 1 FROM card_entries WHERE id = ? AND replaces_entry_id IS NOT NULL
+      UNION ALL
+      SELECT earlier.replaces_entry_id, chain.depth + 1
+      FROM chain JOIN card_entries AS earlier ON earlier.id = chain.entry_id
+      WHERE earlier.replaces_entry_id IS NOT NULL
+    )`,
     /**
      * @returns {RegExp}
      */
@@ -906,12 +949,388 @@ export class SqliteStore {
         campaignId,
         characterId,
       );
+      if (!existing.isPlayer && isPlayer) {
+        this.#db.prepare(
+          'UPDATE card_entries SET needs_review = 0, updated_at = ? WHERE character_id = ? AND needs_review = 1',
+        ).run(now, characterId);
+      }
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare(
         'SELECT * FROM characters WHERE campaign_id = ? AND id = ?',
       ).get(campaignId, characterId);
       return this.#mapCharacter(updatedRow);
     });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{state?: string, limit?: number, after?: string | null}} [options]
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null} | null}
+   * @throws {TypeError|RangeError}
+   */
+  listCardEntries(campaignId, characterId, { state = EntryState.Current, limit = 25, after = null } = {}) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    const settings = SqliteStore.Settings;
+    if (this.getCharacter(campaignId, characterId) === null) {
+      return null;
+    }
+    if (!settings.EntryListStates.includes(state)) {
+      throw new RangeError(settings.EntryMessages.BadListState);
+    }
+    const validLimit = this.#validateLimit(limit);
+    let cursor = null;
+    if (after !== null) {
+      cursor = this.#decodeCursor(after, settings.EntryListCursorKeys);
+      if (
+        cursor.characterId !== characterId ||
+        cursor.state !== state ||
+        !settings.DigitsPattern.test(cursor.kindRank) ||
+        !settings.DigitsPattern.test(cursor.position)
+      ) {
+        throw new RangeError(settings.EntryMessages.BadCursor);
+      }
+    }
+
+    const totalRow = this.#db.prepare(
+      'SELECT COUNT(*) AS total FROM card_entries WHERE campaign_id = ? AND character_id = ? AND state = ?',
+    ).get(campaignId, characterId, state);
+    const rankedSql = `SELECT * FROM (
+      SELECT card_entries.*,
+        (SELECT ranked.key FROM json_each(?) AS ranked WHERE ranked.value = card_entries.kind) AS kind_rank
+      FROM card_entries
+      WHERE campaign_id = ? AND character_id = ? AND state = ?
+    )`;
+    const cursorSql = ' WHERE (kind_rank > ? OR (kind_rank = ? AND position > ?))';
+    const orderSql = ' ORDER BY kind_rank ASC, position ASC LIMIT ?';
+    const baseParams = [JSON.stringify(settings.EntryListKindOrder), campaignId, characterId, state];
+    let rows;
+    if (cursor === null) {
+      rows = this.#db.prepare(`${rankedSql}${orderSql}`).all(...baseParams, validLimit + 1);
+    } else {
+      const rank = Number(cursor.kindRank);
+      rows = this.#db.prepare(`${rankedSql}${cursorSql}${orderSql}`).all(
+        ...baseParams,
+        rank,
+        rank,
+        Number(cursor.position),
+        validLimit + 1,
+      );
+    }
+
+    const hasMore = rows.length > validLimit;
+    const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore
+      ? this.#encodeCursor({
+          characterId,
+          state,
+          kindRank: String(lastRow.kind_rank),
+          position: String(lastRow.position),
+        })
+      : null;
+    return {
+      items: pageRows.map((row) => this.#mapCardEntry(row)),
+      total: Number(totalRow.total),
+      nextCursor,
+    };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {ReadonlyArray<string>} characterIds
+   * @returns {Map<string, ReadonlyArray<object>>}
+   * @throws {TypeError|RangeError}
+   */
+  loadCurrentCardEntries(campaignId, characterIds) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    if (!Array.isArray(characterIds)) {
+      throw new TypeError(SqliteStore.Settings.EntryMessages.CharacterIdsNotArray);
+    }
+    for (const characterId of characterIds) {
+      this.#validateNonEmptyString(characterId, 'characterId');
+    }
+    const grouped = new Map(characterIds.map((characterId) => [characterId, []]));
+    const rows = this.#db.prepare(
+      `SELECT * FROM card_entries
+       WHERE campaign_id = ? AND state = ? AND character_id IN (SELECT value FROM json_each(?))
+       ORDER BY position ASC`,
+    ).all(campaignId, EntryState.Current, JSON.stringify(characterIds));
+    for (const row of rows) {
+      grouped.get(row.character_id).push(this.#mapCardEntry(row));
+    }
+    for (const [characterId, entries] of grouped) {
+      grouped.set(characterId, Object.freeze(entries));
+    }
+    return grouped;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{kind: string, about?: string | null, text: string}} payload
+   * @returns {object | null}
+   * @throws {TypeError|RangeError|ConflictError}
+   */
+  createCardEntry(campaignId, characterId, payload) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    return this.#runTransaction(() => {
+      const character = this.getCharacter(campaignId, characterId);
+      if (character === null) {
+        return null;
+      }
+      if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new TypeError(SqliteStore.Settings.EntryMessages.PayloadNotObject);
+      }
+      const { kind, about = null, text } = payload;
+      if (!EntryKind.AllValues.includes(kind)) {
+        throw new RangeError(SqliteStore.Settings.EntryMessages.UnknownKind);
+      }
+      const cleanText = CardEntryRules.checkText(text);
+      const aboutName = CardEntryRules.checkAbout(kind, about);
+      if (character.isPlayer) {
+        throw new ConflictError(SqliteStore.Settings.EntryMessages.PlayerHasNoLorebook);
+      }
+      let aboutCharacterId = null;
+      if (aboutName !== null) {
+        const normalisedAbout = ScribeText.normaliseName(aboutName);
+        const matches = this.#db.prepare(
+          'SELECT id, name, slug, aliases_json FROM characters WHERE campaign_id = ? AND archived = 0',
+        ).all(campaignId).filter((row) => CardEntryRules.linkedNames({
+          name: row.name,
+          slug: row.slug,
+          aliases: JSON.parse(row.aliases_json),
+        }).includes(normalisedAbout));
+        if (matches.length === 1) {
+          aboutCharacterId = matches[0].id;
+        }
+      }
+      this.#assertSlotFree(character, kind, aboutName, aboutCharacterId);
+      const entryId = this.#insertCardEntry({
+        campaignId,
+        characterId,
+        kind,
+        aboutName,
+        aboutCharacterId,
+        text: cleanText,
+        replacesEntryId: null,
+        position: null,
+        now: new Date().toISOString(),
+      });
+      this.#bumpChangeSeq();
+      return this.#mapCardEntry(this.#db.prepare('SELECT * FROM card_entries WHERE id = ?').get(entryId));
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @param {{text: string}} payload
+   * @returns {object | null}
+   * @throws {TypeError|RangeError|ConflictError}
+   */
+  editCardEntry(campaignId, characterId, entryId, payload) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    this.#validateNonEmptyString(entryId, 'entryId');
+    return this.#runTransaction(() => {
+      const found = this.#findCardEntry(campaignId, characterId, entryId);
+      if (found === null) {
+        return null;
+      }
+      if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new TypeError(SqliteStore.Settings.EntryMessages.PayloadNotObject);
+      }
+      const cleanText = CardEntryRules.checkText(payload.text);
+      if (found.character.isPlayer) {
+        throw new ConflictError(SqliteStore.Settings.EntryMessages.PlayerHasNoLorebook);
+      }
+      if (found.row.state !== EntryState.Current) {
+        throw new ConflictError(SqliteStore.Settings.EntryMessages.NotCurrent);
+      }
+      if (found.row.text === cleanText) {
+        return this.#mapCardEntry(found.row);
+      }
+      const now = new Date().toISOString();
+      const newEntryId = this.#insertCardEntry({
+        campaignId,
+        characterId,
+        kind: found.row.kind,
+        aboutName: found.row.about_name,
+        aboutCharacterId: found.row.about_character_id,
+        text: cleanText,
+        replacesEntryId: entryId,
+        position: found.row.position,
+        now,
+      });
+      this.#db.prepare('UPDATE card_entries SET state = ?, needs_review = 0, updated_at = ? WHERE id = ?').run(
+        EntryState.Replaced,
+        now,
+        entryId,
+      );
+      this.#bumpChangeSeq();
+      return this.#mapCardEntry(this.#db.prepare('SELECT * FROM card_entries WHERE id = ?').get(newEntryId));
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @returns {object | null}
+   * @throws {TypeError|RangeError|ConflictError}
+   */
+  retireCardEntry(campaignId, characterId, entryId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    this.#validateNonEmptyString(entryId, 'entryId');
+    return this.#runTransaction(() => {
+      const found = this.#findCardEntry(campaignId, characterId, entryId);
+      if (found === null) {
+        return null;
+      }
+      if (found.row.state !== EntryState.Current) {
+        throw new ConflictError(SqliteStore.Settings.EntryMessages.NotCurrent);
+      }
+      this.#db.prepare('UPDATE card_entries SET state = ?, needs_review = 0, updated_at = ? WHERE id = ?').run(
+        EntryState.Retired,
+        new Date().toISOString(),
+        entryId,
+      );
+      this.#bumpChangeSeq();
+      return this.#mapCardEntry(this.#db.prepare('SELECT * FROM card_entries WHERE id = ?').get(entryId));
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @returns {object | null}
+   * @throws {TypeError|RangeError|ConflictError}
+   */
+  restoreCardEntry(campaignId, characterId, entryId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    this.#validateNonEmptyString(entryId, 'entryId');
+    return this.#runTransaction(() => {
+      const found = this.#findCardEntry(campaignId, characterId, entryId);
+      if (found === null) {
+        return null;
+      }
+      if (found.character.isPlayer) {
+        throw new ConflictError(SqliteStore.Settings.EntryMessages.PlayerHasNoLorebook);
+      }
+      if (found.row.state !== EntryState.Retired) {
+        throw new ConflictError(SqliteStore.Settings.EntryMessages.NotRetired);
+      }
+      this.#assertSlotFree(found.character, found.row.kind, found.row.about_name, found.row.about_character_id);
+      this.#db.prepare(
+        `UPDATE card_entries
+         SET state = ?, needs_review = 0, retired_by_round_character_id = NULL, updated_at = ?
+         WHERE id = ?`,
+      ).run(
+        EntryState.Current,
+        new Date().toISOString(),
+        entryId,
+      );
+      this.#bumpChangeSeq();
+      return this.#mapCardEntry(this.#db.prepare('SELECT * FROM card_entries WHERE id = ?').get(entryId));
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @returns {object | null}
+   * @throws {TypeError|RangeError}
+   */
+  keepCardEntry(campaignId, characterId, entryId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    this.#validateNonEmptyString(entryId, 'entryId');
+    return this.#runTransaction(() => {
+      const found = this.#findCardEntry(campaignId, characterId, entryId);
+      if (found === null) {
+        return null;
+      }
+      if (found.row.needs_review === 0) {
+        return this.#mapCardEntry(found.row);
+      }
+      this.#db.prepare('UPDATE card_entries SET needs_review = 0, updated_at = ? WHERE id = ?').run(
+        new Date().toISOString(),
+        entryId,
+      );
+      this.#bumpChangeSeq();
+      return this.#mapCardEntry(this.#db.prepare('SELECT * FROM card_entries WHERE id = ?').get(entryId));
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  hasCardEntry(campaignId, characterId, entryId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    this.#validateNonEmptyString(entryId, 'entryId');
+    return this.#findCardEntry(campaignId, characterId, entryId) !== null;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @param {{limit?: number, after?: string | null}} [options]
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null} | null}
+   * @throws {TypeError|RangeError}
+   */
+  listCardEntryHistory(campaignId, characterId, entryId, { limit = 25, after = null } = {}) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    this.#validateNonEmptyString(entryId, 'entryId');
+    const settings = SqliteStore.Settings;
+    if (this.#findCardEntry(campaignId, characterId, entryId) === null) {
+      return null;
+    }
+    const validLimit = this.#validateLimit(limit);
+    let depthAfter = 0;
+    if (after !== null) {
+      const cursor = this.#decodeCursor(after, settings.EntryHistoryCursorKeys);
+      if (cursor.entryId !== entryId || !settings.DigitsPattern.test(cursor.depth)) {
+        throw new RangeError(settings.EntryMessages.BadCursor);
+      }
+      depthAfter = Number(cursor.depth);
+    }
+
+    const totalRow = this.#db.prepare(
+      `${settings.HistoryChainSql} SELECT COUNT(*) AS total FROM chain`,
+    ).get(entryId);
+    const rows = this.#db.prepare(
+      `${settings.HistoryChainSql}
+       SELECT earlier.*, chain.depth AS chain_depth
+       FROM chain JOIN card_entries AS earlier ON earlier.id = chain.entry_id
+       WHERE chain.depth > ?
+       ORDER BY chain.depth ASC
+       LIMIT ?`,
+    ).all(entryId, depthAfter, validLimit + 1);
+    const hasMore = rows.length > validLimit;
+    const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
+    const nextCursor = hasMore
+      ? this.#encodeCursor({ entryId, depth: String(pageRows[pageRows.length - 1].chain_depth) })
+      : null;
+    return {
+      items: pageRows.map((row) => this.#mapCardEntry(row)),
+      total: Number(totalRow.total),
+      nextCursor,
+    };
   }
 
   /**
@@ -2618,6 +3037,127 @@ export class SqliteStore {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
+  }
+
+  /**
+   * @param {Record<string, unknown>} row
+   * @returns {object}
+   */
+  #mapCardEntry(row) {
+    return {
+      id: row.id,
+      campaignId: row.campaign_id,
+      characterId: row.character_id,
+      kind: row.kind,
+      aboutName: row.about_name,
+      aboutCharacterId: row.about_character_id,
+      text: row.text,
+      author: row.author,
+      state: row.state,
+      replacesEntryId: row.replaces_entry_id,
+      roundCharacterId: row.round_character_id,
+      retiredByRoundCharacterId: row.retired_by_round_character_id,
+      needsReview: row.needs_review === 1,
+      hasHistory: row.replaces_entry_id !== null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @returns {{character: object, row: Record<string, unknown>} | null}
+   */
+  #findCardEntry(campaignId, characterId, entryId) {
+    const character = this.getCharacter(campaignId, characterId);
+    if (character === null) {
+      return null;
+    }
+    const row = this.#db.prepare(
+      'SELECT * FROM card_entries WHERE campaign_id = ? AND character_id = ? AND id = ?',
+    ).get(campaignId, characterId, entryId);
+    return row === undefined ? null : { character, row };
+  }
+
+  /**
+   * @param {{campaignId: string, characterId: string, kind: string, aboutName: string | null, aboutCharacterId: string | null, text: string, replacesEntryId: string | null, position: number | null, now: string}} fields
+   * @returns {string}
+   */
+  #insertCardEntry(fields) {
+    const entryId = randomUUID();
+    this.#db.prepare(
+      `INSERT INTO card_entries (
+         id, campaign_id, character_id, kind, about_name, about_character_id, text, author,
+         round_character_id, retired_by_round_character_id, state, replaces_entry_id, position, needs_review,
+         created_at, updated_at
+       ) VALUES (
+         ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?,
+         COALESCE(?, (SELECT COALESCE(MAX(position), 0) + 1 FROM card_entries WHERE character_id = ?)),
+         0, ?, ?
+       )`,
+    ).run(
+      entryId,
+      fields.campaignId,
+      fields.characterId,
+      fields.kind,
+      fields.aboutName,
+      fields.aboutCharacterId,
+      fields.text,
+      EntryAuthor.Operator,
+      EntryState.Current,
+      fields.replacesEntryId,
+      fields.position,
+      fields.characterId,
+      fields.now,
+      fields.now,
+    );
+    return entryId;
+  }
+
+  /**
+   * @param {{id: string, name: string}} character
+   * @param {string} kind
+   * @param {string | null} aboutName
+   * @param {string | null} aboutCharacterId
+   * @returns {void}
+   * @throws {ConflictError}
+   */
+  #assertSlotFree(character, kind, aboutName, aboutCharacterId) {
+    if (!CardEntryRules.Settings.SingleSlotKinds.includes(kind)) {
+      return;
+    }
+    const currentRows = this.#db.prepare(
+      `SELECT about_name, about_character_id FROM card_entries
+       WHERE character_id = ? AND kind = ? AND state = ?
+       ORDER BY position ASC`,
+    ).all(character.id, kind, EntryState.Current);
+    if (kind === EntryKind.Status) {
+      if (currentRows.length > 0) {
+        throw new ConflictError(SqliteStore.Settings.EntryMessages.statusTaken(character.name));
+      }
+      return;
+    }
+    const linkedIds = [aboutCharacterId, ...currentRows.map((row) => row.about_character_id)]
+      .filter((linkedId) => linkedId !== null);
+    const linkedById = new Map(this.#db.prepare(
+      'SELECT id, name, slug, aliases_json FROM characters WHERE id IN (SELECT value FROM json_each(?))',
+    ).all(JSON.stringify(linkedIds)).map((linkedRow) => [
+      linkedRow.id,
+      { name: linkedRow.name, slug: linkedRow.slug, aliases: JSON.parse(linkedRow.aliases_json) },
+    ]));
+    const candidate = { aboutName, aboutCharacterId, linked: linkedById.get(aboutCharacterId) ?? null };
+    for (const row of currentRows) {
+      const existing = {
+        aboutName: row.about_name,
+        aboutCharacterId: row.about_character_id,
+        linked: linkedById.get(row.about_character_id) ?? null,
+      };
+      if (CardEntryRules.samePerson(candidate, existing)) {
+        throw new ConflictError(SqliteStore.Settings.EntryMessages.relationshipTaken(character.name, row.about_name));
+      }
+    }
   }
 
   /**

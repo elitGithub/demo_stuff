@@ -4,10 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
+import { CardEntryRules } from '../src/store/CardEntryRules.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
+import { ConflictError } from '../src/store/ConflictError.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
+import { EntryKind } from '../src/store/enums/EntryKind.mjs';
+import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
@@ -62,6 +67,9 @@ describe('Store enums', () => {
       { enumObject: FindingKind, expectedCases: ['contradiction', 'secret_leak', 'name_mismatch'] },
       { enumObject: FindingStatus, expectedCases: ['open', 'dismissed', 'ruled', 'told'] },
       { enumObject: SpendStage, expectedCases: ['director', 'mind', 'composer', 'scribe', 'pedant', 'muse'] },
+      { enumObject: EntryKind, expectedCases: EntryKind.AllValues },
+      { enumObject: EntryAuthor, expectedCases: EntryAuthor.AllValues },
+      { enumObject: EntryState, expectedCases: EntryState.AllValues },
     ];
 
     for (const entry of enumEntries) {
@@ -2523,6 +2531,1717 @@ describe('SqliteStore hardened character search', () => {
       assert.equal(store.listCharacters(campaign.id, { query: '' }).total, 8);
       assert.equal(store.listCharacters(campaign.id, { query: paddingPrefix }).total, 8);
       assert.equal(store.listCharacters(campaign.id, { query: ' '.repeat(maxQueryLength) }).total, 8);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const ENTRY_SUITE = Object.freeze({
+  TempDirPrefix: 'worlds-store-entries-test-',
+  DbFileName: 'entries.sqlite',
+  CampaignTitle: 'Entries Chronicle',
+  OtherCampaignTitle: 'Other Chronicle',
+  LizeSlug: 'lize',
+  LizeName: 'Lize',
+  FrostSlug: 'frost',
+  FrostName: 'Frost Weaver',
+  FrostAliases: Object.freeze(['Frosty', 'The Weaver']),
+  GamelSlug: 'gamel',
+  GamelName: 'Gamel',
+  HeroSlug: 'hero',
+  HeroName: 'Hero',
+  GhostSlug: 'ghost',
+  GhostName: 'Ghost',
+  TwinOneSlug: 'twin-one',
+  TwinOneName: 'Twin One',
+  TwinTwoSlug: 'twin-two',
+  TwinTwoName: 'Twin Two',
+  TwinAlias: 'Twin',
+  MiraSlug: 'mira',
+  MiraStoneName: 'Mira Stone',
+  MiraName: 'Mira',
+  FrostyName: 'Frosty',
+  FrostSlugName: 'frost',
+  WeaverAliasName: 'the weaver',
+  FrostShoutName: 'FROST WEAVER',
+  FrostLongerName: 'Frost Weaver Jr',
+  PaddedFrostName: '  frost weaver  ',
+  TrimmedFrostName: 'frost weaver',
+  NobodyName: 'Nobody',
+  InjectionAbout: "Frost'; DROP TABLE card_entries; --",
+  InjectionText: "it's 1' OR '1'='1",
+  InjectionKind: "status'; DROP TABLE card_entries; --",
+  InjectionEntryId: "x' OR '1'='1",
+  FirstText: 'Wants to leave the harbor.',
+  SecondText: 'Wants to stay in the harbor.',
+  ThirdText: 'Wants to sail at dawn.',
+  EditedText: 'Wants nothing at all.',
+  PaddedText: '  padded text  ',
+  PaddedTrimmedText: 'padded text',
+  TabText: 'tab\tinside',
+  NewlineText: 'line one\nline two',
+  NulText: 'nul\u0000inside',
+  DelText: 'del\u007finside',
+  NextLineText: 'next\u0085line',
+  LessThanText: 'a < b',
+  GreaterThanText: 'a > b',
+  TagText: '<reply>hi</reply>',
+  MinimumLength: 1,
+  FirstPlace: 1,
+  BelowFirstPlace: 0,
+  BelowMinimumLimit: 0,
+  TextLimit: 500,
+  AboutLimit: 60,
+  FillerChar: 'a',
+  AstralCodePoint: 0x1f600,
+  FixedTimestamp: '2026-01-01T00:00:00.000Z',
+  InvalidLimits: Object.freeze([0, 51, -1, 1.5, '5', null, Number.NaN]),
+  InvalidStates: Object.freeze(['replaced', 'all', 'CURRENT', '', null, 5]),
+  OnePastPage: 26,
+  PageSize: 25,
+  LikeTextPrefix: 'Like number ',
+  WantTexts: Object.freeze(['Want one', 'Want two', 'Want three', 'Want four']),
+  OlderTimestamps: Object.freeze([
+    '2026-03-01T00:00:00.000Z',
+    '2026-02-01T00:00:00.000Z',
+    '2026-01-01T00:00:00.000Z',
+    '2025-12-01T00:00:00.000Z',
+  ]),
+  RoundId: 'round-one',
+  RoundCharacterId: 'round-character-one',
+  OtherRoundCharacterId: 'round-character-two',
+  RawEntryIds: Object.freeze(['raw-entry-one', 'raw-entry-two', 'raw-entry-three', 'raw-entry-four', 'raw-entry-five']),
+  PaddedAbout: '  ',
+  LikeLinePrefix: 'Like: ',
+  RawRelationshipAbout: 'Raw person',
+  RawText: 'Raw text',
+  TextSuffix: ' text',
+  EmptyText: '',
+  BlankText: '   ',
+  WhitespaceControlText: '\t\n',
+  TrailingNewline: '\n',
+  Padding: '  ',
+  TrailingPadding: ' ',
+  ArrayText: 'x',
+  PaddedGamelName: ' GAMEL ',
+  LineSeparatorText: `a${String.fromCodePoint(0x2028)}b`,
+  ParagraphSeparatorText: `a${String.fromCodePoint(0x2029)}b`,
+  ZeroWidthText: String.fromCodePoint(0x200b),
+  NoBreakSpaceText: String.fromCodePoint(0xa0),
+  ZeroWidthAndSpacesText: ` ${String.fromCodePoint(0x200b, 0x200b)} `,
+  CombiningMarkText: String.fromCodePoint(0x301),
+  AccentedText: `cafe${String.fromCodePoint(0x301)}`,
+  EmojiText: String.fromCodePoint(0x1f600),
+  QuestionBangText: '?!',
+  EllipsisText: '...',
+  HighSurrogate: String.fromCharCode(0xd800),
+  LowSurrogate: String.fromCharCode(0xdc00),
+  FullPage: 50,
+  LoneHead: 'ab',
+  LoneTail: 'cd',
+  PlaceTexts: Object.freeze(['Place one', 'Place two', 'Place three', 'Place four']),
+  PunctuationAbout: '.',
+  DoublePunctuationAbout: '..',
+  StarAbout: '***',
+  TypeofString: 'string',
+  Lines: Object.freeze({
+    Other: 'other text',
+    Secret: 'secret text',
+    WantOne: 'want one text',
+    WantTwo: 'want two text',
+    RelationshipFrost: 'frost text',
+    RelationshipGamel: 'gamel text',
+    Status: 'status text',
+    Preference: 'preference text',
+    Gone: 'gone text',
+    Old: 'old text',
+  }),
+  ExpectedLines: Object.freeze([
+    'Status: status text',
+    'Relationship with Frost Weaver: frost text',
+    'Relationship with Gamel: gamel text',
+    'Want: want one text',
+    'Want: want two text',
+    'Sexual preference: preference text',
+    'Other: other text',
+  ]),
+  ExpectedKinds: Object.freeze([
+    Object.freeze({ caseName: 'Direction', stored: 'direction', label: 'Direction' }),
+    Object.freeze({ caseName: 'Status', stored: 'status', label: 'Status' }),
+    Object.freeze({ caseName: 'Relationship', stored: 'relationship', label: 'Relationship' }),
+    Object.freeze({ caseName: 'Want', stored: 'want', label: 'Want' }),
+    Object.freeze({ caseName: 'Belief', stored: 'belief', label: 'Belief' }),
+    Object.freeze({ caseName: 'Like', stored: 'like', label: 'Like' }),
+    Object.freeze({ caseName: 'Dislike', stored: 'dislike', label: 'Dislike' }),
+    Object.freeze({ caseName: 'SexualPreference', stored: 'sexual_preference', label: 'Sexual preference' }),
+    Object.freeze({ caseName: 'Trait', stored: 'trait', label: 'Trait' }),
+    Object.freeze({ caseName: 'Habit', stored: 'habit', label: 'Habit' }),
+    Object.freeze({ caseName: 'Ability', stored: 'ability', label: 'Ability' }),
+    Object.freeze({ caseName: 'Other', stored: 'other', label: 'Other' }),
+  ]),
+  ExpectedAuthors: Object.freeze([
+    Object.freeze({ caseName: 'Operator', stored: 'operator', label: 'You' }),
+    Object.freeze({ caseName: 'Round', stored: 'round', label: 'Brain' }),
+  ]),
+  ExpectedStates: Object.freeze([
+    Object.freeze({ caseName: 'Current', stored: 'current', label: 'Current' }),
+    Object.freeze({ caseName: 'Replaced', stored: 'replaced', label: 'Replaced' }),
+    Object.freeze({ caseName: 'Retired', stored: 'retired', label: 'Retired' }),
+  ]),
+  ConflictName: 'ConflictError',
+  ConflictStatus: 409,
+  RoundKindCount: 11,
+  KindCount: 12,
+  BadKindValues: Object.freeze(['Status', 'STATUS', ' status', '', null, undefined, 5, {}, ['status']]),
+  BadPayloads: Object.freeze([null, undefined, [], 'text', 5]),
+  InvalidIds: Object.freeze(['', '   ', null, undefined, 5]),
+  BadStateProbe: 'bogus',
+  EmptyCursor: '',
+  ForgedCursor: Object.freeze({ kindRank: '1', position: '1' }),
+  CursorTampers: Object.freeze([{ kindRank: 'x' }, { position: '-1' }, { position: '1 OR 1=1' }, { kindRank: '' }]),
+  InjectedPosition: Object.freeze({ position: "1' OR '1'='1" }),
+  HistoryCursorDepth: '1',
+  HistoryCursorBadDepth: 'x',
+  CursorEncoding: 'base64url',
+  CursorSegment: 'not-a-cursor',
+  UnknownId: 'unknown-id',
+  Messages: Object.freeze({
+    TextType: 'text must be a string.',
+    TextLength: 'text must be 1 to 500 characters.',
+    TextLine: 'text must be a single line without control characters.',
+    TextTag: 'text must not contain < or >.',
+    AboutType: 'about must be a string.',
+    AboutRequired: 'about is required for a relationship.',
+    AboutLength: 'about must be 1 to 60 characters.',
+    AboutOnly: 'about is only accepted for a relationship.',
+    AboutLine: 'about must be a single line without control characters.',
+    AboutTag: 'about must not contain < or >.',
+    UnknownKind: 'kind is not a known entry kind.',
+    PayloadNotObject: 'Entry payload must be an object.',
+    BadState: 'state must be "current" or "retired".',
+    BadCursor: 'Invalid pagination cursor.',
+    PlayerNoLorebook: 'The player character has no lorebook.',
+    NotCurrent: 'This entry is not current.',
+    NotRetired: 'This entry is not retired.',
+    StatusTaken: 'Lize already has a status entry. Edit that one.',
+    RelationshipTakenFrost: 'Lize already has a relationship entry for Frost Weaver. Edit that one.',
+    RelationshipTakenMira: 'Lize already has a relationship entry for Mira. Edit that one.',
+    RelationshipTakenFrosty: 'Lize already has a relationship entry for Frosty. Edit that one.',
+    GamelRelationshipTakenFrost: 'Gamel already has a relationship entry for Frost Weaver. Edit that one.',
+    TextWellFormed: 'text must be well-formed text.',
+    AboutWellFormed: 'about must be well-formed text.',
+    TextVisible: 'text must hold visible characters.',
+    AboutVisible: 'about must hold visible characters.',
+    AboutName: 'about must hold a name.',
+    CharacterIdsNotArray: 'characterIds must be an array.',
+  }),
+  Sql: Object.freeze({
+    MarkEntry: 'UPDATE card_entries SET needs_review = 1 WHERE id = ?',
+    MarkCharacter: 'UPDATE card_entries SET needs_review = 1 WHERE character_id = ?',
+    MarkRound: "UPDATE card_entries SET author = 'round' WHERE id = ?",
+    FixTimestamps: 'UPDATE card_entries SET created_at = ? WHERE character_id = ?',
+    ReadMark: 'SELECT needs_review AS marked FROM card_entries WHERE id = ?',
+    CountByCharacter: 'SELECT COUNT(*) AS total FROM card_entries WHERE character_id = ?',
+    CountByCampaign: 'SELECT COUNT(*) AS total FROM card_entries WHERE campaign_id = ?',
+    CountAll: 'SELECT COUNT(*) AS total FROM card_entries',
+    FixCreatedAt: 'UPDATE card_entries SET created_at = ? WHERE id = ?',
+    ReadPosition: 'SELECT position FROM card_entries WHERE id = ?',
+    ReadDecision: `SELECT needs_review AS marked, retired_by_round_character_id AS retiredBy,
+      round_character_id AS roundId FROM card_entries WHERE id = ?`,
+    InsertRound: `INSERT INTO brain_rounds (id, campaign_id, state, model, to_seq, started_at)
+      VALUES (?, ?, 'done', 'test/model', 0, ?)`,
+    InsertRoundCharacter: `INSERT INTO brain_round_characters (id, round_id, character_id, state, from_seq, to_seq)
+      VALUES (?, ?, ?, 'done', 0, 0)`,
+    SetRoundCharacter: 'UPDATE card_entries SET round_character_id = ? WHERE id = ?',
+    SetRetiredBy: 'UPDATE card_entries SET retired_by_round_character_id = ? WHERE id = ?',
+    InsertRaw: `INSERT INTO card_entries (id, campaign_id, character_id, kind, about_name, text, author, state,
+      position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'operator', 'current', ?, ?, ?)`,
+  }),
+});
+
+/**
+ * @returns {{store: SqliteStore, dbPath: string}}
+ * @throws {Error}
+ */
+function openEntryStore() {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), ENTRY_SUITE.TempDirPrefix));
+  tempDirs.push(tempDir);
+  const dbPath = path.join(tempDir, ENTRY_SUITE.DbFileName);
+  return { store: new SqliteStore(dbPath), dbPath };
+}
+
+/**
+ * @param {string} dbPath
+ * @param {string} statement
+ * @param {...unknown} parameters
+ * @returns {Array<Record<string, unknown>>}
+ * @throws {Error}
+ */
+function runRawStatement(dbPath, statement, ...parameters) {
+  const rawDb = new DatabaseSync(dbPath);
+  try {
+    return rawDb.prepare(statement).all(...parameters);
+  } finally {
+    rawDb.close();
+  }
+}
+
+/**
+ * @param {string} dbPath
+ * @param {string} statement
+ * @param {...unknown} parameters
+ * @returns {number}
+ * @throws {Error}
+ */
+function countRawRows(dbPath, statement, ...parameters) {
+  return Number(runRawStatement(dbPath, statement, ...parameters)[0].total);
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} slug
+ * @param {string} name
+ * @param {Record<string, unknown>} [extra]
+ * @returns {object}
+ * @throws {Error}
+ */
+function addEntryCharacter(store, campaignId, slug, name, extra = {}) {
+  return store.createCharacter(campaignId, {
+    slug,
+    name,
+    tier: CharacterTier.Main,
+    avatarToken: AvatarToken.Rose,
+    ...extra,
+  });
+}
+
+/**
+ * @param {SqliteStore} store
+ * @returns {{campaign: object, lize: object, frost: object, gamel: object, hero: object}}
+ * @throws {Error}
+ */
+function seedEntryWorld(store) {
+  const campaign = store.createCampaign({ title: ENTRY_SUITE.CampaignTitle });
+  return {
+    campaign,
+    lize: addEntryCharacter(store, campaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName),
+    frost: addEntryCharacter(store, campaign.id, ENTRY_SUITE.FrostSlug, ENTRY_SUITE.FrostName, {
+      aliases: [...ENTRY_SUITE.FrostAliases],
+    }),
+    gamel: addEntryCharacter(store, campaign.id, ENTRY_SUITE.GamelSlug, ENTRY_SUITE.GamelName),
+    hero: addEntryCharacter(store, campaign.id, ENTRY_SUITE.HeroSlug, ENTRY_SUITE.HeroName, { isPlayer: true }),
+  };
+}
+
+/**
+ * @param {string} kind
+ * @param {string} [text]
+ * @returns {{kind: string, text: string, about?: string}}
+ * @throws {RangeError}
+ */
+function buildEntryPayload(kind, text = `${EntryKind.label(kind)}${ENTRY_SUITE.TextSuffix}`) {
+  if (kind === EntryKind.Relationship) {
+    return { kind, about: ENTRY_SUITE.GamelName, text };
+  }
+  return { kind, text };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} characterId
+ * @param {string} about
+ * @param {string} [text]
+ * @returns {object | null}
+ * @throws {Error}
+ */
+function addRelationship(store, campaignId, characterId, about, text = ENTRY_SUITE.FirstText) {
+  return store.createCardEntry(campaignId, characterId, { kind: EntryKind.Relationship, about, text });
+}
+
+/**
+ * @param {() => unknown} action
+ * @param {string} message
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertConflict(action, message) {
+  assert.throws(action, (error) => error instanceof ConflictError
+    && error.message === message
+    && error.name === ENTRY_SUITE.ConflictName
+    && error.statusCode === ENTRY_SUITE.ConflictStatus);
+}
+
+/**
+ * @param {() => unknown} action
+ * @param {Function} errorType
+ * @param {string} message
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertRefused(action, errorType, message) {
+  assert.throws(action, (error) => error instanceof errorType && error.message === message);
+}
+
+/**
+ * @param {number} length
+ * @returns {string}
+ */
+function buildFiller(length) {
+  return ENTRY_SUITE.FillerChar.repeat(length);
+}
+
+/**
+ * @param {Record<string, string>} payload
+ * @returns {string}
+ */
+function encodeRawCursor(payload) {
+  return Buffer.from(JSON.stringify(payload)).toString(ENTRY_SUITE.CursorEncoding);
+}
+
+/**
+ * @param {string} dbPath
+ * @param {string} entryId
+ * @returns {{marked: number, retiredBy: string | null, roundId: string | null}}
+ * @throws {Error}
+ */
+function readDecisionRow(dbPath, entryId) {
+  const row = runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadDecision, entryId)[0];
+  return { marked: Number(row.marked), retiredBy: row.retiredBy, roundId: row.roundId };
+}
+
+/**
+ * @param {string} dbPath
+ * @param {string} entryId
+ * @returns {number}
+ * @throws {Error}
+ */
+function readPosition(dbPath, entryId) {
+  return Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadPosition, entryId)[0].position);
+}
+
+/**
+ * @param {string} dbPath
+ * @param {string} campaignId
+ * @param {string} characterId
+ * @returns {void}
+ * @throws {Error}
+ */
+function seedRoundRows(dbPath, campaignId, characterId) {
+  runRawStatement(dbPath, ENTRY_SUITE.Sql.InsertRound, ENTRY_SUITE.RoundId, campaignId, ENTRY_SUITE.FixedTimestamp);
+  runRawStatement(
+    dbPath,
+    ENTRY_SUITE.Sql.InsertRoundCharacter,
+    ENTRY_SUITE.RoundCharacterId,
+    ENTRY_SUITE.RoundId,
+    characterId,
+  );
+  runRawStatement(
+    dbPath,
+    ENTRY_SUITE.Sql.InsertRoundCharacter,
+    ENTRY_SUITE.OtherRoundCharacterId,
+    ENTRY_SUITE.RoundId,
+    characterId,
+  );
+}
+
+/**
+ * @param {string} dbPath
+ * @param {{entryId: string, campaignId: string, characterId: string, kind: string, aboutName: string | null, position: number}} fields
+ * @returns {void}
+ * @throws {Error}
+ */
+function insertRawEntry(dbPath, fields) {
+  runRawStatement(
+    dbPath,
+    ENTRY_SUITE.Sql.InsertRaw,
+    fields.entryId,
+    fields.campaignId,
+    fields.characterId,
+    fields.kind,
+    fields.aboutName,
+    ENTRY_SUITE.RawText,
+    fields.position,
+    ENTRY_SUITE.FixedTimestamp,
+    ENTRY_SUITE.FixedTimestamp,
+  );
+}
+
+describe('Entry enums and ConflictError', () => {
+  it('labels kinds, authors and states and carries the conflict status', () => {
+    const pinned = [
+      { enumObject: EntryKind, expected: ENTRY_SUITE.ExpectedKinds },
+      { enumObject: EntryAuthor, expected: ENTRY_SUITE.ExpectedAuthors },
+      { enumObject: EntryState, expected: ENTRY_SUITE.ExpectedStates },
+    ];
+    for (const { enumObject, expected } of pinned) {
+      assert.deepEqual([...enumObject.AllValues], expected.map((expectedCase) => expectedCase.stored));
+      for (const expectedCase of expected) {
+        assert.equal(enumObject[expectedCase.caseName], expectedCase.stored);
+        assert.equal(enumObject.label(expectedCase.stored), expectedCase.label);
+      }
+    }
+    assert.equal(EntryKind.AllValues.length, ENTRY_SUITE.KindCount);
+    const conflict = new ConflictError(ENTRY_SUITE.Messages.NotCurrent);
+    assert.equal(conflict instanceof Error, true);
+    assert.equal(conflict.name, ENTRY_SUITE.ConflictName);
+    assert.equal(conflict.statusCode, ENTRY_SUITE.ConflictStatus);
+    assert.equal(conflict.message, ENTRY_SUITE.Messages.NotCurrent);
+    assert.equal(Object.isFrozen(CardEntryRules), true);
+    assert.equal(Object.isFrozen(CardEntryRules.Settings.RequestOrder), true);
+    assert.equal(CardEntryRules.Settings.RequestOrder.includes(EntryKind.Direction), false);
+    assert.equal(CardEntryRules.Settings.RoundKinds.length, ENTRY_SUITE.RoundKindCount);
+    assert.deepEqual([...CardEntryRules.Settings.SingleSlotKinds], [EntryKind.Status, EntryKind.Relationship]);
+  });
+});
+
+describe('CardEntryRules', () => {
+  it('checks text at every length edge, with control characters, tags and non-strings', () => {
+    const messages = ENTRY_SUITE.Messages;
+    const astral = String.fromCodePoint(ENTRY_SUITE.AstralCodePoint);
+    assert.equal(CardEntryRules.checkText(buildFiller(ENTRY_SUITE.MinimumLength)), buildFiller(ENTRY_SUITE.MinimumLength));
+    assert.equal(CardEntryRules.checkText(buildFiller(ENTRY_SUITE.TextLimit)), buildFiller(ENTRY_SUITE.TextLimit));
+    assert.equal(CardEntryRules.checkText(astral.repeat(ENTRY_SUITE.TextLimit)).length, ENTRY_SUITE.TextLimit * 2);
+    assert.equal(CardEntryRules.checkText(ENTRY_SUITE.PaddedText), ENTRY_SUITE.PaddedTrimmedText);
+    assert.equal(
+      CardEntryRules.checkText(`${ENTRY_SUITE.Padding}${buildFiller(ENTRY_SUITE.TextLimit)}${ENTRY_SUITE.Padding}`),
+      buildFiller(ENTRY_SUITE.TextLimit),
+    );
+    assert.equal(CardEntryRules.checkText(`${buildFiller(ENTRY_SUITE.MinimumLength)}${ENTRY_SUITE.TrailingNewline}`), buildFiller(ENTRY_SUITE.MinimumLength));
+
+    const refusals = [
+      { text: ENTRY_SUITE.EmptyText, type: RangeError, message: messages.TextLength },
+      { text: ENTRY_SUITE.BlankText, type: RangeError, message: messages.TextLength },
+      { text: ENTRY_SUITE.WhitespaceControlText, type: RangeError, message: messages.TextLength },
+      { text: ENTRY_SUITE.NoBreakSpaceText, type: RangeError, message: messages.TextLength },
+      { text: ENTRY_SUITE.LineSeparatorText, type: RangeError, message: messages.TextLine },
+      { text: ENTRY_SUITE.ParagraphSeparatorText, type: RangeError, message: messages.TextLine },
+      { text: ENTRY_SUITE.ZeroWidthText, type: RangeError, message: messages.TextVisible },
+      { text: ENTRY_SUITE.ZeroWidthAndSpacesText, type: RangeError, message: messages.TextVisible },
+      { text: buildFiller(ENTRY_SUITE.TextLimit + 1), type: RangeError, message: messages.TextLength },
+      { text: astral.repeat(ENTRY_SUITE.TextLimit + 1), type: RangeError, message: messages.TextLength },
+      { text: ENTRY_SUITE.TabText, type: RangeError, message: messages.TextLine },
+      { text: ENTRY_SUITE.NewlineText, type: RangeError, message: messages.TextLine },
+      { text: ENTRY_SUITE.NulText, type: RangeError, message: messages.TextLine },
+      { text: ENTRY_SUITE.DelText, type: RangeError, message: messages.TextLine },
+      { text: ENTRY_SUITE.NextLineText, type: RangeError, message: messages.TextLine },
+      { text: ENTRY_SUITE.LessThanText, type: RangeError, message: messages.TextTag },
+      { text: ENTRY_SUITE.GreaterThanText, type: RangeError, message: messages.TextTag },
+      { text: ENTRY_SUITE.TagText, type: RangeError, message: messages.TextTag },
+      { text: undefined, type: TypeError, message: messages.TextType },
+      { text: null, type: TypeError, message: messages.TextType },
+      { text: 5, type: TypeError, message: messages.TextType },
+      { text: [ENTRY_SUITE.ArrayText], type: TypeError, message: messages.TextType },
+      { text: {}, type: TypeError, message: messages.TextType },
+    ];
+    for (const refusal of refusals) {
+      assertRefused(() => CardEntryRules.checkText(refusal.text), refusal.type, refusal.message);
+    }
+  });
+
+  it('checks about only for a relationship, at every length edge', () => {
+    const messages = ENTRY_SUITE.Messages;
+    assert.equal(CardEntryRules.checkAbout(EntryKind.Relationship, buildFiller(ENTRY_SUITE.MinimumLength)), buildFiller(ENTRY_SUITE.MinimumLength));
+    assert.equal(
+      CardEntryRules.checkAbout(EntryKind.Relationship, buildFiller(ENTRY_SUITE.AboutLimit)),
+      buildFiller(ENTRY_SUITE.AboutLimit),
+    );
+    assert.equal(
+      CardEntryRules.checkAbout(
+        EntryKind.Relationship,
+        `${ENTRY_SUITE.Padding}${buildFiller(ENTRY_SUITE.AboutLimit)}${ENTRY_SUITE.TrailingPadding}`,
+      ),
+      buildFiller(ENTRY_SUITE.AboutLimit),
+    );
+    const refusals = [
+      { about: undefined, type: RangeError, message: messages.AboutRequired },
+      { about: null, type: RangeError, message: messages.AboutRequired },
+      { about: ENTRY_SUITE.EmptyText, type: RangeError, message: messages.AboutLength },
+      { about: ENTRY_SUITE.BlankText, type: RangeError, message: messages.AboutLength },
+      { about: ENTRY_SUITE.NoBreakSpaceText, type: RangeError, message: messages.AboutLength },
+      { about: buildFiller(ENTRY_SUITE.AboutLimit + 1), type: RangeError, message: messages.AboutLength },
+      { about: ENTRY_SUITE.LineSeparatorText, type: RangeError, message: messages.AboutLine },
+      { about: ENTRY_SUITE.ParagraphSeparatorText, type: RangeError, message: messages.AboutLine },
+      { about: ENTRY_SUITE.ZeroWidthText, type: RangeError, message: messages.AboutVisible },
+      { about: ENTRY_SUITE.PunctuationAbout, type: RangeError, message: messages.AboutName },
+      { about: ENTRY_SUITE.DoublePunctuationAbout, type: RangeError, message: messages.AboutName },
+      { about: ENTRY_SUITE.StarAbout, type: RangeError, message: messages.AboutName },
+      { about: ENTRY_SUITE.TabText, type: RangeError, message: messages.AboutLine },
+      { about: ENTRY_SUITE.NewlineText, type: RangeError, message: messages.AboutLine },
+      { about: ENTRY_SUITE.LessThanText, type: RangeError, message: messages.AboutTag },
+      { about: 5, type: TypeError, message: messages.AboutType },
+      { about: {}, type: TypeError, message: messages.AboutType },
+    ];
+    for (const refusal of refusals) {
+      assertRefused(
+        () => CardEntryRules.checkAbout(EntryKind.Relationship, refusal.about),
+        refusal.type,
+        refusal.message,
+      );
+    }
+    for (const kind of EntryKind.AllValues.filter((candidate) => candidate !== EntryKind.Relationship)) {
+      assert.equal(CardEntryRules.checkAbout(kind, undefined), null);
+      assert.equal(CardEntryRules.checkAbout(kind, null), null);
+      for (const about of [ENTRY_SUITE.GamelName, ENTRY_SUITE.EmptyText, 0, false, {}]) {
+        assertRefused(() => CardEntryRules.checkAbout(kind, about), RangeError, messages.AboutOnly);
+      }
+    }
+  });
+
+  it('decides whether two relationship targets are the same person', () => {
+    const frostLinked = {
+      name: ENTRY_SUITE.FrostName,
+      slug: ENTRY_SUITE.FrostSlug,
+      aliases: [...ENTRY_SUITE.FrostAliases],
+    };
+    /**
+     * @param {string} aboutName
+     * @returns {{aboutName: string, aboutCharacterId: null, linked: null}}
+     */
+    const named = (aboutName) => ({ aboutName, aboutCharacterId: null, linked: null });
+    /**
+     * @param {string} aboutName
+     * @param {string} aboutCharacterId
+     * @returns {{aboutName: string, aboutCharacterId: string, linked: object}}
+     */
+    const linkedTo = (aboutName, aboutCharacterId) => ({ aboutName, aboutCharacterId, linked: frostLinked });
+
+    assert.equal(CardEntryRules.samePerson(named(ENTRY_SUITE.GamelName), named(ENTRY_SUITE.PaddedGamelName)), true);
+    assert.equal(CardEntryRules.samePerson(named(ENTRY_SUITE.GamelName), named(ENTRY_SUITE.FrostName)), false);
+    assert.equal(CardEntryRules.samePerson(
+      linkedTo(ENTRY_SUITE.FrostName, ENTRY_SUITE.UnknownId),
+      linkedTo(ENTRY_SUITE.FrostyName, ENTRY_SUITE.UnknownId),
+    ), true);
+    for (const alternative of [
+      ENTRY_SUITE.FrostyName,
+      ENTRY_SUITE.FrostSlugName,
+      ENTRY_SUITE.WeaverAliasName,
+      ENTRY_SUITE.FrostShoutName,
+    ]) {
+      assert.equal(CardEntryRules.samePerson(linkedTo(ENTRY_SUITE.FrostName, ENTRY_SUITE.UnknownId), named(alternative)), true);
+      assert.equal(CardEntryRules.samePerson(named(alternative), linkedTo(ENTRY_SUITE.FrostName, ENTRY_SUITE.UnknownId)), true);
+    }
+    assert.equal(CardEntryRules.samePerson(
+      linkedTo(ENTRY_SUITE.FrostName, ENTRY_SUITE.UnknownId),
+      named(ENTRY_SUITE.FrostLongerName),
+    ), false);
+    assert.equal(CardEntryRules.samePerson(
+      linkedTo(ENTRY_SUITE.FrostName, ENTRY_SUITE.UnknownId),
+      { aboutName: ENTRY_SUITE.NobodyName, aboutCharacterId: ENTRY_SUITE.UnknownId, linked: frostLinked },
+    ), true);
+    assert.equal(CardEntryRules.samePerson(
+      { aboutName: ENTRY_SUITE.NobodyName, aboutCharacterId: null, linked: null },
+      { aboutName: ENTRY_SUITE.GamelName, aboutCharacterId: null, linked: null },
+    ), false);
+  });
+
+  it('builds request lines for current non-direction entries in the request order', () => {
+    const lineTexts = ENTRY_SUITE.Lines;
+    /**
+     * @param {string} kind
+     * @param {string} text
+     * @param {string | null} [aboutName]
+     * @param {string} [state]
+     * @returns {{kind: string, aboutName: string | null, text: string, state: string}}
+     */
+    const entry = (kind, text, aboutName = null, state = EntryState.Current) => ({ kind, aboutName, text, state });
+    assert.deepEqual(CardEntryRules.requestLines([]), []);
+    const lines = CardEntryRules.requestLines([
+      entry(EntryKind.Other, lineTexts.Other),
+      entry(EntryKind.Direction, lineTexts.Secret),
+      entry(EntryKind.Want, lineTexts.WantOne),
+      entry(EntryKind.Relationship, lineTexts.RelationshipFrost, ENTRY_SUITE.FrostName),
+      entry(EntryKind.Want, lineTexts.WantTwo),
+      entry(EntryKind.Status, lineTexts.Status),
+      entry(EntryKind.SexualPreference, lineTexts.Preference),
+      entry(EntryKind.Like, lineTexts.Gone, null, EntryState.Retired),
+      entry(EntryKind.Like, lineTexts.Old, null, EntryState.Replaced),
+      entry(EntryKind.Relationship, lineTexts.RelationshipGamel, ENTRY_SUITE.GamelName),
+    ]);
+    assert.deepEqual(lines, [...ENTRY_SUITE.ExpectedLines]);
+    assert.deepEqual(CardEntryRules.requestLines([entry(EntryKind.Direction, lineTexts.Secret)]), []);
+  });
+});
+
+describe('SqliteStore card entries: create, list, order and validation', () => {
+  it('creates every kind and lists direction first, then the request order, then oldest first', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const created = [];
+      for (const kind of [...EntryKind.AllValues].reverse()) {
+        created.push(store.createCardEntry(world.campaign.id, world.lize.id, buildEntryPayload(kind)));
+      }
+      const secondWant = store.createCardEntry(
+        world.campaign.id,
+        world.lize.id,
+        buildEntryPayload(EntryKind.Want, ENTRY_SUITE.SecondText),
+      );
+      for (const entry of created) {
+        assert.equal(typeof entry.id, ENTRY_SUITE.TypeofString);
+        assert.ok(entry.id.length > 0);
+        assert.equal(Number.isFinite(Date.parse(entry.createdAt)), true);
+        assert.equal(entry.updatedAt, entry.createdAt);
+        assert.deepEqual({ ...entry, id: null, createdAt: null, updatedAt: null }, {
+          id: null,
+          campaignId: world.campaign.id,
+          characterId: world.lize.id,
+          kind: entry.kind,
+          aboutName: entry.kind === EntryKind.Relationship ? ENTRY_SUITE.GamelName : null,
+          aboutCharacterId: entry.kind === EntryKind.Relationship ? world.gamel.id : null,
+          text: `${EntryKind.label(entry.kind)}${ENTRY_SUITE.TextSuffix}`,
+          author: EntryAuthor.Operator,
+          state: EntryState.Current,
+          replacesEntryId: null,
+          roundCharacterId: null,
+          retiredByRoundCharacterId: null,
+          needsReview: false,
+          hasHistory: false,
+          createdAt: null,
+          updatedAt: null,
+        });
+      }
+
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.FixTimestamps, ENTRY_SUITE.FixedTimestamp, world.lize.id);
+      const listed = store.listCardEntries(world.campaign.id, world.lize.id, { limit: ENTRY_SUITE.FullPage });
+      const expectedKinds = [...EntryKind.AllValues];
+      expectedKinds.splice(expectedKinds.indexOf(EntryKind.Want) + 1, 0, EntryKind.Want);
+      assert.deepEqual(listed.items.map((entry) => entry.kind), expectedKinds);
+      assert.equal(listed.total, created.length + 1);
+      assert.equal(listed.total, expectedKinds.length);
+      assert.equal(listed.nextCursor, null);
+      const wants = listed.items.filter((entry) => entry.kind === EntryKind.Want);
+      assert.deepEqual(wants.map((entry) => entry.id), [
+        created.find((entry) => entry.kind === EntryKind.Want).id,
+        secondWant.id,
+      ]);
+      assert.equal(store.listCardEntries(world.campaign.id, world.lize.id, { state: EntryState.Retired }).total, 0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses every bad text, about, kind and payload and leaves no row or sequence change', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const messages = ENTRY_SUITE.Messages;
+      const sequenceBefore = store.getLocalChangeSeq();
+      /**
+       * @param {unknown} payload
+       * @returns {() => unknown}
+       */
+      const create = (payload) => () => store.createCardEntry(world.campaign.id, world.lize.id, payload);
+      /**
+       * @param {unknown} text
+       * @returns {{kind: string, text: unknown}}
+       */
+      const wantWith = (text) => ({ kind: EntryKind.Want, text });
+      /**
+       * @param {unknown} about
+       * @returns {{kind: string, about: unknown, text: string}}
+       */
+      const relationshipWith = (about) => ({ kind: EntryKind.Relationship, about, text: ENTRY_SUITE.FirstText });
+
+      assertRefused(create(wantWith(ENTRY_SUITE.EmptyText)), RangeError, messages.TextLength);
+      for (const separatorText of [ENTRY_SUITE.LineSeparatorText, ENTRY_SUITE.ParagraphSeparatorText]) {
+        assertRefused(create(wantWith(separatorText)), RangeError, messages.TextLine);
+        assertRefused(create(relationshipWith(separatorText)), RangeError, messages.AboutLine);
+      }
+      assertRefused(create(wantWith(ENTRY_SUITE.ZeroWidthText)), RangeError, messages.TextVisible);
+      assertRefused(create(wantWith(ENTRY_SUITE.NoBreakSpaceText)), RangeError, messages.TextLength);
+      assertRefused(create(relationshipWith(ENTRY_SUITE.ZeroWidthText)), RangeError, messages.AboutVisible);
+      assertRefused(create(relationshipWith(ENTRY_SUITE.PunctuationAbout)), RangeError, messages.AboutName);
+      assertRefused(create(relationshipWith(ENTRY_SUITE.DoublePunctuationAbout)), RangeError, messages.AboutName);
+      assertRefused(create(wantWith(buildFiller(ENTRY_SUITE.TextLimit + 1))), RangeError, messages.TextLength);
+      assertRefused(create(wantWith(ENTRY_SUITE.TabText)), RangeError, messages.TextLine);
+      assertRefused(create(wantWith(ENTRY_SUITE.NewlineText)), RangeError, messages.TextLine);
+      assertRefused(create(wantWith(ENTRY_SUITE.LessThanText)), RangeError, messages.TextTag);
+      assertRefused(create(wantWith(ENTRY_SUITE.GreaterThanText)), RangeError, messages.TextTag);
+      assertRefused(create(wantWith(5)), TypeError, messages.TextType);
+      assertRefused(create({ kind: EntryKind.Want }), TypeError, messages.TextType);
+      assertRefused(create(relationshipWith(undefined)), RangeError, messages.AboutRequired);
+      assertRefused(create(relationshipWith(ENTRY_SUITE.EmptyText)), RangeError, messages.AboutLength);
+      assertRefused(create(relationshipWith(buildFiller(ENTRY_SUITE.AboutLimit + 1))), RangeError, messages.AboutLength);
+      assertRefused(create(relationshipWith(ENTRY_SUITE.TabText)), RangeError, messages.AboutLine);
+      assertRefused(create(relationshipWith(ENTRY_SUITE.GreaterThanText)), RangeError, messages.AboutTag);
+      assertRefused(
+        create({ kind: EntryKind.Want, about: ENTRY_SUITE.GamelName, text: ENTRY_SUITE.FirstText }),
+        RangeError,
+        messages.AboutOnly,
+      );
+      for (const kind of [ENTRY_SUITE.InjectionKind, ...ENTRY_SUITE.BadKindValues]) {
+        assertRefused(create({ kind, text: ENTRY_SUITE.FirstText }), RangeError, messages.UnknownKind);
+      }
+      for (const payload of ENTRY_SUITE.BadPayloads) {
+        assertRefused(create(payload), TypeError, messages.PayloadNotObject);
+      }
+
+      assert.equal(store.listCardEntries(world.campaign.id, world.lize.id).total, 0);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+
+      const edges = [
+        wantWith(buildFiller(ENTRY_SUITE.MinimumLength)),
+        wantWith(buildFiller(ENTRY_SUITE.TextLimit)),
+        wantWith(ENTRY_SUITE.PaddedText),
+        relationshipWith(buildFiller(ENTRY_SUITE.MinimumLength)),
+        relationshipWith(buildFiller(ENTRY_SUITE.AboutLimit)),
+        wantWith(ENTRY_SUITE.InjectionText),
+        relationshipWith(ENTRY_SUITE.InjectionAbout),
+      ];
+      const stored = edges.map((payload) => store.createCardEntry(world.campaign.id, world.lize.id, payload));
+      assert.equal(stored[2].text, ENTRY_SUITE.PaddedTrimmedText);
+      assert.equal(stored[5].text, ENTRY_SUITE.InjectionText);
+      assert.equal(stored[6].aboutName, ENTRY_SUITE.InjectionAbout);
+      assert.equal(stored[6].aboutCharacterId, null);
+      assert.equal(
+        store.listCardEntries(world.campaign.id, world.lize.id, { limit: ENTRY_SUITE.FullPage }).total,
+        edges.length,
+      );
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore + edges.length);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('links about to exactly one non-archived character by name, slug or alias and keeps the text as written', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      addEntryCharacter(store, world.campaign.id, ENTRY_SUITE.TwinOneSlug, ENTRY_SUITE.TwinOneName, {
+        aliases: [ENTRY_SUITE.TwinAlias],
+      });
+      addEntryCharacter(store, world.campaign.id, ENTRY_SUITE.TwinTwoSlug, ENTRY_SUITE.TwinTwoName, {
+        aliases: [ENTRY_SUITE.TwinAlias],
+      });
+      addEntryCharacter(store, world.campaign.id, ENTRY_SUITE.GhostSlug, ENTRY_SUITE.GhostName, { archived: true });
+      const cases = [
+        { about: ENTRY_SUITE.FrostName, stored: ENTRY_SUITE.FrostName, linkedId: world.frost.id },
+        { about: ENTRY_SUITE.PaddedFrostName, stored: ENTRY_SUITE.TrimmedFrostName, linkedId: world.frost.id },
+        { about: ENTRY_SUITE.FrostShoutName, stored: ENTRY_SUITE.FrostShoutName, linkedId: world.frost.id },
+        { about: ENTRY_SUITE.FrostyName, stored: ENTRY_SUITE.FrostyName, linkedId: world.frost.id },
+        { about: ENTRY_SUITE.FrostSlugName, stored: ENTRY_SUITE.FrostSlugName, linkedId: world.frost.id },
+        { about: ENTRY_SUITE.WeaverAliasName, stored: ENTRY_SUITE.WeaverAliasName, linkedId: world.frost.id },
+        { about: ENTRY_SUITE.LizeName, stored: ENTRY_SUITE.LizeName, linkedId: world.lize.id },
+        { about: ENTRY_SUITE.HeroName, stored: ENTRY_SUITE.HeroName, linkedId: world.hero.id },
+        { about: ENTRY_SUITE.TwinAlias, stored: ENTRY_SUITE.TwinAlias, linkedId: null },
+        { about: ENTRY_SUITE.GhostName, stored: ENTRY_SUITE.GhostName, linkedId: null },
+        { about: ENTRY_SUITE.NobodyName, stored: ENTRY_SUITE.NobodyName, linkedId: null },
+        { about: ENTRY_SUITE.FrostLongerName, stored: ENTRY_SUITE.FrostLongerName, linkedId: null },
+      ];
+      for (const linkCase of cases) {
+        const entry = addRelationship(store, world.campaign.id, world.lize.id, linkCase.about);
+        assert.equal(entry.aboutName, linkCase.stored);
+        assert.equal(entry.aboutCharacterId, linkCase.linkedId);
+        store.retireCardEntry(world.campaign.id, world.lize.id, entry.id);
+      }
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('SqliteStore card entries: slots', () => {
+  it('allows one current status and refuses a second, an edit never trips on itself, retire frees the slot', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const status = store.createCardEntry(world.campaign.id, world.lize.id, buildEntryPayload(EntryKind.Status));
+      const sequenceBefore = store.getLocalChangeSeq();
+      assertConflict(
+        () => store.createCardEntry(world.campaign.id, world.lize.id, buildEntryPayload(EntryKind.Status, ENTRY_SUITE.SecondText)),
+        ENTRY_SUITE.Messages.StatusTaken,
+      );
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+      assert.equal(store.listCardEntries(world.campaign.id, world.lize.id).total, 1);
+
+      const edited = store.editCardEntry(world.campaign.id, world.lize.id, status.id, { text: ENTRY_SUITE.EditedText });
+      assert.equal(edited.state, EntryState.Current);
+
+      assert.equal(
+        store.createCardEntry(world.campaign.id, world.gamel.id, buildEntryPayload(EntryKind.Status)).kind,
+        EntryKind.Status,
+      );
+
+      store.retireCardEntry(world.campaign.id, world.lize.id, edited.id);
+      const second = store.createCardEntry(
+        world.campaign.id,
+        world.lize.id,
+        buildEntryPayload(EntryKind.Status, ENTRY_SUITE.SecondText),
+      );
+      assertConflict(
+        () => store.restoreCardEntry(world.campaign.id, world.lize.id, edited.id),
+        ENTRY_SUITE.Messages.StatusTaken,
+      );
+      assert.equal(store.listCardEntries(world.campaign.id, world.lize.id, { state: EntryState.Retired }).total, 1);
+      store.retireCardEntry(world.campaign.id, world.lize.id, second.id);
+      assert.equal(
+        store.restoreCardEntry(world.campaign.id, world.lize.id, edited.id).state,
+        EntryState.Current,
+      );
+
+      for (const kind of [EntryKind.Want, EntryKind.Belief, EntryKind.Direction, EntryKind.Other]) {
+        store.createCardEntry(world.campaign.id, world.lize.id, buildEntryPayload(kind, ENTRY_SUITE.FirstText));
+        assert.equal(
+          store.createCardEntry(world.campaign.id, world.lize.id, buildEntryPayload(kind, ENTRY_SUITE.SecondText)).kind,
+          kind,
+        );
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('allows one current relationship per person across names, aliases, slugs and links', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostEntry = addRelationship(store, campaignId, lizeId, ENTRY_SUITE.FrostName);
+      const sequenceBefore = store.getLocalChangeSeq();
+      for (const same of [
+        ENTRY_SUITE.FrostName,
+        ENTRY_SUITE.FrostShoutName,
+        ENTRY_SUITE.PaddedFrostName,
+        ENTRY_SUITE.FrostyName,
+        ENTRY_SUITE.FrostSlugName,
+        ENTRY_SUITE.WeaverAliasName,
+      ]) {
+        assertConflict(() => addRelationship(store, campaignId, lizeId, same), ENTRY_SUITE.Messages.RelationshipTakenFrost);
+      }
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+      assert.equal(store.listCardEntries(campaignId, lizeId).total, 1);
+
+      assert.equal(addRelationship(store, campaignId, lizeId, ENTRY_SUITE.GamelName).aboutName, ENTRY_SUITE.GamelName);
+      assert.equal(addRelationship(store, campaignId, lizeId, ENTRY_SUITE.FrostLongerName).aboutCharacterId, null);
+      assert.equal(addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.FrostName).aboutCharacterId, world.frost.id);
+
+      const edited = store.editCardEntry(campaignId, lizeId, frostEntry.id, { text: ENTRY_SUITE.EditedText });
+      assert.equal(edited.aboutName, ENTRY_SUITE.FrostName);
+      assert.equal(edited.aboutCharacterId, world.frost.id);
+
+      store.retireCardEntry(campaignId, lizeId, edited.id);
+      const replacement = addRelationship(store, campaignId, lizeId, ENTRY_SUITE.FrostyName, ENTRY_SUITE.SecondText);
+      assertConflict(
+        () => store.restoreCardEntry(campaignId, lizeId, edited.id),
+        ENTRY_SUITE.Messages.RelationshipTakenFrosty,
+      );
+      store.retireCardEntry(campaignId, lizeId, replacement.id);
+      assert.equal(store.restoreCardEntry(campaignId, lizeId, edited.id).state, EntryState.Current);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('matches a name entry with a later linked one and a linked entry with a later name for the same person', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const nameOnly = addRelationship(store, campaignId, lizeId, ENTRY_SUITE.MiraName);
+      assert.equal(nameOnly.aboutCharacterId, null);
+      addEntryCharacter(store, campaignId, ENTRY_SUITE.MiraSlug, ENTRY_SUITE.MiraStoneName);
+      assertConflict(
+        () => addRelationship(store, campaignId, lizeId, ENTRY_SUITE.MiraStoneName),
+        ENTRY_SUITE.Messages.RelationshipTakenMira,
+      );
+
+      const linked = addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.FrostName);
+      assert.equal(linked.aboutCharacterId, world.frost.id);
+      store.updateCharacter(campaignId, world.frost.id, { archived: true });
+      assertConflict(
+        () => addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.FrostyName),
+        ENTRY_SUITE.Messages.GamelRelationshipTakenFrost,
+      );
+      assertConflict(
+        () => addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.WeaverAliasName),
+        ENTRY_SUITE.Messages.GamelRelationshipTakenFrost,
+      );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('SqliteStore card entries: edit, retire, restore, keep and history', () => {
+  it('makes a version on edit, keeps the chain, changes nothing for the same text and pages the history', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const first = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      let sequence = store.getLocalChangeSeq();
+
+      const unchanged = store.editCardEntry(campaignId, lizeId, first.id, {
+        text: `${ENTRY_SUITE.Padding}${ENTRY_SUITE.FirstText}${ENTRY_SUITE.TrailingPadding}`,
+      });
+      assert.deepEqual(unchanged, first);
+      assert.equal(store.getLocalChangeSeq(), sequence);
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountByCharacter, lizeId), 1);
+
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkRound, first.id);
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkEntry, first.id);
+      const versions = [first];
+      for (let edit = 1; edit <= 5; edit += 1) {
+        const next = store.editCardEntry(campaignId, lizeId, versions[versions.length - 1].id, {
+          text: `${ENTRY_SUITE.EditedText} ${edit}`,
+        });
+        sequence += 1;
+        assert.equal(store.getLocalChangeSeq(), sequence);
+        assert.notEqual(next.id, versions[versions.length - 1].id);
+        assert.equal(next.replacesEntryId, versions[versions.length - 1].id);
+        assert.equal(next.hasHistory, true);
+        assert.equal(next.state, EntryState.Current);
+        assert.equal(next.author, EntryAuthor.Operator);
+        assert.equal(next.roundCharacterId, null);
+        assert.equal(next.needsReview, false);
+        assert.equal(next.kind, EntryKind.Want);
+        versions.push(next);
+      }
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountByCharacter, lizeId), 6);
+
+      const current = store.listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.FullPage });
+      assert.deepEqual(current.items.map((entry) => entry.id), [versions[5].id]);
+      assert.equal(current.total, 1);
+      assert.equal(store.listCardEntries(campaignId, lizeId, { state: EntryState.Retired }).total, 0);
+
+      const newest = versions[5];
+      const expectedOrder = versions.slice(0, 5).reverse().map((entry) => entry.id);
+      const fullHistory = store.listCardEntryHistory(campaignId, lizeId, newest.id, {
+        limit: ENTRY_SUITE.FullPage,
+      });
+      assert.deepEqual(fullHistory.items.map((entry) => entry.id), expectedOrder);
+      assert.equal(fullHistory.total, 5);
+      assert.equal(fullHistory.nextCursor, null);
+      assert.equal(fullHistory.items.every((entry) => entry.state === EntryState.Replaced), true);
+      assert.equal(fullHistory.items[4].id, first.id);
+      assert.equal(fullHistory.items[4].hasHistory, false);
+
+      const paged = [];
+      let cursor = null;
+      do {
+        const page = store.listCardEntryHistory(campaignId, lizeId, newest.id, {
+          limit: 2,
+          after: cursor,
+        });
+        assert.equal(page.total, 5);
+        assert.ok(page.items.length <= 2);
+        paged.push(...page.items.map((entry) => entry.id));
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+      assert.deepEqual(paged, expectedOrder);
+
+      const middle = store.listCardEntryHistory(campaignId, lizeId, versions[2].id, {
+        limit: ENTRY_SUITE.FullPage,
+      });
+      assert.deepEqual(middle.items.map((entry) => entry.id), [versions[1].id, versions[0].id]);
+      assert.deepEqual(store.listCardEntryHistory(campaignId, lizeId, first.id), { items: [], total: 0, nextCursor: null });
+      assert.equal(store.listCardEntryHistory(campaignId, lizeId, ENTRY_SUITE.UnknownId), null);
+
+      const retired = store.retireCardEntry(campaignId, lizeId, newest.id);
+      assert.equal(retired.hasHistory, true);
+      assert.equal(store.restoreCardEntry(campaignId, lizeId, newest.id).hasHistory, true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses every state change from the wrong state and clears marks with keep', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const original = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const replacing = store.editCardEntry(campaignId, lizeId, original.id, { text: ENTRY_SUITE.EditedText });
+      const retiredEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, ENTRY_SUITE.FirstText));
+      store.retireCardEntry(campaignId, lizeId, retiredEntry.id);
+      const sequence = store.getLocalChangeSeq();
+
+      const messages = ENTRY_SUITE.Messages;
+      assertConflict(() => store.editCardEntry(campaignId, lizeId, original.id, { text: ENTRY_SUITE.ThirdText }), messages.NotCurrent);
+      assertConflict(() => store.editCardEntry(campaignId, lizeId, retiredEntry.id, { text: ENTRY_SUITE.ThirdText }), messages.NotCurrent);
+      assertConflict(() => store.retireCardEntry(campaignId, lizeId, original.id), messages.NotCurrent);
+      assertConflict(() => store.retireCardEntry(campaignId, lizeId, retiredEntry.id), messages.NotCurrent);
+      assertConflict(() => store.restoreCardEntry(campaignId, lizeId, original.id), messages.NotRetired);
+      assertConflict(() => store.restoreCardEntry(campaignId, lizeId, replacing.id), messages.NotRetired);
+      assert.equal(store.getLocalChangeSeq(), sequence);
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountByCharacter, lizeId), 3);
+
+      assert.equal(store.retireCardEntry(campaignId, lizeId, replacing.id).state, EntryState.Retired);
+      assertConflict(() => store.retireCardEntry(campaignId, lizeId, replacing.id), messages.NotCurrent);
+      assert.equal(store.restoreCardEntry(campaignId, lizeId, replacing.id).state, EntryState.Current);
+      assertConflict(() => store.restoreCardEntry(campaignId, lizeId, replacing.id), messages.NotRetired);
+
+      const markedIds = [original.id, replacing.id, retiredEntry.id];
+      for (const markedId of markedIds) {
+        runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkEntry, markedId);
+        assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, markedId)[0].marked), 1);
+      }
+      for (const markedId of markedIds) {
+        const sequenceBeforeKeep = store.getLocalChangeSeq();
+        const kept = store.keepCardEntry(campaignId, lizeId, markedId);
+        assert.equal(kept.needsReview, false);
+        assert.equal(store.getLocalChangeSeq(), sequenceBeforeKeep + 1);
+        assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, markedId)[0].marked), 0);
+        assert.deepEqual(store.keepCardEntry(campaignId, lizeId, markedId), kept);
+        assert.equal(store.getLocalChangeSeq(), sequenceBeforeKeep + 1);
+      }
+      assert.equal(store.keepCardEntry(campaignId, lizeId, ENTRY_SUITE.UnknownId), null);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('SqliteStore card entries: paging', () => {
+  it('pages across kinds with ties on created_at and rejects foreign, tampered and injected cursors', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const kinds = [
+        EntryKind.Other,
+        EntryKind.Want,
+        EntryKind.Like,
+        EntryKind.Relationship,
+        EntryKind.Direction,
+        EntryKind.Want,
+        EntryKind.Status,
+      ];
+      const retiredWant = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.SecondText));
+      store.retireCardEntry(campaignId, lizeId, retiredWant.id);
+      const retiredStatus = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Status, ENTRY_SUITE.SecondText));
+      store.retireCardEntry(campaignId, lizeId, retiredStatus.id);
+      for (const kind of kinds) {
+        store.createCardEntry(campaignId, lizeId, buildEntryPayload(kind, `${kind}${ENTRY_SUITE.TextSuffix}`));
+      }
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.FixTimestamps, ENTRY_SUITE.FixedTimestamp, lizeId);
+
+      const everything = store.listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.FullPage });
+      assert.deepEqual(everything.items.map((entry) => entry.kind), [
+        EntryKind.Direction,
+        EntryKind.Status,
+        EntryKind.Relationship,
+        EntryKind.Want,
+        EntryKind.Want,
+        EntryKind.Like,
+        EntryKind.Other,
+      ]);
+      assert.equal(everything.total, kinds.length);
+
+      for (const pageSize of [1, 2, 3, 4, 7]) {
+        const walked = [];
+        let cursor = null;
+        let pages = 0;
+        do {
+          const page = store.listCardEntries(campaignId, lizeId, { limit: pageSize, after: cursor });
+          assert.equal(page.total, kinds.length);
+          assert.ok(page.items.length <= pageSize);
+          walked.push(...page.items.map((entry) => entry.id));
+          cursor = page.nextCursor;
+          pages += 1;
+        } while (cursor !== null);
+        assert.deepEqual(walked, everything.items.map((entry) => entry.id));
+        assert.equal(pages, Math.ceil(kinds.length / pageSize));
+      }
+
+      const retiredList = store.listCardEntries(campaignId, lizeId, { state: EntryState.Retired, limit: 1 });
+      assert.equal(retiredList.total, 2);
+      assert.deepEqual(retiredList.items.map((entry) => entry.id), [retiredStatus.id]);
+      const retiredNext = store.listCardEntries(campaignId, lizeId, {
+        state: EntryState.Retired,
+        limit: 1,
+        after: retiredList.nextCursor,
+      });
+      assert.deepEqual(retiredNext.items.map((entry) => entry.id), [retiredWant.id]);
+      assert.equal(retiredNext.nextCursor, null);
+
+      const currentCursor = store.listCardEntries(campaignId, lizeId, { limit: 2 }).nextCursor;
+      const messages = ENTRY_SUITE.Messages;
+      assertRefused(
+        () => store.listCardEntries(campaignId, lizeId, { state: EntryState.Retired, after: currentCursor }),
+        RangeError,
+        messages.BadCursor,
+      );
+      assertRefused(
+        () => store.listCardEntries(campaignId, world.gamel.id, { after: currentCursor }),
+        RangeError,
+        messages.BadCursor,
+      );
+      const characterCursor = store.listCharacters(campaignId, { limit: 1 }).nextCursor;
+      assert.throws(() => store.listCardEntries(campaignId, lizeId, { after: characterCursor }), RangeError);
+      assert.throws(() => store.listCardEntries(campaignId, lizeId, { after: ENTRY_SUITE.CursorSegment }), RangeError);
+      assert.throws(() => store.listCardEntries(campaignId, lizeId, { after: ENTRY_SUITE.EmptyCursor }), RangeError);
+      const forged = { characterId: lizeId, state: EntryState.Current, ...ENTRY_SUITE.ForgedCursor };
+      for (const tamper of [...ENTRY_SUITE.CursorTampers, ENTRY_SUITE.InjectedPosition]) {
+        assertRefused(
+          () => store.listCardEntries(campaignId, lizeId, { after: encodeRawCursor({ ...forged, ...tamper }) }),
+          RangeError,
+          messages.BadCursor,
+        );
+      }
+      const forgedPage = store.listCardEntries(campaignId, lizeId, { after: encodeRawCursor(forged) });
+      assert.equal(forgedPage.items.every((entry) => entry.characterId === lizeId), true);
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountAll) > 0, true);
+
+      for (const limit of ENTRY_SUITE.InvalidLimits) {
+        assert.throws(() => store.listCardEntries(campaignId, lizeId, { limit }), RangeError);
+        assert.throws(() => store.listCardEntryHistory(campaignId, lizeId, retiredWant.id, { limit }), RangeError);
+      }
+      assert.equal(store.listCardEntries(campaignId, lizeId, { limit: 1 }).items.length, 1);
+      assert.equal(
+        store.listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.FullPage }).items.length,
+        kinds.length,
+      );
+      for (const state of ENTRY_SUITE.InvalidStates) {
+        assertRefused(() => store.listCardEntries(campaignId, lizeId, { state }), RangeError, messages.BadState);
+      }
+      const history = store.listCardEntryHistory(campaignId, lizeId, retiredWant.id);
+      const foreignHistoryCursor = encodeRawCursor({
+        entryId: retiredStatus.id,
+        depth: ENTRY_SUITE.HistoryCursorDepth,
+      });
+      assertRefused(
+        () => store.listCardEntryHistory(campaignId, lizeId, retiredWant.id, { after: foreignHistoryCursor }),
+        RangeError,
+        messages.BadCursor,
+      );
+      assertRefused(
+        () => store.listCardEntryHistory(campaignId, lizeId, retiredWant.id, {
+          after: encodeRawCursor({
+            entryId: retiredWant.id,
+            depth: ENTRY_SUITE.HistoryCursorBadDepth,
+          }),
+        }),
+        RangeError,
+        messages.BadCursor,
+      );
+      assert.throws(() => store.listCardEntryHistory(campaignId, lizeId, retiredWant.id, { after: currentCursor }), RangeError);
+      assert.deepEqual(history, { items: [], total: 0, nextCursor: null });
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('SqliteStore card entries: the player, isolation, writes and loading', () => {
+  it('refuses create, edit and restore for the player, allows list, history, retire and keep, and clears marks once', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const messages = ENTRY_SUITE.Messages;
+      const wantEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const likeEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, ENTRY_SUITE.FirstText));
+      const retiredEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Other, ENTRY_SUITE.FirstText));
+      store.retireCardEntry(campaignId, lizeId, retiredEntry.id);
+      const gamelEntry = store.createCardEntry(campaignId, world.gamel.id, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkCharacter, lizeId);
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkCharacter, world.gamel.id);
+
+      store.updateCharacter(campaignId, lizeId, { name: ENTRY_SUITE.LizeName, isPlayer: false });
+      store.updateCharacter(campaignId, lizeId, { aliases: [ENTRY_SUITE.TwinAlias] });
+      assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, wantEntry.id)[0].marked), 1);
+
+      const sequenceBefore = store.getLocalChangeSeq();
+      store.updateCharacter(campaignId, lizeId, { isPlayer: true });
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore + 1);
+      assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, wantEntry.id)[0].marked), 0);
+      assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, likeEntry.id)[0].marked), 0);
+      assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, retiredEntry.id)[0].marked), 0);
+      assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, gamelEntry.id)[0].marked), 1);
+
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkEntry, wantEntry.id);
+      store.updateCharacter(campaignId, lizeId, { isPlayer: true });
+      assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, wantEntry.id)[0].marked), 1);
+
+      const sequenceBeforeRefusals = store.getLocalChangeSeq();
+      assertConflict(
+        () => store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Trait)),
+        messages.PlayerNoLorebook,
+      );
+      assertConflict(
+        () => store.editCardEntry(campaignId, lizeId, wantEntry.id, { text: ENTRY_SUITE.EditedText }),
+        messages.PlayerNoLorebook,
+      );
+      assertConflict(() => store.restoreCardEntry(campaignId, lizeId, retiredEntry.id), messages.PlayerNoLorebook);
+      assert.equal(store.getLocalChangeSeq(), sequenceBeforeRefusals);
+
+      assert.equal(store.listCardEntries(campaignId, lizeId).total, 2);
+      assert.equal(store.listCardEntries(campaignId, lizeId, { state: EntryState.Retired }).total, 1);
+      assert.equal(store.listCardEntryHistory(campaignId, lizeId, wantEntry.id).total, 0);
+      assert.equal(store.keepCardEntry(campaignId, lizeId, wantEntry.id).needsReview, false);
+      assert.equal(store.retireCardEntry(campaignId, lizeId, likeEntry.id).state, EntryState.Retired);
+      assert.equal(store.listCardEntries(campaignId, lizeId).total, 1);
+
+      store.updateCharacter(campaignId, lizeId, { isPlayer: false });
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkEntry, wantEntry.id);
+      store.updateCharacter(campaignId, lizeId, { isPlayer: true });
+      assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, wantEntry.id)[0].marked), 0);
+      assert.equal(Number(runRawStatement(dbPath, ENTRY_SUITE.Sql.ReadMark, gamelEntry.id)[0].marked), 1);
+      store.updateCharacter(campaignId, lizeId, { isPlayer: false });
+      assert.equal(store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Trait)).kind, EntryKind.Trait);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('treats an entry or character of another campaign or character as unknown and survives injected ids', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const otherLize = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName);
+      const campaignId = world.campaign.id;
+      const lizeEntry = store.createCardEntry(campaignId, world.lize.id, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const otherEntry = store.createCardEntry(otherCampaign.id, otherLize.id, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const sequenceBefore = store.getLocalChangeSeq();
+
+      const probes = [
+        { campaign: campaignId, character: world.gamel.id, entry: lizeEntry.id },
+        { campaign: campaignId, character: world.lize.id, entry: otherEntry.id },
+        { campaign: campaignId, character: otherLize.id, entry: otherEntry.id },
+        { campaign: otherCampaign.id, character: world.lize.id, entry: lizeEntry.id },
+        { campaign: campaignId, character: world.lize.id, entry: ENTRY_SUITE.InjectionEntryId },
+        { campaign: campaignId, character: ENTRY_SUITE.InjectionEntryId, entry: lizeEntry.id },
+        { campaign: ENTRY_SUITE.UnknownId, character: world.lize.id, entry: lizeEntry.id },
+      ];
+      for (const probe of probes) {
+        assert.equal(store.editCardEntry(probe.campaign, probe.character, probe.entry, { text: ENTRY_SUITE.EditedText }), null);
+        assert.equal(store.retireCardEntry(probe.campaign, probe.character, probe.entry), null);
+        assert.equal(store.restoreCardEntry(probe.campaign, probe.character, probe.entry), null);
+        assert.equal(store.keepCardEntry(probe.campaign, probe.character, probe.entry), null);
+        assert.equal(store.listCardEntryHistory(probe.campaign, probe.character, probe.entry), null);
+      }
+      assert.equal(store.createCardEntry(campaignId, otherLize.id, buildEntryPayload(EntryKind.Want)), null);
+      assert.equal(store.createCardEntry(otherCampaign.id, world.lize.id, buildEntryPayload(EntryKind.Want)), null);
+      assert.equal(store.createCardEntry(campaignId, ENTRY_SUITE.UnknownId, buildEntryPayload(EntryKind.Want)), null);
+      assert.equal(store.listCardEntries(campaignId, otherLize.id), null);
+      assert.equal(store.listCardEntries(otherCampaign.id, world.lize.id), null);
+      assert.equal(store.listCardEntries(ENTRY_SUITE.UnknownId, world.lize.id), null);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+      assert.equal(store.listCardEntries(campaignId, world.lize.id).items[0].id, lizeEntry.id);
+      assert.equal(store.listCardEntries(otherCampaign.id, otherLize.id).items[0].id, otherEntry.id);
+
+      for (const invalid of ENTRY_SUITE.InvalidIds) {
+        assert.throws(() => store.listCardEntries(invalid, world.lize.id), RangeError);
+        assert.throws(() => store.listCardEntries(campaignId, invalid), RangeError);
+        assert.throws(() => store.editCardEntry(campaignId, world.lize.id, invalid, { text: ENTRY_SUITE.EditedText }), RangeError);
+        assert.throws(() => store.keepCardEntry(campaignId, world.lize.id, invalid), RangeError);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('moves the change sequence once per write, cascades on delete and nulls a deleted link', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      let sequence = store.getLocalChangeSeq();
+      /**
+       * @returns {void}
+       * @throws {Error}
+       */
+      const expectBump = () => {
+        sequence += 1;
+        assert.equal(store.getLocalChangeSeq(), sequence);
+      };
+
+      const created = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      expectBump();
+      const edited = store.editCardEntry(campaignId, lizeId, created.id, { text: ENTRY_SUITE.EditedText });
+      expectBump();
+      store.retireCardEntry(campaignId, lizeId, edited.id);
+      expectBump();
+      store.restoreCardEntry(campaignId, lizeId, edited.id);
+      expectBump();
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkEntry, edited.id);
+      store.keepCardEntry(campaignId, lizeId, edited.id);
+      expectBump();
+      store.listCardEntries(campaignId, lizeId);
+      store.listCardEntryHistory(campaignId, lizeId, edited.id);
+      store.loadCurrentCardEntries(campaignId, [lizeId]);
+      assert.equal(store.getLocalChangeSeq(), sequence);
+
+      const relationship = addRelationship(store, campaignId, lizeId, ENTRY_SUITE.FrostName);
+      assert.equal(relationship.aboutCharacterId, world.frost.id);
+      addRelationship(store, campaignId, world.gamel.id, ENTRY_SUITE.FrostName);
+      assert.equal(store.deleteCharacter(campaignId, world.frost.id), true);
+      const afterDelete = store.listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.FullPage }).items.find((entry) => entry.id === relationship.id);
+      assert.equal(afterDelete.aboutName, ENTRY_SUITE.FrostName);
+      assert.equal(afterDelete.aboutCharacterId, null);
+
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountByCharacter, lizeId), 3);
+      assert.equal(store.deleteCharacter(campaignId, lizeId), true);
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountByCharacter, lizeId), 0);
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountByCharacter, world.gamel.id), 1);
+
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const otherLize = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName);
+      store.createCardEntry(otherCampaign.id, otherLize.id, buildEntryPayload(EntryKind.Want));
+      assert.equal(store.deleteCampaign(campaignId), true);
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountByCampaign, campaignId), 0);
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountAll), 1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('loads current entries for several characters, oldest first, without replaced or retired ones', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const otherLize = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName);
+      store.createCardEntry(otherCampaign.id, otherLize.id, buildEntryPayload(EntryKind.Want));
+
+      const first = store.createCardEntry(campaignId, world.lize.id, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const second = store.createCardEntry(campaignId, world.lize.id, buildEntryPayload(EntryKind.Direction, ENTRY_SUITE.SecondText));
+      const third = store.createCardEntry(campaignId, world.lize.id, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.ThirdText));
+      const replacedOriginal = store.createCardEntry(campaignId, world.lize.id, buildEntryPayload(EntryKind.Like, ENTRY_SUITE.FirstText));
+      const replacement = store.editCardEntry(campaignId, world.lize.id, replacedOriginal.id, { text: ENTRY_SUITE.EditedText });
+      const retired = store.createCardEntry(campaignId, world.lize.id, buildEntryPayload(EntryKind.Trait, ENTRY_SUITE.FirstText));
+      store.retireCardEntry(campaignId, world.lize.id, retired.id);
+      const gamelEntry = store.createCardEntry(campaignId, world.gamel.id, buildEntryPayload(EntryKind.Status, ENTRY_SUITE.FirstText));
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.FixTimestamps, ENTRY_SUITE.FixedTimestamp, world.lize.id);
+
+      const loaded = store.loadCurrentCardEntries(campaignId, [world.lize.id, world.gamel.id, world.frost.id, otherLize.id]);
+      assert.equal(loaded.size, 4);
+      assert.deepEqual(loaded.get(world.lize.id).map((entry) => entry.id), [first.id, second.id, third.id, replacement.id]);
+      assert.deepEqual(loaded.get(world.gamel.id).map((entry) => entry.id), [gamelEntry.id]);
+      assert.deepEqual(loaded.get(world.frost.id), []);
+      assert.deepEqual(loaded.get(otherLize.id), []);
+      assert.equal(Object.isFrozen(loaded.get(world.lize.id)), true);
+      assert.equal(Object.isFrozen(loaded.get(world.frost.id)), true);
+      assert.equal(loaded.get(world.lize.id).every((entry) => entry.state === EntryState.Current), true);
+
+      assert.equal(store.loadCurrentCardEntries(campaignId, []).size, 0);
+      assert.equal(store.loadCurrentCardEntries(campaignId, [world.lize.id, world.lize.id]).size, 1);
+      assert.equal(store.loadCurrentCardEntries(campaignId, [ENTRY_SUITE.InjectionEntryId]).get(ENTRY_SUITE.InjectionEntryId).length, 0);
+      assert.throws(() => store.loadCurrentCardEntries(campaignId, world.lize.id), TypeError);
+      assert.throws(() => store.loadCurrentCardEntries(campaignId, [ENTRY_SUITE.EmptyText]), RangeError);
+      assert.throws(() => store.loadCurrentCardEntries(campaignId, [5]), RangeError);
+      assert.throws(() => store.loadCurrentCardEntries(ENTRY_SUITE.EmptyText, [world.lize.id]), RangeError);
+      assertRefused(
+        () => store.loadCurrentCardEntries(campaignId, world.lize.id),
+        TypeError,
+        ENTRY_SUITE.Messages.CharacterIdsNotArray,
+      );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('SqliteStore card entries: decisions on marked entries, places, unknown scopes', () => {
+  it('clears the mark on retire, restore and edit and clears the retirement link on restore', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      seedRoundRows(dbPath, campaignId, lizeId);
+      const wantEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const likeEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, ENTRY_SUITE.FirstText));
+
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkEntry, wantEntry.id);
+      assert.equal(readDecisionRow(dbPath, wantEntry.id).marked, 1);
+      assert.equal(store.retireCardEntry(campaignId, lizeId, wantEntry.id).needsReview, false);
+      assert.equal(readDecisionRow(dbPath, wantEntry.id).marked, 0);
+
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkEntry, wantEntry.id);
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.SetRetiredBy, ENTRY_SUITE.RoundCharacterId, wantEntry.id);
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.SetRoundCharacter, ENTRY_SUITE.OtherRoundCharacterId, wantEntry.id);
+      assert.equal(readDecisionRow(dbPath, wantEntry.id).retiredBy, ENTRY_SUITE.RoundCharacterId);
+      const restored = store.restoreCardEntry(campaignId, lizeId, wantEntry.id);
+      assert.equal(restored.needsReview, false);
+      assert.equal(restored.retiredByRoundCharacterId, null);
+      assert.deepEqual(readDecisionRow(dbPath, wantEntry.id), {
+        marked: 0,
+        retiredBy: null,
+        roundId: ENTRY_SUITE.OtherRoundCharacterId,
+      });
+
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.MarkEntry, likeEntry.id);
+      const edited = store.editCardEntry(campaignId, lizeId, likeEntry.id, { text: ENTRY_SUITE.EditedText });
+      assert.equal(edited.needsReview, false);
+      assert.equal(readDecisionRow(dbPath, edited.id).marked, 0);
+      assert.equal(readDecisionRow(dbPath, likeEntry.id).marked, 0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('keeps an edited entry in its place across pages and in the request lines', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const likes = [];
+      for (let index = 0; index < ENTRY_SUITE.OnePastPage; index += 1) {
+        likes.push(store.createCardEntry(
+          campaignId,
+          lizeId,
+          buildEntryPayload(EntryKind.Like, `${ENTRY_SUITE.LikeTextPrefix}${index}`),
+        ));
+      }
+      const edited = store.editCardEntry(campaignId, lizeId, likes[0].id, { text: ENTRY_SUITE.EditedText });
+      assert.equal(readPosition(dbPath, edited.id), readPosition(dbPath, likes[0].id));
+      assert.equal(readPosition(dbPath, edited.id), ENTRY_SUITE.FirstPlace);
+
+      const firstPage = store.listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.PageSize });
+      assert.equal(firstPage.items[0].id, edited.id);
+      assert.equal(firstPage.items.length, ENTRY_SUITE.PageSize);
+      assert.equal(firstPage.total, ENTRY_SUITE.OnePastPage);
+      const secondPage = store.listCardEntries(campaignId, lizeId, {
+        limit: ENTRY_SUITE.PageSize,
+        after: firstPage.nextCursor,
+      });
+      assert.deepEqual(secondPage.items.map((entry) => entry.id), [likes[ENTRY_SUITE.OnePastPage - 1].id]);
+
+      const lines = CardEntryRules.requestLines(store.loadCurrentCardEntries(campaignId, [lizeId]).get(lizeId));
+      assert.equal(lines.length, ENTRY_SUITE.OnePastPage);
+      assert.equal(lines[0], `${ENTRY_SUITE.LikeLinePrefix}${ENTRY_SUITE.EditedText}`);
+
+      const added = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, ENTRY_SUITE.FirstText));
+      assert.equal(readPosition(dbPath, added.id), ENTRY_SUITE.OnePastPage + 1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('orders by creation whatever the timestamps say and keeps the place of a restored entry', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const wants = ENTRY_SUITE.WantTexts.map((wantText) => store.createCardEntry(
+        campaignId,
+        lizeId,
+        buildEntryPayload(EntryKind.Want, wantText),
+      ));
+      /**
+       * @returns {string[]}
+       * @throws {Error}
+       */
+      const orderedTexts = () => store
+        .listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.FullPage })
+        .items.map((entry) => entry.text);
+      assert.deepEqual(orderedTexts(), [...ENTRY_SUITE.WantTexts]);
+
+      wants.forEach((want, index) => {
+        runRawStatement(dbPath, ENTRY_SUITE.Sql.FixCreatedAt, ENTRY_SUITE.OlderTimestamps[index], want.id);
+      });
+      assert.deepEqual(orderedTexts(), [...ENTRY_SUITE.WantTexts]);
+      runRawStatement(dbPath, ENTRY_SUITE.Sql.FixTimestamps, ENTRY_SUITE.FixedTimestamp, lizeId);
+      assert.deepEqual(orderedTexts(), [...ENTRY_SUITE.WantTexts]);
+
+      store.retireCardEntry(campaignId, lizeId, wants[1].id);
+      assert.deepEqual(orderedTexts(), [
+        ENTRY_SUITE.WantTexts[0],
+        ENTRY_SUITE.WantTexts[2],
+        ENTRY_SUITE.WantTexts[3],
+      ]);
+      store.restoreCardEntry(campaignId, lizeId, wants[1].id);
+      assert.deepEqual(orderedTexts(), [...ENTRY_SUITE.WantTexts]);
+      assert.deepEqual(wants.map((want) => readPosition(dbPath, want.id)), [1, 2, 3, 4]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('holds the person rule in the table itself', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const base = { campaignId: world.campaign.id, characterId: world.lize.id, position: ENTRY_SUITE.FirstPlace };
+      const [wantWithPerson, relationshipWithout, relationshipBlank, zeroPosition, validRelationship] = ENTRY_SUITE.RawEntryIds;
+      assert.throws(() => insertRawEntry(dbPath, {
+        ...base,
+        entryId: wantWithPerson,
+        kind: EntryKind.Want,
+        aboutName: ENTRY_SUITE.RawRelationshipAbout,
+      }));
+      assert.throws(() => insertRawEntry(dbPath, {
+        ...base,
+        entryId: relationshipWithout,
+        kind: EntryKind.Relationship,
+        aboutName: null,
+      }));
+      assert.throws(() => insertRawEntry(dbPath, {
+        ...base,
+        entryId: relationshipBlank,
+        kind: EntryKind.Relationship,
+        aboutName: ENTRY_SUITE.PaddedAbout,
+      }));
+      assert.throws(() => insertRawEntry(dbPath, {
+        ...base,
+        entryId: zeroPosition,
+        kind: EntryKind.Want,
+        aboutName: null,
+        position: ENTRY_SUITE.BelowFirstPlace,
+      }));
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountAll), 0);
+      insertRawEntry(dbPath, {
+        ...base,
+        entryId: validRelationship,
+        kind: EntryKind.Relationship,
+        aboutName: ENTRY_SUITE.RawRelationshipAbout,
+      });
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountAll), 1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('answers null for an unknown campaign, character or entry before it validates anything', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const entry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const unknownScopes = [
+        { campaign: ENTRY_SUITE.UnknownId, character: lizeId, entry: entry.id },
+        { campaign: campaignId, character: ENTRY_SUITE.UnknownId, entry: entry.id },
+        { campaign: campaignId, character: lizeId, entry: ENTRY_SUITE.UnknownId },
+      ];
+      const sequenceBefore = store.getLocalChangeSeq();
+      for (const scope of unknownScopes) {
+        assert.equal(store.hasCardEntry(scope.campaign, scope.character, scope.entry), false);
+        assert.equal(store.editCardEntry(scope.campaign, scope.character, scope.entry, null), null);
+        assert.equal(store.editCardEntry(scope.campaign, scope.character, scope.entry, {}), null);
+        assert.equal(store.retireCardEntry(scope.campaign, scope.character, scope.entry), null);
+        assert.equal(store.restoreCardEntry(scope.campaign, scope.character, scope.entry), null);
+        assert.equal(store.keepCardEntry(scope.campaign, scope.character, scope.entry), null);
+        assert.equal(store.listCardEntryHistory(scope.campaign, scope.character, scope.entry, {
+          limit: ENTRY_SUITE.BelowMinimumLimit,
+        }), null);
+        assert.equal(store.listCardEntryHistory(scope.campaign, scope.character, scope.entry, {
+          after: ENTRY_SUITE.CursorSegment,
+        }), null);
+      }
+      for (const scope of unknownScopes.slice(0, 2)) {
+        assert.equal(store.listCardEntries(scope.campaign, scope.character, { state: ENTRY_SUITE.BadStateProbe }), null);
+        assert.equal(store.listCardEntries(scope.campaign, scope.character, { limit: ENTRY_SUITE.BelowMinimumLimit }), null);
+        assert.equal(store.listCardEntries(scope.campaign, scope.character, { after: ENTRY_SUITE.CursorSegment }), null);
+        assert.equal(store.createCardEntry(scope.campaign, scope.character, null), null);
+        assert.equal(store.createCardEntry(scope.campaign, scope.character, {}), null);
+      }
+      assert.equal(store.hasCardEntry(campaignId, lizeId, entry.id), true);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('takes the next place from all of the character rows, not only the current ones', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const [firstText, secondText, thirdText, fourthText] = ENTRY_SUITE.PlaceTexts;
+      const created = [firstText, secondText, thirdText].map((placeText) => store.createCardEntry(
+        campaignId,
+        lizeId,
+        buildEntryPayload(EntryKind.Want, placeText),
+      ));
+      store.retireCardEntry(campaignId, lizeId, created[2].id);
+      const fourth = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, fourthText));
+      store.restoreCardEntry(campaignId, lizeId, created[2].id);
+      const all = [...created, fourth];
+
+      const places = all.map((entry) => readPosition(dbPath, entry.id));
+      assert.equal(new Set(places).size, 4);
+      const listed = store.listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.FullPage });
+      assert.deepEqual(listed.items.map((entry) => entry.text), [firstText, secondText, thirdText, fourthText]);
+      assert.equal(listed.total, 4);
+
+      const walked = [];
+      let cursor = null;
+      do {
+        const page = store.listCardEntries(campaignId, lizeId, { limit: 1, after: cursor });
+        walked.push(...page.items.map((entry) => entry.id));
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+      assert.deepEqual(walked, listed.items.map((entry) => entry.id));
+      assert.equal(new Set(walked).size, 4);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses text and person that are not well-formed and holds a mark-only text invalid', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const messages = ENTRY_SUITE.Messages;
+      const sequenceBefore = store.getLocalChangeSeq();
+      for (const lone of [ENTRY_SUITE.HighSurrogate, ENTRY_SUITE.LowSurrogate]) {
+        const variants = [
+          `${lone}${ENTRY_SUITE.LoneHead}${ENTRY_SUITE.LoneTail}`,
+          `${ENTRY_SUITE.LoneHead}${lone}${ENTRY_SUITE.LoneTail}`,
+          `${ENTRY_SUITE.LoneHead}${ENTRY_SUITE.LoneTail}${lone}`,
+        ];
+        for (const variant of variants) {
+          assertRefused(() => CardEntryRules.checkText(variant), RangeError, messages.TextWellFormed);
+          assertRefused(
+            () => CardEntryRules.checkAbout(EntryKind.Relationship, variant),
+            RangeError,
+            messages.AboutWellFormed,
+          );
+          assertRefused(
+            () => store.createCardEntry(world.campaign.id, world.lize.id, { kind: EntryKind.Want, text: variant }),
+            RangeError,
+            messages.TextWellFormed,
+          );
+          assertRefused(
+            () => store.createCardEntry(world.campaign.id, world.lize.id, {
+              kind: EntryKind.Relationship,
+              about: variant,
+              text: ENTRY_SUITE.FirstText,
+            }),
+            RangeError,
+            messages.AboutWellFormed,
+          );
+        }
+      }
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+      assert.equal(store.listCardEntries(world.campaign.id, world.lize.id).total, 0);
+
+      assertRefused(() => CardEntryRules.checkText(ENTRY_SUITE.CombiningMarkText), RangeError, messages.TextVisible);
+      assertRefused(
+        () => CardEntryRules.checkAbout(EntryKind.Relationship, ENTRY_SUITE.CombiningMarkText),
+        RangeError,
+        messages.AboutVisible,
+      );
+      for (const passing of [
+        ENTRY_SUITE.AccentedText,
+        ENTRY_SUITE.EmojiText,
+        ENTRY_SUITE.QuestionBangText,
+        ENTRY_SUITE.EllipsisText,
+      ]) {
+        assert.equal(CardEntryRules.checkText(passing), passing);
+        assert.equal(
+          store.createCardEntry(world.campaign.id, world.lize.id, { kind: EntryKind.Want, text: passing }).text,
+          passing,
+        );
+      }
     } finally {
       store.close();
     }

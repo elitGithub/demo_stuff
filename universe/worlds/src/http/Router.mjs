@@ -11,6 +11,7 @@ import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
+import { EntryState } from '../store/enums/EntryState.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
@@ -24,6 +25,25 @@ export class Router {
   static #MemorySections = new Set(['subjects', 'facts', 'relations', 'threads', 'rulings']);
   static #ModelSlots = new Set(['director', 'composer', 'main', 'recurring', 'scribe']);
   static #NewCharacterName = 'The new character';
+  static #Entry = Object.freeze({
+    Segment: 'entries',
+    History: 'history',
+    Retire: 'retire',
+    Restore: 'restore',
+    Keep: 'keep',
+    /**
+     * @returns {Set<string>}
+     */
+    get Decisions() {
+      return new Set([this.Retire, this.Restore, this.Keep]);
+    },
+    Label: 'entry',
+    CreateKeys: Object.freeze(['kind', 'about', 'text']),
+    EditKeys: Object.freeze(['text']),
+    NoKeys: Object.freeze([]),
+    LimitRule: Object.freeze({ name: 'limit', min: 1, max: 50, defaultValue: 25 }),
+    NotFound: 'Not found.',
+  });
 
   #config;
   #store;
@@ -762,6 +782,115 @@ export class Router {
           return;
         }
 
+        if (
+          segments.length === 6 &&
+          segments[3] === 'characters' &&
+          segments[4].length > 0 &&
+          segments[5] === Router.#Entry.Segment
+        ) {
+          const characterId = segments[4];
+          if (method === 'GET') {
+            this.#requireEntryScope(campaignId, characterId, null);
+            const limit = this.#parseIntParam(searchParams.get('limit'), Router.#Entry.LimitRule);
+            const after = this.#parseCursorParam(searchParams);
+            const state = searchParams.has('state') ? searchParams.get('state') : EntryState.Current;
+            this.#sendJson(
+              response,
+              200,
+              this.#requireFound(this.#store.listCardEntries(campaignId, characterId, { state, limit, after })),
+            );
+            return;
+          }
+          if (method === 'POST') {
+            this.#requireEntryScope(campaignId, characterId, null);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, Router.#Entry.CreateKeys, Router.#Entry.Label);
+            this.#requireIdleCampaign(campaignId);
+            this.#sendJson(
+              response,
+              201,
+              this.#requireFound(this.#store.createCardEntry(campaignId, characterId, body)),
+            );
+            return;
+          }
+          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          return;
+        }
+
+        if (
+          segments.length === 7 &&
+          segments[3] === 'characters' &&
+          segments[4].length > 0 &&
+          segments[5] === Router.#Entry.Segment &&
+          segments[6].length > 0
+        ) {
+          if (method !== 'PATCH') {
+            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            return;
+          }
+          this.#requireEntryScope(campaignId, segments[4], segments[6]);
+          const body = await Security.readJsonBody(request);
+          this.#assertAllowedKeys(body, Router.#Entry.EditKeys, Router.#Entry.Label);
+          this.#requireIdleCampaign(campaignId);
+          this.#sendJson(
+            response,
+            200,
+            this.#requireFound(this.#store.editCardEntry(campaignId, segments[4], segments[6], body)),
+          );
+          return;
+        }
+
+        if (
+          segments.length === 8 &&
+          segments[3] === 'characters' &&
+          segments[4].length > 0 &&
+          segments[5] === Router.#Entry.Segment &&
+          segments[6].length > 0 &&
+          segments[7] === Router.#Entry.History
+        ) {
+          if (method !== 'GET') {
+            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            return;
+          }
+          this.#requireEntryScope(campaignId, segments[4], segments[6]);
+          const limit = this.#parseIntParam(searchParams.get('limit'), Router.#Entry.LimitRule);
+          const after = this.#parseCursorParam(searchParams);
+          this.#sendJson(
+            response,
+            200,
+            this.#requireFound(this.#store.listCardEntryHistory(campaignId, segments[4], segments[6], { limit, after })),
+          );
+          return;
+        }
+
+        if (
+          segments.length === 8 &&
+          segments[3] === 'characters' &&
+          segments[4].length > 0 &&
+          segments[5] === Router.#Entry.Segment &&
+          segments[6].length > 0 &&
+          Router.#Entry.Decisions.has(segments[7])
+        ) {
+          if (method !== 'POST') {
+            this.#sendJson(response, 405, { error: 'Method not allowed.' });
+            return;
+          }
+          this.#requireEntryScope(campaignId, segments[4], segments[6]);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, Router.#Entry.NoKeys, Router.#Entry.Label);
+          this.#requireIdleCampaign(campaignId);
+          let entry;
+          if (segments[7] === Router.#Entry.Retire) {
+            entry = this.#store.retireCardEntry(campaignId, segments[4], segments[6]);
+          } else if (segments[7] === Router.#Entry.Restore) {
+            entry = this.#store.restoreCardEntry(campaignId, segments[4], segments[6]);
+          } else {
+            entry = this.#store.keepCardEntry(campaignId, segments[4], segments[6]);
+          }
+          this.#sendJson(response, 200, this.#requireFound(entry));
+          return;
+        }
+
         if (segments.length === 5 && segments[3] === 'characters' && segments[4].length > 0) {
           const characterId = segments[4];
           if (method === 'GET') {
@@ -1425,6 +1554,34 @@ export class Router {
       throw this.#createHttpError(404, `Campaign not found: ${campaignId}`);
     }
     return campaign;
+  }
+
+  /**
+   * @template ResultType
+   * @param {ResultType | null} result
+   * @returns {ResultType}
+   * @throws {Error}
+   */
+  #requireFound(result) {
+    if (result === null) {
+      throw this.#createHttpError(404, Router.#Entry.NotFound);
+    }
+    return result;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string | null} entryId
+   * @returns {void}
+   * @throws {Error}
+   */
+  #requireEntryScope(campaignId, characterId, entryId) {
+    this.#requireCampaign(campaignId);
+    this.#requireFound(this.#store.getCharacter(campaignId, characterId));
+    if (entryId !== null && !this.#store.hasCardEntry(campaignId, characterId, entryId)) {
+      throw this.#createHttpError(404, Router.#Entry.NotFound);
+    }
   }
 
   /**

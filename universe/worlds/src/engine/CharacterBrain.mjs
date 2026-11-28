@@ -1,3 +1,4 @@
+import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
@@ -92,6 +93,7 @@ export const CharacterBrain = Object.freeze({
       Next: 'next',
       Campaign: 'campaign',
       Identity: 'identity',
+      Lorebook: 'lorebook',
       VoiceExamples: 'voice_examples',
       Rules: 'rules',
       StoryState: 'story_state',
@@ -121,6 +123,8 @@ export const CharacterBrain = Object.freeze({
       RoleInStory: 'Role in the story',
     }),
     NextNone: 'none',
+    EntriesNotArrayMessage: 'entries must be an array.',
+    LorebookRule: 'Your lorebook is what you have come to feel, believe and want. Let it colour what you say and do; do not recite it.',
     RoleSystem: 'system',
     RoleUser: 'user',
     LineSeparator: '\n',
@@ -136,7 +140,7 @@ export const CharacterBrain = Object.freeze({
   }),
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction: {reacting: string, length: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction: {reacting: string, length: string, beatGoal: string}}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
    */
@@ -150,6 +154,7 @@ export const CharacterBrain = Object.freeze({
       campaign,
       character,
       card,
+      entries = [],
       playerName = null,
       storyState = settings.EmptyText,
       history = settings.EmptyText,
@@ -158,6 +163,9 @@ export const CharacterBrain = Object.freeze({
       direction,
     } = options;
 
+    if (!Array.isArray(entries)) {
+      throw new TypeError(settings.EntriesNotArrayMessage);
+    }
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
@@ -251,6 +259,11 @@ export const CharacterBrain = Object.freeze({
       systemSections.push(wrapTagBlock(settings.Tag.Identity, identityLines));
     }
 
+    const lorebookLines = CardEntryRules.requestLines(entries);
+    if (lorebookLines.length > 0) {
+      systemSections.push(wrapTagBlock(settings.Tag.Lorebook, lorebookLines));
+    }
+
     const voiceExamples = parsedCard.speechExamples
       .map((example) => example.trim())
       .filter((example) => example.length > 0);
@@ -270,6 +283,7 @@ export const CharacterBrain = Object.freeze({
       'Never write first-person narration of your own actions.',
       boundaryLine,
       'Know only what is in your story state and what you witnessed.',
+      ...(lorebookLines.length > 0 ? [settings.LorebookRule] : []),
       `Start directly with <${settings.Tag.Thoughts}>. Write nothing before <${settings.Tag.Thoughts}> or after </${settings.Tag.Next}>. Answer in exactly this shape:`,
       `<${settings.Tag.Thoughts}>what ${characterName} privately thinks and feels now</${settings.Tag.Thoughts}>`,
       `<${settings.Tag.Reply}>the visible reply</${settings.Tag.Reply}>`,
@@ -310,7 +324,7 @@ export const CharacterBrain = Object.freeze({
   },
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -324,6 +338,7 @@ export const CharacterBrain = Object.freeze({
       campaign,
       character,
       card,
+      entries = [],
       playerName = null,
       storyState = settings.EmptyText,
       history = settings.EmptyText,
@@ -345,6 +360,7 @@ export const CharacterBrain = Object.freeze({
       campaign,
       character,
       card,
+      entries,
       playerName,
       storyState,
       history,

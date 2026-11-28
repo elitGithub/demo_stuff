@@ -28,6 +28,9 @@ import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
+import { EntryKind } from '../src/store/enums/EntryKind.mjs';
+import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
@@ -186,7 +189,7 @@ function createScriptedClient(handlers, { store = null } = {}) {
 }
 
 /**
- * @param {{publicOdds?: number, privateOdds?: number, scribeInterval?: number, pedantEnabled?: boolean, models?: Partial<{director: string, composer: string, main: string, recurring: string, scribe: string}>}} [options]
+ * @param {{publicOdds?: number, privateOdds?: number, scribeInterval?: number, pedantEnabled?: boolean, models?: Partial<{director: string, composer: string, main: string, recurring: string, scribe: string}>, dbPath?: string}} [options]
  * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, viola: object, collette: object, mirra: object, kira: object, maya: object}}
  */
 function createWorldFixture({
@@ -195,8 +198,9 @@ function createWorldFixture({
   scribeInterval = 10,
   pedantEnabled = true,
   models = {},
+  dbPath = ':memory:',
 } = {}) {
-  const store = new SqliteStore(':memory:');
+  const store = new SqliteStore(dbPath);
   store.updateSettings({
     pedantEnabled,
     models: {
@@ -5790,6 +5794,1087 @@ describe('CharacterBrain', () => {
   });
 });
 
+describe('Character lorebook in the reply request', () => {
+  const MODEL_MAIN = 'openai/gpt-4.1';
+  const MODEL_OVERRIDE = 'openai/gpt-lore-override';
+  const CAMPAIGN_ID = 'camp-lore';
+  const CHARACTER_NAME = 'Lize';
+  const LINE_SEPARATOR = CharacterBrain.Settings.LineSeparator;
+  const SECTION_BREAK = CharacterBrain.Settings.SectionSeparator;
+  const LORE_TAG = CharacterBrain.Settings.Tag.Lorebook;
+  const LORE_RULE = CharacterBrain.Settings.LorebookRule;
+  const TAGS = CharacterBrain.Settings.Tag;
+  const SHAPE_RULE_LINE = 'Start directly with <thoughts>. Write nothing before <thoughts> or after </next>. Answer in exactly this shape:';
+  const ENTRIES_ERROR = CharacterBrain.Settings.EntriesNotArrayMessage;
+  const TYPE_ERROR_NAME = 'TypeError';
+  const NO_NARRATION = TurnEngine.Settings.EmptyText;
+  const ZERO_BOXES_MESSAGE = TurnEngine.Settings.ZeroBoxesMessage;
+  const ZERO_BOXES_SEPARATOR = TurnEngine.Settings.ZeroBoxesSeparator;
+  const REASON_SEPARATOR = TurnEngine.Settings.ReasonSeparator;
+  const FAILED_INFIX = TurnEngine.Settings.FailedInfix;
+  const EMPTY_REPLY_SUFFIX = TurnEngine.Settings.EmptyReplySuffix;
+  const NARRATOR_FAILED_PREFIX = TurnEngine.Settings.NarratorFailedPrefix;
+  const OVERFLOW_LEAD = 'Mandatory prompt exceeds context budget for ';
+  const OVERFLOW_MIDDLE = ' on model ';
+  const OVERFLOW_END = '.';
+  const TAG_OPEN = '<';
+  const TAG_CLOSE = '>';
+  const LORE_OPEN = '<lorebook>';
+  const LORE_END = '</lorebook>';
+  const LORE_RULE_TEXT = 'Your lorebook is what you have come to feel, believe and want. Let it colour what you say and do; do not recite it.';
+  const ABORT_EVENT = 'abort';
+  const PLAYER_ENTRY_SQL = `INSERT INTO card_entries (id, campaign_id, character_id, kind, text, author, state, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  const PLAYER_ENTRY_POSITION = 1;
+  const TEXT_NARRATOR_FAILED = 'Narrator failed: HTTP 401: provider down';
+  const TEXT_NARRATOR_EMPTY = 'Narrator returned an empty narration.';
+  const TEXT_RESPONDER_FAILED = 'Viola failed: HTTP 401: provider down';
+  const TEXT_RESPONDER_EMPTY = 'Collette returned an empty reply.';
+  const TEXT_ZERO_BOXES_ALL = `Turn produced zero non-empty boxes. ${TEXT_NARRATOR_FAILED} | ${TEXT_RESPONDER_FAILED} | ${TEXT_RESPONDER_EMPTY}`;
+  const PERSONALITY_TEXT = 'Sharp-eyed quartermaster.';
+  const SPEECH_EXAMPLE = '"Count the coin."';
+  const NOT_ARRAY_TEXT = 'text';
+  const TEMP_DIR_PREFIX = 'worlds-engine-lore-player-';
+  const TEMP_DB_NAME = 'lore-player.sqlite';
+  const PROVIDER_DOWN_TEXT = 'provider down';
+  const BULK_PREFIX = 'LORE_BULK_';
+  const BULK_WORDS = 'word '.repeat(80);
+  const SSE_HEADERS = Object.freeze({ 'content-type': 'text/event-stream' });
+  const PLAYER_TEXT = 'Hello.';
+  const BEAT_GOAL = 'Respond.';
+  const PREMISE_TEXT = 'A caravan.';
+  const ABOUT_FROST = 'Frost';
+  const ABOUT_VIOLA = 'Viola';
+  const RELATION_PREFIX = 'Relationship with ';
+  const INTRO_PREFIX = 'You are ';
+  const WANT_PREFIX = 'Want: ';
+  const BELIEF_PREFIX = 'Belief: ';
+  const NARRATOR_DIRECTIVE = 'Rain at the window.';
+  const NARRATION_TEXT = 'Rain taps the glass.';
+  const ABORT_REASON = 'cancelled';
+  const OVERFLOW_HEADROOM_TOKENS = 10;
+  const UTC_DATE_LENGTH = 10;
+  const PROVIDER_FAILURE_STATUS = 401;
+  const PROVIDER_FAILURE_TEXT = 'Mind provider failure';
+  const PLAYER_ENTRY_ID = 'entry-player-direct';
+  const REPLY = Object.freeze({
+    Lize: '*Lize nods.*',
+    Viola: '*Viola waits.*',
+    Collette: '*Collette waves.*',
+    Handoff: '*Lize turns.*',
+    Empty: '',
+    Plain: 'Fine.',
+  });
+  const LORE_TEXT = Object.freeze({
+    Status: 'LORE_STATUS_ALPHA',
+    Want: 'LORE_WANT_ALPHA',
+    WantLater: 'LORE_WANT_BRAVO',
+    Belief: 'LORE_BELIEF_ALPHA',
+    Like: 'LORE_LIKE_ALPHA',
+    Dislike: 'LORE_DISLIKE_ALPHA',
+    SexualPreference: 'LORE_PREFERENCE_ALPHA',
+    Trait: 'LORE_TRAIT_ALPHA',
+    Habit: 'LORE_HABIT_ALPHA',
+    Ability: 'LORE_ABILITY_ALPHA',
+    Other: 'LORE_OTHER_ALPHA',
+    RelationFrost: 'LORE_RELATION_FROST',
+    RelationViola: 'LORE_RELATION_VIOLA',
+    Direction: 'LORE_DIRECTION_SECRET',
+    Replaced: 'LORE_REPLACED_OLD',
+    Edited: 'LORE_EDITED_NEW',
+    Retired: 'LORE_RETIRED_GONE',
+    Viola: 'LORE_VIOLA_ONLY',
+    Collette: 'LORE_COLLETTE_ONLY',
+    Revised: 'LORE_REVISED_LATER',
+    Fresh: 'LORE_FRESH_LATER',
+    Archived: 'LORE_ARCHIVED_ONLY',
+    Player: 'LORE_PLAYER_ONLY',
+  });
+  const FULL_SPECS = Object.freeze([
+    { kind: EntryKind.Other, text: LORE_TEXT.Other },
+    { kind: EntryKind.Ability, text: LORE_TEXT.Ability },
+    { kind: EntryKind.Want, text: LORE_TEXT.Want },
+    { kind: EntryKind.Direction, text: LORE_TEXT.Direction },
+    { kind: EntryKind.Habit, text: LORE_TEXT.Habit },
+    { kind: EntryKind.Relationship, about: ABOUT_FROST, text: LORE_TEXT.RelationFrost },
+    { kind: EntryKind.Trait, text: LORE_TEXT.Trait },
+    { kind: EntryKind.SexualPreference, text: LORE_TEXT.SexualPreference },
+    { kind: EntryKind.Dislike, text: LORE_TEXT.Dislike },
+    { kind: EntryKind.Want, text: LORE_TEXT.WantLater },
+    { kind: EntryKind.Like, text: LORE_TEXT.Like },
+    { kind: EntryKind.Belief, text: LORE_TEXT.Belief },
+    { kind: EntryKind.Relationship, about: ABOUT_VIOLA, text: LORE_TEXT.RelationViola },
+    { kind: EntryKind.Status, text: LORE_TEXT.Status },
+  ]);
+  const FULL_LINES = Object.freeze([
+    `Status: ${LORE_TEXT.Status}`,
+    `${RELATION_PREFIX}${ABOUT_FROST}: ${LORE_TEXT.RelationFrost}`,
+    `${RELATION_PREFIX}${ABOUT_VIOLA}: ${LORE_TEXT.RelationViola}`,
+    `${WANT_PREFIX}${LORE_TEXT.Want}`,
+    `${WANT_PREFIX}${LORE_TEXT.WantLater}`,
+    `${BELIEF_PREFIX}${LORE_TEXT.Belief}`,
+    `Like: ${LORE_TEXT.Like}`,
+    `Dislike: ${LORE_TEXT.Dislike}`,
+    `Sexual preference: ${LORE_TEXT.SexualPreference}`,
+    `Trait: ${LORE_TEXT.Trait}`,
+    `Habit: ${LORE_TEXT.Habit}`,
+    `Ability: ${LORE_TEXT.Ability}`,
+    `Other: ${LORE_TEXT.Other}`,
+  ]);
+  const BULK_SPECS = Object.freeze([
+    EntryKind.Want,
+    EntryKind.Belief,
+    EntryKind.Like,
+    EntryKind.Dislike,
+    EntryKind.Trait,
+    EntryKind.Habit,
+    EntryKind.Ability,
+    EntryKind.Other,
+  ].map((kind) => Object.freeze({ kind, text: `${BULK_PREFIX}${kind} ${BULK_WORDS}` })));
+  const CURRENT_FULL_TEXTS = Object.freeze(FULL_SPECS
+    .filter((spec) => spec.kind !== EntryKind.Direction)
+    .map((spec) => spec.text));
+
+  /**
+   * @param {{store: SqliteStore, campaign: object}} world
+   * @param {object} character
+   * @param {ReadonlyArray<{kind: string, about?: string, text: string}>} specs
+   * @returns {object[]}
+   * @throws {Error}
+   */
+  function seedEntries(world, character, specs) {
+    return specs.map((spec) => world.store.createCardEntry(world.campaign.id, character.id, spec));
+  }
+
+  /**
+   * @param {{store: SqliteStore, campaign: object}} world
+   * @param {object} character
+   * @returns {ReadonlyArray<object>}
+   * @throws {Error}
+   */
+  function currentEntries(world, character) {
+    return world.store.loadCurrentCardEntries(world.campaign.id, [character.id]).get(character.id);
+  }
+
+  /**
+   * @param {{entries?: ReadonlyArray<object> | null, card?: CharacterCard | Record<string, unknown>, campaign?: object}} [options]
+   * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
+   * @throws {TypeError | RangeError}
+   */
+  function buildLoreMessages({ entries, card = CharacterCard.empty(), campaign = { id: CAMPAIGN_ID } } = {}) {
+    return CharacterBrain.buildMessages({
+      campaign,
+      character: { name: CHARACTER_NAME },
+      card,
+      entries,
+      direction: {
+        reacting: Director.Settings.ReactingPlayer,
+        length: Director.Settings.Length.Medium,
+        beatGoal: BEAT_GOAL,
+      },
+    });
+  }
+
+  /**
+   * @param {string} systemText
+   * @returns {Array<string | null>}
+   */
+  function sectionTags(systemText) {
+    return systemText.split(SECTION_BREAK).map((section) => {
+      return section.startsWith(TAG_OPEN) ? section.slice(1, section.indexOf(TAG_CLOSE)) : null;
+    });
+  }
+
+  /**
+   * @param {string} systemText
+   * @returns {string[]}
+   */
+  function rulesLines(systemText) {
+    const rulesBlock = systemText.split(SECTION_BREAK).find((section) => section.startsWith(`${TAG_OPEN}${TAGS.Rules}${TAG_CLOSE}`));
+    return rulesBlock.split(LINE_SEPARATOR).slice(1, -1);
+  }
+
+  /**
+   * @param {{payload: {messages: ReadonlyArray<{content: string}>}}} callRecord
+   * @returns {string}
+   */
+  function promptText(callRecord) {
+    return callRecord.payload.messages.map((message) => message.content).join(LINE_SEPARATOR);
+  }
+
+  /**
+   * @param {{models?: Record<string, string>}} [options]
+   * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, viola: object, collette: object, mirra: object, kira: object, maya: object}}
+   * @throws {Error}
+   */
+  function openLoreWorld({ models = {} } = {}) {
+    const world = createWorldFixture({ pedantEnabled: false, models });
+    world.store.updateCampaign(world.campaign.id, {
+      sceneState: {
+        ...world.campaign.sceneState,
+        presentIds: [world.frost.id, world.lize.id, world.viola.id, world.collette.id],
+      },
+    });
+    return world;
+  }
+
+  /**
+   * @param {{frost: object, lize: object, viola: object, collette: object}} world
+   * @param {ReadonlyArray<object>} responders
+   * @param {{narratorDirective?: string, pacing?: string}} [options]
+   * @returns {string}
+   */
+  function buildLorePlan(world, responders, { narratorDirective = NO_NARRATION, pacing = Director.Settings.Pacing.GroupBanter } = {}) {
+    return buildTaggedDirectorPlan({
+      presentSlugs: [world.frost.slug, world.lize.slug, world.viola.slug, world.collette.slug],
+      pacing,
+      responders: responders.map((responder) => ({
+        slug: responder.slug,
+        beatGoal: BEAT_GOAL,
+        length: Director.Settings.Length.Short,
+      })),
+      narratorDirective,
+    });
+  }
+
+  /**
+   * @param {{store: SqliteStore}} world
+   * @param {ReadonlyArray<object>} handlers
+   * @param {Record<string, number | null>} [contextLengths]
+   * @returns {{engine: TurnEngine, calls: Array<{payload: object}>}}
+   * @throws {Error}
+   */
+  function openLoreEngine(world, handlers, contextLengths = {}) {
+    const { client, calls } = createScriptedClient(handlers, { store: world.store });
+    const engine = new TurnEngine({
+      store: world.store,
+      client,
+      scribeService: new ScribeService({ store: world.store }),
+      modelCatalog: createContextCatalog(contextLengths),
+    });
+    return { engine, calls };
+  }
+
+  it('lists one entry of every kind in request order, oldest first inside a kind, and leaves Direction out', () => {
+    const world = createWorldFixture();
+    try {
+      seedEntries(world, world.lize, FULL_SPECS);
+      const messages = buildLoreMessages({ entries: currentEntries(world, world.lize) });
+      const systemText = messages[0].content;
+      assert.equal(
+        systemText.includes(`${LORE_OPEN}${LINE_SEPARATOR}${FULL_LINES.join(LINE_SEPARATOR)}${LINE_SEPARATOR}${LORE_END}`),
+        true,
+      );
+      assert.equal(systemText.split(LORE_OPEN).length, 2);
+      assert.equal(rulesLines(systemText).includes(LORE_RULE_TEXT), true);
+      assert.equal(messages[1].content.includes(LORE_TEXT.Status), false);
+      for (const message of messages) {
+        assert.equal(message.content.includes(LORE_TEXT.Direction), false);
+      }
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('puts the section after identity, or after campaign, or first when the card and campaign give nothing', () => {
+    const world = createWorldFixture();
+    try {
+      seedEntries(world, world.lize, FULL_SPECS);
+      const entries = currentEntries(world, world.lize);
+      const filledCard = CharacterCard.fromObject({
+        personalitySummary: PERSONALITY_TEXT,
+        speechExamples: [SPEECH_EXAMPLE],
+      });
+      assert.deepEqual(
+        sectionTags(buildLoreMessages({ entries, card: filledCard, campaign: { id: CAMPAIGN_ID, premise: PREMISE_TEXT } })[0].content),
+        [null, TAGS.Campaign, TAGS.Identity, LORE_TAG, TAGS.VoiceExamples, TAGS.Rules],
+      );
+      assert.deepEqual(
+        sectionTags(buildLoreMessages({ entries, campaign: { id: CAMPAIGN_ID, premise: PREMISE_TEXT } })[0].content),
+        [null, TAGS.Campaign, LORE_TAG, TAGS.Rules],
+      );
+      assert.deepEqual(
+        sectionTags(buildLoreMessages({ entries })[0].content),
+        [null, LORE_TAG, TAGS.Rules],
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('adds the rule line once, right before the answer shape, and only with a section', () => {
+    const world = createWorldFixture();
+    try {
+      seedEntries(world, world.lize, FULL_SPECS);
+      const withLines = rulesLines(buildLoreMessages({ entries: currentEntries(world, world.lize) })[0].content);
+      const shapeIndex = withLines.indexOf(SHAPE_RULE_LINE);
+      assert.equal(withLines[shapeIndex - 1], LORE_RULE);
+      assert.equal(withLines.filter((line) => line === LORE_RULE).length, 1);
+
+      const plainLines = rulesLines(buildLoreMessages()[0].content);
+      assert.equal(plainLines.includes(LORE_RULE), false);
+      assert.deepEqual(withLines.filter((line) => line !== LORE_RULE), plainLines);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('builds the same two messages without entries, with an empty list, and with only Direction, replaced or retired entries', () => {
+    const world = createWorldFixture();
+    try {
+      const plain = buildLoreMessages();
+      assert.equal(plain[0].content.includes(LORE_TAG), false);
+      assert.equal(plain[0].content.includes(LORE_RULE), false);
+      assert.deepEqual(buildLoreMessages({ entries: [] }), plain);
+
+      world.store.createCardEntry(world.campaign.id, world.lize.id, { kind: EntryKind.Direction, text: LORE_TEXT.Direction });
+      assert.deepEqual(buildLoreMessages({ entries: currentEntries(world, world.lize) }), plain);
+
+      const replaced = world.store.createCardEntry(world.campaign.id, world.lize.id, { kind: EntryKind.Like, text: LORE_TEXT.Replaced });
+      const edited = world.store.editCardEntry(world.campaign.id, world.lize.id, replaced.id, { text: LORE_TEXT.Edited });
+      world.store.retireCardEntry(world.campaign.id, world.lize.id, edited.id);
+      const retired = world.store.createCardEntry(world.campaign.id, world.lize.id, { kind: EntryKind.Want, text: LORE_TEXT.Retired });
+      world.store.retireCardEntry(world.campaign.id, world.lize.id, retired.id);
+      const remaining = currentEntries(world, world.lize);
+      assert.equal(remaining.length, 1);
+      assert.deepEqual(buildLoreMessages({ entries: remaining }), plain);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('rejects entries that are not an array in buildMessages and reply, and passes entries from reply to the request', async () => {
+    const world = createWorldFixture();
+    try {
+      seedEntries(world, world.lize, FULL_SPECS);
+      const entries = currentEntries(world, world.lize);
+      const streamedMessages = [];
+      const fakeClient = {
+        /**
+         * @param {{messages: ReadonlyArray<object>}} requestOptions
+         * @returns {Promise<{text: string, truncated: boolean, spendId: null}>}
+         * @throws {Error}
+         */
+        async stream(requestOptions) {
+          streamedMessages.push(requestOptions.messages);
+          return { text: buildBrainStreamEntry({ reply: REPLY.Plain }).text, truncated: false, spendId: null };
+        },
+      };
+      const replyOptions = {
+        campaign: { id: CAMPAIGN_ID },
+        character: { name: CHARACTER_NAME },
+        card: CharacterCard.empty(),
+        direction: {
+          reacting: Director.Settings.ReactingPlayer,
+          length: Director.Settings.Length.Medium,
+          beatGoal: BEAT_GOAL,
+        },
+        model: MODEL_MAIN,
+        replyReserve: DEFAULT_REPLY_RESERVE,
+        client: fakeClient,
+      };
+      for (const badEntries of [null, NOT_ARRAY_TEXT, {}, 5]) {
+        assert.throws(() => buildLoreMessages({ entries: badEntries }), { name: TYPE_ERROR_NAME, message: ENTRIES_ERROR });
+        await assert.rejects(
+          () => CharacterBrain.reply({ ...replyOptions, entries: badEntries }),
+          { name: TYPE_ERROR_NAME, message: ENTRIES_ERROR },
+        );
+      }
+      assert.equal(streamedMessages.length, 0);
+
+      await CharacterBrain.reply({ ...replyOptions, entries });
+      assert.deepEqual(streamedMessages, [buildLoreMessages({ entries })]);
+      await CharacterBrain.reply(replyOptions);
+      assert.deepEqual(streamedMessages[1], buildLoreMessages());
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('shows each responder only her own current entries and keeps the rest out of every request of the turn', async () => {
+    const world = openLoreWorld();
+    try {
+      seedEntries(world, world.lize, FULL_SPECS);
+      const replaced = world.store.createCardEntry(world.campaign.id, world.lize.id, { kind: EntryKind.Habit, text: LORE_TEXT.Replaced });
+      world.store.editCardEntry(world.campaign.id, world.lize.id, replaced.id, { text: LORE_TEXT.Edited });
+      const retired = world.store.createCardEntry(world.campaign.id, world.lize.id, { kind: EntryKind.Dislike, text: LORE_TEXT.Retired });
+      world.store.retireCardEntry(world.campaign.id, world.lize.id, retired.id);
+      seedEntries(world, world.viola, [{ kind: EntryKind.Want, text: LORE_TEXT.Viola }]);
+      seedEntries(world, world.collette, [{ kind: EntryKind.Want, text: LORE_TEXT.Collette }]);
+
+      const { engine, calls } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.lize, world.viola], { narratorDirective: NARRATOR_DIRECTIVE }) },
+        buildNarratorStreamEntry(NARRATION_TEXT),
+        buildBrainStreamEntry({ reply: REPLY.Lize }),
+        buildBrainStreamEntry({ reply: REPLY.Viola }),
+      ]);
+      const committed = await engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT });
+      assert.deepEqual(
+        committed.assistantTurn.beats.map((beat) => beat.speakerName),
+        [SpeakerType.label(SpeakerType.Narrator), world.lize.name, world.viola.name],
+      );
+      assert.equal(calls.length, 4);
+
+      const [directorCall, narratorCall, lizeCall, violaCall] = calls;
+      assert.equal(lizeCall.payload.messages[0].content.includes(`${INTRO_PREFIX}${world.lize.name}`), true);
+      assert.equal(violaCall.payload.messages[0].content.includes(`${INTRO_PREFIX}${world.viola.name}`), true);
+      for (const callRecord of calls) {
+        for (const forbidden of [LORE_TEXT.Direction, LORE_TEXT.Replaced, LORE_TEXT.Retired, LORE_TEXT.Collette]) {
+          assert.equal(promptText(callRecord).includes(forbidden), false);
+        }
+      }
+      for (const callRecord of [directorCall, narratorCall]) {
+        for (const loreText of Object.values(LORE_TEXT)) {
+          assert.equal(promptText(callRecord).includes(loreText), false);
+        }
+      }
+      const lizeSystem = lizeCall.payload.messages[0].content;
+      for (const loreText of [...CURRENT_FULL_TEXTS, LORE_TEXT.Edited]) {
+        assert.equal(lizeSystem.includes(loreText), true);
+        assert.equal(lizeCall.payload.messages[1].content.includes(loreText), false);
+        assert.equal(violaCall.payload.messages[0].content.includes(loreText), false);
+      }
+      assert.equal(promptText(lizeCall).includes(LORE_TEXT.Viola), false);
+      assert.equal(violaCall.payload.messages[0].content.includes(`${WANT_PREFIX}${LORE_TEXT.Viola}`), true);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('sends the same requests for a turn with no entries and a turn with only Direction entries', async () => {
+    const plainWorld = openLoreWorld();
+    const directionWorld = openLoreWorld();
+    try {
+      /**
+       * @param {{frost: object, lize: object, viola: object, collette: object}} world
+       * @returns {Array<object>}
+       */
+      const scriptFor = (world) => [
+        { text: buildLorePlan(world, [world.lize, world.viola], { narratorDirective: NARRATOR_DIRECTIVE }) },
+        buildNarratorStreamEntry(NARRATION_TEXT),
+        buildBrainStreamEntry({ reply: REPLY.Lize }),
+        buildBrainStreamEntry({ reply: REPLY.Viola }),
+      ];
+      for (const character of [directionWorld.lize, directionWorld.viola]) {
+        seedEntries(directionWorld, character, [{ kind: EntryKind.Direction, text: LORE_TEXT.Direction }]);
+      }
+      const plain = openLoreEngine(plainWorld, scriptFor(plainWorld));
+      const withDirection = openLoreEngine(directionWorld, scriptFor(directionWorld));
+      await plain.engine.runTurn({ campaignId: plainWorld.campaign.id, text: PLAYER_TEXT });
+      await withDirection.engine.runTurn({ campaignId: directionWorld.campaign.id, text: PLAYER_TEXT });
+      assert.equal(plain.calls.length, 4);
+      assert.deepEqual(
+        withDirection.calls.map((callRecord) => callRecord.payload),
+        plain.calls.map((callRecord) => callRecord.payload),
+      );
+    } finally {
+      plainWorld.store.close();
+      directionWorld.store.close();
+    }
+  });
+
+  it('loads entries once per turn for the non-player cast and picks up changes at the next turn and the regenerate', async () => {
+    const world = openLoreWorld();
+    try {
+      const [wantEntry, retiredEntry] = seedEntries(world, world.lize, [
+        { kind: EntryKind.Want, text: LORE_TEXT.Want },
+        { kind: EntryKind.Like, text: LORE_TEXT.Retired },
+      ]);
+      const loadCalls = [];
+      const originalLoad = world.store.loadCurrentCardEntries.bind(world.store);
+      /**
+       * @param {string} campaignId
+       * @param {ReadonlyArray<string>} characterIds
+       * @returns {Map<string, ReadonlyArray<object>>}
+       * @throws {Error}
+       */
+      world.store.loadCurrentCardEntries = (campaignId, characterIds) => {
+        loadCalls.push({ campaignId, characterIds });
+        return originalLoad(campaignId, characterIds);
+      };
+
+      const { engine, calls } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.lize, world.viola]) },
+        buildBrainStreamEntry({ reply: REPLY.Lize }),
+        buildBrainStreamEntry({ reply: REPLY.Viola }),
+        { text: buildLorePlan(world, [world.lize]) },
+        buildBrainStreamEntry({ reply: REPLY.Lize }),
+        { text: buildLorePlan(world, [world.lize]) },
+        buildBrainStreamEntry({ reply: REPLY.Lize }),
+      ]);
+      await engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT });
+      assert.equal(loadCalls.length, 1);
+      assert.equal(loadCalls[0].campaignId, world.campaign.id);
+      assert.deepEqual(
+        [...loadCalls[0].characterIds].sort(),
+        [world.lize, world.viola, world.collette, world.mirra, world.kira, world.maya].map((character) => character.id).sort(),
+      );
+      assert.equal(calls[1].payload.messages[0].content.includes(`${WANT_PREFIX}${LORE_TEXT.Want}`), true);
+      assert.equal(calls[1].payload.messages[0].content.includes(LORE_TEXT.Retired), true);
+
+      world.store.editCardEntry(world.campaign.id, world.lize.id, wantEntry.id, { text: LORE_TEXT.Revised });
+      world.store.retireCardEntry(world.campaign.id, world.lize.id, retiredEntry.id);
+      seedEntries(world, world.lize, [{ kind: EntryKind.Belief, text: LORE_TEXT.Fresh }]);
+      await engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT });
+      assert.equal(loadCalls.length, 2);
+      const secondSystem = calls[4].payload.messages[0].content;
+      assert.equal(secondSystem.includes(`${WANT_PREFIX}${LORE_TEXT.Revised}`), true);
+      assert.equal(secondSystem.includes(`${BELIEF_PREFIX}${LORE_TEXT.Fresh}`), true);
+      assert.equal(secondSystem.includes(LORE_TEXT.Want), false);
+      assert.equal(secondSystem.includes(LORE_TEXT.Retired), false);
+
+      const [currentWant] = currentEntries(world, world.lize).filter((entry) => entry.kind === EntryKind.Want);
+      world.store.editCardEntry(world.campaign.id, world.lize.id, currentWant.id, { text: LORE_TEXT.Edited });
+      const loadsBeforeRegenerate = loadCalls.length;
+      await engine.regenerateLastTurn({ campaignId: world.campaign.id });
+      assert.equal(loadCalls.length, loadsBeforeRegenerate + 1);
+      const regeneratedSystem = calls[6].payload.messages[0].content;
+      assert.equal(regeneratedSystem.includes(`${WANT_PREFIX}${LORE_TEXT.Edited}`), true);
+      assert.equal(regeneratedSystem.includes(LORE_TEXT.Revised), false);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('gives a handoff responder her own entries and never the entries of the one who handed off', async () => {
+    const world = openLoreWorld();
+    try {
+      seedEntries(world, world.lize, FULL_SPECS);
+      seedEntries(world, world.viola, [{ kind: EntryKind.Want, text: LORE_TEXT.Viola }]);
+      const { engine, calls } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.lize]) },
+        buildBrainStreamEntry({ reply: REPLY.Handoff, next: world.viola.name }),
+        buildBrainStreamEntry({ reply: REPLY.Viola }),
+      ]);
+      const committed = await engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT });
+      assert.deepEqual(committed.assistantTurn.beats.map((beat) => beat.speakerName), [world.lize.name, world.viola.name]);
+      const violaSystem = calls[2].payload.messages[0].content;
+      assert.equal(violaSystem.includes(`${INTRO_PREFIX}${world.viola.name}`), true);
+      assert.equal(violaSystem.includes(`${WANT_PREFIX}${LORE_TEXT.Viola}`), true);
+      for (const loreText of CURRENT_FULL_TEXTS) {
+        assert.equal(violaSystem.includes(loreText), false);
+      }
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('drops her box with the existing warning when the lorebook makes the mandatory part too big, and the turn goes on', async () => {
+    let contextLimit = 0;
+    const pilotWorld = openLoreWorld();
+    try {
+      let measuredTokens = 0;
+      const pilot = openLoreEngine(pilotWorld, [
+        { text: buildLorePlan(pilotWorld, [pilotWorld.lize, pilotWorld.collette]) },
+        /**
+         * @param {{payload: {model: string, messages: ReadonlyArray<{content: string}>}}} callContext
+         * @returns {Response}
+         * @throws {Error}
+         */
+        ({ payload }) => {
+          const pilotBudget = RequestBudget.create({
+            contextLength: null,
+            replyReserve: pilotWorld.store.getSettings().replyReserve,
+            charsPerToken: RequestBudget.charsPerToken({ store: pilotWorld.store, model: payload.model }),
+          });
+          measuredTokens = payload.messages.reduce((total, message) => total + pilotBudget.estimate(message.content), 0);
+          return new Response(buildSseStream(buildBrainStreamEntry({ reply: REPLY.Lize }).text), { status: 200, headers: SSE_HEADERS });
+        },
+        buildBrainStreamEntry({ reply: REPLY.Collette }),
+      ]);
+      await pilot.engine.runTurn({ campaignId: pilotWorld.campaign.id, text: PLAYER_TEXT });
+      assert.equal(measuredTokens > 0, true);
+      contextLimit = measuredTokens + pilotWorld.store.getSettings().replyReserve;
+    } finally {
+      pilotWorld.store.close();
+    }
+    const contextLengths = { [MODEL_MAIN]: contextLimit };
+    const utcDay = new Date().toISOString().slice(0, UTC_DATE_LENGTH);
+
+    const controlWorld = openLoreWorld();
+    try {
+      const control = openLoreEngine(controlWorld, [
+        { text: buildLorePlan(controlWorld, [controlWorld.lize, controlWorld.collette]) },
+        buildBrainStreamEntry({ reply: REPLY.Lize }),
+        buildBrainStreamEntry({ reply: REPLY.Collette }),
+      ], contextLengths);
+      const controlEvents = [];
+      const controlTurn = await control.engine.runTurn({
+        campaignId: controlWorld.campaign.id,
+        text: PLAYER_TEXT,
+        emit: (eventItem) => {
+          controlEvents.push(eventItem);
+        },
+      });
+      assert.equal(controlEvents.some((item) => item.event === TurnEngine.Settings.Event.Warning), false);
+      assert.deepEqual(controlTurn.assistantTurn.beats.map((beat) => beat.speakerName), [controlWorld.lize.name, controlWorld.collette.name]);
+    } finally {
+      controlWorld.store.close();
+    }
+
+    const bulkWorld = openLoreWorld();
+    try {
+      seedEntries(bulkWorld, bulkWorld.lize, BULK_SPECS);
+      seedEntries(bulkWorld, bulkWorld.collette, [{ kind: EntryKind.Want, text: LORE_TEXT.Collette }]);
+      const spendBefore = bulkWorld.store.getDailySpend(utcDay).callCount;
+      const bulk = openLoreEngine(bulkWorld, [
+        { text: buildLorePlan(bulkWorld, [bulkWorld.lize, bulkWorld.collette]) },
+        buildBrainStreamEntry({ reply: REPLY.Collette }),
+      ], contextLengths);
+      const events = [];
+      const committed = await bulk.engine.runTurn({
+        campaignId: bulkWorld.campaign.id,
+        text: PLAYER_TEXT,
+        emit: (eventItem) => {
+          events.push(eventItem);
+        },
+      });
+      const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0].data.stage, SpendStage.Mind);
+      assert.equal(
+        warnings[0].data.message,
+        `${bulkWorld.lize.name}${FAILED_INFIX}${OVERFLOW_LEAD}${bulkWorld.lize.name}${OVERFLOW_MIDDLE}${MODEL_MAIN}${OVERFLOW_END}`,
+      );
+      assert.equal(bulk.calls.length, 2);
+      assert.equal(bulk.calls[1].payload.messages[0].content.includes(`${INTRO_PREFIX}${bulkWorld.collette.name}`), true);
+      assert.equal(bulkWorld.store.getDailySpend(utcDay).callCount, spendBefore + 2);
+      assert.deepEqual(committed.assistantTurn.beats.map((beat) => beat.speakerName), [bulkWorld.collette.name]);
+      assert.equal(bulkWorld.store.listTurns(bulkWorld.campaign.id).total, 2);
+      for (const callRecord of bulk.calls) {
+        assert.equal(promptText(callRecord).includes(BULK_PREFIX), false);
+      }
+    } finally {
+      bulkWorld.store.close();
+    }
+  });
+
+  it('budgets a character on her model override and drops only her box, while a recurring character keeps her entries', async () => {
+    const world = openLoreWorld({ models: { composer: MODEL_MAIN } });
+    try {
+      world.store.updateCharacter(world.campaign.id, world.viola.id, { modelOverride: MODEL_OVERRIDE });
+      seedEntries(world, world.viola, [{ kind: EntryKind.Want, text: LORE_TEXT.Viola }]);
+      seedEntries(world, world.collette, [{ kind: EntryKind.Want, text: LORE_TEXT.Collette }]);
+      const { engine, calls } = openLoreEngine(
+        world,
+        [
+          { text: buildLorePlan(world, [world.viola, world.collette]) },
+          buildBrainStreamEntry({ reply: REPLY.Collette }),
+        ],
+        { [MODEL_OVERRIDE]: world.store.getSettings().replyReserve + OVERFLOW_HEADROOM_TOKENS },
+      );
+      const events = [];
+      const committed = await engine.runTurn({
+        campaignId: world.campaign.id,
+        text: PLAYER_TEXT,
+        emit: (eventItem) => {
+          events.push(eventItem);
+        },
+      });
+      const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0].data.message.includes(MODEL_OVERRIDE), true);
+      assert.deepEqual(committed.assistantTurn.beats.map((beat) => beat.speakerName), [world.collette.name]);
+      assert.equal(calls.length, 2);
+      assert.equal(calls[1].payload.messages[0].content.includes(`${WANT_PREFIX}${LORE_TEXT.Collette}`), true);
+      assert.equal(calls.some((callRecord) => promptText(callRecord).includes(LORE_TEXT.Viola)), false);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('still aborts the turn when the signal fires during a responder who has entries', async () => {
+    const world = openLoreWorld();
+    try {
+      seedEntries(world, world.lize, FULL_SPECS);
+      const abortController = new AbortController();
+      const { engine } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.lize, world.viola]) },
+        ({ init }) => new Promise((resolve, reject) => {
+          init.signal.addEventListener(ABORT_EVENT, () => {
+            const abortError = new Error(TurnEngine.Settings.AbortMessage);
+            abortError.name = TurnEngine.Settings.AbortName;
+            reject(abortError);
+          }, { once: true });
+          abortController.abort(ABORT_REASON);
+        }),
+      ]);
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT, signal: abortController.signal }),
+        (error) => error.name === TurnEngine.Settings.AbortName,
+      );
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('ends the turn with the abort error, not a warning, when the signal fires while the overflowing responder is assembled', async () => {
+    const world = openLoreWorld();
+    try {
+      seedEntries(world, world.lize, BULK_SPECS);
+      const abortController = new AbortController();
+      const { engine, calls } = openLoreEngine(
+        world,
+        [{ text: buildLorePlan(world, [world.lize]) }],
+        { [MODEL_MAIN]: world.store.getSettings().replyReserve + OVERFLOW_HEADROOM_TOKENS },
+      );
+      const events = [];
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: world.campaign.id,
+          text: PLAYER_TEXT,
+          signal: abortController.signal,
+          emit: (eventItem) => {
+            events.push(eventItem);
+            if (eventItem.event === TurnEngine.Settings.Event.Phase && eventItem.data.phase === TurnEngine.Settings.Phase.Replying) {
+              abortController.abort(ABORT_REASON);
+            }
+          },
+        }),
+        (error) => error.name === TurnEngine.Settings.AbortName,
+      );
+      assert.equal(events.some((item) => item.event === TurnEngine.Settings.Event.Warning), false);
+      assert.equal(calls.length, 1);
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('carries the dropped responder reason in the zero-box error when her mandatory part cannot fit', async () => {
+    const world = openLoreWorld();
+    try {
+      seedEntries(world, world.lize, BULK_SPECS);
+      const { engine } = openLoreEngine(
+        world,
+        [{ text: buildLorePlan(world, [world.lize]) }],
+        { [MODEL_MAIN]: world.store.getSettings().replyReserve + OVERFLOW_HEADROOM_TOKENS },
+      );
+      const events = [];
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: world.campaign.id,
+          text: PLAYER_TEXT,
+          emit: (eventItem) => {
+            events.push(eventItem);
+          },
+        }),
+        {
+          message: [
+            ZERO_BOXES_MESSAGE,
+            `${world.lize.name}${FAILED_INFIX}${OVERFLOW_LEAD}${world.lize.name}${OVERFLOW_MIDDLE}${MODEL_MAIN}${OVERFLOW_END}`,
+          ].join(ZERO_BOXES_SEPARATOR),
+        },
+      );
+      assert.equal(events.filter((item) => item.event === TurnEngine.Settings.Event.Warning).length, 1);
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('carries the reason in the zero-box error when the only responder reply call fails', async () => {
+    const world = openLoreWorld();
+    try {
+      const { engine } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.lize]) },
+        { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_FAILURE_TEXT },
+      ]);
+      const events = [];
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: world.campaign.id,
+          text: PLAYER_TEXT,
+          emit: (eventItem) => {
+            events.push(eventItem);
+          },
+        }),
+        (error) => {
+          const [warning] = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
+          return error.message === [ZERO_BOXES_MESSAGE, warning.data.message].join(ZERO_BOXES_SEPARATOR)
+            && warning.data.message.startsWith(`${world.lize.name}${FAILED_INFIX}`)
+            && warning.data.message.includes(PROVIDER_FAILURE_TEXT);
+        },
+      );
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('lists every dropped responder reason in order in the zero-box error, failed and empty alike', async () => {
+    const world = openLoreWorld();
+    try {
+      const { engine } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.lize, world.collette]) },
+        { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_FAILURE_TEXT },
+        buildBrainStreamEntry({ reply: REPLY.Empty }),
+      ]);
+      const events = [];
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: world.campaign.id,
+          text: PLAYER_TEXT,
+          emit: (eventItem) => {
+            events.push(eventItem);
+          },
+        }),
+        (error) => {
+          const warnings = events
+            .filter((item) => item.event === TurnEngine.Settings.Event.Warning)
+            .map((item) => item.data.message);
+          return warnings.length === 2
+            && warnings[0].startsWith(`${world.lize.name}${FAILED_INFIX}`)
+            && warnings[1] === `${world.collette.name}${EMPTY_REPLY_SUFFIX}`
+            && error.message === `${ZERO_BOXES_MESSAGE}${ZERO_BOXES_SEPARATOR}${warnings.join(REASON_SEPARATOR)}`;
+        },
+      );
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('keeps the plain zero-box sentence when nothing failed and no warning was raised', async () => {
+    const world = openLoreWorld();
+    try {
+      const { engine } = openLoreEngine(world, [
+        { text: buildLorePlan(world, []) },
+      ]);
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT }),
+        { message: ZERO_BOXES_MESSAGE },
+      );
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('carries the empty-narration reason in the zero-box error of a Narrator-only turn', async () => {
+    const world = openLoreWorld();
+    try {
+      const { engine } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [], { narratorDirective: NARRATOR_DIRECTIVE, pacing: Director.Settings.Pacing.NarratorOnly }) },
+        buildNarratorStreamEntry(NO_NARRATION),
+      ]);
+      const events = [];
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: world.campaign.id,
+          text: PLAYER_TEXT,
+          emit: (eventItem) => {
+            events.push(eventItem);
+          },
+        }),
+        { message: `${ZERO_BOXES_MESSAGE}${ZERO_BOXES_SEPARATOR}${TurnEngine.Settings.NarratorEmptyText}` },
+      );
+      const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
+      assert.deepEqual(warnings.map((item) => item.data.message), [TEXT_NARRATOR_EMPTY]);
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('pins the four warning texts and the complete zero-box error when the Narrator and both responders are dropped', async () => {
+    const world = openLoreWorld();
+    try {
+      const { engine } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.viola, world.collette], { narratorDirective: NARRATOR_DIRECTIVE }) },
+        { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_DOWN_TEXT },
+        { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_DOWN_TEXT },
+        buildBrainStreamEntry({ reply: REPLY.Empty }),
+      ]);
+      const events = [];
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: world.campaign.id,
+          text: PLAYER_TEXT,
+          emit: (eventItem) => {
+            events.push(eventItem);
+          },
+        }),
+        { message: TEXT_ZERO_BOXES_ALL },
+      );
+      const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
+      assert.deepEqual(
+        warnings.map((item) => item.data.message),
+        [TEXT_NARRATOR_FAILED, TEXT_RESPONDER_FAILED, TEXT_RESPONDER_EMPTY],
+      );
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('carries the Narrator failure reason in the zero-box error of a Narrator-only turn', async () => {
+    const world = openLoreWorld();
+    try {
+      const { engine } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [], { narratorDirective: NARRATOR_DIRECTIVE, pacing: Director.Settings.Pacing.NarratorOnly }) },
+        { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_FAILURE_TEXT },
+      ]);
+      const events = [];
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: world.campaign.id,
+          text: PLAYER_TEXT,
+          emit: (eventItem) => {
+            events.push(eventItem);
+          },
+        }),
+        (error) => {
+          const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
+          return warnings.length === 1
+            && warnings[0].data.stage === SpendStage.Composer
+            && warnings[0].data.message.startsWith(NARRATOR_FAILED_PREFIX)
+            && warnings[0].data.message.includes(PROVIDER_FAILURE_TEXT)
+            && error.message === `${ZERO_BOXES_MESSAGE}${ZERO_BOXES_SEPARATOR}${warnings[0].data.message}`;
+        },
+      );
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('ends the turn as an abort, not as the zero-box error, when the signal fires while the last dropped warning is emitted', async () => {
+    const world = openLoreWorld();
+    try {
+      const abortController = new AbortController();
+      const { engine } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.lize]) },
+        { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_FAILURE_TEXT },
+      ]);
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: world.campaign.id,
+          text: PLAYER_TEXT,
+          signal: abortController.signal,
+          emit: (eventItem) => {
+            if (eventItem.event === TurnEngine.Settings.Event.Warning) {
+              abortController.abort(ABORT_REASON);
+            }
+          },
+        }),
+        (error) => error.name === TurnEngine.Settings.AbortName && !error.message.includes(ZERO_BOXES_MESSAGE),
+      );
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('separates two reasons with the reason separator even when the first has no full stop', async () => {
+    const world = openLoreWorld();
+    try {
+      const { engine } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.viola, world.collette]) },
+        { type: CLIENT_ERROR_ENTRY, status: PROVIDER_FAILURE_STATUS, message: PROVIDER_DOWN_TEXT },
+        buildBrainStreamEntry({ reply: REPLY.Empty }),
+      ]);
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT }),
+        (error) => error.message.includes(`${PROVIDER_DOWN_TEXT}${REASON_SEPARATOR}${world.collette.name}${EMPTY_REPLY_SUFFIX}`),
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('does not load an archived character and never sends her entry text', async () => {
+    const world = openLoreWorld();
+    try {
+      seedEntries(world, world.mirra, [{ kind: EntryKind.Want, text: LORE_TEXT.Archived }]);
+      world.store.updateCharacter(world.campaign.id, world.mirra.id, { archived: true });
+      const loadedIds = [];
+      const originalLoad = world.store.loadCurrentCardEntries.bind(world.store);
+      /**
+       * @param {string} campaignId
+       * @param {ReadonlyArray<string>} characterIds
+       * @returns {Map<string, ReadonlyArray<object>>}
+       * @throws {Error}
+       */
+      world.store.loadCurrentCardEntries = (campaignId, characterIds) => {
+        loadedIds.push(...characterIds);
+        return originalLoad(campaignId, characterIds);
+      };
+      const { engine, calls } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.lize]) },
+        buildBrainStreamEntry({ reply: REPLY.Lize }),
+      ]);
+      await engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT });
+      assert.equal(loadedIds.includes(world.mirra.id), false);
+      assert.equal(loadedIds.includes(world.lize.id), true);
+      assert.equal(calls.some((callRecord) => promptText(callRecord).includes(LORE_TEXT.Archived)), false);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('does not load the player and never sends text from rows written for her directly', async () => {
+    let tempDir = null;
+    let world = null;
+    let rawDb = null;
+    try {
+      tempDir = fs.mkdtempSync(path.join(os.tmpdir(), TEMP_DIR_PREFIX));
+      const dbPath = path.join(tempDir, TEMP_DB_NAME);
+      world = createWorldFixture({ pedantEnabled: false, dbPath });
+      world.store.updateCampaign(world.campaign.id, {
+        sceneState: { ...world.campaign.sceneState, presentIds: [world.frost.id, world.lize.id, world.viola.id, world.collette.id] },
+      });
+      rawDb = new DatabaseSync(dbPath);
+      const stamp = new Date().toISOString();
+      rawDb.prepare(PLAYER_ENTRY_SQL).run(
+        PLAYER_ENTRY_ID,
+        world.campaign.id,
+        world.frost.id,
+        EntryKind.Want,
+        LORE_TEXT.Player,
+        EntryAuthor.Operator,
+        EntryState.Current,
+        PLAYER_ENTRY_POSITION,
+        stamp,
+        stamp,
+      );
+      const loadedIds = [];
+      const originalLoad = world.store.loadCurrentCardEntries.bind(world.store);
+      /**
+       * @param {string} campaignId
+       * @param {ReadonlyArray<string>} characterIds
+       * @returns {Map<string, ReadonlyArray<object>>}
+       * @throws {Error}
+       */
+      world.store.loadCurrentCardEntries = (campaignId, characterIds) => {
+        loadedIds.push(...characterIds);
+        return originalLoad(campaignId, characterIds);
+      };
+      const { engine, calls } = openLoreEngine(world, [
+        { text: buildLorePlan(world, [world.lize]) },
+        buildBrainStreamEntry({ reply: REPLY.Lize }),
+      ]);
+      await engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT });
+      assert.equal(loadedIds.includes(world.frost.id), false);
+      assert.equal(calls.some((callRecord) => promptText(callRecord).includes(LORE_TEXT.Player)), false);
+    } finally {
+      try {
+        if (rawDb !== null) {
+          rawDb.close();
+        }
+        if (world !== null) {
+          world.store.close();
+        }
+      } finally {
+        if (tempDir !== null) {
+          fs.rmSync(tempDir, { recursive: true, force: true });
+        }
+      }
+    }
+  });
+});
+
 describe('Narrator', () => {
   const TEST_MODEL = 'openai/gpt-4.1';
   const TEST_RESERVE = 3000;
@@ -6618,7 +7703,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     }
   });
 
-  it('rejects before DB mutation when Narrator or mid-turn CharacterBrain mandatory prompt exceeds budget', async () => {
+  it('rejects before DB mutation when the Narrator mandatory prompt exceeds budget and drops only the Brain box that cannot fit', async () => {
     const narratorFixture = createWorldFixture({ pedantEnabled: false });
     try {
       const { store, campaign, frost, lize } = narratorFixture;
@@ -6692,11 +7777,21 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         modelCatalog: brainTightCatalog,
       });
 
-      await assert.rejects(
-        () => engine.runTurn({ campaignId: campaign.id, text: 'Test Brain overflow.' }),
-        (error) => error instanceof Error && error.message.includes(collette.name) && error.message.includes(MODEL_RECURRING_TINY),
-      );
-      assert.equal(store.listTurns(campaign.id).total, 0);
+      const brainOverflowEvents = [];
+      const brainOverflowResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: 'Test Brain overflow.',
+        emit: (eventItem) => {
+          brainOverflowEvents.push(eventItem);
+        },
+      });
+      const brainOverflowWarnings = brainOverflowEvents.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
+      assert.equal(brainOverflowWarnings.length, 1);
+      assert.equal(brainOverflowWarnings[0].data.stage, SpendStage.Mind);
+      assert.equal(brainOverflowWarnings[0].data.message.includes(collette.name), true);
+      assert.equal(brainOverflowWarnings[0].data.message.includes(MODEL_RECURRING_TINY), true);
+      assert.deepEqual(brainOverflowResult.assistantTurn.beats.map((beat) => beat.speakerName), [lize.name]);
+      assert.equal(store.listTurns(campaign.id).total, 2);
       assert.equal(store.getDailySpend(utcDay).callCount, spendBefore + 2);
     } finally {
       brainFixture.store.close();

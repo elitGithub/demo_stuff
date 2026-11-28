@@ -122,3 +122,66 @@ CREATE INDEX IF NOT EXISTS idx_findings_campaign_created ON findings (campaign_i
 CREATE INDEX IF NOT EXISTS idx_spend_log_created_at ON spend_log (created_at);
 CREATE INDEX IF NOT EXISTS idx_campaigns_updated_at ON campaigns (updated_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_characters_campaign_name ON characters (campaign_id, archived, name, id);
+
+CREATE TABLE IF NOT EXISTS brain_rounds (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK (state IN ('running', 'done', 'interrupted')),
+  model TEXT NOT NULL CHECK (length(trim(model)) > 0),
+  to_seq INTEGER NOT NULL CHECK (to_seq >= 0),
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_brain_rounds_campaign ON brain_rounds(campaign_id, started_at);
+
+CREATE TABLE IF NOT EXISTS brain_round_characters (
+  id TEXT PRIMARY KEY,
+  round_id TEXT NOT NULL REFERENCES brain_rounds(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed', 'interrupted')),
+  from_seq INTEGER NOT NULL CHECK (from_seq >= 0),
+  to_seq INTEGER NOT NULL CHECK (to_seq >= 0),
+  read_from_seq INTEGER,
+  read_to_seq INTEGER,
+  read_turns INTEGER NOT NULL DEFAULT 0 CHECK (read_turns >= 0),
+  summarised_turns INTEGER NOT NULL DEFAULT 0 CHECK (summarised_turns >= 0),
+  skipped_turns INTEGER NOT NULL DEFAULT 0 CHECK (skipped_turns >= 0),
+  dropped_tags INTEGER NOT NULL DEFAULT 0 CHECK (dropped_tags >= 0),
+  truncated INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
+  stale INTEGER NOT NULL DEFAULT 0 CHECK (stale IN (0, 1)),
+  draft INTEGER NOT NULL DEFAULT 0 CHECK (draft IN (0, 1)),
+  message TEXT,
+  spend_id TEXT REFERENCES spend_log(id) ON DELETE SET NULL,
+  started_at TEXT,
+  finished_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_brain_round_characters_round ON brain_round_characters(round_id);
+CREATE INDEX IF NOT EXISTS idx_brain_round_characters_character ON brain_round_characters(character_id);
+
+CREATE TABLE IF NOT EXISTS card_entries (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('direction', 'status', 'relationship', 'want', 'belief', 'like', 'dislike',
+    'sexual_preference', 'trait', 'habit', 'ability', 'other')),
+  about_name TEXT,
+  about_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+  text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+  author TEXT NOT NULL CHECK (author IN ('operator', 'round')),
+  round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+  retired_by_round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+  state TEXT NOT NULL CHECK (state IN ('current', 'replaced', 'retired')),
+  replaces_entry_id TEXT REFERENCES card_entries(id) ON DELETE SET NULL,
+  position INTEGER NOT NULL CHECK (position >= 1),
+  needs_review INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK (
+    (kind = 'relationship' AND about_name IS NOT NULL AND length(trim(about_name)) > 0)
+    OR (kind <> 'relationship' AND about_name IS NULL AND about_character_id IS NULL)
+  )
+);
+
+CREATE INDEX IF NOT EXISTS idx_card_entries_character_state ON card_entries(character_id, state, kind, position);

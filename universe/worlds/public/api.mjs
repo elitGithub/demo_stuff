@@ -1,4 +1,17 @@
 export class WorldsApi {
+  static Entries = Object.freeze({
+    Segment: 'entries',
+    DefaultState: 'current',
+    DefaultLimit: 25,
+    StateParam: 'state',
+    LimitParam: 'limit',
+    AfterParam: 'after',
+    Retire: 'retire',
+    Restore: 'restore',
+    Keep: 'keep',
+    History: 'history',
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -434,6 +447,146 @@ export class WorldsApi {
       `/api/campaigns/${encodeURIComponent(campaignId)}/characters/${encodeURIComponent(characterId)}`,
       { signal },
     );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{state?: string, limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listCardEntries(
+    campaignId,
+    characterId,
+    { state = WorldsApi.Entries.DefaultState, limit = WorldsApi.Entries.DefaultLimit, after = null, signal = null } = {},
+  ) {
+    const params = new URLSearchParams({
+      [WorldsApi.Entries.StateParam]: state,
+      [WorldsApi.Entries.LimitParam]: String(limit),
+    });
+    if (typeof after === 'string' && after.length > 0) {
+      params.set(WorldsApi.Entries.AfterParam, after);
+    }
+    return await this.#requestJson(
+      'GET',
+      `${this.#entriesPath(campaignId, characterId)}?${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{kind: string, about?: string, text: string}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async createCardEntry(campaignId, characterId, payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#entriesPath(campaignId, characterId), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @param {{text: string}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async editCardEntry(campaignId, characterId, entryId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      'PATCH',
+      `${this.#entriesPath(campaignId, characterId)}/${encodeURIComponent(entryId)}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async retireCardEntry(campaignId, characterId, entryId, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      `${this.#entriesPath(campaignId, characterId)}/${encodeURIComponent(entryId)}/${WorldsApi.Entries.Retire}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async restoreCardEntry(campaignId, characterId, entryId, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      `${this.#entriesPath(campaignId, characterId)}/${encodeURIComponent(entryId)}/${WorldsApi.Entries.Restore}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async keepCardEntry(campaignId, characterId, entryId, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      `${this.#entriesPath(campaignId, characterId)}/${encodeURIComponent(entryId)}/${WorldsApi.Entries.Keep}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string} entryId
+   * @param {{limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listCardEntryHistory(
+    campaignId,
+    characterId,
+    entryId,
+    { limit = WorldsApi.Entries.DefaultLimit, after = null, signal = null } = {},
+  ) {
+    const params = new URLSearchParams({ [WorldsApi.Entries.LimitParam]: String(limit) });
+    if (typeof after === 'string' && after.length > 0) {
+      params.set(WorldsApi.Entries.AfterParam, after);
+    }
+    return await this.#requestJson(
+      'GET',
+      `${this.#entriesPath(campaignId, characterId)}/${encodeURIComponent(entryId)}/${WorldsApi.Entries.History}?${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @returns {string}
+   */
+  #entriesPath(campaignId, characterId) {
+    return `/api/campaigns/${encodeURIComponent(campaignId)}/characters/${encodeURIComponent(characterId)}/${WorldsApi.Entries.Segment}`;
   }
 
   /**

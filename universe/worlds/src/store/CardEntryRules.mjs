@@ -1,0 +1,204 @@
+import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
+import { ScribeText } from '../scribe/ScribeText.mjs';
+import { EntryKind } from './enums/EntryKind.mjs';
+import { EntryState } from './enums/EntryState.mjs';
+
+const ROUND_KINDS = Object.freeze([
+  EntryKind.Status,
+  EntryKind.Relationship,
+  EntryKind.Want,
+  EntryKind.Belief,
+  EntryKind.Like,
+  EntryKind.Dislike,
+  EntryKind.SexualPreference,
+  EntryKind.Trait,
+  EntryKind.Habit,
+  EntryKind.Ability,
+  EntryKind.Other,
+]);
+
+export const CardEntryRules = Object.freeze({
+  Settings: Object.freeze({
+    MaxTextLength: 500,
+    MaxAboutLength: ScribeAnswer.Settings.MaxLabel,
+    MinLength: 1,
+    SingleLineViolationPattern: /[\p{Cc}\p{Zl}\p{Zp}]/u,
+    TagCharPattern: /[<>]/u,
+    VisibleCharPattern: /[\p{L}\p{N}\p{P}\p{S}]/u,
+    RequestOrder: ROUND_KINDS,
+    SingleSlotKinds: Object.freeze([EntryKind.Status, EntryKind.Relationship]),
+    RoundKinds: ROUND_KINDS,
+    TextField: 'text',
+    AboutField: 'about',
+    LineSeparator: ': ',
+    RelationshipPrefix: 'Relationship with ',
+    Messages: Object.freeze({
+      AboutOnlyForRelationship: 'about is only accepted for a relationship.',
+      AboutRequired: 'about is required for a relationship.',
+      AboutNeedsName: 'about must hold a name.',
+      /**
+       * @param {string} fieldName
+       * @returns {string}
+       */
+      notString(fieldName) {
+        return `${fieldName} must be a string.`;
+      },
+      /**
+       * @param {string} fieldName
+       * @param {number} minLength
+       * @param {number} maxLength
+       * @returns {string}
+       */
+      badLength(fieldName, minLength, maxLength) {
+        return `${fieldName} must be ${minLength} to ${maxLength} characters.`;
+      },
+      /**
+       * @param {string} fieldName
+       * @returns {string}
+       */
+      notSingleLine(fieldName) {
+        return `${fieldName} must be a single line without control characters.`;
+      },
+      /**
+       * @param {string} fieldName
+       * @returns {string}
+       */
+      hasTagChars(fieldName) {
+        return `${fieldName} must not contain < or >.`;
+      },
+      /**
+       * @param {string} fieldName
+       * @returns {string}
+       */
+      notWellFormed(fieldName) {
+        return `${fieldName} must be well-formed text.`;
+      },
+      /**
+       * @param {string} fieldName
+       * @returns {string}
+       */
+      notVisible(fieldName) {
+        return `${fieldName} must hold visible characters.`;
+      },
+    }),
+  }),
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @param {number} maxLength
+   * @returns {string}
+   * @throws {TypeError|RangeError}
+   */
+  checkLine(value, fieldName, maxLength) {
+    const settings = CardEntryRules.Settings;
+    if (typeof value !== 'string') {
+      throw new TypeError(settings.Messages.notString(fieldName));
+    }
+    if (!value.isWellFormed()) {
+      throw new RangeError(settings.Messages.notWellFormed(fieldName));
+    }
+    const trimmed = value.trim();
+    const length = Array.from(trimmed).length;
+    if (length < settings.MinLength || length > maxLength) {
+      throw new RangeError(settings.Messages.badLength(fieldName, settings.MinLength, maxLength));
+    }
+    if (settings.SingleLineViolationPattern.test(trimmed)) {
+      throw new RangeError(settings.Messages.notSingleLine(fieldName));
+    }
+    if (settings.TagCharPattern.test(trimmed)) {
+      throw new RangeError(settings.Messages.hasTagChars(fieldName));
+    }
+    if (!settings.VisibleCharPattern.test(trimmed)) {
+      throw new RangeError(settings.Messages.notVisible(fieldName));
+    }
+    return trimmed;
+  },
+
+  /**
+   * @param {unknown} text
+   * @returns {string}
+   * @throws {TypeError|RangeError}
+   */
+  checkText(text) {
+    return CardEntryRules.checkLine(
+      text,
+      CardEntryRules.Settings.TextField,
+      CardEntryRules.Settings.MaxTextLength,
+    );
+  },
+
+  /**
+   * @param {string} kind
+   * @param {unknown} about
+   * @returns {string | null}
+   * @throws {TypeError|RangeError}
+   */
+  checkAbout(kind, about) {
+    const settings = CardEntryRules.Settings;
+    const isMissing = about === undefined || about === null;
+    if (kind !== EntryKind.Relationship) {
+      if (!isMissing) {
+        throw new RangeError(settings.Messages.AboutOnlyForRelationship);
+      }
+      return null;
+    }
+    if (isMissing) {
+      throw new RangeError(settings.Messages.AboutRequired);
+    }
+    const trimmed = CardEntryRules.checkLine(about, settings.AboutField, settings.MaxAboutLength);
+    if (ScribeText.normaliseName(trimmed).length === 0) {
+      throw new RangeError(settings.Messages.AboutNeedsName);
+    }
+    return trimmed;
+  },
+
+  /**
+   * @param {{aboutName: string, aboutCharacterId: string | null, linked: {name: string, slug: string, aliases: ReadonlyArray<string>} | null}} first
+   * @param {{aboutName: string, aboutCharacterId: string | null, linked: {name: string, slug: string, aliases: ReadonlyArray<string>} | null}} second
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  samePerson(first, second) {
+    const firstName = ScribeText.normaliseName(first.aboutName);
+    const secondName = ScribeText.normaliseName(second.aboutName);
+    if (firstName === secondName) {
+      return true;
+    }
+    if (first.aboutCharacterId !== null && first.aboutCharacterId === second.aboutCharacterId) {
+      return true;
+    }
+    if (first.linked !== null && CardEntryRules.linkedNames(first.linked).includes(secondName)) {
+      return true;
+    }
+    return second.linked !== null && CardEntryRules.linkedNames(second.linked).includes(firstName);
+  },
+
+  /**
+   * @param {{name: string, slug: string, aliases: ReadonlyArray<string>}} linked
+   * @returns {string[]}
+   * @throws {TypeError}
+   */
+  linkedNames(linked) {
+    return [linked.name, linked.slug, ...linked.aliases].map(
+      (candidate) => ScribeText.normaliseName(candidate),
+    );
+  },
+
+  /**
+   * @param {ReadonlyArray<{kind: string, aboutName: string | null, text: string, state: string}>} entries
+   * @returns {string[]}
+   * @throws {RangeError}
+   */
+  requestLines(entries) {
+    const settings = CardEntryRules.Settings;
+    return settings.RequestOrder.flatMap((kind) => entries
+      .filter((entry) => entry.kind === kind && entry.state === EntryState.Current)
+      .map((entry) => {
+        const label = kind === EntryKind.Relationship
+          ? `${settings.RelationshipPrefix}${entry.aboutName}`
+          : EntryKind.label(kind);
+        return `${label}${settings.LineSeparator}${entry.text}`;
+      }));
+  },
+});

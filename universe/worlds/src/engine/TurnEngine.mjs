@@ -18,6 +18,9 @@ import { RequestBudget } from './RequestBudget.mjs';
 import { StorySlice } from './StorySlice.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
 
+const FAILED_INFIX = ' failed: ';
+const EMPTY_NARRATION_SUFFIX = ' returned an empty narration.';
+
 export class TurnEngine {
   static Settings = Object.freeze({
     Phase: Object.freeze({
@@ -43,6 +46,13 @@ export class TurnEngine {
     ParagraphSeparator: '\n\n',
     CommaSpace: ', ',
     SpeakerSeparator: ': ',
+    ZeroBoxesMessage: 'Turn produced zero non-empty boxes.',
+    ZeroBoxesSeparator: ' ',
+    ReasonSeparator: ' | ',
+    NarratorFailedPrefix: `${SpeakerType.label(SpeakerType.Narrator)}${FAILED_INFIX}`,
+    NarratorEmptyText: `${SpeakerType.label(SpeakerType.Narrator)}${EMPTY_NARRATION_SUFFIX}`,
+    FailedInfix: FAILED_INFIX,
+    EmptyReplySuffix: ' returned an empty reply.',
     AbortName: 'AbortError',
     AbortMessage: 'Turn aborted',
     ConflictName: 'ConflictError',
@@ -784,6 +794,12 @@ export class TurnEngine {
 
     const nonArchivedChars = allCharacters.filter((character) => !character.archived);
     const nonArchivedById = new Map(nonArchivedChars.map((character) => [character.id, character]));
+    const entriesByCharacterId = this.#store.loadCurrentCardEntries(
+      campaign.id,
+      nonArchivedChars
+        .filter((character) => character.id !== campaign.playerCharacterId)
+        .map((character) => character.id),
+    );
     const matchedPlayer = campaign.playerCharacterId
       ? nonArchivedById.get(campaign.playerCharacterId)
       : undefined;
@@ -933,6 +949,7 @@ export class TurnEngine {
     const turnsById = new Map(priorTurns.map((turn) => [turn.id, turn]));
     const witnessIdsList = [...nextParticipantSet];
 
+    const failureReasons = [];
     const assistantBeats = [];
     const earlierBoxes = [];
     let anyTruncated = false;
@@ -1061,9 +1078,11 @@ export class TurnEngine {
           nextStreamBeatIndex += 1;
         }
         const errorMessage = narratorError instanceof Error ? narratorError.message : String(narratorError);
+        const narratorWarning = `${engineSettings.NarratorFailedPrefix}${errorMessage}`;
+        failureReasons.push(narratorWarning);
         await this.#emitEvent(emit, engineSettings.Event.Warning, {
           stage: SpendStage.Composer,
-          message: `Narrator failed: ${errorMessage}`,
+          message: narratorWarning,
         });
       }
 
@@ -1075,9 +1094,10 @@ export class TurnEngine {
           if (narratorEmittedDelta) {
             nextStreamBeatIndex += 1;
           }
+          failureReasons.push(engineSettings.NarratorEmptyText);
           await this.#emitEvent(emit, engineSettings.Event.Warning, {
             stage: SpendStage.Composer,
-            message: 'Narrator returned an empty narration.',
+            message: engineSettings.NarratorEmptyText,
           });
         } else {
           nextStreamBeatIndex += 1;
@@ -1155,48 +1175,49 @@ export class TurnEngine {
         ? engineSettings.MainHistoryMaxTurns
         : engineSettings.RecurringHistoryMaxTurns;
 
-      const brainContext = this.#assembleBudgetedContext({
-        roleLabel: character.name,
-        model: brainModel,
-        budget: brainBudget,
-        buildMessages: (storyStateText, historyText) => {
-          return CharacterBrain.buildMessages({
-            campaign,
-            character,
-            card: character.card,
-            playerName,
-            storyState: storyStateText,
-            history: historyText,
-            thisTurn: characterThisTurn,
-            styleText,
-            direction: brainDirection,
-          });
-        },
-        scribeState,
-        viewer: {
-          subjectId: viewerSubjectId,
-          omniscient: false,
-          characterId: character.id,
-        },
-        scene: sliceScene,
-        presentSubjectIds,
-        remoteSubjectIds,
-        namedText: characterNamedText,
-        playerName,
-        turnsById,
-        historyTurns: priorTurns,
-        historyCharacterId: character.id,
-        historyMaxTurns,
-      });
-
       const brainStreamIndex = nextStreamBeatIndex;
       let brainEmittedDelta = false;
       let brainResult = null;
       try {
+        const brainContext = this.#assembleBudgetedContext({
+          roleLabel: character.name,
+          model: brainModel,
+          budget: brainBudget,
+          buildMessages: (storyStateText, historyText) => {
+            return CharacterBrain.buildMessages({
+              campaign,
+              character,
+              card: character.card,
+              entries: entriesByCharacterId.get(character.id),
+              playerName,
+              storyState: storyStateText,
+              history: historyText,
+              thisTurn: characterThisTurn,
+              styleText,
+              direction: brainDirection,
+            });
+          },
+          scribeState,
+          viewer: {
+            subjectId: viewerSubjectId,
+            omniscient: false,
+            characterId: character.id,
+          },
+          scene: sliceScene,
+          presentSubjectIds,
+          remoteSubjectIds,
+          namedText: characterNamedText,
+          playerName,
+          turnsById,
+          historyTurns: priorTurns,
+          historyCharacterId: character.id,
+          historyMaxTurns,
+        });
         brainResult = await CharacterBrain.reply({
           campaign,
           character,
           card: character.card,
+          entries: entriesByCharacterId.get(character.id),
           playerName,
           storyState: brainContext.storyState,
           history: brainContext.history,
@@ -1226,9 +1247,11 @@ export class TurnEngine {
           nextStreamBeatIndex += 1;
         }
         const errorMessage = brainError instanceof Error ? brainError.message : String(brainError);
+        const failedWarning = `${character.name}${engineSettings.FailedInfix}${errorMessage}`;
+        failureReasons.push(failedWarning);
         await this.#emitEvent(emit, engineSettings.Event.Warning, {
           stage: SpendStage.Mind,
-          message: `${character.name} failed: ${errorMessage}`,
+          message: failedWarning,
         });
         continue;
       }
@@ -1240,9 +1263,11 @@ export class TurnEngine {
         if (brainEmittedDelta) {
           nextStreamBeatIndex += 1;
         }
+        const emptyWarning = `${character.name}${engineSettings.EmptyReplySuffix}`;
+        failureReasons.push(emptyWarning);
         await this.#emitEvent(emit, engineSettings.Event.Warning, {
           stage: SpendStage.Mind,
-          message: `${character.name} returned an empty reply.`,
+          message: emptyWarning,
         });
         continue;
       }
@@ -1334,7 +1359,11 @@ export class TurnEngine {
 
     this.#throwIfAborted(signal);
     if (assistantBeats.length === 0) {
-      throw new Error('Turn produced zero non-empty boxes.');
+      throw new Error(
+        failureReasons.length > 0
+          ? `${engineSettings.ZeroBoxesMessage}${engineSettings.ZeroBoxesSeparator}${failureReasons.join(engineSettings.ReasonSeparator)}`
+          : engineSettings.ZeroBoxesMessage,
+      );
     }
 
     const assistantRawText = assistantBeats

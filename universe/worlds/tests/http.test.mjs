@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsConfig } from '../src/config.mjs';
@@ -20,6 +21,8 @@ import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { WorldsServer } from '../src/server.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EntryKind } from '../src/store/enums/EntryKind.mjs';
+import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
@@ -4388,6 +4391,997 @@ describe('GET /api/campaigns/:id/characters search and WorldsApi.listCharacters'
       );
       assert.equal(acceptedRes.status, SEARCH_HTTP.StatusOk);
     }
+  });
+});
+
+describe('Card entry routes and WorldsApi entry methods', () => {
+  const ENTRY_HTTP = Object.freeze({
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    MethodPatch: 'PATCH',
+    MethodPut: 'PUT',
+    MethodDelete: 'DELETE',
+    OriginHeader: 'origin',
+    CsrfHeader: 'x-worlds-csrf',
+    ContentTypeHeader: 'content-type',
+    JsonMime: 'application/json',
+    CampaignsPath: '/api/campaigns',
+    CharactersSegment: 'characters',
+    EntriesSegment: 'entries',
+    HistorySegment: 'history',
+    RetireSegment: 'retire',
+    RestoreSegment: 'restore',
+    KeepSegment: 'keep',
+    CampaignTitle: 'Entry Routes Chronicle',
+    LizeSlug: 'lize',
+    LizeName: 'Lize',
+    GamelSlug: 'gamel',
+    GamelName: 'Gamel',
+    HeroSlug: 'hero',
+    HeroName: 'Hero',
+    FirstText: 'Wants to leave the harbor.',
+    SecondText: 'Wants to stay in the harbor.',
+    EditedText: 'Wants nothing at all.',
+    ThirdText: 'Wants to sail at dawn.',
+    UnknownId: 'unknown-id',
+    InjectionKind: "status'; DROP TABLE card_entries; --",
+    InjectionId: "x' OR '1'='1",
+    InjectionText: "it's 1' OR '1'='1",
+    ExtraKey: 'extra',
+    StrangeKey: 'x',
+    LongText: 'a'.repeat(501),
+    TagText: 'a < b',
+    LineText: 'line one\nline two',
+    GarbageCursor: 'garbage',
+    MalformedBody: '{"kind":',
+    ArrayBody: '[]',
+    EntryKeys: Object.freeze([
+      'aboutCharacterId',
+      'aboutName',
+      'author',
+      'campaignId',
+      'characterId',
+      'createdAt',
+      'hasHistory',
+      'id',
+      'kind',
+      'needsReview',
+      'replacesEntryId',
+      'retiredByRoundCharacterId',
+      'roundCharacterId',
+      'state',
+      'text',
+      'updatedAt',
+    ]),
+    PageKeys: Object.freeze(['items', 'nextCursor', 'total']),
+    Messages: Object.freeze({
+      NotFound: 'Not found.',
+      CampaignNotFoundPrefix: 'Campaign not found: ',
+      LimitRange: 'limit must be an integer between 1 and 50.',
+      BadState: 'state must be "current" or "retired".',
+      EmptyCursor: 'after cursor must not be empty.',
+      BadCursor: 'Invalid pagination cursor.',
+      TextType: 'text must be a string.',
+      TextLength: 'text must be 1 to 500 characters.',
+      TextLine: 'text must be a single line without control characters.',
+      TextTag: 'text must not contain < or >.',
+      AboutRequired: 'about is required for a relationship.',
+      AboutOnly: 'about is only accepted for a relationship.',
+      UnknownKind: 'kind is not a known entry kind.',
+      TextWellFormed: 'text must be well-formed text.',
+      AboutWellFormed: 'about must be well-formed text.',
+      TextVisible: 'text must hold visible characters.',
+      AboutVisible: 'about must hold visible characters.',
+      AboutName: 'about must hold a name.',
+      AboutLine: 'about must be a single line without control characters.',
+      RelationshipTaken: 'Lize already has a relationship entry for Gamel. Edit that one.',
+      UnsupportedExtra: 'Unsupported entry field: extra',
+      UnsupportedKind: 'Unsupported entry field: kind',
+      UnsupportedStrange: 'Unsupported entry field: x',
+      EmptyBody: 'Request body must not be empty.',
+      MalformedBody: 'Malformed JSON request body.',
+      NotObjectBody: 'Request body must be a JSON object.',
+      StatusTaken: 'Lize already has a status entry. Edit that one.',
+      NotCurrent: 'This entry is not current.',
+      NotRetired: 'This entry is not retired.',
+      PlayerNoLorebook: 'The player character has no lorebook.',
+      InFlight: /A campaign operation is already in flight/,
+      MethodNotAllowed: 'Method not allowed.',
+    }),
+    Status: Object.freeze({
+      Ok: 200,
+      Created: 201,
+      BadRequest: 400,
+      Forbidden: 403,
+      NotFound: 404,
+      MethodNotAllowed: 405,
+      Conflict: 409,
+    }),
+    TypeofString: 'string',
+    ForgedOrigin: 'http://evil.example',
+    WrongCsrf: 'wrong',
+    ModelSlots: Object.freeze({
+      director: 'ok/dir',
+      composer: 'ok/comp',
+      main: 'ok/main',
+      recurring: 'ok/rec',
+      scribe: 'ok/scribe',
+    }),
+    HelloText: 'Hello Lize.',
+    HarborLocation: 'Harbor',
+    StoppedMessage: 'stopped',
+    ApiKey: 'sk-entry-http-key',
+    FullPage: 50,
+    LimitQuery: '?limit=1',
+    LimitPrefix: '?limit=',
+    PagedQuery: '?limit=1&after=',
+    StateQuery: '?state=',
+    AfterQuery: '?after=',
+    BadLimits: Object.freeze(['0', '51', 'abc', '-1', '1.5', '']),
+    BadStates: Object.freeze(['replaced', 'all', 'CURRENT', '']),
+    RawBodies: Object.freeze(['null', '5']),
+    UnknownAction: 'unknown-action',
+    LimitParam: 'limit',
+    StateParam: 'state',
+    AfterParam: 'after',
+    MethodSeparator: ' ',
+    PathSeparator: '/',
+    SeparatorText: `a${String.fromCodePoint(0x2028)}b`,
+    ParagraphText: `a${String.fromCodePoint(0x2029)}b`,
+    ZeroWidthText: String.fromCodePoint(0x200b),
+    CombiningMarkText: String.fromCodePoint(0x301),
+    RawHighSurrogateJson: '\\ud800',
+    RawLowSurrogateJson: '\\udc00',
+    RawJsonPrefix: '{"kind":"like","text":"pepper',
+    RawJsonSuffix: '"}',
+    RawAboutJsonPrefix: '{"kind":"relationship","text":"x","about":"Fro',
+    LoneHead: 'ab',
+    LoneTail: 'cd',
+    PunctuationAbout: '.',
+    EmptyText: '',
+    MarkCharacter: 'UPDATE card_entries SET needs_review = 1 WHERE character_id = ?',
+    CountMarks: 'SELECT COUNT(*) AS total FROM card_entries WHERE character_id = ? AND needs_review = 1',
+    PlayerPatch: Object.freeze({ isPlayer: true }),
+  });
+
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @param {{clientHandlers?: Array<unknown>}} [options]
+   * @returns {Promise<{env: object, store: SqliteStore, fake: ReturnType<typeof createFakeModelCatalog>, started: {url: string, port: number, csrfToken: string}, headers: Record<string, string>}>}
+   * @throws {Error}
+   */
+  async function startEntryServer({ clientHandlers = [] } = {}) {
+    const env = createTempEnvironment({ envApiKey: ENTRY_HTTP.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const { client } = createScriptedOpenRouterClient(clientHandlers, { store });
+    const fake = createFakeModelCatalog();
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const headers = {
+      [ENTRY_HTTP.OriginHeader]: started.url,
+      [ENTRY_HTTP.CsrfHeader]: started.csrfToken,
+      [ENTRY_HTTP.ContentTypeHeader]: ENTRY_HTTP.JsonMime,
+    };
+    return { env, store, fake, started, headers };
+  }
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} method
+   * @param {string} pathName
+   * @param {unknown} [body]
+   * @param {Record<string, string> | null} [headerOverride]
+   * @returns {Promise<{status: number, json: any}>}
+   * @throws {Error}
+   * @throws {SyntaxError}
+   */
+  async function requestEntryJson(context, method, pathName, body = undefined, headerOverride = null) {
+    const response = await fetch(`${context.started.url}${pathName}`, {
+      method,
+      headers: headerOverride ?? context.headers,
+      body: typeof body === 'string' || body === undefined ? body : JSON.stringify(body),
+    });
+    const text = await response.text();
+    const contentType = response.headers.get(ENTRY_HTTP.ContentTypeHeader);
+    const json = contentType.startsWith(ENTRY_HTTP.JsonMime) ? JSON.parse(text) : null;
+    return { status: response.status, json };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {...string} tail
+   * @returns {string}
+   */
+  function buildEntriesPath(campaignId, characterId, ...tail) {
+    const base = [
+      ENTRY_HTTP.CampaignsPath,
+      campaignId,
+      ENTRY_HTTP.CharactersSegment,
+      characterId,
+      ENTRY_HTTP.EntriesSegment,
+    ].join(ENTRY_HTTP.PathSeparator);
+    return [base, ...tail].join(ENTRY_HTTP.PathSeparator);
+  }
+
+  /**
+   * @param {object} context
+   * @returns {Promise<{campaignId: string, lize: object, gamel: object, hero: object}>}
+   * @throws {Error}
+   */
+  async function seedEntryRoutes(context) {
+    const created = await requestEntryJson(context, ENTRY_HTTP.MethodPost, ENTRY_HTTP.CampaignsPath, {
+      title: ENTRY_HTTP.CampaignTitle,
+    });
+    assert.equal(created.status, ENTRY_HTTP.Status.Created);
+    const campaignId = created.json.id;
+    const characterPath = `${ENTRY_HTTP.CampaignsPath}/${campaignId}/${ENTRY_HTTP.CharactersSegment}`;
+    const lize = (await requestEntryJson(context, ENTRY_HTTP.MethodPost, characterPath, {
+      slug: ENTRY_HTTP.LizeSlug, name: ENTRY_HTTP.LizeName, tier: CharacterTier.Main, avatarToken: AvatarToken.Rose,
+    })).json;
+    const gamel = (await requestEntryJson(context, ENTRY_HTTP.MethodPost, characterPath, {
+      slug: ENTRY_HTTP.GamelSlug, name: ENTRY_HTTP.GamelName, tier: CharacterTier.Main, avatarToken: AvatarToken.Slate,
+    })).json;
+    const hero = (await requestEntryJson(context, ENTRY_HTTP.MethodPost, characterPath, {
+      slug: ENTRY_HTTP.HeroSlug,
+      name: ENTRY_HTTP.HeroName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Amber,
+    })).json;
+    return { campaignId, lize, gamel, hero };
+  }
+
+  /**
+   * @param {object} context
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {Record<string, unknown>} payload
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async function createEntry(context, campaignId, characterId, payload) {
+    const response = await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodPost,
+      buildEntriesPath(campaignId, characterId),
+      payload,
+    );
+    assert.equal(response.status, ENTRY_HTTP.Status.Created);
+    return response.json;
+  }
+
+  /**
+   * @param {{store: SqliteStore}} context
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null} | null}
+   * @throws {Error}
+   */
+  function listAllEntries(context, campaignId, characterId) {
+    return context.store.listCardEntries(campaignId, characterId, { limit: ENTRY_HTTP.FullPage });
+  }
+
+  /**
+   * @param {{status: number, json: any}} response
+   * @param {number} status
+   * @param {string} message
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertError(response, status, message) {
+    assert.equal(response.status, status);
+    assert.equal(response.json.error, message);
+  }
+
+  it('serves every route with its status and body and returns only the documented fields', async () => {
+    const context = await startEntryServer();
+    const { campaignId, lize } = await seedEntryRoutes(context);
+    const listPath = buildEntriesPath(campaignId, lize.id);
+
+    const empty = await requestEntryJson(context, ENTRY_HTTP.MethodGet, listPath);
+    assert.equal(empty.status, ENTRY_HTTP.Status.Ok);
+    assert.deepEqual(empty.json, { items: [], total: 0, nextCursor: null });
+
+    const created = await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, {
+      kind: EntryKind.Want,
+      text: ENTRY_HTTP.FirstText,
+    });
+    assert.equal(created.status, ENTRY_HTTP.Status.Created);
+    assert.deepEqual(Object.keys(created.json).toSorted(), [...ENTRY_HTTP.EntryKeys]);
+    assert.equal(created.json.kind, EntryKind.Want);
+    assert.equal(created.json.text, ENTRY_HTTP.FirstText);
+    assert.equal(created.json.state, EntryState.Current);
+    assert.equal(created.json.characterId, lize.id);
+    assert.equal(created.json.campaignId, campaignId);
+    assert.equal(created.json.hasHistory, false);
+
+    const relationship = await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, {
+      kind: EntryKind.Relationship,
+      about: ENTRY_HTTP.GamelName,
+      text: ENTRY_HTTP.SecondText,
+    });
+    assert.equal(relationship.status, ENTRY_HTTP.Status.Created);
+    assert.equal(relationship.json.aboutName, ENTRY_HTTP.GamelName);
+    assert.notEqual(relationship.json.aboutCharacterId, null);
+
+    const listed = await requestEntryJson(context, ENTRY_HTTP.MethodGet, listPath);
+    assert.deepEqual(Object.keys(listed.json).toSorted(), [...ENTRY_HTTP.PageKeys]);
+    assert.deepEqual(listed.json.items.map((entry) => entry.kind), [EntryKind.Relationship, EntryKind.Want]);
+    assert.equal(listed.json.total, 2);
+    const firstPage = await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${listPath}${ENTRY_HTTP.LimitQuery}`);
+    assert.equal(firstPage.json.items.length, 1);
+    assert.equal(typeof firstPage.json.nextCursor, ENTRY_HTTP.TypeofString);
+    const secondPage = await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodGet,
+      `${listPath}${ENTRY_HTTP.PagedQuery}${encodeURIComponent(firstPage.json.nextCursor)}`,
+    );
+    assert.deepEqual(secondPage.json.items.map((entry) => entry.id), [created.json.id]);
+    assert.equal(secondPage.json.nextCursor, null);
+
+    const edited = await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodPatch,
+      buildEntriesPath(campaignId, lize.id, created.json.id),
+      { text: ENTRY_HTTP.EditedText },
+    );
+    assert.equal(edited.status, ENTRY_HTTP.Status.Ok);
+    assert.deepEqual(Object.keys(edited.json).toSorted(), [...ENTRY_HTTP.EntryKeys]);
+    assert.equal(edited.json.replacesEntryId, created.json.id);
+    assert.equal(edited.json.hasHistory, true);
+    assert.equal(edited.json.text, ENTRY_HTTP.EditedText);
+
+    const history = await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodGet,
+      buildEntriesPath(campaignId, lize.id, edited.json.id, ENTRY_HTTP.HistorySegment),
+    );
+    assert.equal(history.status, ENTRY_HTTP.Status.Ok);
+    assert.deepEqual(history.json.items.map((entry) => entry.id), [created.json.id]);
+    assert.equal(history.json.total, 1);
+
+    const retired = await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodPost,
+      buildEntriesPath(campaignId, lize.id, edited.json.id, ENTRY_HTTP.RetireSegment),
+    );
+    assert.equal(retired.status, ENTRY_HTTP.Status.Ok);
+    assert.equal(retired.json.state, EntryState.Retired);
+    const retiredList = await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${listPath}${ENTRY_HTTP.StateQuery}${EntryState.Retired}`);
+    assert.deepEqual(retiredList.json.items.map((entry) => entry.id), [edited.json.id]);
+    assert.equal((await requestEntryJson(context, ENTRY_HTTP.MethodGet, listPath)).json.total, 1);
+
+    const restored = await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodPost,
+      buildEntriesPath(campaignId, lize.id, edited.json.id, ENTRY_HTTP.RestoreSegment),
+    );
+    assert.equal(restored.status, ENTRY_HTTP.Status.Ok);
+    assert.equal(restored.json.state, EntryState.Current);
+
+    const kept = await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodPost,
+      buildEntriesPath(campaignId, lize.id, edited.json.id, ENTRY_HTTP.KeepSegment),
+    );
+    assert.equal(kept.status, ENTRY_HTTP.Status.Ok);
+    assert.equal(kept.json.needsReview, false);
+    assert.equal(listAllEntries(context, campaignId, lize.id).total, 2);
+  });
+
+  it('answers 404 for an unknown campaign, character or entry and for an entry of another character', async () => {
+    const context = await startEntryServer();
+    const { campaignId, lize, gamel } = await seedEntryRoutes(context);
+    const entry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText });
+    const knownBody = { kind: EntryKind.Want, text: ENTRY_HTTP.SecondText };
+    const targets = [
+      { campaign: ENTRY_HTTP.UnknownId, character: lize.id, entry: entry.id },
+      { campaign: campaignId, character: ENTRY_HTTP.UnknownId, entry: entry.id },
+      { campaign: campaignId, character: gamel.id, entry: entry.id },
+      { campaign: campaignId, character: lize.id, entry: ENTRY_HTTP.UnknownId },
+      { campaign: campaignId, character: lize.id, entry: ENTRY_HTTP.InjectionId },
+      { campaign: campaignId, character: ENTRY_HTTP.InjectionId, entry: entry.id },
+    ];
+    for (const target of targets) {
+      const base = buildEntriesPath(target.campaign, target.character);
+      const entryPath = buildEntriesPath(target.campaign, target.character, encodeURIComponent(target.entry));
+      const historyPath = `${entryPath}/${ENTRY_HTTP.HistorySegment}`;
+      const responses = [
+        await requestEntryJson(context, ENTRY_HTTP.MethodPatch, entryPath, { text: ENTRY_HTTP.EditedText }),
+        await requestEntryJson(context, ENTRY_HTTP.MethodPatch, entryPath, { [ENTRY_HTTP.ExtraKey]: 1 }),
+        await requestEntryJson(context, ENTRY_HTTP.MethodPatch, entryPath, ENTRY_HTTP.MalformedBody),
+        await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${entryPath}/${ENTRY_HTTP.RetireSegment}`),
+        await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${entryPath}/${ENTRY_HTTP.RestoreSegment}`),
+        await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${entryPath}/${ENTRY_HTTP.KeepSegment}`, {
+          [ENTRY_HTTP.StrangeKey]: 1,
+        }),
+        await requestEntryJson(context, ENTRY_HTTP.MethodGet, historyPath),
+        await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${historyPath}${ENTRY_HTTP.LimitPrefix}${ENTRY_HTTP.BadLimits[0]}`),
+        await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${historyPath}${ENTRY_HTTP.AfterQuery}${ENTRY_HTTP.GarbageCursor}`),
+      ];
+      if (target.entry === entry.id && target.character !== gamel.id) {
+        responses.push(await requestEntryJson(context, ENTRY_HTTP.MethodGet, base));
+        responses.push(await requestEntryJson(context, ENTRY_HTTP.MethodPost, base, knownBody));
+        responses.push(await requestEntryJson(context, ENTRY_HTTP.MethodPost, base, { [ENTRY_HTTP.ExtraKey]: 1 }));
+        responses.push(await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${base}${ENTRY_HTTP.StateQuery}${ENTRY_HTTP.BadStates[0]}`));
+        responses.push(await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${base}${ENTRY_HTTP.LimitPrefix}${ENTRY_HTTP.BadLimits[0]}`));
+        responses.push(await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${base}${ENTRY_HTTP.AfterQuery}${ENTRY_HTTP.GarbageCursor}`));
+      }
+      const expectedMessage = target.campaign === ENTRY_HTTP.UnknownId
+        ? `${ENTRY_HTTP.Messages.CampaignNotFoundPrefix}${ENTRY_HTTP.UnknownId}`
+        : ENTRY_HTTP.Messages.NotFound;
+      for (const response of responses) {
+        assertError(response, ENTRY_HTTP.Status.NotFound, expectedMessage);
+      }
+    }
+    assert.equal(listAllEntries(context, campaignId, lize.id).total, 1);
+    assert.equal(listAllEntries(context, campaignId, gamel.id).total, 0);
+  });
+
+  it('answers 400 with the message for bad queries, bodies, keys, kinds and text', async () => {
+    const context = await startEntryServer();
+    const { campaignId, lize } = await seedEntryRoutes(context);
+    const entry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText });
+    const listPath = buildEntriesPath(campaignId, lize.id);
+    const entryPath = buildEntriesPath(campaignId, lize.id, entry.id);
+    const messages = ENTRY_HTTP.Messages;
+    const badRequest = ENTRY_HTTP.Status.BadRequest;
+
+    const historyPath = `${entryPath}/${ENTRY_HTTP.HistorySegment}`;
+
+    for (const limit of ENTRY_HTTP.BadLimits) {
+      assertError(
+        await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${listPath}${ENTRY_HTTP.LimitPrefix}${limit}`),
+        badRequest,
+        messages.LimitRange,
+      );
+      assertError(
+        await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${historyPath}${ENTRY_HTTP.LimitPrefix}${limit}`),
+        badRequest,
+        messages.LimitRange,
+      );
+    }
+    for (const state of ENTRY_HTTP.BadStates) {
+      assertError(
+        await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${listPath}${ENTRY_HTTP.StateQuery}${state}`),
+        badRequest,
+        messages.BadState,
+      );
+    }
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${listPath}${ENTRY_HTTP.AfterQuery}`),
+      badRequest,
+      messages.EmptyCursor,
+    );
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${listPath}${ENTRY_HTTP.AfterQuery}${ENTRY_HTTP.GarbageCursor}`),
+      badRequest,
+      messages.BadCursor,
+    );
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${historyPath}${ENTRY_HTTP.AfterQuery}${ENTRY_HTTP.GarbageCursor}`),
+      badRequest,
+      messages.BadCursor,
+    );
+
+    const bodies = [
+      { send: { kind: EntryKind.Want }, message: messages.TextType },
+      { send: { kind: EntryKind.Want, text: ENTRY_HTTP.EmptyText }, message: messages.TextLength },
+      { send: { kind: EntryKind.Want, text: ENTRY_HTTP.SeparatorText }, message: messages.TextLine },
+      { send: { kind: EntryKind.Want, text: ENTRY_HTTP.ParagraphText }, message: messages.TextLine },
+      { send: { kind: EntryKind.Want, text: ENTRY_HTTP.ZeroWidthText }, message: messages.TextVisible },
+      {
+        send: { kind: EntryKind.Relationship, about: ENTRY_HTTP.SeparatorText, text: ENTRY_HTTP.FirstText },
+        message: messages.AboutLine,
+      },
+      {
+        send: { kind: EntryKind.Relationship, about: ENTRY_HTTP.ZeroWidthText, text: ENTRY_HTTP.FirstText },
+        message: messages.AboutVisible,
+      },
+      {
+        send: { kind: EntryKind.Relationship, about: ENTRY_HTTP.PunctuationAbout, text: ENTRY_HTTP.FirstText },
+        message: messages.AboutName,
+      },
+      { send: { kind: EntryKind.Want, text: ENTRY_HTTP.LongText }, message: messages.TextLength },
+      { send: { kind: EntryKind.Want, text: ENTRY_HTTP.LineText }, message: messages.TextLine },
+      { send: { kind: EntryKind.Want, text: ENTRY_HTTP.TagText }, message: messages.TextTag },
+      { send: { kind: EntryKind.Want, text: 5 }, message: messages.TextType },
+      { send: { kind: EntryKind.Relationship, text: ENTRY_HTTP.FirstText }, message: messages.AboutRequired },
+      { send: { kind: EntryKind.Want, about: ENTRY_HTTP.GamelName, text: ENTRY_HTTP.FirstText }, message: messages.AboutOnly },
+      { send: { text: ENTRY_HTTP.FirstText }, message: messages.UnknownKind },
+      { send: { kind: ENTRY_HTTP.InjectionKind, text: ENTRY_HTTP.FirstText }, message: messages.UnknownKind },
+      { send: { kind: 5, text: ENTRY_HTTP.FirstText }, message: messages.UnknownKind },
+      { send: { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText, [ENTRY_HTTP.ExtraKey]: 1 }, message: messages.UnsupportedExtra },
+    ];
+    for (const body of bodies) {
+      assertError(await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, body.send), badRequest, body.message);
+    }
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPatch, entryPath, { text: ENTRY_HTTP.EditedText, kind: EntryKind.Like }),
+      badRequest,
+      messages.UnsupportedKind,
+    );
+    assertError(await requestEntryJson(context, ENTRY_HTTP.MethodPatch, entryPath, {}), badRequest, messages.TextType);
+    assertError(await requestEntryJson(context, ENTRY_HTTP.MethodPatch, entryPath, { text: ENTRY_HTTP.LongText }), badRequest, messages.TextLength);
+    for (const segment of [ENTRY_HTTP.RetireSegment, ENTRY_HTTP.RestoreSegment, ENTRY_HTTP.KeepSegment]) {
+      assertError(
+        await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${entryPath}/${segment}`, { [ENTRY_HTTP.StrangeKey]: 1 }),
+        badRequest,
+        messages.UnsupportedStrange,
+      );
+    }
+    for (const rawBody of [ENTRY_HTTP.MalformedBody, ENTRY_HTTP.ArrayBody, ...ENTRY_HTTP.RawBodies]) {
+      for (const [method, pathName] of [[ENTRY_HTTP.MethodPost, listPath], [ENTRY_HTTP.MethodPatch, entryPath]]) {
+        const response = await requestEntryJson(context, method, pathName, rawBody);
+        assert.equal(response.status, badRequest);
+        assert.equal(
+          response.json.error,
+          rawBody === ENTRY_HTTP.MalformedBody ? messages.MalformedBody : messages.NotObjectBody,
+        );
+      }
+    }
+    for (const [method, pathName] of [[ENTRY_HTTP.MethodPost, listPath], [ENTRY_HTTP.MethodPatch, entryPath]]) {
+      assertError(await requestEntryJson(context, method, pathName), badRequest, messages.EmptyBody);
+    }
+    const stored = listAllEntries(context, campaignId, lize.id);
+    assert.equal(stored.total, 1);
+    assert.equal(stored.items[0].text, ENTRY_HTTP.FirstText);
+    assert.equal(
+      (await createEntry(context, campaignId, lize.id, { kind: EntryKind.Like, text: ENTRY_HTTP.InjectionText })).text,
+      ENTRY_HTTP.InjectionText,
+    );
+  });
+
+  it('answers 400 for raw JSON text or person with a lone surrogate and for a mark-only text', async () => {
+    const context = await startEntryServer();
+    const { campaignId, lize } = await seedEntryRoutes(context);
+    const listPath = buildEntriesPath(campaignId, lize.id);
+    const messages = ENTRY_HTTP.Messages;
+    for (const lone of [ENTRY_HTTP.RawHighSurrogateJson, ENTRY_HTTP.RawLowSurrogateJson]) {
+      const placements = [
+        `${lone}${ENTRY_HTTP.LoneHead}${ENTRY_HTTP.LoneTail}`,
+        `${ENTRY_HTTP.LoneHead}${lone}${ENTRY_HTTP.LoneTail}`,
+        `${ENTRY_HTTP.LoneHead}${ENTRY_HTTP.LoneTail}${lone}`,
+      ];
+      for (const placement of placements) {
+        assertError(
+          await requestEntryJson(
+            context,
+            ENTRY_HTTP.MethodPost,
+            listPath,
+            `${ENTRY_HTTP.RawJsonPrefix}${placement}${ENTRY_HTTP.RawJsonSuffix}`,
+          ),
+          ENTRY_HTTP.Status.BadRequest,
+          messages.TextWellFormed,
+        );
+        assertError(
+          await requestEntryJson(
+            context,
+            ENTRY_HTTP.MethodPost,
+            listPath,
+            `${ENTRY_HTTP.RawAboutJsonPrefix}${placement}${ENTRY_HTTP.RawJsonSuffix}`,
+          ),
+          ENTRY_HTTP.Status.BadRequest,
+          messages.AboutWellFormed,
+        );
+      }
+    }
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, {
+        kind: EntryKind.Want,
+        text: ENTRY_HTTP.CombiningMarkText,
+      }),
+      ENTRY_HTTP.Status.BadRequest,
+      messages.TextVisible,
+    );
+    assert.equal(listAllEntries(context, campaignId, lize.id).total, 0);
+  });
+
+  it('answers 409 for a taken slot, a wrong state and the player, and 405 for other methods', async () => {
+    const context = await startEntryServer();
+    const { campaignId, lize, hero } = await seedEntryRoutes(context);
+    const messages = ENTRY_HTTP.Messages;
+    const conflict = ENTRY_HTTP.Status.Conflict;
+    const listPath = buildEntriesPath(campaignId, lize.id);
+    const status = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Status, text: ENTRY_HTTP.FirstText });
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, { kind: EntryKind.Status, text: ENTRY_HTTP.SecondText }),
+      conflict,
+      messages.StatusTaken,
+    );
+    const statusPath = buildEntriesPath(campaignId, lize.id, status.id);
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${statusPath}/${ENTRY_HTTP.RestoreSegment}`),
+      conflict,
+      messages.NotRetired,
+    );
+    assert.equal(
+      (await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${statusPath}/${ENTRY_HTTP.RetireSegment}`)).status,
+      ENTRY_HTTP.Status.Ok,
+    );
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${statusPath}/${ENTRY_HTTP.RetireSegment}`),
+      conflict,
+      messages.NotCurrent,
+    );
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPatch, statusPath, { text: ENTRY_HTTP.EditedText }),
+      conflict,
+      messages.NotCurrent,
+    );
+    assert.equal(
+      (await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${statusPath}/${ENTRY_HTTP.KeepSegment}`)).status,
+      ENTRY_HTTP.Status.Ok,
+    );
+
+    const heroPath = buildEntriesPath(campaignId, hero.id);
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPost, heroPath, { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText }),
+      conflict,
+      messages.PlayerNoLorebook,
+    );
+    assert.equal((await requestEntryJson(context, ENTRY_HTTP.MethodGet, heroPath)).status, ENTRY_HTTP.Status.Ok);
+    assert.equal(context.store.listCardEntries(campaignId, hero.id).total, 0);
+
+    const methodChecks = [
+      [ENTRY_HTTP.MethodPut, listPath],
+      [ENTRY_HTTP.MethodDelete, listPath],
+      [ENTRY_HTTP.MethodPatch, listPath],
+      [ENTRY_HTTP.MethodGet, statusPath],
+      [ENTRY_HTTP.MethodPost, statusPath],
+      [ENTRY_HTTP.MethodDelete, statusPath],
+      [ENTRY_HTTP.MethodGet, `${statusPath}/${ENTRY_HTTP.RetireSegment}`],
+      [ENTRY_HTTP.MethodPatch, `${statusPath}/${ENTRY_HTTP.RestoreSegment}`],
+      [ENTRY_HTTP.MethodDelete, `${statusPath}/${ENTRY_HTTP.KeepSegment}`],
+      [ENTRY_HTTP.MethodPost, `${statusPath}/${ENTRY_HTTP.HistorySegment}`],
+    ];
+    for (const [method, pathName] of methodChecks) {
+      assertError(
+        await requestEntryJson(context, method, pathName),
+        ENTRY_HTTP.Status.MethodNotAllowed,
+        messages.MethodNotAllowed,
+      );
+    }
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${statusPath}/${ENTRY_HTTP.UnknownAction}`),
+      ENTRY_HTTP.Status.NotFound,
+      messages.NotFound,
+    );
+  });
+
+  /**
+   * @param {{env: {config: {dbPath: string}}}} context
+   * @param {string} characterId
+   * @returns {void}
+   * @throws {Error}
+   */
+  function markCharacterEntries(context, characterId) {
+    const rawDb = new DatabaseSync(context.env.config.dbPath);
+    try {
+      rawDb.prepare(ENTRY_HTTP.MarkCharacter).run(characterId);
+    } finally {
+      rawDb.close();
+    }
+  }
+
+  /**
+   * @param {{env: {config: {dbPath: string}}}} context
+   * @param {string} characterId
+   * @returns {number}
+   * @throws {Error}
+   */
+  function countMarkedEntries(context, characterId) {
+    const rawDb = new DatabaseSync(context.env.config.dbPath);
+    try {
+      return Number(rawDb.prepare(ENTRY_HTTP.CountMarks).get(characterId).total);
+    } finally {
+      rawDb.close();
+    }
+  }
+
+  it('refuses a second relationship for the same person and applies the player rule over HTTP', async () => {
+    const context = await startEntryServer();
+    const { campaignId, lize, gamel } = await seedEntryRoutes(context);
+    const messages = ENTRY_HTTP.Messages;
+    const listPath = buildEntriesPath(campaignId, lize.id);
+    await createEntry(context, campaignId, lize.id, {
+      kind: EntryKind.Relationship,
+      about: ENTRY_HTTP.GamelName,
+      text: ENTRY_HTTP.FirstText,
+    });
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, {
+        kind: EntryKind.Relationship,
+        about: ENTRY_HTTP.GamelName,
+        text: ENTRY_HTTP.SecondText,
+      }),
+      ENTRY_HTTP.Status.Conflict,
+      messages.RelationshipTaken,
+    );
+    const wantEntry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText });
+    const likeEntry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Like, text: ENTRY_HTTP.FirstText });
+    const retiredEntry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Trait, text: ENTRY_HTTP.FirstText });
+    const retiredPath = buildEntriesPath(campaignId, lize.id, retiredEntry.id);
+    assert.equal(
+      (await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${retiredPath}/${ENTRY_HTTP.RetireSegment}`)).status,
+      ENTRY_HTTP.Status.Ok,
+    );
+    const gamelEntry = await createEntry(context, campaignId, gamel.id, { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText });
+    markCharacterEntries(context, lize.id);
+    markCharacterEntries(context, gamel.id);
+
+    const characterPath = `${ENTRY_HTTP.CampaignsPath}/${campaignId}/${ENTRY_HTTP.CharactersSegment}/${lize.id}`;
+    assert.equal(
+      (await requestEntryJson(context, ENTRY_HTTP.MethodPatch, characterPath, { ...ENTRY_HTTP.PlayerPatch })).status,
+      ENTRY_HTTP.Status.Ok,
+    );
+    assert.equal(countMarkedEntries(context, lize.id), 0);
+    assert.equal(countMarkedEntries(context, gamel.id), 1);
+
+    const wantPath = buildEntriesPath(campaignId, lize.id, wantEntry.id);
+    const conflict = ENTRY_HTTP.Status.Conflict;
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPatch, wantPath, { text: ENTRY_HTTP.EditedText }),
+      conflict,
+      messages.PlayerNoLorebook,
+    );
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${retiredPath}/${ENTRY_HTTP.RestoreSegment}`),
+      conflict,
+      messages.PlayerNoLorebook,
+    );
+    assertError(
+      await requestEntryJson(context, ENTRY_HTTP.MethodPost, listPath, { kind: EntryKind.Trait, text: ENTRY_HTTP.SecondText }),
+      conflict,
+      messages.PlayerNoLorebook,
+    );
+    assert.equal(
+      (await requestEntryJson(context, ENTRY_HTTP.MethodPost, `${wantPath}/${ENTRY_HTTP.KeepSegment}`)).status,
+      ENTRY_HTTP.Status.Ok,
+    );
+    const retiredLike = await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodPost,
+      `${buildEntriesPath(campaignId, lize.id, likeEntry.id)}/${ENTRY_HTTP.RetireSegment}`,
+    );
+    assert.equal(retiredLike.status, ENTRY_HTTP.Status.Ok);
+    assert.equal(retiredLike.json.state, EntryState.Retired);
+
+    const campaignPatch = await requestEntryJson(context, ENTRY_HTTP.MethodPatch, `${ENTRY_HTTP.CampaignsPath}/${campaignId}`, {
+      playerCharacterId: gamel.id,
+    });
+    assert.equal(campaignPatch.status, ENTRY_HTTP.Status.Ok);
+    assert.equal(countMarkedEntries(context, gamel.id), 0);
+    assert.equal(context.store.listCardEntries(campaignId, gamel.id).items[0].id, gamelEntry.id);
+  });
+
+  it('refuses a missing or wrong origin and CSRF token on every mutation and writes nothing', async () => {
+    const context = await startEntryServer();
+    const { campaignId, lize } = await seedEntryRoutes(context);
+    const entry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText });
+    const retiredEntry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Like, text: ENTRY_HTTP.FirstText });
+    await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodPost,
+      buildEntriesPath(campaignId, lize.id, retiredEntry.id, ENTRY_HTTP.RetireSegment),
+    );
+    const entryPath = buildEntriesPath(campaignId, lize.id, entry.id);
+    const mutations = [
+      [ENTRY_HTTP.MethodPost, buildEntriesPath(campaignId, lize.id), { kind: EntryKind.Trait, text: ENTRY_HTTP.FirstText }],
+      [ENTRY_HTTP.MethodPatch, entryPath, { text: ENTRY_HTTP.EditedText }],
+      [ENTRY_HTTP.MethodPost, `${entryPath}/${ENTRY_HTTP.RetireSegment}`, undefined],
+      [ENTRY_HTTP.MethodPost, buildEntriesPath(campaignId, lize.id, retiredEntry.id, ENTRY_HTTP.RestoreSegment), undefined],
+      [ENTRY_HTTP.MethodPost, `${entryPath}/${ENTRY_HTTP.KeepSegment}`, undefined],
+    ];
+    const badHeaders = [
+      { [ENTRY_HTTP.ContentTypeHeader]: ENTRY_HTTP.JsonMime },
+      { [ENTRY_HTTP.ContentTypeHeader]: ENTRY_HTTP.JsonMime, [ENTRY_HTTP.OriginHeader]: context.started.url },
+      { [ENTRY_HTTP.ContentTypeHeader]: ENTRY_HTTP.JsonMime, [ENTRY_HTTP.CsrfHeader]: context.started.csrfToken },
+      {
+        [ENTRY_HTTP.ContentTypeHeader]: ENTRY_HTTP.JsonMime,
+        [ENTRY_HTTP.OriginHeader]: ENTRY_HTTP.ForgedOrigin,
+        [ENTRY_HTTP.CsrfHeader]: context.started.csrfToken,
+      },
+      {
+        [ENTRY_HTTP.ContentTypeHeader]: ENTRY_HTTP.JsonMime,
+        [ENTRY_HTTP.OriginHeader]: context.started.url,
+        [ENTRY_HTTP.CsrfHeader]: ENTRY_HTTP.WrongCsrf,
+      },
+    ];
+    for (const [method, pathName, body] of mutations) {
+      for (const headers of badHeaders) {
+        const response = await fetch(`${context.started.url}${pathName}`, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        await response.text();
+        assert.equal(response.status, ENTRY_HTTP.Status.Forbidden);
+      }
+    }
+    const current = listAllEntries(context, campaignId, lize.id);
+    assert.deepEqual(current.items.map((item) => item.id), [entry.id]);
+    assert.equal(current.items[0].text, ENTRY_HTTP.FirstText);
+    assert.equal(context.store.listCardEntries(campaignId, lize.id, { state: EntryState.Retired }).total, 1);
+  });
+
+  it('refuses every mutation with 409 while a turn is in flight and still serves reads', async () => {
+    const gate = createGate();
+    let signalDirectorStarted = null;
+    const directorStarted = new Promise((resolve) => {
+      signalDirectorStarted = resolve;
+    });
+    const context = await startEntryServer({
+      clientHandlers: [
+        async () => {
+          signalDirectorStarted();
+          await gate.promise;
+          return new Response(JSON.stringify({ error: { message: ENTRY_HTTP.StoppedMessage } }), {
+            status: ENTRY_HTTP.Status.BadRequest,
+          });
+        },
+      ],
+    });
+    await context.fake.catalog.listModels();
+    context.store.updateSettings({ models: { ...ENTRY_HTTP.ModelSlots } });
+    const { campaignId, lize, hero } = await seedEntryRoutes(context);
+    const entry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText });
+    const retiredEntry = await createEntry(context, campaignId, lize.id, { kind: EntryKind.Like, text: ENTRY_HTTP.FirstText });
+    await requestEntryJson(
+      context,
+      ENTRY_HTTP.MethodPost,
+      buildEntriesPath(campaignId, lize.id, retiredEntry.id, ENTRY_HTTP.RetireSegment),
+    );
+    assert.equal((await requestEntryJson(context, ENTRY_HTTP.MethodPatch, `${ENTRY_HTTP.CampaignsPath}/${campaignId}`, {
+      sceneState: { presentIds: [hero.id, lize.id], location: ENTRY_HTTP.HarborLocation },
+    })).status, ENTRY_HTTP.Status.Ok);
+
+    const turnPending = fetch(`${context.started.url}${ENTRY_HTTP.CampaignsPath}/${campaignId}/turns`, {
+      method: ENTRY_HTTP.MethodPost,
+      headers: context.headers,
+      body: JSON.stringify({ text: ENTRY_HTTP.HelloText, mode: TurnMode.Normal }),
+    });
+    await directorStarted;
+
+    const entryPath = buildEntriesPath(campaignId, lize.id, entry.id);
+    const busyRequests = [
+      [ENTRY_HTTP.MethodPost, buildEntriesPath(campaignId, lize.id), { kind: EntryKind.Trait, text: ENTRY_HTTP.FirstText }],
+      [ENTRY_HTTP.MethodPatch, entryPath, { text: ENTRY_HTTP.EditedText }],
+      [ENTRY_HTTP.MethodPost, `${entryPath}/${ENTRY_HTTP.RetireSegment}`, undefined],
+      [ENTRY_HTTP.MethodPost, buildEntriesPath(campaignId, lize.id, retiredEntry.id, ENTRY_HTTP.RestoreSegment), undefined],
+      [ENTRY_HTTP.MethodPost, `${entryPath}/${ENTRY_HTTP.KeepSegment}`, undefined],
+    ];
+    for (const [method, pathName, body] of busyRequests) {
+      const busy = await requestEntryJson(context, method, pathName, body);
+      assert.equal(busy.status, ENTRY_HTTP.Status.Conflict);
+      assert.match(busy.json.error, ENTRY_HTTP.Messages.InFlight);
+    }
+    const listed = await requestEntryJson(context, ENTRY_HTTP.MethodGet, buildEntriesPath(campaignId, lize.id));
+    assert.equal(listed.status, ENTRY_HTTP.Status.Ok);
+    assert.deepEqual(listed.json.items.map((item) => item.id), [entry.id]);
+    assert.equal(listed.json.items[0].text, ENTRY_HTTP.FirstText);
+    assert.equal(
+      (await requestEntryJson(context, ENTRY_HTTP.MethodGet, `${entryPath}/${ENTRY_HTTP.HistorySegment}`)).status,
+      ENTRY_HTTP.Status.Ok,
+    );
+
+    gate.open();
+    const turnResponse = await turnPending;
+    await turnResponse.text();
+  });
+
+  it('calls the documented routes from every WorldsApi entry method and surfaces the server message', async () => {
+    const context = await startEntryServer();
+    const { campaignId, lize } = await seedEntryRoutes(context);
+    const recorded = [];
+    const api = new WorldsApi({
+      baseUrl: context.started.url,
+      csrfToken: context.started.csrfToken,
+      /**
+       * @param {string | URL | Request} requestUrl
+       * @param {RequestInit} [requestInit]
+       * @returns {Promise<Response>}
+       * @throws {Error}
+       */
+      fetchImpl: async (requestUrl, requestInit) => {
+        recorded.push({ url: new URL(String(requestUrl)), method: requestInit.method });
+        return await globalThis.fetch(requestUrl, {
+          ...requestInit,
+          headers: { ...requestInit.headers, [ENTRY_HTTP.OriginHeader]: context.started.url },
+        });
+      },
+    });
+    const created = await api.createCardEntry(campaignId, lize.id, { kind: EntryKind.Want, text: ENTRY_HTTP.FirstText });
+    assert.equal(created.kind, EntryKind.Want);
+    const listed = await api.listCardEntries(campaignId, lize.id, { limit: 5 });
+    assert.deepEqual(listed.items.map((entry) => entry.id), [created.id]);
+    const edited = await api.editCardEntry(campaignId, lize.id, created.id, { text: ENTRY_HTTP.EditedText });
+    assert.equal(edited.replacesEntryId, created.id);
+    const history = await api.listCardEntryHistory(campaignId, lize.id, edited.id, { limit: 5 });
+    assert.deepEqual(history.items.map((entry) => entry.id), [created.id]);
+    assert.equal((await api.retireCardEntry(campaignId, lize.id, edited.id)).state, EntryState.Retired);
+    const retiredList = await api.listCardEntries(campaignId, lize.id, { state: EntryState.Retired });
+    assert.deepEqual(retiredList.items.map((entry) => entry.id), [edited.id]);
+    assert.equal((await api.restoreCardEntry(campaignId, lize.id, edited.id)).state, EntryState.Current);
+    assert.equal((await api.keepCardEntry(campaignId, lize.id, edited.id)).needsReview, false);
+
+    const entriesPath = buildEntriesPath(campaignId, lize.id);
+    /**
+     * @param {string} method
+     * @param {...string} tail
+     * @returns {string}
+     */
+    const expectedCall = (method, ...tail) => [method, [ENTRY_HTTP.EmptyText].concat(tail).join(ENTRY_HTTP.PathSeparator)]
+      .join(ENTRY_HTTP.MethodSeparator);
+    assert.deepEqual(
+      recorded.map((call) => `${call.method}${ENTRY_HTTP.MethodSeparator}${call.url.pathname.slice(entriesPath.length)}`),
+      [
+        `${ENTRY_HTTP.MethodPost}${ENTRY_HTTP.MethodSeparator}`,
+        `${ENTRY_HTTP.MethodGet}${ENTRY_HTTP.MethodSeparator}`,
+        expectedCall(ENTRY_HTTP.MethodPatch, created.id),
+        expectedCall(ENTRY_HTTP.MethodGet, edited.id, ENTRY_HTTP.HistorySegment),
+        expectedCall(ENTRY_HTTP.MethodPost, edited.id, ENTRY_HTTP.RetireSegment),
+        `${ENTRY_HTTP.MethodGet}${ENTRY_HTTP.MethodSeparator}`,
+        expectedCall(ENTRY_HTTP.MethodPost, edited.id, ENTRY_HTTP.RestoreSegment),
+        expectedCall(ENTRY_HTTP.MethodPost, edited.id, ENTRY_HTTP.KeepSegment),
+      ],
+    );
+    assert.equal(recorded[1].url.searchParams.get(ENTRY_HTTP.LimitParam), String(5));
+    assert.equal(recorded[1].url.searchParams.get(ENTRY_HTTP.StateParam), EntryState.Current);
+    assert.equal(recorded[5].url.searchParams.get(ENTRY_HTTP.StateParam), EntryState.Retired);
+    assert.equal(recorded[3].url.searchParams.get(ENTRY_HTTP.LimitParam), String(5));
+
+    const second = await api.createCardEntry(campaignId, lize.id, { kind: EntryKind.Want, text: ENTRY_HTTP.SecondText });
+    const firstPage = await api.listCardEntries(campaignId, lize.id, { limit: 1 });
+    assert.deepEqual(firstPage.items.map((entry) => entry.id), [edited.id]);
+    const secondPage = await api.listCardEntries(campaignId, lize.id, {
+      limit: 1,
+      after: firstPage.nextCursor,
+    });
+    assert.deepEqual(secondPage.items.map((entry) => entry.id), [second.id]);
+    assert.equal(recorded.at(-1).url.searchParams.get(ENTRY_HTTP.AfterParam), firstPage.nextCursor);
+
+    const latest = await api.editCardEntry(campaignId, lize.id, edited.id, { text: ENTRY_HTTP.ThirdText });
+    const historyFirst = await api.listCardEntryHistory(campaignId, lize.id, latest.id, { limit: 1 });
+    assert.deepEqual(historyFirst.items.map((entry) => entry.id), [edited.id]);
+    const historySecond = await api.listCardEntryHistory(campaignId, lize.id, latest.id, {
+      limit: 1,
+      after: historyFirst.nextCursor,
+    });
+    assert.deepEqual(historySecond.items.map((entry) => entry.id), [created.id]);
+    assert.equal(recorded.at(-1).url.searchParams.get(ENTRY_HTTP.AfterParam), historyFirst.nextCursor);
+
+    await assert.rejects(
+      api.createCardEntry(campaignId, lize.id, { kind: EntryKind.Want, text: ENTRY_HTTP.LongText }),
+      (error) => error.statusCode === ENTRY_HTTP.Status.BadRequest && error.message === ENTRY_HTTP.Messages.TextLength,
+    );
+    await assert.rejects(
+      api.retireCardEntry(campaignId, lize.id, ENTRY_HTTP.UnknownId),
+      (error) => error.statusCode === ENTRY_HTTP.Status.NotFound && error.message === ENTRY_HTTP.Messages.NotFound,
+    );
+    await assert.rejects(
+      api.restoreCardEntry(campaignId, lize.id, edited.id),
+      (error) => error.statusCode === ENTRY_HTTP.Status.Conflict && error.message === ENTRY_HTTP.Messages.NotRetired,
+    );
   });
 });
 

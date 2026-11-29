@@ -143,6 +143,20 @@ export const CardEntryRules = Object.freeze({
   },
 
   /**
+   * @param {string} about
+   * @returns {string | null}
+   * @throws {TypeError}
+   */
+  findAboutProblem(about) {
+    const settings = CardEntryRules.Settings;
+    const lineProblem = CardEntryRules.findLineProblem(about, settings.AboutField, settings.MaxAboutLength);
+    if (lineProblem !== null) {
+      return lineProblem;
+    }
+    return ScribeText.normaliseName(about.trim()).length === 0 ? settings.Messages.AboutNeedsName : null;
+  },
+
+  /**
    * @param {string} kind
    * @param {unknown} about
    * @returns {string | null}
@@ -160,11 +174,14 @@ export const CardEntryRules = Object.freeze({
     if (isMissing) {
       throw new RangeError(settings.Messages.AboutRequired);
     }
-    const trimmed = CardEntryRules.checkLine(about, settings.AboutField, settings.MaxAboutLength);
-    if (ScribeText.normaliseName(trimmed).length === 0) {
-      throw new RangeError(settings.Messages.AboutNeedsName);
+    if (typeof about !== 'string') {
+      throw new TypeError(settings.Messages.notString(settings.AboutField));
     }
-    return trimmed;
+    const problem = CardEntryRules.findAboutProblem(about);
+    if (problem !== null) {
+      throw new RangeError(problem);
+    }
+    return about.trim();
   },
 
   /**
@@ -197,6 +214,18 @@ export const CardEntryRules = Object.freeze({
     return [linked.name, linked.slug, ...linked.aliases].map(
       (candidate) => ScribeText.normaliseName(candidate),
     );
+  },
+
+  /**
+   * @param {ReadonlyArray<{id: string, name: string, slug: string, aliases: ReadonlyArray<string>}>} cast
+   * @param {string} aboutName
+   * @returns {{id: string, name: string, slug: string, aliases: ReadonlyArray<string>} | null}
+   * @throws {TypeError}
+   */
+  findLinked(cast, aboutName) {
+    const normalisedAbout = ScribeText.normaliseName(aboutName);
+    const matches = cast.filter((member) => CardEntryRules.linkedNames(member).includes(normalisedAbout));
+    return matches.length === 1 ? matches[0] : null;
   },
 
   /**

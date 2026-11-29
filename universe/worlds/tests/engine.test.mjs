@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
+import { BrainRoundAnswer } from '../src/brain/BrainRoundAnswer.mjs';
 import { BrainRoundRequest } from '../src/brain/BrainRoundRequest.mjs';
 import { BrainStretches } from '../src/brain/BrainStretches.mjs';
 import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
@@ -35,6 +36,7 @@ import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
+import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -9031,6 +9033,338 @@ describe('BrainRoundRequest', () => {
           `<${settings.Tag.Rules}>${settings.LineSeparator}${scenario.expected}${settings.LineSeparator}`,
         ),
         true,
+      );
+    });
+  }
+});
+
+/**
+ * @param {string} kind
+ * @param {string | null} aboutName
+ * @param {string} text
+ * @returns {Readonly<object>}
+ */
+function expectedAdd(kind, aboutName, text) {
+  return Object.freeze({ action: ProposalAction.Add, entryId: null, kind, aboutName, field: null, text });
+}
+
+/**
+ * @param {string} action
+ * @param {{id: string, kind: string, aboutName: string | null}} entry
+ * @param {string | null} text
+ * @returns {Readonly<object>}
+ */
+function expectedOnEntry(action, entry, text) {
+  return Object.freeze({ action, entryId: entry.id, kind: entry.kind, aboutName: entry.aboutName, field: null, text });
+}
+
+/**
+ * @param {string} field
+ * @param {string} text
+ * @returns {Readonly<object>}
+ */
+function expectedField(field, text) {
+  return Object.freeze({ action: ProposalAction.Field, entryId: null, kind: null, aboutName: null, field, text });
+}
+
+/**
+ * @param {ReadonlyArray<object>} proposals
+ * @param {number} droppedTags
+ * @param {boolean} none
+ * @returns {Readonly<object>}
+ */
+function expectedReading(proposals, droppedTags, none) {
+  return Object.freeze({ proposals: Object.freeze(proposals), droppedTags, none });
+}
+
+const ANSWER_FIXTURE = Object.freeze({
+  Cast: Object.freeze([
+    Object.freeze({ id: 'char-frost', name: 'Frost', slug: 'frost', aliases: Object.freeze(['Greywolf']), archived: false }),
+    Object.freeze({ id: 'char-viola', name: 'Viola', slug: 'viola', aliases: Object.freeze([]), archived: false }),
+    Object.freeze({ id: 'char-marek', name: 'Marek', slug: 'marek', aliases: Object.freeze(['Bear']), archived: true }),
+  ]),
+  Status: Object.freeze({ id: 'entry-status', kind: EntryKind.Status, aboutName: null, aboutCharacterId: null, text: 'guarded', state: EntryState.Current }),
+  Frost: Object.freeze({ id: 'entry-frost', kind: EntryKind.Relationship, aboutName: 'Frost', aboutCharacterId: 'char-frost', text: 'wary of him', state: EntryState.Current }),
+  Like: Object.freeze({ id: 'entry-like', kind: EntryKind.Like, aboutName: null, aboutCharacterId: null, text: 'black tea', state: EntryState.Current }),
+  Direction: Object.freeze({ id: 'entry-direction', kind: EntryKind.Direction, aboutName: null, aboutCharacterId: null, text: 'She will come to trust Frost.', state: EntryState.Current }),
+  Marek: Object.freeze({ id: 'entry-marek', kind: EntryKind.Relationship, aboutName: 'Marek', aboutCharacterId: 'char-marek', text: 'misses him', state: EntryState.Current }),
+  Alias: Object.freeze({ Status: 'e1', Frost: 'e2', Like: 'e3', Marek: 'e4', Unknown: 'e9' }),
+  Field: Object.freeze({ Traits: 'traits', Hair: 'hair' }),
+  Name: Object.freeze({ Viola: 'Viola', FrostAlias: 'Greywolf', MarekAlias: 'Bear' }),
+  UnknownKind: 'mood',
+  Text: Object.freeze({
+    Want: 'a warm bed',
+    GreenTea: 'green tea',
+    RedTea: 'red tea',
+    Trusts: 'trusts him a little',
+    AtEase: 'at ease',
+    Calm: 'calm',
+    LikesHer: 'likes her',
+    EnviesHer: 'envies her',
+    Patience: 'his patience',
+    Watchful: 'Watchful.',
+    Loud: 'Loud.',
+    LikeOtherCase: 'Black Tea',
+    Restless: 'restless',
+    Betray: 'She will betray Frost.',
+    TwoLines: 'a warm bed\nand a fire',
+    TagChar: 'fewer than < three guards',
+    TooLong: 'a'.repeat(501),
+    LongAbout: 'a'.repeat(61),
+    Prose: 'Nothing to say.',
+    ProseBefore: 'Here is what changed.',
+    ProseAfter: 'That is all.',
+    FenceOpen: '```xml',
+    FenceClose: '```',
+    Break: '\n',
+  }),
+});
+
+const ANSWER_SUITE = Object.freeze({
+  Entries: Object.freeze([ANSWER_FIXTURE.Status, ANSWER_FIXTURE.Frost, ANSWER_FIXTURE.Marek, ANSWER_FIXTURE.Like, ANSWER_FIXTURE.Direction]),
+  Aliases: new Map([
+    [ANSWER_FIXTURE.Alias.Status, ANSWER_FIXTURE.Status.id],
+    [ANSWER_FIXTURE.Alias.Frost, ANSWER_FIXTURE.Frost.id],
+    [ANSWER_FIXTURE.Alias.Like, ANSWER_FIXTURE.Like.id],
+    [ANSWER_FIXTURE.Alias.Marek, ANSWER_FIXTURE.Marek.id],
+  ]),
+  Scenarios: Object.freeze([
+    Object.freeze({
+      name: 'reads an add',
+      draft: false,
+      text: `<add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.Want}</add>`,
+      expected: expectedReading([expectedAdd(EntryKind.Want, null, ANSWER_FIXTURE.Text.Want)], 0, false),
+    }),
+    Object.freeze({
+      name: 'reads a replace',
+      draft: false,
+      text: `<replace id="${ANSWER_FIXTURE.Alias.Like}">${ANSWER_FIXTURE.Text.GreenTea}</replace>`,
+      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Like, ANSWER_FIXTURE.Text.GreenTea)], 0, false),
+    }),
+    Object.freeze({
+      name: 'reads a retire',
+      draft: false,
+      text: `<retire id="${ANSWER_FIXTURE.Alias.Like}"/>`,
+      expected: expectedReading([expectedOnEntry(ProposalAction.Retire, ANSWER_FIXTURE.Like, null)], 0, false),
+    }),
+    Object.freeze({
+      name: 'reads none alone',
+      draft: false,
+      text: '<none/>',
+      expected: expectedReading([], 0, true),
+    }),
+    Object.freeze({
+      name: 'reads a field in a draft',
+      draft: true,
+      text: `<field name="${ANSWER_FIXTURE.Field.Traits}">${ANSWER_FIXTURE.Text.Watchful}</field>`,
+      expected: expectedReading([expectedField(ANSWER_FIXTURE.Field.Traits, ANSWER_FIXTURE.Text.Watchful)], 0, false),
+    }),
+    Object.freeze({
+      name: 'reads every tag in one answer',
+      draft: true,
+      text: `<retire id="${ANSWER_FIXTURE.Alias.Like}"/>${ANSWER_FIXTURE.Text.Break}<replace id="${ANSWER_FIXTURE.Alias.Frost}">${ANSWER_FIXTURE.Text.Trusts}</replace>${ANSWER_FIXTURE.Text.Break}<add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.Want}</add>${ANSWER_FIXTURE.Text.Break}<field name="${ANSWER_FIXTURE.Field.Traits}">${ANSWER_FIXTURE.Text.Watchful}</field>`,
+      expected: expectedReading([
+        expectedAdd(EntryKind.Want, null, ANSWER_FIXTURE.Text.Want),
+        expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Frost, ANSWER_FIXTURE.Text.Trusts),
+        expectedOnEntry(ProposalAction.Retire, ANSWER_FIXTURE.Like, null),
+        expectedField(ANSWER_FIXTURE.Field.Traits, ANSWER_FIXTURE.Text.Watchful),
+      ], 0, false),
+    }),
+    Object.freeze({
+      name: 'reads tags between prose',
+      draft: false,
+      text: `${ANSWER_FIXTURE.Text.ProseBefore}${ANSWER_FIXTURE.Text.Break}<add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.Want}</add>${ANSWER_FIXTURE.Text.Break}${ANSWER_FIXTURE.Text.ProseAfter}`,
+      expected: expectedReading([expectedAdd(EntryKind.Want, null, ANSWER_FIXTURE.Text.Want)], 0, false),
+    }),
+    Object.freeze({
+      name: 'reads upper-case tag names',
+      draft: false,
+      text: `<ADD KIND="${EntryKind.Want}">${ANSWER_FIXTURE.Text.Want}</ADD>`,
+      expected: expectedReading([expectedAdd(EntryKind.Want, null, ANSWER_FIXTURE.Text.Want)], 0, false),
+    }),
+    Object.freeze({
+      name: 'reads tags inside a code fence',
+      draft: false,
+      text: `${ANSWER_FIXTURE.Text.FenceOpen}${ANSWER_FIXTURE.Text.Break}<add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.Want}</add>${ANSWER_FIXTURE.Text.Break}${ANSWER_FIXTURE.Text.FenceClose}`,
+      expected: expectedReading([expectedAdd(EntryKind.Want, null, ANSWER_FIXTURE.Text.Want)], 0, false),
+    }),
+    Object.freeze({
+      name: 'drops an add with single-quoted attributes',
+      draft: false,
+      text: `<add kind='${EntryKind.Want}'>${ANSWER_FIXTURE.Text.Want}</add>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'ignores an unclosed tag',
+      draft: false,
+      text: `<add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.Want}`,
+      expected: expectedReading([], 0, false),
+    }),
+    Object.freeze({
+      name: 'drops an unknown kind',
+      draft: false,
+      text: `<add kind="${ANSWER_FIXTURE.UnknownKind}">${ANSWER_FIXTURE.Text.Restless}</add>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'drops kind direction',
+      draft: false,
+      text: `<add kind="${EntryKind.Direction}">${ANSWER_FIXTURE.Text.Betray}</add>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'drops an alias that was not offered',
+      draft: false,
+      text: `<replace id="${ANSWER_FIXTURE.Alias.Unknown}">${ANSWER_FIXTURE.Text.GreenTea}</replace><retire id="${ANSWER_FIXTURE.Alias.Unknown}"/>`,
+      expected: expectedReading([], 2, false),
+    }),
+    Object.freeze({
+      name: 'drops text over 500 characters',
+      draft: false,
+      text: `<add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.TooLong}</add>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'drops text with a line break',
+      draft: false,
+      text: `<add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.TwoLines}</add>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'drops text with a tag character',
+      draft: false,
+      text: `<add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.TagChar}</add>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'drops an add that repeats a current entry in another case',
+      draft: false,
+      text: `<add kind="${EntryKind.Like}">${ANSWER_FIXTURE.Text.LikeOtherCase}</add>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'drops a replace that repeats the current text',
+      draft: false,
+      text: `<replace id="${ANSWER_FIXTURE.Alias.Like}">${ANSWER_FIXTURE.Text.LikeOtherCase}</replace>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'drops a relationship without about',
+      draft: false,
+      text: `<add kind="${EntryKind.Relationship}">${ANSWER_FIXTURE.Text.LikesHer}</add>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'drops a relationship with an about over 60 characters',
+      draft: false,
+      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Text.LongAbout}">${ANSWER_FIXTURE.Text.LikesHer}</add>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'ignores about on a like',
+      draft: false,
+      text: `<add kind="${EntryKind.Like}" about="${ANSWER_FIXTURE.Frost.aboutName}">${ANSWER_FIXTURE.Text.Patience}</add>`,
+      expected: expectedReading([expectedAdd(EntryKind.Like, null, ANSWER_FIXTURE.Text.Patience)], 0, false),
+    }),
+    Object.freeze({
+      name: 'turns an add for a person with a current relationship into a change',
+      draft: false,
+      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Frost.aboutName}">${ANSWER_FIXTURE.Text.Trusts}</add>`,
+      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Frost, ANSWER_FIXTURE.Text.Trusts)], 0, false),
+    }),
+    Object.freeze({
+      name: 'turns an add by the alias of a linked character into a change',
+      draft: false,
+      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Name.FrostAlias}">${ANSWER_FIXTURE.Text.Trusts}</add>`,
+      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Frost, ANSWER_FIXTURE.Text.Trusts)], 0, false),
+    }),
+    Object.freeze({
+      name: 'turns an add by the alias of an archived linked character into a change',
+      draft: false,
+      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Name.MarekAlias}">${ANSWER_FIXTURE.Text.Trusts}</add>`,
+      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Marek, ANSWER_FIXTURE.Text.Trusts)], 0, false),
+    }),
+    Object.freeze({
+      name: 'turns an added status into a change of the current status',
+      draft: false,
+      text: `<add kind="${EntryKind.Status}">${ANSWER_FIXTURE.Text.AtEase}</add>`,
+      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Status, ANSWER_FIXTURE.Text.AtEase)], 0, false),
+    }),
+    Object.freeze({
+      name: 'keeps the first of two adds for one empty slot',
+      draft: false,
+      text: `<add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Name.Viola}">${ANSWER_FIXTURE.Text.LikesHer}</add><add kind="${EntryKind.Relationship}" about="${ANSWER_FIXTURE.Name.Viola}">${ANSWER_FIXTURE.Text.EnviesHer}</add>`,
+      expected: expectedReading([expectedAdd(EntryKind.Relationship, ANSWER_FIXTURE.Name.Viola, ANSWER_FIXTURE.Text.LikesHer)], 1, false),
+    }),
+    Object.freeze({
+      name: 'lets a retire win over a replace and an add that became a change',
+      draft: false,
+      text: `<add kind="${EntryKind.Status}">${ANSWER_FIXTURE.Text.AtEase}</add><replace id="${ANSWER_FIXTURE.Alias.Status}">${ANSWER_FIXTURE.Text.Calm}</replace><retire id="${ANSWER_FIXTURE.Alias.Status}"/>`,
+      expected: expectedReading([expectedOnEntry(ProposalAction.Retire, ANSWER_FIXTURE.Status, null)], 2, false),
+    }),
+    Object.freeze({
+      name: 'lets a replace win over an add that became a change',
+      draft: false,
+      text: `<add kind="${EntryKind.Status}">${ANSWER_FIXTURE.Text.AtEase}</add><replace id="${ANSWER_FIXTURE.Alias.Status}">${ANSWER_FIXTURE.Text.Calm}</replace>`,
+      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Status, ANSWER_FIXTURE.Text.Calm)], 1, false),
+    }),
+    Object.freeze({
+      name: 'keeps the first of two replaces of one entry',
+      draft: false,
+      text: `<replace id="${ANSWER_FIXTURE.Alias.Like}">${ANSWER_FIXTURE.Text.GreenTea}</replace><replace id="${ANSWER_FIXTURE.Alias.Like}">${ANSWER_FIXTURE.Text.RedTea}</replace>`,
+      expected: expectedReading([expectedOnEntry(ProposalAction.Replace, ANSWER_FIXTURE.Like, ANSWER_FIXTURE.Text.GreenTea)], 1, false),
+    }),
+    Object.freeze({
+      name: 'does not read a field outside a draft',
+      draft: false,
+      text: `<field name="${ANSWER_FIXTURE.Field.Traits}">${ANSWER_FIXTURE.Text.Watchful}</field>`,
+      expected: expectedReading([], 0, false),
+    }),
+    Object.freeze({
+      name: 'drops an unknown field name',
+      draft: true,
+      text: `<field name="${ANSWER_FIXTURE.Field.Hair}">${ANSWER_FIXTURE.Text.Watchful}</field>`,
+      expected: expectedReading([], 1, false),
+    }),
+    Object.freeze({
+      name: 'keeps the first of two of one field',
+      draft: true,
+      text: `<field name="${ANSWER_FIXTURE.Field.Traits}">${ANSWER_FIXTURE.Text.Watchful}</field><field name="${ANSWER_FIXTURE.Field.Traits}">${ANSWER_FIXTURE.Text.Loud}</field>`,
+      expected: expectedReading([expectedField(ANSWER_FIXTURE.Field.Traits, ANSWER_FIXTURE.Text.Watchful)], 1, false),
+    }),
+    Object.freeze({
+      name: 'reads none beside proposals',
+      draft: false,
+      text: `<add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.Want}</add><none/>`,
+      expected: expectedReading([expectedAdd(EntryKind.Want, null, ANSWER_FIXTURE.Text.Want)], 0, true),
+    }),
+    Object.freeze({
+      name: 'finds nothing in plain prose',
+      draft: false,
+      text: ANSWER_FIXTURE.Text.Prose,
+      expected: expectedReading([], 0, false),
+    }),
+    Object.freeze({
+      name: 'counts every dropped tag',
+      draft: false,
+      text: `<add kind="${ANSWER_FIXTURE.UnknownKind}">${ANSWER_FIXTURE.Text.Restless}</add><replace id="${ANSWER_FIXTURE.Alias.Unknown}">${ANSWER_FIXTURE.Text.GreenTea}</replace><retire id="${ANSWER_FIXTURE.Alias.Unknown}"/><add kind="${EntryKind.Want}">${ANSWER_FIXTURE.Text.Want}</add>`,
+      expected: expectedReading([expectedAdd(EntryKind.Want, null, ANSWER_FIXTURE.Text.Want)], 3, false),
+    }),
+  ]),
+});
+
+describe('BrainRoundAnswer', () => {
+  for (const scenario of ANSWER_SUITE.Scenarios) {
+    it(scenario.name, () => {
+      assert.deepEqual(
+        BrainRoundAnswer.read({
+          text: scenario.text,
+          aliases: ANSWER_SUITE.Aliases,
+          entries: ANSWER_SUITE.Entries,
+          draft: scenario.draft,
+          cast: ANSWER_FIXTURE.Cast,
+        }),
+        scenario.expected,
       );
     });
   }

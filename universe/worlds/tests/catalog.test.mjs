@@ -15,6 +15,64 @@ const NowIso = new Date(NowMs).toISOString();
 const ClockOffsetsMs = Object.freeze([60_000, -60_000]);
 const tempRootDirs = [];
 
+const BrainSlotName = Object.freeze({
+  Director: 'director',
+  Composer: 'composer',
+  Main: 'main',
+  Recurring: 'recurring',
+  Scribe: 'scribe',
+  BrainRound: 'brainRound',
+});
+
+const BrainCatalog = Object.freeze({
+  Slot: BrainSlotName.BrainRound,
+  FileName: 'catalog-without-brain-round.json',
+  MissingMessage: `defaultSlots.${BrainSlotName.BrainRound} must be a non-empty string.`,
+  Blank: '',
+  WhitespaceOnly: '   ',
+  Encoding: 'utf8',
+  SourceDirName: 'src',
+  CatalogDirName: 'openrouter',
+  CatalogFileName: 'recommended-models.json',
+  ParentDir: '..',
+  DefaultBrainModel: 'nousresearch/hermes-4-405b',
+  DeadDirector: 'dead/dir',
+  DeadBrain: 'dead/brain',
+  DeadOverride: 'dead/maya',
+  FlakyBrain: 'flaky/brain',
+  FlakyBody: 'x',
+  FlakyStatus: 500,
+  OverrideName: 'Maya',
+  MainSlot: BrainSlotName.Main,
+  ScribeSlot: BrainSlotName.Scribe,
+  DirectorSlot: BrainSlotName.Director,
+  Tail: 'Change it in Settings or the character window.',
+  Text: Object.freeze({
+    Refused: 'Refused: ',
+    NotSaved: 'Not saved: the ',
+    Warned: 'The ',
+    The: 'the ',
+    SlotUses: ' slot uses ',
+    SlotModel: ' slot model ',
+    Unserved: ', which no OpenRouter provider serves (checked ',
+    OverrideInfix: "'s model override ",
+    OverrideUnserved: ' is not served by any OpenRouter provider (checked ',
+    NotServedEnd: ' is not served by any OpenRouter provider.',
+    NotChecked: ' could not be checked: HTTP ',
+    Close: ')',
+    PartJoin: '; ',
+    Stop: '. ',
+  }),
+  TurnSlots: Object.freeze([
+    BrainSlotName.Director,
+    BrainSlotName.Composer,
+    BrainSlotName.Main,
+    BrainSlotName.Recurring,
+    BrainSlotName.Scribe,
+  ]),
+  CampaignId: 'campaign-1',
+});
+
 after(() => {
   for (const tempDir of tempRootDirs) {
     fs.rmSync(tempDir, { recursive: true, force: true });
@@ -198,7 +256,7 @@ describe('ModelCatalog.isValidModelId', () => {
 });
 
 describe('ModelCatalog constructor and defaults', () => {
-  it('serves the 5 verified default slots and no static recommended list', () => {
+  it('serves the 6 verified default slots and no static recommended list', () => {
     const catalog = new ModelCatalog();
     assert.deepEqual({ ...catalog.getDefaults() }, {
       director: 'nousresearch/hermes-4-405b',
@@ -206,6 +264,7 @@ describe('ModelCatalog constructor and defaults', () => {
       main: 'thedrummer/cydonia-24b-v4.1',
       recurring: 'thedrummer/unslopnemo-12b',
       scribe: 'cognitivecomputations/dolphin-mistral-24b-venice-edition',
+      brainRound: BrainCatalog.DefaultBrainModel,
     });
     assert.equal(Object.isFrozen(catalog.getDefaults()), true);
     assert.equal(catalog.getRecommended, undefined);
@@ -228,6 +287,30 @@ describe('ModelCatalog constructor and defaults', () => {
     assert.throws(() => new ModelCatalog({ configuredIdsProvider: 'nope' }), TypeError);
     assert.throws(() => new ModelCatalog(null), TypeError);
     assert.doesNotThrow(() => new ModelCatalog({ cachePath: null }));
+  });
+
+  it('refuses to load a catalog file whose defaultSlots lacks the brainRound slot', () => {
+    const tempDir = createTempDir();
+    const rawCatalog = JSON.parse(
+      fs.readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          BrainCatalog.ParentDir,
+          BrainCatalog.SourceDirName,
+          BrainCatalog.CatalogDirName,
+          BrainCatalog.CatalogFileName,
+        ),
+        BrainCatalog.Encoding,
+      ),
+    );
+    delete rawCatalog.defaultSlots[BrainCatalog.Slot];
+    const catalogPath = path.join(tempDir, BrainCatalog.FileName);
+    fs.writeFileSync(catalogPath, JSON.stringify(rawCatalog), BrainCatalog.Encoding);
+    assert.throws(() => new ModelCatalog({ catalogPath }), new RangeError(BrainCatalog.MissingMessage));
+
+    rawCatalog.defaultSlots[BrainCatalog.Slot] = BrainCatalog.WhitespaceOnly;
+    fs.writeFileSync(catalogPath, JSON.stringify(rawCatalog), BrainCatalog.Encoding);
+    assert.throws(() => new ModelCatalog({ catalogPath }), new RangeError(BrainCatalog.MissingMessage));
   });
 
   it('rejects a bad refresh flag and a bad signal', async () => {
@@ -1243,7 +1326,11 @@ describe('ModelAvailabilityService', () => {
    */
   function buildService({ models = {}, characters = [], catalogOptions = {} } = {}) {
     const store = {
-      models: { director: '', composer: '', main: '', recurring: '', scribe: '', ...models },
+      models: {
+        ...Object.fromEntries(BrainCatalog.TurnSlots.map((slotKey) => [slotKey, BrainCatalog.Blank])),
+        [BrainCatalog.Slot]: BrainCatalog.Blank,
+        ...models,
+      },
       /**
        * @returns {{models: object}}
        */
@@ -1433,6 +1520,128 @@ describe('ModelAvailabilityService', () => {
     assert.equal(
       verdictOnly.service.blockingMessage('campaign-1'),
       `Refused: the scribe slot uses typed/dead, which no OpenRouter provider serves (checked ${NowIso}). Change it in Settings or the character window.`,
+    );
+  });
+
+  it('lists the five turn slots and checks the brainRound slot only when asked', async () => {
+    assert.deepEqual([...ModelAvailabilityService.TurnSlots], [...BrainCatalog.TurnSlots]);
+    assert.equal(Object.isFrozen(ModelAvailabilityService.TurnSlots), true);
+
+    const context = buildService({
+      models: { [BrainCatalog.DirectorSlot]: BrainCatalog.DeadDirector, [BrainCatalog.Slot]: BrainCatalog.DeadBrain },
+      characters: [{ name: BrainCatalog.OverrideName, archived: false, modelOverride: BrainCatalog.DeadOverride }],
+      catalogOptions: {
+        nowProvider: () => NowMs,
+        modelIds: [BrainCatalog.DeadDirector, BrainCatalog.DeadBrain, BrainCatalog.DeadOverride],
+        answerProvider: deadAnswer,
+      },
+    });
+    await context.fake.catalog.listModels();
+    const text = BrainCatalog.Text;
+    /**
+     * @param {string} slotName
+     * @param {string} modelId
+     * @returns {string}
+     */
+    const slotPart = (slotName, modelId) => [text.The, slotName, text.SlotUses, modelId, text.Unserved, NowIso, text.Close].join(BrainCatalog.Blank);
+    const directorPart = slotPart(BrainCatalog.DirectorSlot, BrainCatalog.DeadDirector);
+    const brainPart = slotPart(BrainCatalog.Slot, BrainCatalog.DeadBrain);
+    const overridePart = [
+      BrainCatalog.OverrideName,
+      text.OverrideInfix,
+      BrainCatalog.DeadOverride,
+      text.OverrideUnserved,
+      NowIso,
+      text.Close,
+    ].join(BrainCatalog.Blank);
+    /**
+     * @param {...string} parts
+     * @returns {string}
+     */
+    const refused = (...parts) => [text.Refused, parts.join(text.PartJoin), text.Stop, BrainCatalog.Tail].join(BrainCatalog.Blank);
+
+    assert.equal(context.service.blockingMessage(BrainCatalog.CampaignId), refused(directorPart, overridePart));
+    assert.equal(
+      context.service.blockingMessage(BrainCatalog.CampaignId, { slots: [BrainCatalog.Slot], includeOverrides: false }),
+      refused(brainPart),
+    );
+    assert.equal(
+      context.service.blockingMessage(BrainCatalog.CampaignId, { slots: [BrainCatalog.Slot], includeOverrides: true }),
+      refused(brainPart, overridePart),
+    );
+    assert.equal(
+      context.service.blockingMessage(BrainCatalog.CampaignId, { includeOverrides: false }),
+      refused(directorPart),
+    );
+    assert.equal(
+      context.service.blockingMessage(BrainCatalog.CampaignId, { slots: [BrainCatalog.ScribeSlot], includeOverrides: false }),
+      null,
+    );
+  });
+
+  it('never refuses on an unserved brainRound model with the default call, and still refuses an old slot', async () => {
+    const brainOnly = buildService({
+      models: { [BrainCatalog.Slot]: BrainCatalog.DeadBrain },
+      catalogOptions: { nowProvider: () => NowMs, modelIds: [BrainCatalog.DeadBrain], answerProvider: deadAnswer },
+    });
+    await brainOnly.fake.catalog.listModels();
+    assert.equal(brainOnly.service.blockingMessage(BrainCatalog.CampaignId), null);
+
+    const oldSlot = buildService({
+      models: { [BrainCatalog.Slot]: BrainCatalog.DeadBrain, [BrainCatalog.MainSlot]: BrainCatalog.DeadDirector },
+      catalogOptions: {
+        nowProvider: () => NowMs,
+        modelIds: [BrainCatalog.DeadBrain, BrainCatalog.DeadDirector],
+        answerProvider: deadAnswer,
+      },
+    });
+    await oldSlot.fake.catalog.listModels();
+    const oldSlotMessage = oldSlot.service.blockingMessage(BrainCatalog.CampaignId);
+    assert.equal(
+      oldSlotMessage.startsWith(
+        [BrainCatalog.Text.Refused, BrainCatalog.Text.The, BrainCatalog.MainSlot, BrainCatalog.Text.SlotUses, BrainCatalog.DeadDirector].join(BrainCatalog.Blank),
+      ),
+      true,
+    );
+    assert.equal(oldSlotMessage.includes(BrainCatalog.Slot), false);
+  });
+
+  it('checks a changed brainRound model at save time: refuses an unserved one and warns for an unchecked one', async () => {
+    const { service } = buildService({
+      catalogOptions: {
+        answerProvider: (modelId) => {
+          if (modelId === BrainCatalog.DeadBrain) {
+            return endpointsResponse(0);
+          }
+          return modelId === BrainCatalog.FlakyBrain
+            ? new Response(BrainCatalog.FlakyBody, { status: BrainCatalog.FlakyStatus })
+            : undefined;
+        },
+      },
+    });
+    const refused = await service.checkSlotChanges({ [BrainCatalog.Slot]: BrainCatalog.DeadBrain });
+    assert.deepEqual(refused.refusals, [
+      [
+        BrainCatalog.Text.NotSaved,
+        BrainCatalog.Slot,
+        BrainCatalog.Text.SlotModel,
+        BrainCatalog.DeadBrain,
+        BrainCatalog.Text.NotServedEnd,
+      ].join(BrainCatalog.Blank),
+    ]);
+    const warned = await service.checkSlotChanges({ [BrainCatalog.Slot]: BrainCatalog.FlakyBrain });
+    assert.deepEqual(warned.refusals, []);
+    assert.equal(
+      warned.warnings[0],
+      [
+        BrainCatalog.Text.Warned,
+        BrainCatalog.Slot,
+        BrainCatalog.Text.SlotModel,
+        BrainCatalog.FlakyBrain,
+        BrainCatalog.Text.NotChecked,
+        BrainCatalog.FlakyStatus,
+        BrainCatalog.Text.Stop.trim(),
+      ].join(BrainCatalog.Blank),
     );
   });
 

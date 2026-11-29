@@ -231,7 +231,7 @@ export class WorldsServer {
   static seedDefaultModelsIfEmpty(store, modelCatalog) {
     const currentSettings = store.getSettings();
     const models = currentSettings.models ?? {};
-    const allBlank = ['director', 'composer', 'main', 'recurring', 'scribe'].every((slotKey) => {
+    const allBlank = ['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound'].every((slotKey) => {
       return typeof models[slotKey] !== 'string' || models[slotKey].trim().length === 0;
     });
     if (!allBlank) {

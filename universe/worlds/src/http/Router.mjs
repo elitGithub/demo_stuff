@@ -23,7 +23,7 @@ export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
   static #MutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
   static #MemorySections = new Set(['subjects', 'facts', 'relations', 'threads', 'rulings']);
-  static #ModelSlots = new Set(['director', 'composer', 'main', 'recurring', 'scribe']);
+  static #ModelSlots = new Set(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']);
   static #NewCharacterName = 'The new character';
   static #Entry = Object.freeze({
     Segment: 'entries',
@@ -373,6 +373,7 @@ export class Router {
                 'dailyWarnUsd',
                 'maxRepliesPerCharacter',
                 'replyReserve',
+                'brainRoundTurns',
                 'openRouterApiKey',
               ],
               'settings',

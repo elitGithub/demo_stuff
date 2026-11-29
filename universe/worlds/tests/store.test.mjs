@@ -25,6 +25,34 @@ import { SqliteStore } from '../src/store/SqliteStore.mjs';
 
 const tempDirs = [];
 
+const BrainSettings = Object.freeze({
+  PaddedModel: '  vendor/brain-model  ',
+  TrimmedModel: 'vendor/brain-model',
+  OtherModel: 'vendor/other-model',
+  DefaultTurns: 50,
+  OtherOdds: 2,
+  MinTurns: 10,
+  HugeTurns: Number.MAX_SAFE_INTEGER,
+  InvalidTurns: Object.freeze([9, 10.5, '10', null, Number.NaN, Number.POSITIVE_INFINITY, 0, -50]),
+  TurnsRefusal: 'brainRoundTurns must be an integer of at least 10.',
+  TempPrefix: 'worlds-store-brain-settings-',
+  DbName: 'old-settings.sqlite',
+  ModelsKey: 'models',
+  Blank: '',
+  SlotKeys: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']),
+  MemoryDb: ':memory:',
+  InsertSettingSql: 'INSERT INTO settings (key, value_json) VALUES (?, ?)',
+  UnknownKey: 'unknownKey',
+  UnknownValue: 1,
+  OldModels: Object.freeze({
+    director: 'old/director',
+    composer: 'old/composer',
+    main: 'old/main',
+    recurring: 'old/recurring',
+    scribe: 'old/scribe',
+  }),
+});
+
 /**
  * @param {string} location
  * @param {number} sceneNumber
@@ -95,7 +123,7 @@ describe('SqliteStore settings and campaigns', () => {
 
       const defaults = store.getSettings();
       assert.deepEqual(defaults, {
-        models: { director: '', composer: '', main: '', recurring: '', scribe: '' },
+        models: Object.fromEntries(BrainSettings.SlotKeys.map((slotKey) => [slotKey, BrainSettings.Blank])),
         sceneStyles: { ...SceneStyle.Defaults },
         publicOdds: 8,
         privateOdds: 30,
@@ -104,6 +132,7 @@ describe('SqliteStore settings and campaigns', () => {
         dailyWarnUsd: null,
         maxRepliesPerCharacter: 1,
         replyReserve: 3000,
+        brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
       });
 
       const updated = store.updateSettings({
@@ -152,6 +181,75 @@ describe('SqliteStore settings and campaigns', () => {
       assert.throws(() => store.updateSettings({ maxRepliesPerCharacter: 6 }), RangeError);
       assert.equal(store.updateSettings({ replyReserve: 1000000 }).replyReserve, 1000000);
       assert.equal(store.getSettings().maxRepliesPerCharacter, 5);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('saves and trims the brainRound slot, validates brainRoundTurns, and keeps both through other saves', () => {
+    const store = new SqliteStore(BrainSettings.MemoryDb);
+    try {
+      const saved = store.updateSettings({ models: { brainRound: BrainSettings.PaddedModel } });
+      assert.equal(saved.models.brainRound, BrainSettings.TrimmedModel);
+      assert.equal(saved.models.director, BrainSettings.Blank);
+      assert.equal(saved.brainRoundTurns, BrainSettings.DefaultTurns);
+
+      const afterOtherSave = store.updateSettings({
+        models: { director: BrainSettings.OtherModel },
+        publicOdds: BrainSettings.OtherOdds,
+      });
+      assert.equal(afterOtherSave.models.brainRound, BrainSettings.TrimmedModel);
+      assert.equal(afterOtherSave.brainRoundTurns, BrainSettings.DefaultTurns);
+
+      const slotPatchKeepsOthers = store.updateSettings({ models: { brainRound: BrainSettings.Blank } });
+      assert.equal(slotPatchKeepsOthers.models.brainRound, BrainSettings.Blank);
+      assert.equal(slotPatchKeepsOthers.models.director, BrainSettings.OtherModel);
+      assert.throws(() => store.updateSettings({ models: { brainRound: null } }), TypeError);
+
+      assert.equal(store.updateSettings({ brainRoundTurns: BrainSettings.MinTurns }).brainRoundTurns, BrainSettings.MinTurns);
+      assert.equal(store.updateSettings({ brainRoundTurns: BrainSettings.HugeTurns }).brainRoundTurns, BrainSettings.HugeTurns);
+      const seqBeforeRefusals = store.getLocalChangeSeq();
+      for (const invalidValue of BrainSettings.InvalidTurns) {
+        assert.throws(
+          () => store.updateSettings({ brainRoundTurns: invalidValue }),
+          new RangeError(BrainSettings.TurnsRefusal),
+        );
+      }
+      assert.throws(() => store.updateSettings({ brainRoundTurns: undefined, [BrainSettings.UnknownKey]: BrainSettings.UnknownValue }), RangeError);
+      assert.equal(store.updateSettings({ brainRoundTurns: undefined }).brainRoundTurns, BrainSettings.HugeTurns);
+      assert.equal(store.getLocalChangeSeq(), seqBeforeRefusals);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('reads an existing database with five stored slots and no turns row as a blank slot and 50', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), BrainSettings.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, BrainSettings.DbName);
+    const seedStore = new SqliteStore(dbPath);
+    seedStore.close();
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.prepare(BrainSettings.InsertSettingSql).run(
+        BrainSettings.ModelsKey,
+        JSON.stringify(BrainSettings.OldModels),
+      );
+    } finally {
+      rawDb.close();
+    }
+    const store = new SqliteStore(dbPath);
+    try {
+      const before = store.getSettings();
+      assert.deepEqual(before.models, { ...BrainSettings.OldModels, brainRound: BrainSettings.Blank });
+      assert.equal(before.brainRoundTurns, BrainSettings.DefaultTurns);
+
+      const afterOtherSave = store.updateSettings({ publicOdds: BrainSettings.OtherOdds });
+      assert.deepEqual(afterOtherSave.models, { ...BrainSettings.OldModels, brainRound: BrainSettings.Blank });
+      assert.equal(afterOtherSave.brainRoundTurns, BrainSettings.DefaultTurns);
+
+      const afterSlotSave = store.updateSettings({ models: { brainRound: BrainSettings.TrimmedModel } });
+      assert.deepEqual(afterSlotSave.models, { ...BrainSettings.OldModels, brainRound: BrainSettings.TrimmedModel });
     } finally {
       store.close();
     }

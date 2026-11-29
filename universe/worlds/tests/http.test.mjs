@@ -32,6 +32,50 @@ import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
+const BrainSlotName = Object.freeze({
+  Director: 'director',
+  Composer: 'composer',
+  Main: 'main',
+  Recurring: 'recurring',
+  Scribe: 'scribe',
+  BrainRound: 'brainRound',
+});
+
+const BrainHttp = Object.freeze({
+  DeadModel: 'dead/brain',
+  FlakyModel: 'flaky/brain',
+  OkModel: 'ok/model',
+  DeadMain: 'dead/model',
+  DefaultTurns: 50,
+  MinTurns: 10,
+  HugeTurns: Number.MAX_SAFE_INTEGER,
+  InvalidTurns: Object.freeze([9, 10.5, '10', null, true, 0, -50]),
+  OtherOdds: 9,
+  BrainSlot: BrainSlotName.BrainRound,
+  MainSlot: BrainSlotName.Main,
+  OldSlots: Object.freeze([
+    BrainSlotName.Director,
+    BrainSlotName.Composer,
+    BrainSlotName.Main,
+    BrainSlotName.Recurring,
+    BrainSlotName.Scribe,
+  ]),
+  Blank: '',
+  MethodGet: 'GET',
+  MethodPut: 'PUT',
+  SettingsPath: '/api/settings',
+  CampaignsPath: '/api/campaigns',
+  ConsoleError: 'error',
+  PathSeparator: '/',
+  RefusedPrefix: 'Refused: the ',
+  SlotUses: ' slot uses ',
+  PrefixEnd: ', ',
+  Status: Object.freeze({ Ok: 200, BadRequest: 400, Conflict: 409 }),
+  TurnsRefusal: 'brainRoundTurns must be an integer of at least 10.',
+  UnservedRefusal: 'Not saved: the brainRound slot model dead/brain is not served by any OpenRouter provider.',
+  UncheckedWarning: 'The brainRound slot model flaky/brain could not be checked: HTTP 500.',
+});
+
 const STREAM_HANDLER_TYPE = 'stream';
 const ERROR_HANDLER_TYPE = 'error';
 
@@ -2553,6 +2597,59 @@ describe('Model availability over HTTP', () => {
     assert.equal(settings.models.scribe, '');
   });
 
+  it('PUT /api/settings refuses an unserved brainRound model, and saves an unchecked one with the warning', async () => {
+    const context = await startModelServer({ catalogOptions: { answerProvider: deadAnswer } });
+    await context.fake.catalog.listModels();
+
+    const refused = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+      models: { brainRound: BrainHttp.DeadModel },
+      brainRoundTurns: BrainHttp.MinTurns,
+    });
+    assert.equal(refused.status, BrainHttp.Status.BadRequest);
+    assert.equal(refused.json.error, BrainHttp.UnservedRefusal);
+    const afterRefusal = (await send(context, BrainHttp.MethodGet, BrainHttp.SettingsPath)).json;
+    assert.equal(afterRefusal.models.brainRound, BrainHttp.Blank);
+    assert.equal(afterRefusal.brainRoundTurns, BrainHttp.DefaultTurns);
+
+    const warned = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+      models: { brainRound: BrainHttp.FlakyModel },
+    });
+    assert.equal(warned.status, BrainHttp.Status.Ok);
+    assert.equal(warned.json.models.brainRound, BrainHttp.FlakyModel);
+    assert.deepEqual(warned.json.warnings, [BrainHttp.UncheckedWarning]);
+  });
+
+  it('PUT /api/settings validates brainRoundTurns, keeps the saved value on refusals, and GET shows the default', async () => {
+    const context = await startModelServer({ catalogOptions: { answerProvider: deadAnswer } });
+    const fresh = (await send(context, BrainHttp.MethodGet, BrainHttp.SettingsPath)).json;
+    assert.equal(fresh.brainRoundTurns, BrainHttp.DefaultTurns);
+    assert.equal(fresh.models.brainRound, BrainHttp.Blank);
+
+    const accepted = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+      brainRoundTurns: BrainHttp.MinTurns,
+    });
+    assert.equal(accepted.status, BrainHttp.Status.Ok);
+    assert.equal(accepted.json.brainRoundTurns, BrainHttp.MinTurns);
+    for (const invalidValue of BrainHttp.InvalidTurns) {
+      const refused = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+        brainRoundTurns: invalidValue,
+      });
+      assert.equal(refused.status, BrainHttp.Status.BadRequest, String(invalidValue));
+      assert.equal(refused.json.error, BrainHttp.TurnsRefusal, String(invalidValue));
+    }
+    const afterRefusals = (await send(context, BrainHttp.MethodGet, BrainHttp.SettingsPath)).json;
+    assert.equal(afterRefusals.brainRoundTurns, BrainHttp.MinTurns);
+    const huge = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+      brainRoundTurns: BrainHttp.HugeTurns,
+    });
+    assert.equal(huge.status, BrainHttp.Status.Ok);
+    const otherKeySave = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+      publicOdds: BrainHttp.OtherOdds,
+    });
+    assert.equal(otherKeySave.json.brainRoundTurns, BrainHttp.HugeTurns);
+    assert.equal(otherKeySave.json.models[BrainHttp.BrainSlot], BrainHttp.Blank);
+  });
+
   it('PUT /api/settings validates maxRepliesPerCharacter and replyReserve and GET shows the new defaults', async () => {
     const context = await startModelServer({ catalogOptions: { answerProvider: deadAnswer } });
 
@@ -3374,6 +3471,40 @@ describe('Model availability over HTTP', () => {
       });
       for (const status of await statusesFor(context, campaignId)) {
         assert.notEqual(status, 409);
+      }
+    });
+
+    it('never blocks any of the five routes on an unserved brainRound model, and still blocks on an old slot', async (testContext) => {
+      testContext.mock.method(console, BrainHttp.ConsoleError, () => {});
+      const context = await startModelServer({
+        catalogOptions: { modelIds: [BrainHttp.DeadModel, BrainHttp.OkModel, BrainHttp.DeadMain], answerProvider: deadAnswer },
+      });
+      await context.fake.catalog.listModels();
+      const { campaignId } = await seedCampaign(context);
+      context.store.updateSettings({
+        models: {
+          ...Object.fromEntries(BrainHttp.OldSlots.map((slotKey) => [slotKey, BrainHttp.OkModel])),
+          [BrainHttp.BrainSlot]: BrainHttp.DeadModel,
+        },
+      });
+      assert.equal(context.fake.catalog.modelStatus(BrainHttp.DeadModel), ModelAvailability.Unserved);
+      for (const status of await statusesFor(context, campaignId)) {
+        assert.notEqual(status, BrainHttp.Status.Conflict);
+      }
+
+      context.store.updateSettings({ models: { [BrainHttp.MainSlot]: BrainHttp.DeadMain } });
+      const mainRefusalPrefix = [
+        BrainHttp.RefusedPrefix,
+        BrainHttp.MainSlot,
+        BrainHttp.SlotUses,
+        BrainHttp.DeadMain,
+        BrainHttp.PrefixEnd,
+      ].join(BrainHttp.Blank);
+      for (const [method, route, body] of blockedStatuses) {
+        const response = await send(context, method, [BrainHttp.CampaignsPath, campaignId, route].join(BrainHttp.PathSeparator), body);
+        assert.equal(response.status, BrainHttp.Status.Conflict, route);
+        assert.equal(response.json.error.startsWith(mainRefusalPrefix), true, route);
+        assert.equal(response.json.error.includes(BrainHttp.BrainSlot), false, route);
       }
     });
 

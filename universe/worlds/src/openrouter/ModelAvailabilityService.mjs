@@ -2,7 +2,8 @@ import { ModelAvailability } from './ModelAvailability.mjs';
 import { ModelCatalog } from './ModelCatalog.mjs';
 
 export class ModelAvailabilityService {
-  static #Slots = Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']);
+  static TurnSlots = Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']);
+  static #Slots = Object.freeze([...ModelAvailabilityService.TurnSlots, 'brainRound']);
 
   #modelCatalog;
   #store;
@@ -97,13 +98,14 @@ export class ModelAvailabilityService {
 
   /**
    * @param {string} campaignId
+   * @param {{slots?: ReadonlyArray<string>, includeOverrides?: boolean}} [options]
    * @returns {string | null}
    * @throws {RangeError}
    */
-  blockingMessage(campaignId) {
+  blockingMessage(campaignId, { slots = ModelAvailabilityService.TurnSlots, includeOverrides = true } = {}) {
     const parts = [];
     const models = this.#store.getSettings().models;
-    for (const slotName of ModelAvailabilityService.#Slots) {
+    for (const slotName of slots) {
       const modelId = models[slotName];
       if (modelId.length > 0 && this.#modelCatalog.modelStatus(modelId) === ModelAvailability.Unserved) {
         parts.push(
@@ -111,7 +113,8 @@ export class ModelAvailabilityService {
         );
       }
     }
-    for (const character of this.#scribeService.listAllCharacters(campaignId)) {
+    const characters = includeOverrides ? this.#scribeService.listAllCharacters(campaignId) : [];
+    for (const character of characters) {
       const modelId = character.modelOverride;
       if (
         character.archived !== true &&

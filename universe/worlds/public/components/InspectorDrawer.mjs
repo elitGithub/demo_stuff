@@ -27,6 +27,7 @@ export class InspectorDrawer {
     { key: 'main', label: 'Main character model' },
     { key: 'recurring', label: 'Recurring character model' },
     { key: 'scribe', label: 'Scribe / Pedant / Muse model' },
+    { key: 'brainRound', label: 'Brain round model' },
   ]);
 
   static #SceneStyleOptions = Object.freeze([
@@ -54,6 +55,10 @@ export class InspectorDrawer {
   static #ReplyReserveMin = 1;
   static #DefaultMaxReplies = 1;
   static #DefaultReplyReserve = 3000;
+  static #BrainRoundTurnsInputId = 'settings-brain-round-turns';
+  static #BrainRoundTurnsLabel = 'Turns a brain round reads in full';
+  static #BrainRoundTurnsMin = 10;
+  static #DefaultBrainRoundTurns = 50;
   static #IntegerPattern = /^\d+$/;
   static #SceneStyleMetaClass = 'item-meta scene-style-meta';
   static #SceneStyleStatusClass = 'scene-style-status';
@@ -201,7 +206,7 @@ export class InspectorDrawer {
     warnings: [],
     prefilledDefaults: false,
     draft: {
-      models: { director: '', composer: '', main: '', recurring: '', scribe: '' },
+      models: { director: '', composer: '', main: '', recurring: '', scribe: '', brainRound: '' },
       sceneStyles: Object.fromEntries(
         InspectorDrawer.#SceneStyleOptions.map((styleOpt) => [styleOpt.value, '']),
       ),
@@ -210,6 +215,7 @@ export class InspectorDrawer {
       scribeInterval: '1',
       maxRepliesPerCharacter: String(InspectorDrawer.#DefaultMaxReplies),
       replyReserve: String(InspectorDrawer.#DefaultReplyReserve),
+      brainRoundTurns: String(InspectorDrawer.#DefaultBrainRoundTurns),
       pedantEnabled: true,
       dailyWarnUsd: '',
       openRouterApiKey: '',
@@ -491,6 +497,7 @@ export class InspectorDrawer {
         main: settings.models.main,
         recurring: settings.models.recurring,
         scribe: settings.models.scribe,
+        brainRound: settings.models.brainRound,
       },
       sceneStyles: nextSceneStyles,
       publicOdds: String(settings.publicOdds),
@@ -498,6 +505,7 @@ export class InspectorDrawer {
       scribeInterval: String(settings.scribeInterval),
       maxRepliesPerCharacter: String(settings.maxRepliesPerCharacter),
       replyReserve: String(settings.replyReserve),
+      brainRoundTurns: String(settings.brainRoundTurns),
       pedantEnabled: settings.pedantEnabled,
       dailyWarnUsd: settings.dailyWarnUsd === null ? '' : String(settings.dailyWarnUsd),
       openRouterApiKey: '',
@@ -2336,6 +2344,19 @@ export class InspectorDrawer {
         });
         oddsGrid.append(this.#buildField('Reply length cap (tokens)', replyReserveInput));
 
+        const brainRoundTurnsInput = this.#documentRef.createElement('input');
+        brainRoundTurnsInput.id = InspectorDrawer.#BrainRoundTurnsInputId;
+        brainRoundTurnsInput.type = 'number';
+        brainRoundTurnsInput.min = String(InspectorDrawer.#BrainRoundTurnsMin);
+        brainRoundTurnsInput.step = '1';
+        brainRoundTurnsInput.className = 'field-control';
+        brainRoundTurnsInput.value = draft.brainRoundTurns;
+        brainRoundTurnsInput.disabled = busy;
+        brainRoundTurnsInput.addEventListener('input', () => {
+          draft.brainRoundTurns = brainRoundTurnsInput.value;
+        });
+        oddsGrid.append(this.#buildField(InspectorDrawer.#BrainRoundTurnsLabel, brainRoundTurnsInput));
+
         settingsForm.append(oddsGrid);
 
         const pedantRow = this.#documentRef.createElement('label');
@@ -2490,6 +2511,8 @@ export class InspectorDrawer {
           const maxRepliesPerCharacter = Number.parseInt(trimmedMaxReplies, 10);
           const trimmedReplyReserve = draft.replyReserve.trim();
           const replyReserve = Number.parseInt(trimmedReplyReserve, 10);
+          const trimmedBrainRoundTurns = draft.brainRoundTurns.trim();
+          const brainRoundTurns = Number.parseInt(trimmedBrainRoundTurns, 10);
           if (!InspectorDrawer.#IntegerPattern.test(draft.publicOdds.trim()) || !Number.isSafeInteger(publicOdds) || publicOdds < 0) {
             this.#settingsData.error = 'Default public odds must be a non-negative integer.';
             this.render();
@@ -2524,6 +2547,15 @@ export class InspectorDrawer {
             this.render();
             return;
           }
+          if (
+            !InspectorDrawer.#IntegerPattern.test(trimmedBrainRoundTurns) ||
+            !Number.isSafeInteger(brainRoundTurns) ||
+            brainRoundTurns < InspectorDrawer.#BrainRoundTurnsMin
+          ) {
+            this.#settingsData.error = `${InspectorDrawer.#BrainRoundTurnsLabel} must be an integer of at least ${InspectorDrawer.#BrainRoundTurnsMin}.`;
+            this.render();
+            return;
+          }
 
           let dailyWarnUsd = null;
           const trimmedWarn = draft.dailyWarnUsd.trim();
@@ -2545,6 +2577,7 @@ export class InspectorDrawer {
             scribeInterval,
             maxRepliesPerCharacter,
             replyReserve,
+            brainRoundTurns,
             pedantEnabled: draft.pedantEnabled,
             dailyWarnUsd,
           };

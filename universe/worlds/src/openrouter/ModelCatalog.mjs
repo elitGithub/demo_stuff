@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ModelAvailability } from './ModelAvailability.mjs';
 
 export class ModelCatalog {
-  static #DefaultSlots = Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']);
+  static #DefaultSlots = Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']);
   static #ModelIdPattern = /^~?[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/;
   static #CacheVersion = 2;
   static #ProviderConcurrency = 10;
@@ -264,7 +264,7 @@ export class ModelCatalog {
   }
 
   /**
-   * @returns {Readonly<{director: string, composer: string, main: string, recurring: string, scribe: string}>}
+   * @returns {Readonly<{director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}>}
    */
   getDefaults() {
     return this.#defaultSlots;
@@ -272,7 +272,7 @@ export class ModelCatalog {
 
   /**
    * @param {{refresh?: boolean, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<Readonly<{defaults: Readonly<{director: string, composer: string, main: string, recurring: string, scribe: string}>, openrouter: ReadonlyArray<object>, fetchedAt: string | null, stale: boolean, warning: string | null}>>}
+   * @returns {Promise<Readonly<{defaults: Readonly<{director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}>, openrouter: ReadonlyArray<object>, fetchedAt: string | null, stale: boolean, warning: string | null}>>}
    * @throws {TypeError | Error}
    */
   async listModels({ refresh = false, signal = null } = {}) {

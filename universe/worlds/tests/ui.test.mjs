@@ -46,6 +46,38 @@ const UiConstants = Object.freeze({
     ActiveCombatPinned: 'Active style: Combat (pinned)',
     ActiveBanterPinned: 'Active style: Banter (pinned)',
   }),
+  BrainUi: Object.freeze({
+    SlotLabels: Object.freeze([
+      'Director model',
+      'Narrator model',
+      'Main character model',
+      'Recurring character model',
+      'Scribe / Pedant / Muse model',
+      'Brain round model',
+    ]),
+    TurnsLabel: 'Turns a brain round reads in full',
+    TurnsError: 'Turns a brain round reads in full must be an integer of at least 10.',
+    Blank: '',
+    MemoryDb: ':memory:',
+    SettingsTab: 'settings',
+    DrawerSelector: '#inspector-drawer',
+    BackdropSelector: '#drawer-backdrop',
+    FormSelector: 'form',
+    LabelSelector: 'label',
+    Event: Object.freeze({ Input: 'input', Submit: 'submit' }),
+    SlotInput: '#settings-model-brainRound',
+    TurnsInput: '#settings-brain-round-turns',
+    BadTurns: Object.freeze(['', '9', '10.5', '1e2', '-5', '10.0']),
+    PaddedTurns: '  10  ',
+    TypedModel: 'vendor/model-001',
+    StoredModel: 'vendor/model-777',
+    StoredTurns: 75,
+    MinTurns: 10,
+    InputType: 'number',
+    Step: '1',
+    BrainSlot: 'brainRound',
+    OldSlots: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']),
+  }),
   SettingsText: Object.freeze({
     NarratorModelLabel: 'Narrator model',
     OldComposerModelLabel: 'Composer model',
@@ -837,6 +869,7 @@ function buildCatalog(count, { fetchedAt = '2026-11-25T12:00:00.000Z', stale = f
       main: 'vendor/model-000',
       recurring: 'vendor/model-000',
       scribe: 'vendor/model-000',
+      brainRound: 'vendor/model-000',
     },
     openrouter,
     fetchedAt,
@@ -856,6 +889,7 @@ function buildBrowserSettings() {
       main: 'vendor/model-003',
       recurring: 'vendor/model-004',
       scribe: 'vendor/model-005',
+      brainRound: 'vendor/model-006',
     },
     sceneStyles: { ...SceneStyle.Defaults },
     publicOdds: 8,
@@ -865,6 +899,7 @@ function buildBrowserSettings() {
     dailyWarnUsd: null,
     maxRepliesPerCharacter: 1,
     replyReserve: 3000,
+    brainRoundTurns: 50,
     apiKey: { configured: true, source: 'env' },
   };
 }
@@ -2387,8 +2422,27 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     assert.deepEqual(store.getSettings().models, { ...catalog.getDefaults() });
     assert.equal(store.getSettings().models.composer, 'sao10k/l3.1-euryale-70b');
 
+    const brainUi = UiConstants.BrainUi;
+    const fiveFilledStore = new SqliteStore(brainUi.MemoryDb);
+    const oldSlotsFilled = Object.fromEntries(brainUi.OldSlots.map((slotKey) => [slotKey, catalog.getDefaults()[slotKey]]));
+    fiveFilledStore.updateSettings({ models: oldSlotsFilled });
+    assert.equal(WorldsServer.seedDefaultModelsIfEmpty(fiveFilledStore, catalog), false);
+    assert.equal(fiveFilledStore.getSettings().models[brainUi.BrainSlot], brainUi.Blank);
+    assert.deepEqual(fiveFilledStore.getSettings().models, { ...oldSlotsFilled, [brainUi.BrainSlot]: brainUi.Blank });
+    fiveFilledStore.close();
+
+    const onlyBrainStore = new SqliteStore(brainUi.MemoryDb);
+    onlyBrainStore.updateSettings({ models: { [brainUi.BrainSlot]: brainUi.TypedModel } });
+    assert.equal(WorldsServer.seedDefaultModelsIfEmpty(onlyBrainStore, catalog), false);
+    const onlyBrainModels = onlyBrainStore.getSettings().models;
+    assert.equal(onlyBrainModels[brainUi.BrainSlot], brainUi.TypedModel);
+    for (const slotKey of brainUi.OldSlots) {
+      assert.equal(onlyBrainModels[slotKey], brainUi.Blank);
+    }
+    onlyBrainStore.close();
+
     store.updateSettings({
-      models: { director: '', composer: '', main: '', recurring: '', scribe: '' },
+      models: Object.fromEntries([...brainUi.OldSlots, brainUi.BrainSlot].map((slotKey) => [slotKey, brainUi.Blank])),
     });
 
     const client = new OpenRouterClient({
@@ -4669,6 +4723,105 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     assert.equal(banner.textContent, UiConstants.PhaseLabel.Replying);
     gate.resolve(true);
     await runPromise;
+  });
+
+  it('shows the Brain round slot last, prefills it when blank, and saves it with the turn number in one patch', async () => {
+    const BrainUi = UiConstants.BrainUi;
+    const savedPatches = [];
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(BrainUi.DrawerSelector);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(BrainUi.BackdropSelector),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async (patch) => {
+          savedPatches.push(patch);
+        },
+        onRefreshModels: async () => {},
+      },
+    });
+    const blankBrain = buildBrowserSettings();
+    blankBrain.models[BrainUi.BrainSlot] = BrainUi.Blank;
+    drawer.setSettings(blankBrain);
+    const catalogForBrain = buildCatalog(2);
+    drawer.setModelCatalog(catalogForBrain);
+    drawer.setTab(BrainUi.SettingsTab);
+
+    const labels = drawerEl.querySelectorAll(BrainUi.LabelSelector).map((label) => label.textContent);
+    const slotLabels = BrainUi.SlotLabels.map((slotLabel) => labels.indexOf(slotLabel));
+    assert.equal(slotLabels.includes(-1), false);
+    assert.deepEqual(slotLabels, slotLabels.toSorted((left, right) => left - right));
+    assert.ok(labels.indexOf(BrainUi.TurnsLabel) > labels.indexOf(UiConstants.SettingsText.ReplyReserveLabel));
+
+    assert.equal(drawerEl.querySelector(BrainUi.SlotInput).value, catalogForBrain.defaults[BrainUi.BrainSlot]);
+    const turnsInput = drawerEl.querySelector(BrainUi.TurnsInput);
+    assert.equal(turnsInput.type, BrainUi.InputType);
+    assert.equal(turnsInput.min, String(BrainUi.MinTurns));
+    assert.equal(turnsInput.step, BrainUi.Step);
+    assert.equal(turnsInput.value, String(blankBrain.brainRoundTurns));
+
+    for (const badTurns of BrainUi.BadTurns) {
+      const currentInput = drawerEl.querySelector(BrainUi.TurnsInput);
+      currentInput.value = badTurns;
+      await currentInput.dispatchEvent(BrainUi.Event.Input);
+      await drawerEl.querySelector(BrainUi.FormSelector).dispatchEvent(BrainUi.Event.Submit);
+      assert.equal(savedPatches.length, 0, badTurns);
+      assert.ok(drawerEl.textContent.includes(BrainUi.TurnsError), badTurns);
+      assert.equal(drawerEl.querySelector(BrainUi.TurnsInput).value, badTurns);
+    }
+
+    const typedSlot = drawerEl.querySelector(BrainUi.SlotInput);
+    typedSlot.value = BrainUi.TypedModel;
+    await typedSlot.dispatchEvent(BrainUi.Event.Input);
+    const goodInput = drawerEl.querySelector(BrainUi.TurnsInput);
+    goodInput.value = BrainUi.PaddedTurns;
+    await goodInput.dispatchEvent(BrainUi.Event.Input);
+    await drawerEl.querySelector(BrainUi.FormSelector).dispatchEvent(BrainUi.Event.Submit);
+    assert.equal(savedPatches.length, 1);
+    assert.equal(savedPatches[0].brainRoundTurns, BrainUi.MinTurns);
+    assert.equal(savedPatches[0].models[BrainUi.BrainSlot], BrainUi.TypedModel);
+    assert.equal(savedPatches[0].models.director, blankBrain.models.director);
+  });
+
+  it('shows a stored Brain round model and turn number, and a Save that touches neither sends both unchanged', async () => {
+    const BrainUi = UiConstants.BrainUi;
+    const savedPatches = [];
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(BrainUi.DrawerSelector);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(BrainUi.BackdropSelector),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async (patch) => {
+          savedPatches.push(patch);
+        },
+        onRefreshModels: async () => {},
+      },
+    });
+    const storedSettings = buildBrowserSettings();
+    storedSettings.models[BrainUi.BrainSlot] = BrainUi.StoredModel;
+    storedSettings.brainRoundTurns = BrainUi.StoredTurns;
+    const storedCatalog = buildCatalog(2);
+    drawer.setSettings(storedSettings);
+    drawer.setModelCatalog(storedCatalog);
+    drawer.setTab(BrainUi.SettingsTab);
+
+    assert.notEqual(BrainUi.StoredModel, storedCatalog.defaults[BrainUi.BrainSlot]);
+    assert.equal(drawerEl.querySelector(BrainUi.SlotInput).value, BrainUi.StoredModel);
+    assert.equal(drawerEl.querySelector(BrainUi.TurnsInput).value, String(BrainUi.StoredTurns));
+
+    await drawerEl.querySelector(BrainUi.FormSelector).dispatchEvent(BrainUi.Event.Submit);
+    assert.equal(savedPatches.length, 1);
+    assert.equal(savedPatches[0].models[BrainUi.BrainSlot], BrainUi.StoredModel);
+    assert.equal(savedPatches[0].brainRoundTurns, BrainUi.StoredTurns);
   });
 
   it('shows Narrator model, validates and persists maxRepliesPerCharacter, replyReserve, and sceneStyles, and resets on Cancel', async () => {

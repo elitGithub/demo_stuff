@@ -26,6 +26,8 @@ const MAX_REPLIES_PER_CHARACTER = 5;
 export class SqliteStore {
   static Settings = Object.freeze({
     MaxCharacterQueryLength: 100,
+    BrainRoundTurnsMin: 10,
+    BrainRoundTurnsDefault: 50,
     LikeEscapeChar: '\\',
     ControlCharPattern: /\p{Cc}/u,
     EntryListKindOrder: Object.freeze([EntryKind.Direction, ...CardEntryRules.Settings.RequestOrder]),
@@ -161,7 +163,7 @@ export class SqliteStore {
   }
 
   /**
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number}}
    * @throws {SyntaxError}
    */
   getSettings() {
@@ -172,6 +174,7 @@ export class SqliteStore {
         main: '',
         recurring: '',
         scribe: '',
+        brainRound: '',
       },
       sceneStyles: { ...SceneStyle.Defaults },
       publicOdds: 8,
@@ -181,6 +184,7 @@ export class SqliteStore {
       dailyWarnUsd: null,
       maxRepliesPerCharacter: 1,
       replyReserve: 3000,
+      brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
     };
     const rows = this.#db.prepare('SELECT key, value_json FROM settings').all();
     for (const row of rows) {
@@ -192,6 +196,7 @@ export class SqliteStore {
           main: typeof parsedValue.main === 'string' ? parsedValue.main : '',
           recurring: typeof parsedValue.recurring === 'string' ? parsedValue.recurring : '',
           scribe: typeof parsedValue.scribe === 'string' ? parsedValue.scribe : '',
+          brainRound: typeof parsedValue.brainRound === 'string' ? parsedValue.brainRound : '',
         };
       } else if (row.key === 'sceneStyles') {
         if (parsedValue !== null && typeof parsedValue === 'object' && !Array.isArray(parsedValue)) {
@@ -212,7 +217,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} patch
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number}}
    * @throws {Error}
    */
   updateSettings(patch) {
@@ -229,8 +234,9 @@ export class SqliteStore {
       'dailyWarnUsd',
       'maxRepliesPerCharacter',
       'replyReserve',
+      'brainRoundTurns',
     ]);
-    const allowedModelSlots = new Set(['director', 'composer', 'main', 'recurring', 'scribe']);
+    const allowedModelSlots = new Set(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']);
     const editableStyleSet = new Set(SceneStyle.EditableValues);
     const patchEntries = Object.entries(patch);
     for (const [patchKey] of patchEntries) {
@@ -306,6 +312,13 @@ export class SqliteStore {
         } else if (patchKey === 'replyReserve') {
           if (!Number.isInteger(patchValue) || patchValue < 1) {
             throw new RangeError(`${patchKey} must be an integer of at least 1.`);
+          }
+          updates.push([patchKey, JSON.stringify(patchValue)]);
+        } else if (patchKey === 'brainRoundTurns') {
+          if (!Number.isInteger(patchValue) || patchValue < SqliteStore.Settings.BrainRoundTurnsMin) {
+            throw new RangeError(
+              `${patchKey} must be an integer of at least ${SqliteStore.Settings.BrainRoundTurnsMin}.`,
+            );
           }
           updates.push([patchKey, JSON.stringify(patchValue)]);
         } else if (patchKey === 'pedantEnabled') {

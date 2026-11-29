@@ -4,6 +4,7 @@
     "composer": "sao10k/l3.1-euryale-70b",
     "main": "thedrummer/cydonia-24b-v4.1",
     "recurring": "thedrummer/unslopnemo-12b",
-    "scribe": "cognitivecomputations/dolphin-mistral-24b-venice-edition"
+    "scribe": "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+    "brainRound": "nousresearch/hermes-4-405b"
   }
 }

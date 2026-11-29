@@ -10,6 +10,7 @@ import { ConflictError } from '../src/store/ConflictError.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { CoverageReason } from '../src/store/enums/CoverageReason.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
@@ -5158,6 +5159,710 @@ describe('SqliteStore brain rounds: lifecycle, read points and proposals', () =>
       assert.equal(reopened.getBrainReadSeq(world.lize.id), BRAIN_SUITE.ToSeq);
     } finally {
       reopened.close();
+    }
+  });
+});
+
+const SUMMARY_SUITE = Object.freeze({
+  ScribeModel: 'vendor/scribe-model',
+  PageLimit: 2,
+  ClashingText: 'Lize argued with the harbor master about the toll.',
+  StretchText: 'Lize watched the ferry leave without her.',
+  SpeechExample: 'Keep your voice down near the docks.',
+  Summaries: Object.freeze({
+    Oldest: Object.freeze({
+      fromSeq: 101,
+      toSeq: 140,
+      turnCount: 33,
+      text: 'Lize found the map under the floorboards.',
+    }),
+    Middle: Object.freeze({
+      fromSeq: 141,
+      toSeq: 190,
+      turnCount: 44,
+      text: 'Lize sold the map to a stranger in grey.',
+    }),
+    Newest: Object.freeze({
+      fromSeq: 191,
+      toSeq: 230,
+      turnCount: 27,
+      text: 'Lize promised Frost she would buy the map back.',
+    }),
+  }),
+  Rewrite: Object.freeze({ turnCount: 31, text: 'Lize found the map and showed it to Gamel.' }),
+  RoundProposals: Object.freeze([
+    BRAIN_SUITE.AddProposal,
+    Object.freeze({
+      action: ProposalAction.Field,
+      entryId: null,
+      kind: null,
+      aboutName: null,
+      field: CharacterCard.Field.Hair,
+      text: BRAIN_SUITE.FieldText,
+    }),
+  ]),
+  Prices: Object.freeze({
+    OlderSummary: 1.5,
+    OlderRound: 3,
+    LizeSummary: 0.25,
+    LizeRound: 0.5,
+    FrostSummary: 0.125,
+  }),
+  DuplicateRefusal: /UNIQUE constraint failed: brain_summaries\.character_id, brain_summaries\.from_seq/,
+  Reasons: Object.freeze({
+    unknownPrefix: 'Unknown CoverageReason: ',
+    cases: Object.freeze([
+      Object.freeze({ stored: 'nothing_new', label: 'nothing new' }),
+      Object.freeze({ stored: 'proposals_waiting', label: 'proposals waiting' }),
+    ]),
+  }),
+  Sql: Object.freeze({
+    ReadSummary: 'SELECT * FROM brain_summaries WHERE id = ?',
+    ReadAllSummaries: 'SELECT * FROM brain_summaries ORDER BY id',
+    MarkStale: 'UPDATE brain_summaries SET stale = ? WHERE id = ?',
+    DecideProposals: 'UPDATE brain_proposals SET state = ? WHERE character_id = ?',
+    CountSummariesByCharacter: 'SELECT COUNT(*) AS total FROM brain_summaries WHERE character_id = ?',
+    CountSummariesByCampaign: 'SELECT COUNT(*) AS total FROM brain_summaries WHERE campaign_id = ?',
+  }),
+});
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {ReadonlyArray<{id: string}>} characters
+ * @param {number} [toSeq]
+ * @returns {{round: object, rows: Array<object>}}
+ * @throws {Error}
+ */
+function openRunningRows(store, campaignId, characters, toSeq = BRAIN_SUITE.ToSeq) {
+  const opened = openBrainRound(store, campaignId, characters, toSeq);
+  for (const row of opened.rows) {
+    store.startBrainRoundCharacter(row.id);
+  }
+  return opened;
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} rowId
+ * @param {ReadonlyArray<{fromSeq: number, toSeq: number, turnCount: number, text: string}>} summaries
+ * @returns {void}
+ * @throws {Error}
+ */
+function saveSummaries(store, rowId, summaries) {
+  for (const summary of summaries) {
+    assert.equal(store.saveBrainSummary(rowId, { ...summary, spendId: null }), true);
+  }
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {number | null} costUsd
+ * @returns {{id: string}}
+ * @throws {Error}
+ */
+function recordScribeSpend(store, campaignId, costUsd) {
+  return store.recordSpend({ campaignId, stage: SpendStage.Scribe, model: SUMMARY_SUITE.ScribeModel, costUsd });
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {string} characterId
+ * @returns {object | undefined}
+ * @throws {Error}
+ */
+function findCoverage(store, campaignId, characterId) {
+  return store.loadBrainCoverage(campaignId).find((item) => item.characterId === characterId);
+}
+
+/**
+ * @param {string} dbPath
+ * @returns {Array<Record<string, unknown>>}
+ * @throws {Error}
+ */
+function readAllSummaries(dbPath) {
+  return runRawStatement(dbPath, SUMMARY_SUITE.Sql.ReadAllSummaries).map((row) => ({ ...row }));
+}
+
+/**
+ * @param {ReadonlyArray<{seq: number}>} turns
+ * @returns {{fromSeq: number, toSeq: number, turnCount: number, text: string, spendId: null}}
+ * @throws {TypeError}
+ */
+function buildStretch(turns) {
+  return {
+    fromSeq: turns[0].seq,
+    toSeq: turns[turns.length - 1].seq,
+    turnCount: turns.length,
+    text: SUMMARY_SUITE.StretchText,
+    spendId: null,
+  };
+}
+
+describe('SqliteStore brain rounds: summaries, coverage and the last round', () => {
+  it('lists the coverage reasons in order, labels each and refuses an unknown one', () => {
+    const { unknownPrefix, cases } = SUMMARY_SUITE.Reasons;
+    assert.deepEqual([...CoverageReason.AllValues], cases.map((expectedCase) => expectedCase.stored));
+    assert.deepEqual([CoverageReason.NothingNew, CoverageReason.ProposalsWaiting], [...CoverageReason.AllValues]);
+    for (const expectedCase of cases) {
+      assert.equal(CoverageReason.label(expectedCase.stored), expectedCase.label);
+    }
+    assertRefused(
+      () => CoverageReason.label(BRAIN_SUITE.UnknownEnumValue),
+      RangeError,
+      `${unknownPrefix}${BRAIN_SUITE.UnknownEnumValue}`,
+    );
+  });
+
+  it('stores a summary from a running row for her, loads hers by first turn and refuses a second for that first turn', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      const { Oldest, Newest } = SUMMARY_SUITE.Summaries;
+      const spend = recordScribeSpend(store, campaignId, null);
+      const { rows } = openRunningRows(store, campaignId, [world.lize, world.frost]);
+      const [lizeRow, frostRow] = rows;
+      saveSummaries(store, lizeRow.id, [Newest]);
+      assert.equal(store.saveBrainSummary(lizeRow.id, { ...Oldest, spendId: spend.id }), true);
+      saveSummaries(store, frostRow.id, [Oldest]);
+
+      const summaries = store.loadBrainSummaries(lizeId);
+      assert.equal(Object.isFrozen(summaries), true);
+      assert.deepEqual(summaries.map((summary) => summary.fromSeq), [Oldest.fromSeq, Newest.fromSeq]);
+      assert.deepEqual(summaries.map((summary) => summary.characterId), [lizeId, lizeId]);
+      const [saved] = summaries;
+      assertTimestamp(saved.createdAt);
+      assert.deepEqual(saved, {
+        id: saved.id,
+        characterId: lizeId,
+        ...Oldest,
+        stale: false,
+        createdAt: saved.createdAt,
+        updatedAt: saved.createdAt,
+      });
+      const stored = readBrainRecord(dbPath, SUMMARY_SUITE.Sql.ReadSummary, saved.id);
+      assert.deepEqual(
+        {
+          campaignId: stored.campaign_id,
+          characterId: stored.character_id,
+          stale: stored.stale,
+          roundCharacterId: stored.round_character_id,
+          spendId: stored.spend_id,
+        },
+        {
+          campaignId,
+          characterId: lizeId,
+          stale: BRAIN_SUITE.StoredFlag.No,
+          roundCharacterId: lizeRow.id,
+          spendId: spend.id,
+        },
+      );
+      assert.deepEqual(store.loadBrainSummaries(frostId).map((summary) => summary.characterId), [frostId]);
+
+      const snapshot = readAllSummaries(dbPath);
+      const sequenceBefore = store.getLocalChangeSeq();
+      assert.throws(
+        () => store.saveBrainSummary(lizeRow.id, { ...Oldest, text: SUMMARY_SUITE.ClashingText, spendId: null }),
+        SUMMARY_SUITE.DuplicateRefusal,
+      );
+      assert.deepEqual(readAllSummaries(dbPath), snapshot);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('lists her summaries newest first in pages, answers null outside her campaign and refuses a cursor of another character', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Oldest, Middle, Newest } = SUMMARY_SUITE.Summaries;
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const lizeSummaries = [Middle, Newest, Oldest];
+      const { rows } = openRunningRows(store, campaignId, [world.lize, world.frost]);
+      const [lizeRow, frostRow] = rows;
+      saveSummaries(store, lizeRow.id, lizeSummaries);
+      saveSummaries(store, frostRow.id, [Oldest, Middle, Newest]);
+      const pageOptions = { limit: SUMMARY_SUITE.PageLimit };
+
+      const first = store.listBrainSummaries(campaignId, lizeId, pageOptions);
+      const last = store.listBrainSummaries(campaignId, lizeId, { ...pageOptions, after: first.nextCursor });
+      assert.deepEqual(first.items.map((summary) => summary.fromSeq), [Newest.fromSeq, Middle.fromSeq]);
+      assert.notEqual(first.nextCursor, null);
+      assert.deepEqual(last.items.map((summary) => summary.fromSeq), [Oldest.fromSeq]);
+      assert.equal(last.nextCursor, null);
+      for (const page of [first, last]) {
+        assert.equal(page.total, lizeSummaries.length);
+      }
+      assert.deepEqual([...first.items, ...last.items], [...store.loadBrainSummaries(lizeId)].reverse());
+
+      assert.equal(store.listBrainSummaries(otherCampaign.id, lizeId), null);
+      const frostPage = store.listBrainSummaries(campaignId, world.frost.id, pageOptions);
+      assertRefused(
+        () => store.listBrainSummaries(campaignId, lizeId, { ...pageOptions, after: frostPage.nextCursor }),
+        RangeError,
+        ENTRY_SUITE.Messages.BadCursor,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses save and rewrite from a row that is not running and fails her row once she has left the main cast', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Oldest, Middle } = SUMMARY_SUITE.Summaries;
+      const middle = { ...Middle, spendId: null };
+      const rewrite = { ...SUMMARY_SUITE.Rewrite, spendId: null };
+      const mira = addEntryCharacter(store, campaignId, ENTRY_SUITE.MiraSlug, ENTRY_SUITE.MiraName);
+      const cast = [world.lize, world.frost, world.gamel, mira];
+      const stopped = openRunningRows(store, campaignId, cast);
+      for (const row of stopped.rows) {
+        saveSummaries(store, row.id, [Oldest]);
+      }
+      store.endBrainRound(stopped.round.id, RoundState.Interrupted);
+      const mixed = seedMixedRound(store, campaignId, cast);
+      const summaryIds = new Map(cast.map((character) => [
+        character.id,
+        store.loadBrainSummaries(character.id)[0].id,
+      ]));
+
+      const snapshot = readAllSummaries(dbPath);
+      const sequenceBefore = store.getLocalChangeSeq();
+      for (const row of [...stopped.rows, mixed.queued, mixed.done, mixed.failed]) {
+        assert.equal(store.saveBrainSummary(row.id, middle), false);
+        assert.equal(store.rewriteBrainSummary(row.id, summaryIds.get(row.characterId), rewrite), false);
+      }
+      assert.deepEqual(readAllSummaries(dbPath), snapshot);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+      store.endBrainRound(mixed.round.id, RoundState.Done);
+
+      const [archivePatch] = BRAIN_SUITE.LeavingPatches;
+      const saving = openRunningRows(store, campaignId, [world.lize]);
+      store.updateCharacter(campaignId, lizeId, archivePatch);
+      assert.equal(store.saveBrainSummary(saving.rows[0].id, middle), false);
+      assertNoLongerMain(dbPath, saving.rows[0].id);
+      store.updateCharacter(campaignId, lizeId, BRAIN_SUITE.ReturningPatch);
+      store.endBrainRound(saving.round.id, RoundState.Done);
+
+      const rewriting = openRunningRows(store, campaignId, [world.lize]);
+      store.updateCharacter(campaignId, lizeId, archivePatch);
+      assert.equal(store.rewriteBrainSummary(rewriting.rows[0].id, summaryIds.get(lizeId), rewrite), false);
+      assertNoLongerMain(dbPath, rewriting.rows[0].id);
+      assert.deepEqual(readAllSummaries(dbPath), snapshot);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rewrites an out-of-date summary for the rewriting row, keeps its range, and refuses an unknown or foreign summary', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Oldest } = SUMMARY_SUITE.Summaries;
+      const rewrite = SUMMARY_SUITE.Rewrite;
+      const firstSpend = recordScribeSpend(store, campaignId, null);
+      const writing = openRunningRows(store, campaignId, [world.lize, world.frost]);
+      const [lizeWriter, frostWriter] = writing.rows;
+      assert.equal(store.saveBrainSummary(lizeWriter.id, { ...Oldest, spendId: firstSpend.id }), true);
+      saveSummaries(store, frostWriter.id, [Oldest]);
+      store.endBrainRound(writing.round.id, RoundState.Done);
+      const [original] = store.loadBrainSummaries(lizeId);
+      const [frostSummary] = store.loadBrainSummaries(world.frost.id);
+      runRawStatement(dbPath, SUMMARY_SUITE.Sql.MarkStale, BRAIN_SUITE.StoredFlag.Yes, original.id);
+      assert.equal(store.loadBrainSummaries(lizeId)[0].stale, true);
+
+      const rewriter = openRunningRows(store, campaignId, [world.lize]).rows[0];
+      const secondSpend = recordScribeSpend(store, campaignId, null);
+      assert.equal(store.rewriteBrainSummary(rewriter.id, original.id, { ...rewrite, spendId: secondSpend.id }), true);
+      const [rewritten] = store.loadBrainSummaries(lizeId);
+      assertTimestamp(rewritten.updatedAt);
+      assert.ok(rewritten.updatedAt >= original.updatedAt);
+      assert.deepEqual(rewritten, { ...original, ...rewrite, stale: false, updatedAt: rewritten.updatedAt });
+      const stored = readBrainRecord(dbPath, SUMMARY_SUITE.Sql.ReadSummary, original.id);
+      assert.deepEqual(
+        { stale: stored.stale, roundCharacterId: stored.round_character_id, spendId: stored.spend_id },
+        { stale: BRAIN_SUITE.StoredFlag.No, roundCharacterId: rewriter.id, spendId: secondSpend.id },
+      );
+
+      const snapshot = readAllSummaries(dbPath);
+      const sequenceBefore = store.getLocalChangeSeq();
+      const refused = { ...rewrite, spendId: null };
+      assert.equal(store.rewriteBrainSummary(rewriter.id, ENTRY_SUITE.UnknownId, refused), false);
+      assert.equal(store.rewriteBrainSummary(rewriter.id, frostSummary.id, refused), false);
+      assert.deepEqual(readAllSummaries(dbPath), snapshot);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('deletes a summary and moves the change sequence, and changes nothing for an unknown id', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const lizeId = world.lize.id;
+      const { Oldest, Middle } = SUMMARY_SUITE.Summaries;
+      const { rows } = openRunningRows(store, world.campaign.id, [world.lize]);
+      saveSummaries(store, rows[0].id, [Oldest, Middle]);
+      const [gone, kept] = store.loadBrainSummaries(lizeId);
+      const sequenceBefore = store.getLocalChangeSeq();
+
+      store.deleteBrainSummary(gone.id);
+      assert.deepEqual(store.loadBrainSummaries(lizeId), [kept]);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore + 1);
+
+      store.deleteBrainSummary(ENTRY_SUITE.UnknownId);
+      assert.deepEqual(store.loadBrainSummaries(lizeId), [kept]);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore + 1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('lists exactly the main cast in play by name, in pages, and nothing for an unknown campaign', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const [archivePatch, recurringPatch] = BRAIN_SUITE.LeavingPatches;
+      const mira = addEntryCharacter(store, campaignId, ENTRY_SUITE.MiraSlug, ENTRY_SUITE.MiraName);
+      addEntryCharacter(store, campaignId, ENTRY_SUITE.GhostSlug, ENTRY_SUITE.GhostName, archivePatch);
+      addEntryCharacter(store, campaignId, ENTRY_SUITE.TwinOneSlug, ENTRY_SUITE.TwinOneName, recurringPatch);
+      const castIds = [world.frost.id, world.gamel.id, world.lize.id, mira.id];
+
+      const coverage = store.loadBrainCoverage(campaignId);
+      assert.equal(Object.isFrozen(coverage), true);
+      assert.deepEqual(coverage.map((item) => item.characterId), castIds);
+
+      const pageOptions = { limit: SUMMARY_SUITE.PageLimit };
+      const first = store.listBrainCharacters(campaignId, pageOptions);
+      const last = store.listBrainCharacters(campaignId, { ...pageOptions, after: first.nextCursor });
+      assert.deepEqual(first.items, coverage.slice(0, SUMMARY_SUITE.PageLimit));
+      assert.notEqual(first.nextCursor, null);
+      assert.deepEqual(last.items, coverage.slice(SUMMARY_SUITE.PageLimit));
+      assert.equal(last.nextCursor, null);
+      for (const page of [first, last]) {
+        assert.equal(page.total, castIds.length);
+      }
+      assert.equal(store.listBrainCharacters(ENTRY_SUITE.UnknownId), null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('follows her through play: first round, proposals waiting, decided, nothing new, out of date, stored ahead', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      /**
+       * @returns {object | undefined}
+       * @throws {Error}
+       */
+      const readLize = () => findCoverage(store, campaignId, lizeId);
+      /**
+       * @param {number} count
+       * @returns {Array<{id: string, seq: number, role: string}>}
+       * @throws {Error}
+       */
+      const importSeen = (count) => store.importTurns(campaignId, Array.from(
+        { length: count },
+        () => buildWitnessTurn(world.frost, [[lizeId]]),
+      ));
+
+      const opening = store.importTurns(campaignId, [
+        buildWitnessTurn(world.frost, [[lizeId]]),
+        buildWitnessTurn(world.frost, [[frostId]]),
+        buildWitnessTurn(world.frost, [[frostId], [lizeId]]),
+      ]);
+      const unread = readLize();
+      assert.deepEqual(unread, {
+        characterId: lizeId,
+        name: ENTRY_SUITE.LizeName,
+        slug: ENTRY_SUITE.LizeSlug,
+        readSeq: BRAIN_SUITE.NoReadPoint,
+        firstRound: true,
+        newTurns: 2,
+        storedSummaries: 0,
+        staleSummaries: 0,
+        pendingProposals: 0,
+        draft: true,
+        covered: true,
+        reason: null,
+        lastRow: null,
+      });
+      const gamel = findCoverage(store, campaignId, world.gamel.id);
+      assert.deepEqual(
+        { newTurns: gamel.newTurns, covered: gamel.covered, reason: gamel.reason, firstRound: gamel.firstRound },
+        { newTurns: 0, covered: false, reason: CoverageReason.NothingNew, firstRound: true },
+      );
+
+      const first = openRunningRows(store, campaignId, [world.lize], opening[opening.length - 1].seq);
+      store.finishBrainRoundCharacter(first.rows[0].id, {
+        ...BRAIN_SUITE.Finish,
+        proposals: SUMMARY_SUITE.RoundProposals,
+      });
+      store.endBrainRound(first.round.id, RoundState.Done);
+      const waiting = readLize();
+      assert.deepEqual(waiting, {
+        ...unread,
+        readSeq: first.round.toSeq,
+        firstRound: false,
+        newTurns: 0,
+        pendingProposals: SUMMARY_SUITE.RoundProposals.length,
+        covered: false,
+        reason: CoverageReason.ProposalsWaiting,
+        lastRow: waiting.lastRow,
+      });
+
+      const later = importSeen(2);
+      const stillWaiting = readLize();
+      assert.deepEqual(stillWaiting, { ...waiting, newTurns: later.length });
+
+      runRawStatement(dbPath, SUMMARY_SUITE.Sql.DecideProposals, ProposalState.Accepted, lizeId);
+      const decided = readLize();
+      assert.deepEqual(decided, { ...stillWaiting, pendingProposals: 0, covered: true, reason: null });
+
+      const second = openRunningRows(store, campaignId, [world.lize], later[later.length - 1].seq);
+      assert.equal(store.saveBrainSummary(second.rows[0].id, buildStretch(later)), true);
+      store.finishBrainRoundCharacter(second.rows[0].id, BRAIN_SUITE.Finish);
+      store.endBrainRound(second.round.id, RoundState.Done);
+      const quiet = readLize();
+      assert.deepEqual(quiet, {
+        ...decided,
+        readSeq: second.round.toSeq,
+        newTurns: 0,
+        covered: false,
+        reason: CoverageReason.NothingNew,
+        lastRow: quiet.lastRow,
+      });
+
+      const [behind] = store.loadBrainSummaries(lizeId);
+      runRawStatement(dbPath, SUMMARY_SUITE.Sql.MarkStale, BRAIN_SUITE.StoredFlag.Yes, behind.id);
+      const outOfDate = readLize();
+      assert.deepEqual(outOfDate, { ...quiet, staleSummaries: 1, covered: true, reason: null });
+
+      const newer = importSeen(2);
+      const third = openRunningRows(store, campaignId, [world.lize], newer[newer.length - 1].seq);
+      assert.equal(store.saveBrainSummary(third.rows[0].id, buildStretch(newer)), true);
+      const ahead = readLize();
+      assert.equal(store.loadBrainSummaries(lizeId).length, 2);
+      assert.deepEqual(ahead, {
+        ...outOfDate,
+        newTurns: newer.length,
+        storedSummaries: 1,
+        lastRow: ahead.lastRow,
+      });
+    } finally {
+      store.close();
+    }
+  });
+
+  it('asks for a draft only for an entirely empty card that has no finished draft row', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      /**
+       * @param {string} characterId
+       * @returns {boolean}
+       * @throws {Error}
+       */
+      const readDraft = (characterId) => findCoverage(store, campaignId, characterId).draft;
+
+      assert.equal(readDraft(lizeId), true);
+      for (const field of CharacterCard.TextFields) {
+        store.updateCharacter(campaignId, frostId, { card: { [field]: BRAIN_SUITE.FieldText } });
+        assert.equal(readDraft(frostId), false);
+        store.updateCharacter(campaignId, frostId, { card: { [field]: ENTRY_SUITE.EmptyText } });
+      }
+      assert.equal(readDraft(frostId), true);
+      store.updateCharacter(campaignId, frostId, { card: { speechExamples: [SUMMARY_SUITE.SpeechExample] } });
+      assert.equal(readDraft(frostId), false);
+
+      const { rows } = store.createBrainRound(campaignId, {
+        model: BRAIN_SUITE.Model,
+        toSeq: BRAIN_SUITE.ToSeq,
+        characters: [{ characterId: lizeId, fromSeq: BRAIN_SUITE.FromSeq, draft: true }],
+      });
+      store.startBrainRoundCharacter(rows[0].id);
+      assert.equal(readDraft(lizeId), true);
+      store.finishBrainRoundCharacter(rows[0].id, BRAIN_SUITE.Finish);
+      assert.equal(readDraft(lizeId), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('shows her row of the newest round with its outcome, and none once a newer round ran without her', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const finish = BRAIN_SUITE.Finish;
+      /**
+       * @param {{id: string}} character
+       * @returns {object | null}
+       * @throws {Error}
+       */
+      const readLastRow = (character) => findCoverage(store, campaignId, character.id).lastRow;
+
+      assert.equal(readLastRow(world.lize), null);
+      const first = openRunningRows(store, campaignId, [world.lize, world.frost]);
+      const [lizeRow, frostRow] = first.rows;
+      store.finishBrainRoundCharacter(lizeRow.id, { ...finish, proposals: SUMMARY_SUITE.RoundProposals });
+      store.failBrainRoundCharacter(frostRow.id, BRAIN_SUITE.FailMessage);
+      store.endBrainRound(first.round.id, RoundState.Done);
+      assert.deepEqual(readLastRow(world.lize), {
+        id: lizeRow.id,
+        roundId: first.round.id,
+        state: RoundCharacterState.Done,
+        message: null,
+        proposals: SUMMARY_SUITE.RoundProposals.length,
+        readTurns: finish.readTurns,
+        summarisedTurns: finish.summarisedTurns,
+        skippedTurns: finish.skippedTurns,
+        droppedTags: finish.droppedTags,
+        truncated: finish.truncated,
+      });
+      assert.deepEqual(readLastRow(world.frost), {
+        id: frostRow.id,
+        roundId: first.round.id,
+        state: RoundCharacterState.Failed,
+        message: BRAIN_SUITE.FailMessage,
+        proposals: 0,
+        readTurns: 0,
+        summarisedTurns: 0,
+        skippedTurns: 0,
+        droppedTags: 0,
+        truncated: false,
+      });
+
+      const newer = openBrainRound(store, campaignId, [world.gamel]);
+      finishBrainRows(store, newer.rows);
+      store.endBrainRound(newer.round.id, RoundState.Done);
+      assert.equal(readLastRow(world.lize), null);
+      assert.equal(readLastRow(world.frost), null);
+      assert.equal(readLastRow(world.gamel).id, newer.rows[0].id);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('reports the newest round with the cost of its rows and of the summaries they wrote, and no cost without prices', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const { Oldest, Middle, Newest } = SUMMARY_SUITE.Summaries;
+      const prices = SUMMARY_SUITE.Prices;
+      /**
+       * @param {{id: string}} row
+       * @param {{fromSeq: number, toSeq: number, turnCount: number, text: string}} summary
+       * @param {number | null} costUsd
+       * @returns {void}
+       * @throws {Error}
+       */
+      const savePriced = (row, summary, costUsd) => {
+        const spend = recordScribeSpend(store, campaignId, costUsd);
+        assert.equal(store.saveBrainSummary(row.id, { ...summary, spendId: spend.id }), true);
+      };
+      /**
+       * @param {{id: string}} row
+       * @param {ReadonlyArray<object>} proposals
+       * @param {number | null} costUsd
+       * @returns {void}
+       * @throws {Error}
+       */
+      const finishPriced = (row, proposals, costUsd) => {
+        const spend = store.recordSpend({ campaignId, stage: SpendStage.Mind, model: BRAIN_SUITE.Model, costUsd });
+        assert.equal(
+          store.finishBrainRoundCharacter(row.id, { ...BRAIN_SUITE.Finish, proposals, spendId: spend.id }),
+          true,
+        );
+      };
+
+      assert.equal(store.getLastBrainRound(campaignId), null);
+      const older = openRunningRows(store, campaignId, [world.lize]);
+      savePriced(older.rows[0], Oldest, prices.OlderSummary);
+      finishPriced(older.rows[0], [], prices.OlderRound);
+      store.endBrainRound(older.round.id, RoundState.Done);
+
+      const newer = openRunningRows(store, campaignId, [world.lize, world.frost, world.gamel]);
+      const [lizeRow, frostRow, gamelRow] = newer.rows;
+      savePriced(lizeRow, Middle, prices.LizeSummary);
+      finishPriced(lizeRow, SUMMARY_SUITE.RoundProposals, prices.LizeRound);
+      savePriced(frostRow, Oldest, prices.FrostSummary);
+      finishPriced(frostRow, [], null);
+      store.failBrainRoundCharacter(gamelRow.id, BRAIN_SUITE.FailMessage);
+      store.endBrainRound(newer.round.id, RoundState.Done);
+      const newerStored = readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRound, newer.round.id);
+      assertTimestamp(newerStored.finished_at);
+      assert.deepEqual(store.getLastBrainRound(campaignId), {
+        id: newer.round.id,
+        state: RoundState.Done,
+        startedAt: newer.round.startedAt,
+        finishedAt: newerStored.finished_at,
+        characters: newer.rows.length,
+        proposals: SUMMARY_SUITE.RoundProposals.length,
+        costUsd: prices.LizeSummary + prices.LizeRound + prices.FrostSummary,
+      });
+
+      const unpriced = openRunningRows(store, campaignId, [world.lize]);
+      savePriced(unpriced.rows[0], Newest, null);
+      finishPriced(unpriced.rows[0], [], null);
+      store.endBrainRound(unpriced.round.id, RoundState.Done);
+      assert.equal(store.getLastBrainRound(campaignId).costUsd, null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('removes her summaries with the character, and the summaries of the campaign with it', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Oldest } = SUMMARY_SUITE.Summaries;
+      const { CountSummariesByCharacter, CountSummariesByCampaign } = SUMMARY_SUITE.Sql;
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const otherLize = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName);
+      const { rows } = openRunningRows(store, campaignId, [world.lize, world.frost]);
+      for (const row of rows) {
+        saveSummaries(store, row.id, [Oldest]);
+      }
+      const other = openRunningRows(store, otherCampaign.id, [otherLize]);
+      saveSummaries(store, other.rows[0].id, [Oldest]);
+
+      assert.equal(countRawRows(dbPath, CountSummariesByCharacter, lizeId), 1);
+      assert.equal(store.deleteCharacter(campaignId, lizeId), true);
+      assert.equal(countRawRows(dbPath, CountSummariesByCharacter, lizeId), 0);
+      assert.equal(countRawRows(dbPath, CountSummariesByCharacter, world.frost.id), 1);
+
+      assert.equal(countRawRows(dbPath, CountSummariesByCampaign, campaignId), 1);
+      assert.equal(store.deleteCampaign(campaignId), true);
+      assert.equal(countRawRows(dbPath, CountSummariesByCampaign, campaignId), 0);
+      assert.equal(countRawRows(dbPath, CountSummariesByCampaign, otherCampaign.id), 1);
+    } finally {
+      store.close();
     }
   });
 });

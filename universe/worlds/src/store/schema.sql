@@ -210,3 +210,20 @@ CREATE TABLE IF NOT EXISTS brain_reads (
   campaign_id TEXT NOT NULL,
   read_seq INTEGER NOT NULL CHECK (read_seq >= 0)
 );
+
+CREATE TABLE IF NOT EXISTS brain_summaries (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  from_seq INTEGER NOT NULL,
+  to_seq INTEGER NOT NULL,
+  turn_count INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  stale INTEGER NOT NULL DEFAULT 0 CHECK (stale IN (0, 1)),
+  round_character_id TEXT REFERENCES brain_round_characters(id) ON DELETE SET NULL,
+  spend_id TEXT REFERENCES spend_log(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_brain_summaries_character_from ON brain_summaries(character_id, from_seq);

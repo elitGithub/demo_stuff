@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
+import { BrainRoundRequest } from '../src/brain/BrainRoundRequest.mjs';
 import { BrainStretches } from '../src/brain/BrainStretches.mjs';
 import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
@@ -8828,6 +8829,209 @@ describe('BrainSummaryRequest', () => {
   for (const reading of SUMMARY_REQUEST_SUITE.Readings) {
     it(reading.name, () => {
       assert.deepEqual(BrainSummaryRequest.read(reading.text), reading.expected);
+    });
+  }
+});
+
+const ROUND_REQUEST_SUITE = Object.freeze({
+  Character: Object.freeze({ name: 'Lize' }),
+  Campaign: Object.freeze({ premise: 'A caravan crosses the salt flats.', styleNotes: 'Slow burn.' }),
+  EmptyCampaign: Object.freeze({ premise: '', styleNotes: '' }),
+  EmptyText: '',
+  CardFields: Object.freeze({ personalitySummary: 'Sharp-eyed quartermaster.' }),
+  DirectionText: 'She will come to trust Frost.',
+  Entries: Object.freeze([
+    Object.freeze({ id: 'entry-like', kind: EntryKind.Like, aboutName: null, text: 'black tea', state: EntryState.Current }),
+    Object.freeze({ id: 'entry-direction', kind: EntryKind.Direction, aboutName: null, text: 'She will come to trust Frost.', state: EntryState.Current }),
+    Object.freeze({ id: 'entry-relationship', kind: EntryKind.Relationship, aboutName: 'Frost', text: 'wary of him', state: EntryState.Current }),
+    Object.freeze({ id: 'entry-retired', kind: EntryKind.Want, aboutName: null, text: 'a way out', state: EntryState.Retired }),
+    Object.freeze({ id: 'entry-status', kind: EntryKind.Status, aboutName: null, text: 'guarded', state: EntryState.Current }),
+  ]),
+  AliasPairs: Object.freeze([
+    Object.freeze(['e1', 'entry-status']),
+    Object.freeze(['e2', 'entry-relationship']),
+    Object.freeze(['e3', 'entry-like']),
+  ]),
+  StoryState: '<story_state>\n- Lize: role: quartermaster\n</story_state>',
+  Earlier: Object.freeze([
+    Object.freeze({ fromSeq: 1, toSeq: 3, text: 'Lize counted the stores.\nFrost paid her.', revised: true }),
+    Object.freeze({ fromSeq: 4, toSeq: 6, text: 'Frost hired a guide.', revised: false }),
+  ]),
+  PlainEarlier: Object.freeze([
+    Object.freeze({ fromSeq: 4, toSeq: 6, text: 'Frost hired a guide.', revised: false }),
+  ]),
+  Witnessed: 'Frost: Hello.\nLize: Hm.',
+  Intro: 'You keep the inner life of Lize, a character in an ongoing adult fiction roleplay. You write no story text. From what Lize lived through, you update what Lize has come to feel, believe and want.',
+  CampaignBlock: '<campaign>\nPremise: A caravan crosses the salt flats.\nStyle: Slow burn.\n</campaign>',
+  IdentityBlock: '<identity>\nPersonality: Sharp-eyed quartermaster.\n</identity>',
+  AuthorIntentBlock: '<author_intent>\nShe will come to trust Frost.\n</author_intent>',
+  LorebookBlock: '<lorebook>\n[e1] Status: guarded\n[e2] Relationship with Frost: wary of him\n[e3] Like: black tea\n</lorebook>',
+  EarlierBlock: '<earlier>\nRevised, turns 1 to 3:\nLize counted the stores.\nFrost paid her.\n\nFrost hired a guide.\n</earlier>',
+  PlainEarlierBlock: '<earlier>\nFrost hired a guide.\n</earlier>',
+  WitnessedBlock: '<witnessed>\nFrost: Hello.\nLize: Hm.\n</witnessed>',
+  RevisedLine: 'Revised, turns 1 to 3:',
+  SourcesAll: 'Work only from <story_state>, <earlier> and <witnessed>. Never invent an event.',
+  SourcesWitnessed: 'Work only from <witnessed>. Never invent an event.',
+  IdentityRule: 'Never restate <identity>. Never propose a change to name, appearance or way of speaking.',
+  DraftCoreRule: 'Never propose a change to name or appearance.',
+  OneLine: 'One entry is one short line of at most 500 characters, written as Lize sees it.',
+  AddShape: '<add kind="status|relationship|want|belief|like|dislike|sexual_preference|trait|habit|ability|other" about="{person, for a relationship}">text</add>',
+  DraftLine: "Lize's card is empty. Also draft it from <story_state>, <earlier> and <witnessed>:",
+  FieldShape: '<field name="personalitySummary|traits|habits|behavior|likes|dislikes|sexualityOrientation|sexualityKinks|sexualityLikes|sexualityDislikes|speakingStyle|speakingQuirks|scenario">text</field>',
+  Titles: Object.freeze({
+    Full: 'sends every block with its rule lines',
+    Minimal: 'leaves out every empty block with its rule lines',
+    Direction: 'puts Direction entries only in the author intent block',
+    Ids: 'shows no database id in either message',
+    Draft: 'asks for a card draft on an empty card',
+    Revised: 'marks revised summaries and adds their rule line',
+  }),
+  SourceScenarios: Object.freeze([
+    Object.freeze({
+      name: 'names two blocks in the first rule line when the story state is empty',
+      overrides: Object.freeze({ storyState: '' }),
+      expected: 'Work only from <earlier> and <witnessed>. Never invent an event.',
+    }),
+    Object.freeze({
+      name: 'names one block in the first rule line when only summaries are sent',
+      overrides: Object.freeze({ storyState: '', witnessed: '' }),
+      expected: 'Work only from <earlier>. Never invent an event.',
+    }),
+  ]),
+});
+
+describe('BrainRoundRequest', () => {
+  const suite = ROUND_REQUEST_SUITE;
+  const settings = BrainRoundRequest.Settings;
+  const rule = settings.Rule;
+  const name = suite.Character.name;
+
+  /**
+   * @param {object} overrides
+   * @returns {{messages: ReadonlyArray<{role: string, content: string}>, aliases: Map<string, string>}}
+   * @throws {TypeError | RangeError}
+   */
+  function buildRound(overrides) {
+    return BrainRoundRequest.buildMessages({
+      campaign: suite.Campaign,
+      character: suite.Character,
+      card: CharacterCard.fromObject(suite.CardFields),
+      entries: suite.Entries,
+      draft: false,
+      storyState: suite.StoryState,
+      earlier: suite.Earlier,
+      witnessed: suite.Witnessed,
+      ...overrides,
+    });
+  }
+
+  /**
+   * @param {ReadonlyArray<string>} blocks
+   * @param {ReadonlyArray<string>} ruleLines
+   * @returns {string}
+   */
+  function systemText(blocks, ruleLines) {
+    return [
+      ...blocks,
+      [`<${settings.Tag.Rules}>`, ...ruleLines, `</${settings.Tag.Rules}>`].join(settings.LineSeparator),
+    ].join(settings.SectionSeparator);
+  }
+
+  it(suite.Titles.Full, () => {
+    const result = buildRound({});
+    assert.equal(result.messages.length, 2);
+    assert.equal(result.messages[0].role, settings.RoleSystem);
+    assert.equal(result.messages[1].role, settings.RoleUser);
+    assert.equal(
+      result.messages[0].content,
+      systemText(
+        [suite.Intro, suite.CampaignBlock, suite.IdentityBlock, suite.AuthorIntentBlock, suite.LorebookBlock],
+        [
+          suite.SourcesAll, rule.revised(name), rule.authorIntent(name), rule.smallSteps(name),
+          rule.OnlyChanges, suite.IdentityRule, suite.OneLine, rule.mayBeWrong(name), rule.AnswerShape,
+          suite.AddShape, rule.ReplaceShape, rule.RetireShape, rule.NoneShape,
+        ],
+      ),
+    );
+    assert.equal(
+      result.messages[1].content,
+      [suite.StoryState, suite.EarlierBlock, suite.WitnessedBlock].join(settings.SectionSeparator),
+    );
+  });
+
+  it(suite.Titles.Minimal, () => {
+    const result = buildRound({
+      campaign: suite.EmptyCampaign,
+      card: CharacterCard.empty(),
+      entries: [],
+      storyState: suite.EmptyText,
+      earlier: [],
+    });
+    assert.equal(
+      result.messages[0].content,
+      systemText(
+        [suite.Intro],
+        [
+          suite.SourcesWitnessed, rule.OnlyChanges, rule.NoCoreChange, suite.OneLine, rule.mayBeWrong(name),
+          rule.AnswerShape, suite.AddShape, rule.NoneShape,
+        ],
+      ),
+    );
+    assert.equal(result.messages[1].content, suite.WitnessedBlock);
+    assert.equal(result.aliases.size, 0);
+  });
+
+  it(suite.Titles.Direction, () => {
+    const result = buildRound({});
+    assert.equal(result.messages[0].content.split(suite.DirectionText).length, 2);
+    assert.equal(result.messages[0].content.includes(suite.AuthorIntentBlock), true);
+    assert.equal(result.messages[1].content.includes(suite.DirectionText), false);
+  });
+
+  it(suite.Titles.Ids, () => {
+    const result = buildRound({});
+    assert.deepEqual([...result.aliases], suite.AliasPairs);
+    for (const entry of suite.Entries) {
+      assert.equal(result.messages[0].content.includes(entry.id), false);
+      assert.equal(result.messages[1].content.includes(entry.id), false);
+    }
+  });
+
+  it(suite.Titles.Draft, () => {
+    const result = buildRound({ draft: true, card: CharacterCard.empty() });
+    assert.equal(
+      result.messages[0].content,
+      systemText(
+        [suite.Intro, suite.CampaignBlock, suite.AuthorIntentBlock, suite.LorebookBlock],
+        [
+          suite.SourcesAll, rule.revised(name), rule.authorIntent(name), rule.smallSteps(name), rule.OnlyChanges,
+          suite.DraftCoreRule, suite.OneLine, rule.mayBeWrong(name), rule.AnswerShape, suite.AddShape,
+          rule.ReplaceShape, rule.RetireShape, rule.NoneShape, suite.DraftLine, suite.FieldShape,
+        ],
+      ),
+    );
+  });
+
+  it(suite.Titles.Revised, () => {
+    const revised = buildRound({});
+    assert.equal(revised.messages[1].content.includes(suite.RevisedLine), true);
+    assert.equal(revised.messages[0].content.includes(rule.revised(name)), true);
+    const plain = buildRound({ earlier: suite.PlainEarlier });
+    assert.equal(
+      plain.messages[1].content,
+      [suite.StoryState, suite.PlainEarlierBlock, suite.WitnessedBlock].join(settings.SectionSeparator),
+    );
+    assert.equal(plain.messages[0].content.includes(rule.revised(name)), false);
+  });
+
+  for (const scenario of suite.SourceScenarios) {
+    it(scenario.name, () => {
+      assert.equal(
+        buildRound(scenario.overrides).messages[0].content.includes(
+          `<${settings.Tag.Rules}>${settings.LineSeparator}${scenario.expected}${settings.LineSeparator}`,
+        ),
+        true,
+      );
     });
   }
 });

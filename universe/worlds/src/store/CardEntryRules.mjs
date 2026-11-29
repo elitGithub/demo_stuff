@@ -201,18 +201,32 @@ export const CardEntryRules = Object.freeze({
 
   /**
    * @param {ReadonlyArray<{kind: string, aboutName: string | null, text: string, state: string}>} entries
+   * @returns {Array<{kind: string, aboutName: string | null, text: string, state: string}>}
+   */
+  requestEntries(entries) {
+    return CardEntryRules.Settings.RequestOrder.flatMap((kind) => entries
+      .filter((entry) => entry.kind === kind && entry.state === EntryState.Current));
+  },
+
+  /**
+   * @param {{kind: string, aboutName: string | null, text: string}} entry
+   * @returns {string}
+   * @throws {RangeError}
+   */
+  requestLine(entry) {
+    const settings = CardEntryRules.Settings;
+    const label = entry.kind === EntryKind.Relationship
+      ? `${settings.RelationshipPrefix}${entry.aboutName}`
+      : EntryKind.label(entry.kind);
+    return `${label}${settings.LineSeparator}${entry.text}`;
+  },
+
+  /**
+   * @param {ReadonlyArray<{kind: string, aboutName: string | null, text: string, state: string}>} entries
    * @returns {string[]}
    * @throws {RangeError}
    */
   requestLines(entries) {
-    const settings = CardEntryRules.Settings;
-    return settings.RequestOrder.flatMap((kind) => entries
-      .filter((entry) => entry.kind === kind && entry.state === EntryState.Current)
-      .map((entry) => {
-        const label = kind === EntryKind.Relationship
-          ? `${settings.RelationshipPrefix}${entry.aboutName}`
-          : EntryKind.label(kind);
-        return `${label}${settings.LineSeparator}${entry.text}`;
-      }));
+    return CardEntryRules.requestEntries(entries).map((entry) => CardEntryRules.requestLine(entry));
   },
 });

@@ -140,6 +140,55 @@ export const CharacterBrain = Object.freeze({
   }),
 
   /**
+   * @param {CharacterCard} card
+   * @returns {string | null}
+   */
+  identityBlock(card) {
+    const settings = CharacterBrain.Settings;
+    const identityLines = [];
+    const personalityValue = CharacterCard.requestValue(card.personalitySummary).trim();
+    if (personalityValue.length > 0) {
+      identityLines.push(`${settings.Label.Personality}${settings.ColonSeparator}${personalityValue}`);
+    }
+    const temperamentLine = formatIdentityLine([
+      [settings.Label.Traits, CharacterCard.requestValue(card.traits).trim()],
+      [settings.Label.Habits, CharacterCard.requestValue(card.habits).trim()],
+      [settings.Label.Behaviour, CharacterCard.requestValue(card.behavior).trim()],
+    ]);
+    if (temperamentLine !== null) {
+      identityLines.push(temperamentLine);
+    }
+    const preferenceLine = formatIdentityLine([
+      [settings.Label.Likes, CharacterCard.requestValue(card.likes).trim()],
+      [settings.Label.Dislikes, CharacterCard.requestValue(card.dislikes).trim()],
+    ]);
+    if (preferenceLine !== null) {
+      identityLines.push(preferenceLine);
+    }
+    const intimacyLine = formatIdentityLine([
+      [settings.Label.Sexuality, CharacterCard.requestValue(card.sexualityOrientation).trim()],
+      [settings.Label.Kinks, CharacterCard.requestValue(card.sexualityKinks).trim()],
+      [settings.Label.Likes, CharacterCard.requestValue(card.sexualityLikes).trim()],
+      [settings.Label.Dislikes, CharacterCard.requestValue(card.sexualityDislikes).trim()],
+    ]);
+    if (intimacyLine !== null) {
+      identityLines.push(intimacyLine);
+    }
+    const voiceLine = formatIdentityLine([
+      [settings.Label.SpeakingStyle, CharacterCard.requestValue(card.speakingStyle).trim()],
+      [settings.Label.Quirks, CharacterCard.requestValue(card.speakingQuirks).trim()],
+    ]);
+    if (voiceLine !== null) {
+      identityLines.push(voiceLine);
+    }
+    const scenarioValue = CharacterCard.requestValue(card.scenario).trim();
+    if (scenarioValue.length > 0) {
+      identityLines.push(`${settings.Label.RoleInStory}${settings.ColonSeparator}${scenarioValue}`);
+    }
+    return identityLines.length > 0 ? wrapTagBlock(settings.Tag.Identity, identityLines) : null;
+  },
+
+  /**
    * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction: {reacting: string, length: string, beatGoal: string}}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
@@ -215,48 +264,9 @@ export const CharacterBrain = Object.freeze({
       systemSections.push(wrapTagBlock(settings.Tag.Campaign, campaignLines));
     }
 
-    const identityLines = [];
-    const personalityValue = CharacterCard.requestValue(parsedCard.personalitySummary).trim();
-    if (personalityValue.length > 0) {
-      identityLines.push(`${settings.Label.Personality}${settings.ColonSeparator}${personalityValue}`);
-    }
-    const temperamentLine = formatIdentityLine([
-      [settings.Label.Traits, CharacterCard.requestValue(parsedCard.traits).trim()],
-      [settings.Label.Habits, CharacterCard.requestValue(parsedCard.habits).trim()],
-      [settings.Label.Behaviour, CharacterCard.requestValue(parsedCard.behavior).trim()],
-    ]);
-    if (temperamentLine !== null) {
-      identityLines.push(temperamentLine);
-    }
-    const preferenceLine = formatIdentityLine([
-      [settings.Label.Likes, CharacterCard.requestValue(parsedCard.likes).trim()],
-      [settings.Label.Dislikes, CharacterCard.requestValue(parsedCard.dislikes).trim()],
-    ]);
-    if (preferenceLine !== null) {
-      identityLines.push(preferenceLine);
-    }
-    const intimacyLine = formatIdentityLine([
-      [settings.Label.Sexuality, CharacterCard.requestValue(parsedCard.sexualityOrientation).trim()],
-      [settings.Label.Kinks, CharacterCard.requestValue(parsedCard.sexualityKinks).trim()],
-      [settings.Label.Likes, CharacterCard.requestValue(parsedCard.sexualityLikes).trim()],
-      [settings.Label.Dislikes, CharacterCard.requestValue(parsedCard.sexualityDislikes).trim()],
-    ]);
-    if (intimacyLine !== null) {
-      identityLines.push(intimacyLine);
-    }
-    const voiceLine = formatIdentityLine([
-      [settings.Label.SpeakingStyle, CharacterCard.requestValue(parsedCard.speakingStyle).trim()],
-      [settings.Label.Quirks, CharacterCard.requestValue(parsedCard.speakingQuirks).trim()],
-    ]);
-    if (voiceLine !== null) {
-      identityLines.push(voiceLine);
-    }
-    const scenarioValue = CharacterCard.requestValue(parsedCard.scenario).trim();
-    if (scenarioValue.length > 0) {
-      identityLines.push(`${settings.Label.RoleInStory}${settings.ColonSeparator}${scenarioValue}`);
-    }
-    if (identityLines.length > 0) {
-      systemSections.push(wrapTagBlock(settings.Tag.Identity, identityLines));
+    const identityBlock = CharacterBrain.identityBlock(parsedCard);
+    if (identityBlock !== null) {
+      systemSections.push(identityBlock);
     }
 
     const lorebookLines = CardEntryRules.requestLines(entries);

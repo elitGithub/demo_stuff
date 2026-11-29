@@ -5866,3 +5866,523 @@ describe('SqliteStore brain rounds: summaries, coverage and the last round', () 
     }
   });
 });
+
+const REVIEW_SUITE = Object.freeze({
+  PageLimit: 2,
+  Texts: Object.freeze({
+    Like: 'Likes the smell of tar.',
+    Habit: 'Counts the boats at dusk.',
+    Replacing: 'Likes the smell of rain.',
+    OperatorStatus: 'Waiting at the pier.',
+    OperatorHair: 'Black, worn long.',
+  }),
+  Proposals: Object.freeze({
+    FrostRelationship: Object.freeze({
+      action: ProposalAction.Add,
+      entryId: null,
+      kind: EntryKind.Relationship,
+      aboutName: ENTRY_SUITE.FrostName,
+      field: null,
+      text: 'Trusts Frost with the map.',
+    }),
+    StatusAdd: Object.freeze({
+      action: ProposalAction.Add,
+      entryId: null,
+      kind: EntryKind.Status,
+      aboutName: null,
+      field: null,
+      text: 'Hiding in the boathouse.',
+    }),
+    DislikeAdd: Object.freeze({
+      action: ProposalAction.Add,
+      entryId: null,
+      kind: EntryKind.Dislike,
+      aboutName: null,
+      field: null,
+      text: 'Dislikes the harbor master.',
+    }),
+    HairField: Object.freeze({
+      action: ProposalAction.Field,
+      entryId: null,
+      kind: null,
+      aboutName: null,
+      field: CharacterCard.Field.Hair,
+      text: BRAIN_SUITE.FieldText,
+    }),
+  }),
+  Messages: Object.freeze({
+    AlreadyDecided: 'This proposal has already been decided.',
+    EntryChanged: 'This entry changed since the round ran.',
+    FieldFilled: 'This field has been filled in since the round ran.',
+  }),
+  Sql: Object.freeze({
+    MarkRowStale: 'UPDATE brain_round_characters SET stale = ? WHERE id = ?',
+    MarkEntry: 'UPDATE card_entries SET needs_review = ? WHERE id = ?',
+    ReadDecisions: 'SELECT state, decided_at AS decidedAt FROM brain_proposals WHERE character_id = ?',
+  }),
+});
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {ReadonlyArray<{character: {id: string}, proposals: ReadonlyArray<object>}>} plans
+ * @returns {Array<{id: string, characterId: string}>}
+ * @throws {Error}
+ */
+function runProposalRound(store, campaignId, plans) {
+  const { round, rows } = openRunningRows(store, campaignId, plans.map((plan) => plan.character));
+  rows.forEach((row, index) => {
+    assert.equal(
+      store.finishBrainRoundCharacter(row.id, { ...BRAIN_SUITE.Finish, proposals: plans[index].proposals }),
+      true,
+    );
+  });
+  store.endBrainRound(round.id, RoundState.Done);
+  return rows;
+}
+
+/**
+ * @param {string} action
+ * @param {{id: string, kind: string, aboutName: string | null}} entry
+ * @param {string | null} text
+ * @returns {{action: string, entryId: string, kind: string, aboutName: string | null, field: null, text: string | null}}
+ * @throws {TypeError}
+ */
+function buildEntryProposal(action, entry, text) {
+  return { action, entryId: entry.id, kind: entry.kind, aboutName: entry.aboutName, field: null, text };
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @returns {Array<object>}
+ * @throws {Error}
+ */
+function listAllPending(store, campaignId) {
+  return store.listPendingBrainProposals(campaignId, { limit: ENTRY_SUITE.FullPage }).items;
+}
+
+describe('SqliteStore brain rounds: proposals and review', () => {
+  it('accepts an add, a replace, a retire and a field each as its own change and counts one fewer waiting after each', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Texts, Proposals } = REVIEW_SUITE;
+      const likeEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, Texts.Like));
+      const habitEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Habit, Texts.Habit));
+      const proposals = [
+        Proposals.FrostRelationship,
+        buildEntryProposal(ProposalAction.Replace, likeEntry, Texts.Replacing),
+        buildEntryProposal(ProposalAction.Retire, habitEntry, null),
+        Proposals.HairField,
+      ];
+      const [lizeRow] = runProposalRound(store, campaignId, [{ character: world.lize, proposals }]);
+      const pending = listAllPending(store, campaignId);
+      /**
+       * @returns {string[]}
+       * @throws {Error}
+       */
+      const readCurrentTexts = () => store
+        .loadCurrentCardEntries(campaignId, [lizeId])
+        .get(lizeId)
+        .map((entry) => entry.text);
+      /**
+       * @param {string} action
+       * @returns {{proposal: object, entry: object | null}}
+       * @throws {Error}
+       */
+      const acceptAction = (action) => {
+        const waitingBefore = store.countBrainWaiting(campaignId).pending;
+        const outcome = store.acceptBrainProposal(campaignId, pending.find((item) => item.action === action).id);
+        assert.equal(outcome.proposal.state, ProposalState.Accepted);
+        assertTimestamp(outcome.proposal.decidedAt);
+        assert.equal(store.countBrainWaiting(campaignId).pending, waitingBefore - 1);
+        return outcome;
+      };
+
+      assert.equal(pending.length, proposals.length);
+      assert.deepEqual(readCurrentTexts(), [Texts.Like, Texts.Habit]);
+
+      const added = acceptAction(ProposalAction.Add).entry;
+      assert.deepEqual(
+        {
+          state: added.state,
+          kind: added.kind,
+          aboutName: added.aboutName,
+          author: added.author,
+          roundCharacterId: added.roundCharacterId,
+          aboutCharacterId: added.aboutCharacterId,
+          text: added.text,
+          needsReview: added.needsReview,
+        },
+        {
+          state: EntryState.Current,
+          kind: EntryKind.Relationship,
+          aboutName: ENTRY_SUITE.FrostName,
+          author: EntryAuthor.Round,
+          roundCharacterId: lizeRow.id,
+          aboutCharacterId: world.frost.id,
+          text: Proposals.FrostRelationship.text,
+          needsReview: false,
+        },
+      );
+
+      const replacing = acceptAction(ProposalAction.Replace).entry;
+      assert.deepEqual(
+        {
+          state: replacing.state,
+          replacesEntryId: replacing.replacesEntryId,
+          kind: replacing.kind,
+          author: replacing.author,
+          text: replacing.text,
+        },
+        {
+          state: EntryState.Current,
+          replacesEntryId: likeEntry.id,
+          kind: likeEntry.kind,
+          author: EntryAuthor.Round,
+          text: Texts.Replacing,
+        },
+      );
+      const listedIds = store
+        .listCardEntries(campaignId, lizeId, { limit: ENTRY_SUITE.FullPage })
+        .items.map((entry) => entry.id);
+      assert.equal(listedIds.includes(likeEntry.id), false);
+      assert.equal(listedIds.includes(replacing.id), true);
+
+      const retired = acceptAction(ProposalAction.Retire).entry;
+      assert.deepEqual(
+        { id: retired.id, state: retired.state, retiredByRoundCharacterId: retired.retiredByRoundCharacterId },
+        { id: habitEntry.id, state: EntryState.Retired, retiredByRoundCharacterId: lizeRow.id },
+      );
+
+      assert.equal(acceptAction(ProposalAction.Field).entry, null);
+      assert.equal(store.getCharacter(campaignId, lizeId).card[CharacterCard.Field.Hair], Proposals.HairField.text);
+      assert.deepEqual(readCurrentTexts(), [Texts.Replacing, Proposals.FrostRelationship.text]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('writes an edited text into the entry only and leaves the proposal pending when the edited text fails the entry check', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const wantAdd = BRAIN_SUITE.AddProposal;
+      const dislikeAdd = REVIEW_SUITE.Proposals.DislikeAdd;
+      runProposalRound(store, campaignId, [{ character: world.lize, proposals: [wantAdd, dislikeAdd] }]);
+      const pending = listAllPending(store, campaignId);
+      const wantProposal = pending.find((item) => item.kind === wantAdd.kind);
+      const dislikeProposal = pending.find((item) => item.kind === dislikeAdd.kind);
+
+      const edited = store.acceptBrainProposal(campaignId, wantProposal.id, { text: ENTRY_SUITE.EditedText });
+      assert.equal(edited.entry.text, ENTRY_SUITE.EditedText);
+      assert.equal(edited.proposal.text, wantAdd.text);
+
+      const sequenceBefore = store.getLocalChangeSeq();
+      assertRefused(
+        () => store.acceptBrainProposal(campaignId, dislikeProposal.id, { text: ENTRY_SUITE.EmptyText }),
+        RangeError,
+        ENTRY_SUITE.Messages.TextLength,
+      );
+      assert.deepEqual(listAllPending(store, campaignId).map((item) => item.id), [dislikeProposal.id]);
+      assert.equal(countRawRows(dbPath, ENTRY_SUITE.Sql.CountByCharacter, lizeId), 1);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses each proposal that no longer fits after the operator acted, keeps all four pending and moves nothing', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Texts, Proposals, Messages } = REVIEW_SUITE;
+      const wantEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const likeEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, Texts.Like));
+      runProposalRound(store, campaignId, [{
+        character: world.lize,
+        proposals: [
+          Proposals.StatusAdd,
+          buildEntryProposal(ProposalAction.Replace, wantEntry, ENTRY_SUITE.SecondText),
+          buildEntryProposal(ProposalAction.Retire, likeEntry, null),
+          Proposals.HairField,
+        ],
+      }]);
+      store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Status, Texts.OperatorStatus));
+      store.editCardEntry(campaignId, lizeId, wantEntry.id, { text: ENTRY_SUITE.EditedText });
+      store.retireCardEntry(campaignId, lizeId, likeEntry.id);
+      store.updateCharacter(campaignId, lizeId, { card: { [CharacterCard.Field.Hair]: Texts.OperatorHair } });
+      const pending = listAllPending(store, campaignId);
+      const refusals = [
+        { action: ProposalAction.Add, message: Messages.EntryChanged },
+        { action: ProposalAction.Replace, message: Messages.EntryChanged },
+        { action: ProposalAction.Retire, message: Messages.EntryChanged },
+        { action: ProposalAction.Field, message: Messages.FieldFilled },
+      ];
+
+      const sequenceBefore = store.getLocalChangeSeq();
+      for (const { action, message } of refusals) {
+        assertConflict(
+          () => store.acceptBrainProposal(campaignId, pending.find((item) => item.action === action).id),
+          message,
+        );
+      }
+      assert.equal(pending.length, refusals.length);
+      assert.deepEqual(listAllPending(store, campaignId), pending);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses a second decision on a proposal, drops one without touching the lorebook and answers null outside its campaign', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { AlreadyDecided } = REVIEW_SUITE.Messages;
+      const wantAdd = BRAIN_SUITE.AddProposal;
+      const dislikeAdd = REVIEW_SUITE.Proposals.DislikeAdd;
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      runProposalRound(store, campaignId, [{ character: world.lize, proposals: [wantAdd, dislikeAdd] }]);
+      const pending = listAllPending(store, campaignId);
+      const accepting = pending.find((item) => item.kind === wantAdd.kind);
+      const dropping = pending.find((item) => item.kind === dislikeAdd.kind);
+      /**
+       * @returns {ReadonlyArray<object>}
+       * @throws {Error}
+       */
+      const readCurrent = () => store.loadCurrentCardEntries(campaignId, [lizeId]).get(lizeId);
+
+      store.acceptBrainProposal(campaignId, accepting.id);
+      assertConflict(() => store.acceptBrainProposal(campaignId, accepting.id), AlreadyDecided);
+      assertConflict(() => store.dropBrainProposal(campaignId, accepting.id), AlreadyDecided);
+
+      assert.equal(store.acceptBrainProposal(campaignId, ENTRY_SUITE.UnknownId), null);
+      assert.equal(store.dropBrainProposal(campaignId, ENTRY_SUITE.UnknownId), null);
+      assert.equal(store.acceptBrainProposal(otherCampaign.id, dropping.id), null);
+      assert.equal(store.dropBrainProposal(otherCampaign.id, dropping.id), null);
+      assert.deepEqual(listAllPending(store, campaignId).map((item) => item.id), [dropping.id]);
+
+      const currentBefore = readCurrent();
+      const dropped = store.dropBrainProposal(campaignId, dropping.id);
+      assertTimestamp(dropped.decidedAt);
+      assert.deepEqual(dropped, {
+        id: dropping.id,
+        characterId: lizeId,
+        action: dislikeAdd.action,
+        kind: dislikeAdd.kind,
+        aboutName: dislikeAdd.aboutName,
+        field: dislikeAdd.field,
+        text: dislikeAdd.text,
+        entryId: dislikeAdd.entryId,
+        state: ProposalState.Dropped,
+        decidedAt: dropped.decidedAt,
+      });
+      assert.deepEqual(readCurrent(), currentBefore);
+      assertConflict(() => store.acceptBrainProposal(campaignId, dropping.id), AlreadyDecided);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('accepts all that still fit for one character or for the campaign, skips the rest and moves nothing when none fit', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      const { Texts, Proposals } = REVIEW_SUITE;
+      const likeEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, Texts.Like));
+      runProposalRound(store, campaignId, [
+        {
+          character: world.lize,
+          proposals: [
+            BRAIN_SUITE.AddProposal,
+            Proposals.DislikeAdd,
+            buildEntryProposal(ProposalAction.Replace, likeEntry, Texts.Replacing),
+          ],
+        },
+        { character: world.frost, proposals: [BRAIN_SUITE.AddProposal] },
+      ]);
+      store.editCardEntry(campaignId, lizeId, likeEntry.id, { text: ENTRY_SUITE.EditedText });
+
+      assert.deepEqual(store.acceptAllBrainProposals(campaignId, { characterId: lizeId }), { accepted: 2, skipped: 1 });
+      assert.deepEqual(
+        listAllPending(store, campaignId).map((item) => ({ characterId: item.characterId, action: item.action })),
+        [
+          { characterId: frostId, action: ProposalAction.Add },
+          { characterId: lizeId, action: ProposalAction.Replace },
+        ],
+      );
+      assert.deepEqual(store.acceptAllBrainProposals(campaignId), { accepted: 1, skipped: 1 });
+
+      const sequenceBefore = store.getLocalChangeSeq();
+      assert.deepEqual(store.acceptAllBrainProposals(campaignId), { accepted: 0, skipped: 1 });
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('lists the pending proposals by character name in pages, with the current text and whether her turns changed since', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      const { Texts, Proposals } = REVIEW_SUITE;
+      const wantKind = BRAIN_SUITE.AddProposal.kind;
+      const likeEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, Texts.Like));
+      const [lizeRow] = runProposalRound(store, campaignId, [
+        {
+          character: world.lize,
+          proposals: [
+            buildEntryProposal(ProposalAction.Replace, likeEntry, Texts.Replacing),
+            BRAIN_SUITE.AddProposal,
+            Proposals.DislikeAdd,
+          ],
+        },
+        { character: world.frost, proposals: [BRAIN_SUITE.AddProposal, Proposals.DislikeAdd] },
+      ]);
+      const frostTag = { characterId: frostId, characterName: ENTRY_SUITE.FrostName };
+      const lizeTag = { characterId: lizeId, characterName: ENTRY_SUITE.LizeName };
+
+      const full = store.listPendingBrainProposals(campaignId, { limit: ENTRY_SUITE.FullPage });
+      assert.deepEqual(
+        full.items.map((item) => ({ characterId: item.characterId, characterName: item.characterName })),
+        [frostTag, frostTag, lizeTag, lizeTag, lizeTag],
+      );
+      assert.deepEqual(full.items.map((item) => item.basedOnChangedTurn), [false, false, false, false, false]);
+      const replaceItem = full.items.find((item) => item.action === ProposalAction.Replace);
+      assert.deepEqual(replaceItem, {
+        id: replaceItem.id,
+        ...lizeTag,
+        action: ProposalAction.Replace,
+        kind: likeEntry.kind,
+        aboutName: null,
+        field: null,
+        text: Texts.Replacing,
+        entryId: likeEntry.id,
+        currentText: Texts.Like,
+        basedOnChangedTurn: false,
+      });
+      for (const addItem of full.items.filter((item) => item.action === ProposalAction.Add)) {
+        assert.equal(addItem.currentText, null);
+      }
+
+      const pageOptions = { limit: REVIEW_SUITE.PageLimit };
+      const first = store.listPendingBrainProposals(campaignId, pageOptions);
+      const second = store.listPendingBrainProposals(campaignId, { ...pageOptions, after: first.nextCursor });
+      const last = store.listPendingBrainProposals(campaignId, { ...pageOptions, after: second.nextCursor });
+      assert.deepEqual([...first.items, ...second.items, ...last.items], full.items);
+      assert.equal(last.nextCursor, null);
+      for (const page of [full, first, second, last]) {
+        assert.equal(page.total, full.items.length);
+      }
+      assert.equal(store.countBrainWaiting(campaignId).pending, full.items.length);
+
+      runRawStatement(dbPath, REVIEW_SUITE.Sql.MarkRowStale, BRAIN_SUITE.StoredFlag.Yes, lizeRow.id);
+      const stale = store.listPendingBrainProposals(campaignId, { limit: ENTRY_SUITE.FullPage });
+      assert.deepEqual(stale.items.map((item) => item.basedOnChangedTurn), [false, false, true, true, true]);
+      const staleAdd = stale.items.find((item) => item.characterId === lizeId && item.kind === wantKind);
+      assert.equal(store.acceptBrainProposal(campaignId, staleAdd.id).entry.needsReview, false);
+
+      const decided = store.listPendingBrainProposals(campaignId, { limit: ENTRY_SUITE.FullPage });
+      assert.equal(decided.items.some((item) => item.id === staleAdd.id), false);
+      assert.equal(decided.total, full.items.length - 1);
+      assert.equal(store.listPendingBrainProposals(ENTRY_SUITE.UnknownId), null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('lists the marked current and retired entries by character name in pages and no longer lists one once kept', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      const { Texts } = REVIEW_SUITE;
+      const lizeMarked = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const lizeLike = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, Texts.Like));
+      store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Habit, Texts.Habit));
+      const frostMarked = store.createCardEntry(campaignId, frostId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const lizeRetired = store.retireCardEntry(campaignId, lizeId, lizeLike.id);
+      for (const entry of [lizeMarked, lizeRetired, frostMarked]) {
+        runRawStatement(dbPath, REVIEW_SUITE.Sql.MarkEntry, BRAIN_SUITE.StoredFlag.Yes, entry.id);
+      }
+      const expected = [
+        { ...frostMarked, needsReview: true, characterName: ENTRY_SUITE.FrostName },
+        { ...lizeMarked, needsReview: true, characterName: ENTRY_SUITE.LizeName },
+        { ...lizeRetired, needsReview: true, characterName: ENTRY_SUITE.LizeName },
+      ];
+
+      const full = store.listEntriesNeedingReview(campaignId, { limit: ENTRY_SUITE.FullPage });
+      assert.deepEqual(full.items, expected);
+      const pageOptions = { limit: REVIEW_SUITE.PageLimit };
+      const first = store.listEntriesNeedingReview(campaignId, pageOptions);
+      const last = store.listEntriesNeedingReview(campaignId, { ...pageOptions, after: first.nextCursor });
+      assert.deepEqual([...first.items, ...last.items], expected);
+      assert.equal(last.nextCursor, null);
+      for (const page of [full, first, last]) {
+        assert.equal(page.total, expected.length);
+      }
+      assert.deepEqual(store.countBrainWaiting(campaignId), { pending: 0, needsReview: expected.length });
+      assert.equal(store.listEntriesNeedingReview(ENTRY_SUITE.UnknownId), null);
+
+      store.keepCardEntry(campaignId, lizeId, lizeMarked.id);
+      const kept = store.listEntriesNeedingReview(campaignId, { limit: ENTRY_SUITE.FullPage });
+      assert.deepEqual(kept.items.map((item) => item.id), [frostMarked.id, lizeRetired.id]);
+      assert.equal(kept.total, 2);
+      assert.equal(store.countBrainWaiting(campaignId).needsReview, 2);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('drops her pending proposals and clears her marks when she is made the player, and leaves the others waiting', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      const lizeProposals = [BRAIN_SUITE.AddProposal, REVIEW_SUITE.Proposals.DislikeAdd];
+      const lizeEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, REVIEW_SUITE.Texts.Like));
+      runRawStatement(dbPath, REVIEW_SUITE.Sql.MarkEntry, BRAIN_SUITE.StoredFlag.Yes, lizeEntry.id);
+      runProposalRound(store, campaignId, [
+        { character: world.lize, proposals: lizeProposals },
+        { character: world.frost, proposals: [BRAIN_SUITE.AddProposal] },
+      ]);
+      assert.deepEqual(store.countBrainWaiting(campaignId), { pending: lizeProposals.length + 1, needsReview: 1 });
+
+      store.updateCharacter(campaignId, lizeId, { isPlayer: true });
+      const lizeDecisions = runRawStatement(dbPath, REVIEW_SUITE.Sql.ReadDecisions, lizeId);
+      assert.equal(lizeDecisions.length, lizeProposals.length);
+      for (const decision of lizeDecisions) {
+        assert.equal(decision.state, ProposalState.Dropped);
+        assertTimestamp(decision.decidedAt);
+      }
+      assert.equal(readDecisionRow(dbPath, lizeEntry.id).marked, 0);
+      assert.deepEqual(
+        runRawStatement(dbPath, REVIEW_SUITE.Sql.ReadDecisions, frostId).map((decision) => ({ ...decision })),
+        [{ state: ProposalState.Pending, decidedAt: null }],
+      );
+      assert.deepEqual(store.countBrainWaiting(campaignId), { pending: 1, needsReview: 0 });
+    } finally {
+      store.close();
+    }
+  });
+});

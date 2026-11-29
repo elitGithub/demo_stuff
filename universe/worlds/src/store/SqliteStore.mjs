@@ -42,6 +42,8 @@ export class SqliteStore {
     EntryHistoryCursorKeys: Object.freeze(['entryId', 'depth']),
     BrainCharacterCursorKeys: Object.freeze(['name', 'id']),
     BrainSummaryCursorKeys: Object.freeze(['characterId', 'fromSeq']),
+    BrainProposalCursorKeys: Object.freeze(['name', 'createdAt', 'id']),
+    BrainReviewCursorKeys: Object.freeze(['name', 'position', 'id']),
     EntryMessages: Object.freeze({
       PayloadNotObject: 'Entry payload must be an object.',
       CharacterIdsNotArray: 'characterIds must be an array.',
@@ -79,6 +81,10 @@ export class SqliteStore {
       TruncatedNotBoolean: 'truncated must be a boolean.',
       SummaryRangeInvalid: 'fromSeq and toSeq must be positive integers in order.',
       TurnCountInvalid: 'turnCount must be a positive integer.',
+      AlreadyDecided: 'This proposal has already been decided.',
+      EntryChanged: 'This entry changed since the round ran.',
+      FieldFilled: 'This field has been filled in since the round ran.',
+      TextNotString: 'text must be a string or null.',
       /**
        * @param {string} characterName
        * @returns {string}
@@ -1004,6 +1010,9 @@ export class SqliteStore {
         this.#db.prepare(
           'UPDATE card_entries SET needs_review = 0, updated_at = ? WHERE character_id = ? AND needs_review = 1',
         ).run(now, characterId);
+        this.#db.prepare(
+          'UPDATE brain_proposals SET state = ?, decided_at = ? WHERE character_id = ? AND state = ?',
+        ).run(ProposalState.Dropped, now, characterId, ProposalState.Pending);
       }
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare(
@@ -1144,21 +1153,11 @@ export class SqliteStore {
       if (character.isPlayer) {
         throw new ConflictError(SqliteStore.Settings.EntryMessages.PlayerHasNoLorebook);
       }
-      let aboutCharacterId = null;
-      if (aboutName !== null) {
-        const normalisedAbout = ScribeText.normaliseName(aboutName);
-        const matches = this.#db.prepare(
-          'SELECT id, name, slug, aliases_json FROM characters WHERE campaign_id = ? AND archived = 0',
-        ).all(campaignId).filter((row) => CardEntryRules.linkedNames({
-          name: row.name,
-          slug: row.slug,
-          aliases: JSON.parse(row.aliases_json),
-        }).includes(normalisedAbout));
-        if (matches.length === 1) {
-          aboutCharacterId = matches[0].id;
-        }
+      const aboutCharacterId = aboutName === null ? null : this.#findLinkedCharacterId(campaignId, aboutName);
+      const slotTaken = this.#slotTakenMessage(character, kind, aboutName, aboutCharacterId);
+      if (slotTaken !== null) {
+        throw new ConflictError(slotTaken);
       }
-      this.#assertSlotFree(character, kind, aboutName, aboutCharacterId);
       const entryId = this.#insertCardEntry({
         campaignId,
         characterId,
@@ -1166,6 +1165,8 @@ export class SqliteStore {
         aboutName,
         aboutCharacterId,
         text: cleanText,
+        author: EntryAuthor.Operator,
+        roundCharacterId: null,
         replacesEntryId: null,
         position: null,
         now: new Date().toISOString(),
@@ -1213,6 +1214,8 @@ export class SqliteStore {
         aboutName: found.row.about_name,
         aboutCharacterId: found.row.about_character_id,
         text: cleanText,
+        author: EntryAuthor.Operator,
+        roundCharacterId: null,
         replacesEntryId: entryId,
         position: found.row.position,
         now,
@@ -1278,7 +1281,15 @@ export class SqliteStore {
       if (found.row.state !== EntryState.Retired) {
         throw new ConflictError(SqliteStore.Settings.EntryMessages.NotRetired);
       }
-      this.#assertSlotFree(found.character, found.row.kind, found.row.about_name, found.row.about_character_id);
+      const slotTaken = this.#slotTakenMessage(
+        found.character,
+        found.row.kind,
+        found.row.about_name,
+        found.row.about_character_id,
+      );
+      if (slotTaken !== null) {
+        throw new ConflictError(slotTaken);
+      }
       this.#db.prepare(
         `UPDATE card_entries
          SET state = ?, needs_review = 0, retired_by_round_character_id = NULL, updated_at = ?
@@ -1947,6 +1958,221 @@ export class SqliteStore {
       proposals: Number(totals.proposals),
       costUsd: totals.cost_usd === null ? null : Number(totals.cost_usd),
     };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} proposalId
+   * @param {{text?: string | null}} [options]
+   * @returns {{proposal: {id: string, characterId: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, entryId: string | null, state: string, decidedAt: string | null}, entry: object | null} | null}
+   * @throws {TypeError|RangeError|ConflictError}
+   */
+  acceptBrainProposal(campaignId, proposalId, { text = null } = {}) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(proposalId, 'proposalId');
+    const messages = SqliteStore.Settings.BrainMessages;
+    if (text !== null && typeof text !== 'string') {
+      throw new TypeError(messages.TextNotString);
+    }
+    return this.#runTransaction(() => {
+      const row = this.#db.prepare(
+        'SELECT * FROM brain_proposals WHERE campaign_id = ? AND id = ?',
+      ).get(campaignId, proposalId);
+      if (row === undefined) {
+        return null;
+      }
+      if (row.state !== ProposalState.Pending) {
+        throw new ConflictError(messages.AlreadyDecided);
+      }
+      const applied = this.#applyBrainProposal(row, text === null ? row.text : text, new Date().toISOString());
+      if (applied.refusal !== null) {
+        throw new ConflictError(applied.refusal);
+      }
+      this.#bumpChangeSeq();
+      return {
+        proposal: this.#mapBrainProposal(this.#db.prepare('SELECT * FROM brain_proposals WHERE id = ?').get(proposalId)),
+        entry: applied.entryId === null
+          ? null
+          : this.#mapCardEntry(this.#db.prepare('SELECT * FROM card_entries WHERE id = ?').get(applied.entryId)),
+      };
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} proposalId
+   * @returns {{id: string, characterId: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, entryId: string | null, state: string, decidedAt: string | null} | null}
+   * @throws {RangeError|ConflictError}
+   */
+  dropBrainProposal(campaignId, proposalId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(proposalId, 'proposalId');
+    return this.#runTransaction(() => {
+      const row = this.#db.prepare(
+        'SELECT * FROM brain_proposals WHERE campaign_id = ? AND id = ?',
+      ).get(campaignId, proposalId);
+      if (row === undefined) {
+        return null;
+      }
+      if (row.state !== ProposalState.Pending) {
+        throw new ConflictError(SqliteStore.Settings.BrainMessages.AlreadyDecided);
+      }
+      this.#db.prepare('UPDATE brain_proposals SET state = ?, decided_at = ? WHERE id = ?').run(
+        ProposalState.Dropped,
+        new Date().toISOString(),
+        proposalId,
+      );
+      this.#bumpChangeSeq();
+      return this.#mapBrainProposal(this.#db.prepare('SELECT * FROM brain_proposals WHERE id = ?').get(proposalId));
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{characterId?: string | null}} [options]
+   * @returns {{accepted: number, skipped: number}}
+   * @throws {TypeError|RangeError}
+   */
+  acceptAllBrainProposals(campaignId, { characterId = null } = {}) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    if (characterId !== null) {
+      this.#validateNonEmptyString(characterId, 'characterId');
+    }
+    return this.#runTransaction(() => {
+      const rows = this.#db.prepare(
+        `SELECT * FROM brain_proposals
+         WHERE campaign_id = ? AND state = ? AND character_id = COALESCE(?, character_id)
+         ORDER BY created_at ASC, id ASC`,
+      ).all(campaignId, ProposalState.Pending, characterId);
+      const now = new Date().toISOString();
+      let accepted = 0;
+      for (const row of rows) {
+        if (this.#applyBrainProposal(row, row.text, now).refusal === null) {
+          accepted += 1;
+        }
+      }
+      if (accepted > 0) {
+        this.#bumpChangeSeq();
+      }
+      return { accepted, skipped: rows.length - accepted };
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{limit?: number, after?: string | null}} [options]
+   * @returns {{items: Array<{id: string, characterId: string, characterName: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, entryId: string | null, currentText: string | null, basedOnChangedTurn: boolean}>, total: number, nextCursor: string | null} | null}
+   * @throws {Error}
+   */
+  listPendingBrainProposals(campaignId, { limit = 25, after = null } = {}) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    if (this.getCampaign(campaignId) === null) {
+      return null;
+    }
+    const validLimit = this.#validateLimit(limit);
+    const selectSql = `SELECT brain_proposals.*, characters.name AS character_name,
+        card_entries.text AS current_text, brain_round_characters.stale AS round_stale
+      FROM brain_proposals
+      JOIN characters ON characters.id = brain_proposals.character_id
+      JOIN brain_round_characters ON brain_round_characters.id = brain_proposals.round_character_id
+      LEFT JOIN card_entries ON card_entries.id = brain_proposals.entry_id
+      WHERE brain_proposals.campaign_id = ? AND brain_proposals.state = ?`;
+    const orderSql = ' ORDER BY characters.name ASC, brain_proposals.created_at ASC, brain_proposals.id ASC LIMIT ?';
+    let rows;
+    if (after === null) {
+      rows = this.#db.prepare(`${selectSql}${orderSql}`).all(campaignId, ProposalState.Pending, validLimit + 1);
+    } else {
+      const cursor = this.#decodeCursor(after, SqliteStore.Settings.BrainProposalCursorKeys);
+      rows = this.#db.prepare(
+        `${selectSql} AND (characters.name, brain_proposals.created_at, brain_proposals.id) > (?, ?, ?)${orderSql}`,
+      ).all(campaignId, ProposalState.Pending, cursor.name, cursor.createdAt, cursor.id, validLimit + 1);
+    }
+
+    const hasMore = rows.length > validLimit;
+    const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore
+      ? this.#encodeCursor({ name: lastRow.character_name, createdAt: lastRow.created_at, id: lastRow.id })
+      : null;
+    return {
+      items: pageRows.map((row) => ({
+        id: row.id,
+        characterId: row.character_id,
+        characterName: row.character_name,
+        action: row.action,
+        kind: row.kind,
+        aboutName: row.about_name,
+        field: row.field,
+        text: row.text,
+        entryId: row.entry_id,
+        currentText: row.current_text,
+        basedOnChangedTurn: row.round_stale === 1,
+      })),
+      total: this.countBrainWaiting(campaignId).pending,
+      nextCursor,
+    };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{limit?: number, after?: string | null}} [options]
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null} | null}
+   * @throws {Error}
+   */
+  listEntriesNeedingReview(campaignId, { limit = 25, after = null } = {}) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const settings = SqliteStore.Settings;
+    if (this.getCampaign(campaignId) === null) {
+      return null;
+    }
+    const validLimit = this.#validateLimit(limit);
+    const selectSql = `SELECT card_entries.*, characters.name AS character_name
+      FROM card_entries
+      JOIN characters ON characters.id = card_entries.character_id
+      WHERE card_entries.campaign_id = ? AND card_entries.needs_review = 1
+        AND card_entries.state IN (SELECT value FROM json_each(?))`;
+    const orderSql = ' ORDER BY characters.name ASC, card_entries.position ASC, card_entries.id ASC LIMIT ?';
+    const baseParams = [campaignId, JSON.stringify(settings.EntryListStates)];
+    let rows;
+    if (after === null) {
+      rows = this.#db.prepare(`${selectSql}${orderSql}`).all(...baseParams, validLimit + 1);
+    } else {
+      const cursor = this.#decodeCursor(after, settings.BrainReviewCursorKeys);
+      if (!settings.DigitsPattern.test(cursor.position)) {
+        throw new RangeError(settings.EntryMessages.BadCursor);
+      }
+      rows = this.#db.prepare(
+        `${selectSql} AND (characters.name, card_entries.position, card_entries.id) > (?, ?, ?)${orderSql}`,
+      ).all(...baseParams, cursor.name, Number(cursor.position), cursor.id, validLimit + 1);
+    }
+
+    const hasMore = rows.length > validLimit;
+    const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore
+      ? this.#encodeCursor({ name: lastRow.character_name, position: String(lastRow.position), id: lastRow.id })
+      : null;
+    return {
+      items: pageRows.map((row) => ({ ...this.#mapCardEntry(row), characterName: row.character_name })),
+      total: this.countBrainWaiting(campaignId).needsReview,
+      nextCursor,
+    };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {{pending: number, needsReview: number}}
+   * @throws {RangeError}
+   */
+  countBrainWaiting(campaignId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const row = this.#db.prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM brain_proposals WHERE campaign_id = ? AND state = ?) AS pending,
+         (SELECT COUNT(*) FROM card_entries
+          WHERE campaign_id = ? AND needs_review = 1 AND state IN (SELECT value FROM json_each(?))) AS needs_review`,
+    ).get(campaignId, ProposalState.Pending, campaignId, JSON.stringify(SqliteStore.Settings.EntryListStates));
+    return { pending: Number(row.pending), needsReview: Number(row.needs_review) };
   }
 
   /**
@@ -3698,7 +3924,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, characterId: string, kind: string, aboutName: string | null, aboutCharacterId: string | null, text: string, replacesEntryId: string | null, position: number | null, now: string}} fields
+   * @param {{campaignId: string, characterId: string, kind: string, aboutName: string | null, aboutCharacterId: string | null, text: string, author: string, roundCharacterId: string | null, replacesEntryId: string | null, position: number | null, now: string}} fields
    * @returns {string}
    */
   #insertCardEntry(fields) {
@@ -3709,7 +3935,7 @@ export class SqliteStore {
          round_character_id, retired_by_round_character_id, state, replaces_entry_id, position, needs_review,
          created_at, updated_at
        ) VALUES (
-         ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?,
+         ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?,
          COALESCE(?, (SELECT COALESCE(MAX(position), 0) + 1 FROM card_entries WHERE character_id = ?)),
          0, ?, ?
        )`,
@@ -3721,7 +3947,8 @@ export class SqliteStore {
       fields.aboutName,
       fields.aboutCharacterId,
       fields.text,
-      EntryAuthor.Operator,
+      fields.author,
+      fields.roundCharacterId,
       EntryState.Current,
       fields.replacesEntryId,
       fields.position,
@@ -3737,12 +3964,12 @@ export class SqliteStore {
    * @param {string} kind
    * @param {string | null} aboutName
    * @param {string | null} aboutCharacterId
-   * @returns {void}
-   * @throws {ConflictError}
+   * @returns {string | null}
+   * @throws {Error}
    */
-  #assertSlotFree(character, kind, aboutName, aboutCharacterId) {
+  #slotTakenMessage(character, kind, aboutName, aboutCharacterId) {
     if (!CardEntryRules.Settings.SingleSlotKinds.includes(kind)) {
-      return;
+      return null;
     }
     const currentRows = this.#db.prepare(
       `SELECT about_name, about_character_id FROM card_entries
@@ -3750,10 +3977,7 @@ export class SqliteStore {
        ORDER BY position ASC`,
     ).all(character.id, kind, EntryState.Current);
     if (kind === EntryKind.Status) {
-      if (currentRows.length > 0) {
-        throw new ConflictError(SqliteStore.Settings.EntryMessages.statusTaken(character.name));
-      }
-      return;
+      return currentRows.length > 0 ? SqliteStore.Settings.EntryMessages.statusTaken(character.name) : null;
     }
     const linkedIds = [aboutCharacterId, ...currentRows.map((row) => row.about_character_id)]
       .filter((linkedId) => linkedId !== null);
@@ -3771,9 +3995,28 @@ export class SqliteStore {
         linked: linkedById.get(row.about_character_id) ?? null,
       };
       if (CardEntryRules.samePerson(candidate, existing)) {
-        throw new ConflictError(SqliteStore.Settings.EntryMessages.relationshipTaken(character.name, row.about_name));
+        return SqliteStore.Settings.EntryMessages.relationshipTaken(character.name, row.about_name);
       }
     }
+    return null;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} aboutName
+   * @returns {string | null}
+   * @throws {Error}
+   */
+  #findLinkedCharacterId(campaignId, aboutName) {
+    const normalisedAbout = ScribeText.normaliseName(aboutName);
+    const matches = this.#db.prepare(
+      'SELECT id, name, slug, aliases_json FROM characters WHERE campaign_id = ? AND archived = 0',
+    ).all(campaignId).filter((row) => CardEntryRules.linkedNames({
+      name: row.name,
+      slug: row.slug,
+      aliases: JSON.parse(row.aliases_json),
+    }).includes(normalisedAbout));
+    return matches.length === 1 ? matches[0].id : null;
   }
 
   /**
@@ -3940,6 +4183,92 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} row
+   * @param {string | null} text
+   * @param {string} now
+   * @returns {{refusal: string | null, entryId: string | null}}
+   * @throws {Error}
+   */
+  #applyBrainProposal(row, text, now) {
+    const messages = SqliteStore.Settings.BrainMessages;
+    let entryId = null;
+    if (row.action === ProposalAction.Add) {
+      const character = this.getCharacter(row.campaign_id, row.character_id);
+      const aboutCharacterId = row.about_name === null
+        ? null
+        : this.#findLinkedCharacterId(row.campaign_id, row.about_name);
+      if (this.#slotTakenMessage(character, row.kind, row.about_name, aboutCharacterId) !== null) {
+        return { refusal: messages.EntryChanged, entryId: null };
+      }
+      const cleanText = CardEntryRules.checkText(text);
+      entryId = this.#insertCardEntry({
+        campaignId: row.campaign_id,
+        characterId: row.character_id,
+        kind: row.kind,
+        aboutName: row.about_name,
+        aboutCharacterId,
+        text: cleanText,
+        author: EntryAuthor.Round,
+        roundCharacterId: row.round_character_id,
+        replacesEntryId: null,
+        position: null,
+        now,
+      });
+    } else if (row.action === ProposalAction.Field) {
+      const character = this.getCharacter(row.campaign_id, row.character_id);
+      if (character.card[row.field].length > 0) {
+        return { refusal: messages.FieldFilled, entryId: null };
+      }
+      this.#validateNonEmptyString(text, 'text');
+      const card = CharacterCard.fromObject({ ...character.card.toObject(), [row.field]: text });
+      this.#db.prepare(
+        'UPDATE characters SET card_json = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
+      ).run(JSON.stringify(card.toObject()), now, row.campaign_id, row.character_id);
+    } else {
+      const target = this.#db.prepare(
+        'SELECT * FROM card_entries WHERE id = ? AND character_id = ?',
+      ).get(row.entry_id, row.character_id);
+      if (target === undefined || target.state !== EntryState.Current) {
+        return { refusal: messages.EntryChanged, entryId: null };
+      }
+      if (row.action === ProposalAction.Replace) {
+        const cleanText = CardEntryRules.checkText(text);
+        entryId = this.#insertCardEntry({
+          campaignId: row.campaign_id,
+          characterId: row.character_id,
+          kind: target.kind,
+          aboutName: target.about_name,
+          aboutCharacterId: target.about_character_id,
+          text: cleanText,
+          author: EntryAuthor.Round,
+          roundCharacterId: row.round_character_id,
+          replacesEntryId: target.id,
+          position: target.position,
+          now,
+        });
+        this.#db.prepare('UPDATE card_entries SET state = ?, needs_review = 0, updated_at = ? WHERE id = ?').run(
+          EntryState.Replaced,
+          now,
+          target.id,
+        );
+      } else {
+        this.#db.prepare(
+          `UPDATE card_entries
+           SET state = ?, needs_review = 0, retired_by_round_character_id = ?, updated_at = ?
+           WHERE id = ?`,
+        ).run(EntryState.Retired, row.round_character_id, now, target.id);
+        entryId = target.id;
+      }
+    }
+    this.#db.prepare('UPDATE brain_proposals SET state = ?, decided_at = ? WHERE id = ?').run(
+      ProposalState.Accepted,
+      now,
+      row.id,
+    );
+    return { refusal: null, entryId };
+  }
+
+  /**
+   * @param {Record<string, unknown>} row
    * @returns {{id: string, characterId: string, fromSeq: number, toSeq: number, turnCount: number, text: string, stale: boolean, createdAt: string, updatedAt: string}}
    */
   #mapBrainSummary(row) {
@@ -3953,6 +4282,25 @@ export class SqliteStore {
       stale: row.stale === 1,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+    };
+  }
+
+  /**
+   * @param {Record<string, unknown>} row
+   * @returns {{id: string, characterId: string, action: string, kind: string | null, aboutName: string | null, field: string | null, text: string | null, entryId: string | null, state: string, decidedAt: string | null}}
+   */
+  #mapBrainProposal(row) {
+    return {
+      id: row.id,
+      characterId: row.character_id,
+      action: row.action,
+      kind: row.kind,
+      aboutName: row.about_name,
+      field: row.field,
+      text: row.text,
+      entryId: row.entry_id,
+      state: row.state,
+      decidedAt: row.decided_at,
     };
   }
 

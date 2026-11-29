@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { BrainRoundAnswer } from '../src/brain/BrainRoundAnswer.mjs';
 import { BrainRoundRequest } from '../src/brain/BrainRoundRequest.mjs';
+import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { BrainStretches } from '../src/brain/BrainStretches.mjs';
 import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
@@ -37,6 +38,7 @@ import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
+import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -9368,4 +9370,339 @@ describe('BrainRoundAnswer', () => {
       );
     });
   }
+});
+
+const PLAN_SUITE = Object.freeze({
+  BrainModel: 'openai/gpt-4.1',
+  ScribeModel: 'openai/gpt-4.1-mini',
+  Blank: '',
+  UnknownId: 'missing-id',
+  TurnText: 'The fire burned low.',
+  SceneNumber: 1,
+  FewTurns: 2,
+  Status: Object.freeze({ NotFound: 404, Conflict: 409 }),
+  Proposal: Object.freeze({
+    action: ProposalAction.Add,
+    entryId: null,
+    kind: EntryKind.Want,
+    aboutName: null,
+    field: null,
+    text: 'a warm bed',
+  }),
+  EmptyResult: Object.freeze({
+    readFromSeq: null,
+    readToSeq: null,
+    readTurns: 0,
+    summarisedTurns: 0,
+    skippedTurns: 0,
+    droppedTags: 0,
+    truncated: false,
+    spendId: null,
+  }),
+  Messages: Object.freeze({
+    NotFound: 'Not found.',
+    LizeWaiting: 'Lize has proposals waiting. Decide them first.',
+    ViolaNothingNew: 'Nothing new for Viola since her last round.',
+    NobodyCovered: 'Nothing new for any main character since the last round.',
+    BrainModelMissing: 'Brain round model is not configured.',
+    ScribeModelMissing: 'Scribe model is not configured.',
+    RoundRunning: 'A brain round is already running for this campaign.',
+    /**
+     * @param {string} name
+     * @returns {string}
+     */
+    notMain(name) {
+      return `${name} is not a main character in play.`;
+    },
+    /**
+     * @param {string} campaignId
+     * @param {string} slotName
+     * @param {boolean} includeOverrides
+     * @returns {string}
+     */
+    blocked(campaignId, slotName, includeOverrides) {
+      return `The ${slotName} slot of ${campaignId} is not served (overrides ${includeOverrides}).`;
+    },
+  }),
+  Titles: Object.freeze({
+    UnknownCampaign: 'refuses an unknown campaign',
+    UnknownCharacter: 'refuses a listed id that is not a character of the campaign',
+    NotMain: 'refuses a listed character who is recurring, the player or archived',
+    ProposalsWaiting: 'refuses a listed character with proposals waiting',
+    NothingNew: 'refuses a listed character with nothing new',
+    NobodyCovered: 'refuses when nobody is covered',
+    BrainModelBlank: 'refuses a blank Brain round model',
+    BrainModelUnserved: 'refuses a Brain round model no provider serves',
+    ScribeNotNeeded: 'does not ask for the Scribe model in a first round',
+    ScribeBlank: 'refuses a blank Scribe model when a summary is needed',
+    ScribeUnserved: 'refuses a Scribe model no provider serves when a summary is needed',
+    RoundRunning: 'refuses while a round is running',
+    EveryCovered: 'plans every covered character in name order',
+    ListedOnly: 'plans only the listed characters',
+    SecondRound: 'needs the Scribe from the second round on when more turns are new than a round reads',
+  }),
+});
+
+/**
+ * @param {{models: Record<string, string>, unservedSlots: ReadonlyArray<string>}} options
+ * @returns {ReturnType<typeof createWorldFixture> & {service: BrainRoundService}}
+ * @throws {Error}
+ */
+function createRoundWorld({ models, unservedSlots }) {
+  const world = createWorldFixture({
+    models: { brainRound: PLAN_SUITE.BrainModel, scribe: PLAN_SUITE.ScribeModel, ...models },
+  });
+  const modelAvailability = {
+    /**
+     * @param {string} campaignId
+     * @param {{slots: ReadonlyArray<string>, includeOverrides: boolean}} options
+     * @returns {string | null}
+     */
+    blockingMessage(campaignId, { slots, includeOverrides }) {
+      const blockedSlot = slots.find((slotName) => unservedSlots.includes(slotName));
+      return blockedSlot === undefined
+        ? null
+        : PLAN_SUITE.Messages.blocked(campaignId, blockedSlot, includeOverrides);
+    },
+  };
+  return { ...world, service: new BrainRoundService({ store: world.store, modelAvailability }) };
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {number} count
+ * @param {ReadonlyArray<string>} witnessIds
+ * @returns {void}
+ * @throws {Error}
+ */
+function importSeenTurns(context, count, witnessIds) {
+  context.store.importTurns(context.campaign.id, Array.from({ length: count }, () => ({
+    role: TurnRole.Assistant,
+    rawText: PLAN_SUITE.TurnText,
+    sceneNumber: PLAN_SUITE.SceneNumber,
+    beats: [{
+      speakerType: SpeakerType.Character,
+      characterId: context.frost.id,
+      speakerName: context.frost.name,
+      text: PLAN_SUITE.TurnText,
+      witnessIds,
+    }],
+  })));
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {ReadonlyArray<string> | null} characterIds
+ * @returns {ReturnType<BrainRoundService['plan']>}
+ * @throws {Error}
+ */
+function planRound(context, characterIds) {
+  return context.service.plan({ campaignId: context.campaign.id, characterIds });
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {ReadonlyArray<string>} characterIds
+ * @param {ReadonlyArray<object>} proposals
+ * @returns {void}
+ * @throws {Error}
+ */
+function completeRound(context, characterIds, proposals) {
+  const opened = context.store.createBrainRound(context.campaign.id, planRound(context, characterIds));
+  for (const row of opened.rows) {
+    context.store.startBrainRoundCharacter(row.id);
+    context.store.finishBrainRoundCharacter(row.id, { ...PLAN_SUITE.EmptyResult, proposals });
+  }
+  context.store.endBrainRound(opened.round.id, RoundState.Done);
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @returns {void}
+ * @throws {Error}
+ */
+function playPastOneRound(context) {
+  context.store.updateSettings({ brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsMin });
+  importSeenTurns(context, PLAN_SUITE.FewTurns, [context.lize.id]);
+  completeRound(context, [context.lize.id], []);
+  importSeenTurns(context, SqliteStore.Settings.BrainRoundTurnsMin + 1, [context.lize.id]);
+}
+
+/**
+ * @param {() => unknown} run
+ * @param {number} statusCode
+ * @param {string} message
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertPlanRefused(run, statusCode, message) {
+  assert.throws(run, (error) => {
+    assert.equal(error.statusCode, statusCode);
+    assert.equal(error.message, message);
+    return true;
+  });
+}
+
+describe('BrainRoundService plan', () => {
+  const suite = PLAN_SUITE;
+  const slot = BrainRoundService.Settings.Slot;
+
+  it(suite.Titles.UnknownCampaign, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    assertPlanRefused(
+      () => context.service.plan({ campaignId: suite.UnknownId, characterIds: null }),
+      suite.Status.NotFound,
+      suite.Messages.NotFound,
+    );
+  });
+
+  it(suite.Titles.UnknownCharacter, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    assertPlanRefused(
+      () => planRound(context, [context.lize.id, suite.UnknownId]),
+      suite.Status.NotFound,
+      suite.Messages.NotFound,
+    );
+  });
+
+  it(suite.Titles.NotMain, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    context.store.updateCharacter(context.campaign.id, context.mirra.id, { archived: true });
+    for (const character of [context.collette, context.frost, context.mirra]) {
+      assertPlanRefused(
+        () => planRound(context, [character.id]),
+        suite.Status.Conflict,
+        suite.Messages.notMain(character.name),
+      );
+    }
+  });
+
+  it(suite.Titles.ProposalsWaiting, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    importSeenTurns(context, suite.FewTurns, [context.lize.id]);
+    completeRound(context, [context.lize.id], [suite.Proposal]);
+    assertPlanRefused(
+      () => planRound(context, [context.lize.id]),
+      suite.Status.Conflict,
+      suite.Messages.LizeWaiting,
+    );
+  });
+
+  it(suite.Titles.NothingNew, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    importSeenTurns(context, suite.FewTurns, [context.lize.id]);
+    assertPlanRefused(
+      () => planRound(context, [context.viola.id]),
+      suite.Status.Conflict,
+      suite.Messages.ViolaNothingNew,
+    );
+  });
+
+  it(suite.Titles.NobodyCovered, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    assertPlanRefused(() => planRound(context, null), suite.Status.Conflict, suite.Messages.NobodyCovered);
+  });
+
+  it(suite.Titles.BrainModelBlank, () => {
+    const context = createRoundWorld({ models: { brainRound: suite.Blank }, unservedSlots: [] });
+    importSeenTurns(context, suite.FewTurns, [context.lize.id]);
+    assertPlanRefused(() => planRound(context, null), suite.Status.Conflict, suite.Messages.BrainModelMissing);
+  });
+
+  it(suite.Titles.BrainModelUnserved, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [slot.BrainRound] });
+    importSeenTurns(context, suite.FewTurns, [context.lize.id]);
+    assertPlanRefused(
+      () => planRound(context, null),
+      suite.Status.Conflict,
+      suite.Messages.blocked(context.campaign.id, slot.BrainRound, false),
+    );
+  });
+
+  it(suite.Titles.ScribeNotNeeded, () => {
+    const context = createRoundWorld({ models: { scribe: suite.Blank }, unservedSlots: [slot.Scribe] });
+    importSeenTurns(context, SqliteStore.Settings.BrainRoundTurnsDefault + 1, [context.lize.id]);
+    const planned = planRound(context, null);
+    assert.equal(planned.needsScribe, false);
+    assert.equal(planned.scribeModel, suite.Blank);
+  });
+
+  it(suite.Titles.ScribeBlank, () => {
+    const context = createRoundWorld({ models: { scribe: suite.Blank }, unservedSlots: [] });
+    playPastOneRound(context);
+    assertPlanRefused(() => planRound(context, null), suite.Status.Conflict, suite.Messages.ScribeModelMissing);
+  });
+
+  it(suite.Titles.ScribeUnserved, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [slot.Scribe] });
+    playPastOneRound(context);
+    assertPlanRefused(
+      () => planRound(context, null),
+      suite.Status.Conflict,
+      suite.Messages.blocked(context.campaign.id, slot.Scribe, false),
+    );
+  });
+
+  it(suite.Titles.RoundRunning, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    importSeenTurns(context, suite.FewTurns, [context.lize.id]);
+    context.store.createBrainRound(context.campaign.id, planRound(context, null));
+    assertPlanRefused(() => planRound(context, null), suite.Status.Conflict, suite.Messages.RoundRunning);
+  });
+
+  it(suite.Titles.EveryCovered, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    importSeenTurns(context, suite.FewTurns, [context.viola.id, context.lize.id]);
+    assert.deepEqual(planRound(context, null), {
+      model: suite.BrainModel,
+      scribeModel: suite.ScribeModel,
+      maxTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
+      replyReserve: DEFAULT_REPLY_RESERVE,
+      toSeq: suite.FewTurns,
+      characters: [
+        {
+          characterId: context.lize.id,
+          name: context.lize.name,
+          fromSeq: 0,
+          firstRound: true,
+          newTurns: suite.FewTurns,
+          draft: false,
+        },
+        {
+          characterId: context.viola.id,
+          name: context.viola.name,
+          fromSeq: 0,
+          firstRound: true,
+          newTurns: suite.FewTurns,
+          draft: false,
+        },
+      ],
+      needsScribe: false,
+    });
+  });
+
+  it(suite.Titles.ListedOnly, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    importSeenTurns(context, suite.FewTurns, [context.viola.id, context.lize.id]);
+    assert.deepEqual(
+      planRound(context, [context.viola.id]).characters.map((character) => character.characterId),
+      [context.viola.id],
+    );
+  });
+
+  it(suite.Titles.SecondRound, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    playPastOneRound(context);
+    const planned = planRound(context, null);
+    assert.equal(planned.needsScribe, true);
+    assert.equal(planned.scribeModel, suite.ScribeModel);
+    assert.deepEqual(planned.characters, [{
+      characterId: context.lize.id,
+      name: context.lize.name,
+      fromSeq: suite.FewTurns,
+      firstRound: false,
+      newTurns: SqliteStore.Settings.BrainRoundTurnsMin + 1,
+      draft: false,
+    }]);
+  });
 });

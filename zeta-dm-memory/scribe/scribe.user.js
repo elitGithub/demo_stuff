@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Zeta Scribe
 // @namespace    zeta-scribe
-// @version      0.3.50
+// @version      0.3.52
 // @description  Keeps the book of a Zeta campaign, tells the scene what it knows, and checks replies against the book.
 // @match        https://zeta-ai.io/*
 // @match        https://frame.pingpong.ai/*
@@ -7048,6 +7048,38 @@ const ScribeReplay = Object.freeze({
 /** @file scribe/core/ScribeFork.js */
 const ScribeFork = Object.freeze({
     PlayerActions: Object.freeze(['Merge', 'Distinct', 'Split', 'Unalias', 'DismissContradiction']),
+    Unpaired: Object.freeze({
+        Missing: 'the fork has no message at this time',
+        Content: 'message content differs',
+        Candidate: 'candidate ID differs',
+        Duplicate: 'more than one message has this time',
+        Reading: 'the Book read an older version of this message',
+    }),
+    CheckPages: Object.freeze(['pages', 'segments', 'priorPages']),
+    Positioned: Object.freeze(['position', 'verifyFrom']),
+    Referenced: Object.freeze(['ref', 'source', 'earlier']),
+    Settings: Object.freeze({
+        Answer: 'answer',
+        Incoming: 'incoming-',
+        FirstPage: ':0',
+        MessageRef: 'm',
+        BlockRef: 'b',
+
+        /**
+         * @return {RegExp}
+         */
+        get Reference() {
+            return /^m(\d+)b(\d+)(\+\d+)?$/;
+        },
+
+        /**
+         * @return {RegExp}
+         */
+        get Fence() {
+            return /^```(?:json)?\s*\n|\n```$/gi;
+        },
+    }),
+
     /**
      * @param {*} left
      * @param {*} right
@@ -7064,30 +7096,6 @@ const ScribeFork = Object.freeze({
         const keys = Object.keys(left);
         return keys.length === Object.keys(right).length && keys.every((key) =>
             Object.hasOwn(right, key) && ScribeFork.equal(left[key], right[key]));
-    },
-
-    /**
-     * @param {object} before
-     * @param {object|undefined} after
-     * @return {string|null}
-     */
-    mismatch(before, after) {
-        if (!after) {
-            return 'the fork has fewer messages than the source';
-        }
-        if (before.messageTime !== after.messageTime) {
-            return 'message timestamp differs';
-        }
-        if (!ScribeFork.equal(before.sender, after.sender)) {
-            return 'sender differs';
-        }
-        if (!ScribeFork.equal(before.contents, after.contents)) {
-            return 'message content differs';
-        }
-        if (before.candidateId && after.candidateId && before.candidateId !== after.candidateId) {
-            return 'candidate ID differs';
-        }
-        return null;
     },
 
     /**
@@ -7176,6 +7184,63 @@ const ScribeFork = Object.freeze({
     },
 
     /**
+     * @param {*} value
+     * @param {Map} positions
+     * @return {*}
+     */
+    placed(value, positions) {
+        const settings = ScribeFork.Settings;
+        let supported = true;
+
+        /**
+         * @param {number} position
+         * @return {number}
+         */
+        const place = (position) => {
+            if (!positions.has(position)) {
+                supported = false;
+                return position;
+            }
+            return positions.get(position);
+        };
+
+        /**
+         * @param {*} item
+         * @param {string} key
+         * @return {*}
+         */
+        const visit = (item, key) => {
+            if (Array.isArray(item)) {
+                return item.map((row) => visit(row, key));
+            }
+            if (item && typeof item === 'object') {
+                return Object.fromEntries(Object.entries(item).map(([name, row]) => [name, visit(row, name)]));
+            }
+            if (Number.isSafeInteger(item) && ScribeFork.Positioned.includes(key)) {
+                return place(item);
+            }
+            if (typeof item !== 'string') {
+                return item;
+            }
+            if (key === settings.Answer) {
+                let answer;
+                try {
+                    answer = JSON.parse(item.trim().replace(settings.Fence, ''));
+                } catch {
+                    return item;
+                }
+                const moved = visit(answer, '');
+                return JSON.stringify(moved) === JSON.stringify(answer) ? item : JSON.stringify(moved);
+            }
+            const reference = ScribeFork.Referenced.includes(key) && settings.Reference.exec(item);
+            return reference ? settings.MessageRef + place(Number(reference[1])) + settings.BlockRef + reference[2] +
+                (reference[3] ?? '') : item;
+        };
+        const moved = visit(value, '');
+        return supported ? moved : null;
+    },
+
+    /**
      * @param {object} operation
      * @param {object} state
      * @param {Map} originals
@@ -7259,34 +7324,41 @@ const ScribeFork = Object.freeze({
      * @param {object} destination
      * @param {number} bytes
      * @param {Set} required
-     * @return {Map}
+     * @return {Map|null}
      * @throws {Error}
      */
     comparisonMap(source, destination, bytes, required) {
+        if (!source.message || !destination.message) {
+            return null;
+        }
         const map = new Map();
-        const unsupported = 'A paid Checker comparison could not be matched to the same fork passages.';
+
+        /**
+         * @param {object[]} before
+         * @param {object[]} after
+         * @return {boolean}
+         * @throws {Error}
+         */
         const match = (before, after) => {
+            if (before.length !== after.length) {
+                return false;
+            }
             for (const [index, page] of before.entries()) {
                 const nested = [...required].some((id) => id.startsWith(page.id + '/'));
                 if (!nested && !required.has(page.id)) {
                     continue;
                 }
                 const next = after[index];
-                if (!next || !ScribeFork.equal({...JSON.parse(page.input), page: next.id}, JSON.parse(next.input))) {
-                    throw new Error(unsupported);
-                }
                 map.set(page.id, {before: page, after: next});
-                if (nested) {
-                    match(ScribePedant.divideComparison(page), ScribePedant.divideComparison(next));
+                if (nested && !match(ScribePedant.divideComparison(page), ScribePedant.divideComparison(next))) {
+                    return false;
                 }
             }
+            return true;
         };
-        match([...ScribePedant.passagePages({...source, pageBytes: bytes})],
+        const matched = match([...ScribePedant.passagePages({...source, pageBytes: bytes})],
             [...ScribePedant.passagePages({...destination, pageBytes: bytes})]);
-        if ([...required].some((id) => !map.has(id))) {
-            throw new Error(unsupported);
-        }
-        return map;
+        return matched && [...required].every((id) => map.has(id)) ? map : null;
     },
 
     /**
@@ -7298,7 +7370,7 @@ const ScribeFork = Object.freeze({
     answerPage(text, previous, next) {
         let answer;
         try {
-            answer = JSON.parse(text.trim().replace(/^```(?:json)?\s*\n|\n```$/gi, ''));
+            answer = JSON.parse(text.trim().replace(ScribeFork.Settings.Fence, ''));
         } catch {
             return text;
         }
@@ -7329,46 +7401,62 @@ const ScribeFork = Object.freeze({
      * @param {object} result
      * @param {object} sourceBook
      * @param {object[]} messages
-     * @return {Promise<void>}
+     * @return {Promise<number>}
      * @throws {Error}
      */
     async requests(result, sourceBook, messages) {
-        const {book, sourceIntake, mapping} = result;
+        const {book, sourceIntake, mapping, positions, considered} = result;
+        const settings = ScribeFork.Settings;
+        let leftOut = 0;
         for (const [id, request] of Object.entries(sourceBook.log.checkRequests ?? {})) {
             const row = mapping.get(request.messageId);
-            if (!row || !book.log.read[row.id]) {
+            if (!row || !book.log.read[row.id] || (request.fingerprint !== undefined && (request.fingerprint !== row.fingerprint ||
+                (request.projection ?? null) !== (row.projection ?? null)))) {
+                leftOut += Number(considered.has(request.messageId));
                 continue;
             }
-            if (request.fingerprint !== undefined && (request.fingerprint !== row.fingerprint ||
-                (request.projection ?? null) !== (row.projection ?? null))) {
-                continue;
-            }
-            const legacy = !request.version?.startsWith('incoming-');
-            const source = legacy ? ScribeLog.checkWork(sourceBook, sourceIntake, true, null, true, request.messageId) :
-                ScribeLog.checkWork(sourceBook, sourceIntake, true, request.messageId);
-            const next = legacy ? ScribeLog.checkWork(book, messages, true, null, true, row.id) :
-                ScribeLog.checkWork(book, messages, true, row.id);
-            let before;
+            let next;
             let after;
-            if (legacy) {
-                const pair = ScribeFork.comparisonMap(source, next, request.planBytes, new Set([id])).get(id);
-                before = pair.before;
-                after = pair.after;
-            } else {
-                before = await ScribeFork.incomingPacket(source);
+            if (request.version?.startsWith(settings.Incoming)) {
+                const identity = [request.messageId, row.fingerprint];
+                if (row.projection != null) {
+                    identity.push(row.projection);
+                }
+                const version = settings.Incoming +
+                    ScribeText.fingerprint(JSON.stringify([request.messageId, row.fingerprint, row.projection ?? null]));
+                next = ScribeLog.checkWork(book, messages, true, row.id);
+                if (next.targetComplete) {
+                    continue;
+                }
+                if (request.version !== version ||
+                    id !== settings.Incoming + ScribeText.fingerprint(JSON.stringify(identity)) + settings.FirstPage || !next.message) {
+                    leftOut++;
+                    continue;
+                }
                 after = await ScribeFork.incomingPacket(next);
+            } else {
+                const source = ScribeLog.checkWork(sourceBook, sourceIntake, true, null, true, request.messageId);
+                next = ScribeLog.checkWork(book, messages, true, null, true, row.id);
+                const map = source.version === request.version ? ScribeFork.comparisonMap(source, next, request.planBytes, new Set([id])) : null;
+                if (!map) {
+                    leftOut++;
+                    continue;
+                }
+                after = map.get(id).after;
             }
-            if (source.version !== request.version || before.id !== id ||
-                (request.inputStamp && request.inputStamp !== ScribeText.fingerprint(before.input)) ||
-                !ScribeFork.equal({...JSON.parse(before.input), page: after.id}, JSON.parse(after.input))) {
-                throw new Error('The dispatched Checker request could not be verified against its original input.');
+            const reply = request.reply ? ScribeFork.placed({[settings.Answer]:
+                ScribeFork.answerPage(request.reply.text, id, after.id)}, positions) : null;
+            if (request.reply && !reply) {
+                leftOut++;
+                continue;
             }
             const moved = {...request, messageId: row.id, version: next.version, inputStamp: ScribeText.fingerprint(after.input)};
-            if (request.reply) {
-                moved.reply = {...request.reply, text: ScribeFork.answerPage(request.reply.text, id, after.id)};
+            if (reply) {
+                moved.reply = {...request.reply, text: reply[settings.Answer]};
             }
             (book.log.checkRequests ??= {})[after.id] = moved;
         }
+        return leftOut;
     },
 
     /**
@@ -7379,7 +7467,7 @@ const ScribeFork = Object.freeze({
      * @param {string} roomId
      * @param {string|null} selected
      * @param {object|null} current
-     * @return {{book: object, shared: number, read: number, mapping: Map, sourceIntake: object[], cutoff: object|null, mismatch: object|null}}
+     * @return {{book: object, shared: number, read: number, unpaired: number, leftOut: number, mapping: Map, positions: Map, considered: Set, sourceIntake: object[], cutoff: object|null, mismatch: object|null}}
      * @throws {Error}
      */
     stage(source, messages, intake, sourceRoomId, roomId, selected, current) {
@@ -7388,98 +7476,63 @@ const ScribeFork = Object.freeze({
             !ScribeKeeper.replaceableForkBook(current)) {
             throw new Error('Fork recovery needs an adopted source Book and a fork without independent Book changes.');
         }
-        const rawSource = source.worker !== true;
-        const transcripts = rawSource ? [[source.messages, sourceRoomId], [messages, roomId]] : [[messages, roomId]];
-        for (const [rows, room] of transcripts) {
+        for (const [rows, room] of [[source.messages, sourceRoomId], [messages, roomId]]) {
             if (!Array.isArray(rows) || !rows.length || rows.some((row) => !row || row.roomId !== room ||
                 typeof row.id !== 'string' || !row.id || !Number.isFinite(Date.parse(row.messageTime)) ||
                 !row.sender?.type || !Array.isArray(row.contents)) || new Set(rows.map((row) => row.id)).size !== rows.length) {
-                throw new Error(rawSource
-                    ? 'The original messages for both rooms are needed to verify the fork.'
-                    : 'The fork messages are needed to verify the Worker Book.');
+                throw new Error('The original messages for both rooms are needed to verify the fork.');
             }
         }
-        let parent = source.messages;
-        const ambiguous = new Set();
-        if (!rawSource) {
-            parent = [];
-            const seen = new Set();
-            for (const row of intake.messages) {
-                if (seen.has(row.fingerprint)) {
-                    ambiguous.add(row.fingerprint);
-                }
-                seen.add(row.fingerprint);
-            }
-            const sourcePrints = new Set();
-            for (const entry of saved.log.entries) {
-                if (entry.withdrawn || entry.origin !== ScribeLog.Origin.Story) {
-                    continue;
-                }
-                const receipts = new Map((entry.sources ?? []).map((row) => [row.id, row]));
-                for (const id of entry.messageIds) {
-                    if (saved.log.read[id] !== entry.sequence) {
-                        continue;
-                    }
-                    const fingerprint = saved.fingerprints[id];
-                    const receipt = receipts.get(id);
-                    if (sourcePrints.has(fingerprint)) {
-                        ambiguous.add(fingerprint);
-                    }
-                    sourcePrints.add(fingerprint);
-                    const order = parent.length;
-                    const destIndex = Number.isInteger(receipt?.position) && receipt.position >= 1
-                        ? receipt.position - 1 : order;
-                    parent.push({id, fingerprint, receipt, destIndex, order});
-                }
-            }
-            if (!parent.length) {
-                throw new Error('No saved Writer readings were found in the Worker Book.');
-            }
-            if (parent.some((row) => Number.isInteger(row.receipt?.position) && row.receipt.position >= 1)) {
-                parent.sort((left, right) => left.destIndex - right.destIndex || left.order - right.order);
-            }
-        }
+        const parent = source.messages;
+        const sourceIntake = ScribeIntake.read(parent).messages;
         const target = typeof selected === 'string' && selected !== '' ? selected : null;
+        const end = parent.findIndex((row) => row.id === target);
+        const considered = end < 0 ? parent : parent.slice(0, end + 1);
+        const forkTimes = new Map();
+        for (const [index, row] of messages.entries()) {
+            forkTimes.set(row.messageTime, forkTimes.has(row.messageTime) ? null : index);
+        }
+        const sourceTimes = new Map();
+        for (const row of parent) {
+            sourceTimes.set(row.messageTime, (sourceTimes.get(row.messageTime) ?? 0) + 1);
+        }
+        const reasons = ScribeFork.Unpaired;
         const originals = new Set(parent.map((row) => row.id));
         const mapping = new Map();
-        const claimed = new Set();
+        const positions = new Map();
+        const unpaired = [];
         let maxMatchedIndex = -1;
+        let lastShared = -1;
         let played = false;
         let boundary = null;
-        let mismatch = null;
-        for (const [index, before] of parent.entries()) {
-            const destIndex = rawSource ? index : before.destIndex;
-            const after = messages[destIndex];
+        for (const [index, before] of considered.entries()) {
+            const place = forkTimes.get(before.messageTime);
+            const after = Number.isInteger(place) ? messages[place] : undefined;
+            const row = after && intake.messages[place];
             let reason = null;
-            if (rawSource) {
-                reason = ScribeFork.mismatch(before, after);
-            } else {
-                const row = intake.messages[destIndex];
-                if (claimed.has(destIndex)) {
-                    reason = 'the saved reading does not match this position';
-                } else if (!row) {
-                    reason = 'the fork has fewer messages than the Worker readings';
-                } else if (!before.fingerprint || before.fingerprint !== row.fingerprint) {
-                    reason = 'message content differs';
-                } else if (before.receipt && (before.receipt.position !== row.position || before.receipt.fingerprint !== row.fingerprint)) {
-                    reason = 'the saved reading does not match this position';
-                } else if (!before.receipt && ambiguous.has(row.fingerprint)) {
-                    reason = 'the saved reading is ambiguous';
-                }
+            if (place === null || sourceTimes.get(before.messageTime) > 1) {
+                reason = reasons.Duplicate;
+            } else if (!after) {
+                reason = reasons.Missing;
+            } else if (!ScribeFork.equal(before.contents, after.contents)) {
+                reason = reasons.Content;
+            } else if (before.candidateId && after.candidateId && before.candidateId !== after.candidateId) {
+                reason = reasons.Candidate;
+            } else if (Object.hasOwn(saved.log.read, before.id) && saved.fingerprints[before.id] !== row.fingerprint) {
+                reason = reasons.Reading;
             }
             if (reason !== null) {
-                mismatch = {index: destIndex, parentId: before.id, childId: after?.id ?? null, reason};
-                break;
+                unpaired.push({index, parentId: before.id, childId: after?.id ?? null, reason});
+                continue;
             }
-            claimed.add(destIndex);
-            mapping.set(before.id, intake.messages[destIndex]);
-            maxMatchedIndex = Math.max(maxMatchedIndex, destIndex);
+            mapping.set(before.id, row);
+            positions.set(sourceIntake[index].position, row.position);
+            maxMatchedIndex = Math.max(maxMatchedIndex, place);
+            lastShared = index;
             boundary = before.id;
-            played ||= after.isIntro === false && (!rawSource || before.isIntro === false);
-            if (target && target === before.id) {
-                break;
-            }
+            played ||= after.isIntro === false && before.isIntro === false;
         }
+        const mismatch = unpaired[0] ?? null;
         let cutoff = null;
         if (target === null || !mapping.has(target)) {
             if (!mapping.size || !played) {
@@ -7493,16 +7546,18 @@ const ScribeFork = Object.freeze({
                 }
                 throw new Error('Fork verification failed: only intro passages matched (no played passage verified).');
             }
-            if (target !== null && mismatch !== null) {
-                cutoff = {selected: target, index: mismatch.index, parentId: mismatch.parentId, childId: mismatch.childId,
-                    reason: mismatch.reason, detail: 'passage #' + (mismatch.index + 1) + ' (' + mismatch.parentId + ') — ' + mismatch.reason + '.'};
+            if (end >= 0) {
+                const missed = unpaired.at(-1);
+                cutoff = {selected: target, index: missed.index, parentId: missed.parentId, childId: missed.childId,
+                    reason: missed.reason, detail: 'passage #' + (missed.index + 1) + ' (' + missed.parentId + ') — ' + missed.reason + '.'};
             } else if (target !== null) {
-                const reason = rawSource ? 'selected passage was not found in the source chat'
-                    : 'selected passage was not covered by the Worker Book readings';
+                const reason = 'selected passage was not found in the source chat';
                 cutoff = {selected: target, index: maxMatchedIndex + 1, parentId: null, childId: messages[maxMatchedIndex + 1]?.id ?? null,
                     reason, detail: reason + '.'};
             }
         }
+        const within = new Map(parent.slice(0, lastShared + 1).map((row) => [row.id, mapping.get(row.id) ?? row]));
+        const sourceRows = new Map(sourceIntake.map((row) => [row.id, row]));
         const log = ScribeLog.create();
         for (const key of Object.keys(log).filter((name) => typeof log[name] === 'number')) {
             log[key] = saved.log[key];
@@ -7511,11 +7566,9 @@ const ScribeFork = Object.freeze({
             sourceMessageId: boundary, messageId: mapping.get(boundary).id}};
         const originalsByChild = new Map([...mapping.values()].map((row) => [row.id, row]));
         const credited = new Set();
+        const carried = new Set();
         const childIds = intake.messages.map((row) => row.id);
         const fingerprints = new Map(intake.messages.map((row) => [row.id, row.fingerprint]));
-        const childToParent = new Map([...mapping].map(([parentId, childRow]) => [childRow.id, parentId]));
-        const sourceIntake = intake.messages.slice(0, maxMatchedIndex + 1)
-            .map((row) => ({...row, id: childToParent.get(row.id) ?? row.id}));
         let contiguous = true;
         for (const entry of saved.log.entries) {
             if (entry.withdrawn) {
@@ -7528,12 +7581,12 @@ const ScribeFork = Object.freeze({
                     (saved.projections?.[id] ?? null) === (row.projection ?? null);
             };
             if (story && (!entry.messageIds.length || !entry.messageIds.every(valid))) {
-                contiguous = false;
+                contiguous &&= entry.messageIds.length > 0 && entry.messageIds.every((id) => within.has(id));
                 continue;
             }
             const moved = ScribeFork.translate(entry, mapping, originals);
             if (!moved) {
-                contiguous = false;
+                contiguous &&= ScribeFork.translate(entry, within, originals) !== null;
                 continue;
             }
             if (entry.origin === ScribeLog.Origin.Checker) {
@@ -7542,10 +7595,16 @@ const ScribeFork = Object.freeze({
                 const originalPages = [...old?.pages ?? [], ...old?.segments ?? [], ...old?.priorPages ?? []];
                 if (!row || !originalPages.length || !credited.has(row.id) ||
                     !originalPages.every((page) => page.seal === ScribeLog.checkSeal(page) &&
-                        ScribeLog.validCheckPage(page, sourceIntake[row.position - 1], sourceIntake))) {
+                        ScribeLog.validCheckPage(page, sourceRows.get(old.messageId), sourceIntake))) {
                     continue;
                 }
                 const receipt = moved.entry.check;
+                for (const key of ScribeFork.CheckPages.filter((name) => receipt[name])) {
+                    receipt[key] = ScribeFork.placed(receipt[key], positions);
+                }
+                if (ScribeFork.CheckPages.some((key) => receipt[key] === null)) {
+                    continue;
+                }
                 const versionArgs = [row.id, row.fingerprint, row.projection ?? null];
                 const pageArgs = row.projection == null ? versionArgs.slice(0, 2) : versionArgs;
                 if (old.targeted) {
@@ -7564,13 +7623,16 @@ const ScribeFork = Object.freeze({
                 } else {
                     const original = ScribeLog.checkWork(saved, sourceIntake, true, null, true, old.messageId);
                     if (original.version !== old.version) {
-                        throw new Error('The source Book could not verify its saved Checker comparison.');
+                        continue;
                     }
                     const next = ScribeLog.checkWork(book, intake.messages, true, null, true, row.id);
                     receipt.version = next.version;
                     if (old.segments?.length || old.priorPages?.length || old.pages?.length !== old.pages?.[0]?.total) {
                         const map = ScribeFork.comparisonMap(original, next, originalPages[0].planBytes,
                             new Set(originalPages.map((page) => page.id)));
+                        if (!map) {
+                            continue;
+                        }
                         for (const page of [...receipt.pages ?? [], ...receipt.segments ?? [], ...receipt.priorPages ?? []]) {
                             const nextId = map.get(page.id).after.id;
                             page.answer = ScribeFork.answerPage(page.answer, page.id, nextId);
@@ -7586,7 +7648,7 @@ const ScribeFork = Object.freeze({
                     page.seal = ScribeLog.checkSeal(page);
                 }
                 if (!translatedPages.every((page) => ScribeLog.validCheckPage(page, row, intake.messages))) {
-                    throw new Error('The paid Checker result could not be verified against the fork.');
+                    continue;
                 }
             }
             const playerActions = entry.kind === ScribeLog.Kind.Operator && entry.operations.length > 0 &&
@@ -7637,12 +7699,13 @@ const ScribeFork = Object.freeze({
                     finding.earlier?.quote === decision.earlier?.quote &&
                     (finding.question === decision.question || ScribeText.fingerprint(finding.question) === decision.reportedQuestionHash));
                 if (matches.length !== 1) {
-                    throw new Error('The saved Checker ruling could not be linked to its finding in the fork.');
+                    continue;
                 }
                 decision.finding = matches[0].id;
                 decision.version = matches[0].version;
             }
             log.entries.push(moved.entry);
+            carried.add(entry.sequence);
             for (const id of entry.messageIds) {
                 if (saved.log.read[id] !== entry.sequence) {
                     continue;
@@ -7677,7 +7740,11 @@ const ScribeFork = Object.freeze({
             throw new Error('This fork has Book entries outside the verified source readings.');
         }
         ScribeReplay.run(log, childIds, null, fingerprints, null, null, intake.messages);
-        return {book, shared: mapping.size, read: credited.size, mapping, sourceIntake, cutoff, mismatch};
+        const inRange = new Set(considered.map((row) => row.id));
+        const leftOut = saved.log.entries.filter((entry) => !entry.withdrawn && !carried.has(entry.sequence) &&
+            inRange.has(entry.origin === ScribeLog.Origin.Checker ? entry.check?.messageId : entry.checkerRuling?.source?.messageId)).length;
+        return {book, shared: mapping.size, read: credited.size, unpaired: unpaired.length, leftOut, mapping, positions,
+            considered: inRange, sourceIntake, cutoff, mismatch};
     },
 });
 /** @file scribe/core/ScribeKnowledge.js */
@@ -15848,10 +15915,10 @@ const ScribeCloud = Object.freeze({
      * @param {object} cloud
      * @param {string} sourceRoomId
      * @param {AbortSignal|null} signal
-     * @return {Promise<object|null>}
+     * @return {Promise<{ kind: string, revision: number, parts: number }|null>}
      * @throws {Error}
      */
-    async forkBook(cloud, sourceRoomId, signal = null) {
+    async bookHead(cloud, sourceRoomId, signal = null) {
         const settings = ScribeCloud.Settings;
         const room = ScribeCloud.room(sourceRoomId);
         if (!room || sourceRoomId === cloud.roomId || cloud.closed) {
@@ -15876,7 +15943,22 @@ const ScribeCloud = Object.freeze({
             head.parts > settings.MostParts || !Number.isSafeInteger(head.revision) || head.revision < 1) {
             throw new Error('The Worker returned invalid revision or part information for the saved Book.');
         }
-        const result = await ScribeCloud.download(cloud, head.kind, head, room, signal);
+        return head;
+    },
+
+    /**
+     * @param {object} cloud
+     * @param {string} sourceRoomId
+     * @param {AbortSignal|null} signal
+     * @return {Promise<object|null>}
+     * @throws {Error}
+     */
+    async forkBook(cloud, sourceRoomId, signal = null) {
+        const head = await ScribeCloud.bookHead(cloud, sourceRoomId, signal);
+        if (head === null) {
+            return null;
+        }
+        const result = await ScribeCloud.download(cloud, head.kind, head, ScribeCloud.room(sourceRoomId), signal);
         if (result.result !== null) {
             ScribeCloud.checkForkResponse(result.result, 'downloading the saved Book');
             throw new Error('The Worker connection changed while downloading the saved Book.');
@@ -16615,7 +16697,7 @@ const ScribeCloud = Object.freeze({
 
     /**
      * @param {{ storage: object, roomId: string, notesRoom: string, xmlHttpRequest: Function, clock: { now: () => number, today: () => string }, random: () => string, later: (milliseconds: number, action: Function) => void, chosen: () => boolean, reader: () => boolean, busy: () => boolean, reading: () => boolean, notify: () => void }} options
-     * @return {Readonly<{ view: Function, forkBook: Function, tick: Function, stir: Function, leads: Function, notes: Function, rawNotes: Function, notesChecked: Function, keep: Function, useCloud: Function, close: Function }>}
+     * @return {Readonly<{ view: Function, bookHead: Function, forkBook: Function, tick: Function, stir: Function, leads: Function, notes: Function, rawNotes: Function, notesChecked: Function, keep: Function, useCloud: Function, close: Function }>}
      */
     open(options) {
         const settings = ScribeCloud.Settings;
@@ -16649,6 +16731,14 @@ const ScribeCloud = Object.freeze({
              * @return {Readonly<object>}
              */
             view: () => ScribeCloud.view(cloud),
+
+            /**
+             * @param {string} sourceRoomId
+             * @param {AbortSignal|null} signal
+             * @return {Promise<object|null>}
+             * @throws {Error}
+             */
+            bookHead: (sourceRoomId, signal = null) => ScribeCloud.bookHead(cloud, sourceRoomId, signal),
 
             /**
              * @param {string} sourceRoomId
@@ -19716,6 +19806,7 @@ const ScribeKeeper = Object.freeze({
                 return {ok: false, reason: ScribeKeeper.words(taken.disorder)};
             }
             let result;
+            let requestsLeftOut = 0;
             let canRefresh = source.cached === true;
             for (;;) {
                 try {
@@ -19723,7 +19814,7 @@ const ScribeKeeper = Object.freeze({
                     const readBeyondMismatch = result.mismatch?.childId && Object.keys(source.book.log.read)
                         .some((id) => !result.mapping.has(id));
                     if (!canRefresh || (!result.cutoff && !readBeyondMismatch)) {
-                        await ScribeFork.requests(result, source.book, taken.intake.messages);
+                        requestsLeftOut = await ScribeFork.requests(result, source.book, taken.intake.messages);
                         break;
                     }
                 } catch (error) {
@@ -19761,7 +19852,8 @@ const ScribeKeeper = Object.freeze({
             keeper.historyChecked = true;
             keeper.phase = ScribeKeeper.resting(keeper);
             ScribeKeeper.show(keeper);
-            return {ok: true, shared: result.shared, read: result.read, ...(result.cutoff ? {cutoff: result.cutoff} : {})};
+            return {ok: true, shared: result.shared, read: result.read, unpaired: result.unpaired,
+                checkerLeftOut: result.leftOut + requestsLeftOut, ...(result.cutoff ? {cutoff: result.cutoff} : {})};
         } catch (error) {
             return {ok: false, reason: ScribeKeeper.words(error)};
         } finally {
@@ -36241,7 +36333,9 @@ const ScribePanel = Object.freeze({
                 if (result.nextCursor) {
                     action.done = 'Zeta returned a partial list of saved chats.';
                 } else if (!panel.forkRooms.length) {
-                    action.done = 'Zeta returned no other saved chats for this story.';
+                    action.done = result.withoutBook
+                        ? 'No other saved chat for this story has a Book in the Worker.'
+                        : 'Zeta returned no other saved chats for this story.';
                 }
             },
         };
@@ -36278,6 +36372,16 @@ const ScribePanel = Object.freeze({
                 panel.forkChoosing = false;
                 action.done = 'Recovered ' + result.read + (result.read === 1 ? ' message reading' : ' message readings') +
                     ' from ' + sourceRoomId + '. Verified ' + result.shared + (result.shared === 1 ? ' shared message.' : ' shared messages.');
+                if (result.unpaired) {
+                    action.done += ' ' + result.unpaired + (result.unpaired === 1
+                        ? ' source message has no unchanged copy in this fork; its Book entries were left out.'
+                        : ' source messages have no unchanged copy in this fork; their Book entries were left out.');
+                }
+                if (result.checkerLeftOut) {
+                    action.done += ' ' + result.checkerLeftOut + (result.checkerLeftOut === 1
+                        ? ' paid Checker item could not be carried over and was left out.'
+                        : ' paid Checker items could not be carried over and were left out.');
+                }
                 if (result.cutoff) {
                     action.done += ' Stopped before selected passage ' + result.cutoff.selected + ': ' + result.cutoff.detail;
                 }
@@ -39533,6 +39637,13 @@ const ScribeBoot = Object.freeze({
             UnreadableMany: ' unreadable messages skipped).',
             IncompleteChatEndOpen: 'Chat history was incomplete (',
             IncompleteChatEndClose: ').',
+            SourceRefused: 'Zeta did not return the source chat messages: ',
+            SourceEmpty: 'Zeta returned no messages for the source chat.',
+            SourceIncompleteOpen: 'Zeta returned only part of the source chat (',
+            SourceIncompleteClose: ').',
+            SourceSkipped: ' unreadable messages skipped',
+            BookLookupOpen: 'Could not check saved chat ',
+            BookLookupClose: ' for a Worker Book: ',
         }),
     }),
 
@@ -42101,9 +42212,57 @@ const ScribeBoot = Object.freeze({
      * @throws {Error}
      */
     async forkSource(session, sourceRoomId, request) {
+        const settings = ScribeBoot.Settings;
+        const messages = settings.Messages;
         const book = await session.cloud.forkBook(sourceRoomId, request.signal);
         request.signal.throwIfAborted();
-        return book === null ? null : {book, worker: true};
+        if (book === null) {
+            return null;
+        }
+        let history;
+        try {
+            history = await ZetaSource.history({...request, roomId: sourceRoomId});
+        } catch (error) {
+            request.signal.throwIfAborted();
+            throw new Error(messages.SourceRefused + ScribeBoot.words(error), {cause: error});
+        }
+        request.signal.throwIfAborted();
+        if (history.completeHistory !== true) {
+            const cause = typeof history.problem === settings.StringType && history.problem !== settings.Nothing ? history.problem
+                : history.skipped > settings.FirstEntry ? history.skipped + messages.SourceSkipped : history.end;
+            throw new Error(messages.SourceIncompleteOpen + cause + messages.SourceIncompleteClose);
+        }
+        if (!history.messages.length) {
+            throw new Error(messages.SourceEmpty);
+        }
+        return {book, messages: history.messages, worker: true};
+    },
+
+    /**
+     * @param {object} session
+     * @param {{fetch: Function, token: string|null, signal: AbortSignal, roomId: string, pause: (ms: number) => Promise<void>}} request
+     * @return {Promise<{rooms: Array<{id: string, title: string}>, nextCursor: *, withoutBook: number}>}
+     * @throws {Error}
+     */
+    async forkRooms(session, request) {
+        const messages = ScribeBoot.Settings.Messages;
+        const saved = await ZetaSource.savedRooms(request);
+        const others = saved.rooms.filter((room) => room.id !== session.roomId);
+        const rooms = [];
+        for (const room of others) {
+            let head;
+            try {
+                head = await session.cloud.bookHead(room.id, request.signal);
+            } catch (error) {
+                request.signal.throwIfAborted();
+                throw new Error(messages.BookLookupOpen + room.id + messages.BookLookupClose + ScribeBoot.words(error), {cause: error});
+            }
+            if (head !== null) {
+                rooms.push(room);
+            }
+        }
+        request.signal.throwIfAborted();
+        return {rooms, nextCursor: saved.nextCursor, withoutBook: others.length - rooms.length};
     },
 
     /**
@@ -42441,7 +42600,7 @@ const ScribeBoot = Object.freeze({
                 keyRecoveryProblem: () => session.keyRecoveryProblem,
                 saveKey: (typed, version) => ScribeBoot.saveKey(session, typed, version),
                 forkOrigin: () => session.forkOrigin,
-                listForkRooms: () => ScribeBoot.forkAction(session, fetch, (request) => ZetaSource.savedRooms(request)),
+                listForkRooms: () => ScribeBoot.forkAction(session, fetch, (request) => ScribeBoot.forkRooms(session, request)),
                 recoverFork: (sourceRoomId, messageId) => ScribeBoot.forkAction(session, fetch, (request) =>
                     keeper.recoverFork(sourceRoomId, messageId, (room) => ScribeBoot.forkSource(session, room, request))),
                 readReminderDraft: () => live.readReminderDraft(),

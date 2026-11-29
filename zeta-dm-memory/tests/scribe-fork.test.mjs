@@ -4,20 +4,89 @@ import test from 'node:test';
 import vm from 'node:vm';
 import CampaignBuilder from './support/CampaignBuilder.mjs';
 import FakeStorage from './support/FakeStorage.mjs';
+import FakeZeta from './support/FakeZeta.mjs';
 
 const context = vm.createContext({TextEncoder, URL, URLSearchParams});
 for (const [folder, names] of Object.entries({
     core: ['ScribeText', 'ScribeCategory', 'ScribeIntake', 'ScribeAnswer', 'ScribeLog', 'ScribeReplay',
         'ScribeFork', 'ScribeKnowledge', 'ScribeAnalyzer', 'ScribeAdoption'],
-    page: ['ZetaSource', 'ScribeStore', 'ScribePedant', 'ScribeKeeper', 'ScribeCloud'],
+    page: ['ZetaSource', 'ScribeStore', 'ScribePedant', 'ScribeKeeper', 'ScribeCloud', 'ScribeBoot', 'PanelStyle', 'PanelView',
+        'ScribePanel'],
 })) {
     for (const name of names) {
         const file = new URL('../scribe/' + folder + '/' + name + '.js', import.meta.url);
         vm.runInContext(readFileSync(file, 'utf8'), context, {filename: file.pathname});
     }
 }
-const {ScribeFork, ScribeIntake, ScribeLog, ScribeReplay, ScribeText, ScribeStore, ScribeKeeper, ScribeCloud, ScribePedant} =
-    vm.runInContext('({ScribeFork, ScribeIntake, ScribeLog, ScribeReplay, ScribeText, ScribeStore, ScribeKeeper, ScribeCloud, ScribePedant})', context);
+const {ScribeFork, ScribeIntake, ScribeLog, ScribeReplay, ScribeText, ScribeStore, ScribeKeeper, ScribeCloud, ScribePedant,
+    ScribeBoot, ScribePanel} = vm.runInContext('({ScribeFork, ScribeIntake, ScribeLog, ScribeReplay, ScribeText, ScribeStore, ' +
+    'ScribeKeeper, ScribeCloud, ScribePedant, ScribeBoot, ScribePanel})', context);
+
+const Real = Object.freeze({
+    SourceRoom: '85af9163-cb39-44dd-a0ab-9facd5f8e288',
+    ForkRoom: '879f880f-f18f-4c88-9258-37932180183d',
+    SourceBot: 'BOT-0485c9ed-6862-4237-ba02-7533b86ab4ae',
+    ForkBot: 'BOT-0ab0dd21-e20e-403b-9abd-bc292db425ad',
+    Player: 'USER-5d1c2b7a-0f3e-4a61-9b8c-2e4f6a8d0c13',
+    SourceMark: 'Sr',
+    ForkMark: 'Fk',
+    FirstId: 8205275045549,
+    Day: '2026-11-29',
+    Key: 'synthetic'.repeat(8),
+    Plot: 'plot-dawn',
+    Words: 390,
+    Attribution: 'witnessed',
+    Said: 'said',
+    Tab: 'local',
+    Writer: 'writer',
+    Checker: 'checker',
+    Read: 'read',
+    MessagePrefix: 'MESSAGE-',
+    IdJoint: '-',
+    Bot: 'BOT',
+    User: 'USER',
+    Complete: 'NoCursor',
+    Finished: 'stop',
+    Contradiction: 'Contradiction',
+    Question: 'Which account holds?',
+    NotePrefix: 'note-',
+    NoteBytes: 4,
+    PlanBytes: 100000,
+    Interrupted: 'Interrupted',
+    ContextLimit: 'maximum context length exceeded',
+    Bookmark: 'BOOKMARK-dawn',
+    Rewrite: ' Rewritten in the fork.',
+    Older: 'An older version of the passage.',
+    Browser: 'Fictional-Browser-Z-9999',
+    OtherToken: 'Bearer other',
+    SavePrefix: 'Save ',
+    Marker: 'Marker',
+    MarkerEnd: '.',
+    MarkerDigits: 3,
+    Space: ' ',
+    Nested: '/',
+    Rejected: 400,
+    Unavailable: 503,
+    Found: 200,
+    ShortPages: 6000,
+    Subject: 'S1',
+    Label: 'Ada',
+    Character: 'character',
+    Trait: 'trait',
+    Booked: 'booked',
+    SettingsOnly: 'settingsOnly',
+    Unreachable: 'unreachable',
+    BookRevision: 3,
+    SettingsRevision: 1,
+    Parts: 1,
+
+    /**
+     * @return {RegExp}
+     */
+    get Markers() {
+        return /Marker\d+/g;
+    },
+});
 
 /**
  * @param {number} count
@@ -56,32 +125,193 @@ function stage(data, selected = null, current = null) {
         'parent', 'child', selected, current);
 }
 
+/**
+ * @param {number} count
+ * @param {string|null} opening
+ * @return {{parent: object[], child: object[], book: object}}
+ * @throws {Error}
+ */
+function zetaPair(count, opening = null) {
+    const builder = new CampaignBuilder('Player');
+    for (let index = 0; index < count; index++) {
+        if (index % 2) {
+            builder.player('Player line number ' + index + '.');
+        } else {
+            builder.narrator(index || opening === null ? 'Saved passage number ' + index + '.' : opening);
+        }
+    }
+    /**
+     * @param {string} roomId
+     * @param {string} mark
+     * @param {string} bot
+     * @return {object[]}
+     */
+    const make = (roomId, mark, bot) => builder.messages.map((row, index) => ({...structuredClone(row), roomId,
+        id: Real.MessagePrefix + (Real.FirstId - index) + Real.IdJoint + mark + String(index).padStart(2, '0'),
+        sender: row.sender.type === Real.Bot ? {id: bot, type: Real.Bot} : {id: Real.Player, type: Real.User},
+        candidateId: null, bookmarkId: null, isIntro: !index}));
+    const parent = make(Real.SourceRoom, Real.SourceMark, Real.SourceBot);
+    const child = make(Real.ForkRoom, Real.ForkMark, Real.ForkBot);
+    const book = {adopted: true, log: ScribeLog.create(), fingerprints: {}};
+    for (const message of ScribeIntake.read(parent).messages) {
+        const sequence = book.log.nextSequence++;
+        book.log.entries.push({sequence, origin: ScribeLog.Origin.Story, kind: ScribeLog.Kind.Update, messageIds: [message.id],
+            operations: [], withdrawn: false, sources: [{id: message.id, fingerprint: message.fingerprint,
+                position: message.position, result: Real.Read}]});
+        book.fingerprints[message.id] = message.fingerprint;
+        book.log.read[message.id] = sequence;
+    }
+    return {parent, child, book};
+}
+
+/**
+ * @param {object[]} child
+ * @param {string[]} calls
+ * @return {Promise<{keeper: object, storage: object}>}
+ * @throws {Error}
+ */
+async function forkKeeper(child, calls) {
+    const storage = new FakeStorage();
+    ScribeStore.write(storage, Real.ForkRoom, ScribeStore.Kind.Campaign, {completeHistory: true, messages: child, gone: []});
+    const keeper = await ScribeKeeper.open({storage, roomId: Real.ForkRoom, tabId: Real.Tab,
+        ask: () => {
+            calls.push(Real.Writer);
+        },
+        askChecker: () => {
+            calls.push(Real.Checker);
+        },
+        checkPassage: ScribePedant.checkPassage, clock: {now: () => 1000, today: () => Real.Day}, notify: () => {},
+        zeta: {history: () => ({messages: child, end: Real.Complete, completeHistory: true})}});
+    return {keeper, storage};
+}
+
+/**
+ * @param {object} message
+ * @return {object}
+ */
+function citation(message) {
+    const [block] = message.blocks;
+    return {messageId: message.id, position: message.position, fingerprint: message.fingerprint,
+        blockNumber: block.blockNumber, speaker: block.speaker, quote: block.text};
+}
+
+/**
+ * @param {object} source
+ * @return {{ref: string, quote: string}}
+ */
+function reference(source) {
+    const settings = ScribeFork.Settings;
+    return {ref: settings.MessageRef + source.position + settings.BlockRef + source.blockNumber, quote: source.quote};
+}
+
+/**
+ * @param {object} book
+ * @param {object[]} sources
+ * @param {object} target
+ * @param {object|null} earlier
+ * @return {void}
+ * @throws {Error}
+ */
+function saveIncoming(book, sources, target, earlier = null) {
+    const settings = ScribeFork.Settings;
+    const id = settings.Incoming + ScribeText.fingerprint(JSON.stringify([target.id, target.fingerprint])) + settings.FirstPage;
+    const source = citation(target);
+    const claim = {source, text: source.quote, attribution: Real.Attribution, subject: source.speaker, attribute: Real.Said,
+        value: source.quote};
+    const findings = earlier ? [{kind: Real.Contradiction, question: Real.Question, source, earlier: citation(earlier),
+        record: null}] : [];
+    const answer = {page: id, complete: true,
+        claims: [{attribution: claim.attribution, subject: claim.subject, attribute: claim.attribute, value: claim.value,
+            source: reference(source)}],
+        findings: findings.map((finding) => ({kind: finding.kind, question: finding.question, source: reference(finding.source),
+            earlier: reference(finding.earlier), record: null}))};
+    const page = {id, complete: true, index: 0, total: 1, judged: true, claims: [claim], findings, answer: JSON.stringify(answer)};
+    assert.ok(ScribeLog.saveCheck(book, sources, ScribeLog.checkWork(book, sources, false, target.id), page));
+}
+
+/**
+ * @param {object} book
+ * @param {object[]} sources
+ * @param {object} target
+ * @param {boolean} replied
+ * @return {Promise<object>}
+ * @throws {Error}
+ */
+async function saveRequest(book, sources, target, replied) {
+    const work = ScribeLog.checkWork(book, sources, true, target.id);
+    const request = await ScribeFork.incomingPacket(work);
+    const source = citation(target);
+    const answer = {page: request.id, complete: true, claims: [{source: reference(source), attribution: Real.Attribution,
+        subject: source.speaker, attribute: Real.Said, value: source.quote}], findings: []};
+    (book.log.checkRequests ??= {})[request.id] = {messageId: target.id, version: work.version, fingerprint: target.fingerprint,
+        inputStamp: ScribeText.fingerprint(request.input), projection: null, planBytes: Real.PlanBytes,
+        ...(replied ? {reply: {text: JSON.stringify(answer), finish: Real.Finished}} : {})};
+    return request;
+}
+
+/**
+ * @param {object} book
+ * @param {object} target
+ * @return {void}
+ */
+function fileNote(book, target) {
+    book.log.entries.push({sequence: book.log.nextSequence++, origin: ScribeLog.Origin.Notes, kind: ScribeLog.Kind.Update,
+        messageIds: [], operations: [], withdrawn: false,
+        filedInputs: [JSON.stringify([target.id, target.fingerprint, null, Real.NoteBytes, Real.NotePrefix + target.position])],
+        noteReceipts: [{id: target.id, fingerprint: target.fingerprint}]});
+}
+
+/**
+ * @param {object} result
+ * @return {Promise<string>}
+ * @throws {Error}
+ */
+async function forkMessage(result) {
+    const outlet = ScribePanel.Settings.Outlets.Fork;
+    const stub = {mounted: false, busy: 0, pending: new Map(), outcomes: new Map(), signed: new Map(), shown: new Set([outlet]),
+        trouble: '', troubled: null, forkMissing: false, forkChoosing: false, forkRooms: [], confirm: () => true,
+        recoverFork: async () => result};
+    assert.equal(await ScribePanel.pullFork(stub, Real.SourceRoom, null), true);
+    return stub.outcomes.get(outlet);
+}
+
 test('direct cutoff, source attribution, candidate mismatch and independent edits bound recovery', () => {
     const data = example();
     assert.equal(stage(data, 'parent1').read, 2);
     data.child[3].candidateId = 'other';
-    assert.equal(stage(data).read, 3);
+    const skipped = stage(data);
+    assert.equal(skipped.read, 4);
+    assert.equal(skipped.mapping.has('parent3'), false);
+    assert.equal(skipped.mismatch.reason, 'candidate ID differs');
     const stopped = stage(data, 'parent3');
     assert.equal(stopped.shared, 3);
     assert.equal(stopped.read, 3);
     assert.equal(stopped.cutoff.detail, 'passage #4 (parent3) — candidate ID differs.');
     data.child[1].contents[0].text += ' edited';
-    assert.throws(() => stage(data), /Fork verification failed at passage #2 \(parent1\): message content differs\./);
+    const edited = stage(data);
+    assert.deepEqual([...edited.mapping.keys()], ['parent0', 'parent2', 'parent4']);
+    assert.equal(edited.read, 3);
+    assert.equal(edited.unpaired, 2);
     data.child[1].roomId = 'other';
     assert.throws(() => stage(data), /both rooms/);
 });
 
 test('fork diagnostics identify the first differing field and require evidence beyond a common intro for an unknown origin', () => {
-    for (const [change, reason] of [
-        [(row) => { row.messageTime = '2025-01-01T00:00:00.000Z'; }, 'message timestamp differs'],
-        [(row) => { row.sender.type = 'USER'; }, 'sender differs'],
-        [(row) => { row.contents[0].text = 'Different words'; }, 'message content differs'],
-        [(row) => { row.candidateId = 'different'; }, 'candidate ID differs'],
+    for (const [change, reason, childId] of [
+        [(row) => { row.messageTime = '2025-01-01T00:00:00.000Z'; }, 'the fork has no message at this time', null],
+        [(row) => { row.contents[0].text = 'Different words'; }, 'message content differs', 'child0'],
+        [(row) => { row.candidateId = 'different'; }, 'candidate ID differs', 'child0'],
     ]) {
         const data = example();
         change(data.child[0]);
-        assert.throws(() => stage(data, 'parent2'), {message: 'Fork verification failed at passage #1 (parent0): ' + reason + ' (selected parent2).'});
+        const result = stage(data, 'parent2');
+        assert.deepEqual({...result.mismatch}, {index: 0, parentId: 'parent0', childId, reason});
+        assert.deepEqual([...result.mapping.keys()], ['parent1', 'parent2']);
+        assert.equal(result.cutoff, null);
     }
+    const renamed = example();
+    renamed.child[0].sender = {...renamed.child[0].sender, id: 'BOT-fork'};
+    assert.equal(stage(renamed, 'parent2').mismatch, null);
     const data = example();
     assert.equal(stage(data, 'parent0').cutoff, null);
     const missing = stage(data, 'elsewhere');
@@ -89,7 +319,7 @@ test('fork diagnostics identify the first differing field and require evidence b
     assert.equal(missing.cutoff.reason, 'selected passage was not found in the source chat');
     assert.equal(missing.cutoff.index, data.parent.length);
     data.child.length = 1;
-    assert.throws(() => stage(data), {message: 'Fork verification failed at passage #2 (parent1): the fork has fewer messages than the source.'});
+    assert.throws(() => stage(data), {message: 'Fork verification failed at passage #2 (parent1): the fork has no message at this time.'});
     data.parent.length = 1;
     assert.throws(() => stage(data), /only intro passages matched/);
     assert.throws(() => stage(data, 'elsewhere'), /selected passage elsewhere was not found in the source chat and no non-intro passage matched/);
@@ -143,19 +373,20 @@ test('fork recovery reads the parent again at most once and commits only a curre
         if (needsHistory) {
             assert.equal(ScribeStore.read(storage, 'child', 'campaign').observations, undefined);
         }
-        if (['fresh mismatch', 'offline', 'room changed'].includes(scenario)) {
+        if (['offline', 'room changed'].includes(scenario)) {
             assert.equal(result.ok, false, scenario);
             assert.equal(ScribeStore.read(storage, 'child', 'book'), null, scenario);
             if (scenario === 'room changed') {
                 assert.equal(result.reason, 'Fork recovery stopped because the room changed.');
-            } else if (scenario === 'offline') {
+            } else {
                 assert.equal(result.reason, 'Source history is offline.');
             }
         } else {
             assert.equal(result.ok, true, result.reason);
-            const count = scenario === 'fresh cutoff' ? 3 : ['shorter fork', 'extra child'].includes(scenario) ? 4 : 5;
+            const count = ['shorter fork', 'extra child', 'fresh cutoff', 'fresh mismatch'].includes(scenario) ? 4 : 5;
             assert.equal(result.read, count, scenario);
             assert.equal(result.shared, count, scenario);
+            assert.equal(result.unpaired, ['shorter fork', 'fresh cutoff', 'fresh mismatch'].includes(scenario) ? 1 : 0, scenario);
         }
         keeper.close();
     }
@@ -199,7 +430,7 @@ test('a 1,301-message fork uses saved originals, keeps its last changed message,
     const load = async () => ({book: ScribeStore.read(storage, 'parent', 'book'), messages: data.parent});
     assert.equal(keeper.view().canRecoverFork, true);
     const result = await keeper.recoverFork('parent', null, load);
-    assert.deepEqual({...result}, {ok: true, read: 1300, shared: 1300});
+    assert.deepEqual({...result}, {ok: true, read: 1300, shared: 1300, unpaired: 1, checkerLeftOut: 0});
     assert.equal(keeper.view().unread.length, 1);
     assert.equal(keeper.view().unread[0].id, 'child1300');
     assert.equal(keeper.view().canRecoverFork, false);
@@ -363,16 +594,16 @@ test('refused Book publication restores the old campaign and Book', () => {
     assert.equal(ScribeStore.read(storage, 'child', 'book').old, true);
 });
 
-test('an unfinished Worker Book maps its saved readings to different destination IDs without an origin transcript', () => {
+test('an unfinished Worker Book maps its saved readings to different destination IDs', () => {
     const data = example();
     data.book.adopted = false;
-    const candidate = {worker: true, book: data.book};
+    const candidate = {worker: true, book: data.book, messages: data.parent};
     const recover = () => ScribeFork.stage(candidate, data.child, ScribeIntake.read(data.child), 'parent', 'child', null, null);
     assert.equal(recover().read, 5);
     data.child[3].contents[0].text += ' A different passage.';
     const result = recover();
-    assert.equal(result.read, 3);
-    assert.deepEqual(Object.keys(result.book.log.read), ['child0', 'child1', 'child2']);
+    assert.equal(result.read, 4);
+    assert.deepEqual(Object.keys(result.book.log.read), ['child0', 'child1', 'child2', 'child4']);
     assert.equal(result.book.log.read.parent1, undefined);
 });
 
@@ -388,9 +619,9 @@ test('Worker Book verification handles unread intros, out-of-order reads, Checke
         answer: JSON.stringify({page: pageId, complete: true, claims: [], findings: []})};
     assert.equal(ScribeLog.saveCheck(unreadIntro.book, parentIntake,
         ScribeLog.checkWork(unreadIntro.book, parentIntake, false, checkedTarget.id), page), true);
-    const introRecovered = ScribeFork.stage({worker: true, book: unreadIntro.book}, unreadIntro.child,
+    const introRecovered = ScribeFork.stage({worker: true, book: unreadIntro.book, messages: unreadIntro.parent}, unreadIntro.child,
         ScribeIntake.read(unreadIntro.child), 'parent', 'child', null, null);
-    assert.equal(introRecovered.shared, 3);
+    assert.equal(introRecovered.shared, 4);
     assert.equal(introRecovered.read, 3);
     assert.equal(introRecovered.mapping.get('parent1').id, 'child1');
     assert.equal(introRecovered.mapping.get('parent2').id, 'child2');
@@ -400,53 +631,46 @@ test('Worker Book verification handles unread intros, out-of-order reads, Checke
     const outOfOrder = example(4);
     outOfOrder.book.log.entries = [outOfOrder.book.log.entries[2], outOfOrder.book.log.entries[1]];
     outOfOrder.book.log.read = {parent2: outOfOrder.book.log.entries[0].sequence, parent1: outOfOrder.book.log.entries[1].sequence};
-    const ordered = ScribeFork.stage({worker: true, book: outOfOrder.book}, outOfOrder.child,
+    const ordered = ScribeFork.stage({worker: true, book: outOfOrder.book, messages: outOfOrder.parent}, outOfOrder.child,
         ScribeIntake.read(outOfOrder.child), 'parent', 'child', null, null);
-    assert.equal(ordered.shared, 2);
+    assert.equal(ordered.shared, 4);
+    assert.equal(ordered.read, 2);
     assert.equal(ordered.mapping.get('parent1').id, 'child1');
     assert.equal(ordered.mapping.get('parent2').id, 'child2');
 
-    const duplicatedIntro = example(3);
-    duplicatedIntro.book.log.entries[1].sources[0].position = 1;
-    assert.throws(() => ScribeFork.stage({worker: true, book: duplicatedIntro.book}, duplicatedIntro.child,
-        ScribeIntake.read(duplicatedIntro.child), 'parent', 'child', null, null),
-    /Fork verification failed at passage #1 \(parent1\): the saved reading does not match this position\./);
-
-    const duplicatedPlayed = example(3);
-    duplicatedPlayed.book.log.entries[2].sources[0].position = 2;
-    const dupStopped = ScribeFork.stage({worker: true, book: duplicatedPlayed.book}, duplicatedPlayed.child,
-        ScribeIntake.read(duplicatedPlayed.child), 'parent', 'child', 'parent2', null);
-    assert.equal(dupStopped.shared, 2);
-    assert.equal(dupStopped.mismatch.reason, 'the saved reading does not match this position');
-    assert.equal(dupStopped.cutoff.reason, 'the saved reading does not match this position');
+    const misplaced = example(3);
+    misplaced.book.log.entries[1].sources[0].position = 1;
+    misplaced.book.log.entries[2].sources[0].position = 2;
+    const placed = ScribeFork.stage({worker: true, book: misplaced.book, messages: misplaced.parent}, misplaced.child,
+        ScribeIntake.read(misplaced.child), 'parent', 'child', 'parent2', null);
+    assert.equal(placed.shared, 3);
+    assert.equal(placed.read, 3);
+    assert.equal(placed.mismatch, null);
+    assert.equal(placed.cutoff, null);
 
     const emptyBook = example(3);
     emptyBook.book.log.entries = [];
     emptyBook.book.log.read = {};
     emptyBook.book.fingerprints = {};
-    assert.throws(() => ScribeFork.stage({worker: true, book: emptyBook.book}, emptyBook.child,
+    assert.throws(() => ScribeFork.stage({worker: true, book: emptyBook.book, messages: emptyBook.parent}, emptyBook.child,
         ScribeIntake.read(emptyBook.child), 'parent', 'child', null, null),
-    {message: 'No saved Writer readings were found in the Worker Book.'});
+    {message: 'No complete Writer reading in the source Book matches the shared passages.'});
 
     const partialRead = example(5);
     partialRead.book.log.entries = partialRead.book.log.entries.slice(0, 3);
     partialRead.book.log.read = Object.fromEntries(partialRead.book.log.entries.map((entry) => [entry.messageIds[0], entry.sequence]));
-    const beyond = ScribeFork.stage({worker: true, book: partialRead.book}, partialRead.child,
+    const beyond = ScribeFork.stage({worker: true, book: partialRead.book, messages: partialRead.parent}, partialRead.child,
         ScribeIntake.read(partialRead.child), 'parent', 'child', 'parent4', null);
-    assert.equal(beyond.shared, 3);
-    assert.deepEqual({...beyond.cutoff}, {
-        selected: 'parent4',
-        index: 3,
-        parentId: null,
-        childId: 'child3',
-        reason: 'selected passage was not covered by the Worker Book readings',
-        detail: 'selected passage was not covered by the Worker Book readings.',
-    });
+    assert.equal(beyond.shared, 5);
+    assert.equal(beyond.read, 3);
+    assert.equal(beyond.cutoff, null);
 
     const noMessages = example(3);
-    assert.throws(() => ScribeFork.stage({worker: true, book: noMessages.book}, [],
-        {messages: []}, 'parent', 'child', null, null),
-    {message: 'The fork messages are needed to verify the Worker Book.'});
+    for (const [parent, child] of [[noMessages.parent, []], [undefined, noMessages.child]]) {
+        assert.throws(() => ScribeFork.stage({worker: true, book: noMessages.book, messages: parent}, child,
+            ScribeIntake.read(child), 'parent', 'child', null, null),
+        {message: 'The original messages for both rooms are needed to verify the fork.'});
+    }
 });
 
 test('Worker fork recovery pulls full history without a boundary, checks room changes immediately, and clears stale observations', async () => {
@@ -487,7 +711,7 @@ test('Worker fork recovery pulls full history without a boundary, checks room ch
                 },
             },
         });
-        const result = await keeper.recoverFork('parent', null, async () => ({book: data.book, worker: true}));
+        const result = await keeper.recoverFork('parent', null, async () => ({book: data.book, messages: data.parent, worker: true}));
         assert.equal(historyCalls, 1, scenario);
         if (scenario === 'room changed during full pull') {
             assert.equal(result.ok, false);
@@ -591,5 +815,278 @@ test('a saved Book lookup reports why it failed without exposing credentials or 
             await assert.rejects(lookup, {message: reason});
         }
         assert.equal(requests, expectedRequests);
+    }
+});
+
+test('a real-shape fork with a new bot sender id carries the Book, a split paid comparison and an in-flight request without a model call', async () => {
+    const words = Array.from({length: Real.Words}, (item, index) => Real.Marker +
+        String(index).padStart(Real.MarkerDigits, '0') + Real.MarkerEnd).join(Real.Space);
+    const data = zetaPair(5, words);
+    data.parent[2].edited = true;
+    data.child[3].bookmarkId = Real.Bookmark;
+    const sources = ScribeIntake.read(data.parent).messages;
+    const {log} = data.book;
+    const fact = {type: ScribeAnswer.Type.Fact, subject: Real.Subject, label: Real.Label, category: Real.Trait, hidden: false,
+        target: null, targetText: null, other: null};
+    log.nextSubject = 2;
+    log.nextFact = 3;
+    log.entries[0].operations.push({type: ScribeAnswer.Type.Subject, subject: Real.Subject, label: Real.Label, kind: Real.Character},
+        {...fact, fact: 'F1', text: 'Quiet', cite: sources[0].id, position: sources[0].position});
+    log.entries[3].operations.push({...fact, fact: 'F2', text: 'Calm', cite: sources[3].id, position: sources[3].position});
+    const work = ScribeLog.checkWork(data.book, sources);
+    assert.equal(work.message.id, sources[0].id);
+    const pageBytes = ScribePedant.minimumPassageBytes() + Real.ShortPages;
+    assert.ok([...ScribePedant.passagePages({...work, pageBytes})].every((page) => page.input.includes(sources[0].id)));
+    let paid;
+
+    /**
+     * @param {object} page
+     * @return {void}
+     * @throws {Error}
+     */
+    const stop = (page) => {
+        assert.ok(ScribeLog.saveCheck(data.book, sources, work, page));
+        throw new Error(Real.Interrupted);
+    };
+    await assert.rejects(ScribePedant.checkPassage({...work, pageBytes, ask: async (system, input) => {
+        const request = JSON.parse(input);
+        if (!request.page.includes(Real.Nested)) {
+            throw Object.assign(new Error(Real.ContextLimit), {status: Real.Rejected});
+        }
+        paid = request;
+        return {text: JSON.stringify({page: request.page, complete: true, claims: [], findings: []})};
+    }, saveSegment: stop, savePage: stop}), {message: Real.Interrupted});
+    const inFlight = await saveRequest(data.book, sources, sources[3], false);
+    assert.ok(inFlight.input.includes(sources[3].id));
+    const calls = [];
+    const {keeper, storage} = await forkKeeper(data.child, calls);
+    const result = await keeper.recoverFork(Real.SourceRoom, null, async () => ({book: data.book, messages: data.parent, worker: true}));
+    assert.deepEqual({...result}, {ok: true, shared: 5, read: 5, unpaired: 0, checkerLeftOut: 0});
+    const moved = ScribeStore.read(storage, Real.ForkRoom, ScribeStore.Kind.Book);
+    const child = ScribeIntake.read(data.child).messages;
+    assert.deepEqual(Object.keys(moved.log.read), [...child.map((row) => row.id)]);
+    assert.equal(moved.log.entries[0].operations[1].cite, child[0].id);
+    const next = ScribeLog.checkWork(moved, child, true, child[0].id);
+    assert.equal(next.legacyPartial, true);
+    assert.equal(next.segments.length, 1);
+    assert.notEqual(next.segments[0].id, paid.page);
+    assert.ok([...ScribePedant.passagePages({...next, pageBytes})].every((page) => page.input.includes(child[0].id) &&
+        !page.input.includes(sources[0].id)));
+    const requested = [];
+    await ScribePedant.checkPassage({...next, pageBytes, completedPages: next.completed, completedSegments: next.segments,
+        ask: async (system, input) => {
+            const request = JSON.parse(input);
+            requested.push(...request.target.flatMap((part) => part.quote.match(Real.Markers)));
+            return {text: JSON.stringify({page: request.page, complete: true, claims: [], findings: []})};
+        }});
+    const done = paid.target.flatMap((part) => part.quote.match(Real.Markers));
+    assert.ok(done.length && requested.length);
+    assert.deepEqual(done.filter((word) => requested.includes(word)), []);
+    assert.equal(new Set([...done, ...requested]).size, Real.Words);
+    const [pending] = Object.entries(moved.log.checkRequests);
+    assert.equal(pending[1].messageId, child[3].id);
+    assert.notEqual(pending[0], inFlight.id);
+    assert.equal(ScribeLog.checkWork(moved, child, false, child[3].id).targetDispatched, true);
+    assert.deepEqual(calls, []);
+    keeper.close();
+});
+
+test('a message edited or removed in the middle leaves only its own work behind and later work still comes across', async () => {
+    for (const removed of [false, true]) {
+        const data = zetaPair(6);
+        const sources = ScribeIntake.read(data.parent).messages;
+        saveIncoming(data.book, sources, sources[1]);
+        await saveRequest(data.book, sources, sources[2], false);
+        await saveRequest(data.book, sources, sources[3], true);
+        saveIncoming(data.book, sources, sources[4], sources[2]);
+        saveIncoming(data.book, sources, sources[5]);
+        fileNote(data.book, sources[2]);
+        fileNote(data.book, sources[5]);
+        if (removed) {
+            data.child.splice(2, 1);
+        } else {
+            data.child[2].contents[0].text += ' Rewritten in the fork.';
+        }
+        const calls = [];
+        const {keeper, storage} = await forkKeeper(data.child, calls);
+        const result = await keeper.recoverFork(Real.SourceRoom, null, async () => ({book: data.book, messages: data.parent, worker: true}));
+        assert.deepEqual({...result}, {ok: true, shared: 5, read: 5, unpaired: 1, checkerLeftOut: 2});
+        const message = await forkMessage(result);
+        assert.equal(message, 'Recovered 5 message readings from ' + Real.SourceRoom + '. Verified 5 shared messages. ' +
+            '1 source message has no unchanged copy in this fork; its Book entries were left out. ' +
+            '2 paid Checker items could not be carried over and were left out.');
+        const moved = ScribeStore.read(storage, Real.ForkRoom, 'book');
+        const child = ScribeIntake.read(data.child).messages;
+
+        /**
+         * @param {number} index
+         * @return {object}
+         */
+        const fork = (index) => child.find((row) => row.id === data.child[index - Number(removed && index > 2)].id);
+        assert.deepEqual(Object.keys(moved.log.read), [0, 1, 3, 4, 5].map((index) => fork(index).id));
+        const notes = moved.log.entries.filter((entry) => entry.origin === 'Notes');
+        assert.deepEqual([...notes.map((entry) => JSON.parse(entry.filedInputs[0])[0])], [fork(5).id]);
+        assert.equal(ScribeLog.checkWork(moved, child, false, fork(1).id).targetComplete, true);
+        assert.equal(ScribeLog.checkWork(moved, child, false, fork(4).id).targetComplete, false);
+        const later = ScribeLog.checkWork(moved, child, false, fork(5).id);
+        assert.equal(later.targetComplete, true);
+        assert.equal(later.completed[0].claims[0].source.position, fork(5).position);
+        assert.equal(JSON.parse(later.completed[0].answer).claims[0].source.ref, 'm' + fork(5).position + 'b1');
+        assert.deepEqual(Object.values(moved.log.checkRequests).map((request) => request.messageId), [fork(3).id]);
+        assert.deepEqual([...keeper.view().unread.map((row) => row.id)], removed ? [] : [data.child[2].id]);
+        if (removed) {
+            await keeper.pull();
+            await keeper.checkHistory(fork(3).position, fork(3).position);
+            const latest = ScribeLog.checkWork(ScribeStore.read(storage, Real.ForkRoom, 'book'), child, false, fork(3).id);
+            assert.equal(latest.targetComplete, true);
+            assert.equal(latest.completed[0].claims.length, 1);
+            assert.equal(latest.completed[0].reviewRows, undefined);
+        }
+        assert.deepEqual(calls, []);
+        keeper.close();
+    }
+});
+
+test('a fork point before the end pairs nothing after it and does not count later Checker work as left out', async () => {
+    const data = zetaPair(6);
+    const sources = ScribeIntake.read(data.parent).messages;
+    saveIncoming(data.book, sources, sources[4]);
+    const calls = [];
+    const {keeper, storage} = await forkKeeper(data.child, calls);
+    const result = await keeper.recoverFork(Real.SourceRoom, sources[2].id,
+        async () => ({book: data.book, messages: data.parent, worker: true}));
+    assert.deepEqual({...result}, {ok: true, shared: 3, read: 3, unpaired: 0, checkerLeftOut: 0});
+    const moved = ScribeStore.read(storage, Real.ForkRoom, 'book');
+    assert.deepEqual(Object.keys(moved.log.read), data.child.slice(0, 3).map((row) => row.id));
+    assert.deepEqual({...moved.fork}, {sourceRoomId: Real.SourceRoom, sourceMessageId: sources[2].id, messageId: data.child[2].id});
+    assert.equal(moved.log.entries.some((entry) => entry.origin === 'Checker'), false);
+    assert.deepEqual([...keeper.view().unread.map((row) => row.id)], data.child.slice(3).map((row) => row.id));
+    assert.deepEqual(calls, []);
+    keeper.close();
+});
+
+test('messages that share a messageTime with another message stay unpaired and are never guessed', async () => {
+    for (const [scenario, reasons] of [
+        ['both', ['more than one message has this time', 'more than one message has this time']],
+        ['fork only', ['more than one message has this time', 'the fork has no message at this time']],
+        ['source only', ['more than one message has this time', 'more than one message has this time']],
+    ]) {
+        const data = zetaPair(6);
+        if (scenario !== 'fork only') {
+            data.parent[3].messageTime = data.parent[2].messageTime;
+        }
+        if (scenario !== 'source only') {
+            data.child[3].messageTime = data.child[2].messageTime;
+        }
+        const sources = ScribeIntake.read(data.parent).messages;
+        for (const message of sources) {
+            data.book.fingerprints[message.id] = message.fingerprint;
+        }
+        const staged = ScribeFork.stage({book: data.book, messages: data.parent, worker: true}, data.child,
+            ScribeIntake.read(data.child), Real.SourceRoom, Real.ForkRoom, null, null);
+        assert.deepEqual([...staged.mapping.keys()], [0, 1, 4, 5].map((index) => sources[index].id), scenario);
+        assert.equal(staged.mismatch.reason, reasons[0], scenario);
+        const calls = [];
+        const {keeper, storage} = await forkKeeper(data.child, calls);
+        const result = await keeper.recoverFork(Real.SourceRoom, null, async () => ({book: data.book, messages: data.parent, worker: true}));
+        assert.deepEqual({...result}, {ok: true, shared: 4, read: 4, unpaired: reasons.length, checkerLeftOut: 0}, scenario);
+        const moved = ScribeStore.read(storage, Real.ForkRoom, 'book');
+        assert.deepEqual(Object.keys(moved.log.read), [0, 1, 4, 5].map((index) => data.child[index].id), scenario);
+        assert.deepEqual(calls, []);
+        keeper.close();
+    }
+});
+
+test('a source message the Book read in an older version stays unpaired even when the fork copy matches the source text', async () => {
+    const data = zetaPair(5);
+    const sources = ScribeIntake.read(data.parent).messages;
+    data.book.fingerprints[sources[2].id] = ScribeText.fingerprint('An older version of the passage.');
+    const staged = ScribeFork.stage({book: data.book, messages: data.parent, worker: true}, data.child,
+        ScribeIntake.read(data.child), Real.SourceRoom, Real.ForkRoom, null, null);
+    assert.deepEqual({...staged.mismatch}, {index: 2, parentId: sources[2].id, childId: data.child[2].id,
+        reason: 'the Book read an older version of this message'});
+    const calls = [];
+    const {keeper, storage} = await forkKeeper(data.child, calls);
+    const result = await keeper.recoverFork(Real.SourceRoom, null, async () => ({book: data.book, messages: data.parent, worker: true}));
+    assert.deepEqual({...result}, {ok: true, shared: 4, read: 4, unpaired: 1, checkerLeftOut: 0});
+    assert.equal(Object.hasOwn(ScribeStore.read(storage, Real.ForkRoom, 'book').log.read, data.child[2].id), false);
+    assert.deepEqual([...keeper.view().unread.map((row) => row.id)], [data.child[2].id]);
+    assert.deepEqual(calls, []);
+    keeper.close();
+});
+
+test('the saved-chat chooser offers only rooms with a Worker Book and reports a Worker failure on one room', async () => {
+    const storage = new FakeStorage();
+    ScribeStore.setCloudKey(storage, Real.Key);
+    const heads = {booked: {heads: [{kind: 'book', revision: 3, parts: 1}]}, settingsOnly: {heads: [{kind: 'settings', revision: 1, parts: 1}]}};
+    const lookups = [];
+    const cloud = {room: '/rooms/' + Real.ForkRoom, roomId: Real.ForkRoom, storage, clock: {today: () => Real.Day},
+        random: () => 'Fictional-Browser-Z-9999', epoch: 0, texts: new Map(), later: () => {},
+        xmlHttpRequest: (details) => {
+            const room = new URL(details.url).searchParams.get('roomId').slice('/rooms/'.length);
+            lookups.push(room);
+            const body = heads[room];
+            details.onload({status: body ? 200 : 503, finalUrl: details.url, responseText: JSON.stringify(body ?? {})});
+        }};
+    const session = {roomId: Real.ForkRoom, cloud: {bookHead: (room, signal) => ScribeCloud.bookHead(cloud, room, signal)}};
+    for (const [saved, offered, withoutBook, failure] of [
+        [['booked', 'settingsOnly'], ['booked'], 1, null],
+        [['settingsOnly'], [], 1, null],
+        [['booked', 'unreachable'], null, null,
+            'Could not check saved chat unreachable for a Worker Book: The Worker returned HTTP 503 while looking up the saved Book.'],
+    ]) {
+        lookups.length = 0;
+        const rows = [Real.ForkRoom, ...saved].map((id) => ({id, title: 'Save ' + id, plot: {id: Real.Plot}}));
+        let reads = 0;
+
+        /**
+         * @return {Promise<object>}
+         */
+        const fetch = async () => FakeZeta.reply(200, JSON.stringify(reads++ ? {rooms: rows, nextCursor: null} :
+            {id: Real.ForkRoom, plot: {id: Real.Plot}}));
+        const request = {fetch, token: FakeZeta.Token, roomId: Real.ForkRoom, signal: new AbortController().signal, pause: async () => {}};
+        const listing = ScribeBoot.forkRooms(session, request);
+        if (failure !== null) {
+            await assert.rejects(listing, {message: failure});
+        } else {
+            const result = await listing;
+            assert.deepEqual([...result.rooms.map((room) => room.id)], offered);
+            assert.equal(result.withoutBook, withoutBook);
+            const panel = {mounted: false, busy: 0, pending: new Map(), outcomes: new Map(), signed: new Map(), shown: new Set(['fork']),
+                trouble: '', troubled: null, forkMissing: false, forkChoosing: false, forkRooms: [], confirm: () => true,
+                keeper: {view: () => ({roomId: Real.ForkRoom})}, document: {createElement: () => ({classList: {add: () => {}}})},
+                parts: {ForkSource: {replaceChildren: () => {}, focus: () => {}}}, listForkRooms: async () => result};
+            assert.equal(await ScribePanel.listForks(panel), true);
+            assert.equal(panel.outcomes.get('fork') ?? '', offered.length ? '' : 'No other saved chat for this story has a Book in the Worker.');
+        }
+        assert.deepEqual(lookups, saved);
+    }
+});
+
+test('a source chat Zeta refuses or returns empty fails the fork with the cause and installs nothing', async () => {
+    for (const scenario of ['refused', 'empty', 'served']) {
+        const data = zetaPair(4);
+        const site = new FakeZeta(scenario === 'empty' ? [] : data.parent, Real.SourceRoom, scenario === 'refused' ? 'Bearer other' : FakeZeta.Token);
+        const session = {cloud: {forkBook: async () => data.book}};
+        const request = {fetch: site.fetch, token: FakeZeta.Token, roomId: Real.ForkRoom, signal: new AbortController().signal,
+            pause: async () => {}};
+        const calls = [];
+        const {keeper, storage} = await forkKeeper(data.child, calls);
+        const result = await keeper.recoverFork(Real.SourceRoom, null, (room) => ScribeBoot.forkSource(session, room, request));
+        assert.ok(site.requests.every((row) => new URL(row.url).pathname === '/v1/rooms/' + Real.SourceRoom + '/messages'), scenario);
+        assert.ok(site.requests.length > 0, scenario);
+        if (scenario === 'served') {
+            assert.deepEqual({...result}, {ok: true, shared: 4, read: 4, unpaired: 0, checkerLeftOut: 0});
+        } else {
+            assert.equal(result.ok, false, scenario);
+            if (scenario === 'empty') {
+                assert.equal(result.reason, 'Zeta returned no messages for the source chat.');
+            } else {
+                assert.match(result.reason, /^Zeta did not return the source chat messages: \S/);
+            }
+            assert.equal(ScribeStore.read(storage, Real.ForkRoom, 'book'), null, scenario);
+        }
+        assert.deepEqual(calls, []);
+        keeper.close();
     }
 });

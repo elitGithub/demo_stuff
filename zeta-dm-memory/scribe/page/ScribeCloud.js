@@ -1087,10 +1087,10 @@ const ScribeCloud = Object.freeze({
      * @param {object} cloud
      * @param {string} sourceRoomId
      * @param {AbortSignal|null} signal
-     * @return {Promise<object|null>}
+     * @return {Promise<{ kind: string, revision: number, parts: number }|null>}
      * @throws {Error}
      */
-    async forkBook(cloud, sourceRoomId, signal = null) {
+    async bookHead(cloud, sourceRoomId, signal = null) {
         const settings = ScribeCloud.Settings;
         const room = ScribeCloud.room(sourceRoomId);
         if (!room || sourceRoomId === cloud.roomId || cloud.closed) {
@@ -1115,7 +1115,22 @@ const ScribeCloud = Object.freeze({
             head.parts > settings.MostParts || !Number.isSafeInteger(head.revision) || head.revision < 1) {
             throw new Error('The Worker returned invalid revision or part information for the saved Book.');
         }
-        const result = await ScribeCloud.download(cloud, head.kind, head, room, signal);
+        return head;
+    },
+
+    /**
+     * @param {object} cloud
+     * @param {string} sourceRoomId
+     * @param {AbortSignal|null} signal
+     * @return {Promise<object|null>}
+     * @throws {Error}
+     */
+    async forkBook(cloud, sourceRoomId, signal = null) {
+        const head = await ScribeCloud.bookHead(cloud, sourceRoomId, signal);
+        if (head === null) {
+            return null;
+        }
+        const result = await ScribeCloud.download(cloud, head.kind, head, ScribeCloud.room(sourceRoomId), signal);
         if (result.result !== null) {
             ScribeCloud.checkForkResponse(result.result, 'downloading the saved Book');
             throw new Error('The Worker connection changed while downloading the saved Book.');
@@ -1854,7 +1869,7 @@ const ScribeCloud = Object.freeze({
 
     /**
      * @param {{ storage: object, roomId: string, notesRoom: string, xmlHttpRequest: Function, clock: { now: () => number, today: () => string }, random: () => string, later: (milliseconds: number, action: Function) => void, chosen: () => boolean, reader: () => boolean, busy: () => boolean, reading: () => boolean, notify: () => void }} options
-     * @return {Readonly<{ view: Function, forkBook: Function, tick: Function, stir: Function, leads: Function, notes: Function, rawNotes: Function, notesChecked: Function, keep: Function, useCloud: Function, close: Function }>}
+     * @return {Readonly<{ view: Function, bookHead: Function, forkBook: Function, tick: Function, stir: Function, leads: Function, notes: Function, rawNotes: Function, notesChecked: Function, keep: Function, useCloud: Function, close: Function }>}
      */
     open(options) {
         const settings = ScribeCloud.Settings;
@@ -1888,6 +1903,14 @@ const ScribeCloud = Object.freeze({
              * @return {Readonly<object>}
              */
             view: () => ScribeCloud.view(cloud),
+
+            /**
+             * @param {string} sourceRoomId
+             * @param {AbortSignal|null} signal
+             * @return {Promise<object|null>}
+             * @throws {Error}
+             */
+            bookHead: (sourceRoomId, signal = null) => ScribeCloud.bookHead(cloud, sourceRoomId, signal),
 
             /**
              * @param {string} sourceRoomId

@@ -3252,7 +3252,9 @@ const ScribePanel = Object.freeze({
                 if (result.nextCursor) {
                     action.done = 'Zeta returned a partial list of saved chats.';
                 } else if (!panel.forkRooms.length) {
-                    action.done = 'Zeta returned no other saved chats for this story.';
+                    action.done = result.withoutBook
+                        ? 'No other saved chat for this story has a Book in the Worker.'
+                        : 'Zeta returned no other saved chats for this story.';
                 }
             },
         };
@@ -3289,6 +3291,16 @@ const ScribePanel = Object.freeze({
                 panel.forkChoosing = false;
                 action.done = 'Recovered ' + result.read + (result.read === 1 ? ' message reading' : ' message readings') +
                     ' from ' + sourceRoomId + '. Verified ' + result.shared + (result.shared === 1 ? ' shared message.' : ' shared messages.');
+                if (result.unpaired) {
+                    action.done += ' ' + result.unpaired + (result.unpaired === 1
+                        ? ' source message has no unchanged copy in this fork; its Book entries were left out.'
+                        : ' source messages have no unchanged copy in this fork; their Book entries were left out.');
+                }
+                if (result.checkerLeftOut) {
+                    action.done += ' ' + result.checkerLeftOut + (result.checkerLeftOut === 1
+                        ? ' paid Checker item could not be carried over and was left out.'
+                        : ' paid Checker items could not be carried over and were left out.');
+                }
                 if (result.cutoff) {
                     action.done += ' Stopped before selected passage ' + result.cutoff.selected + ': ' + result.cutoff.detail;
                 }

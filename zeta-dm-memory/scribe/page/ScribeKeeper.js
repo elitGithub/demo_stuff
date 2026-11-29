@@ -3007,6 +3007,7 @@ const ScribeKeeper = Object.freeze({
                 return {ok: false, reason: ScribeKeeper.words(taken.disorder)};
             }
             let result;
+            let requestsLeftOut = 0;
             let canRefresh = source.cached === true;
             for (;;) {
                 try {
@@ -3014,7 +3015,7 @@ const ScribeKeeper = Object.freeze({
                     const readBeyondMismatch = result.mismatch?.childId && Object.keys(source.book.log.read)
                         .some((id) => !result.mapping.has(id));
                     if (!canRefresh || (!result.cutoff && !readBeyondMismatch)) {
-                        await ScribeFork.requests(result, source.book, taken.intake.messages);
+                        requestsLeftOut = await ScribeFork.requests(result, source.book, taken.intake.messages);
                         break;
                     }
                 } catch (error) {
@@ -3052,7 +3053,8 @@ const ScribeKeeper = Object.freeze({
             keeper.historyChecked = true;
             keeper.phase = ScribeKeeper.resting(keeper);
             ScribeKeeper.show(keeper);
-            return {ok: true, shared: result.shared, read: result.read, ...(result.cutoff ? {cutoff: result.cutoff} : {})};
+            return {ok: true, shared: result.shared, read: result.read, unpaired: result.unpaired,
+                checkerLeftOut: result.leftOut + requestsLeftOut, ...(result.cutoff ? {cutoff: result.cutoff} : {})};
         } catch (error) {
             return {ok: false, reason: ScribeKeeper.words(error)};
         } finally {

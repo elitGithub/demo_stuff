@@ -118,6 +118,13 @@ const ScribeBoot = Object.freeze({
             UnreadableMany: ' unreadable messages skipped).',
             IncompleteChatEndOpen: 'Chat history was incomplete (',
             IncompleteChatEndClose: ').',
+            SourceRefused: 'Zeta did not return the source chat messages: ',
+            SourceEmpty: 'Zeta returned no messages for the source chat.',
+            SourceIncompleteOpen: 'Zeta returned only part of the source chat (',
+            SourceIncompleteClose: ').',
+            SourceSkipped: ' unreadable messages skipped',
+            BookLookupOpen: 'Could not check saved chat ',
+            BookLookupClose: ' for a Worker Book: ',
         }),
     }),
 
@@ -2686,9 +2693,57 @@ const ScribeBoot = Object.freeze({
      * @throws {Error}
      */
     async forkSource(session, sourceRoomId, request) {
+        const settings = ScribeBoot.Settings;
+        const messages = settings.Messages;
         const book = await session.cloud.forkBook(sourceRoomId, request.signal);
         request.signal.throwIfAborted();
-        return book === null ? null : {book, worker: true};
+        if (book === null) {
+            return null;
+        }
+        let history;
+        try {
+            history = await ZetaSource.history({...request, roomId: sourceRoomId});
+        } catch (error) {
+            request.signal.throwIfAborted();
+            throw new Error(messages.SourceRefused + ScribeBoot.words(error), {cause: error});
+        }
+        request.signal.throwIfAborted();
+        if (history.completeHistory !== true) {
+            const cause = typeof history.problem === settings.StringType && history.problem !== settings.Nothing ? history.problem
+                : history.skipped > settings.FirstEntry ? history.skipped + messages.SourceSkipped : history.end;
+            throw new Error(messages.SourceIncompleteOpen + cause + messages.SourceIncompleteClose);
+        }
+        if (!history.messages.length) {
+            throw new Error(messages.SourceEmpty);
+        }
+        return {book, messages: history.messages, worker: true};
+    },
+
+    /**
+     * @param {object} session
+     * @param {{fetch: Function, token: string|null, signal: AbortSignal, roomId: string, pause: (ms: number) => Promise<void>}} request
+     * @return {Promise<{rooms: Array<{id: string, title: string}>, nextCursor: *, withoutBook: number}>}
+     * @throws {Error}
+     */
+    async forkRooms(session, request) {
+        const messages = ScribeBoot.Settings.Messages;
+        const saved = await ZetaSource.savedRooms(request);
+        const others = saved.rooms.filter((room) => room.id !== session.roomId);
+        const rooms = [];
+        for (const room of others) {
+            let head;
+            try {
+                head = await session.cloud.bookHead(room.id, request.signal);
+            } catch (error) {
+                request.signal.throwIfAborted();
+                throw new Error(messages.BookLookupOpen + room.id + messages.BookLookupClose + ScribeBoot.words(error), {cause: error});
+            }
+            if (head !== null) {
+                rooms.push(room);
+            }
+        }
+        request.signal.throwIfAborted();
+        return {rooms, nextCursor: saved.nextCursor, withoutBook: others.length - rooms.length};
     },
 
     /**
@@ -3026,7 +3081,7 @@ const ScribeBoot = Object.freeze({
                 keyRecoveryProblem: () => session.keyRecoveryProblem,
                 saveKey: (typed, version) => ScribeBoot.saveKey(session, typed, version),
                 forkOrigin: () => session.forkOrigin,
-                listForkRooms: () => ScribeBoot.forkAction(session, fetch, (request) => ZetaSource.savedRooms(request)),
+                listForkRooms: () => ScribeBoot.forkAction(session, fetch, (request) => ScribeBoot.forkRooms(session, request)),
                 recoverFork: (sourceRoomId, messageId) => ScribeBoot.forkAction(session, fetch, (request) =>
                     keeper.recoverFork(sourceRoomId, messageId, (room) => ScribeBoot.forkSource(session, room, request))),
                 readReminderDraft: () => live.readReminderDraft(),

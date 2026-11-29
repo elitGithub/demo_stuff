@@ -84,6 +84,34 @@ export const CardEntryRules = Object.freeze({
   }),
 
   /**
+   * @param {string} value
+   * @param {string} fieldName
+   * @param {number} maxLength
+   * @returns {string | null}
+   */
+  findLineProblem(value, fieldName, maxLength) {
+    const settings = CardEntryRules.Settings;
+    if (!value.isWellFormed()) {
+      return settings.Messages.notWellFormed(fieldName);
+    }
+    const trimmed = value.trim();
+    const length = Array.from(trimmed).length;
+    if (length < settings.MinLength || length > maxLength) {
+      return settings.Messages.badLength(fieldName, settings.MinLength, maxLength);
+    }
+    if (settings.SingleLineViolationPattern.test(trimmed)) {
+      return settings.Messages.notSingleLine(fieldName);
+    }
+    if (settings.TagCharPattern.test(trimmed)) {
+      return settings.Messages.hasTagChars(fieldName);
+    }
+    if (!settings.VisibleCharPattern.test(trimmed)) {
+      return settings.Messages.notVisible(fieldName);
+    }
+    return null;
+  },
+
+  /**
    * @param {unknown} value
    * @param {string} fieldName
    * @param {number} maxLength
@@ -91,28 +119,14 @@ export const CardEntryRules = Object.freeze({
    * @throws {TypeError|RangeError}
    */
   checkLine(value, fieldName, maxLength) {
-    const settings = CardEntryRules.Settings;
     if (typeof value !== 'string') {
-      throw new TypeError(settings.Messages.notString(fieldName));
+      throw new TypeError(CardEntryRules.Settings.Messages.notString(fieldName));
     }
-    if (!value.isWellFormed()) {
-      throw new RangeError(settings.Messages.notWellFormed(fieldName));
+    const problem = CardEntryRules.findLineProblem(value, fieldName, maxLength);
+    if (problem !== null) {
+      throw new RangeError(problem);
     }
-    const trimmed = value.trim();
-    const length = Array.from(trimmed).length;
-    if (length < settings.MinLength || length > maxLength) {
-      throw new RangeError(settings.Messages.badLength(fieldName, settings.MinLength, maxLength));
-    }
-    if (settings.SingleLineViolationPattern.test(trimmed)) {
-      throw new RangeError(settings.Messages.notSingleLine(fieldName));
-    }
-    if (settings.TagCharPattern.test(trimmed)) {
-      throw new RangeError(settings.Messages.hasTagChars(fieldName));
-    }
-    if (!settings.VisibleCharPattern.test(trimmed)) {
-      throw new RangeError(settings.Messages.notVisible(fieldName));
-    }
-    return trimmed;
+    return value.trim();
   },
 
   /**

@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
+import { BrainStretches } from '../src/brain/BrainStretches.mjs';
+import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
@@ -8671,4 +8673,161 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
+});
+
+const STRETCH_SUITE = Object.freeze({
+  MaxTurns: 3,
+  Scenarios: Object.freeze([
+    Object.freeze({
+      name: 'cuts exactly the limit into one stretch',
+      olderSeqs: Object.freeze([1, 2, 3]),
+      storedSummaries: Object.freeze([]),
+      expected: Object.freeze([
+        Object.freeze({ fromSeq: 1, toSeq: 3, seqs: Object.freeze([1, 2, 3]) }),
+      ]),
+    }),
+    Object.freeze({
+      name: 'starts a second stretch one past the limit',
+      olderSeqs: Object.freeze([1, 2, 3, 4]),
+      storedSummaries: Object.freeze([]),
+      expected: Object.freeze([
+        Object.freeze({ fromSeq: 1, toSeq: 3, seqs: Object.freeze([1, 2, 3]) }),
+        Object.freeze({ fromSeq: 4, toSeq: 4, seqs: Object.freeze([4]) }),
+      ]),
+    }),
+    Object.freeze({
+      name: 'keeps one short of the limit as one stretch',
+      olderSeqs: Object.freeze([1, 2]),
+      storedSummaries: Object.freeze([]),
+      expected: Object.freeze([
+        Object.freeze({ fromSeq: 1, toSeq: 2, seqs: Object.freeze([1, 2]) }),
+      ]),
+    }),
+    Object.freeze({
+      name: 'counts turns, not sequence numbers, on sparse turns',
+      olderSeqs: Object.freeze([2, 5, 9, 14]),
+      storedSummaries: Object.freeze([]),
+      expected: Object.freeze([
+        Object.freeze({ fromSeq: 2, toSeq: 9, seqs: Object.freeze([2, 5, 9]) }),
+        Object.freeze({ fromSeq: 14, toSeq: 14, seqs: Object.freeze([14]) }),
+      ]),
+    }),
+    Object.freeze({
+      name: 'skips turns under a stored summary at the start',
+      olderSeqs: Object.freeze([1, 2, 3, 4, 5]),
+      storedSummaries: Object.freeze([Object.freeze({ fromSeq: 1, toSeq: 2 })]),
+      expected: Object.freeze([
+        Object.freeze({ fromSeq: 3, toSeq: 5, seqs: Object.freeze([3, 4, 5]) }),
+      ]),
+    }),
+    Object.freeze({
+      name: 'never runs a stretch across a stored summary',
+      olderSeqs: Object.freeze([1, 2, 3, 4, 5, 6]),
+      storedSummaries: Object.freeze([Object.freeze({ fromSeq: 3, toSeq: 4 })]),
+      expected: Object.freeze([
+        Object.freeze({ fromSeq: 1, toSeq: 2, seqs: Object.freeze([1, 2]) }),
+        Object.freeze({ fromSeq: 5, toSeq: 6, seqs: Object.freeze([5, 6]) }),
+      ]),
+    }),
+    Object.freeze({
+      name: 'skips turns under a stored summary at the end',
+      olderSeqs: Object.freeze([1, 2, 3, 4]),
+      storedSummaries: Object.freeze([Object.freeze({ fromSeq: 3, toSeq: 4 })]),
+      expected: Object.freeze([
+        Object.freeze({ fromSeq: 1, toSeq: 2, seqs: Object.freeze([1, 2]) }),
+      ]),
+    }),
+    Object.freeze({
+      name: 'gives no stretch when every turn is under a stored summary',
+      olderSeqs: Object.freeze([1, 2]),
+      storedSummaries: Object.freeze([Object.freeze({ fromSeq: 1, toSeq: 2 })]),
+      expected: Object.freeze([]),
+    }),
+  ]),
+});
+
+describe('BrainStretches', () => {
+  for (const scenario of STRETCH_SUITE.Scenarios) {
+    it(scenario.name, () => {
+      assert.deepEqual(
+        BrainStretches.cut({
+          olderSeqs: scenario.olderSeqs,
+          storedSummaries: scenario.storedSummaries,
+          maxTurns: STRETCH_SUITE.MaxTurns,
+        }),
+        scenario.expected,
+      );
+    });
+  }
+});
+
+const SUMMARY_REQUEST_SUITE = Object.freeze({
+  Name: 'Lize',
+  TurnsText: 'Frost: Hello.\nLize: Hm.',
+  Witnessed: 'as Lize witnessed them',
+  TurnsBlock: '<turns>\nFrost: Hello.\nLize: Hm.\n</turns>',
+  BuildTitle: 'names the character and wraps the turns',
+  Readings: Object.freeze([
+    Object.freeze({
+      name: 'keeps the first five of six lines',
+      text: '<summary>One.\nTwo.\nThree.\nFour.\nFive.\nSix.</summary>',
+      expected: Object.freeze(['One.', 'Two.', 'Three.', 'Four.', 'Five.']),
+    }),
+    Object.freeze({
+      name: 'reads an empty answer as no lines',
+      text: '',
+      expected: Object.freeze([]),
+    }),
+    Object.freeze({
+      name: 'reads the whole text when the tag is missing',
+      text: 'One.\nTwo.',
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+    Object.freeze({
+      name: 'ignores text around the tag',
+      text: 'Here it is.\n<summary>One.\nTwo.</summary>\nDone.',
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+    Object.freeze({
+      name: 'drops a line over 500 characters',
+      text: `<summary>One.\n${'a'.repeat(501)}\nTwo.</summary>`,
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+    Object.freeze({
+      name: 'drops a line holding a tag character',
+      text: '<summary>One.\nHe counted 1 < 2.\nTwo.</summary>',
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+    Object.freeze({
+      name: 'drops blank lines',
+      text: '<summary>\nOne.\n\n   \nTwo.\n</summary>',
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+    Object.freeze({
+      name: 'reads the tag inside a code fence',
+      text: '```xml\n<summary>\nOne.\nTwo.\n</summary>\n```',
+      expected: Object.freeze(['One.', 'Two.']),
+    }),
+  ]),
+});
+
+describe('BrainSummaryRequest', () => {
+  it(SUMMARY_REQUEST_SUITE.BuildTitle, () => {
+    const messages = BrainSummaryRequest.buildMessages({
+      name: SUMMARY_REQUEST_SUITE.Name,
+      turnsText: SUMMARY_REQUEST_SUITE.TurnsText,
+    });
+    assert.equal(messages.length, 2);
+    assert.equal(messages[0].role, BrainSummaryRequest.Settings.RoleSystem);
+    assert.equal(messages[0].content.includes(SUMMARY_REQUEST_SUITE.Witnessed), true);
+    assert.equal(messages[0].content.endsWith(BrainSummaryRequest.Settings.AnswerRule), true);
+    assert.equal(messages[1].role, BrainSummaryRequest.Settings.RoleUser);
+    assert.equal(messages[1].content, SUMMARY_REQUEST_SUITE.TurnsBlock);
+  });
+
+  for (const reading of SUMMARY_REQUEST_SUITE.Readings) {
+    it(reading.name, () => {
+      assert.deepEqual(BrainSummaryRequest.read(reading.text), reading.expected);
+    });
+  }
 });

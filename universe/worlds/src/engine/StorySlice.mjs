@@ -227,7 +227,7 @@ export const StorySlice = Object.freeze({
   }),
 
   /**
-   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null}} [options]
+   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null}} [options]
    * @returns {Readonly<{text: string, tokens: number}>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -285,24 +285,26 @@ export const StorySlice = Object.freeze({
         throw new RangeError('viewer.characterId must be undefined, null, or a non-empty string.');
       }
     }
-    if (!isPlainObject(scene)) {
-      throw new TypeError('scene must be a plain object.');
-    }
-    if (typeof scene.location !== 'string') {
-      throw new TypeError('scene.location must be a string.');
-    }
-    if (typeof scene.day !== 'number') {
-      throw new TypeError('scene.day must be a positive integer.');
-    }
-    if (!Number.isInteger(scene.day) || scene.day < 1) {
-      throw new RangeError('scene.day must be a positive integer.');
-    }
-    if (typeof scene.timeLabel !== 'string') {
-      throw new TypeError('scene.timeLabel must be a string.');
-    }
-    SceneType.label(scene.sceneType);
-    if (typeof scene.situation !== 'string') {
-      throw new TypeError('scene.situation must be a string.');
+    if (scene !== null) {
+      if (!isPlainObject(scene)) {
+        throw new TypeError('scene must be a plain object.');
+      }
+      if (typeof scene.location !== 'string') {
+        throw new TypeError('scene.location must be a string.');
+      }
+      if (typeof scene.day !== 'number') {
+        throw new TypeError('scene.day must be a positive integer.');
+      }
+      if (!Number.isInteger(scene.day) || scene.day < 1) {
+        throw new RangeError('scene.day must be a positive integer.');
+      }
+      if (typeof scene.timeLabel !== 'string') {
+        throw new TypeError('scene.timeLabel must be a string.');
+      }
+      SceneType.label(scene.sceneType);
+      if (typeof scene.situation !== 'string') {
+        throw new TypeError('scene.situation must be a string.');
+      }
     }
     if (!Array.isArray(presentSubjectIds) || presentSubjectIds.some((subjectId) => typeof subjectId !== 'string')) {
       throw new TypeError('presentSubjectIds must be an array of strings.');
@@ -402,23 +404,26 @@ export const StorySlice = Object.freeze({
       }
     }
 
-    const trimmedTimeLabel = scene.timeLabel.trim();
-    const trimmedSituation = scene.situation.trim();
-    const section1Lines = [
-      `${settings.LocationPrefix}${scene.location.trim()}${settings.PipeSeparator}${settings.TimeDayPrefix}${scene.day}${trimmedTimeLabel.length > 0 ? `${settings.CommaSeparator}${trimmedTimeLabel}` : settings.EmptyText}${settings.PipeSeparator}${scene.sceneType}`,
-    ];
-    if (presentSurvivors.length > 0) {
+    const section1Lines = [];
+    if (scene !== null) {
+      const trimmedTimeLabel = scene.timeLabel.trim();
+      const trimmedSituation = scene.situation.trim();
       section1Lines.push(
-        `${settings.PresentPrefix}${presentSurvivors.map((subject) => subject.label).join(settings.CommaSeparator)}`,
+        `${settings.LocationPrefix}${scene.location.trim()}${settings.PipeSeparator}${settings.TimeDayPrefix}${scene.day}${trimmedTimeLabel.length > 0 ? `${settings.CommaSeparator}${trimmedTimeLabel}` : settings.EmptyText}${settings.PipeSeparator}${scene.sceneType}`,
       );
-    }
-    if (remoteSurvivors.length > 0) {
-      section1Lines.push(
-        `${settings.RemotePrefix}${remoteSurvivors.map((subject) => subject.label).join(settings.CommaSeparator)}`,
-      );
-    }
-    if (trimmedSituation.length > 0) {
-      section1Lines.push(`${settings.SituationPrefix}${trimmedSituation}`);
+      if (presentSurvivors.length > 0) {
+        section1Lines.push(
+          `${settings.PresentPrefix}${presentSurvivors.map((subject) => subject.label).join(settings.CommaSeparator)}`,
+        );
+      }
+      if (remoteSurvivors.length > 0) {
+        section1Lines.push(
+          `${settings.RemotePrefix}${remoteSurvivors.map((subject) => subject.label).join(settings.CommaSeparator)}`,
+        );
+      }
+      if (trimmedSituation.length > 0) {
+        section1Lines.push(`${settings.SituationPrefix}${trimmedSituation}`);
+      }
     }
 
     const acceptedLines = [];

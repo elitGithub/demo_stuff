@@ -4442,6 +4442,325 @@ describe('StorySlice', () => {
     });
     assert.equal(colletteWithoutTurns.text.includes('Known facts:\n- Shadow: role: courier'), true);
   });
+
+  const SLICE_PEOPLE_SUITE = Object.freeze({
+    Names: Object.freeze({ Frost: 'Frost', Lize: 'Lize', Collette: 'Collette', Mirra: 'Mirra' }),
+    Categories: Object.freeze({
+      Role: 'role',
+      Condition: 'condition',
+      Location: 'location',
+      Trait: 'trait',
+    }),
+    Texts: Object.freeze({
+      CookRole: 'camp cook',
+      LizeRole: 'quartermaster',
+      MirraRole: 'cart driver',
+      PrivatePlace: 'upstairs bedroom',
+      HiddenTrait: 'smuggles ciphers',
+      Condition: 'tired from watch',
+      Relation: 'trusts her with the stores',
+      Thread: 'Inspect Lize wagon',
+      Named: 'Mirra waits by the cart.',
+    }),
+    Turns: Object.freeze({
+      FirstId: 't1',
+      SecondId: 't2',
+      FirstText: 'Turn 1',
+      SecondText: 'Turn 2',
+    }),
+    Places: Object.freeze({ Bedroom: 'Bedroom', Yard: 'Courtyard' }),
+    Position: Object.freeze({ Card: 0, First: 1, Second: 2 }),
+    Day: 1,
+    SceneNumber: 1,
+    CharsPerToken: 3,
+    Lines: Object.freeze({
+      Collette: '- Collette: role: camp cook',
+      Lize: '- Lize: role: quartermaster; condition: tired from watch',
+      Relation: '- Collette -> Lize: trusts her with the stores',
+      Thread: '- Inspect Lize wagon',
+      Mirra: '- Mirra: role: cart driver',
+    }),
+  });
+
+  /**
+   * @returns {{state: object, subjects: Record<string, string>}}
+   * @throws {Error}
+   */
+  function buildPeopleBook() {
+    const { Names, Categories, Texts, Turns, Places, Position } = SLICE_PEOPLE_SUITE;
+    const { log, subjects } = createBookWithSubjects([Names.Frost, Names.Lize, Names.Collette, Names.Mirra]);
+    const turns = [
+      {
+        id: Turns.FirstId,
+        seq: Position.First,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: Turns.FirstText,
+        sceneNumber: SLICE_PEOPLE_SUITE.SceneNumber,
+        beats: [],
+      },
+      {
+        id: Turns.SecondId,
+        seq: Position.Second,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: Turns.SecondText,
+        sceneNumber: SLICE_PEOPLE_SUITE.SceneNumber,
+        beats: [],
+      },
+    ];
+    const rulings = [
+      { name: Names.Collette, text: Texts.CookRole },
+      { name: Names.Lize, text: Texts.LizeRole },
+      { name: Names.Mirra, text: Texts.MirraRole },
+    ];
+    for (const ruling of rulings) {
+      ScribeLogCore.rule(log, replayBook(log, turns, Names.Frost).state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: subjects[ruling.name],
+        category: Categories.Role,
+        target: null,
+        text: ruling.text,
+        hidden: false,
+        cite: null,
+        position: Position.Card,
+      });
+    }
+
+    const firstReplay = replayBook(log, turns, Names.Frost);
+    ScribeLogCore.append(
+      log,
+      firstReplay.state,
+      [
+        {
+          type: ScribeAnswer.Type.Scene,
+          day: SLICE_PEOPLE_SUITE.Day,
+          first: Position.First,
+          last: Position.First,
+          place: Places.Bedroom,
+          reach: ScribeAnswer.Reach.Private,
+          present: [
+            { subject: subjects[Names.Frost], label: Names.Frost, from: null, until: null },
+            { subject: subjects[Names.Lize], label: Names.Lize, from: null, until: null },
+          ],
+          summary: Places.Bedroom,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: Names.Lize,
+          category: Categories.Location,
+          target: null,
+          text: Texts.PrivatePlace,
+          position: Position.First,
+          hidden: false,
+        },
+      ],
+      { messages: [firstReplay.intake.messages[0]], origin: ScribeLogCore.Origin.Story },
+    );
+
+    const secondReplay = replayBook(log, turns, Names.Frost);
+    ScribeLogCore.append(
+      log,
+      secondReplay.state,
+      [
+        {
+          type: ScribeAnswer.Type.Scene,
+          day: SLICE_PEOPLE_SUITE.Day,
+          first: Position.Second,
+          last: Position.Second,
+          place: Places.Yard,
+          reach: ScribeAnswer.Reach.Public,
+          present: [
+            { subject: subjects[Names.Frost], label: Names.Frost, from: null, until: null },
+            { subject: subjects[Names.Collette], label: Names.Collette, from: null, until: null },
+          ],
+          summary: Places.Yard,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: Names.Lize,
+          category: Categories.Condition,
+          target: null,
+          text: Texts.Condition,
+          position: Position.Second,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: Names.Lize,
+          category: Categories.Trait,
+          target: null,
+          text: Texts.HiddenTrait,
+          position: Position.Second,
+          hidden: true,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: Names.Collette,
+          category: ScribeCategory.Settings.RelationCategory,
+          target: Names.Lize,
+          text: Texts.Relation,
+          position: Position.Second,
+          hidden: false,
+        },
+        { type: ScribeAnswer.Type.ThreadOpen, text: Texts.Thread, position: Position.Second },
+      ],
+      { messages: [secondReplay.intake.messages[1]], origin: ScribeLogCore.Origin.Story },
+    );
+
+    return { state: replayBook(log, turns, Names.Frost).state, subjects };
+  }
+
+  /**
+   * @param {object} state
+   * @param {{omniscient: boolean, subjectId: string | null}} viewer
+   * @param {object} extra
+   * @returns {Readonly<{text: string, tokens: number}>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  function sliceWithoutScene(state, viewer, extra) {
+    return StorySlice.build({
+      state,
+      viewer,
+      scene: null,
+      budget: RequestBudget.create({
+        contextLength: null,
+        replyReserve: DEFAULT_REPLY_RESERVE,
+        charsPerToken: SLICE_PEOPLE_SUITE.CharsPerToken,
+      }),
+      ...extra,
+    });
+  }
+
+  it('writes no header line without a scene', () => {
+    const { state, subjects } = buildPeopleBook();
+    const settings = StorySlice.Settings;
+    const slice = sliceWithoutScene(
+      state,
+      { omniscient: false, subjectId: subjects[SLICE_PEOPLE_SUITE.Names.Collette] },
+      { presentSubjectIds: [subjects[SLICE_PEOPLE_SUITE.Names.Lize]] },
+    );
+    const prefixes = [
+      settings.LocationPrefix,
+      settings.TimeDayPrefix,
+      settings.PresentPrefix,
+      settings.RemotePrefix,
+      settings.SituationPrefix,
+    ];
+    for (const prefix of prefixes) {
+      assert.equal(slice.text.includes(prefix), false);
+    }
+    assert.equal(
+      slice.text.startsWith(`${settings.OpenTag}${settings.LineSeparator}${SLICE_PEOPLE_SUITE.Lines.Collette}`),
+      true,
+    );
+  });
+
+  it('shows relations toward a listed person who is not in the current scene', () => {
+    const { state, subjects } = buildPeopleBook();
+    const settings = StorySlice.Settings;
+    const viewer = { omniscient: false, subjectId: subjects[SLICE_PEOPLE_SUITE.Names.Collette] };
+    const presentSubjectIds = [subjects[SLICE_PEOPLE_SUITE.Names.Lize]];
+    const slice = sliceWithoutScene(state, viewer, { presentSubjectIds });
+    assert.equal(
+      slice.text.includes(`${settings.RelationsHeading}${settings.LineSeparator}${SLICE_PEOPLE_SUITE.Lines.Relation}`),
+      true,
+    );
+
+    const namedSlice = sliceWithoutScene(state, viewer, {
+      presentSubjectIds,
+      namedText: SLICE_PEOPLE_SUITE.Texts.Named,
+    });
+    assert.equal(
+      namedSlice.text.includes(
+        `${settings.OpenThreadsHeading}${settings.LineSeparator}${SLICE_PEOPLE_SUITE.Lines.Thread}`,
+      ),
+      true,
+    );
+    assert.equal(
+      namedSlice.text.includes(
+        `${settings.KnownFactsHeading}${settings.LineSeparator}${SLICE_PEOPLE_SUITE.Lines.Mirra}`,
+      ),
+      true,
+    );
+  });
+
+  it('never shows a fact the viewer does not know', () => {
+    const { state, subjects } = buildPeopleBook();
+    const presentSubjectIds = [subjects[SLICE_PEOPLE_SUITE.Names.Lize]];
+    const colletteSlice = sliceWithoutScene(
+      state,
+      { omniscient: false, subjectId: subjects[SLICE_PEOPLE_SUITE.Names.Collette] },
+      { presentSubjectIds },
+    );
+    assert.equal(colletteSlice.text.includes(SLICE_PEOPLE_SUITE.Lines.Lize), true);
+    assert.equal(colletteSlice.text.includes(SLICE_PEOPLE_SUITE.Texts.PrivatePlace), false);
+
+    const frostSlice = sliceWithoutScene(
+      state,
+      { omniscient: false, subjectId: subjects[SLICE_PEOPLE_SUITE.Names.Frost] },
+      { presentSubjectIds },
+    );
+    assert.equal(frostSlice.text.includes(SLICE_PEOPLE_SUITE.Texts.PrivatePlace), true);
+  });
+
+  it('never shows a hidden fact', () => {
+    const { state, subjects } = buildPeopleBook();
+    const presentSubjectIds = [subjects[SLICE_PEOPLE_SUITE.Names.Lize]];
+    const colletteSlice = sliceWithoutScene(
+      state,
+      { omniscient: false, subjectId: subjects[SLICE_PEOPLE_SUITE.Names.Collette] },
+      { presentSubjectIds },
+    );
+    assert.equal(colletteSlice.text.includes(SLICE_PEOPLE_SUITE.Texts.HiddenTrait), false);
+
+    const narratorSlice = sliceWithoutScene(state, { omniscient: true, subjectId: null }, { presentSubjectIds });
+    assert.equal(narratorSlice.text.includes(SLICE_PEOPLE_SUITE.Texts.HiddenTrait), false);
+
+    const lizeSlice = sliceWithoutScene(
+      state,
+      { omniscient: false, subjectId: subjects[SLICE_PEOPLE_SUITE.Names.Lize] },
+      { presentSubjectIds: [] },
+    );
+    assert.equal(lizeSlice.text.includes(SLICE_PEOPLE_SUITE.Texts.HiddenTrait), true);
+  });
+
+  it('cuts line by line at the budget', () => {
+    const { state, subjects } = buildPeopleBook();
+    const settings = StorySlice.Settings;
+    const expected = [
+      settings.OpenTag,
+      SLICE_PEOPLE_SUITE.Lines.Collette,
+      SLICE_PEOPLE_SUITE.Lines.Lize,
+      settings.CloseTag,
+    ].join(settings.LineSeparator);
+    const budget = RequestBudget.create({
+      contextLength: DEFAULT_REPLY_RESERVE + Math.ceil(expected.length / SLICE_PEOPLE_SUITE.CharsPerToken),
+      replyReserve: DEFAULT_REPLY_RESERVE,
+      charsPerToken: SLICE_PEOPLE_SUITE.CharsPerToken,
+    });
+    const slice = sliceWithoutScene(
+      state,
+      { omniscient: false, subjectId: subjects[SLICE_PEOPLE_SUITE.Names.Collette] },
+      { presentSubjectIds: [subjects[SLICE_PEOPLE_SUITE.Names.Lize]], budget },
+    );
+    assert.equal(slice.text, expected);
+    assert.equal(slice.text.includes(settings.RelationsHeading), false);
+  });
+
+  it("gives the viewer's own facts only for an empty people list", () => {
+    const { state, subjects } = buildPeopleBook();
+    const settings = StorySlice.Settings;
+    const slice = sliceWithoutScene(
+      state,
+      { omniscient: false, subjectId: subjects[SLICE_PEOPLE_SUITE.Names.Collette] },
+      { presentSubjectIds: [] },
+    );
+    assert.equal(
+      slice.text,
+      [settings.OpenTag, SLICE_PEOPLE_SUITE.Lines.Collette, settings.CloseTag].join(settings.LineSeparator),
+    );
+  });
 });
 
 describe('TagReader', () => {

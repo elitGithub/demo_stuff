@@ -14,6 +14,10 @@ import { EntryKind } from './enums/EntryKind.mjs';
 import { EntryState } from './enums/EntryState.mjs';
 import { FindingKind } from './enums/FindingKind.mjs';
 import { FindingStatus } from './enums/FindingStatus.mjs';
+import { ProposalAction } from './enums/ProposalAction.mjs';
+import { ProposalState } from './enums/ProposalState.mjs';
+import { RoundCharacterState } from './enums/RoundCharacterState.mjs';
+import { RoundState } from './enums/RoundState.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
 import { SceneType } from './enums/SceneType.mjs';
 import { SpeakerType } from './enums/SpeakerType.mjs';
@@ -60,6 +64,24 @@ export class SqliteStore {
         return `${characterName} already has a relationship entry for ${aboutName}. Edit that one.`;
       },
     }),
+    BrainMessages: Object.freeze({
+      RoundRunning: 'A brain round is already running for this campaign.',
+      AppStopped: 'The app stopped during this round.',
+      BadEndState: 'state must be "done" or "interrupted".',
+      CharactersNotArray: 'characters must be a non-empty array.',
+      DraftNotBoolean: 'draft must be a boolean.',
+      ProposalsNotArray: 'proposals must be an array.',
+      UnknownAction: 'action is not a known proposal action.',
+      ReadRangeInvalid: 'readFromSeq and readToSeq must both be null or both be positive integers in order.',
+      TruncatedNotBoolean: 'truncated must be a boolean.',
+      /**
+       * @param {string} characterName
+       * @returns {string}
+       */
+      noLongerMain(characterName) {
+        return `${characterName} is no longer a main character in play.`;
+      },
+    }),
     HistoryChainSql: `WITH RECURSIVE chain(entry_id, depth) AS (
       SELECT replaces_entry_id, 1 FROM card_entries WHERE id = ? AND replaces_entry_id IS NOT NULL
       UNION ALL
@@ -67,6 +89,15 @@ export class SqliteStore {
       FROM chain JOIN card_entries AS earlier ON earlier.id = chain.entry_id
       WHERE earlier.replaces_entry_id IS NOT NULL
     )`,
+    WitnessedTurnsSql: `FROM turns
+      WHERE turns.campaign_id = ?
+        AND turns.seq > ?
+        AND turns.seq <= COALESCE(?, turns.seq)
+        AND EXISTS (
+          SELECT 1 FROM beats JOIN json_each(beats.witness_ids_json) AS witness
+          WHERE beats.turn_id = turns.id AND witness.value = ?
+        )`,
+    FailRoundCharacterSql: 'UPDATE brain_round_characters SET state = ?, message = ?, finished_at = ? WHERE id = ?',
     /**
      * @returns {RegExp}
      */
@@ -1344,6 +1375,311 @@ export class SqliteStore {
       total: Number(totalRow.total),
       nextCursor,
     };
+  }
+
+  /**
+   * @param {string} characterId
+   * @returns {number}
+   * @throws {RangeError}
+   */
+  getBrainReadSeq(characterId) {
+    this.#validateNonEmptyString(characterId, 'characterId');
+    const row = this.#db.prepare('SELECT read_seq FROM brain_reads WHERE character_id = ?').get(characterId);
+    return row === undefined ? 0 : Number(row.read_seq);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{afterSeq: number, upToSeq?: number | null}} range
+   * @returns {number}
+   * @throws {RangeError}
+   */
+  countWitnessedTurns(campaignId, characterId, { afterSeq, upToSeq = null }) {
+    const row = this.#db.prepare(
+      `SELECT COUNT(*) AS total ${SqliteStore.Settings.WitnessedTurnsSql}`,
+    ).get(...this.#witnessedTurnParams(campaignId, characterId, afterSeq, upToSeq));
+    return Number(row.total);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{afterSeq: number, upToSeq?: number | null}} range
+   * @returns {number[]}
+   * @throws {RangeError}
+   */
+  listWitnessedTurnSeqs(campaignId, characterId, { afterSeq, upToSeq = null }) {
+    const rows = this.#db.prepare(
+      `SELECT turns.seq AS seq ${SqliteStore.Settings.WitnessedTurnsSql} ORDER BY turns.seq ASC`,
+    ).all(...this.#witnessedTurnParams(campaignId, characterId, afterSeq, upToSeq));
+    return rows.map((row) => Number(row.seq));
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{model: string, toSeq: number, characters: ReadonlyArray<{characterId: string, fromSeq: number, draft: boolean}>}} options
+   * @returns {{round: {id: string, campaignId: string, state: string, model: string, toSeq: number, startedAt: string, finishedAt: string | null}, rows: Array<{id: string, roundId: string, characterId: string, state: string, fromSeq: number, toSeq: number, draft: boolean}>}}
+   * @throws {TypeError|RangeError|ConflictError}
+   */
+  createBrainRound(campaignId, { model, toSeq, characters }) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(model, 'model');
+    this.#validateNonNegativeInt(toSeq, 'toSeq');
+    const messages = SqliteStore.Settings.BrainMessages;
+    if (!Array.isArray(characters) || characters.length === 0) {
+      throw new TypeError(messages.CharactersNotArray);
+    }
+    for (const { characterId, fromSeq, draft } of characters) {
+      this.#validateNonEmptyString(characterId, 'characterId');
+      this.#validateNonNegativeInt(fromSeq, 'fromSeq');
+      if (typeof draft !== 'boolean') {
+        throw new TypeError(messages.DraftNotBoolean);
+      }
+    }
+    return this.#runTransaction(() => {
+      if (this.getRunningBrainRound(campaignId) !== null) {
+        throw new ConflictError(messages.RoundRunning);
+      }
+      const roundId = randomUUID();
+      this.#db.prepare(
+        'INSERT INTO brain_rounds (id, campaign_id, state, model, to_seq, started_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(roundId, campaignId, RoundState.Running, model.trim(), toSeq, new Date().toISOString());
+      const insertRowStmt = this.#db.prepare(
+        `INSERT INTO brain_round_characters (id, round_id, character_id, state, from_seq, to_seq, draft)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const rows = characters.map(({ characterId, fromSeq, draft }) => {
+        const rowId = randomUUID();
+        insertRowStmt.run(rowId, roundId, characterId, RoundCharacterState.Queued, fromSeq, toSeq, draft ? 1 : 0);
+        return { id: rowId, roundId, characterId, state: RoundCharacterState.Queued, fromSeq, toSeq, draft };
+      });
+      this.#bumpChangeSeq();
+      return {
+        round: this.#mapBrainRound(this.#db.prepare('SELECT * FROM brain_rounds WHERE id = ?').get(roundId)),
+        rows,
+      };
+    });
+  }
+
+  /**
+   * @param {string} rowId
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  startBrainRoundCharacter(rowId) {
+    this.#validateNonEmptyString(rowId, 'rowId');
+    return this.#runTransaction(() => {
+      if (this.#checkRoundCharacter(rowId, RoundCharacterState.Queued) === null) {
+        return false;
+      }
+      this.#db.prepare('UPDATE brain_round_characters SET state = ?, started_at = ? WHERE id = ?').run(
+        RoundCharacterState.Running,
+        new Date().toISOString(),
+        rowId,
+      );
+      this.#bumpChangeSeq();
+      return true;
+    });
+  }
+
+  /**
+   * @param {string} rowId
+   * @param {string} message
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  failBrainRoundCharacter(rowId, message) {
+    this.#validateNonEmptyString(rowId, 'rowId');
+    this.#validateNonEmptyString(message, 'message');
+    return this.#runTransaction(() => {
+      if (this.#checkRoundCharacter(rowId, RoundCharacterState.Running) === null) {
+        return false;
+      }
+      this.#db.prepare(SqliteStore.Settings.FailRoundCharacterSql).run(
+        RoundCharacterState.Failed,
+        message,
+        new Date().toISOString(),
+        rowId,
+      );
+      this.#bumpChangeSeq();
+      return true;
+    });
+  }
+
+  /**
+   * @param {string} rowId
+   * @param {{proposals: ReadonlyArray<{action: string, entryId: string | null, kind: string | null, aboutName: string | null, field: string | null, text: string | null}>, readFromSeq: number | null, readToSeq: number | null, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean, spendId: string | null}} result
+   * @returns {boolean}
+   * @throws {TypeError|RangeError}
+   */
+  finishBrainRoundCharacter(rowId, {
+    proposals,
+    readFromSeq,
+    readToSeq,
+    readTurns,
+    summarisedTurns,
+    skippedTurns,
+    droppedTags,
+    truncated,
+    spendId,
+  }) {
+    this.#validateNonEmptyString(rowId, 'rowId');
+    const messages = SqliteStore.Settings.BrainMessages;
+    if (!Array.isArray(proposals)) {
+      throw new TypeError(messages.ProposalsNotArray);
+    }
+    for (const proposal of proposals) {
+      if (!ProposalAction.AllValues.includes(proposal.action)) {
+        throw new RangeError(messages.UnknownAction);
+      }
+    }
+    const rangeIsEmpty = readFromSeq === null && readToSeq === null;
+    const rangeIsOrdered = Number.isInteger(readFromSeq)
+      && Number.isInteger(readToSeq)
+      && readFromSeq > 0
+      && readFromSeq <= readToSeq;
+    if (!rangeIsEmpty && !rangeIsOrdered) {
+      throw new RangeError(messages.ReadRangeInvalid);
+    }
+    this.#validateNonNegativeInt(readTurns, 'readTurns');
+    this.#validateNonNegativeInt(summarisedTurns, 'summarisedTurns');
+    this.#validateNonNegativeInt(skippedTurns, 'skippedTurns');
+    this.#validateNonNegativeInt(droppedTags, 'droppedTags');
+    if (typeof truncated !== 'boolean') {
+      throw new TypeError(messages.TruncatedNotBoolean);
+    }
+    if (spendId !== null) {
+      this.#validateNonEmptyString(spendId, 'spendId');
+    }
+    return this.#runTransaction(() => {
+      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running);
+      if (row === null) {
+        return false;
+      }
+      const now = new Date().toISOString();
+      const insertProposalStmt = this.#db.prepare(
+        `INSERT INTO brain_proposals (
+           id, campaign_id, round_character_id, character_id, action, entry_id, kind, about_name, field, text,
+           state, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const proposal of proposals) {
+        insertProposalStmt.run(
+          randomUUID(),
+          row.campaign_id,
+          rowId,
+          row.character_id,
+          proposal.action,
+          proposal.entryId,
+          proposal.kind,
+          proposal.aboutName,
+          proposal.field,
+          proposal.text,
+          ProposalState.Pending,
+          now,
+        );
+      }
+      this.#db.prepare(
+        `UPDATE brain_round_characters
+         SET state = ?, read_from_seq = ?, read_to_seq = ?, read_turns = ?, summarised_turns = ?,
+             skipped_turns = ?, dropped_tags = ?, truncated = ?, spend_id = ?, finished_at = ?
+         WHERE id = ?`,
+      ).run(
+        RoundCharacterState.Done,
+        readFromSeq,
+        readToSeq,
+        readTurns,
+        summarisedTurns,
+        skippedTurns,
+        droppedTags,
+        truncated ? 1 : 0,
+        spendId,
+        now,
+        rowId,
+      );
+      this.#db.prepare(
+        `INSERT INTO brain_reads (character_id, campaign_id, read_seq) VALUES (?, ?, ?)
+         ON CONFLICT(character_id) DO UPDATE SET read_seq = excluded.read_seq`,
+      ).run(row.character_id, row.campaign_id, row.to_seq);
+      this.#bumpChangeSeq();
+      return true;
+    });
+  }
+
+  /**
+   * @param {string} roundId
+   * @param {string} state
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  endBrainRound(roundId, state) {
+    this.#validateNonEmptyString(roundId, 'roundId');
+    if (state !== RoundState.Done && state !== RoundState.Interrupted) {
+      throw new RangeError(SqliteStore.Settings.BrainMessages.BadEndState);
+    }
+    this.#runTransaction(() => {
+      const now = new Date().toISOString();
+      const ended = this.#db.prepare(
+        'UPDATE brain_rounds SET state = ?, finished_at = ? WHERE id = ? AND state = ?',
+      ).run(state, now, roundId, RoundState.Running);
+      if (Number(ended.changes) === 0) {
+        return;
+      }
+      if (state === RoundState.Interrupted) {
+        this.#db.prepare(
+          `UPDATE brain_round_characters SET state = ?, finished_at = ?
+           WHERE round_id = ? AND state IN (?, ?)`,
+        ).run(
+          RoundCharacterState.Interrupted,
+          now,
+          roundId,
+          RoundCharacterState.Queued,
+          RoundCharacterState.Running,
+        );
+      }
+      this.#bumpChangeSeq();
+    });
+  }
+
+  /**
+   * @returns {number}
+   */
+  interruptOpenBrainRounds() {
+    return this.#runTransaction(() => {
+      const now = new Date().toISOString();
+      this.#db.prepare(
+        `UPDATE brain_round_characters SET state = ?, message = ?, finished_at = ?
+         WHERE state IN (?, ?) AND round_id IN (SELECT id FROM brain_rounds WHERE state = ?)`,
+      ).run(
+        RoundCharacterState.Interrupted,
+        SqliteStore.Settings.BrainMessages.AppStopped,
+        now,
+        RoundCharacterState.Queued,
+        RoundCharacterState.Running,
+        RoundState.Running,
+      );
+      const interrupted = Number(this.#db.prepare(
+        'UPDATE brain_rounds SET state = ?, finished_at = ? WHERE state = ?',
+      ).run(RoundState.Interrupted, now, RoundState.Running).changes);
+      if (interrupted > 0) {
+        this.#bumpChangeSeq();
+      }
+      return interrupted;
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {{id: string, campaignId: string, state: string, model: string, toSeq: number, startedAt: string, finishedAt: string | null} | null}
+   * @throws {RangeError}
+   */
+  getRunningBrainRound(campaignId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const row = this.#db.prepare(
+      'SELECT * FROM brain_rounds WHERE campaign_id = ? AND state = ?',
+    ).get(campaignId, RoundState.Running);
+    return row === undefined ? null : this.#mapBrainRound(row);
   }
 
   /**
@@ -3171,6 +3507,71 @@ export class SqliteStore {
         throw new ConflictError(SqliteStore.Settings.EntryMessages.relationshipTaken(character.name, row.about_name));
       }
     }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {number} afterSeq
+   * @param {number | null} upToSeq
+   * @returns {Array<string | number | null>}
+   * @throws {RangeError}
+   */
+  #witnessedTurnParams(campaignId, characterId, afterSeq, upToSeq) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    this.#validateNonNegativeInt(afterSeq, 'afterSeq');
+    if (upToSeq !== null) {
+      this.#validateNonNegativeInt(upToSeq, 'upToSeq');
+    }
+    return [campaignId, afterSeq, upToSeq, characterId];
+  }
+
+  /**
+   * @param {string} rowId
+   * @param {string} requiredState
+   * @returns {{character_id: string, to_seq: number, campaign_id: string, name: string, tier: string, is_player: number, archived: number} | null}
+   */
+  #checkRoundCharacter(rowId, requiredState) {
+    const row = this.#db.prepare(
+      `SELECT brain_round_characters.character_id AS character_id, brain_round_characters.to_seq AS to_seq,
+              brain_rounds.campaign_id AS campaign_id, characters.name AS name, characters.tier AS tier,
+              characters.is_player AS is_player, characters.archived AS archived
+       FROM brain_round_characters
+       JOIN brain_rounds ON brain_rounds.id = brain_round_characters.round_id
+       JOIN characters ON characters.id = brain_round_characters.character_id
+       WHERE brain_round_characters.id = ? AND brain_round_characters.state = ?`,
+    ).get(rowId, requiredState);
+    if (row === undefined) {
+      return null;
+    }
+    if (row.archived === 1 || row.tier !== CharacterTier.Main || row.is_player === 1) {
+      this.#db.prepare(SqliteStore.Settings.FailRoundCharacterSql).run(
+        RoundCharacterState.Failed,
+        SqliteStore.Settings.BrainMessages.noLongerMain(row.name),
+        new Date().toISOString(),
+        rowId,
+      );
+      this.#bumpChangeSeq();
+      return null;
+    }
+    return row;
+  }
+
+  /**
+   * @param {Record<string, unknown>} row
+   * @returns {{id: string, campaignId: string, state: string, model: string, toSeq: number, startedAt: string, finishedAt: string | null}}
+   */
+  #mapBrainRound(row) {
+    return {
+      id: row.id,
+      campaignId: row.campaign_id,
+      state: row.state,
+      model: row.model,
+      toSeq: Number(row.to_seq),
+      startedAt: row.started_at,
+      finishedAt: row.finished_at,
+    };
   }
 
   /**

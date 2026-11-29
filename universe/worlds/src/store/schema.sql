@@ -185,3 +185,28 @@ CREATE TABLE IF NOT EXISTS card_entries (
 );
 
 CREATE INDEX IF NOT EXISTS idx_card_entries_character_state ON card_entries(character_id, state, kind, position);
+
+CREATE TABLE IF NOT EXISTS brain_proposals (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  round_character_id TEXT NOT NULL REFERENCES brain_round_characters(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('add', 'replace', 'retire', 'field')),
+  entry_id TEXT REFERENCES card_entries(id) ON DELETE CASCADE,
+  kind TEXT CHECK (kind IS NULL OR kind IN ('direction', 'status', 'relationship', 'want', 'belief', 'like',
+    'dislike', 'sexual_preference', 'trait', 'habit', 'ability', 'other')),
+  about_name TEXT,
+  field TEXT,
+  text TEXT,
+  state TEXT NOT NULL CHECK (state IN ('pending', 'accepted', 'dropped')),
+  created_at TEXT NOT NULL,
+  decided_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_brain_proposals_campaign_state ON brain_proposals(campaign_id, state);
+
+CREATE TABLE IF NOT EXISTS brain_reads (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  campaign_id TEXT NOT NULL,
+  read_seq INTEGER NOT NULL CHECK (read_seq >= 0)
+);

@@ -15,6 +15,10 @@ import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
+import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
+import { ProposalState } from '../src/store/enums/ProposalState.mjs';
+import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
+import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -4342,6 +4346,818 @@ describe('SqliteStore card entries: decisions on marked entries, places, unknown
       }
     } finally {
       store.close();
+    }
+  });
+});
+
+const BRAIN_SUITE = Object.freeze({
+  Model: 'vendor/brain-round-model',
+  FromSeq: 4,
+  OtherFromSeq: 9,
+  ToSeq: 20,
+  LaterToSeq: 35,
+  NoReadPoint: 0,
+  StoredFlag: Object.freeze({ Yes: 1, No: 0 }),
+  FailMessage: 'The model did not answer.',
+  OtherFailMessage: 'The answer arrived too late.',
+  FieldText: 'Copper, cut short.',
+  TurnText: 'The tide turned at the harbor wall.',
+  SceneNumber: 1,
+  LongTurnCount: 1500,
+  OtherTurnCount: 12,
+  AfterSeq: 250,
+  UpToSeq: 1250,
+  UnknownEnumValue: 'unheard-of',
+  Finish: Object.freeze({
+    proposals: Object.freeze([]),
+    readFromSeq: 5,
+    readToSeq: 18,
+    readTurns: 6,
+    summarisedTurns: 3,
+    skippedTurns: 2,
+    droppedTags: 7,
+    truncated: true,
+    spendId: null,
+  }),
+  AddProposal: Object.freeze({
+    action: ProposalAction.Add,
+    entryId: null,
+    kind: EntryKind.Want,
+    aboutName: null,
+    field: null,
+    text: ENTRY_SUITE.ThirdText,
+  }),
+  LeavingPatches: Object.freeze([
+    Object.freeze({ archived: true }),
+    Object.freeze({ tier: CharacterTier.Recurring }),
+    Object.freeze({ isPlayer: true }),
+  ]),
+  ReturningPatch: Object.freeze({ archived: false, tier: CharacterTier.Main, isPlayer: false }),
+  Messages: Object.freeze({
+    RoundRunning: 'A brain round is already running for this campaign.',
+    AppStopped: 'The app stopped during this round.',
+    LizeNoLongerMain: 'Lize is no longer a main character in play.',
+    BadEndState: 'state must be "done" or "interrupted".',
+  }),
+  Enums: Object.freeze([
+    Object.freeze({
+      enumObject: RoundState,
+      unknownPrefix: 'Unknown RoundState: ',
+      cases: Object.freeze([
+        Object.freeze({ stored: 'running', label: 'Running' }),
+        Object.freeze({ stored: 'done', label: 'Done' }),
+        Object.freeze({ stored: 'interrupted', label: 'Interrupted' }),
+      ]),
+    }),
+    Object.freeze({
+      enumObject: RoundCharacterState,
+      unknownPrefix: 'Unknown RoundCharacterState: ',
+      cases: Object.freeze([
+        Object.freeze({ stored: 'queued', label: 'Queued' }),
+        Object.freeze({ stored: 'running', label: 'Running' }),
+        Object.freeze({ stored: 'done', label: 'Done' }),
+        Object.freeze({ stored: 'failed', label: 'Failed' }),
+        Object.freeze({ stored: 'interrupted', label: 'Interrupted' }),
+      ]),
+    }),
+    Object.freeze({
+      enumObject: ProposalAction,
+      unknownPrefix: 'Unknown ProposalAction: ',
+      cases: Object.freeze([
+        Object.freeze({ stored: 'add', label: 'Add' }),
+        Object.freeze({ stored: 'replace', label: 'Replace' }),
+        Object.freeze({ stored: 'retire', label: 'Retire' }),
+        Object.freeze({ stored: 'field', label: 'Field' }),
+      ]),
+    }),
+    Object.freeze({
+      enumObject: ProposalState,
+      unknownPrefix: 'Unknown ProposalState: ',
+      cases: Object.freeze([
+        Object.freeze({ stored: 'pending', label: 'Pending' }),
+        Object.freeze({ stored: 'accepted', label: 'Accepted' }),
+        Object.freeze({ stored: 'dropped', label: 'Dropped' }),
+      ]),
+    }),
+  ]),
+  Sql: Object.freeze({
+    ReadRound: 'SELECT * FROM brain_rounds WHERE id = ?',
+    ReadRow: 'SELECT * FROM brain_round_characters WHERE id = ?',
+    ReadProposals: `SELECT campaign_id AS campaignId, round_character_id AS roundCharacterId,
+      character_id AS characterId, action, entry_id AS entryId, kind, about_name AS aboutName, field, text, state,
+      created_at AS createdAt, decided_at AS decidedAt
+      FROM brain_proposals WHERE round_character_id = ? ORDER BY rowid`,
+    CountRoundsByCampaign: 'SELECT COUNT(*) AS total FROM brain_rounds WHERE campaign_id = ?',
+    CountRowsByRound: 'SELECT COUNT(*) AS total FROM brain_round_characters WHERE round_id = ?',
+    CountRowsByCharacter: 'SELECT COUNT(*) AS total FROM brain_round_characters WHERE character_id = ?',
+    CountProposalsByRow: 'SELECT COUNT(*) AS total FROM brain_proposals WHERE round_character_id = ?',
+    CountProposalsByCharacter: 'SELECT COUNT(*) AS total FROM brain_proposals WHERE character_id = ?',
+    CountProposalsByCampaign: 'SELECT COUNT(*) AS total FROM brain_proposals WHERE campaign_id = ?',
+    CountReadsByCharacter: 'SELECT COUNT(*) AS total FROM brain_reads WHERE character_id = ?',
+    CountReadsByCampaign: 'SELECT COUNT(*) AS total FROM brain_reads WHERE campaign_id = ?',
+    DropProposals: 'DROP TABLE brain_proposals',
+    DropReads: 'DROP TABLE brain_reads',
+  }),
+});
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {ReadonlyArray<{id: string}>} characters
+ * @param {number} [toSeq]
+ * @returns {{round: object, rows: Array<object>}}
+ * @throws {Error}
+ */
+function openBrainRound(store, campaignId, characters, toSeq = BRAIN_SUITE.ToSeq) {
+  return store.createBrainRound(campaignId, {
+    model: BRAIN_SUITE.Model,
+    toSeq,
+    characters: characters.map((character) => ({
+      characterId: character.id,
+      fromSeq: BRAIN_SUITE.FromSeq,
+      draft: false,
+    })),
+  });
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {ReadonlyArray<{id: string}>} rows
+ * @returns {void}
+ * @throws {Error}
+ */
+function finishBrainRows(store, rows) {
+  for (const row of rows) {
+    store.startBrainRoundCharacter(row.id);
+    store.finishBrainRoundCharacter(row.id, { ...BRAIN_SUITE.Finish, proposals: [BRAIN_SUITE.AddProposal] });
+  }
+}
+
+/**
+ * @param {SqliteStore} store
+ * @param {string} campaignId
+ * @param {ReadonlyArray<{id: string}>} characters
+ * @returns {{round: object, queued: object, running: object, done: object, failed: object}}
+ * @throws {Error}
+ */
+function seedMixedRound(store, campaignId, characters) {
+  const { round, rows } = openBrainRound(store, campaignId, characters);
+  const [queued, running, done, failed] = rows;
+  store.startBrainRoundCharacter(running.id);
+  finishBrainRows(store, [done]);
+  store.startBrainRoundCharacter(failed.id);
+  store.failBrainRoundCharacter(failed.id, BRAIN_SUITE.FailMessage);
+  return { round, queued, running, done, failed };
+}
+
+/**
+ * @param {string} dbPath
+ * @param {string} statement
+ * @param {string} recordId
+ * @returns {Record<string, unknown>}
+ * @throws {Error}
+ */
+function readBrainRecord(dbPath, statement, recordId) {
+  return { ...runRawStatement(dbPath, statement, recordId)[0] };
+}
+
+/**
+ * @param {unknown} value
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertTimestamp(value) {
+  assert.equal(new Date(value).toISOString(), value);
+}
+
+/**
+ * @param {string} dbPath
+ * @param {string} rowId
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertNoLongerMain(dbPath, rowId) {
+  const row = readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, rowId);
+  assert.equal(row.state, RoundCharacterState.Failed);
+  assert.equal(row.message, BRAIN_SUITE.Messages.LizeNoLongerMain);
+  assertTimestamp(row.finished_at);
+}
+
+/**
+ * @param {{id: string, name: string}} speaker
+ * @param {ReadonlyArray<ReadonlyArray<string>>} beatWitnessLists
+ * @returns {{role: string, rawText: string, sceneNumber: number, beats: Array<object>}}
+ */
+function buildWitnessTurn(speaker, beatWitnessLists) {
+  return {
+    role: TurnRole.Assistant,
+    rawText: BRAIN_SUITE.TurnText,
+    sceneNumber: BRAIN_SUITE.SceneNumber,
+    beats: beatWitnessLists.map((witnessIds) => ({
+      speakerType: SpeakerType.Character,
+      characterId: speaker.id,
+      speakerName: speaker.name,
+      text: BRAIN_SUITE.TurnText,
+      witnessIds,
+    })),
+  };
+}
+
+describe('SqliteStore brain rounds: lifecycle, read points and proposals', () => {
+  it('lists the values of each round enum in order, labels each value and refuses an unknown one', () => {
+    for (const { enumObject, unknownPrefix, cases } of BRAIN_SUITE.Enums) {
+      assert.deepEqual([...enumObject.AllValues], cases.map((expectedCase) => expectedCase.stored));
+      for (const expectedCase of cases) {
+        assert.equal(enumObject.label(expectedCase.stored), expectedCase.label);
+      }
+      assertRefused(
+        () => enumObject.label(BRAIN_SUITE.UnknownEnumValue),
+        RangeError,
+        `${unknownPrefix}${BRAIN_SUITE.UnknownEnumValue}`,
+      );
+    }
+  });
+
+  it('keeps the read point at 0 before any round, moves it to the round end on finish and holds it on a failure', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      assert.equal(store.getBrainReadSeq(lizeId), BRAIN_SUITE.NoReadPoint);
+
+      const first = openBrainRound(store, campaignId, [world.lize]);
+      finishBrainRows(store, first.rows);
+      assert.equal(store.getBrainReadSeq(lizeId), BRAIN_SUITE.ToSeq);
+      store.endBrainRound(first.round.id, RoundState.Done);
+
+      const failing = openBrainRound(store, campaignId, [world.lize], BRAIN_SUITE.LaterToSeq);
+      store.startBrainRoundCharacter(failing.rows[0].id);
+      assert.equal(store.failBrainRoundCharacter(failing.rows[0].id, BRAIN_SUITE.FailMessage), true);
+      assert.equal(store.getBrainReadSeq(lizeId), BRAIN_SUITE.ToSeq);
+      store.endBrainRound(failing.round.id, RoundState.Done);
+
+      const later = openBrainRound(store, campaignId, [world.lize], BRAIN_SUITE.LaterToSeq);
+      finishBrainRows(store, later.rows);
+      assert.equal(store.getBrainReadSeq(lizeId), BRAIN_SUITE.LaterToSeq);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('counts and lists the turns she witnessed on a long campaign, once per turn and only in that campaign', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      const gamelId = world.gamel.id;
+      const patterns = [
+        { beats: [[lizeId, frostId], [lizeId]], witnessed: true },
+        { beats: [[frostId], [gamelId, lizeId]], witnessed: true },
+        { beats: [[frostId], [gamelId]], witnessed: false },
+        { beats: [[gamelId]], witnessed: false },
+      ];
+      const imported = store.importTurns(campaignId, Array.from(
+        { length: BRAIN_SUITE.LongTurnCount },
+        (unusedSlot, index) => buildWitnessTurn(world.frost, patterns[index % patterns.length].beats),
+      ));
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const otherLize = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName);
+      store.importTurns(otherCampaign.id, Array.from(
+        { length: BRAIN_SUITE.OtherTurnCount },
+        () => buildWitnessTurn(otherLize, [[lizeId]]),
+      ));
+
+      const witnessedSeqs = imported
+        .filter((turn, index) => patterns[index % patterns.length].witnessed)
+        .map((turn) => turn.seq);
+      const laterSeqs = witnessedSeqs.filter((seq) => seq > BRAIN_SUITE.AfterSeq);
+      const boundedSeqs = laterSeqs.filter((seq) => seq <= BRAIN_SUITE.UpToSeq);
+      const fromStart = { afterSeq: BRAIN_SUITE.NoReadPoint };
+      const afterOnly = { afterSeq: BRAIN_SUITE.AfterSeq };
+      const bounded = { afterSeq: BRAIN_SUITE.AfterSeq, upToSeq: BRAIN_SUITE.UpToSeq };
+
+      assert.equal(store.countWitnessedTurns(campaignId, lizeId, fromStart), witnessedSeqs.length);
+      assert.deepEqual(store.listWitnessedTurnSeqs(campaignId, lizeId, fromStart), witnessedSeqs);
+      assert.equal(store.countWitnessedTurns(campaignId, lizeId, afterOnly), laterSeqs.length);
+      assert.deepEqual(store.listWitnessedTurnSeqs(campaignId, lizeId, afterOnly), laterSeqs);
+      assert.equal(store.countWitnessedTurns(campaignId, lizeId, bounded), boundedSeqs.length);
+      assert.deepEqual(store.listWitnessedTurnSeqs(campaignId, lizeId, bounded), boundedSeqs);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('creates a running round with one queued row each, refuses a second one for the campaign and allows the next after the end', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const otherLize = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName);
+      const { round, rows } = store.createBrainRound(campaignId, {
+        model: BRAIN_SUITE.Model,
+        toSeq: BRAIN_SUITE.ToSeq,
+        characters: [
+          { characterId: world.lize.id, fromSeq: BRAIN_SUITE.FromSeq, draft: false },
+          { characterId: world.frost.id, fromSeq: BRAIN_SUITE.OtherFromSeq, draft: true },
+        ],
+      });
+
+      assertTimestamp(round.startedAt);
+      assert.deepEqual(round, {
+        id: round.id,
+        campaignId,
+        state: RoundState.Running,
+        model: BRAIN_SUITE.Model,
+        toSeq: BRAIN_SUITE.ToSeq,
+        startedAt: round.startedAt,
+        finishedAt: null,
+      });
+      const storedRound = readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRound, round.id);
+      assert.deepEqual(
+        {
+          state: storedRound.state,
+          model: storedRound.model,
+          toSeq: storedRound.to_seq,
+          finishedAt: storedRound.finished_at,
+        },
+        { state: RoundState.Running, model: BRAIN_SUITE.Model, toSeq: BRAIN_SUITE.ToSeq, finishedAt: null },
+      );
+
+      assert.deepEqual(rows, [
+        {
+          id: rows[0].id,
+          roundId: round.id,
+          characterId: world.lize.id,
+          state: RoundCharacterState.Queued,
+          fromSeq: BRAIN_SUITE.FromSeq,
+          toSeq: BRAIN_SUITE.ToSeq,
+          draft: false,
+        },
+        {
+          id: rows[1].id,
+          roundId: round.id,
+          characterId: world.frost.id,
+          state: RoundCharacterState.Queued,
+          fromSeq: BRAIN_SUITE.OtherFromSeq,
+          toSeq: BRAIN_SUITE.ToSeq,
+          draft: true,
+        },
+      ]);
+      assert.equal(countRawRows(dbPath, BRAIN_SUITE.Sql.CountRowsByRound, round.id), rows.length);
+      for (const row of rows) {
+        const stored = readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, row.id);
+        assert.deepEqual(
+          {
+            roundId: stored.round_id,
+            characterId: stored.character_id,
+            state: stored.state,
+            fromSeq: stored.from_seq,
+            toSeq: stored.to_seq,
+            draft: stored.draft,
+          },
+          {
+            roundId: row.roundId,
+            characterId: row.characterId,
+            state: row.state,
+            fromSeq: row.fromSeq,
+            toSeq: row.toSeq,
+            draft: row.draft ? BRAIN_SUITE.StoredFlag.Yes : BRAIN_SUITE.StoredFlag.No,
+          },
+        );
+      }
+      assert.deepEqual(store.getRunningBrainRound(campaignId), round);
+
+      const sequenceBefore = store.getLocalChangeSeq();
+      assertConflict(() => openBrainRound(store, campaignId, [world.gamel]), BRAIN_SUITE.Messages.RoundRunning);
+      assert.equal(countRawRows(dbPath, BRAIN_SUITE.Sql.CountRoundsByCampaign, campaignId), 1);
+      assert.equal(countRawRows(dbPath, BRAIN_SUITE.Sql.CountRowsByCharacter, world.gamel.id), 0);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+
+      const otherRound = openBrainRound(store, otherCampaign.id, [otherLize]).round;
+      assert.deepEqual(store.getRunningBrainRound(otherCampaign.id), otherRound);
+      assert.deepEqual(store.getRunningBrainRound(campaignId), round);
+
+      store.endBrainRound(round.id, RoundState.Done);
+      assert.equal(store.getRunningBrainRound(campaignId), null);
+      const nextRound = openBrainRound(store, campaignId, [world.gamel]).round;
+      assert.notEqual(nextRound.id, round.id);
+      assert.deepEqual(store.getRunningBrainRound(campaignId), nextRound);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('starts, fails and finishes a row from the right state and refuses every wrong state without a write', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const mira = addEntryCharacter(store, campaignId, ENTRY_SUITE.MiraSlug, ENTRY_SUITE.MiraName);
+      const { rows } = openBrainRound(store, campaignId, [world.lize, world.frost, world.gamel, mira]);
+      const [runningRow, failedRow, doneRow, queuedRow] = rows;
+      const finish = BRAIN_SUITE.Finish;
+      /**
+       * @param {{id: string}} row
+       * @returns {Record<string, unknown>}
+       * @throws {Error}
+       */
+      const readRow = (row) => readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, row.id);
+
+      assert.equal(store.startBrainRoundCharacter(runningRow.id), true);
+      const started = readRow(runningRow);
+      assert.equal(started.state, RoundCharacterState.Running);
+      assertTimestamp(started.started_at);
+
+      store.startBrainRoundCharacter(failedRow.id);
+      assert.equal(store.failBrainRoundCharacter(failedRow.id, BRAIN_SUITE.FailMessage), true);
+      const failed = readRow(failedRow);
+      assert.equal(failed.state, RoundCharacterState.Failed);
+      assert.equal(failed.message, BRAIN_SUITE.FailMessage);
+      assertTimestamp(failed.finished_at);
+
+      const spend = store.recordSpend({ campaignId, stage: SpendStage.Mind, model: BRAIN_SUITE.Model });
+      store.startBrainRoundCharacter(doneRow.id);
+      assert.equal(store.finishBrainRoundCharacter(doneRow.id, { ...finish, spendId: spend.id }), true);
+      const done = readRow(doneRow);
+      assert.deepEqual(
+        {
+          state: done.state,
+          readFromSeq: done.read_from_seq,
+          readToSeq: done.read_to_seq,
+          readTurns: done.read_turns,
+          summarisedTurns: done.summarised_turns,
+          skippedTurns: done.skipped_turns,
+          droppedTags: done.dropped_tags,
+          truncated: done.truncated,
+          spendId: done.spend_id,
+        },
+        {
+          state: RoundCharacterState.Done,
+          readFromSeq: finish.readFromSeq,
+          readToSeq: finish.readToSeq,
+          readTurns: finish.readTurns,
+          summarisedTurns: finish.summarisedTurns,
+          skippedTurns: finish.skippedTurns,
+          droppedTags: finish.droppedTags,
+          truncated: BRAIN_SUITE.StoredFlag.Yes,
+          spendId: spend.id,
+        },
+      );
+      assertTimestamp(done.finished_at);
+
+      const snapshots = rows.map(readRow);
+      const sequenceBefore = store.getLocalChangeSeq();
+      for (const wrongRow of [runningRow, failedRow, doneRow]) {
+        assert.equal(store.startBrainRoundCharacter(wrongRow.id), false);
+      }
+      for (const wrongRow of [queuedRow, failedRow, doneRow]) {
+        assert.equal(store.failBrainRoundCharacter(wrongRow.id, BRAIN_SUITE.OtherFailMessage), false);
+        assert.equal(store.finishBrainRoundCharacter(wrongRow.id, finish), false);
+      }
+      assert.deepEqual(rows.map(readRow), snapshots);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('fails her row once she leaves the main cast, keeps nothing of hers, and answers false once she is deleted', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      for (const patch of BRAIN_SUITE.LeavingPatches) {
+        const starting = openBrainRound(store, campaignId, [world.lize]);
+        store.updateCharacter(campaignId, lizeId, patch);
+        assert.equal(store.startBrainRoundCharacter(starting.rows[0].id), false);
+        assertNoLongerMain(dbPath, starting.rows[0].id);
+        store.updateCharacter(campaignId, lizeId, BRAIN_SUITE.ReturningPatch);
+        store.endBrainRound(starting.round.id, RoundState.Done);
+
+        const failing = openBrainRound(store, campaignId, [world.lize]);
+        store.startBrainRoundCharacter(failing.rows[0].id);
+        store.updateCharacter(campaignId, lizeId, patch);
+        assert.equal(store.failBrainRoundCharacter(failing.rows[0].id, BRAIN_SUITE.FailMessage), false);
+        assertNoLongerMain(dbPath, failing.rows[0].id);
+        store.updateCharacter(campaignId, lizeId, BRAIN_SUITE.ReturningPatch);
+        store.endBrainRound(failing.round.id, RoundState.Done);
+
+        const finishing = openBrainRound(store, campaignId, [world.lize]);
+        store.startBrainRoundCharacter(finishing.rows[0].id);
+        store.updateCharacter(campaignId, lizeId, patch);
+        assert.equal(store.finishBrainRoundCharacter(finishing.rows[0].id, {
+          ...BRAIN_SUITE.Finish,
+          proposals: [BRAIN_SUITE.AddProposal],
+        }), false);
+        assertNoLongerMain(dbPath, finishing.rows[0].id);
+        assert.equal(countRawRows(dbPath, BRAIN_SUITE.Sql.CountProposalsByCharacter, lizeId), 0);
+        assert.equal(store.getBrainReadSeq(lizeId), BRAIN_SUITE.NoReadPoint);
+        store.updateCharacter(campaignId, lizeId, BRAIN_SUITE.ReturningPatch);
+        store.endBrainRound(finishing.round.id, RoundState.Done);
+      }
+
+      const { rows } = openBrainRound(store, campaignId, [world.lize, world.frost]);
+      const [queuedRow, runningRow] = rows;
+      store.startBrainRoundCharacter(runningRow.id);
+      assert.equal(store.deleteCharacter(campaignId, lizeId), true);
+      assert.equal(store.deleteCharacter(campaignId, world.frost.id), true);
+      assert.equal(store.startBrainRoundCharacter(queuedRow.id), false);
+      assert.equal(store.failBrainRoundCharacter(runningRow.id, BRAIN_SUITE.FailMessage), false);
+      assert.equal(store.finishBrainRoundCharacter(runningRow.id, BRAIN_SUITE.Finish), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('stores one pending proposal of each action with its columns as given, for her campaign, row and character', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const wantEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Want, ENTRY_SUITE.FirstText));
+      const likeEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, ENTRY_SUITE.FirstText));
+      const proposals = [
+        {
+          action: ProposalAction.Add,
+          entryId: null,
+          kind: EntryKind.Relationship,
+          aboutName: ENTRY_SUITE.GamelName,
+          field: null,
+          text: ENTRY_SUITE.SecondText,
+        },
+        {
+          action: ProposalAction.Replace,
+          entryId: wantEntry.id,
+          kind: EntryKind.Want,
+          aboutName: null,
+          field: null,
+          text: ENTRY_SUITE.EditedText,
+        },
+        {
+          action: ProposalAction.Retire,
+          entryId: likeEntry.id,
+          kind: EntryKind.Like,
+          aboutName: null,
+          field: null,
+          text: null,
+        },
+        {
+          action: ProposalAction.Field,
+          entryId: null,
+          kind: null,
+          aboutName: null,
+          field: CharacterCard.Field.Hair,
+          text: BRAIN_SUITE.FieldText,
+        },
+      ];
+      const { rows } = openBrainRound(store, campaignId, [world.frost, world.lize]);
+      const lizeRow = rows[1];
+      store.startBrainRoundCharacter(lizeRow.id);
+      assert.equal(store.finishBrainRoundCharacter(lizeRow.id, { ...BRAIN_SUITE.Finish, proposals }), true);
+
+      const stored = runRawStatement(dbPath, BRAIN_SUITE.Sql.ReadProposals, lizeRow.id).map((row) => ({ ...row }));
+      assert.equal(stored.length, proposals.length);
+      stored.forEach(({ createdAt, ...columns }, index) => {
+        assertTimestamp(createdAt);
+        assert.deepEqual(columns, {
+          ...proposals[index],
+          campaignId,
+          roundCharacterId: lizeRow.id,
+          characterId: lizeId,
+          state: ProposalState.Pending,
+          decidedAt: null,
+        });
+      });
+    } finally {
+      store.close();
+    }
+  });
+
+  it('leaves the rows on a done end, interrupts the open rows on an interrupted end and refuses another state', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const mira = addEntryCharacter(store, campaignId, ENTRY_SUITE.MiraSlug, ENTRY_SUITE.MiraName);
+      const cast = [world.lize, world.frost, world.gamel, mira];
+      /**
+       * @param {{id: string}} row
+       * @returns {Record<string, unknown>}
+       * @throws {Error}
+       */
+      const readRow = (row) => readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, row.id);
+
+      const finished = seedMixedRound(store, campaignId, cast);
+      const finishedRows = [finished.queued, finished.running, finished.done, finished.failed];
+      const beforeDone = finishedRows.map(readRow);
+      store.endBrainRound(finished.round.id, RoundState.Done);
+      const doneRound = readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRound, finished.round.id);
+      assert.equal(doneRound.state, RoundState.Done);
+      assertTimestamp(doneRound.finished_at);
+      assert.deepEqual(finishedRows.map(readRow), beforeDone);
+
+      const stopped = seedMixedRound(store, campaignId, cast);
+      assertRefused(
+        () => store.endBrainRound(stopped.round.id, RoundState.Running),
+        RangeError,
+        BRAIN_SUITE.Messages.BadEndState,
+      );
+      assert.equal(readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRound, stopped.round.id).state, RoundState.Running);
+      const closedRows = [stopped.done, stopped.failed];
+      const beforeInterrupt = closedRows.map(readRow);
+      store.endBrainRound(stopped.round.id, RoundState.Interrupted);
+      const interruptedRound = readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRound, stopped.round.id);
+      assert.equal(interruptedRound.state, RoundState.Interrupted);
+      assertTimestamp(interruptedRound.finished_at);
+      for (const openRow of [stopped.queued, stopped.running]) {
+        const interrupted = readRow(openRow);
+        assert.equal(interrupted.state, RoundCharacterState.Interrupted);
+        assert.equal(interrupted.message, null);
+        assertTimestamp(interrupted.finished_at);
+      }
+      assert.deepEqual(closedRows.map(readRow), beforeInterrupt);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('interrupts every running round and its open rows at app start and leaves a finished round alone', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const mira = addEntryCharacter(store, campaignId, ENTRY_SUITE.MiraSlug, ENTRY_SUITE.MiraName);
+      const cast = [world.lize, world.frost, world.gamel, mira];
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const otherLize = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName);
+      const otherFrost = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.FrostSlug, ENTRY_SUITE.FrostName);
+      /**
+       * @param {{id: string}} row
+       * @returns {Record<string, unknown>}
+       * @throws {Error}
+       */
+      const readRow = (row) => readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, row.id);
+      /**
+       * @param {{id: string}} round
+       * @returns {Record<string, unknown>}
+       * @throws {Error}
+       */
+      const readRound = (round) => readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRound, round.id);
+
+      const finished = seedMixedRound(store, campaignId, cast);
+      store.endBrainRound(finished.round.id, RoundState.Done);
+      const running = seedMixedRound(store, campaignId, cast);
+      const other = openBrainRound(store, otherCampaign.id, [otherLize, otherFrost]);
+      store.startBrainRoundCharacter(other.rows[1].id);
+      const untouchedRows = [
+        finished.queued,
+        finished.running,
+        finished.done,
+        finished.failed,
+        running.done,
+        running.failed,
+      ];
+      const finishedRoundBefore = readRound(finished.round);
+      const untouchedBefore = untouchedRows.map(readRow);
+
+      assert.equal(store.interruptOpenBrainRounds(), 2);
+      for (const round of [running.round, other.round]) {
+        const interruptedRound = readRound(round);
+        assert.equal(interruptedRound.state, RoundState.Interrupted);
+        assertTimestamp(interruptedRound.finished_at);
+      }
+      for (const openRow of [running.queued, running.running, ...other.rows]) {
+        const interrupted = readRow(openRow);
+        assert.equal(interrupted.state, RoundCharacterState.Interrupted);
+        assert.equal(interrupted.message, BRAIN_SUITE.Messages.AppStopped);
+        assertTimestamp(interrupted.finished_at);
+      }
+      assert.deepEqual(readRound(finished.round), finishedRoundBefore);
+      assert.deepEqual(untouchedRows.map(readRow), untouchedBefore);
+
+      const sequenceBefore = store.getLocalChangeSeq();
+      assert.equal(store.interruptOpenBrainRounds(), 0);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('removes her rows, proposals and read point with the character, and everything of the campaign with it', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const otherLize = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName);
+      const { round, rows } = openBrainRound(store, campaignId, [world.lize, world.frost]);
+      finishBrainRows(store, rows);
+      const other = openBrainRound(store, otherCampaign.id, [otherLize]);
+      finishBrainRows(store, other.rows);
+      const characterCounts = [
+        BRAIN_SUITE.Sql.CountRowsByCharacter,
+        BRAIN_SUITE.Sql.CountProposalsByCharacter,
+        BRAIN_SUITE.Sql.CountReadsByCharacter,
+      ];
+      const campaignCounts = [
+        BRAIN_SUITE.Sql.CountRoundsByCampaign,
+        BRAIN_SUITE.Sql.CountProposalsByCampaign,
+        BRAIN_SUITE.Sql.CountReadsByCampaign,
+      ];
+
+      for (const statement of characterCounts) {
+        assert.equal(countRawRows(dbPath, statement, lizeId), 1);
+      }
+      assert.equal(store.deleteCharacter(campaignId, lizeId), true);
+      for (const statement of characterCounts) {
+        assert.equal(countRawRows(dbPath, statement, lizeId), 0);
+        assert.equal(countRawRows(dbPath, statement, frostId), 1);
+      }
+
+      for (const statement of campaignCounts) {
+        assert.equal(countRawRows(dbPath, statement, campaignId), 1);
+      }
+      assert.equal(countRawRows(dbPath, BRAIN_SUITE.Sql.CountRowsByRound, round.id), 1);
+      assert.equal(store.deleteCampaign(campaignId), true);
+      for (const statement of campaignCounts) {
+        assert.equal(countRawRows(dbPath, statement, campaignId), 0);
+        assert.equal(countRawRows(dbPath, statement, otherCampaign.id), 1);
+      }
+      assert.equal(countRawRows(dbPath, BRAIN_SUITE.Sql.CountRowsByRound, round.id), 0);
+      assert.equal(countRawRows(dbPath, BRAIN_SUITE.Sql.CountRowsByRound, other.round.id), 1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('moves the change sequence once on each successful write', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      let sequence = store.getLocalChangeSeq();
+      /**
+       * @returns {void}
+       * @throws {Error}
+       */
+      const expectBump = () => {
+        sequence += 1;
+        assert.equal(store.getLocalChangeSeq(), sequence);
+      };
+
+      const { round, rows } = openBrainRound(store, campaignId, [world.lize, world.frost]);
+      expectBump();
+      const [finishingRow, failingRow] = rows;
+      store.startBrainRoundCharacter(finishingRow.id);
+      expectBump();
+      store.startBrainRoundCharacter(failingRow.id);
+      expectBump();
+      store.failBrainRoundCharacter(failingRow.id, BRAIN_SUITE.FailMessage);
+      expectBump();
+      store.finishBrainRoundCharacter(finishingRow.id, BRAIN_SUITE.Finish);
+      expectBump();
+      store.endBrainRound(round.id, RoundState.Done);
+      expectBump();
+      openBrainRound(store, campaignId, [world.lize]);
+      expectBump();
+      assert.equal(store.interruptOpenBrainRounds(), 1);
+      expectBump();
+    } finally {
+      store.close();
+    }
+  });
+
+  it('adds the two new tables to a database file that lacks them, and a round runs on it', () => {
+    const { store, dbPath } = openEntryStore();
+    let world;
+    try {
+      world = seedEntryWorld(store);
+    } finally {
+      store.close();
+    }
+    runRawStatement(dbPath, BRAIN_SUITE.Sql.DropProposals);
+    runRawStatement(dbPath, BRAIN_SUITE.Sql.DropReads);
+
+    const reopened = new SqliteStore(dbPath);
+    try {
+      const { rows } = openBrainRound(reopened, world.campaign.id, [world.lize]);
+      assert.equal(reopened.startBrainRoundCharacter(rows[0].id), true);
+      assert.equal(reopened.finishBrainRoundCharacter(rows[0].id, {
+        ...BRAIN_SUITE.Finish,
+        proposals: [BRAIN_SUITE.AddProposal],
+      }), true);
+      assert.equal(countRawRows(dbPath, BRAIN_SUITE.Sql.CountProposalsByRow, rows[0].id), 1);
+      assert.equal(reopened.getBrainReadSeq(world.lize.id), BRAIN_SUITE.ToSeq);
+    } finally {
+      reopened.close();
     }
   });
 });

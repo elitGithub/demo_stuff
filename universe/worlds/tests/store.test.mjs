@@ -4369,6 +4369,18 @@ const BRAIN_SUITE = Object.freeze({
   AfterSeq: 250,
   UpToSeq: 1250,
   UnknownEnumValue: 'unheard-of',
+  UnknownRowId: 'no-such-round-row',
+  FirstRow: 0,
+  EmptySpendId: '',
+  Titles: Object.freeze({
+    ReadsOneRow: 'reads one round row and nothing for an unknown or deleted one',
+    FailStoresSpend: 'fail stores the spend it is given',
+    FailEmptySpend: 'a fail with an empty spend id is refused',
+    ChangedKeepsSpend: 'a row failed because her character changed keeps the spend it was given',
+  }),
+  ChangedSummary: Object.freeze({ fromSeq: 5, toSeq: 12, turnCount: 6, text: 'Lize hid the map under the pier.' }),
+  ChangedRewrite: Object.freeze({ turnCount: 7, text: 'Lize moved the map to the lighthouse.' }),
+  FailedSpend: Object.freeze({ stage: SpendStage.Mind, model: 'vendor/brain-round-model', costUsd: 0.0042 }),
   Finish: Object.freeze({
     proposals: Object.freeze([]),
     readFromSeq: 5,
@@ -4529,6 +4541,18 @@ function readBrainRecord(dbPath, statement, recordId) {
  */
 function assertTimestamp(value) {
   assert.equal(new Date(value).toISOString(), value);
+}
+
+/**
+ * @param {string} dbPath
+ * @param {string} rowId
+ * @param {string | null} spendId
+ * @returns {void}
+ * @throws {Error}
+ */
+function assertNoLongerMainWithSpend(dbPath, rowId, spendId) {
+  assertNoLongerMain(dbPath, rowId);
+  assert.equal(readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, rowId).spend_id, spendId);
 }
 
 /**
@@ -4870,6 +4894,140 @@ describe('SqliteStore brain rounds: lifecycle, read points and proposals', () =>
       assert.equal(store.startBrainRoundCharacter(queuedRow.id), false);
       assert.equal(store.failBrainRoundCharacter(runningRow.id, BRAIN_SUITE.FailMessage), false);
       assert.equal(store.finishBrainRoundCharacter(runningRow.id, BRAIN_SUITE.Finish), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(BRAIN_SUITE.Titles.ReadsOneRow, () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const { round, rows } = openBrainRound(store, campaignId, [world.lize]);
+      const [row] = rows;
+      assert.deepEqual(store.getBrainRoundCharacter(row.id), {
+        id: row.id,
+        roundId: round.id,
+        characterId: world.lize.id,
+        state: RoundCharacterState.Queued,
+        message: null,
+      });
+      store.startBrainRoundCharacter(row.id);
+      store.failBrainRoundCharacter(row.id, BRAIN_SUITE.FailMessage);
+      assert.deepEqual(store.getBrainRoundCharacter(row.id), {
+        id: row.id,
+        roundId: round.id,
+        characterId: world.lize.id,
+        state: RoundCharacterState.Failed,
+        message: BRAIN_SUITE.FailMessage,
+      });
+      assert.equal(store.getBrainRoundCharacter(BRAIN_SUITE.UnknownRowId), null);
+      assert.equal(store.deleteCharacter(campaignId, world.lize.id), true);
+      assert.equal(store.getBrainRoundCharacter(row.id), null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(BRAIN_SUITE.Titles.FailStoresSpend, () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const spend = store.recordSpend({ campaignId, ...BRAIN_SUITE.FailedSpend });
+      const { rows } = openBrainRound(store, campaignId, [world.lize, world.gamel]);
+      const [paidRow, freeRow] = rows;
+      store.startBrainRoundCharacter(paidRow.id);
+      store.startBrainRoundCharacter(freeRow.id);
+      assert.equal(store.failBrainRoundCharacter(freeRow.id, BRAIN_SUITE.FailMessage), true);
+      assert.equal(readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, freeRow.id).spend_id, null);
+      assert.equal(store.getLastBrainRound(campaignId).costUsd, null);
+      assert.equal(store.failBrainRoundCharacter(paidRow.id, BRAIN_SUITE.FailMessage, spend.id), true);
+      assert.equal(readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, paidRow.id).spend_id, spend.id);
+      assert.equal(store.getLastBrainRound(campaignId).costUsd, BRAIN_SUITE.FailedSpend.costUsd);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(BRAIN_SUITE.Titles.FailEmptySpend, () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const { rows } = openBrainRound(store, world.campaign.id, [world.lize]);
+      const row = rows[BRAIN_SUITE.FirstRow];
+      store.startBrainRoundCharacter(row.id);
+      assert.throws(
+        () => store.failBrainRoundCharacter(row.id, BRAIN_SUITE.FailMessage, BRAIN_SUITE.EmptySpendId),
+        RangeError,
+      );
+      assert.equal(readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, row.id).state, RoundCharacterState.Running);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(BRAIN_SUITE.Titles.ChangedKeepsSpend, () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const [archivePatch] = BRAIN_SUITE.LeavingPatches;
+      const expectedCost = BRAIN_SUITE.FailedSpend.costUsd;
+
+      const starting = openBrainRound(store, campaignId, [world.lize]);
+      store.updateCharacter(campaignId, lizeId, archivePatch);
+      const startingRow = starting.rows[BRAIN_SUITE.FirstRow];
+      assert.equal(store.startBrainRoundCharacter(startingRow.id), false);
+      assertNoLongerMainWithSpend(dbPath, startingRow.id, null);
+      store.updateCharacter(campaignId, lizeId, BRAIN_SUITE.ReturningPatch);
+      store.endBrainRound(starting.round.id, RoundState.Done);
+
+      const finishing = openRunningRows(store, campaignId, [world.lize]);
+      const finishSpend = store.recordSpend({ campaignId, ...BRAIN_SUITE.FailedSpend });
+      store.updateCharacter(campaignId, lizeId, archivePatch);
+      const finishingRow = finishing.rows[BRAIN_SUITE.FirstRow];
+      assert.equal(
+        store.finishBrainRoundCharacter(finishingRow.id, { ...BRAIN_SUITE.Finish, spendId: finishSpend.id }),
+        false,
+      );
+      assertNoLongerMainWithSpend(dbPath, finishingRow.id, finishSpend.id);
+      assert.equal(store.getLastBrainRound(campaignId).costUsd, expectedCost);
+      store.updateCharacter(campaignId, lizeId, BRAIN_SUITE.ReturningPatch);
+      store.endBrainRound(finishing.round.id, RoundState.Done);
+
+      const saving = openRunningRows(store, campaignId, [world.lize]);
+      const saveSpend = store.recordSpend({ campaignId, ...BRAIN_SUITE.FailedSpend });
+      store.updateCharacter(campaignId, lizeId, archivePatch);
+      const savingRow = saving.rows[BRAIN_SUITE.FirstRow];
+      assert.equal(
+        store.saveBrainSummary(savingRow.id, { ...BRAIN_SUITE.ChangedSummary, spendId: saveSpend.id }),
+        false,
+      );
+      assertNoLongerMainWithSpend(dbPath, savingRow.id, saveSpend.id);
+      assert.equal(store.getLastBrainRound(campaignId).costUsd, expectedCost);
+      store.updateCharacter(campaignId, lizeId, BRAIN_SUITE.ReturningPatch);
+      store.endBrainRound(saving.round.id, RoundState.Done);
+
+      const seeding = openRunningRows(store, campaignId, [world.lize]);
+      assert.equal(
+        store.saveBrainSummary(seeding.rows[BRAIN_SUITE.FirstRow].id, { ...BRAIN_SUITE.ChangedSummary, spendId: null }),
+        true,
+      );
+      store.endBrainRound(seeding.round.id, RoundState.Done);
+      const [stored] = store.loadBrainSummaries(lizeId);
+      const rewriting = openRunningRows(store, campaignId, [world.lize]);
+      const rewriteSpend = store.recordSpend({ campaignId, ...BRAIN_SUITE.FailedSpend });
+      store.updateCharacter(campaignId, lizeId, archivePatch);
+      const rewritingRow = rewriting.rows[BRAIN_SUITE.FirstRow];
+      assert.equal(
+        store.rewriteBrainSummary(rewritingRow.id, stored.id, { ...BRAIN_SUITE.ChangedRewrite, spendId: rewriteSpend.id }),
+        false,
+      );
+      assertNoLongerMainWithSpend(dbPath, rewritingRow.id, rewriteSpend.id);
+      assert.equal(store.getLastBrainRound(campaignId).costUsd, expectedCost);
     } finally {
       store.close();
     }

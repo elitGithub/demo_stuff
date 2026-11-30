@@ -347,9 +347,10 @@ Refused before the stream opens, as plain JSON:
 - nobody covered: 409, "Nothing new for any main character since the last round.";
 - a blank Brain round model: 409, "Brain round model is not configured.";
 - a Brain round model no provider serves: 409, with the availability message for that slot;
-- when a character this round will run needs a summary (she has a read point and more than N new turns, or an
-  out-of-date summary): a blank Scribe model, 409, "Scribe model is not configured."; a Scribe model no provider
-  serves, 409, with the availability message for that slot;
+- when a character this round will run is past her first round (she has a read point): a blank Scribe model, 409,
+  "Scribe model is not configured."; a Scribe model no provider serves, 409, with the availability message for that
+  slot. Any such round may need summaries (more than N new turns, an out-of-date summary, or a Brain round model
+  too small for N of her turns), so the Scribe model is required for all of them (operator, 2026-11-30);
 - a round already running for the campaign: 409, "A brain round is already running for this campaign."
 
 The route is added to the router's `isLlmRoute` list, so it sits in the `Llm` rate bucket.
@@ -445,6 +446,14 @@ User message:
   (`from_seq`, `to_seq`]; if they do not all fit beside the mandatory system message, the oldest of them are taken
   out until the rest fit. Whole turns only. Everything she witnessed in the window before the chosen turns is an
   older turn (see "How much a round reads").
+  - If not even her newest turn fits beside the mandatory system message, no request is sent: her row fails with
+    "{name}'s newest turn does not fit the Brain round model: turn {seq} needs about {n} tokens, {m} are left beside
+    her card and rules ({model}, context {c})." and her read point stays. The numbers are there so the operator can
+    find out why the model is unusable; the mandatory-prompt failure carries the same numbers (operator,
+    2026-11-30).
+  - A stored summary of hers that reaches into the chosen turns (a round stopped, then N raised) is kept whole:
+    the turns read in full start after it, and it is sent in `<earlier>`. Nothing is left out, read twice or paid
+    for twice (operator, 2026-11-30).
 - **Assembly order, stopping at the budget:**
   1. The system message is mandatory (the existing error applies if it alone does not fit, and fails her row).
   2. `<earlier>`: her stored summaries between her read point and the chosen turns, and the summaries rewritten
@@ -614,7 +623,9 @@ for, and the operator reads them in the Brain tab.
 **Spend:** a round request is recorded under the existing stage `mind`, whose label is already "Brain"; a summary
 request under the existing stage `scribe`. A new stage value would mean rebuilding `spend_log` in the operator's
 live database (the stage column has a CHECK). The cost of a round is the sum of the spend rows its round requests
-point to and of the summaries written during it; a summary written by a stopped round counts for that round.
+point to and of the summaries written during it; a summary written by a stopped round counts for that round. A
+character who fails after a paid request that stored nothing (an unusable round answer or summary answer) keeps
+that request's spend on her row, so it counts too (operator, 2026-11-30).
 
 ### Settings
 

@@ -108,7 +108,7 @@ export class SqliteStore {
           SELECT 1 FROM beats JOIN json_each(beats.witness_ids_json) AS witness
           WHERE beats.turn_id = turns.id AND witness.value = ?
         )`,
-    FailRoundCharacterSql: 'UPDATE brain_round_characters SET state = ?, message = ?, finished_at = ? WHERE id = ?',
+    FailRoundCharacterSql: 'UPDATE brain_round_characters SET state = ?, message = ?, spend_id = ?, finished_at = ? WHERE id = ?',
     BrainCastSql: 'FROM characters WHERE campaign_id = ? AND archived = 0 AND tier = ? AND is_player = 0',
     BrainCastOrderSql: 'ORDER BY name ASC, id ASC',
     /**
@@ -1488,7 +1488,7 @@ export class SqliteStore {
   startBrainRoundCharacter(rowId) {
     this.#validateNonEmptyString(rowId, 'rowId');
     return this.#runTransaction(() => {
-      if (this.#checkRoundCharacter(rowId, RoundCharacterState.Queued) === null) {
+      if (this.#checkRoundCharacter(rowId, RoundCharacterState.Queued, null) === null) {
         return false;
       }
       this.#db.prepare('UPDATE brain_round_characters SET state = ?, started_at = ? WHERE id = ?').run(
@@ -1504,19 +1504,24 @@ export class SqliteStore {
   /**
    * @param {string} rowId
    * @param {string} message
+   * @param {string | null} [spendId]
    * @returns {boolean}
    * @throws {RangeError}
    */
-  failBrainRoundCharacter(rowId, message) {
+  failBrainRoundCharacter(rowId, message, spendId = null) {
     this.#validateNonEmptyString(rowId, 'rowId');
     this.#validateNonEmptyString(message, 'message');
+    if (spendId !== null) {
+      this.#validateNonEmptyString(spendId, 'spendId');
+    }
     return this.#runTransaction(() => {
-      if (this.#checkRoundCharacter(rowId, RoundCharacterState.Running) === null) {
+      if (this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId) === null) {
         return false;
       }
       this.#db.prepare(SqliteStore.Settings.FailRoundCharacterSql).run(
         RoundCharacterState.Failed,
         message,
+        spendId,
         new Date().toISOString(),
         rowId,
       );
@@ -1571,7 +1576,7 @@ export class SqliteStore {
       this.#validateNonEmptyString(spendId, 'spendId');
     }
     return this.#runTransaction(() => {
-      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running);
+      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId);
       if (row === null) {
         return false;
       }
@@ -1702,6 +1707,28 @@ export class SqliteStore {
 
   /**
    * @param {string} rowId
+   * @returns {{id: string, roundId: string, characterId: string, state: string, message: string | null} | null}
+   * @throws {RangeError}
+   */
+  getBrainRoundCharacter(rowId) {
+    this.#validateNonEmptyString(rowId, 'rowId');
+    const row = this.#db.prepare(
+      'SELECT id, round_id, character_id, state, message FROM brain_round_characters WHERE id = ?',
+    ).get(rowId);
+    if (row === undefined) {
+      return null;
+    }
+    return {
+      id: row.id,
+      roundId: row.round_id,
+      characterId: row.character_id,
+      state: row.state,
+      message: row.message,
+    };
+  }
+
+  /**
+   * @param {string} rowId
    * @param {{fromSeq: number, toSeq: number, turnCount: number, text: string, spendId: string | null}} summary
    * @returns {boolean}
    * @throws {TypeError|RangeError|Error}
@@ -1724,7 +1751,7 @@ export class SqliteStore {
       this.#validateNonEmptyString(spendId, 'spendId');
     }
     return this.#runTransaction(() => {
-      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running);
+      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId);
       if (row === null) {
         return false;
       }
@@ -1770,7 +1797,7 @@ export class SqliteStore {
       this.#validateNonEmptyString(spendId, 'spendId');
     }
     return this.#runTransaction(() => {
-      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running);
+      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId);
       if (row === null) {
         return false;
       }
@@ -4040,9 +4067,10 @@ export class SqliteStore {
   /**
    * @param {string} rowId
    * @param {string} requiredState
+   * @param {string | null} spendId
    * @returns {{character_id: string, to_seq: number, campaign_id: string, name: string, tier: string, is_player: number, archived: number} | null}
    */
-  #checkRoundCharacter(rowId, requiredState) {
+  #checkRoundCharacter(rowId, requiredState, spendId) {
     const row = this.#db.prepare(
       `SELECT brain_round_characters.character_id AS character_id, brain_round_characters.to_seq AS to_seq,
               brain_rounds.campaign_id AS campaign_id, characters.name AS name, characters.tier AS tier,
@@ -4059,6 +4087,7 @@ export class SqliteStore {
       this.#db.prepare(SqliteStore.Settings.FailRoundCharacterSql).run(
         RoundCharacterState.Failed,
         SqliteStore.Settings.BrainMessages.noLongerMain(row.name),
+        spendId,
         new Date().toISOString(),
         rowId,
       );

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { BrainRoundAnswer } from '../src/brain/BrainRoundAnswer.mjs';
+import { BrainRoundEvent } from '../src/brain/BrainRoundEvent.mjs';
 import { BrainRoundRequest } from '../src/brain/BrainRoundRequest.mjs';
 import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { BrainStretches } from '../src/brain/BrainStretches.mjs';
@@ -38,6 +39,7 @@ import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
+import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
@@ -9380,6 +9382,8 @@ const PLAN_SUITE = Object.freeze({
   TurnText: 'The fire burned low.',
   SceneNumber: 1,
   FewTurns: 2,
+  ThreeTurns: 3,
+  MemoryDb: ':memory:',
   Status: Object.freeze({ NotFound: 404, Conflict: 409 }),
   Proposal: Object.freeze({
     action: ProposalAction.Add,
@@ -9439,18 +9443,21 @@ const PLAN_SUITE = Object.freeze({
     RoundRunning: 'refuses while a round is running',
     EveryCovered: 'plans every covered character in name order',
     ListedOnly: 'plans only the listed characters',
-    SecondRound: 'needs the Scribe from the second round on when more turns are new than a round reads',
+    SecondRound: 'needs the Scribe for every character past her first round',
+    ScribeBlankFewTurns: 'refuses a blank Scribe model for a second round with few new turns',
+    ScribeBlankMixed: 'needs the Scribe when any character is past her first round',
   }),
 });
 
 /**
- * @param {{models: Record<string, string>, unservedSlots: ReadonlyArray<string>}} options
- * @returns {ReturnType<typeof createWorldFixture> & {service: BrainRoundService}}
+ * @param {{models: Record<string, string>, unservedSlots: ReadonlyArray<string>, handlers?: Array<object | Function>, contextLengths?: Record<string, number | null>, dbPath?: string}} options
+ * @returns {ReturnType<typeof createWorldFixture> & {service: BrainRoundService, calls: Array<{payload: object, signal: AbortSignal | undefined}>, scribeService: ScribeService, modelAvailability: object, dbPath: string}}
  * @throws {Error}
  */
-function createRoundWorld({ models, unservedSlots }) {
+function createRoundWorld({ models, unservedSlots, handlers = [], contextLengths = {}, dbPath = PLAN_SUITE.MemoryDb }) {
   const world = createWorldFixture({
     models: { brainRound: PLAN_SUITE.BrainModel, scribe: PLAN_SUITE.ScribeModel, ...models },
+    dbPath,
   });
   const modelAvailability = {
     /**
@@ -9465,7 +9472,16 @@ function createRoundWorld({ models, unservedSlots }) {
         : PLAN_SUITE.Messages.blocked(campaignId, blockedSlot, includeOverrides);
     },
   };
-  return { ...world, service: new BrainRoundService({ store: world.store, modelAvailability }) };
+  const scripted = createScriptedClient(handlers, { store: world.store });
+  const scribeService = new ScribeService({ store: world.store });
+  const service = new BrainRoundService({
+    store: world.store,
+    client: scripted.client,
+    scribeService,
+    modelCatalog: createContextCatalog(contextLengths),
+    modelAvailability,
+  });
+  return { ...world, service, calls: scripted.calls, scribeService, modelAvailability, dbPath };
 }
 
 /**
@@ -9704,5 +9720,2180 @@ describe('BrainRoundService plan', () => {
       newTurns: SqliteStore.Settings.BrainRoundTurnsMin + 1,
       draft: false,
     }]);
+
+    const fewContext = createRoundWorld({ models: {}, unservedSlots: [] });
+    importSeenTurns(fewContext, suite.FewTurns, [fewContext.lize.id]);
+    completeRound(fewContext, [fewContext.lize.id], []);
+    importSeenTurns(fewContext, suite.ThreeTurns, [fewContext.lize.id]);
+    assert.equal(planRound(fewContext, null).needsScribe, true);
+  });
+
+  it(suite.Titles.ScribeBlankFewTurns, () => {
+    const context = createRoundWorld({ models: { scribe: suite.Blank }, unservedSlots: [] });
+    importSeenTurns(context, suite.FewTurns, [context.lize.id]);
+    completeRound(context, [context.lize.id], []);
+    importSeenTurns(context, suite.ThreeTurns, [context.lize.id]);
+    assertPlanRefused(() => planRound(context, null), suite.Status.Conflict, suite.Messages.ScribeModelMissing);
+  });
+
+  it(suite.Titles.ScribeBlankMixed, () => {
+    const context = createRoundWorld({ models: { scribe: suite.Blank }, unservedSlots: [] });
+    importSeenTurns(context, suite.FewTurns, [context.lize.id]);
+    completeRound(context, [context.lize.id], []);
+    importSeenTurns(context, suite.ThreeTurns, [context.lize.id, context.viola.id]);
+    const coverage = context.store.loadBrainCoverage(context.campaign.id);
+    const lizeItem = coverage.find((item) => item.characterId === context.lize.id);
+    const violaItem = coverage.find((item) => item.characterId === context.viola.id);
+    assert.deepEqual(
+      [lizeItem.covered, lizeItem.firstRound, violaItem.covered, violaItem.firstRound],
+      [true, false, true, true],
+    );
+    assertPlanRefused(() => planRound(context, null), suite.Status.Conflict, suite.Messages.ScribeModelMissing);
+    const mirror = createRoundWorld({ models: { scribe: suite.Blank }, unservedSlots: [] });
+    importSeenTurns(mirror, suite.FewTurns, [mirror.viola.id]);
+    completeRound(mirror, [mirror.viola.id], []);
+    importSeenTurns(mirror, suite.ThreeTurns, [mirror.lize.id, mirror.viola.id]);
+    const mirrorCoverage = mirror.store.loadBrainCoverage(mirror.campaign.id);
+    const mirrorLize = mirrorCoverage.find((item) => item.characterId === mirror.lize.id);
+    const mirrorViola = mirrorCoverage.find((item) => item.characterId === mirror.viola.id);
+    assert.deepEqual(
+      [mirrorLize.covered, mirrorLize.firstRound, mirrorViola.covered, mirrorViola.firstRound],
+      [true, true, true, false],
+    );
+    assertPlanRefused(() => planRound(mirror, null), suite.Status.Conflict, suite.Messages.ScribeModelMissing);
+  });
+});
+
+const RUN_SUITE = Object.freeze({
+  BrainModel: PLAN_SUITE.BrainModel,
+  ScribeModel: PLAN_SUITE.ScribeModel,
+  TempPrefix: 'worlds-brain-run-',
+  DbName: 'worlds.sqlite',
+  SceneNumber: 1,
+  None: 0,
+  One: 1,
+  Two: 2,
+  First: 0,
+  Second: 1,
+  Last: -1,
+  SystemIndex: 0,
+  UserIndex: 1,
+  ListLimit: 50,
+  StaleFlag: 1,
+  Limit: SqliteStore.Settings.BrainRoundTurnsDefault,
+  FirstRoundTurns: 5,
+  LongRoundTurns: 300,
+  ShortRoundTurns: 80,
+  SecondRoundTurns: 130,
+  SmallModelTurns: 30,
+  SplitTurns: 100,
+  ScribeFitTurns: 20,
+  MidRoundTurns: 70,
+  StoppedRoundTurns: 180,
+  FewNewTurns: 3,
+  OtherTurns: 5,
+  CallsAfterGiant: 3,
+  Space: ' ',
+  EmptyText: '',
+  Three: 3,
+  WideLimit: 100,
+  LongSummaryRepeat: 60,
+  LongTurnRepeat: 60,
+  FactCount: 40,
+  FactCategories: Object.freeze([
+    'trait', 'habit', 'like', 'dislike', 'goal', 'skill', 'possession', 'role', 'fear', 'secret',
+  ]),
+  FactPrefix: 'known detail number ',
+  FactSuffix: ' about the scout and the long road north',
+  TraceStart: 'start',
+  TraceEnd: 'end',
+  ReactionError: 'The listener failed.',
+  SceneDay: 1,
+  SceneName: 'Yard',
+  ArchivePatch: Object.freeze({ archived: true }),
+  People: Object.freeze({
+    NameOnlyCard: Object.freeze({ personalitySummary: 'Night courier.', speakingStyle: 'Whispered.' }),
+    NameOnly: 'Nightjar',
+    NameOnlySlug: 'nightjar',
+    NameOnlySubject: 'S8',
+    Unknown: 'Stranger',
+    Facts: Object.freeze({
+      Speaker: 'tends the lantern',
+      Witness: 'counts the coins',
+      Linked: 'rides the grey mare',
+      NameOnly: 'whistles at dawn',
+      Unknown: 'sells old maps',
+      Uninvolved: 'bakes bread at night',
+      Archived: 'keeps old letters',
+      SpeakerRelation: 'keeps his secrets close',
+    }),
+  }),
+  Http: Object.freeze({
+    Ok: 200,
+    FinishStop: 'stop',
+    Usage: Object.freeze({ prompt_tokens: 110, completion_tokens: 35, cost: 0.0011 }),
+    Headers: Object.freeze({ 'content-type': 'application/json' }),
+  }),
+  StaleSummaryId: 'stale-summary-of-lize',
+  Stamp: '2026-11-30T10:00:00.000Z',
+  ProviderStatus: 400,
+  GiantRepeat: 4000,
+  SpeakerName: 'Frost',
+  TurnPrefix: 'Event number ',
+  TurnSuffix: ' happened.',
+  GiantWord: 'endless ',
+  Marker: 'SECRET-LEDGER-MARKER-7731',
+  ProviderMessage: 'Provider refused the request.',
+  ProposalText: 'a warm bed',
+  EntryText: 'wants a quiet night',
+  RelationText: 'trusts him with the stores',
+  KnownFact: 'caravan scout',
+  UnknownFact: 'forges border seals',
+  FactCategory: 'role',
+  BookPosition: 0,
+  Summary: Object.freeze({
+    First: 'The caravan reached the ford.',
+    Second: 'The caravan crossed the ford.',
+    Third: 'The caravan made camp past the ford.',
+    Rewritten: 'The caravan turned back at the ford.',
+    LongOne: 'The caravan crossed the ford and Frost counted every crate twice while Lize watched the far bank for riders one.',
+    LongTwo: 'The caravan crossed the ford and Frost counted every crate twice while Lize watched the far bank for riders two.',
+  }),
+  SliceCut: 25,
+  WholeLimit: 81,
+  SeveralLimit: 150,
+  Answer: Object.freeze({
+    Hello: 'hello',
+    BadKind: 'nonsense',
+    BadAlias: 'e9',
+    EmptySummary: '<summary></summary>',
+  }),
+  Variants: Object.freeze([
+    Object.freeze({ extraTurns: 0, limit: null }),
+    Object.freeze({ extraTurns: 10, limit: null }),
+    Object.freeze({ extraTurns: 0, limit: 40 }),
+  ]),
+  Leavers: Object.freeze([
+    Object.freeze({ patch: Object.freeze({ archived: true }), deleted: false, makesPlayer: false }),
+    Object.freeze({ patch: Object.freeze({ tier: CharacterTier.Recurring }), deleted: false, makesPlayer: false }),
+    Object.freeze({ patch: Object.freeze({ isPlayer: true }), deleted: false, makesPlayer: true }),
+    Object.freeze({ patch: Object.freeze({}), deleted: true, makesPlayer: false }),
+  ]),
+  Sql: Object.freeze({
+    RowsOfCharacter: 'SELECT * FROM brain_round_characters WHERE character_id = ? ORDER BY rowid',
+    Stages: 'SELECT stage FROM spend_log ORDER BY rowid',
+    MarkStale: 'UPDATE brain_summaries SET stale = ? WHERE id = ?',
+    MoveStale: 'UPDATE brain_summaries SET stale = ?, from_seq = ?, to_seq = ? WHERE id = ?',
+    InsertStale: `INSERT INTO brain_summaries (
+      id, campaign_id, character_id, from_seq, to_seq, turn_count, text, stale, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    CountProposals: 'SELECT COUNT(*) AS total FROM brain_proposals WHERE character_id = ?',
+    TotalCost: 'SELECT SUM(cost_usd) AS total FROM spend_log',
+    SummarySpend: 'SELECT spend_id FROM brain_summaries WHERE id = ?',
+    SummarySpends: 'SELECT spend_id FROM brain_summaries WHERE character_id = ? ORDER BY from_seq',
+    SpendIds: 'SELECT id FROM spend_log ORDER BY rowid',
+    StageOfSpend: 'SELECT stage FROM spend_log WHERE id = ?',
+    SummaryStage: `SELECT spend_log.stage AS stage FROM brain_summaries
+      JOIN spend_log ON spend_log.id = brain_summaries.spend_id WHERE brain_summaries.character_id = ?`,
+    RowStage: `SELECT spend_log.stage AS stage FROM brain_round_characters
+      JOIN spend_log ON spend_log.id = brain_round_characters.spend_id
+      WHERE brain_round_characters.character_id = ? ORDER BY brain_round_characters.rowid`,
+  }),
+  Titles: Object.freeze({
+    FirstRound: 'first round reads the newest turns and writes no summary',
+    SecondRound: 'second round summarises older turns oldest first',
+    SmallModel: 'a small round model reads fewer turns and summarises the rest',
+    UnknownContext: 'an unknown context length still reads at most the limit',
+    SplitStretch: 'a stretch too big for the Scribe model is split',
+    GiantTurn: 'one turn too big for the Scribe model fails her with its number',
+    AloneBox: 'a box another character witnessed alone never reaches her',
+    FailedSummary: 'a failed summary fails her alone and keeps the stored ones',
+    StoppedRound: 'a stopped round writes only the missing summaries when run again',
+    StaleRevised: 'an out-of-date summary behind her read point is rewritten and sent as revised',
+    StaleDeleted: 'an out-of-date summary with no turn of hers left is deleted',
+    StaleOnly: 'a character with only an out-of-date summary gets no witnessed block',
+    FailingNext: 'a failing character does not stop the next',
+    NothingUsable: 'nothing usable fails her and keeps her read point',
+    NoneAlone: 'none alone finishes with no proposals',
+    Truncated: 'a truncated answer is kept and marked',
+    DroppedTags: 'dropped tags are counted on the row',
+    AbortBetween: 'an abort between characters ends the round interrupted',
+    AbortDuring: 'an abort during a request ends the round interrupted',
+    ChangedDuring: 'a character who changed during her request stores nothing',
+    SpendStages: 'spend rows carry their stage and are linked',
+    NoSceneHeader: 'the round story state has no scene header and no unknown fact',
+    EventOrder: 'events come in order for two characters',
+    NoDatabaseId: 'no database id reaches a request',
+    PlanRefusal: 'a refusal from plan creates no round',
+    Untouched: 'a round leaves turns and the book unchanged',
+    NewestTooBig: 'a newest turn too big for the round model fails her before anything is paid',
+    MandatoryTooBig: 'a mandatory prompt too big for the round model fails her',
+    StoredOverlap: 'a summary stored by a stopped round is sent whole and the full read starts after it',
+    FailedPaid: 'a failed paid request counts in the round cost',
+    ChangedPaid: 'a character changed during her paid request still counts in the round cost',
+    EmptySummaryPaid: 'a summary answer with no usable line counts in the round cost',
+    SliceBudget: 'the round request never goes over the round budget',
+    AbortBeforeStart: 'an abort before a character starts emits nothing more',
+    PlainError: 'an error that is not an abort ends the round interrupted and is rethrown',
+    ChangedWaiting: 'a character changed while she waits is not started',
+    SummaryEvents: 'summary events count the summaries written',
+    ChangedInSummary: 'a character changed during a summary call stores nothing more',
+    StaleTooLong: 'an out-of-date summary that no longer fits the Scribe model fails her',
+    FirstThatDoesNotFit: 'earlier and witnessed stop at the first item that does not fit',
+    StoryPeople: 'the story state covers the people of the sent turns and of her relationships',
+    WrapperGap: 'a newest turn that fits only without its wrapper fails her before anything is paid',
+    NoNegativeLeft: 'the newest-turn message never shows a negative count',
+    OverlapWhole: 'a summary ending at the first chosen turn is sent whole',
+    OverlapSeveral: 'the full read starts after the last of several overlapping summaries',
+    SpendNotAttached: 'a summary spend is not attached again when the round request then fails',
+    ChangedFailedPaid: 'a character changed during a paid request that then fails keeps that spend',
+    SliceWithEarlier: 'the story state is measured with earlier summaries in a second round',
+  }),
+});
+
+/**
+ * @param {number} seq
+ * @returns {string}
+ */
+function runTurnText(seq) {
+  return `${RUN_SUITE.TurnPrefix}${seq}${RUN_SUITE.TurnSuffix}`;
+}
+
+/**
+ * @param {number} firstSeq
+ * @param {number} count
+ * @returns {number[]}
+ */
+function seqRange(firstSeq, count) {
+  return [...Array(count).keys()].map((offset) => firstSeq + offset);
+}
+
+/**
+ * @param {number} firstSeq
+ * @param {number} lastSeq
+ * @returns {string}
+ */
+function runLines(firstSeq, lastSeq) {
+  return seqRange(firstSeq, lastSeq - firstSeq + RUN_SUITE.One)
+    .map((seq) => `${RUN_SUITE.SpeakerName}${HistoryWindow.Settings.SpeakerSeparator}${runTurnText(seq)}`)
+    .join(HistoryWindow.Settings.LineSeparator);
+}
+
+/**
+ * @param {number} firstSeq
+ * @param {number} count
+ * @returns {{fromSeq: number, toSeq: number, turnCount: number}}
+ */
+function seqSpan(firstSeq, count) {
+  return { fromSeq: firstSeq, toSeq: firstSeq + count - RUN_SUITE.One, turnCount: count };
+}
+
+/**
+ * @param {ReadonlyArray<{fromSeq: number, toSeq: number, turnCount: number}>} summaries
+ * @returns {Array<{fromSeq: number, toSeq: number, turnCount: number}>}
+ */
+function spansOf(summaries) {
+  return summaries.map(({ fromSeq, toSeq, turnCount }) => ({ fromSeq, toSeq, turnCount }));
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @returns {number}
+ * @throws {Error}
+ */
+function newestSeq(context) {
+  const newest = context.store.listTurns(context.campaign.id, { limit: RUN_SUITE.One }).items;
+  return newest.length === RUN_SUITE.None ? RUN_SUITE.None : newest[RUN_SUITE.First].seq;
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {{count: number, witnessIds: ReadonlyArray<string>, textFor?: (seq: number) => string, extraBeat?: ((seq: number) => object) | null}} options
+ * @returns {{firstSeq: number, lastSeq: number}}
+ * @throws {Error}
+ */
+function playTurns(context, { count, witnessIds, textFor = runTurnText, extraBeat = null }) {
+  const firstSeq = newestSeq(context) + RUN_SUITE.One;
+  context.store.importTurns(context.campaign.id, seqRange(firstSeq, count).map((seq) => ({
+    role: TurnRole.Assistant,
+    rawText: textFor(seq),
+    sceneNumber: RUN_SUITE.SceneNumber,
+    beats: [
+      {
+        speakerType: SpeakerType.Character,
+        characterId: context.frost.id,
+        speakerName: context.frost.name,
+        text: textFor(seq),
+        witnessIds,
+      },
+      ...(extraBeat === null ? [] : [extraBeat(seq)]),
+    ],
+  })));
+  return { firstSeq, lastSeq: firstSeq + count - RUN_SUITE.One };
+}
+
+/**
+ * @returns {{text: string}}
+ */
+function answerNone() {
+  return { text: `<${BrainRoundRequest.Settings.AnswerTag.None}/>` };
+}
+
+/**
+ * @param {string} line
+ * @returns {{text: string}}
+ */
+function answerSummary(line) {
+  const tag = BrainSummaryRequest.Settings.Tag.Summary;
+  return { text: `<${tag}>${line}</${tag}>` };
+}
+
+/**
+ * @param {string} kind
+ * @param {string} text
+ * @returns {string}
+ */
+function addTag(kind, text) {
+  const settings = BrainRoundRequest.Settings;
+  return `<${settings.AnswerTag.Add} ${settings.Attr.Kind}="${kind}">${text}</${settings.AnswerTag.Add}>`;
+}
+
+/**
+ * @param {() => void | Promise<void>} action
+ * @param {string} text
+ * @returns {() => Promise<Response>}
+ */
+function actingAnswer(action, text) {
+  /**
+   * @returns {Promise<Response>}
+   * @throws {Error}
+   */
+  const answer = async () => {
+    await action();
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: text }, finish_reason: RUN_SUITE.Http.FinishStop }],
+        usage: RUN_SUITE.Http.Usage,
+      }),
+      { status: RUN_SUITE.Http.Ok, headers: RUN_SUITE.Http.Headers },
+    );
+  };
+  return answer;
+}
+
+/**
+ * @param {((eventName: string, payload: object) => void) | null} [reaction]
+ * @returns {{events: Array<{name: string, payload: object}>, emit: (eventName: string, payload: object) => Promise<void>}}
+ */
+function createEventLog(reaction = null) {
+  const events = [];
+  return {
+    events,
+    /**
+     * @param {string} eventName
+     * @param {object} payload
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async emit(eventName, payload) {
+      events.push({ name: eventName, payload });
+      if (reaction !== null) {
+        reaction(eventName, payload);
+      }
+    },
+  };
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {string} statement
+ * @param {...unknown} parameters
+ * @returns {Array<Record<string, unknown>>}
+ * @throws {Error}
+ */
+function readRaw(context, statement, ...parameters) {
+  const rawDb = new DatabaseSync(context.dbPath);
+  try {
+    return rawDb.prepare(statement).all(...parameters).map((row) => ({ ...row }));
+  } finally {
+    rawDb.close();
+  }
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {string} statement
+ * @param {...unknown} parameters
+ * @returns {void}
+ * @throws {Error}
+ */
+function writeRaw(context, statement, ...parameters) {
+  const rawDb = new DatabaseSync(context.dbPath);
+  try {
+    rawDb.prepare(statement).run(...parameters);
+  } finally {
+    rawDb.close();
+  }
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {string} characterId
+ * @returns {Record<string, unknown> | undefined}
+ * @throws {Error}
+ */
+function latestRow(context, characterId) {
+  return readRaw(context, RUN_SUITE.Sql.RowsOfCharacter, characterId).at(RUN_SUITE.Last);
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @returns {string[]}
+ * @throws {Error}
+ */
+function stageList(context) {
+  return readRaw(context, RUN_SUITE.Sql.Stages).map((row) => row.stage);
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {string} characterId
+ * @returns {number}
+ * @throws {Error}
+ */
+function countProposals(context, characterId) {
+  return Number(readRaw(context, RUN_SUITE.Sql.CountProposals, characterId)[RUN_SUITE.First].total);
+}
+
+/**
+ * @param {{payload: {messages: Array<{content: string}>}}} call
+ * @returns {string}
+ */
+function userContent(call) {
+  return call.payload.messages[RUN_SUITE.UserIndex].content;
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {{characterIds?: ReadonlyArray<string> | null, signal?: AbortSignal | null, emit?: ((eventName: string, payload: object) => Promise<void>) | null}} [options]
+ * @returns {ReturnType<BrainRoundService['run']>}
+ * @throws {Error}
+ */
+function runRound(context, { characterIds = null, signal = null, emit = null } = {}) {
+  return context.service.run({ campaignId: context.campaign.id, characterIds, signal, emit });
+}
+
+/**
+ * @param {Omit<Parameters<typeof createRoundWorld>[0], 'models' | 'unservedSlots' | 'dbPath'>} options
+ * @param {(context: ReturnType<typeof createRoundWorld>) => Promise<void>} body
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function withRunWorld(options, body) {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), RUN_SUITE.TempPrefix));
+  const context = createRoundWorld({
+    models: {},
+    unservedSlots: [],
+    ...options,
+    dbPath: path.join(tempDir, RUN_SUITE.DbName),
+  });
+  try {
+    await body(context);
+  } finally {
+    context.store.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {string} model
+ * @param {number | null} contextLength
+ * @returns {ReturnType<typeof RequestBudget.create>}
+ * @throws {Error}
+ */
+function budgetFor(context, model, contextLength) {
+  return RequestBudget.create({
+    contextLength,
+    replyReserve: DEFAULT_REPLY_RESERVE,
+    charsPerToken: RequestBudget.charsPerToken({ store: context.store, model }),
+  });
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {string} model
+ * @returns {ReturnType<typeof RequestBudget.create>}
+ * @throws {Error}
+ */
+function unlimitedBudget(context, model) {
+  return budgetFor(context, model, null);
+}
+
+/**
+ * @param {ReturnType<typeof RequestBudget.create>} budget
+ * @param {ReadonlyArray<{content: string}>} messages
+ * @returns {number}
+ * @throws {TypeError}
+ */
+function tokensOfMessages(budget, messages) {
+  return messages.reduce((total, message) => total + budget.estimate(message.content), RUN_SUITE.None);
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {number} firstSeq
+ * @param {number} lastSeq
+ * @returns {number}
+ * @throws {Error}
+ */
+function summaryContextFor(context, firstSeq, lastSeq) {
+  const messages = BrainSummaryRequest.buildMessages({ name: context.lize.name, turnsText: runLines(firstSeq, lastSeq) });
+  return tokensOfMessages(unlimitedBudget(context, RUN_SUITE.ScribeModel), messages) + DEFAULT_REPLY_RESERVE;
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @returns {Promise<{summary: object, lastSeq: number}>}
+ * @throws {Error}
+ */
+async function playTwoRounds(context) {
+  playTurns(context, { count: RUN_SUITE.FirstRoundTurns, witnessIds: [context.lize.id] });
+  await runRound(context);
+  const mid = playTurns(context, { count: RUN_SUITE.MidRoundTurns, witnessIds: [context.lize.id] });
+  await runRound(context);
+  const [summary] = context.store.loadBrainSummaries(context.lize.id);
+  return { summary, lastSeq: mid.lastSeq };
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @returns {Array<object>}
+ * @throws {Error}
+ */
+function listEveryTurn(context) {
+  const turns = [];
+  let beforeSeq = null;
+  do {
+    const page = context.store.listTurns(context.campaign.id, { limit: RUN_SUITE.ListLimit, beforeSeq });
+    turns.push(...page.items);
+    beforeSeq = page.nextCursor;
+  } while (beforeSeq !== null);
+  return turns;
+}
+
+/**
+ * @param {{payload: {messages: Array<{content: string}>}}} call
+ * @param {string} tag
+ * @returns {string | null}
+ * @throws {Error}
+ */
+function tagBody(call, tag) {
+  const found = TagReader.read(userContent(call), tag);
+  return found.length === RUN_SUITE.None ? null : found[RUN_SUITE.First].body.trim();
+}
+
+/**
+ * @param {string} line
+ * @returns {number}
+ * @throws {TypeError}
+ */
+function seqOfLine(line) {
+  const afterPrefix = line.split(RUN_SUITE.TurnPrefix)[RUN_SUITE.Second];
+  return Number(afterPrefix.split(RUN_SUITE.Space)[RUN_SUITE.First]);
+}
+
+/**
+ * @param {string} text
+ * @returns {string}
+ */
+function lineOfTurn(text) {
+  return `${RUN_SUITE.SpeakerName}${HistoryWindow.Settings.SpeakerSeparator}${text}`;
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {{id: string}} character
+ * @param {ReturnType<typeof RequestBudget.create>} budget
+ * @param {{earlier?: ReadonlyArray<object>, witnessed?: string}} [parts]
+ * @returns {number}
+ * @throws {Error}
+ */
+function roundTokens(context, character, budget, { earlier = [], witnessed = RUN_SUITE.EmptyText } = {}) {
+  const record = context.store.getCharacter(context.campaign.id, character.id);
+  const messages = BrainRoundRequest.buildMessages({
+    campaign: context.store.getCampaign(context.campaign.id),
+    character: record,
+    card: record.card,
+    entries: [],
+    draft: false,
+    storyState: RUN_SUITE.EmptyText,
+    earlier,
+    witnessed,
+  }).messages;
+  return tokensOfMessages(budget, messages);
+}
+
+/**
+ * @returns {{events: Array<{name: string, payload: object}>, trace: string[], emit: (eventName: string, payload: object) => Promise<void>}}
+ */
+function createTracedEventLog() {
+  const events = [];
+  const trace = [];
+  return {
+    events,
+    trace,
+    /**
+     * @param {string} eventName
+     * @param {object} payload
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async emit(eventName, payload) {
+      trace.push(RUN_SUITE.TraceStart);
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      events.push({ name: eventName, payload });
+      trace.push(RUN_SUITE.TraceEnd);
+    },
+  };
+}
+
+/**
+ * @param {{context: ReturnType<typeof createRoundWorld> | null}} holder
+ * @param {(context: ReturnType<typeof createRoundWorld>) => {id: string}} pick
+ * @returns {() => void}
+ */
+function archiveAction(holder, pick) {
+  /**
+   * @returns {void}
+   * @throws {Error}
+   */
+  const archive = () => {
+    holder.context.store.updateCharacter(holder.context.campaign.id, pick(holder.context).id, RUN_SUITE.ArchivePatch);
+  };
+  return archive;
+}
+
+/**
+ * @param {object} log
+ * @param {{scribeSubjectId: string | null, name: string, aliases: ReadonlyArray<string>}} person
+ * @returns {string}
+ * @throws {Error}
+ */
+function addBookSubject(log, person) {
+  const synced = ScribeLogCore.syncCharacterSubject(log, ScribeReplay.run(log, []), {
+    subjectId: person.scribeSubjectId,
+    name: person.name,
+    aliases: person.aliases,
+    kind: ScribeCategory.SubjectKinds.Character,
+  });
+  return synced.subjectId;
+}
+
+/**
+ * @param {object} log
+ * @param {{subjectId: string, category: string, text: string, targetId?: string | null}} fact
+ * @returns {void}
+ * @throws {Error}
+ */
+function addBookFact(log, { subjectId, category, text, targetId = null }) {
+  ScribeLogCore.rule(log, ScribeReplay.run(log, []), {
+    type: ScribeLogCore.Ruling.AddFact,
+    subject: subjectId,
+    category,
+    target: targetId,
+    text,
+    hidden: false,
+    cite: null,
+    position: RUN_SUITE.BookPosition,
+  });
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @param {object} log
+ * @returns {void}
+ * @throws {Error}
+ */
+function saveBook(context, log) {
+  context.store.saveScribeBook(context.campaign.id, {
+    bookJson: JSON.stringify(log),
+    lastTurnSeq: RUN_SUITE.None,
+    dirty: false,
+  });
+}
+
+/**
+ * @param {{turns: ReadonlyArray<{id: string, seq: number}>, messages: ReadonlyArray<{id: string, fingerprint: string}>}} loaded
+ * @param {object} log
+ * @returns {object}
+ * @throws {Error}
+ */
+function replayLoaded(loaded, log) {
+  const order = loaded.turns.map((turn) => ({ id: turn.id, position: turn.seq }));
+  const fingerprints = new Map(loaded.messages.map((message) => [message.id, message.fingerprint]));
+  return ScribeReplay.run(log, order, null, fingerprints, null, null, loaded.messages);
+}
+
+/**
+ * @param {ReturnType<typeof createRoundWorld>} context
+ * @returns {void}
+ * @throws {Error}
+ */
+function prepareFactWorld(context) {
+  const { frost, lize, viola } = context;
+  const log = ScribeLogCore.create();
+  const frostSubject = addBookSubject(log, frost);
+  addBookSubject(log, lize);
+  addBookSubject(log, viola);
+  for (const index of seqRange(RUN_SUITE.None, RUN_SUITE.FactCount)) {
+    addBookFact(log, {
+      subjectId: frostSubject,
+      category: RUN_SUITE.FactCategories.at(index % RUN_SUITE.FactCategories.length),
+      text: `${RUN_SUITE.FactPrefix}${index}${RUN_SUITE.FactSuffix}`,
+    });
+  }
+  saveBook(context, log);
+  playTurns(context, { count: RUN_SUITE.FirstRoundTurns, witnessIds: [lize.id] });
+}
+
+/**
+ * @param {number} limit
+ * @returns {Promise<{row: Record<string, unknown>, played: {firstSeq: number, lastSeq: number}, kept: Array<{toSeq: number, turnCount: number}>}>}
+ * @throws {Error}
+ */
+async function rerunAfterStoppedSummaries(limit) {
+  const suite = RUN_SUITE;
+  const controller = new AbortController();
+  const handlers = [
+    answerNone(),
+    answerSummary(suite.Summary.First),
+    answerSummary(suite.Summary.Second),
+    actingAnswer(() => controller.abort(), suite.Summary.Third),
+    answerNone(),
+  ];
+  let outcome = null;
+  await withRunWorld({ handlers }, async (context) => {
+    const { lize } = context;
+    playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+    await runRound(context);
+    const played = playTurns(context, { count: suite.StoppedRoundTurns, witnessIds: [lize.id] });
+    const stopped = await runRound(context, { signal: controller.signal });
+    assert.equal(stopped.state, RoundState.Interrupted);
+    const kept = context.store.loadBrainSummaries(lize.id);
+    assert.deepEqual(spansOf(kept), [
+      seqSpan(played.firstSeq, suite.Limit),
+      seqSpan(played.firstSeq + suite.Limit, suite.Limit),
+    ]);
+    context.store.updateSettings({ brainRoundTurns: limit });
+    const callsBefore = context.calls.length;
+    const rerun = await runRound(context);
+    assert.equal(rerun.state, RoundState.Done);
+    const rerunCalls = context.calls.slice(callsBefore);
+    assert.deepEqual(rerunCalls.map((call) => call.payload.model), [suite.BrainModel]);
+    const settings = BrainRoundRequest.Settings;
+    assert.equal(
+      tagBody(rerunCalls[suite.First], settings.Tag.Earlier),
+      kept.map((summary) => summary.text).join(settings.SectionSeparator),
+    );
+    const keptEnd = kept.at(suite.Last).toSeq;
+    assert.equal(tagBody(rerunCalls[suite.First], settings.Tag.Witnessed), runLines(keptEnd + suite.One, played.lastSeq));
+    outcome = { row: latestRow(context, lize.id), played, kept };
+  });
+  return outcome;
+}
+
+/**
+ * @param {number | null} contextLength
+ * @returns {Promise<{sentTokens: number, earlier: string | null}>}
+ * @throws {Error}
+ */
+async function runFactsSecondRound(contextLength) {
+  const suite = RUN_SUITE;
+  const contextLengths = {};
+  const handlers = [
+    answerNone(),
+    answerSummary(suite.Summary.LongOne),
+    answerSummary(suite.Summary.LongTwo),
+    answerNone(),
+  ];
+  let outcome = null;
+  await withRunWorld({ handlers, contextLengths }, async (context) => {
+    prepareFactWorld(context);
+    await runRound(context);
+    playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [context.lize.id] });
+    if (contextLength !== null) {
+      contextLengths[suite.BrainModel] = contextLength;
+    }
+    await runRound(context);
+    const request = context.calls.at(suite.Last);
+    outcome = {
+      sentTokens: tokensOfMessages(unlimitedBudget(context, suite.BrainModel), request.payload.messages),
+      earlier: tagBody(request, BrainRoundRequest.Settings.Tag.Earlier),
+    };
+  });
+  return outcome;
+}
+
+describe('BrainRoundService run', () => {
+  const suite = RUN_SUITE;
+
+  it(suite.Titles.FirstRound, async () => {
+    await withRunWorld({ handlers: [answerNone()] }, async (context) => {
+      const played = playTurns(context, { count: suite.LongRoundTurns, witnessIds: [context.lize.id] });
+      const outcome = await runRound(context);
+      assert.equal(outcome.state, RoundState.Done);
+      assert.equal(context.calls.length, suite.One);
+      assert.deepEqual(stageList(context), [SpendStage.Mind]);
+      assert.deepEqual(context.store.loadBrainSummaries(context.lize.id), []);
+      const row = latestRow(context, context.lize.id);
+      assert.equal(row.state, RoundCharacterState.Done);
+      assert.equal(row.read_turns, suite.Limit);
+      assert.equal(row.summarised_turns, suite.None);
+      assert.equal(row.skipped_turns, suite.LongRoundTurns - suite.Limit);
+      assert.equal(row.read_from_seq, played.lastSeq - suite.Limit + suite.One);
+      assert.equal(row.read_to_seq, played.lastSeq);
+      assert.equal(context.store.getBrainReadSeq(context.lize.id), played.lastSeq);
+    });
+  });
+
+  it(suite.Titles.SecondRound, async () => {
+    const handlers = [answerNone(), answerSummary(suite.Summary.First), answerSummary(suite.Summary.Second), answerNone()];
+    await withRunWorld({ handlers }, async (context) => {
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [context.lize.id] });
+      await runRound(context);
+      const newer = playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [context.lize.id] });
+      await runRound(context);
+      assert.deepEqual(
+        context.calls.slice(suite.One).map((call) => call.payload.model),
+        [suite.ScribeModel, suite.ScribeModel, suite.BrainModel],
+      );
+      assert.deepEqual(stageList(context), [SpendStage.Mind, SpendStage.Scribe, SpendStage.Scribe, SpendStage.Mind]);
+      const older = suite.SecondRoundTurns - suite.Limit;
+      assert.deepEqual(spansOf(context.store.loadBrainSummaries(context.lize.id)), [
+        seqSpan(newer.firstSeq, suite.Limit),
+        seqSpan(newer.firstSeq + suite.Limit, older - suite.Limit),
+      ]);
+      const request = userContent(context.calls.at(suite.Last));
+      const firstAt = request.indexOf(suite.Summary.First);
+      const secondAt = request.indexOf(suite.Summary.Second);
+      assert.ok(firstAt >= suite.None);
+      assert.ok(firstAt < secondAt);
+      const witnessed = TagReader.read(request, BrainRoundRequest.Settings.Tag.Witnessed)[suite.First].body.trim();
+      assert.equal(witnessed, runLines(newer.lastSeq - suite.Limit + suite.One, newer.lastSeq));
+      for (const call of context.calls) {
+        assert.equal(call.payload.max_tokens, DEFAULT_REPLY_RESERVE);
+      }
+    });
+  });
+
+  it(suite.Titles.SmallModel, async () => {
+    const contextLengths = {};
+    const handlers = [answerNone(), answerSummary(suite.Summary.First), answerSummary(suite.Summary.Second), answerNone()];
+    await withRunWorld({ handlers, contextLengths }, async (context) => {
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [context.lize.id] });
+      await runRound(context);
+      const newer = playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [context.lize.id] });
+      const brainBudget = unlimitedBudget(context, suite.BrainModel);
+      const witnessedUsedTokens = roundTokens(context, context.lize, brainBudget, {
+        witnessed: BrainRoundService.Settings.MeasureText,
+      });
+      const fitting = brainBudget.estimate(runLines(newer.lastSeq - suite.SmallModelTurns + suite.One, newer.lastSeq));
+      const oneMore = brainBudget.estimate(runLines(newer.lastSeq - suite.SmallModelTurns, newer.lastSeq));
+      assert.ok(oneMore > fitting);
+      contextLengths[suite.BrainModel] = witnessedUsedTokens + fitting + DEFAULT_REPLY_RESERVE;
+      await runRound(context);
+      const older = suite.SecondRoundTurns - suite.SmallModelTurns;
+      assert.deepEqual(spansOf(context.store.loadBrainSummaries(context.lize.id)), [
+        seqSpan(newer.firstSeq, suite.Limit),
+        seqSpan(newer.firstSeq + suite.Limit, older - suite.Limit),
+      ]);
+      const row = latestRow(context, context.lize.id);
+      assert.equal(row.state, RoundCharacterState.Done);
+      assert.equal(row.read_turns + row.skipped_turns, suite.SmallModelTurns);
+      assert.equal(row.summarised_turns, older);
+      const witnessedBody = tagBody(context.calls.at(suite.Last), BrainRoundRequest.Settings.Tag.Witnessed);
+      const witnessedLines = witnessedBody.split(HistoryWindow.Settings.LineSeparator);
+      assert.equal(row.read_from_seq, seqOfLine(witnessedLines[suite.First]));
+      assert.equal(row.read_to_seq, seqOfLine(witnessedLines.at(suite.Last)));
+      assert.equal(witnessedBody, runLines(row.read_from_seq, row.read_to_seq));
+    });
+  });
+
+  it(suite.Titles.UnknownContext, async () => {
+    await withRunWorld({ handlers: [answerNone()] }, async (context) => {
+      playTurns(context, { count: suite.ShortRoundTurns, witnessIds: [context.lize.id] });
+      await runRound(context);
+      const row = latestRow(context, context.lize.id);
+      assert.equal(row.read_turns, suite.Limit);
+      assert.equal(row.skipped_turns, suite.ShortRoundTurns - suite.Limit);
+    });
+  });
+
+  it(suite.Titles.SplitStretch, async () => {
+    const contextLengths = {};
+    const handlers = [
+      answerNone(),
+      answerSummary(suite.Summary.First),
+      answerSummary(suite.Summary.Second),
+      answerSummary(suite.Summary.Third),
+      answerNone(),
+    ];
+    await withRunWorld({ handlers, contextLengths }, async (context) => {
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [context.lize.id] });
+      await runRound(context);
+      const newer = playTurns(context, { count: suite.SplitTurns, witnessIds: [context.lize.id] });
+      contextLengths[suite.ScribeModel] = summaryContextFor(
+        context,
+        newer.firstSeq,
+        newer.firstSeq + suite.ScribeFitTurns - suite.One,
+      );
+      await runRound(context);
+      const older = suite.SplitTurns - suite.Limit;
+      assert.deepEqual(spansOf(context.store.loadBrainSummaries(context.lize.id)), [
+        seqSpan(newer.firstSeq, suite.ScribeFitTurns),
+        seqSpan(newer.firstSeq + suite.ScribeFitTurns, suite.ScribeFitTurns),
+        seqSpan(newer.firstSeq + suite.Two * suite.ScribeFitTurns, older - suite.Two * suite.ScribeFitTurns),
+      ]);
+    });
+  });
+
+  it(suite.Titles.GiantTurn, async () => {
+    const contextLengths = {};
+    const handlers = [answerNone(), answerNone(), answerNone()];
+    await withRunWorld({ handlers, contextLengths }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      await runRound(context);
+      const giantSeq = newestSeq(context) + suite.One;
+      const giantText = suite.GiantWord.repeat(suite.GiantRepeat);
+      const lizeTurns = playTurns(context, {
+        count: suite.SplitTurns,
+        witnessIds: [lize.id],
+        textFor: (seq) => (seq === giantSeq ? giantText : runTurnText(seq)),
+      });
+      playTurns(context, { count: suite.FewNewTurns, witnessIds: [viola.id] });
+      contextLengths[suite.ScribeModel] = summaryContextFor(
+        context,
+        lizeTurns.firstSeq + suite.One,
+        lizeTurns.firstSeq + suite.ScribeFitTurns,
+      );
+      const log = createEventLog();
+      await runRound(context, { emit: log.emit });
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, BrainRoundService.Settings.Messages.tooLong(giantSeq));
+      assert.equal(context.calls.length, suite.CallsAfterGiant);
+      assert.equal(context.store.getBrainReadSeq(lize.id), suite.FirstRoundTurns);
+      assert.equal(latestRow(context, viola.id).state, RoundCharacterState.Done);
+      assert.ok(log.events.some((event) => event.name === BrainRoundEvent.CharacterFailed
+        && event.payload.message === row.message));
+    });
+  });
+
+  it(suite.Titles.AloneBox, async () => {
+    const handlers = [answerNone(), answerSummary(suite.Summary.First), answerNone()];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context, { characterIds: [lize.id] });
+      /**
+       * @returns {object}
+       */
+      const secretBeat = () => ({
+        speakerType: SpeakerType.Character,
+        characterId: viola.id,
+        speakerName: viola.name,
+        text: suite.Marker,
+        witnessIds: [viola.id],
+      });
+      const newer = playTurns(context, {
+        count: suite.SplitTurns,
+        witnessIds: [lize.id],
+        extraBeat: secretBeat,
+      });
+      const callsBefore = context.calls.length;
+      await runRound(context, { characterIds: [lize.id] });
+      const roundCalls = context.calls.slice(callsBefore);
+      assert.equal(roundCalls.length, suite.Two);
+      assert.equal(JSON.stringify(roundCalls.map((call) => call.payload.messages)).includes(suite.Marker), false);
+      assert.equal(
+        userContent(roundCalls.at(suite.Last)).includes(runTurnText(newer.lastSeq)),
+        true,
+      );
+    });
+  });
+
+  it(suite.Titles.FailedSummary, async () => {
+    const handlers = [
+      answerNone(),
+      answerNone(),
+      answerSummary(suite.Summary.First),
+      { text: suite.Answer.EmptySummary },
+      answerNone(),
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      await runRound(context);
+      const newer = playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [lize.id] });
+      playTurns(context, { count: suite.FewNewTurns, witnessIds: [viola.id] });
+      await runRound(context);
+      assert.deepEqual(spansOf(context.store.loadBrainSummaries(lize.id)), [seqSpan(newer.firstSeq, suite.Limit)]);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, BrainRoundService.Settings.Messages.olderTurnsFailed(lize.name));
+      assert.equal(context.store.getBrainReadSeq(lize.id), suite.FirstRoundTurns);
+      assert.equal(latestRow(context, viola.id).state, RoundCharacterState.Done);
+    });
+  });
+
+  it(suite.Titles.StoppedRound, async () => {
+    for (const variant of suite.Variants) {
+      const controller = new AbortController();
+      const handlers = [
+        answerNone(),
+        answerSummary(suite.Summary.First),
+        answerSummary(suite.Summary.Second),
+        actingAnswer(() => controller.abort(), suite.Summary.Third),
+        answerSummary(suite.Summary.Third),
+        answerNone(),
+      ];
+      await withRunWorld({ handlers }, async (context) => {
+        const { lize } = context;
+        playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+        await runRound(context);
+        const played = playTurns(context, { count: suite.StoppedRoundTurns, witnessIds: [lize.id] });
+        const log = createEventLog();
+        const stopped = await runRound(context, { signal: controller.signal, emit: log.emit });
+        assert.equal(stopped.state, RoundState.Interrupted);
+        assert.equal(log.events.some((event) => event.name === BrainRoundEvent.Done), false);
+        const kept = context.store.loadBrainSummaries(lize.id);
+        assert.equal(kept.length, suite.Two);
+
+        const extra = variant.extraTurns === suite.None
+          ? { lastSeq: played.lastSeq }
+          : playTurns(context, { count: variant.extraTurns, witnessIds: [lize.id] });
+        if (variant.limit !== null) {
+          context.store.updateSettings({ brainRoundTurns: variant.limit });
+        }
+        const limit = variant.limit === null ? suite.Limit : variant.limit;
+        const callsBefore = context.calls.length;
+        const rerun = await runRound(context);
+        assert.equal(rerun.state, RoundState.Done);
+        const rerunCalls = context.calls.slice(callsBefore);
+        assert.deepEqual(rerunCalls.map((call) => call.payload.model), [suite.ScribeModel, suite.BrainModel]);
+        const all = context.store.loadBrainSummaries(lize.id);
+        assert.deepEqual(all.slice(suite.First, suite.Two), kept);
+        const covered = kept.at(suite.Last).toSeq;
+        assert.deepEqual(spansOf(all.slice(suite.Two)), [
+          seqSpan(covered + suite.One, extra.lastSeq - limit - covered),
+        ]);
+      });
+    }
+  });
+
+  it(suite.Titles.StaleRevised, async () => {
+    const handlers = [
+      answerNone(),
+      answerSummary(suite.Summary.First),
+      answerSummary(suite.Summary.Second),
+      answerNone(),
+      answerSummary(suite.Summary.Rewritten),
+      answerNone(),
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      const [summary, behind] = context.store.loadBrainSummaries(lize.id);
+      writeRaw(context, suite.Sql.MarkStale, suite.StaleFlag, summary.id);
+      const spendBefore = readRaw(context, suite.Sql.SummarySpend, summary.id)[suite.First].spend_id;
+      const untouchedBefore = context.store.loadBrainSummaries(lize.id)[suite.Second];
+      playTurns(context, { count: suite.FewNewTurns, witnessIds: [lize.id] });
+      const callsBefore = context.calls.length;
+      await runRound(context);
+      const roundCalls = context.calls.slice(callsBefore);
+      assert.deepEqual(roundCalls.map((call) => call.payload.model), [suite.ScribeModel, suite.BrainModel]);
+      const [rewritten, untouched] = context.store.loadBrainSummaries(lize.id);
+      assert.equal(rewritten.id, summary.id);
+      assert.equal(rewritten.fromSeq, summary.fromSeq);
+      assert.equal(rewritten.toSeq, summary.toSeq);
+      assert.equal(rewritten.turnCount, summary.turnCount);
+      assert.equal(rewritten.stale, false);
+      assert.equal(rewritten.text, suite.Summary.Rewritten);
+      const spendAfter = readRaw(context, suite.Sql.SummarySpend, summary.id)[suite.First].spend_id;
+      assert.notEqual(spendAfter, spendBefore);
+      assert.equal(readRaw(context, suite.Sql.StageOfSpend, spendAfter)[suite.First].stage, SpendStage.Scribe);
+      assert.deepEqual(untouched, untouchedBefore);
+      const settings = BrainRoundRequest.Settings;
+      assert.equal(userContent(roundCalls[suite.Second]).includes(settings.revisedPrefix(summary.fromSeq, summary.toSeq)), true);
+      assert.equal(userContent(roundCalls[suite.Second]).includes(behind.text), false);
+      const systemText = roundCalls[suite.Second].payload.messages[suite.SystemIndex].content;
+      assert.equal(systemText.includes(settings.Rule.revised(lize.name)), true);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.summarised_turns, suite.None);
+      assert.equal(row.read_turns, suite.FewNewTurns);
+    });
+  });
+
+  it(suite.Titles.StaleDeleted, async () => {
+    const handlers = [answerNone(), answerSummary(suite.Summary.First), answerNone(), answerNone()];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize, viola } = context;
+      const { summary } = await playTwoRounds(context);
+      const apart = playTurns(context, { count: suite.OtherTurns, witnessIds: [viola.id] });
+      playTurns(context, { count: suite.FewNewTurns, witnessIds: [lize.id] });
+      writeRaw(context, suite.Sql.MoveStale, suite.StaleFlag, apart.firstSeq, apart.lastSeq, summary.id);
+      const callsBefore = context.calls.length;
+      const log = createEventLog();
+      const outcome = await runRound(context, { characterIds: [lize.id], emit: log.emit });
+      assert.equal(outcome.state, RoundState.Done);
+      assert.deepEqual(context.store.loadBrainSummaries(lize.id), []);
+      assert.deepEqual(
+        context.calls.slice(callsBefore).map((call) => call.payload.model),
+        [suite.BrainModel],
+      );
+      assert.deepEqual(
+        log.events.filter((event) => event.name === BrainRoundEvent.SummaryDone).map((event) => event.payload),
+        [{ characterId: lize.id, written: suite.None }],
+      );
+    });
+  });
+
+  it(suite.Titles.StaleOnly, async () => {
+    const handlers = [
+      answerNone(),
+      answerSummary(suite.Summary.First),
+      answerNone(),
+      answerSummary(suite.Summary.Rewritten),
+      answerNone(),
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize } = context;
+      const { summary, lastSeq } = await playTwoRounds(context);
+      writeRaw(context, suite.Sql.MarkStale, suite.StaleFlag, summary.id);
+      const callsBefore = context.calls.length;
+      const outcome = await runRound(context);
+      assert.equal(outcome.state, RoundState.Done);
+      const roundCalls = context.calls.slice(callsBefore);
+      assert.deepEqual(roundCalls.map((call) => call.payload.model), [suite.ScribeModel, suite.BrainModel]);
+      assert.equal(userContent(roundCalls[suite.Second]).includes(`<${BrainRoundRequest.Settings.Tag.Witnessed}>`), false);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Done);
+      assert.equal(row.read_from_seq, null);
+      assert.equal(row.read_to_seq, null);
+      assert.equal(context.store.getBrainReadSeq(lize.id), lastSeq);
+      const coverage = context.store.loadBrainCoverage(context.campaign.id).find((item) => item.characterId === lize.id);
+      assert.equal(coverage.newTurns, suite.None);
+    });
+  });
+
+  it(suite.Titles.FailingNext, async () => {
+    const handlers = [
+      { type: CLIENT_ERROR_ENTRY, status: suite.ProviderStatus, message: suite.ProviderMessage },
+      answerNone(),
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      await runRound(context);
+      const lizeRow = latestRow(context, lize.id);
+      assert.equal(lizeRow.state, RoundCharacterState.Failed);
+      assert.equal(lizeRow.message.includes(suite.ProviderMessage), true);
+      assert.equal(latestRow(context, viola.id).state, RoundCharacterState.Done);
+    });
+  });
+
+  it(suite.Titles.NothingUsable, async () => {
+    await withRunWorld({ handlers: [{ text: suite.Answer.Hello }] }, async (context) => {
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [context.lize.id] });
+      await runRound(context);
+      const row = latestRow(context, context.lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, BrainRoundService.Settings.Messages.nothingUsable(context.lize.name));
+      assert.equal(context.store.getBrainReadSeq(context.lize.id), suite.None);
+    });
+  });
+
+  it(suite.Titles.NoneAlone, async () => {
+    await withRunWorld({ handlers: [answerNone()] }, async (context) => {
+      const played = playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [context.lize.id] });
+      await runRound(context);
+      assert.equal(latestRow(context, context.lize.id).state, RoundCharacterState.Done);
+      assert.equal(countProposals(context, context.lize.id), suite.None);
+      assert.equal(context.store.getBrainReadSeq(context.lize.id), played.lastSeq);
+    });
+  });
+
+  it(suite.Titles.Truncated, async () => {
+    const handlers = [{ text: addTag(EntryKind.Want, suite.ProposalText), finishReason: CLIENT_FINISH_LENGTH }];
+    await withRunWorld({ handlers }, async (context) => {
+      const played = playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [context.lize.id] });
+      await runRound(context);
+      const row = latestRow(context, context.lize.id);
+      assert.equal(row.state, RoundCharacterState.Done);
+      assert.equal(row.truncated, suite.One);
+      assert.equal(countProposals(context, context.lize.id), suite.One);
+      assert.equal(context.store.getBrainReadSeq(context.lize.id), played.lastSeq);
+    });
+  });
+
+  it(suite.Titles.DroppedTags, async () => {
+    const retire = `<${BrainRoundRequest.Settings.AnswerTag.Retire} ${BrainRoundRequest.Settings.Attr.Id}="${suite.Answer.BadAlias}"/>`;
+    const handlers = [{
+      text: [addTag(EntryKind.Want, suite.ProposalText), addTag(suite.Answer.BadKind, suite.ProposalText), retire]
+        .join(suite.Space),
+    }];
+    await withRunWorld({ handlers }, async (context) => {
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [context.lize.id] });
+      await runRound(context);
+      const row = latestRow(context, context.lize.id);
+      assert.equal(row.state, RoundCharacterState.Done);
+      assert.equal(row.dropped_tags, suite.Two);
+      assert.equal(countProposals(context, context.lize.id), suite.One);
+    });
+  });
+
+  it(suite.Titles.AbortBetween, async () => {
+    const controller = new AbortController();
+    await withRunWorld({ handlers: [answerNone(), answerNone()] }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      const log = createEventLog((eventName, payload) => {
+        if (eventName === BrainRoundEvent.CharacterDone && payload.characterId === lize.id) {
+          controller.abort();
+        }
+      });
+      const outcome = await runRound(context, { signal: controller.signal, emit: log.emit });
+      assert.equal(outcome.state, RoundState.Interrupted);
+      assert.equal(context.store.getLastBrainRound(context.campaign.id).state, RoundState.Interrupted);
+      assert.equal(latestRow(context, lize.id).state, RoundCharacterState.Done);
+      assert.equal(latestRow(context, viola.id).state, RoundCharacterState.Interrupted);
+      assert.equal(log.events.some((event) => event.name === BrainRoundEvent.Done), false);
+      assert.equal(context.calls.length, suite.One);
+    });
+  });
+
+  it(suite.Titles.AbortDuring, async () => {
+    const controller = new AbortController();
+    const handlers = [
+      answerNone(),
+      answerSummary(suite.Summary.First),
+      actingAnswer(() => controller.abort(), addTag(EntryKind.Want, suite.ProposalText)),
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      playTurns(context, { count: suite.MidRoundTurns, witnessIds: [lize.id] });
+      const log = createEventLog();
+      const outcome = await runRound(context, { signal: controller.signal, emit: log.emit });
+      assert.equal(outcome.state, RoundState.Interrupted);
+      assert.equal(latestRow(context, lize.id).state, RoundCharacterState.Interrupted);
+      assert.equal(context.store.loadBrainSummaries(lize.id).length, suite.One);
+      assert.equal(countProposals(context, lize.id), suite.None);
+      assert.equal(log.events.some((event) => event.name === BrainRoundEvent.Done), false);
+    });
+  });
+
+  it(suite.Titles.ChangedDuring, async () => {
+    for (const leaver of suite.Leavers) {
+      let triggered = false;
+      await withRunWorld({ handlers: [] }, async (context) => {
+        const { store, campaign, lize, viola } = context;
+        /**
+         * @returns {void}
+         * @throws {Error}
+         */
+        const change = () => {
+          triggered = true;
+          if (leaver.deleted) {
+            store.updateCampaign(campaign.id, {
+              sceneState: { ...campaign.sceneState, presentIds: [context.frost.id] },
+            });
+            store.deleteCharacter(campaign.id, lize.id);
+            return;
+          }
+          store.updateCharacter(campaign.id, lize.id, leaver.patch);
+          if (leaver.makesPlayer) {
+            store.updateCampaign(campaign.id, { playerCharacterId: lize.id });
+          }
+        };
+        const scripted = createScriptedClient([
+          actingAnswer(change, addTag(EntryKind.Want, suite.ProposalText)),
+          answerNone(),
+        ], { store });
+        const service = new BrainRoundService({
+          store,
+          client: scripted.client,
+          scribeService: context.scribeService,
+          modelCatalog: createContextCatalog({}),
+          modelAvailability: context.modelAvailability,
+        });
+        playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [viola.id] });
+        writeRaw(
+          context,
+          suite.Sql.InsertStale,
+          suite.StaleSummaryId,
+          campaign.id,
+          lize.id,
+          suite.One,
+          suite.FirstRoundTurns,
+          suite.FirstRoundTurns,
+          suite.Summary.First,
+          suite.StaleFlag,
+          suite.Stamp,
+          suite.Stamp,
+        );
+        const log = createEventLog();
+        const outcome = await service.run({ campaignId: campaign.id, emit: log.emit });
+        assert.equal(triggered, true);
+        assert.equal(outcome.state, RoundState.Done);
+        assert.equal(countProposals(context, lize.id), suite.None);
+        const message = SqliteStore.Settings.BrainMessages.noLongerMain(lize.name);
+        if (leaver.deleted) {
+          assert.equal(readRaw(context, suite.Sql.RowsOfCharacter, lize.id).length, suite.None);
+        } else {
+          const row = latestRow(context, lize.id);
+          assert.equal(row.state, RoundCharacterState.Failed);
+          assert.equal(row.message, message);
+        }
+        assert.ok(log.events.some((event) => event.name === BrainRoundEvent.CharacterFailed
+          && event.payload.characterId === lize.id
+          && event.payload.message === message));
+        assert.equal(latestRow(context, viola.id).state, RoundCharacterState.Done);
+      });
+    }
+  });
+
+  it(suite.Titles.SpendStages, async () => {
+    const handlers = [answerNone(), answerSummary(suite.Summary.First), answerNone()];
+    await withRunWorld({ handlers }, async (context) => {
+      await playTwoRounds(context);
+      const summaryStages = readRaw(context, suite.Sql.SummaryStage, context.lize.id).map((row) => row.stage);
+      assert.deepEqual(summaryStages, [SpendStage.Scribe]);
+      const rowStages = readRaw(context, suite.Sql.RowStage, context.lize.id).map((row) => row.stage);
+      assert.deepEqual(rowStages, [SpendStage.Mind, SpendStage.Mind]);
+    });
+  });
+
+  it(suite.Titles.NoSceneHeader, async () => {
+    await withRunWorld({ handlers: [answerNone()] }, async (context) => {
+      const { frost, lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      const loaded = context.scribeService.loadState(context.campaign.id);
+      const log = loaded.log;
+      const frostSubject = addBookSubject(log, frost);
+      const lizeSubject = addBookSubject(log, lize);
+      const violaSubject = addBookSubject(log, viola);
+      addBookFact(log, { subjectId: frostSubject, category: suite.FactCategory, text: suite.KnownFact });
+      const sceneSeq = loaded.turns[suite.First].seq;
+      const presentWithoutLize = [
+        { subject: frostSubject, label: frost.name, from: null, until: null },
+        { subject: violaSubject, label: viola.name, from: null, until: null },
+      ];
+      ScribeLogCore.append(
+        log,
+        replayLoaded(loaded, log),
+        [
+          {
+            type: ScribeAnswer.Type.Scene,
+            day: suite.SceneDay,
+            first: sceneSeq,
+            last: sceneSeq,
+            place: suite.SceneName,
+            reach: ScribeAnswer.Reach.Private,
+            present: presentWithoutLize,
+            summary: suite.SceneName,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: frost.name,
+            category: suite.FactCategory,
+            target: null,
+            text: suite.UnknownFact,
+            position: sceneSeq,
+            hidden: false,
+          },
+        ],
+        { messages: [loaded.messages[suite.First]], origin: ScribeLogCore.Origin.Story },
+      );
+      saveBook(context, log);
+      await runRound(context);
+      const request = userContent(context.calls[suite.First]);
+      const settings = StorySlice.Settings;
+      const prefixes = [settings.LocationPrefix, settings.PresentPrefix, settings.RemotePrefix, settings.SituationPrefix];
+      for (const line of request.split(settings.LineSeparator)) {
+        assert.equal(prefixes.some((prefix) => line.startsWith(prefix)), false);
+      }
+      assert.equal(request.includes(suite.KnownFact), true);
+      assert.equal(request.includes(suite.UnknownFact), false);
+      const stored = context.scribeService.loadState(context.campaign.id);
+      const omniscient = StorySlice.build({
+        state: stored.state,
+        viewer: { subjectId: lizeSubject, omniscient: true, characterId: lize.id },
+        scene: null,
+        presentSubjectIds: [frostSubject],
+        remoteSubjectIds: [],
+        namedText: suite.EmptyText,
+        playerName: frost.name,
+        budget: unlimitedBudget(context, suite.BrainModel),
+        usedTokens: suite.None,
+        turnsById: new Map(stored.turns.map((turn) => [turn.id, turn])),
+      });
+      assert.equal(omniscient.text.includes(suite.UnknownFact), true);
+    });
+  });
+
+  it(suite.Titles.EventOrder, async () => {
+    const handlers = [{ text: addTag(EntryKind.Want, suite.ProposalText) }, answerNone()];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      const log = createTracedEventLog();
+      const outcome = await runRound(context, { emit: log.emit });
+      /**
+       * @param {string} characterId
+       * @param {number} proposals
+       * @returns {{name: string, payload: object}}
+       */
+      const doneEvent = (characterId, proposals) => ({
+        name: BrainRoundEvent.CharacterDone,
+        payload: {
+          characterId,
+          proposals,
+          readTurns: suite.FirstRoundTurns,
+          summarisedTurns: suite.None,
+          skippedTurns: suite.None,
+          droppedTags: suite.None,
+          truncated: false,
+        },
+      });
+      const donePayload = {
+        roundId: outcome.roundId,
+        state: RoundState.Done,
+        pending: suite.One,
+        needsReview: suite.None,
+      };
+      assert.deepEqual(log.events, [
+        {
+          name: BrainRoundEvent.RoundStarted,
+          payload: {
+            roundId: outcome.roundId,
+            characters: [lize, viola].map((character) => ({
+              characterId: character.id,
+              name: character.name,
+              newTurns: suite.FirstRoundTurns,
+            })),
+          },
+        },
+        { name: BrainRoundEvent.CharacterStarted, payload: { characterId: lize.id } },
+        doneEvent(lize.id, suite.One),
+        { name: BrainRoundEvent.CharacterStarted, payload: { characterId: viola.id } },
+        doneEvent(viola.id, suite.None),
+        { name: BrainRoundEvent.Done, payload: donePayload },
+      ]);
+      assert.deepEqual(outcome, donePayload);
+      assert.equal(log.trace.length, suite.Two * log.events.length);
+      log.trace.forEach((entry, index) => {
+        assert.equal(entry, index % suite.Two === suite.None ? suite.TraceStart : suite.TraceEnd);
+      });
+    });
+  });
+
+  it(suite.Titles.NoDatabaseId, async () => {
+    const handlers = [answerNone(), answerSummary(suite.Summary.First), answerNone()];
+    await withRunWorld({ handlers }, async (context) => {
+      const { store, campaign, lize, frost, viola } = context;
+      const wanted = store.createCardEntry(campaign.id, lize.id, { kind: EntryKind.Want, text: suite.EntryText });
+      const relation = store.createCardEntry(campaign.id, lize.id, {
+        kind: EntryKind.Relationship,
+        about: frost.name,
+        text: suite.RelationText,
+      });
+      await playTwoRounds(context);
+      const everything = JSON.stringify(context.calls.map((call) => call.payload.messages));
+      for (const databaseId of [campaign.id, lize.id, frost.id, viola.id, wanted.id, relation.id]) {
+        assert.equal(everything.includes(databaseId), false);
+      }
+      assert.equal(everything.includes(suite.EntryText), true);
+    });
+  });
+
+  it(suite.Titles.PlanRefusal, async () => {
+    await withRunWorld({ handlers: [] }, async (context) => {
+      await assert.rejects(runRound(context), (error) => {
+        assert.equal(error.statusCode, PLAN_SUITE.Status.Conflict);
+        assert.equal(error.message, PLAN_SUITE.Messages.NobodyCovered);
+        return true;
+      });
+      assert.equal(context.store.getLastBrainRound(context.campaign.id), null);
+    });
+  });
+
+  it(suite.Titles.Untouched, async () => {
+    await withRunWorld({ handlers: [answerNone(), answerNone()] }, async (context) => {
+      const { store, campaign, scribeService, frost, lize, viola } = context;
+      const log = ScribeLogCore.create();
+      addBookFact(log, {
+        subjectId: addBookSubject(log, frost),
+        category: suite.FactCategory,
+        text: suite.KnownFact,
+      });
+      saveBook(context, log);
+      playTurns(context, { count: suite.MidRoundTurns, witnessIds: [lize.id, viola.id] });
+      const turnsBefore = listEveryTurn(context);
+      assert.equal(turnsBefore.length, suite.MidRoundTurns);
+      const stateBefore = scribeService.loadState(campaign.id).state;
+      const bookBefore = store.getScribeBook(campaign.id);
+      const outcome = await runRound(context);
+      assert.equal(outcome.state, RoundState.Done);
+      assert.deepEqual(listEveryTurn(context), turnsBefore);
+      assert.deepEqual(scribeService.loadState(campaign.id).state, stateBefore);
+      assert.deepEqual(store.getScribeBook(campaign.id), bookBefore);
+    });
+  });
+
+  it(suite.Titles.NewestTooBig, async () => {
+    const contextLengths = {};
+    await withRunWorld({ handlers: [answerNone()], contextLengths }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FewNewTurns, witnessIds: [lize.id, viola.id] });
+      const giantSeq = newestSeq(context) + suite.One;
+      const giantText = suite.GiantWord.repeat(suite.GiantRepeat);
+      playTurns(context, { count: suite.One, witnessIds: [lize.id], textFor: () => giantText });
+      playTurns(context, { count: suite.One, witnessIds: [viola.id] });
+      const unlimited = unlimitedBudget(context, suite.BrainModel);
+      const giantTokens = unlimited.estimate(lineOfTurn(giantText));
+      const mandatoryTokens = roundTokens(context, lize, unlimited);
+      const witnessedUsedTokens = roundTokens(context, lize, unlimited, {
+        witnessed: BrainRoundService.Settings.MeasureText,
+      });
+      contextLengths[suite.BrainModel] = mandatoryTokens + Math.floor(giantTokens / suite.Two) + DEFAULT_REPLY_RESERVE;
+      const budget = budgetFor(context, suite.BrainModel, contextLengths[suite.BrainModel]);
+      const outcome = await runRound(context);
+      assert.equal(outcome.state, RoundState.Done);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, BrainRoundService.Settings.Messages.newestTurnTooBig({
+        name: lize.name,
+        seq: giantSeq,
+        turnTokens: giantTokens,
+        leftTokens: budget.limitTokens - witnessedUsedTokens,
+        model: suite.BrainModel,
+        contextLength: contextLengths[suite.BrainModel],
+      }));
+      assert.equal(context.calls.length, suite.One);
+      assert.equal(context.store.getBrainReadSeq(lize.id), suite.None);
+      assert.equal(latestRow(context, viola.id).state, RoundCharacterState.Done);
+    });
+  });
+
+  it(suite.Titles.MandatoryTooBig, async () => {
+    const contextLengths = {};
+    await withRunWorld({ handlers: [], contextLengths }, async (context) => {
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      const unlimited = unlimitedBudget(context, suite.BrainModel);
+      const mandatoryTokens = roundTokens(context, lize, unlimited);
+      contextLengths[suite.BrainModel] = mandatoryTokens - suite.One + DEFAULT_REPLY_RESERVE;
+      const budget = budgetFor(context, suite.BrainModel, contextLengths[suite.BrainModel]);
+      await runRound(context);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, BrainRoundService.Settings.Messages.mandatoryTooBig({
+        name: lize.name,
+        model: suite.BrainModel,
+        mandatoryTokens,
+        limitTokens: budget.limitTokens,
+        contextLength: contextLengths[suite.BrainModel],
+      }));
+      assert.equal(context.calls.length, suite.None);
+    });
+  });
+
+  it(suite.Titles.StoredOverlap, async () => {
+    const controller = new AbortController();
+    const handlers = [
+      answerNone(),
+      answerSummary(suite.Summary.First),
+      answerSummary(suite.Summary.Second),
+      actingAnswer(() => controller.abort(), suite.Summary.Third),
+      answerNone(),
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      const played = playTurns(context, { count: suite.StoppedRoundTurns, witnessIds: [lize.id] });
+      const stopped = await runRound(context, { signal: controller.signal });
+      assert.equal(stopped.state, RoundState.Interrupted);
+      const kept = context.store.loadBrainSummaries(lize.id);
+      assert.equal(kept.length, suite.Two);
+      context.store.updateSettings({ brainRoundTurns: suite.WideLimit });
+      const callsBefore = context.calls.length;
+      const rerun = await runRound(context);
+      assert.equal(rerun.state, RoundState.Done);
+      const rerunCalls = context.calls.slice(callsBefore);
+      assert.deepEqual(rerunCalls.map((call) => call.payload.model), [suite.BrainModel]);
+      const settings = BrainRoundRequest.Settings;
+      assert.equal(
+        tagBody(rerunCalls[suite.First], settings.Tag.Earlier),
+        kept.map((summary) => summary.text).join(settings.SectionSeparator),
+      );
+      const keptEnd = kept.at(suite.Last).toSeq;
+      assert.equal(tagBody(rerunCalls[suite.First], settings.Tag.Witnessed), runLines(keptEnd + suite.One, played.lastSeq));
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Done);
+      assert.equal(row.read_turns, played.lastSeq - keptEnd);
+      assert.equal(row.summarised_turns, kept.reduce((total, summary) => total + summary.turnCount, suite.None));
+      assert.equal(row.skipped_turns, suite.None);
+      assert.equal(row.read_from_seq, keptEnd + suite.One);
+      assert.equal(row.read_to_seq, played.lastSeq);
+    });
+  });
+
+  it(suite.Titles.FailedPaid, async () => {
+    await withRunWorld({ handlers: [{ text: suite.Answer.Hello }, answerNone()] }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      await runRound(context);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.notEqual(row.spend_id, null);
+      const total = Number(readRaw(context, suite.Sql.TotalCost)[suite.First].total);
+      assert.equal(context.store.getLastBrainRound(context.campaign.id).costUsd, total);
+    });
+  });
+
+  it(suite.Titles.ChangedPaid, async () => {
+    const holder = { context: null };
+    const handlers = [
+      actingAnswer(archiveAction(holder, (context) => context.lize), addTag(EntryKind.Want, suite.ProposalText)),
+      answerNone(),
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      holder.context = context;
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      await runRound(context);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, SqliteStore.Settings.BrainMessages.noLongerMain(lize.name));
+      assert.notEqual(row.spend_id, null);
+      assert.equal(readRaw(context, suite.Sql.StageOfSpend, row.spend_id)[suite.First].stage, SpendStage.Mind);
+      const total = Number(readRaw(context, suite.Sql.TotalCost)[suite.First].total);
+      assert.equal(context.store.getLastBrainRound(context.campaign.id).costUsd, total);
+    });
+  });
+
+  it(suite.Titles.EmptySummaryPaid, async () => {
+    await withRunWorld({ handlers: [answerNone(), { text: suite.Answer.EmptySummary }] }, async (context) => {
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      playTurns(context, { count: suite.MidRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, BrainRoundService.Settings.Messages.olderTurnsFailed(lize.name));
+      assert.deepEqual(
+        readRaw(context, suite.Sql.RowStage, lize.id).map((stage) => stage.stage),
+        [SpendStage.Mind, SpendStage.Scribe],
+      );
+    });
+  });
+
+  it(suite.Titles.SliceBudget, async () => {
+    let tightContext = null;
+    await withRunWorld({ handlers: [answerNone()] }, async (context) => {
+      prepareFactWorld(context);
+      const budget = unlimitedBudget(context, suite.BrainModel);
+      await runRound(context);
+      const settings = BrainRoundRequest.Settings;
+      const sentRequest = context.calls[suite.First].payload.messages;
+      const user = sentRequest[suite.UserIndex].content;
+      const sliceText = user.slice(suite.None, user.indexOf(`${settings.SectionSeparator}<${settings.Tag.Witnessed}>`));
+      const witnessed = tagBody(context.calls[suite.First], settings.Tag.Witnessed);
+      const limit = roundTokens(context, context.lize, budget, { witnessed })
+        + budget.estimate(settings.SectionSeparator)
+        + budget.estimate(sliceText);
+      assert.ok(tokensOfMessages(budget, sentRequest) > limit);
+      tightContext = limit + DEFAULT_REPLY_RESERVE;
+    });
+    await withRunWorld({ handlers: [answerNone()], contextLengths: { [suite.BrainModel]: tightContext } }, async (context) => {
+      prepareFactWorld(context);
+      const budget = budgetFor(context, suite.BrainModel, tightContext);
+      await runRound(context);
+      const sentRequest = context.calls[suite.First].payload.messages;
+      assert.ok(tokensOfMessages(budget, sentRequest) <= budget.limitTokens);
+    });
+  });
+
+  it(suite.Titles.AbortBeforeStart, async () => {
+    const controller = new AbortController();
+    await withRunWorld({ handlers: [answerNone(), answerNone()] }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      const log = createEventLog((eventName, payload) => {
+        if (eventName === BrainRoundEvent.CharacterDone && payload.characterId === lize.id) {
+          controller.abort();
+        }
+      });
+      await runRound(context, { signal: controller.signal, emit: log.emit });
+      const last = log.events.at(suite.Last);
+      assert.equal(last.name, BrainRoundEvent.CharacterDone);
+      assert.equal(last.payload.characterId, lize.id);
+      assert.deepEqual(log.events.filter((event) => event.payload.characterId === viola.id), []);
+    });
+  });
+
+  it(suite.Titles.PlainError, async () => {
+    await withRunWorld({ handlers: [] }, async (context) => {
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      const failure = new Error(suite.ReactionError);
+      const log = createEventLog((eventName) => {
+        if (eventName === BrainRoundEvent.RoundStarted) {
+          throw failure;
+        }
+      });
+      await assert.rejects(runRound(context, { emit: log.emit }), (error) => {
+        assert.equal(error, failure);
+        return true;
+      });
+      assert.equal(context.store.getLastBrainRound(context.campaign.id).state, RoundState.Interrupted);
+      for (const character of [lize, viola]) {
+        assert.equal(latestRow(context, character.id).state, RoundCharacterState.Interrupted);
+      }
+    });
+  });
+
+  it(suite.Titles.ChangedWaiting, async () => {
+    const holder = { context: null };
+    const handlers = [actingAnswer(archiveAction(holder, (context) => context.viola), answerNone().text)];
+    await withRunWorld({ handlers }, async (context) => {
+      holder.context = context;
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      const log = createEventLog();
+      await runRound(context, { emit: log.emit });
+      const message = SqliteStore.Settings.BrainMessages.noLongerMain(viola.name);
+      assert.deepEqual(
+        log.events.filter((event) => event.payload.characterId === viola.id),
+        [{ name: BrainRoundEvent.CharacterFailed, payload: { characterId: viola.id, message } }],
+      );
+      assert.equal(context.calls.length, suite.One);
+      const row = latestRow(context, viola.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, message);
+    });
+  });
+
+  it(suite.Titles.SummaryEvents, async () => {
+    const handlers = [answerNone(), answerSummary(suite.Summary.First), answerSummary(suite.Summary.Second), answerNone()];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [lize.id] });
+      const log = createEventLog();
+      await runRound(context, { emit: log.emit });
+      const summaryEvents = log.events.filter((event) => event.name === BrainRoundEvent.SummaryDone);
+      assert.deepEqual(summaryEvents.map((event) => event.payload), [
+        { characterId: lize.id, written: suite.One },
+        { characterId: lize.id, written: suite.Two },
+      ]);
+      const doneAt = log.events.findIndex((event) => event.name === BrainRoundEvent.CharacterDone);
+      assert.ok(summaryEvents.every((event) => log.events.indexOf(event) < doneAt));
+    });
+  });
+
+  it(suite.Titles.ChangedInSummary, async () => {
+    const newHolder = { context: null };
+    const newHandlers = [
+      answerNone(),
+      answerNone(),
+      actingAnswer(archiveAction(newHolder, (context) => context.lize), suite.Summary.First),
+      answerNone(),
+    ];
+    await withRunWorld({ handlers: newHandlers }, async (context) => {
+      newHolder.context = context;
+      const { lize, viola } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
+      await runRound(context);
+      playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [lize.id] });
+      playTurns(context, { count: suite.FewNewTurns, witnessIds: [viola.id] });
+      const callsBefore = context.calls.length;
+      const log = createEventLog();
+      await runRound(context, { emit: log.emit });
+      assert.deepEqual(
+        context.calls.slice(callsBefore).map((call) => call.payload.model),
+        [suite.ScribeModel, suite.BrainModel],
+      );
+      assert.deepEqual(context.store.loadBrainSummaries(lize.id), []);
+      const message = SqliteStore.Settings.BrainMessages.noLongerMain(lize.name);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, message);
+      assert.ok(log.events.some((event) => event.name === BrainRoundEvent.CharacterFailed
+        && event.payload.characterId === lize.id
+        && event.payload.message === message));
+      assert.equal(latestRow(context, viola.id).state, RoundCharacterState.Done);
+    });
+
+    const staleHolder = { context: null };
+    const staleHandlers = [
+      answerNone(),
+      answerSummary(suite.Summary.First),
+      answerNone(),
+      actingAnswer(archiveAction(staleHolder, (context) => context.lize), suite.Summary.Rewritten),
+      answerNone(),
+    ];
+    await withRunWorld({ handlers: staleHandlers }, async (context) => {
+      staleHolder.context = context;
+      const { lize, viola } = context;
+      const { summary } = await playTwoRounds(context);
+      writeRaw(context, suite.Sql.MarkStale, suite.StaleFlag, summary.id);
+      playTurns(context, { count: suite.FewNewTurns, witnessIds: [lize.id] });
+      playTurns(context, { count: suite.FewNewTurns, witnessIds: [viola.id] });
+      const summariesBefore = context.store.loadBrainSummaries(lize.id);
+      const callsBefore = context.calls.length;
+      await runRound(context);
+      assert.deepEqual(
+        context.calls.slice(callsBefore).map((call) => call.payload.model),
+        [suite.ScribeModel, suite.BrainModel],
+      );
+      assert.deepEqual(context.store.loadBrainSummaries(lize.id), summariesBefore);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, SqliteStore.Settings.BrainMessages.noLongerMain(lize.name));
+      assert.equal(latestRow(context, viola.id).state, RoundCharacterState.Done);
+    });
+  });
+
+  it(suite.Titles.StaleTooLong, async () => {
+    const contextLengths = {};
+    const handlers = [answerNone(), answerSummary(suite.Summary.First), answerNone()];
+    await withRunWorld({ handlers, contextLengths }, async (context) => {
+      const { lize } = context;
+      const { summary } = await playTwoRounds(context);
+      writeRaw(context, suite.Sql.MarkStale, suite.StaleFlag, summary.id);
+      playTurns(context, { count: suite.FewNewTurns, witnessIds: [lize.id] });
+      contextLengths[suite.ScribeModel] = summaryContextFor(
+        context,
+        summary.fromSeq,
+        summary.fromSeq + suite.OtherTurns - suite.One,
+      );
+      const callsBefore = context.calls.length;
+      await runRound(context);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, BrainRoundService.Settings.Messages.tooLong(summary.fromSeq + suite.OtherTurns));
+      assert.equal(context.calls.length, callsBefore);
+    });
+  });
+
+  it(suite.Titles.FirstThatDoesNotFit, async () => {
+    const settings = BrainRoundRequest.Settings;
+    const longSummary = Array.from(
+      { length: BrainSummaryRequest.Settings.MaxLines },
+      () => suite.GiantWord.repeat(suite.LongSummaryRepeat).trim(),
+    ).join(BrainSummaryRequest.Settings.LineSeparator);
+    const wideContexts = {};
+    const wideHandlers = [
+      answerNone(),
+      answerSummary(suite.Summary.First),
+      answerSummary(longSummary),
+      answerNone(),
+    ];
+    await withRunWorld({ handlers: wideHandlers, contextLengths: wideContexts }, async (context) => {
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      const newer = playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [lize.id] });
+      const unlimited = unlimitedBudget(context, suite.BrainModel);
+      const limitedTurns = unlimited.estimate(runLines(newer.lastSeq - suite.Limit + suite.One, newer.lastSeq));
+      const mandatoryTokens = roundTokens(context, lize, unlimited);
+      const witnessedUsedTokens = roundTokens(context, lize, unlimited, {
+        witnessed: BrainRoundService.Settings.MeasureText,
+      });
+      const olderRange = seqSpan(newer.firstSeq, suite.Limit);
+      const newerRange = seqSpan(newer.firstSeq + suite.Limit, suite.SecondRoundTurns - suite.Limit - suite.Limit);
+      const olderDelta = roundTokens(context, lize, unlimited, {
+        earlier: [{ fromSeq: olderRange.fromSeq, toSeq: olderRange.toSeq, text: suite.Summary.First, revised: false }],
+      }) - mandatoryTokens;
+      const newerDelta = roundTokens(context, lize, unlimited, {
+        earlier: [{ fromSeq: newerRange.fromSeq, toSeq: newerRange.toSeq, text: longSummary, revised: false }],
+      }) - mandatoryTokens;
+      assert.ok(olderDelta <= limitedTurns);
+      assert.ok(mandatoryTokens + newerDelta > witnessedUsedTokens + limitedTurns);
+      wideContexts[suite.BrainModel] = witnessedUsedTokens + limitedTurns + DEFAULT_REPLY_RESERVE;
+      await runRound(context);
+      assert.deepEqual(spansOf(context.store.loadBrainSummaries(lize.id)), [olderRange, newerRange]);
+      assert.equal(tagBody(context.calls.at(suite.Last), settings.Tag.Earlier), null);
+      assert.equal(latestRow(context, lize.id).state, RoundCharacterState.Done);
+    });
+
+    const narrowContexts = {};
+    const narrowHandlers = [answerNone(), answerSummary(suite.Summary.First), answerNone()];
+    await withRunWorld({ handlers: narrowHandlers, contextLengths: narrowContexts }, async (context) => {
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      const firstSeq = newestSeq(context) + suite.One;
+      const longSeq = firstSeq + suite.OtherTurns + suite.One;
+      const longText = suite.GiantWord.repeat(suite.LongTurnRepeat);
+      const played = playTurns(context, {
+        count: suite.OtherTurns + suite.Three,
+        witnessIds: [lize.id],
+        textFor: (seq) => (seq === longSeq ? longText : runTurnText(seq)),
+      });
+      const oldestShort = lineOfTurn(runTurnText(longSeq - suite.One));
+      const longLine = lineOfTurn(longText);
+      const newestLine = lineOfTurn(runTurnText(played.lastSeq));
+      const lineSeparator = HistoryWindow.Settings.LineSeparator;
+      const unlimited = unlimitedBudget(context, suite.BrainModel);
+      const witnessedUsedTokens = roundTokens(context, lize, unlimited, {
+        witnessed: BrainRoundService.Settings.MeasureText,
+      });
+      const threeTokens = unlimited.estimate([oldestShort, longLine, newestLine].join(lineSeparator));
+      const limitTokens = witnessedUsedTokens + threeTokens;
+      const olderLine = lineOfTurn(runTurnText(longSeq - suite.Two));
+      assert.ok(unlimited.estimate([olderLine, oldestShort, longLine, newestLine].join(lineSeparator)) > threeTokens);
+      const summaryRange = seqSpan(firstSeq, suite.OtherTurns);
+      const earlier = [{
+        fromSeq: summaryRange.fromSeq,
+        toSeq: summaryRange.toSeq,
+        text: suite.Summary.First,
+        revised: false,
+      }];
+      assert.ok(roundTokens(context, lize, unlimited, { earlier, witnessed: newestLine }) <= limitTokens);
+      assert.ok(
+        roundTokens(context, lize, unlimited, { earlier, witnessed: [longLine, newestLine].join(lineSeparator) })
+          > limitTokens,
+      );
+      assert.ok(roundTokens(context, lize, unlimited, { earlier, witnessed: oldestShort }) <= limitTokens);
+      narrowContexts[suite.BrainModel] = limitTokens + DEFAULT_REPLY_RESERVE;
+      await runRound(context);
+      const request = context.calls.at(suite.Last);
+      assert.equal(tagBody(request, settings.Tag.Earlier), suite.Summary.First);
+      assert.equal(tagBody(request, settings.Tag.Witnessed), newestLine);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.read_from_seq, played.lastSeq);
+      assert.equal(row.read_to_seq, played.lastSeq);
+      assert.equal(row.read_turns, suite.One);
+    });
+  });
+
+  it(suite.Titles.StoryPeople, async () => {
+    await withRunWorld({ handlers: [answerNone()] }, async (context) => {
+      const { store, campaign, frost, lize, viola, collette, mirra, kira } = context;
+      const people = suite.People;
+      for (const about of [collette.name, people.NameOnly, people.Unknown]) {
+        store.createCardEntry(campaign.id, lize.id, {
+          kind: EntryKind.Relationship,
+          about,
+          text: suite.RelationText,
+        });
+      }
+      const nightjar = store.createCharacter(campaign.id, {
+        slug: people.NameOnlySlug,
+        scribeSubjectId: people.NameOnlySubject,
+        name: people.NameOnly,
+        aliases: [],
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        card: people.NameOnlyCard,
+        avatarToken: AvatarToken.Teal,
+      });
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id, kira.id] });
+      store.updateCharacter(campaign.id, kira.id, suite.ArchivePatch);
+      const log = ScribeLogCore.create();
+      const lizeSubject = addBookSubject(log, lize);
+      const frostSubject = addBookSubject(log, frost);
+      const stranger = { scribeSubjectId: null, name: people.Unknown, aliases: [] };
+      const filed = [
+        { person: frost, text: people.Facts.Speaker },
+        { person: viola, text: people.Facts.Witness },
+        { person: collette, text: people.Facts.Linked },
+        { person: nightjar, text: people.Facts.NameOnly },
+        { person: stranger, text: people.Facts.Unknown },
+        { person: mirra, text: people.Facts.Uninvolved },
+        { person: kira, text: people.Facts.Archived },
+      ];
+      for (const { person, text } of filed) {
+        addBookFact(log, { subjectId: addBookSubject(log, person), category: suite.FactCategory, text });
+      }
+      addBookFact(log, {
+        subjectId: lizeSubject,
+        category: ScribeCategory.Settings.RelationCategory,
+        text: people.Facts.SpeakerRelation,
+        targetId: frostSubject,
+      });
+      saveBook(context, log);
+      await runRound(context, { characterIds: [lize.id] });
+      const request = userContent(context.calls[suite.First]);
+      for (const text of [
+        people.Facts.Speaker,
+        people.Facts.Witness,
+        people.Facts.Linked,
+        people.Facts.NameOnly,
+        people.Facts.Unknown,
+        people.Facts.SpeakerRelation,
+      ]) {
+        assert.equal(request.includes(text), true);
+      }
+      for (const text of [people.Facts.Uninvolved, people.Facts.Archived]) {
+        assert.equal(request.includes(text), false);
+      }
+    });
+  });
+
+  it(suite.Titles.WrapperGap, async () => {
+    const contextLengths = {};
+    await withRunWorld({ handlers: [], contextLengths }, async (context) => {
+      const { lize } = context;
+      const played = playTurns(context, { count: suite.FewNewTurns, witnessIds: [lize.id] });
+      const newestLine = lineOfTurn(runTurnText(played.lastSeq));
+      const unlimited = unlimitedBudget(context, suite.BrainModel);
+      const turnTokens = unlimited.estimate(newestLine);
+      const mandatoryTokens = roundTokens(context, lize, unlimited);
+      const witnessedUsedTokens = roundTokens(context, lize, unlimited, {
+        witnessed: BrainRoundService.Settings.MeasureText,
+      });
+      const wrappedTokens = roundTokens(context, lize, unlimited, { witnessed: newestLine });
+      contextLengths[suite.BrainModel] = wrappedTokens - suite.Two + DEFAULT_REPLY_RESERVE;
+      const budget = budgetFor(context, suite.BrainModel, contextLengths[suite.BrainModel]);
+      assert.ok(mandatoryTokens + turnTokens <= budget.limitTokens);
+      assert.ok(wrappedTokens - budget.limitTokens >= suite.Two);
+      const outcome = await runRound(context);
+      assert.equal(outcome.state, RoundState.Done);
+      assert.equal(context.calls.length, suite.None);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, BrainRoundService.Settings.Messages.newestTurnTooBig({
+        name: lize.name,
+        seq: played.lastSeq,
+        turnTokens,
+        leftTokens: budget.limitTokens - witnessedUsedTokens,
+        model: suite.BrainModel,
+        contextLength: contextLengths[suite.BrainModel],
+      }));
+      assert.equal(context.store.getBrainReadSeq(lize.id), suite.None);
+    });
+  });
+
+  it(suite.Titles.NoNegativeLeft, async () => {
+    const contextLengths = {};
+    await withRunWorld({ handlers: [], contextLengths }, async (context) => {
+      const { lize } = context;
+      const played = playTurns(context, { count: suite.FewNewTurns, witnessIds: [lize.id] });
+      const newestLine = lineOfTurn(runTurnText(played.lastSeq));
+      const unlimited = unlimitedBudget(context, suite.BrainModel);
+      const turnTokens = unlimited.estimate(newestLine);
+      const mandatoryTokens = roundTokens(context, lize, unlimited);
+      const witnessedUsedTokens = roundTokens(context, lize, unlimited, {
+        witnessed: BrainRoundService.Settings.MeasureText,
+      });
+      assert.ok(witnessedUsedTokens > mandatoryTokens);
+      contextLengths[suite.BrainModel] = witnessedUsedTokens - suite.One + DEFAULT_REPLY_RESERVE;
+      const budget = budgetFor(context, suite.BrainModel, contextLengths[suite.BrainModel]);
+      assert.ok(budget.limitTokens >= mandatoryTokens);
+      assert.ok(budget.limitTokens - witnessedUsedTokens < suite.None);
+      const outcome = await runRound(context);
+      assert.equal(outcome.state, RoundState.Done);
+      assert.equal(context.calls.length, suite.None);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, BrainRoundService.Settings.Messages.newestTurnTooBig({
+        name: lize.name,
+        seq: played.lastSeq,
+        turnTokens,
+        leftTokens: suite.None,
+        model: suite.BrainModel,
+        contextLength: contextLengths[suite.BrainModel],
+      }));
+    });
+  });
+
+  it(suite.Titles.OverlapWhole, async () => {
+    const { row, played, kept } = await rerunAfterStoppedSummaries(suite.WholeLimit);
+    const keptEnd = kept.at(suite.Last).toSeq;
+    assert.equal(row.state, RoundCharacterState.Done);
+    assert.equal(row.skipped_turns, suite.None);
+    assert.equal(row.read_turns, played.lastSeq - keptEnd);
+    assert.equal(row.read_from_seq, keptEnd + suite.One);
+    assert.equal(row.read_to_seq, played.lastSeq);
+  });
+
+  it(suite.Titles.OverlapSeveral, async () => {
+    const { row, played, kept } = await rerunAfterStoppedSummaries(suite.SeveralLimit);
+    const keptEnd = kept.at(suite.Last).toSeq;
+    assert.equal(row.state, RoundCharacterState.Done);
+    assert.equal(row.read_from_seq, keptEnd + suite.One);
+    assert.equal(row.read_to_seq, played.lastSeq);
+  });
+
+  it(suite.Titles.SpendNotAttached, async () => {
+    const handlers = [
+      answerNone(),
+      answerSummary(suite.Summary.First),
+      answerSummary(suite.Summary.Second),
+      { type: CLIENT_ERROR_ENTRY, status: suite.ProviderStatus, message: suite.ProviderMessage },
+    ];
+    await withRunWorld({ handlers }, async (context) => {
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      playTurns(context, { count: suite.SecondRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message.includes(suite.ProviderMessage), true);
+      assert.equal(row.spend_id, null);
+      const summarySpends = readRaw(context, suite.Sql.SummarySpends, lize.id).map((summary) => summary.spend_id);
+      assert.equal(summarySpends.length, suite.Two);
+      assert.equal(summarySpends.includes(null), false);
+      assert.equal(new Set(summarySpends).size, suite.Two);
+      assert.deepEqual(
+        readRaw(context, suite.Sql.SummaryStage, lize.id).map((stage) => stage.stage),
+        [SpendStage.Scribe, SpendStage.Scribe],
+      );
+    });
+  });
+
+  it(suite.Titles.ChangedFailedPaid, async () => {
+    const holder = { context: null };
+    const handlers = [actingAnswer(archiveAction(holder, (context) => context.lize), suite.Answer.Hello)];
+    await withRunWorld({ handlers }, async (context) => {
+      holder.context = context;
+      const { lize } = context;
+      playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id] });
+      await runRound(context);
+      const row = latestRow(context, lize.id);
+      assert.equal(row.state, RoundCharacterState.Failed);
+      assert.equal(row.message, SqliteStore.Settings.BrainMessages.noLongerMain(lize.name));
+      const spendIds = readRaw(context, suite.Sql.SpendIds).map((spend) => spend.id);
+      assert.deepEqual(spendIds, [row.spend_id]);
+      assert.equal(readRaw(context, suite.Sql.StageOfSpend, row.spend_id)[suite.First].stage, SpendStage.Mind);
+      const total = Number(readRaw(context, suite.Sql.TotalCost)[suite.First].total);
+      assert.equal(context.store.getLastBrainRound(context.campaign.id).costUsd, total);
+    });
+  });
+
+  it(suite.Titles.SliceWithEarlier, async () => {
+    const open = await runFactsSecondRound(null);
+    const limitTokens = open.sentTokens - suite.SliceCut;
+    const tight = await runFactsSecondRound(limitTokens + DEFAULT_REPLY_RESERVE);
+    assert.notEqual(tight.earlier, null);
+    assert.equal(tight.earlier.includes(suite.Summary.LongOne), true);
+    assert.equal(tight.earlier.includes(suite.Summary.LongTwo), true);
+    assert.ok(tight.sentTokens <= limitTokens);
   });
 });

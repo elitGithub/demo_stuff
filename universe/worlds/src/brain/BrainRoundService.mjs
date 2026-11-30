@@ -1,6 +1,19 @@
+import { HistoryWindow } from '../engine/HistoryWindow.mjs';
+import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { StorySlice } from '../engine/StorySlice.mjs';
+import { WitnessFilter } from '../engine/WitnessFilter.mjs';
+import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { CoverageReason } from '../store/enums/CoverageReason.mjs';
+import { EntryKind } from '../store/enums/EntryKind.mjs';
+import { RoundState } from '../store/enums/RoundState.mjs';
+import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
+import { BrainRoundAnswer } from './BrainRoundAnswer.mjs';
+import { BrainRoundEvent } from './BrainRoundEvent.mjs';
+import { BrainRoundRequest } from './BrainRoundRequest.mjs';
+import { BrainStretches } from './BrainStretches.mjs';
+import { BrainSummaryRequest } from './BrainSummaryRequest.mjs';
 
 /**
  * @returns {Error & {statusCode: number}}
@@ -17,9 +30,17 @@ export class BrainRoundService {
     NotFoundStatus: 404,
     NewestTurnLimit: 1,
     EmptySeq: 0,
+    EmptyText: '',
+    MeasureText: '.',
     Slot: Object.freeze({ BrainRound: 'brainRound', Scribe: 'scribe' }),
+    Count: Object.freeze({ None: 0, Unit: 1 }),
+    Index: Object.freeze({ First: 0, Last: -1 }),
+    Abort: Object.freeze({ Name: 'AbortError', Message: 'Request aborted' }),
     Messages: Object.freeze({
       BadStore: 'store must provide loadBrainCoverage().',
+      BadClient: 'client must provide complete().',
+      BadScribeService: 'scribeService must provide loadState() and listAllCharacters().',
+      BadCatalog: 'modelCatalog must provide contextLength().',
       BadAvailability: 'modelAvailability must provide blockingMessage().',
       NotFound: 'Not found.',
       NobodyCovered: 'Nothing new for any main character since the last round.',
@@ -46,20 +67,72 @@ export class BrainRoundService {
       nothingNew(name) {
         return `Nothing new for ${name} since her last round.`;
       },
+      /**
+       * @param {number} seq
+       * @returns {string}
+       */
+      tooLong(seq) {
+        return `Turn ${seq} is too long for the Scribe model to summarise.`;
+      },
+      /**
+       * @param {string} name
+       * @returns {string}
+       */
+      olderTurnsFailed(name) {
+        return `${name}'s older turns could not be summarised.`;
+      },
+      /**
+       * @param {string} name
+       * @returns {string}
+       */
+      nothingUsable(name) {
+        return `${name}'s round returned nothing usable.`;
+      },
+      /**
+       * @param {{name: string, seq: number, turnTokens: number, leftTokens: number, model: string, contextLength: number | null}} options
+       * @returns {string}
+       */
+      newestTurnTooBig({ name, seq, turnTokens, leftTokens, model, contextLength }) {
+        return `${name}'s newest turn does not fit the Brain round model: turn ${seq} needs about ${turnTokens} tokens, ${leftTokens} are left beside her card and rules (${model}, context ${contextLength}).`;
+      },
+      /**
+       * @param {{name: string, model: string, mandatoryTokens: number, limitTokens: number, contextLength: number | null}} options
+       * @returns {string}
+       */
+      mandatoryTooBig({ name, model, mandatoryTokens, limitTokens, contextLength }) {
+        return `Mandatory prompt exceeds context budget for ${name} on model ${model}: it needs about ${mandatoryTokens} tokens, ${limitTokens} are available (context ${contextLength}).`;
+      },
     }),
   });
 
   #store;
+  #client;
+  #scribeService;
+  #modelCatalog;
   #modelAvailability;
 
   /**
-   * @param {{store: SqliteStore, modelAvailability: {blockingMessage: (campaignId: string, options: {slots: ReadonlyArray<string>, includeOverrides: boolean}) => string | null}}} options
+   * @param {{store: SqliteStore, client: {complete: Function}, scribeService: {loadState: Function, listAllCharacters: Function}, modelCatalog: {contextLength: (modelId: string) => number | null}, modelAvailability: {blockingMessage: (campaignId: string, options: {slots: ReadonlyArray<string>, includeOverrides: boolean}) => string | null}}} options
    * @throws {TypeError}
    */
-  constructor({ store, modelAvailability }) {
+  constructor({ store, client, scribeService, modelCatalog, modelAvailability }) {
     const messages = BrainRoundService.Settings.Messages;
     if (store === null || typeof store !== 'object' || typeof store.loadBrainCoverage !== 'function') {
       throw new TypeError(messages.BadStore);
+    }
+    if (client === null || typeof client !== 'object' || typeof client.complete !== 'function') {
+      throw new TypeError(messages.BadClient);
+    }
+    if (
+      scribeService === null
+      || typeof scribeService !== 'object'
+      || typeof scribeService.loadState !== 'function'
+      || typeof scribeService.listAllCharacters !== 'function'
+    ) {
+      throw new TypeError(messages.BadScribeService);
+    }
+    if (modelCatalog === null || typeof modelCatalog !== 'object' || typeof modelCatalog.contextLength !== 'function') {
+      throw new TypeError(messages.BadCatalog);
     }
     if (
       modelAvailability === null
@@ -69,15 +142,18 @@ export class BrainRoundService {
       throw new TypeError(messages.BadAvailability);
     }
     this.#store = store;
+    this.#client = client;
+    this.#scribeService = scribeService;
+    this.#modelCatalog = modelCatalog;
     this.#modelAvailability = modelAvailability;
   }
 
   /**
-   * @param {{campaignId: string, characterIds: ReadonlyArray<string> | null}} options
+   * @param {{campaignId: string, characterIds?: ReadonlyArray<string> | null}} options
    * @returns {Readonly<{model: string, scribeModel: string, maxTurns: number, replyReserve: number, toSeq: number, characters: ReadonlyArray<Readonly<{characterId: string, name: string, fromSeq: number, firstRound: boolean, newTurns: number, draft: boolean}>>, needsScribe: boolean}>}
    * @throws {Error}
    */
-  plan({ campaignId, characterIds }) {
+  plan({ campaignId, characterIds = null }) {
     const settings = BrainRoundService.Settings;
     const messages = settings.Messages;
     if (this.#store.getCampaign(campaignId) === null) {
@@ -104,15 +180,13 @@ export class BrainRoundService {
       }
       chosen = coverage.filter((item) => characterIds.includes(item.characterId));
     }
-    if (chosen.length === 0) {
+    if (chosen.length === settings.Count.None) {
       throw new ConflictError(messages.NobodyCovered);
     }
     const appSettings = this.#store.getSettings();
     const model = this.#requireModel(campaignId, appSettings.models, settings.Slot.BrainRound, messages.BrainModelMissing);
     const maxTurns = appSettings.brainRoundTurns;
-    const needsScribe = chosen.some(
-      (item) => (!item.firstRound && item.newTurns > maxTurns) || item.staleSummaries > 0,
-    );
+    const needsScribe = chosen.some((item) => !item.firstRound);
     const scribeModel = needsScribe
       ? this.#requireModel(campaignId, appSettings.models, settings.Slot.Scribe, messages.ScribeModelMissing)
       : appSettings.models[settings.Slot.Scribe].trim();
@@ -125,7 +199,7 @@ export class BrainRoundService {
       scribeModel,
       maxTurns,
       replyReserve: appSettings.replyReserve,
-      toSeq: newest.length === 0 ? settings.EmptySeq : newest[0].seq,
+      toSeq: newest.length === settings.Count.None ? settings.EmptySeq : newest[settings.Index.First].seq,
       characters: Object.freeze(chosen.map((item) => Object.freeze({
         characterId: item.characterId,
         name: item.name,
@@ -139,6 +213,504 @@ export class BrainRoundService {
   }
 
   /**
+   * @param {{campaignId: string, characterIds?: ReadonlyArray<string> | null, signal?: AbortSignal | null, emit?: ((eventName: string, payload: object) => void | Promise<void>) | null}} options
+   * @returns {Promise<Readonly<{roundId: string, state: string, pending: number, needsReview: number}>>}
+   * @throws {Error}
+   */
+  async run({ campaignId, characterIds = null, signal = null, emit = null }) {
+    const settings = BrainRoundService.Settings;
+    const messages = settings.Messages;
+    const store = this.#store;
+    const planned = this.plan({ campaignId, characterIds });
+    const { round, rows } = store.createBrainRound(campaignId, {
+      model: planned.model,
+      toSeq: planned.toSeq,
+      characters: planned.characters.map(({ characterId, fromSeq, draft }) => ({ characterId, fromSeq, draft })),
+    });
+    let endState = RoundState.Interrupted;
+    try {
+      const loaded = this.#scribeService.loadState(campaignId);
+      const turns = loaded.turns.filter((turn) => turn.seq <= planned.toSeq);
+      const allCharacters = this.#scribeService.listAllCharacters(campaignId);
+      const campaign = store.getCampaign(campaignId);
+      const player = allCharacters.find((candidate) => candidate.id === campaign.playerCharacterId);
+      const playerName = player === undefined ? null : player.name;
+      const turnsById = new Map(turns.map((turn) => [turn.id, turn]));
+      const members = allCharacters.filter((candidate) => !candidate.archived);
+      const memberById = new Map(members.map((member) => [member.id, member]));
+      const cast = members.map(({ id, name, slug, aliases, archived }) => ({ id, name, slug, aliases, archived }));
+      const roundBudget = this.#createBudget(planned.model, planned.replyReserve);
+      const scribeBudget = planned.scribeModel.length === settings.Count.None
+        ? null
+        : this.#createBudget(planned.scribeModel, planned.replyReserve);
+      await this.#emit(emit, BrainRoundEvent.RoundStarted, {
+        roundId: round.id,
+        characters: planned.characters.map(({ characterId, name, newTurns }) => ({ characterId, name, newTurns })),
+      });
+      characterLoop: for (const [rowIndex, plannedCharacter] of planned.characters.entries()) {
+        const { characterId, name } = plannedCharacter;
+        const row = rows[rowIndex];
+        const character = allCharacters.find((candidate) => candidate.id === characterId);
+        if (signal?.aborted) {
+          const abortError = new Error(settings.Abort.Message);
+          abortError.name = settings.Abort.Name;
+          throw abortError;
+        }
+        if (!store.startBrainRoundCharacter(row.id)) {
+          await this.#emitSilentEnd({ emit, rowId: row.id, characterId, name });
+          continue;
+        }
+        await this.#emit(emit, BrainRoundEvent.CharacterStarted, { characterId });
+        let written = settings.Count.None;
+        let unstoredSpendId = null;
+        try {
+          const entries = store.loadCurrentCardEntries(campaignId, [characterId]).get(characterId);
+          const base = { campaign, character, entries, draft: row.draft };
+          const contextLength = this.#modelCatalog.contextLength(planned.model);
+          const mandatoryTokens = this.#tokensOf(
+            this.#roundMessages({ base, storyState: settings.EmptyText, earlier: [], witnessed: settings.EmptyText }).messages,
+            roundBudget,
+          );
+          if (roundBudget.limitTokens !== null && mandatoryTokens > roundBudget.limitTokens) {
+            throw new Error(messages.mandatoryTooBig({
+              name,
+              model: planned.model,
+              mandatoryTokens,
+              limitTokens: roundBudget.limitTokens,
+              contextLength,
+            }));
+          }
+          const witnessedUsedTokens = this.#tokensOf(
+            this.#roundMessages({ base, storyState: settings.EmptyText, earlier: [], witnessed: settings.MeasureText }).messages,
+            roundBudget,
+          );
+          const windowTurns = this.#turnsBetween(turns, row.fromSeq + settings.Count.Unit, row.toSeq);
+          const witnessedAll = this.#witnessedTurns(windowTurns, characterId);
+          let chosen = [];
+          if (witnessedAll.length > settings.Count.None) {
+            const full = HistoryWindow.build({
+              turns: windowTurns,
+              characterId,
+              maxTurns: planned.maxTurns,
+              budget: roundBudget,
+              usedTokens: witnessedUsedTokens,
+            });
+            if (full.turnCount === settings.Count.None) {
+              const newestTurn = witnessedAll.at(settings.Index.Last);
+              throw new Error(messages.newestTurnTooBig({
+                name,
+                seq: newestTurn.seq,
+                turnTokens: roundBudget.estimate(this.#turnsText([newestTurn])),
+                leftTokens: Math.max(settings.Count.None, roundBudget.limitTokens - witnessedUsedTokens),
+                model: planned.model,
+                contextLength,
+              }));
+            }
+            chosen = witnessedAll.slice(witnessedAll.length - full.turnCount);
+          }
+          if (chosen.length > settings.Count.None) {
+            const overlapping = store.loadBrainSummaries(characterId).filter((stored) => stored.fromSeq > row.fromSeq
+              && chosen.some((turn) => stored.fromSeq <= turn.seq && turn.seq <= stored.toSeq));
+            if (overlapping.length > settings.Count.None) {
+              const overlapEnd = Math.max(...overlapping.map((stored) => stored.toSeq));
+              chosen = chosen.filter((turn) => turn.seq > overlapEnd);
+            }
+          }
+          const older = witnessedAll.slice(settings.Index.First, witnessedAll.length - chosen.length);
+
+          const rewrittenIds = new Set();
+          for (const summary of store.loadBrainSummaries(characterId).filter((stored) => stored.stale)) {
+            const rangeTurns = this.#witnessedTurns(
+              this.#turnsBetween(turns, summary.fromSeq, summary.toSeq),
+              characterId,
+            );
+            if (rangeTurns.length === settings.Count.None) {
+              store.deleteBrainSummary(summary.id);
+              await this.#emit(emit, BrainRoundEvent.SummaryDone, { characterId, written });
+              continue;
+            }
+            if (!this.#fits(this.#summaryMessages(name, rangeTurns), scribeBudget)) {
+              const overflowing = rangeTurns.find((turn, index) => !this.#fits(
+                this.#summaryMessages(name, rangeTurns.slice(settings.Index.First, index + settings.Count.Unit)),
+                scribeBudget,
+              ));
+              throw new Error(messages.tooLong(overflowing.seq));
+            }
+            const rewritten = await this.#summarise({ planned, campaignId, name, turns: rangeTurns, signal });
+            unstoredSpendId = rewritten.spendId;
+            if (rewritten.lines.length === settings.Count.None) {
+              throw new Error(messages.olderTurnsFailed(name));
+            }
+            if (!store.rewriteBrainSummary(row.id, summary.id, {
+              turnCount: rangeTurns.length,
+              text: rewritten.lines.join(BrainSummaryRequest.Settings.LineSeparator),
+              spendId: rewritten.spendId,
+            })) {
+              await this.#emitSilentEnd({ emit, rowId: row.id, characterId, name });
+              continue characterLoop;
+            }
+            unstoredSpendId = null;
+            written += settings.Count.Unit;
+            await this.#emit(emit, BrainRoundEvent.SummaryDone, { characterId, written });
+            rewrittenIds.add(summary.id);
+          }
+
+          if (!plannedCharacter.firstRound) {
+            const olderBySeq = new Map(older.map((turn) => [turn.seq, turn]));
+            const stretches = BrainStretches.cut({
+              olderSeqs: older.map((turn) => turn.seq),
+              storedSummaries: store.loadBrainSummaries(characterId),
+              maxTurns: planned.maxTurns,
+            });
+            for (const stretch of stretches) {
+              const stretchTurns = stretch.seqs.map((seq) => olderBySeq.get(seq));
+              let cursor = settings.Index.First;
+              while (cursor < stretchTurns.length) {
+                const batch = [];
+                while (
+                  cursor < stretchTurns.length
+                  && this.#fits(this.#summaryMessages(name, [...batch, stretchTurns[cursor]]), scribeBudget)
+                ) {
+                  batch.push(stretchTurns[cursor]);
+                  cursor += settings.Count.Unit;
+                }
+                if (batch.length === settings.Count.None) {
+                  throw new Error(messages.tooLong(stretchTurns[cursor].seq));
+                }
+                const batchSummary = await this.#summarise({ planned, campaignId, name, turns: batch, signal });
+                unstoredSpendId = batchSummary.spendId;
+                if (batchSummary.lines.length === settings.Count.None) {
+                  throw new Error(messages.olderTurnsFailed(name));
+                }
+                if (!store.saveBrainSummary(row.id, {
+                  fromSeq: batch[settings.Index.First].seq,
+                  toSeq: batch.at(settings.Index.Last).seq,
+                  turnCount: batch.length,
+                  text: batchSummary.lines.join(BrainSummaryRequest.Settings.LineSeparator),
+                  spendId: batchSummary.spendId,
+                })) {
+                  await this.#emitSilentEnd({ emit, rowId: row.id, characterId, name });
+                  continue characterLoop;
+                }
+                unstoredSpendId = null;
+                written += settings.Count.Unit;
+                await this.#emit(emit, BrainRoundEvent.SummaryDone, { characterId, written });
+              }
+            }
+          }
+
+          const summaries = store.loadBrainSummaries(characterId);
+          const turnCountByFromSeq = new Map(summaries.map((summary) => [summary.fromSeq, summary.turnCount]));
+          const firstChosenSeq = chosen.length === settings.Count.None
+            ? row.toSeq + settings.Count.Unit
+            : chosen[settings.Index.First].seq;
+          const candidates = summaries
+            .filter((summary) => (summary.fromSeq > row.fromSeq && summary.toSeq < firstChosenSeq)
+              || (rewrittenIds.has(summary.id) && summary.toSeq <= row.fromSeq))
+            .map((summary) => ({
+              fromSeq: summary.fromSeq,
+              toSeq: summary.toSeq,
+              text: summary.text,
+              revised: summary.toSeq <= row.fromSeq,
+            }))
+            .sort((left, right) => right.fromSeq - left.fromSeq);
+          let earlier = [];
+          for (const candidate of candidates) {
+            const attempt = [candidate, ...earlier];
+            const attemptMessages = this.#roundMessages({
+              base,
+              storyState: settings.EmptyText,
+              earlier: attempt,
+              witnessed: settings.EmptyText,
+            }).messages;
+            if (!this.#fits(attemptMessages, roundBudget)) {
+              break;
+            }
+            earlier = attempt;
+          }
+          let sent = [];
+          for (const turn of chosen.toReversed()) {
+            const attempt = [turn, ...sent];
+            const attemptMessages = this.#roundMessages({
+              base,
+              storyState: settings.EmptyText,
+              earlier,
+              witnessed: this.#turnsText(attempt),
+            }).messages;
+            if (!this.#fits(attemptMessages, roundBudget)) {
+              break;
+            }
+            sent = attempt;
+          }
+          const witnessedText = this.#turnsText(sent);
+          const readFromSeq = sent.length === settings.Count.None ? null : sent[settings.Index.First].seq;
+          const readToSeq = sent.length === settings.Count.None ? null : sent.at(settings.Index.Last).seq;
+
+          const involvedIds = new Set(sent.flatMap((item) => turnsById.get(item.turnId).beats.flatMap(
+            (beat) => [beat.characterId, ...beat.witnessIds],
+          )));
+          const aboutIds = new Set();
+          const unlinkedNames = [];
+          for (const entry of entries.filter((candidate) => candidate.kind === EntryKind.Relationship)) {
+            const linked = entry.aboutCharacterId === null ? CardEntryRules.findLinked(cast, entry.aboutName) : null;
+            const aboutId = linked === null ? entry.aboutCharacterId : linked.id;
+            if (aboutId === null || !memberById.has(aboutId)) {
+              unlinkedNames.push(entry.aboutName);
+            } else {
+              aboutIds.add(aboutId);
+            }
+          }
+          const presentSubjectIds = members
+            .filter((member) => member.id !== characterId && (involvedIds.has(member.id) || aboutIds.has(member.id)))
+            .map((member) => this.#subjectIdOf(member))
+            .filter((subjectId) => subjectId !== null);
+          const slice = StorySlice.build({
+            state: loaded.state,
+            viewer: { subjectId: this.#subjectIdOf(character), omniscient: false, characterId },
+            scene: null,
+            presentSubjectIds,
+            remoteSubjectIds: [],
+            namedText: [witnessedText, ...earlier.map((item) => item.text), ...unlinkedNames]
+              .join(HistoryWindow.Settings.LineSeparator),
+            playerName,
+            budget: roundBudget,
+            usedTokens: this.#tokensOf(
+              this.#roundMessages({ base, storyState: settings.MeasureText, earlier, witnessed: witnessedText }).messages,
+              roundBudget,
+            ),
+            turnsById,
+          });
+
+          const request = this.#roundMessages({ base, storyState: slice.text, earlier, witnessed: witnessedText });
+          const result = await this.#client.complete({
+            model: planned.model,
+            messages: [...request.messages],
+            maxTokens: planned.replyReserve,
+            stage: SpendStage.Mind,
+            campaignId,
+            signal,
+          });
+          unstoredSpendId = result.spendId;
+          const answer = BrainRoundAnswer.read({
+            text: result.text,
+            aliases: request.aliases,
+            entries,
+            draft: row.draft,
+            cast,
+          });
+          if (answer.proposals.length === settings.Count.None && !answer.none) {
+            throw new Error(messages.nothingUsable(name));
+          }
+          const readTurns = sent.length;
+          const summarisedTurns = earlier
+            .filter((item) => !item.revised)
+            .reduce((total, item) => total + turnCountByFromSeq.get(item.fromSeq), settings.Count.None);
+          const sentSeqs = new Set(sent.map((turn) => turn.seq));
+          const skippedTurns = witnessedAll.filter((turn) => !sentSeqs.has(turn.seq)
+            && !earlier.some((item) => !item.revised && item.fromSeq <= turn.seq && turn.seq <= item.toSeq)).length;
+          if (!store.finishBrainRoundCharacter(row.id, {
+            proposals: answer.proposals,
+            readFromSeq,
+            readToSeq,
+            readTurns,
+            summarisedTurns,
+            skippedTurns,
+            droppedTags: answer.droppedTags,
+            truncated: result.truncated,
+            spendId: result.spendId,
+          })) {
+            await this.#emitSilentEnd({ emit, rowId: row.id, characterId, name });
+          } else {
+            unstoredSpendId = null;
+            await this.#emit(emit, BrainRoundEvent.CharacterDone, {
+              characterId,
+              proposals: answer.proposals.length,
+              readTurns,
+              summarisedTurns,
+              skippedTurns,
+              droppedTags: answer.droppedTags,
+              truncated: result.truncated,
+            });
+          }
+        } catch (error) {
+          if (signal?.aborted) {
+            throw error;
+          }
+          if (store.failBrainRoundCharacter(row.id, error.message, unstoredSpendId)) {
+            await this.#emit(emit, BrainRoundEvent.CharacterFailed, { characterId, message: error.message });
+          } else {
+            await this.#emitSilentEnd({ emit, rowId: row.id, characterId, name });
+          }
+        }
+      }
+      endState = RoundState.Done;
+    } catch (error) {
+      if (!signal?.aborted) {
+        throw error;
+      }
+    } finally {
+      store.endBrainRound(round.id, endState);
+    }
+    const { pending, needsReview } = store.countBrainWaiting(campaignId);
+    if (endState === RoundState.Done) {
+      await this.#emit(emit, BrainRoundEvent.Done, { roundId: round.id, state: endState, pending, needsReview });
+    }
+    return Object.freeze({ roundId: round.id, state: endState, pending, needsReview });
+  }
+
+  /**
+   * @param {string} model
+   * @param {number} replyReserve
+   * @returns {ReturnType<typeof RequestBudget.create>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  #createBudget(model, replyReserve) {
+    return RequestBudget.create({
+      contextLength: this.#modelCatalog.contextLength(model),
+      replyReserve,
+      charsPerToken: RequestBudget.charsPerToken({ store: this.#store, model }),
+    });
+  }
+
+  /**
+   * @param {ReadonlyArray<{content: string}>} messages
+   * @param {{estimate: (text: string) => number}} budget
+   * @returns {number}
+   * @throws {TypeError}
+   */
+  #tokensOf(messages, budget) {
+    return messages.reduce(
+      (total, message) => total + budget.estimate(message.content),
+      BrainRoundService.Settings.Count.None,
+    );
+  }
+
+  /**
+   * @param {ReadonlyArray<{content: string}>} messages
+   * @param {{limitTokens: number | null, estimate: (text: string) => number}} budget
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  #fits(messages, budget) {
+    return budget.limitTokens === null || this.#tokensOf(messages, budget) <= budget.limitTokens;
+  }
+
+  /**
+   * @param {ReadonlyArray<{seq: number}>} turns
+   * @param {number} firstSeq
+   * @param {number} lastSeq
+   * @returns {Array<{seq: number}>}
+   */
+  #turnsBetween(turns, firstSeq, lastSeq) {
+    return turns.filter((turn) => firstSeq <= turn.seq && turn.seq <= lastSeq);
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} turns
+   * @param {string} characterId
+   * @returns {ReadonlyArray<{turnId: string, seq: number, beats: ReadonlyArray<{speakerName: string, text: string}>}>}
+   * @throws {TypeError | RangeError}
+   */
+  #witnessedTurns(turns, characterId) {
+    if (turns.length === BrainRoundService.Settings.Count.None) {
+      return [];
+    }
+    return WitnessFilter.selectWitnessedBeats({ turns, characterId, maxTurns: turns.length });
+  }
+
+  /**
+   * @param {ReadonlyArray<{beats: ReadonlyArray<{speakerName: string, text: string}>}>} witnessedTurns
+   * @returns {string}
+   */
+  #turnsText(witnessedTurns) {
+    const historySettings = HistoryWindow.Settings;
+    return witnessedTurns
+      .map((turn) => turn.beats
+        .map((beat) => `${beat.speakerName}${historySettings.SpeakerSeparator}${beat.text}`)
+        .join(historySettings.LineSeparator))
+      .join(historySettings.LineSeparator);
+  }
+
+  /**
+   * @param {string} name
+   * @param {ReadonlyArray<{beats: ReadonlyArray<{speakerName: string, text: string}>}>} witnessedTurns
+   * @returns {ReturnType<typeof BrainSummaryRequest.buildMessages>}
+   */
+  #summaryMessages(name, witnessedTurns) {
+    return BrainSummaryRequest.buildMessages({ name, turnsText: this.#turnsText(witnessedTurns) });
+  }
+
+  /**
+   * @param {{planned: {scribeModel: string, replyReserve: number}, campaignId: string, name: string, turns: ReadonlyArray<object>, signal: AbortSignal | null}} options
+   * @returns {Promise<{lines: ReadonlyArray<string>, spendId: string | null}>}
+   * @throws {Error}
+   */
+  async #summarise({ planned, campaignId, name, turns, signal }) {
+    const result = await this.#client.complete({
+      model: planned.scribeModel,
+      messages: [...this.#summaryMessages(name, turns)],
+      maxTokens: planned.replyReserve,
+      stage: SpendStage.Scribe,
+      campaignId,
+      signal,
+    });
+    return { lines: BrainSummaryRequest.read(result.text), spendId: result.spendId };
+  }
+
+  /**
+   * @param {{base: {campaign: object, character: object, entries: ReadonlyArray<object>, draft: boolean}, storyState: string, earlier: ReadonlyArray<{fromSeq: number, toSeq: number, text: string, revised: boolean}>, witnessed: string}} options
+   * @returns {ReturnType<typeof BrainRoundRequest.buildMessages>}
+   * @throws {RangeError}
+   */
+  #roundMessages({ base, storyState, earlier, witnessed }) {
+    return BrainRoundRequest.buildMessages({
+      campaign: base.campaign,
+      character: base.character,
+      card: base.character.card,
+      entries: base.entries,
+      draft: base.draft,
+      storyState,
+      earlier,
+      witnessed,
+    });
+  }
+
+  /**
+   * @param {{scribeSubjectId?: string | null}} character
+   * @returns {string | null}
+   */
+  #subjectIdOf(character) {
+    const trimmed = typeof character.scribeSubjectId === 'string' ? character.scribeSubjectId.trim() : null;
+    return trimmed === null || trimmed.length === BrainRoundService.Settings.Count.None ? null : trimmed;
+  }
+
+  /**
+   * @param {((eventName: string, payload: object) => void | Promise<void>) | null} emit
+   * @param {string} eventName
+   * @param {object} payload
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #emit(emit, eventName, payload) {
+    if (emit !== null) {
+      await emit(eventName, payload);
+    }
+  }
+
+  /**
+   * @param {{emit: ((eventName: string, payload: object) => void | Promise<void>) | null, rowId: string, characterId: string, name: string}} options
+   * @returns {Promise<void>}
+   * @throws {RangeError | Error}
+   */
+  async #emitSilentEnd({ emit, rowId, characterId, name }) {
+    const stored = this.#store.getBrainRoundCharacter(rowId);
+    await this.#emit(emit, BrainRoundEvent.CharacterFailed, {
+      characterId,
+      message: stored === null ? SqliteStore.Settings.BrainMessages.noLongerMain(name) : stored.message,
+    });
+  }
+
+  /**
    * @param {string} campaignId
    * @param {Record<string, string>} models
    * @param {string} slotName
@@ -148,7 +720,7 @@ export class BrainRoundService {
    */
   #requireModel(campaignId, models, slotName, missingMessage) {
     const model = models[slotName].trim();
-    if (model.length === 0) {
+    if (model.length === BrainRoundService.Settings.Count.None) {
       throw new ConflictError(missingMessage);
     }
     const blocking = this.#modelAvailability.blockingMessage(campaignId, { slots: [slotName], includeOverrides: false });

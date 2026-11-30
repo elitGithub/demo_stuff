@@ -495,7 +495,7 @@ Inputs the spec implies and that are most likely to bite the operator. Each has 
     older turns could not be summarised.` ``, `` `${name}'s round returned nothing usable.` ``.
 
 - [ ] **Step 1: `plan`.** Coverage from `store.loadBrainCoverage`; `needsScribe` true when a character it
-  will run is not in her first round and has more than `maxTurns` new turns, or has a stale summary.
+  will run is not in her first round (operator, 2026-11-30; spec "How it runs").
 - [ ] **Step 2: `run`,** per the spec's "How it runs", "How much a round reads" and "The request":
   1. `plan`, then `store.createBrainRound`; load the book once (`scribeService.loadState`) and the turns up to
      `toSeq`; emit `round_started`.

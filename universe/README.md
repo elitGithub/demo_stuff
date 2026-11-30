@@ -62,6 +62,39 @@ If the cloud cannot be reached at start, Universe keeps trying for 2 minutes, th
 - Earlier versions kept copies in `local/data.universe/checkpoints/`. This version does not use that folder, and you can delete it.
 - The launcher's own console lines are also written to `local/logs/launcher.log`, so after a closed or crashed terminal its last line shows whether the final save happened.
 
+## Claude memories between PCs
+
+`scripts/claude-memories.mjs` moves one PC's Claude memory, Claude settings and execution-loop ledgers to the other PC through an R2 bucket, locked with a password only you know. It is for reading: `local/remote-machine/` is the other PC's record for reading; nothing copies it into this PC's own memory, settings or ledgers. Each PC's slot in the bucket holds its latest send only, and the Worlds database and the Worlds and Universe app settings are never included.
+
+One-time setup:
+
+1. Create the R2 bucket `claude-memories`.
+2. Create an R2 API token with Object Read & Write on `claude-memories` only. Its access key id and secret access key are not stored on either PC; you type them at each run.
+3. On each PC, write `local/claude-memories.json` (git ignores `local/`). It holds nothing secret. `machine` must differ between the two PCs and match `^[a-z0-9][a-z0-9-]{0,39}$`. Every path is absolute. A ledger name is a single folder name under `ledgerRoot`. Two `settings` files may not share a file name.
+
+   ```json
+   {
+     "machine": "home-pc",
+     "account": "<Cloudflare account id>",
+     "bucket": "claude-memories",
+     "memory": "/home/elit1/.claude/projects/-var-www-demo-stuff/memory",
+     "sharedMemory": "/home/elit1/.claude/shared/memory",
+     "settings": ["/home/elit1/.claude/settings.json", "/home/elit1/.claude/CLAUDE.md"],
+     "ledgerRoot": "/home/elit1/.claude/projects/-var-www-demo-stuff/sdd-snapshots",
+     "ledgers": ["character-brain", "reply-tuning", "playtest-polish", "worlds-poc", "sync-rewrite",
+       "scribe-engine", "scribe-page", "2026-11-25-live-model-catalog"]
+   }
+   ```
+
+Run these from the Universe directory, in your own terminal. Each asks for the R2 access key id, the R2 secret access key and the password with echo off. Nothing is read or asked when the input or output is not a terminal.
+
+```sh
+node scripts/claude-memories.mjs send
+node scripts/claude-memories.mjs get
+```
+
+`send` asks for the password twice (at least 12 characters), then uploads this PC's file as `<machine>.locked`, replacing only this PC's previous send. Every `CLAUDE.md` and `CLAUDE.local.md` is sent as `REMOTE-CLAUDE.md` and `REMOTE-CLAUDE.local.md`, so the other PC's instructions are never loaded as live ones. `get` downloads the one other PC's file, opens it, checks every path, size and sha256, and replaces `local/remote-machine/` only when the whole file is good; `MANIFEST.json` in it names the sender and the time. It stops with a message if no other PC has sent, or if two have. A forgotten password makes that send unreadable; send again. If both PCs use the same `machine` name they share one slot.
+
 ## Limits
 
 - Closing the terminal window stops Universe the same way as Ctrl+C. When cloud save is configured and SillyTavern has already started, the final save carries on without a window, and its result, **Saved to cloud at** or **NOT SAVED TO CLOUD**, is the last line of `local/logs/launcher.log`. Before SillyTavern has started, or when cloud save is not configured, there is no final save and no such line. Until that final save ends, starting Universe again is refused with **Universe launcher failed to listen on 127.0.0.1:8767 (EADDRINUSE).** If you set `UNIVERSE_PORT`, that port appears in place of 8767.

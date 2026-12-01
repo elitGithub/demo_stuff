@@ -3,11 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { CardEntryRules } from './CardEntryRules.mjs';
+import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { ConflictError } from './ConflictError.mjs';
+import { EncounterConfig } from './EncounterConfig.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
+import { CampaignType } from './enums/CampaignType.mjs';
 import { CharacterTier } from './enums/CharacterTier.mjs';
 import { CoverageReason } from './enums/CoverageReason.mjs';
 import { EntryAuthor } from './enums/EntryAuthor.mjs';
@@ -31,6 +34,113 @@ export class SqliteStore {
 
   static Settings = Object.freeze({
     MaxCharacterQueryLength: 100,
+    MaxGlossaryTermLength: 120,
+    MaxGlossaryAliases: 20,
+    MaxGlossaryDefinitionLength: 1000,
+    MaxGlossaryQueryLength: 100,
+    MaxNpcHandleLength: 48,
+    MaxNpcNameLength: 80,
+    MaxNpcFieldLength: 120,
+    MaxNpcAppearanceLength: 600,
+    MaxNpcStatusLength: 300,
+    GlossaryForbiddenPattern: /[\p{Cc}<>]/u,
+    NpcHandleFallback: 'npc',
+    NpcHandlePattern: /^[a-z0-9-]+$/,
+    NpcHandleSlugStripPattern: /[^a-z0-9]+/g,
+    NpcHandleTrimHyphenPattern: /^-+|-+$/g,
+    BinaryFlagPattern: /^[01]$/,
+    NarratorSpeakerName: 'Narrator',
+    EmptyJsonArray: '[]',
+    GlossaryCursorKeys: Object.freeze(['alwaysActive', 'position', 'id']),
+    EncounterNpcCursorKeys: Object.freeze(['active', 'introducedTurnSeq', 'id']),
+    GlossaryAllowedKeys: Object.freeze(['term', 'aliases', 'definition', 'alwaysActive']),
+    NpcCreateKeys: Object.freeze([
+      'handle',
+      'name',
+      'species',
+      'gender',
+      'age',
+      'appearance',
+      'role',
+      'demeanor',
+      'status',
+    ]),
+    NpcUpdateKeys: Object.freeze([
+      'name',
+      'species',
+      'gender',
+      'age',
+      'appearance',
+      'role',
+      'demeanor',
+      'status',
+      'active',
+    ]),
+    WizardAllowedKeys: Object.freeze([
+      'campaignType',
+      'title',
+      'premise',
+      'styleNotes',
+      'encounterConfig',
+      'encounterPublicOdds',
+      'encounterPrivateOdds',
+      'scribeInterval',
+      'sceneState',
+      'player',
+      'cast',
+      'glossary',
+      'openingMessage',
+    ]),
+    WizardPlayerKeys: Object.freeze([
+      'slug',
+      'name',
+      'aliases',
+      'tier',
+      'modelOverride',
+      'card',
+      'avatarToken',
+      'avatarInitials',
+    ]),
+    WizardCastKeys: Object.freeze([
+      'slug',
+      'name',
+      'aliases',
+      'tier',
+      'modelOverride',
+      'card',
+      'avatarToken',
+      'avatarInitials',
+      'present',
+      'lorebookEntries',
+    ]),
+    WizardCampaignFields: Object.freeze([
+      'campaignType',
+      'premise',
+      'styleNotes',
+      'encounterConfig',
+      'encounterPublicOdds',
+      'encounterPrivateOdds',
+      'scribeInterval',
+      'sceneState',
+    ]),
+    WizardCharacterOptionalFields: Object.freeze([
+      'aliases',
+      'tier',
+      'modelOverride',
+      'card',
+      'avatarToken',
+      'avatarInitials',
+    ]),
+    WizardLorebookEntryKeys: Object.freeze(['kind', 'about', 'text']),
+    SoloMessages: Object.freeze({
+      CampaignTypeImmutable: 'campaignType cannot be changed after creation.',
+      GlossaryDuplicateTerm: 'Glossary term already exists in this campaign.',
+      NpcIdentityRequired: 'At least one of name, species, or appearance must be non-empty.',
+      ReservedNarratorSlug: 'Character slug "narrator" is reserved.',
+      ReservedNarratorName: 'Character name "Narrator" is reserved.',
+      FiledFactIdsRejected: 'card.filedFactIds is not accepted from clients.',
+      WizardSceneIdsNotAllowed: 'Wizard sceneState.presentIds and sceneState.remoteIds must be empty.',
+    }),
     BrainRoundTurnsMin: 10,
     BrainRoundTurnsDefault: 50,
     LikeEscapeChar: '\\',
@@ -517,6 +627,12 @@ export class SqliteStore {
       throw new TypeError('styleNotes must be a string.');
     }
 
+    const campaignType = dto.campaignType === undefined ? CampaignType.Ensemble : dto.campaignType;
+    CampaignType.label(campaignType);
+    const encounterConfig = dto.encounterConfig === undefined
+      ? EncounterConfig.empty()
+      : EncounterConfig.fromObject(dto.encounterConfig);
+
     const settings = this.getSettings();
     const encounterPublicOdds = dto.encounterPublicOdds === undefined
       ? settings.publicOdds
@@ -528,8 +644,9 @@ export class SqliteStore {
       : dto.encounterPrivateOdds;
     this.#validateNonNegativeInt(encounterPrivateOdds, 'encounterPrivateOdds');
 
+    const defaultScribeInterval = campaignType === CampaignType.Solo ? 0 : settings.scribeInterval;
     const scribeInterval = dto.scribeInterval === undefined
-      ? settings.scribeInterval
+      ? defaultScribeInterval
       : dto.scribeInterval;
     this.#validateNonNegativeInt(scribeInterval, 'scribeInterval');
 
@@ -557,8 +674,9 @@ export class SqliteStore {
       this.#db.prepare(
         `INSERT INTO campaigns (
           id, title, premise, style_notes, player_character_id, scene_state_json,
-          encounter_public_odds, encounter_private_odds, scribe_interval, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+          encounter_public_odds, encounter_private_odds, scribe_interval,
+          campaign_type, encounter_config_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         campaignId,
         title,
@@ -568,6 +686,8 @@ export class SqliteStore {
         encounterPublicOdds,
         encounterPrivateOdds,
         scribeInterval,
+        campaignType,
+        encounterConfig.toJson(),
         now,
         now,
       );
@@ -588,12 +708,16 @@ export class SqliteStore {
     if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
       throw new TypeError('Campaign patch must be an object.');
     }
+    if (Object.hasOwn(patch, 'campaignType')) {
+      throw new RangeError(SqliteStore.Settings.SoloMessages.CampaignTypeImmutable);
+    }
     const allowedKeys = new Set([
       'title',
       'premise',
       'styleNotes',
       'playerCharacterId',
       'sceneState',
+      'encounterConfig',
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
@@ -647,6 +771,22 @@ export class SqliteStore {
       if (patch.sceneState !== undefined) {
         sceneState = this.#normalizeSceneState(patch.sceneState, existing.sceneState);
       }
+      if (
+        existing.campaignType === CampaignType.Solo &&
+        patch.playerCharacterId !== undefined &&
+        playerCharacterId !== null &&
+        sceneState.presentIds.length === 0
+      ) {
+        sceneState = {
+          ...sceneState,
+          presentIds: [playerCharacterId],
+          remoteIds: sceneState.remoteIds.filter((remoteId) => remoteId !== playerCharacterId),
+        };
+      }
+      let encounterConfigJson = existingRow.encounter_config_json;
+      if (patch.encounterConfig !== undefined) {
+        encounterConfigJson = EncounterConfig.fromObject(patch.encounterConfig).toJson();
+      }
       let encounterPublicOdds = existing.encounterPublicOdds;
       if (patch.encounterPublicOdds !== undefined) {
         this.#validateNonNegativeInt(patch.encounterPublicOdds, 'encounterPublicOdds');
@@ -667,8 +807,8 @@ export class SqliteStore {
       this.#db.prepare(
         `UPDATE campaigns
          SET title = ?, premise = ?, style_notes = ?, player_character_id = ?,
-             scene_state_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
-             scribe_interval = ?, updated_at = ?
+             scene_state_json = ?, encounter_config_json = ?, encounter_public_odds = ?,
+             encounter_private_odds = ?, scribe_interval = ?, updated_at = ?
          WHERE id = ?`,
       ).run(
         title,
@@ -676,6 +816,7 @@ export class SqliteStore {
         styleNotes,
         playerCharacterId,
         JSON.stringify(sceneState),
+        encounterConfigJson,
         encounterPublicOdds,
         encounterPrivateOdds,
         scribeInterval,
@@ -913,6 +1054,23 @@ export class SqliteStore {
         now,
         now,
       );
+      if (isPlayer) {
+        const campaignRow = this.#db.prepare(
+          'SELECT campaign_type, scene_state_json FROM campaigns WHERE id = ?',
+        ).get(campaignId);
+        if (campaignRow !== undefined && campaignRow.campaign_type === CampaignType.Solo) {
+          const currentSceneState = this.#parseSceneState(campaignRow.scene_state_json);
+          if (currentSceneState.presentIds.length === 0) {
+            const nextSceneState = {
+              ...currentSceneState,
+              presentIds: [characterId],
+            };
+            this.#db.prepare(
+              'UPDATE campaigns SET scene_state_json = ?, updated_at = ? WHERE id = ?',
+            ).run(JSON.stringify(nextSceneState), now, campaignId);
+          }
+        }
+      }
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
       return this.#mapCharacter(insertedRow);
@@ -2103,7 +2261,7 @@ export class SqliteStore {
   /**
    * @param {string} campaignId
    * @param {{limit?: number, after?: string | null}} [options]
-   * @returns {{items: Array<{characterId: string, name: string, slug: string, readSeq: number, firstRound: boolean, newTurns: number, storedSummaries: number, staleSummaries: number, pendingProposals: number, draft: boolean, covered: boolean, reason: string | null, lastRow: {id: string, roundId: string, state: string, message: string | null, proposals: number, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean} | null}>, total: number, nextCursor: string | null} | null}
+   * @returns {{items: Array<{characterId: string, name: string, slug: string, readSeq: number, firstRound: boolean, newTurns: number, storedSummaries: number, staleSummaries: number, summaryCount: number, pendingProposals: number, draft: boolean, covered: boolean, reason: string | null, lastRow: {id: string, roundId: string, state: string, message: string | null, proposals: number, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean} | null}>, total: number, nextCursor: string | null} | null}
    * @throws {Error}
    */
   listBrainCharacters(campaignId, { limit = 25, after = null } = {}) {
@@ -2146,7 +2304,7 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @returns {ReadonlyArray<{characterId: string, name: string, slug: string, readSeq: number, firstRound: boolean, newTurns: number, storedSummaries: number, staleSummaries: number, pendingProposals: number, draft: boolean, covered: boolean, reason: string | null, lastRow: {id: string, roundId: string, state: string, message: string | null, proposals: number, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean} | null}>}
+   * @returns {ReadonlyArray<{characterId: string, name: string, slug: string, readSeq: number, firstRound: boolean, newTurns: number, storedSummaries: number, staleSummaries: number, summaryCount: number, pendingProposals: number, draft: boolean, covered: boolean, reason: string | null, lastRow: {id: string, roundId: string, state: string, message: string | null, proposals: number, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean} | null}>}
    * @throws {Error}
    */
   loadBrainCoverage(campaignId) {
@@ -2611,7 +2769,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, userTurn: Record<string, unknown>, userBeat: Record<string, unknown>, userExtraBeats?: Array<Record<string, unknown>>, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>}} payload
+   * @param {{campaignId: string, userTurn: Record<string, unknown>, userBeat: Record<string, unknown>, userExtraBeats?: Array<Record<string, unknown>>, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null}} payload
    * @returns {{userTurn: object, assistantTurn: object}}
    * @throws {Error}
    */
@@ -2624,6 +2782,8 @@ export class SqliteStore {
     assistantBeats,
     nextSceneState,
     spendIds = [],
+    encounterNpcsBefore = null,
+    nextEncounterNpcs = null,
   }) {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     if (userTurn === null || typeof userTurn !== 'object') {
@@ -2644,6 +2804,12 @@ export class SqliteStore {
 
     const normalizedNextSceneState = this.#normalizeSceneState(nextSceneState, null);
     const validSpendIds = this.#validateStringArray(spendIds, 'spendIds');
+    const validatedBeforeNpcs = encounterNpcsBefore === null
+      ? null
+      : this.#validateEncounterNpcRows(encounterNpcsBefore, 'encounterNpcsBefore');
+    const validatedNextNpcs = nextEncounterNpcs === null
+      ? null
+      : this.#validateEncounterNpcRows(nextEncounterNpcs, 'nextEncounterNpcs');
 
     TurnMode.label(userTurn.mode);
     if (typeof userTurn.rawText !== 'string') {
@@ -2706,13 +2872,14 @@ export class SqliteStore {
       const now = new Date().toISOString();
       const beforeJson = campaignRow.scene_state_json;
       const afterJson = JSON.stringify(normalizedNextSceneState);
+      const beforeNpcsJson = validatedBeforeNpcs === null ? null : JSON.stringify(validatedBeforeNpcs);
 
       const insertTurnStmt = this.#db.prepare(
         `INSERT INTO turns (
           id, campaign_id, seq, role, mode, raw_text, ooc_nudge, scene_number,
           witness_ids_json, scene_state_before_json, scene_state_after_json,
-          director_plan_json, truncated, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          encounter_npcs_before_json, director_plan_json, truncated, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const insertBeatStmt = this.#db.prepare(
         `INSERT INTO beats (
@@ -2733,6 +2900,7 @@ export class SqliteStore {
         JSON.stringify(userWitnessIds),
         beforeJson,
         afterJson,
+        beforeNpcsJson,
         null,
         0,
         now,
@@ -2788,9 +2956,14 @@ export class SqliteStore {
         validated: validatedAssistant,
         sceneBeforeJson: beforeJson,
         sceneAfterJson: afterJson,
+        encounterNpcsBeforeJson: null,
         spendIds: validSpendIds,
         now,
       });
+
+      if (validatedNextNpcs !== null) {
+        this.#replaceEncounterNpcsInTx(campaignId, validatedNextNpcs);
+      }
 
       this.#bumpChangeSeq();
 
@@ -2806,11 +2979,19 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>}} payload
-   * @returns {{id: string, campaignId: string, seq: number, role: string, mode: string, rawText: string, oocNudge: string | null, sceneNumber: number, witnessIds: Array<string>, sceneStateBefore: object | null, sceneStateAfter: object | null, directorPlan: object | null, truncated: boolean, createdAt: string, beats: Array<object>}}
+   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, nextEncounterNpcs?: Array<Record<string, unknown>> | null}} payload
+   * @returns {{id: string, campaignId: string, seq: number, role: string, mode: string, rawText: string, oocNudge: string | null, sceneNumber: number, witnessIds: Array<string>, sceneStateBefore: object | null, sceneStateAfter: object | null, encounterNpcsBefore: Array<object> | null, directorPlan: object | null, truncated: boolean, createdAt: string, beats: Array<object>}}
    * @throws {Error}
    */
-  commitAssistantTurn({ campaignId, userTurnId, assistantTurn, assistantBeats, nextSceneState, spendIds }) {
+  commitAssistantTurn({
+    campaignId,
+    userTurnId,
+    assistantTurn,
+    assistantBeats,
+    nextSceneState,
+    spendIds,
+    nextEncounterNpcs = null,
+  }) {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     this.#validateNonEmptyString(userTurnId, 'userTurnId');
     if (assistantTurn === null || typeof assistantTurn !== 'object') {
@@ -2821,6 +3002,9 @@ export class SqliteStore {
     }
     const normalizedNextSceneState = this.#normalizeSceneState(nextSceneState, null);
     const validSpendIds = this.#validateStringArray(spendIds, 'spendIds');
+    const validatedNextNpcs = nextEncounterNpcs === null
+      ? null
+      : this.#validateEncounterNpcRows(nextEncounterNpcs, 'nextEncounterNpcs');
     const validatedAssistant = this.#validateAssistantTurn(
       assistantTurn,
       assistantBeats,
@@ -2850,9 +3034,14 @@ export class SqliteStore {
         validated: validatedAssistant,
         sceneBeforeJson: campaignRow.scene_state_json,
         sceneAfterJson: JSON.stringify(normalizedNextSceneState),
+        encounterNpcsBeforeJson: null,
         spendIds: validSpendIds,
         now: new Date().toISOString(),
       });
+
+      if (validatedNextNpcs !== null) {
+        this.#replaceEncounterNpcsInTx(campaignId, validatedNextNpcs);
+      }
 
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM turns WHERE id = ?').get(assistantTurnId);
@@ -2902,17 +3091,27 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, turnId: string, seq: number, validated: object, sceneBeforeJson: string, sceneAfterJson: string, spendIds: Array<string>, now: string}} input
+   * @param {{campaignId: string, turnId: string, seq: number, validated: object, sceneBeforeJson: string, sceneAfterJson: string, encounterNpcsBeforeJson: string | null, spendIds: Array<string>, now: string}} input
    * @returns {void}
    * @throws {Error}
    */
-  #storeAssistantTurn({ campaignId, turnId, seq, validated, sceneBeforeJson, sceneAfterJson, spendIds, now }) {
+  #storeAssistantTurn({
+    campaignId,
+    turnId,
+    seq,
+    validated,
+    sceneBeforeJson,
+    sceneAfterJson,
+    encounterNpcsBeforeJson,
+    spendIds,
+    now,
+  }) {
     this.#db.prepare(
       `INSERT INTO turns (
         id, campaign_id, seq, role, mode, raw_text, ooc_nudge, scene_number,
         witness_ids_json, scene_state_before_json, scene_state_after_json,
-        director_plan_json, truncated, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        encounter_npcs_before_json, director_plan_json, truncated, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       turnId,
       campaignId,
@@ -2925,6 +3124,7 @@ export class SqliteStore {
       JSON.stringify(validated.witnessIds),
       sceneBeforeJson,
       sceneAfterJson,
+      encounterNpcsBeforeJson,
       validated.directorPlan === null ? null : JSON.stringify(validated.directorPlan),
       validated.truncated ? 1 : 0,
       now,
@@ -3182,7 +3382,7 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @returns {{deletedTurnId: string, deletedSeq: number, restoredSceneState: object} | null}
+   * @returns {{deletedTurnId: string, deletedSeq: number, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null} | null}
    * @throws {Error}
    */
   deleteLastAssistantTurn(campaignId) {
@@ -3207,9 +3407,21 @@ export class SqliteStore {
       if (restoreStateJson === null) {
         throw new Error('Cannot restore scene state: scene_state_before_json is missing.');
       }
+      const restoreNpcsJson = latestRow.encounter_npcs_before_json !== null
+        ? latestRow.encounter_npcs_before_json
+        : previousRow !== undefined
+          ? previousRow.encounter_npcs_before_json
+          : null;
 
       const now = new Date().toISOString();
       const restoredSceneState = this.#parseSceneState(restoreStateJson);
+      let restoredEncounterNpcs = null;
+      if (restoreNpcsJson !== null) {
+        const parsedNpcs = JSON.parse(restoreNpcsJson);
+        const validatedNpcs = this.#validateEncounterNpcRows(parsedNpcs, 'encounterNpcsBefore');
+        this.#replaceEncounterNpcsInTx(campaignId, validatedNpcs);
+        restoredEncounterNpcs = this.listAllEncounterNpcs(campaignId);
+      }
       this.#db.prepare('DELETE FROM turns WHERE id = ?').run(latestRow.id);
       this.#db.prepare(
         `UPDATE scribe_books
@@ -3228,13 +3440,14 @@ export class SqliteStore {
         deletedTurnId: latestRow.id,
         deletedSeq: Number(latestRow.seq),
         restoredSceneState,
+        restoredEncounterNpcs,
       };
     });
   }
 
   /**
    * @param {string} campaignId
-   * @returns {{deletedUserTurnId: string, deletedAssistantTurnId: string, deletedSeqs: [number, number], restoredSceneState: object} | null}
+   * @returns {{deletedUserTurnId: string, deletedAssistantTurnId: string, deletedSeqs: [number, number], restoredSceneState: object, restoredEncounterNpcs: Array<object> | null} | null}
    * @throws {Error}
    */
   deleteLastTurnPair(campaignId) {
@@ -3257,9 +3470,19 @@ export class SqliteStore {
       if (restoreStateJson === null) {
         throw new Error('Cannot restore scene state: scene_state_before_json is missing.');
       }
+      const restoreNpcsJson = userRow.encounter_npcs_before_json !== null
+        ? userRow.encounter_npcs_before_json
+        : assistantRow.encounter_npcs_before_json;
 
       const now = new Date().toISOString();
       const restoredSceneState = this.#parseSceneState(restoreStateJson);
+      let restoredEncounterNpcs = null;
+      if (restoreNpcsJson !== null) {
+        const parsedNpcs = JSON.parse(restoreNpcsJson);
+        const validatedNpcs = this.#validateEncounterNpcRows(parsedNpcs, 'encounterNpcsBefore');
+        this.#replaceEncounterNpcsInTx(campaignId, validatedNpcs);
+        restoredEncounterNpcs = this.listAllEncounterNpcs(campaignId);
+      }
       this.#db.prepare('DELETE FROM turns WHERE id IN (?, ?)').run(assistantRow.id, userRow.id);
       this.#db.prepare(
         `UPDATE scribe_books
@@ -3279,6 +3502,7 @@ export class SqliteStore {
         deletedAssistantTurnId: assistantRow.id,
         deletedSeqs: [Number(userRow.seq), Number(assistantRow.seq)],
         restoredSceneState,
+        restoredEncounterNpcs,
       };
     });
   }
@@ -3714,6 +3938,846 @@ export class SqliteStore {
   }
 
   /**
+   * @param {string} campaignId
+   * @param {{query?: string | null, limit?: number, after?: string | null}} [options]
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null}}
+   * @throws {TypeError | RangeError}
+   */
+  listGlossaryEntries(campaignId, { query = null, limit = 25, after = null } = {}) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const settings = SqliteStore.Settings;
+    const validLimit = this.#validateLimit(limit);
+    let normalizedQuery = null;
+    if (query !== null) {
+      if (typeof query !== 'string') {
+        throw new TypeError('query must be null or a string.');
+      }
+      if (query.length > settings.MaxGlossaryQueryLength) {
+        throw new RangeError(`query must be at most ${settings.MaxGlossaryQueryLength} characters.`);
+      }
+      if (settings.ControlCharPattern.test(query)) {
+        throw new RangeError('query must not contain control characters.');
+      }
+      const trimmedQuery = query.trim();
+      if (trimmedQuery.length > 0) {
+        normalizedQuery = trimmedQuery;
+      }
+    }
+
+    const escapeChar = settings.LikeEscapeChar;
+    let queryClause = '';
+    const filterParams = [campaignId];
+    if (normalizedQuery !== null) {
+      const foldedQuery = normalizedQuery.replace(
+        settings.AsciiUpperPattern,
+        (letter) => letter.toLowerCase(),
+      );
+      const escapedQuery = foldedQuery
+        .replaceAll(escapeChar, `${escapeChar}${escapeChar}`)
+        .replaceAll('%', `${escapeChar}%`)
+        .replaceAll('_', `${escapeChar}_`);
+      const likePattern = `%${escapedQuery}%`;
+      queryClause = `
+        AND (
+          lower(term) LIKE ? ESCAPE '${escapeChar}'
+          OR lower(definition) LIKE ? ESCAPE '${escapeChar}'
+          OR EXISTS (
+            SELECT 1
+            FROM json_each(glossary_entries.aliases_json)
+            WHERE lower(CAST(value AS TEXT)) LIKE ? ESCAPE '${escapeChar}'
+          )
+        )`;
+      filterParams.push(likePattern, likePattern, likePattern);
+    }
+
+    const totalRow = this.#db.prepare(
+      `SELECT COUNT(*) AS total FROM glossary_entries WHERE campaign_id = ?${queryClause}`,
+    ).get(...filterParams);
+
+    let rows;
+    if (after !== null) {
+      const cursor = this.#decodeCursor(after, settings.GlossaryCursorKeys);
+      if (
+        !settings.BinaryFlagPattern.test(cursor.alwaysActive) ||
+        !settings.DigitsPattern.test(cursor.position) ||
+        cursor.id.length === 0
+      ) {
+        throw new RangeError(settings.EntryMessages.BadCursor);
+      }
+      const cursorAlways = Number(cursor.alwaysActive);
+      const cursorPosition = Number(cursor.position);
+      rows = this.#db.prepare(
+        `SELECT * FROM glossary_entries
+         WHERE campaign_id = ?${queryClause}
+           AND (
+             always_active < ?
+             OR (always_active = ? AND position > ?)
+             OR (always_active = ? AND position = ? AND id > ?)
+           )
+         ORDER BY always_active DESC, position ASC, id ASC
+         LIMIT ?`,
+      ).all(
+        ...filterParams,
+        cursorAlways,
+        cursorAlways,
+        cursorPosition,
+        cursorAlways,
+        cursorPosition,
+        cursor.id,
+        validLimit + 1,
+      );
+    } else {
+      rows = this.#db.prepare(
+        `SELECT * FROM glossary_entries
+         WHERE campaign_id = ?${queryClause}
+         ORDER BY always_active DESC, position ASC, id ASC
+         LIMIT ?`,
+      ).all(...filterParams, validLimit + 1);
+    }
+
+    const hasMore = rows.length > validLimit;
+    const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore
+      ? this.#encodeCursor({
+          alwaysActive: String(lastRow.always_active),
+          position: String(lastRow.position),
+          id: lastRow.id,
+        })
+      : null;
+    return {
+      items: pageRows.map((row) => this.#mapGlossaryEntry(row)),
+      total: Number(totalRow.total),
+      nextCursor,
+    };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Array<object>}
+   * @throws {RangeError}
+   */
+  listAllGlossaryEntries(campaignId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const rows = this.#db.prepare(
+      `SELECT * FROM glossary_entries
+       WHERE campaign_id = ?
+       ORDER BY always_active DESC, position ASC, id ASC`,
+    ).all(campaignId);
+    return rows.map((row) => this.#mapGlossaryEntry(row));
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} entryId
+   * @returns {object | null}
+   * @throws {RangeError}
+   */
+  getGlossaryEntry(campaignId, entryId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(entryId, 'entryId');
+    const row = this.#db.prepare(
+      'SELECT * FROM glossary_entries WHERE campaign_id = ? AND id = ?',
+    ).get(campaignId, entryId);
+    return row === undefined ? null : this.#mapGlossaryEntry(row);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{term: string, aliases?: Array<string>, definition: string, alwaysActive?: boolean}} payload
+   * @returns {object}
+   * @throws {Error}
+   */
+  createGlossaryEntry(campaignId, payload) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const settings = SqliteStore.Settings;
+    this.#assertPlainObject(payload, 'Glossary payload', settings.GlossaryAllowedKeys);
+    const term = this.#validateGlossaryText(payload.term, 'term', settings.MaxGlossaryTermLength);
+    const aliases = payload.aliases === undefined
+      ? []
+      : this.#validateGlossaryAliases(payload.aliases, term);
+    const definition = this.#validateGlossaryText(
+      payload.definition,
+      'definition',
+      settings.MaxGlossaryDefinitionLength,
+    );
+    const alwaysActive = payload.alwaysActive === undefined ? false : payload.alwaysActive;
+    if (typeof alwaysActive !== 'boolean') {
+      throw new TypeError('alwaysActive must be a boolean.');
+    }
+
+    const entryId = randomUUID();
+    const now = new Date().toISOString();
+
+    return this.#runTransaction(() => {
+      const campaignRow = this.#db.prepare('SELECT id FROM campaigns WHERE id = ?').get(campaignId);
+      if (campaignRow === undefined) {
+        throw new Error(`Campaign not found: ${campaignId}`);
+      }
+      this.#assertGlossaryTermUnique(campaignId, term, null);
+      const posRow = this.#db.prepare(
+        'SELECT COALESCE(MAX(position), 0) + 1 AS next_pos FROM glossary_entries WHERE campaign_id = ?',
+      ).get(campaignId);
+      const position = Number(posRow.next_pos);
+      this.#db.prepare(
+        `INSERT INTO glossary_entries (
+          id, campaign_id, term, aliases_json, definition, always_active, position, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        entryId,
+        campaignId,
+        term,
+        JSON.stringify(aliases),
+        definition,
+        alwaysActive ? 1 : 0,
+        position,
+        now,
+        now,
+      );
+      this.#bumpChangeSeq();
+      const insertedRow = this.#db.prepare('SELECT * FROM glossary_entries WHERE id = ?').get(entryId);
+      return this.#mapGlossaryEntry(insertedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} entryId
+   * @param {Record<string, unknown>} patch
+   * @returns {object | null}
+   * @throws {Error}
+   */
+  updateGlossaryEntry(campaignId, entryId, patch) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(entryId, 'entryId');
+    const settings = SqliteStore.Settings;
+    this.#assertPlainObject(patch, 'Glossary patch', settings.GlossaryAllowedKeys);
+
+    return this.#runTransaction(() => {
+      const existingRow = this.#db.prepare(
+        'SELECT * FROM glossary_entries WHERE campaign_id = ? AND id = ?',
+      ).get(campaignId, entryId);
+      if (existingRow === undefined) {
+        return null;
+      }
+      const existing = this.#mapGlossaryEntry(existingRow);
+
+      let term = existing.term;
+      if (patch.term !== undefined) {
+        term = this.#validateGlossaryText(patch.term, 'term', settings.MaxGlossaryTermLength);
+        this.#assertGlossaryTermUnique(campaignId, term, entryId);
+      }
+
+      let aliases = existing.aliases;
+      if (patch.aliases !== undefined) {
+        aliases = this.#validateGlossaryAliases(patch.aliases, term);
+      } else if (patch.term !== undefined) {
+        aliases = this.#validateGlossaryAliases(existing.aliases, term);
+      }
+
+      let definition = existing.definition;
+      if (patch.definition !== undefined) {
+        definition = this.#validateGlossaryText(
+          patch.definition,
+          'definition',
+          settings.MaxGlossaryDefinitionLength,
+        );
+      }
+
+      let alwaysActive = existing.alwaysActive;
+      if (patch.alwaysActive !== undefined) {
+        if (typeof patch.alwaysActive !== 'boolean') {
+          throw new TypeError('alwaysActive must be a boolean.');
+        }
+        alwaysActive = patch.alwaysActive;
+      }
+
+      const now = new Date().toISOString();
+      this.#db.prepare(
+        `UPDATE glossary_entries
+         SET term = ?, aliases_json = ?, definition = ?, always_active = ?, updated_at = ?
+         WHERE campaign_id = ? AND id = ?`,
+      ).run(
+        term,
+        JSON.stringify(aliases),
+        definition,
+        alwaysActive ? 1 : 0,
+        now,
+        campaignId,
+        entryId,
+      );
+      this.#bumpChangeSeq();
+      const updatedRow = this.#db.prepare(
+        'SELECT * FROM glossary_entries WHERE campaign_id = ? AND id = ?',
+      ).get(campaignId, entryId);
+      return this.#mapGlossaryEntry(updatedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} entryId
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  deleteGlossaryEntry(campaignId, entryId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(entryId, 'entryId');
+    return this.#runTransaction(() => {
+      const result = this.#db.prepare(
+        'DELETE FROM glossary_entries WHERE campaign_id = ? AND id = ?',
+      ).run(campaignId, entryId);
+      if (Number(result.changes) > 0) {
+        this.#bumpChangeSeq();
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{active?: boolean | null, limit?: number, after?: string | null}} [options]
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null}}
+   * @throws {TypeError | RangeError}
+   */
+  listEncounterNpcs(campaignId, { active = null, limit = 25, after = null } = {}) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const settings = SqliteStore.Settings;
+    if (active !== null && typeof active !== 'boolean') {
+      throw new TypeError('active must be null or a boolean.');
+    }
+    const validLimit = this.#validateLimit(limit);
+    const activeClause = active === null ? '' : ' AND active = ?';
+    const filterParams = active === null ? [campaignId] : [campaignId, active ? 1 : 0];
+
+    const totalRow = this.#db.prepare(
+      `SELECT COUNT(*) AS total FROM encounter_npcs WHERE campaign_id = ?${activeClause}`,
+    ).get(...filterParams);
+
+    let rows;
+    if (after !== null) {
+      const cursor = this.#decodeCursor(after, settings.EncounterNpcCursorKeys);
+      if (
+        !settings.BinaryFlagPattern.test(cursor.active) ||
+        !settings.DigitsPattern.test(cursor.introducedTurnSeq) ||
+        cursor.id.length === 0
+      ) {
+        throw new RangeError(settings.EntryMessages.BadCursor);
+      }
+      const cursorActive = Number(cursor.active);
+      if (active !== null && cursorActive !== (active ? 1 : 0)) {
+        throw new RangeError(settings.EntryMessages.BadCursor);
+      }
+      const cursorTurnSeq = Number(cursor.introducedTurnSeq);
+      rows = this.#db.prepare(
+        `SELECT * FROM encounter_npcs
+         WHERE campaign_id = ?${activeClause}
+           AND (
+             active < ?
+             OR (active = ? AND introduced_turn_seq > ?)
+             OR (active = ? AND introduced_turn_seq = ? AND id > ?)
+           )
+         ORDER BY active DESC, introduced_turn_seq ASC, id ASC
+         LIMIT ?`,
+      ).all(
+        ...filterParams,
+        cursorActive,
+        cursorActive,
+        cursorTurnSeq,
+        cursorActive,
+        cursorTurnSeq,
+        cursor.id,
+        validLimit + 1,
+      );
+    } else {
+      rows = this.#db.prepare(
+        `SELECT * FROM encounter_npcs
+         WHERE campaign_id = ?${activeClause}
+         ORDER BY active DESC, introduced_turn_seq ASC, id ASC
+         LIMIT ?`,
+      ).all(...filterParams, validLimit + 1);
+    }
+
+    const hasMore = rows.length > validLimit;
+    const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore
+      ? this.#encodeCursor({
+          active: String(lastRow.active),
+          introducedTurnSeq: String(lastRow.introduced_turn_seq),
+          id: lastRow.id,
+        })
+      : null;
+    return {
+      items: pageRows.map((row) => this.#mapEncounterNpc(row)),
+      total: Number(totalRow.total),
+      nextCursor,
+    };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Array<object>}
+   * @throws {RangeError}
+   */
+  listAllEncounterNpcs(campaignId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const rows = this.#db.prepare(
+      `SELECT * FROM encounter_npcs
+       WHERE campaign_id = ?
+       ORDER BY active DESC, introduced_turn_seq ASC, id ASC`,
+    ).all(campaignId);
+    return rows.map((row) => this.#mapEncounterNpc(row));
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} npcId
+   * @returns {object | null}
+   * @throws {RangeError}
+   */
+  getEncounterNpc(campaignId, npcId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(npcId, 'npcId');
+    const row = this.#db.prepare(
+      'SELECT * FROM encounter_npcs WHERE campaign_id = ? AND id = ?',
+    ).get(campaignId, npcId);
+    return row === undefined ? null : this.#mapEncounterNpc(row);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} dto
+   * @returns {object}
+   * @throws {Error}
+   */
+  createEncounterNpc(campaignId, dto) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const settings = SqliteStore.Settings;
+    this.#assertPlainObject(dto, 'Encounter NPC payload', settings.NpcCreateKeys);
+
+    let rawHandle = '';
+    if (dto.handle !== undefined && dto.handle !== null) {
+      rawHandle = this.#validateNpcText(dto.handle, 'handle', settings.MaxNpcFieldLength);
+    }
+    const name = dto.name === undefined ? '' : this.#validateNpcText(dto.name, 'name', settings.MaxNpcNameLength);
+    const species = dto.species === undefined
+      ? ''
+      : this.#validateNpcText(dto.species, 'species', settings.MaxNpcFieldLength);
+    const gender = dto.gender === undefined
+      ? ''
+      : this.#validateNpcText(dto.gender, 'gender', settings.MaxNpcFieldLength);
+    const age = dto.age === undefined
+      ? ''
+      : this.#validateNpcText(dto.age, 'age', settings.MaxNpcFieldLength);
+    const appearance = dto.appearance === undefined
+      ? ''
+      : this.#validateNpcText(dto.appearance, 'appearance', settings.MaxNpcAppearanceLength);
+    const role = dto.role === undefined
+      ? ''
+      : this.#validateNpcText(dto.role, 'role', settings.MaxNpcFieldLength);
+    const demeanor = dto.demeanor === undefined
+      ? ''
+      : this.#validateNpcText(dto.demeanor, 'demeanor', settings.MaxNpcFieldLength);
+    const status = dto.status === undefined
+      ? ''
+      : this.#validateNpcText(dto.status, 'status', settings.MaxNpcStatusLength);
+
+    if (name.length === 0 && species.length === 0 && appearance.length === 0) {
+      throw new RangeError(settings.SoloMessages.NpcIdentityRequired);
+    }
+
+    const handleSeed = rawHandle.length > 0 ? rawHandle : (name || species || appearance);
+    const normalizedSeed = handleSeed
+      .toLowerCase()
+      .replace(settings.NpcHandleSlugStripPattern, '-')
+      .replace(settings.NpcHandleTrimHyphenPattern, '')
+      .slice(0, settings.MaxNpcHandleLength)
+      .replace(settings.NpcHandleTrimHyphenPattern, '');
+    const baseHandle = normalizedSeed.length > 0 ? normalizedSeed : settings.NpcHandleFallback;
+
+    const npcId = randomUUID();
+    const now = new Date().toISOString();
+
+    return this.#runTransaction(() => {
+      const campaignRow = this.#db.prepare(
+        'SELECT scene_state_json FROM campaigns WHERE id = ?',
+      ).get(campaignId);
+      if (campaignRow === undefined) {
+        throw new Error(`Campaign not found: ${campaignId}`);
+      }
+      const sceneState = this.#parseSceneState(campaignRow.scene_state_json);
+      const maxTurnRow = this.#db.prepare(
+        'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
+      ).get(campaignId);
+      const introducedTurnSeq = Number(maxTurnRow.max_seq);
+
+      const takenHandles = new Set(
+        this.#db.prepare('SELECT handle FROM encounter_npcs WHERE campaign_id = ?')
+          .all(campaignId)
+          .map((row) => row.handle),
+      );
+      let handle = baseHandle;
+      if (takenHandles.has(handle)) {
+        let suffixNumber = 2;
+        while (takenHandles.has(handle)) {
+          const suffix = `-${suffixNumber}`;
+          const maxBaseLength = settings.MaxNpcHandleLength - suffix.length;
+          const truncatedBase = baseHandle
+            .slice(0, maxBaseLength)
+            .replace(settings.NpcHandleTrimHyphenPattern, '');
+          const prefix = truncatedBase.length > 0 ? truncatedBase : settings.NpcHandleFallback;
+          handle = `${prefix}${suffix}`;
+          suffixNumber += 1;
+        }
+      }
+
+      this.#db.prepare(
+        `INSERT INTO encounter_npcs (
+          id, campaign_id, handle, name, species, gender, age, appearance,
+          role, demeanor, status, active, introduced_scene, introduced_turn_seq,
+          left_turn_seq, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, ?)`,
+      ).run(
+        npcId,
+        campaignId,
+        handle,
+        name,
+        species,
+        gender,
+        age,
+        appearance,
+        role,
+        demeanor,
+        status,
+        sceneState.sceneNumber,
+        introducedTurnSeq,
+        now,
+        now,
+      );
+      this.#bumpChangeSeq();
+      const insertedRow = this.#db.prepare('SELECT * FROM encounter_npcs WHERE id = ?').get(npcId);
+      return this.#mapEncounterNpc(insertedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} npcId
+   * @param {Record<string, unknown>} patch
+   * @returns {object | null}
+   * @throws {Error}
+   */
+  updateEncounterNpc(campaignId, npcId, patch) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(npcId, 'npcId');
+    const settings = SqliteStore.Settings;
+    this.#assertPlainObject(patch, 'Encounter NPC patch', settings.NpcUpdateKeys);
+
+    return this.#runTransaction(() => {
+      const existingRow = this.#db.prepare(
+        'SELECT * FROM encounter_npcs WHERE campaign_id = ? AND id = ?',
+      ).get(campaignId, npcId);
+      if (existingRow === undefined) {
+        return null;
+      }
+      const existing = this.#mapEncounterNpc(existingRow);
+
+      const name = patch.name === undefined
+        ? existing.name
+        : this.#validateNpcText(patch.name, 'name', settings.MaxNpcNameLength);
+      const species = patch.species === undefined
+        ? existing.species
+        : this.#validateNpcText(patch.species, 'species', settings.MaxNpcFieldLength);
+      const gender = patch.gender === undefined
+        ? existing.gender
+        : this.#validateNpcText(patch.gender, 'gender', settings.MaxNpcFieldLength);
+      const age = patch.age === undefined
+        ? existing.age
+        : this.#validateNpcText(patch.age, 'age', settings.MaxNpcFieldLength);
+      const appearance = patch.appearance === undefined
+        ? existing.appearance
+        : this.#validateNpcText(patch.appearance, 'appearance', settings.MaxNpcAppearanceLength);
+      const role = patch.role === undefined
+        ? existing.role
+        : this.#validateNpcText(patch.role, 'role', settings.MaxNpcFieldLength);
+      const demeanor = patch.demeanor === undefined
+        ? existing.demeanor
+        : this.#validateNpcText(patch.demeanor, 'demeanor', settings.MaxNpcFieldLength);
+      const status = patch.status === undefined
+        ? existing.status
+        : this.#validateNpcText(patch.status, 'status', settings.MaxNpcStatusLength);
+
+      if (name.length === 0 && species.length === 0 && appearance.length === 0) {
+        throw new RangeError(settings.SoloMessages.NpcIdentityRequired);
+      }
+
+      let active = existing.active;
+      let leftTurnSeq = existing.leftTurnSeq;
+      if (patch.active !== undefined) {
+        if (typeof patch.active !== 'boolean') {
+          throw new TypeError('active must be a boolean.');
+        }
+        active = patch.active;
+        if (active) {
+          leftTurnSeq = null;
+        } else if (existing.active || leftTurnSeq === null) {
+          const maxTurnRow = this.#db.prepare(
+            'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
+          ).get(campaignId);
+          leftTurnSeq = Number(maxTurnRow.max_seq);
+        }
+      }
+
+      const now = new Date().toISOString();
+      this.#db.prepare(
+        `UPDATE encounter_npcs
+         SET name = ?, species = ?, gender = ?, age = ?, appearance = ?,
+             role = ?, demeanor = ?, status = ?, active = ?, left_turn_seq = ?, updated_at = ?
+         WHERE campaign_id = ? AND id = ?`,
+      ).run(
+        name,
+        species,
+        gender,
+        age,
+        appearance,
+        role,
+        demeanor,
+        status,
+        active ? 1 : 0,
+        leftTurnSeq,
+        now,
+        campaignId,
+        npcId,
+      );
+      this.#bumpChangeSeq();
+      const updatedRow = this.#db.prepare(
+        'SELECT * FROM encounter_npcs WHERE campaign_id = ? AND id = ?',
+      ).get(campaignId, npcId);
+      return this.#mapEncounterNpc(updatedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} npcId
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  deleteEncounterNpc(campaignId, npcId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(npcId, 'npcId');
+    return this.#runTransaction(() => {
+      const result = this.#db.prepare(
+        'DELETE FROM encounter_npcs WHERE campaign_id = ? AND id = ?',
+      ).run(campaignId, npcId);
+      if (Number(result.changes) > 0) {
+        this.#bumpChangeSeq();
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Array<Record<string, unknown>>} npcRows
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  replaceEncounterNpcs(campaignId, npcRows) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const validatedRows = this.#validateEncounterNpcRows(npcRows, 'npcRows');
+    return this.#runTransaction(() => {
+      const campaignRow = this.#db.prepare('SELECT id FROM campaigns WHERE id = ?').get(campaignId);
+      if (campaignRow === undefined) {
+        throw new Error(`Campaign not found: ${campaignId}`);
+      }
+      this.#replaceEncounterNpcsInTx(campaignId, validatedRows);
+      this.#bumpChangeSeq();
+      return this.listAllEncounterNpcs(campaignId);
+    });
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @returns {{campaign: object, characters: Array<object>, glossaryCount: number, hasOpeningTurn: boolean}}
+   * @throws {Error}
+   */
+  createCampaignFromWizard(payload) {
+    const settings = SqliteStore.Settings;
+    this.#assertPlainObject(payload, 'Wizard payload', settings.WizardAllowedKeys);
+
+    const seenSlugs = new Set();
+    let playerDraft = null;
+    if (payload.player !== undefined && payload.player !== null) {
+      playerDraft = this.#validateWizardCharacter(payload.player, seenSlugs, settings.WizardPlayerKeys);
+    }
+
+    const rawCast = payload.cast === undefined ? [] : payload.cast;
+    if (!Array.isArray(rawCast)) {
+      throw new TypeError('cast must be an array.');
+    }
+    const castDrafts = [];
+    for (const castItem of rawCast) {
+      const validatedMember = this.#validateWizardCharacter(castItem, seenSlugs, settings.WizardCastKeys);
+      const present = castItem.present === undefined ? true : castItem.present;
+      if (typeof present !== 'boolean') {
+        throw new TypeError('cast member present must be a boolean.');
+      }
+      const rawLorebook = castItem.lorebookEntries === undefined ? [] : castItem.lorebookEntries;
+      if (!Array.isArray(rawLorebook)) {
+        throw new TypeError('cast member lorebookEntries must be an array.');
+      }
+      const lorebookEntries = rawLorebook.map((entry) => {
+        this.#assertPlainObject(entry, 'Lorebook entry', settings.WizardLorebookEntryKeys);
+        return {
+          kind: entry.kind,
+          about: entry.about,
+          text: entry.text,
+        };
+      });
+      castDrafts.push({
+        characterDto: validatedMember,
+        present,
+        lorebookEntries,
+      });
+    }
+
+    const rawGlossary = payload.glossary === undefined ? [] : payload.glossary;
+    if (!Array.isArray(rawGlossary)) {
+      throw new TypeError('glossary must be an array.');
+    }
+
+    let trimmedOpening = '';
+    if (payload.openingMessage !== undefined && payload.openingMessage !== null) {
+      if (typeof payload.openingMessage !== 'string') {
+        throw new TypeError('openingMessage must be a string or null.');
+      }
+      trimmedOpening = payload.openingMessage.trim();
+    }
+
+    const campaignDto = { title: payload.title };
+    for (const campaignField of settings.WizardCampaignFields) {
+      if (payload[campaignField] !== undefined) {
+        campaignDto[campaignField] = payload[campaignField];
+      }
+    }
+
+    return this.#runTransaction(() => {
+      const createdCampaign = this.createCampaign(campaignDto);
+      if (
+        createdCampaign.sceneState.presentIds.length > 0 ||
+        createdCampaign.sceneState.remoteIds.length > 0
+      ) {
+        throw new RangeError(settings.SoloMessages.WizardSceneIdsNotAllowed);
+      }
+      const campaignId = createdCampaign.id;
+      const characters = [];
+      const presentSet = new Set(createdCampaign.sceneState.presentIds);
+      let playerCharacterId = null;
+
+      if (playerDraft !== null) {
+        const playerCharacter = this.createCharacter(campaignId, {
+          ...playerDraft,
+          isPlayer: true,
+        });
+        characters.push(playerCharacter);
+        playerCharacterId = playerCharacter.id;
+        presentSet.add(playerCharacter.id);
+      }
+
+      const castRecords = [];
+      for (const memberDraft of castDrafts) {
+        const castCharacter = this.createCharacter(campaignId, {
+          ...memberDraft.characterDto,
+          isPlayer: false,
+        });
+        characters.push(castCharacter);
+        if (memberDraft.present) {
+          presentSet.add(castCharacter.id);
+        }
+        castRecords.push({
+          character: castCharacter,
+          lorebookEntries: memberDraft.lorebookEntries,
+        });
+      }
+
+      const nextPresentIds = [...presentSet];
+      const nextRemoteIds = createdCampaign.sceneState.remoteIds.filter((remoteId) => !presentSet.has(remoteId));
+      const campaignPatch = {
+        sceneState: {
+          ...createdCampaign.sceneState,
+          presentIds: nextPresentIds,
+          remoteIds: nextRemoteIds,
+        },
+      };
+      if (playerCharacterId !== null) {
+        campaignPatch.playerCharacterId = playerCharacterId;
+      }
+      const updatedCampaign = this.updateCampaign(campaignId, campaignPatch);
+
+      for (const castRecord of castRecords) {
+        for (const lorebookEntry of castRecord.lorebookEntries) {
+          this.createCardEntry(campaignId, castRecord.character.id, lorebookEntry);
+        }
+      }
+
+      for (const glossaryItem of rawGlossary) {
+        this.createGlossaryEntry(campaignId, glossaryItem);
+      }
+
+      let finalCampaign = updatedCampaign;
+      const hasOpeningTurn = trimmedOpening.length > 0;
+      if (hasOpeningTurn) {
+        const now = new Date().toISOString();
+        const sceneJson = JSON.stringify(updatedCampaign.sceneState);
+        const openingNpcsBeforeJson = updatedCampaign.campaignType === CampaignType.Solo
+          ? settings.EmptyJsonArray
+          : null;
+        this.#storeAssistantTurn({
+          campaignId,
+          turnId: randomUUID(),
+          seq: settings.FirstSeq,
+          validated: {
+            mode: TurnMode.Narrator,
+            rawText: trimmedOpening,
+            sceneNumber: updatedCampaign.sceneState.sceneNumber,
+            witnessIds: updatedCampaign.sceneState.presentIds,
+            directorPlan: null,
+            truncated: false,
+            beats: [
+              {
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: settings.NarratorSpeakerName,
+                text: trimmedOpening,
+                witnessIds: updatedCampaign.sceneState.presentIds,
+                mindPacket: null,
+              },
+            ],
+          },
+          sceneBeforeJson: sceneJson,
+          sceneAfterJson: sceneJson,
+          encounterNpcsBeforeJson: openingNpcsBeforeJson,
+          spendIds: [],
+          now,
+        });
+        this.#bumpChangeSeq();
+        finalCampaign = this.getCampaign(campaignId);
+      }
+
+      return {
+        campaign: finalCampaign,
+        characters,
+        glossaryCount: rawGlossary.length,
+        hasOpeningTurn,
+      };
+    });
+  }
+
+  /**
    * @template ResultType
    * @param {() => ResultType} operation
    * @returns {ResultType}
@@ -4071,7 +5135,7 @@ export class SqliteStore {
   /**
    * @param {Record<string, unknown>} row
    * @returns {object}
-   * @throws {SyntaxError}
+   * @throws {TypeError | RangeError | SyntaxError}
    */
   #mapCampaign(row) {
     return {
@@ -4081,6 +5145,8 @@ export class SqliteStore {
       styleNotes: row.style_notes,
       playerCharacterId: row.player_character_id,
       sceneState: this.#parseSceneState(row.scene_state_json),
+      campaignType: row.campaign_type,
+      encounterConfig: EncounterConfig.fromJson(row.encounter_config_json).toObject(),
       encounterPublicOdds: Number(row.encounter_public_odds),
       encounterPrivateOdds: Number(row.encounter_private_odds),
       scribeInterval: Number(row.scribe_interval),
@@ -4343,7 +5409,7 @@ export class SqliteStore {
   /**
    * @param {string} campaignId
    * @param {Array<Record<string, unknown>>} characterRows
-   * @returns {Array<{characterId: string, name: string, slug: string, readSeq: number, firstRound: boolean, newTurns: number, storedSummaries: number, staleSummaries: number, pendingProposals: number, draft: boolean, covered: boolean, reason: string | null, lastRow: {id: string, roundId: string, state: string, message: string | null, proposals: number, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean} | null}>}
+   * @returns {Array<{characterId: string, name: string, slug: string, readSeq: number, firstRound: boolean, newTurns: number, storedSummaries: number, staleSummaries: number, summaryCount: number, pendingProposals: number, draft: boolean, covered: boolean, reason: string | null, lastRow: {id: string, roundId: string, state: string, message: string | null, proposals: number, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean} | null}>}
    * @throws {Error}
    */
   #buildBrainCoverage(campaignId, characterRows) {
@@ -4353,6 +5419,7 @@ export class SqliteStore {
       `SELECT
          (SELECT COUNT(*) FROM brain_summaries WHERE character_id = ? AND from_seq > ?) AS stored_summaries,
          (SELECT COUNT(*) FROM brain_summaries WHERE character_id = ? AND stale = 1) AS stale_summaries,
+         (SELECT COUNT(*) FROM brain_summaries WHERE character_id = ?) AS summary_count,
          (SELECT COUNT(*) FROM brain_proposals WHERE character_id = ? AND state = ?) AS pending_proposals,
          EXISTS (
            SELECT 1 FROM brain_round_characters WHERE character_id = ? AND state = ? AND draft = 1
@@ -4373,6 +5440,7 @@ export class SqliteStore {
       const counts = countsStmt.get(
         character.id,
         readSeq,
+        character.id,
         character.id,
         character.id,
         ProposalState.Pending,
@@ -4417,6 +5485,7 @@ export class SqliteStore {
         newTurns,
         storedSummaries: Number(counts.stored_summaries),
         staleSummaries,
+        summaryCount: Number(counts.summary_count),
         pendingProposals,
         draft: cardEmpty && Number(counts.drafted) === 0,
         covered,
@@ -4568,11 +5637,364 @@ export class SqliteStore {
       witnessIds: JSON.parse(row.witness_ids_json),
       sceneStateBefore: row.scene_state_before_json === null ? null : this.#parseSceneState(row.scene_state_before_json),
       sceneStateAfter: row.scene_state_after_json === null ? null : this.#parseSceneState(row.scene_state_after_json),
+      encounterNpcsBefore: row.encounter_npcs_before_json === null
+        ? null
+        : JSON.parse(row.encounter_npcs_before_json),
       directorPlan: row.director_plan_json === null ? null : JSON.parse(row.director_plan_json),
       truncated: row.truncated === 1,
       createdAt: row.created_at,
       beats,
     };
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} label
+   * @param {ReadonlyArray<string> | null} allowedKeys
+   * @returns {void}
+   * @throws {TypeError | RangeError}
+   */
+  #assertPlainObject(value, label, allowedKeys) {
+    if (!CharacterCard.isPlainObject(value)) {
+      throw new TypeError(`${label} must be a plain object.`);
+    }
+    if (Object.getOwnPropertySymbols(value).length > 0) {
+      throw new TypeError(`${label} must not have symbol keys.`);
+    }
+    if (allowedKeys !== null) {
+      const allowedSet = new Set(allowedKeys);
+      for (const key of Object.keys(value)) {
+        if (!allowedSet.has(key)) {
+          throw new RangeError(`Unsupported ${label} field: ${key}`);
+        }
+      }
+    }
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @param {number} maxLength
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  #validateGlossaryText(value, fieldName, maxLength) {
+    if (typeof value !== 'string') {
+      throw new TypeError(`${fieldName} must be a string.`);
+    }
+    if (!value.isWellFormed()) {
+      throw new RangeError(`${fieldName} must be well-formed text.`);
+    }
+    if (SqliteStore.Settings.GlossaryForbiddenPattern.test(value)) {
+      throw new RangeError(`${fieldName} must not contain <, >, or control characters.`);
+    }
+    const trimmed = value.trim();
+    const length = Array.from(trimmed).length;
+    if (length < 1 || length > maxLength) {
+      throw new RangeError(`${fieldName} must be 1 to ${maxLength} characters.`);
+    }
+    return trimmed;
+  }
+
+  /**
+   * @param {unknown} aliases
+   * @param {string} term
+   * @returns {Array<string>}
+   * @throws {TypeError | RangeError}
+   */
+  #validateGlossaryAliases(aliases, term) {
+    const settings = SqliteStore.Settings;
+    if (!Array.isArray(aliases)) {
+      throw new TypeError('aliases must be an array.');
+    }
+    const aliasCopy = [...aliases];
+    if (aliasCopy.length > settings.MaxGlossaryAliases) {
+      throw new RangeError(`aliases must contain at most ${settings.MaxGlossaryAliases} items.`);
+    }
+    const foldedTerm = term.toLowerCase();
+    const seenAliases = new Set();
+    const normalized = [];
+    for (const rawAlias of aliasCopy) {
+      const cleanAlias = this.#validateGlossaryText(rawAlias, 'alias', settings.MaxGlossaryTermLength);
+      const foldedAlias = cleanAlias.toLowerCase();
+      if (foldedAlias === foldedTerm || seenAliases.has(foldedAlias)) {
+        continue;
+      }
+      seenAliases.add(foldedAlias);
+      normalized.push(cleanAlias);
+    }
+    return normalized;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} term
+   * @param {string | null} excludeEntryId
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  #assertGlossaryTermUnique(campaignId, term, excludeEntryId) {
+    const foldedTerm = term.toLowerCase();
+    const rows = this.#db.prepare(
+      'SELECT id, term FROM glossary_entries WHERE campaign_id = ?',
+    ).all(campaignId);
+    for (const row of rows) {
+      if (row.id !== excludeEntryId && row.term.toLowerCase() === foldedTerm) {
+        throw new RangeError(SqliteStore.Settings.SoloMessages.GlossaryDuplicateTerm);
+      }
+    }
+  }
+
+  /**
+   * @param {Record<string, unknown>} row
+   * @returns {object}
+   * @throws {SyntaxError}
+   */
+  #mapGlossaryEntry(row) {
+    return {
+      id: row.id,
+      campaignId: row.campaign_id,
+      term: row.term,
+      aliases: JSON.parse(row.aliases_json),
+      definition: row.definition,
+      alwaysActive: row.always_active === 1,
+      position: Number(row.position),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @param {number} maxLength
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  #validateNpcText(value, fieldName, maxLength) {
+    if (typeof value !== 'string') {
+      throw new TypeError(`${fieldName} must be a string.`);
+    }
+    if (!value.isWellFormed()) {
+      throw new RangeError(`${fieldName} must be well-formed text.`);
+    }
+    if (SqliteStore.Settings.GlossaryForbiddenPattern.test(value)) {
+      throw new RangeError(`${fieldName} must not contain <, >, or control characters.`);
+    }
+    const trimmed = value.trim();
+    if (Array.from(trimmed).length > maxLength) {
+      throw new RangeError(`${fieldName} must be at most ${maxLength} characters.`);
+    }
+    return trimmed;
+  }
+
+  /**
+   * @param {Record<string, unknown>} row
+   * @returns {object}
+   */
+  #mapEncounterNpc(row) {
+    return {
+      id: row.id,
+      campaignId: row.campaign_id,
+      handle: row.handle,
+      name: row.name,
+      species: row.species,
+      gender: row.gender,
+      age: row.age,
+      appearance: row.appearance,
+      role: row.role,
+      demeanor: row.demeanor,
+      status: row.status,
+      active: row.active === 1,
+      introducedScene: Number(row.introduced_scene),
+      introducedTurnSeq: Number(row.introduced_turn_seq),
+      leftTurnSeq: row.left_turn_seq === null ? null : Number(row.left_turn_seq),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  /**
+   * @param {unknown} npcRows
+   * @param {string} fieldName
+   * @returns {Array<object>}
+   * @throws {TypeError | RangeError}
+   */
+  #validateEncounterNpcRows(npcRows, fieldName) {
+    const settings = SqliteStore.Settings;
+    if (!Array.isArray(npcRows)) {
+      throw new TypeError(`${fieldName} must be an array.`);
+    }
+    const seenIds = new Set();
+    const seenHandles = new Set();
+    const validated = [];
+    for (const rawNpc of npcRows) {
+      this.#assertPlainObject(rawNpc, `${fieldName} entry`, null);
+      this.#validateNonEmptyString(rawNpc.id, `${fieldName}.id`);
+      const npcId = rawNpc.id.trim();
+      if (seenIds.has(npcId)) {
+        throw new RangeError(`Duplicate encounter NPC id: ${npcId}`);
+      }
+      seenIds.add(npcId);
+
+      const handle = this.#validateNpcText(rawNpc.handle, `${fieldName}.handle`, settings.MaxNpcHandleLength);
+      if (handle.length === 0 || rawNpc.handle !== handle || !settings.NpcHandlePattern.test(handle)) {
+        throw new RangeError(`${fieldName}.handle must match lowercase ASCII slug format.`);
+      }
+      if (seenHandles.has(handle)) {
+        throw new RangeError(`Duplicate encounter NPC handle: ${handle}`);
+      }
+      seenHandles.add(handle);
+
+      const name = rawNpc.name === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.name, `${fieldName}.name`, settings.MaxNpcNameLength);
+      const species = rawNpc.species === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.species, `${fieldName}.species`, settings.MaxNpcFieldLength);
+      const gender = rawNpc.gender === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.gender, `${fieldName}.gender`, settings.MaxNpcFieldLength);
+      const age = rawNpc.age === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.age, `${fieldName}.age`, settings.MaxNpcFieldLength);
+      const appearance = rawNpc.appearance === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.appearance, `${fieldName}.appearance`, settings.MaxNpcAppearanceLength);
+      const role = rawNpc.role === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.role, `${fieldName}.role`, settings.MaxNpcFieldLength);
+      const demeanor = rawNpc.demeanor === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.demeanor, `${fieldName}.demeanor`, settings.MaxNpcFieldLength);
+      const status = rawNpc.status === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.status, `${fieldName}.status`, settings.MaxNpcStatusLength);
+
+      if (typeof rawNpc.active !== 'boolean') {
+        throw new TypeError(`${fieldName}.active must be a boolean.`);
+      }
+      if (!Number.isInteger(rawNpc.introducedScene) || rawNpc.introducedScene < 1) {
+        throw new RangeError(`${fieldName}.introducedScene must be a positive integer.`);
+      }
+      this.#validateNonNegativeInt(rawNpc.introducedTurnSeq, `${fieldName}.introducedTurnSeq`);
+      const leftTurnSeq = rawNpc.leftTurnSeq === undefined ? null : rawNpc.leftTurnSeq;
+      if (leftTurnSeq !== null) {
+        this.#validateNonNegativeInt(leftTurnSeq, `${fieldName}.leftTurnSeq`);
+      }
+      this.#validateNonEmptyString(rawNpc.createdAt, `${fieldName}.createdAt`);
+      this.#validateNonEmptyString(rawNpc.updatedAt, `${fieldName}.updatedAt`);
+
+      validated.push({
+        id: npcId,
+        handle,
+        name,
+        species,
+        gender,
+        age,
+        appearance,
+        role,
+        demeanor,
+        status,
+        active: rawNpc.active,
+        introducedScene: rawNpc.introducedScene,
+        introducedTurnSeq: rawNpc.introducedTurnSeq,
+        leftTurnSeq,
+        createdAt: rawNpc.createdAt.trim(),
+        updatedAt: rawNpc.updatedAt.trim(),
+      });
+    }
+    return validated;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Array<object>} validatedRows
+   * @returns {void}
+   */
+  #replaceEncounterNpcsInTx(campaignId, validatedRows) {
+    this.#db.prepare('DELETE FROM encounter_npcs WHERE campaign_id = ?').run(campaignId);
+    const insertStmt = this.#db.prepare(
+      `INSERT INTO encounter_npcs (
+        id, campaign_id, handle, name, species, gender, age, appearance,
+        role, demeanor, status, active, introduced_scene, introduced_turn_seq,
+        left_turn_seq, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const npcRow of validatedRows) {
+      insertStmt.run(
+        npcRow.id,
+        campaignId,
+        npcRow.handle,
+        npcRow.name,
+        npcRow.species,
+        npcRow.gender,
+        npcRow.age,
+        npcRow.appearance,
+        npcRow.role,
+        npcRow.demeanor,
+        npcRow.status,
+        npcRow.active ? 1 : 0,
+        npcRow.introducedScene,
+        npcRow.introducedTurnSeq,
+        npcRow.leftTurnSeq,
+        npcRow.createdAt,
+        npcRow.updatedAt,
+      );
+    }
+  }
+
+  /**
+   * @param {unknown} characterDraft
+   * @param {Set<string>} seenSlugs
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @returns {Record<string, unknown>}
+   * @throws {TypeError | RangeError}
+   */
+  #validateWizardCharacter(characterDraft, seenSlugs, allowedKeys) {
+    const settings = SqliteStore.Settings;
+    this.#assertPlainObject(characterDraft, 'Wizard character', allowedKeys);
+    this.#validateSlug(characterDraft.slug);
+    if (characterDraft.slug === ScribeAnswer.Settings.NarratorName) {
+      throw new RangeError(settings.SoloMessages.ReservedNarratorSlug);
+    }
+    if (seenSlugs.has(characterDraft.slug)) {
+      throw new RangeError(`Duplicate character slug: ${characterDraft.slug}`);
+    }
+    seenSlugs.add(characterDraft.slug);
+
+    this.#validateNonEmptyString(characterDraft.name, 'name');
+    const trimmedName = characterDraft.name.trim();
+    if (trimmedName.length > ScribeAnswer.Settings.MaxLabel) {
+      throw new RangeError(`Character name exceeds maximum length (${ScribeAnswer.Settings.MaxLabel}).`);
+    }
+    if (ScribeText.normaliseName(trimmedName) === ScribeAnswer.Settings.NarratorName) {
+      throw new RangeError(settings.SoloMessages.ReservedNarratorName);
+    }
+
+    if (characterDraft.card !== undefined) {
+      if (!(characterDraft.card instanceof CharacterCard) && !CharacterCard.isPlainObject(characterDraft.card)) {
+        throw new TypeError('card must be a plain object.');
+      }
+      if (
+        (!(characterDraft.card instanceof CharacterCard) && Object.hasOwn(characterDraft.card, 'filedFactIds')) ||
+        (characterDraft.card instanceof CharacterCard && Object.keys(characterDraft.card.filedFactIds).length > 0)
+      ) {
+        throw new RangeError(settings.SoloMessages.FiledFactIdsRejected);
+      }
+      CharacterCard.fromObject(characterDraft.card);
+    }
+
+    const dto = {
+      slug: characterDraft.slug,
+      name: trimmedName,
+    };
+    for (const optionalField of settings.WizardCharacterOptionalFields) {
+      if (characterDraft[optionalField] !== undefined) {
+        dto[optionalField] = characterDraft[optionalField];
+      }
+    }
+    return dto;
   }
 
   /**

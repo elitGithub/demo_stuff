@@ -1,7 +1,7 @@
 import { CharacterCard } from './CharacterCard.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 1;
+  static Latest = 2;
 
   static steps = Object.freeze([
     Object.freeze({
@@ -29,6 +29,28 @@ export class SchemaUpgrades {
             speakingStyle: row.voice_notes,
           });
           update.run(JSON.stringify(card.toObject()), row.id);
+        }
+      },
+    }),
+    Object.freeze({
+      version: 2,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        if (!SchemaUpgrades.hasColumn(db, 'campaigns', 'campaign_type')) {
+          db.exec(
+            "ALTER TABLE campaigns ADD COLUMN campaign_type TEXT NOT NULL DEFAULT 'ensemble' CHECK (campaign_type IN ('ensemble', 'solo'))",
+          );
+        }
+        if (!SchemaUpgrades.hasColumn(db, 'campaigns', 'encounter_config_json')) {
+          db.exec("ALTER TABLE campaigns ADD COLUMN encounter_config_json TEXT NOT NULL DEFAULT '{}'");
+        }
+        if (!SchemaUpgrades.hasColumn(db, 'turns', 'encounter_npcs_before_json')) {
+          db.exec('ALTER TABLE turns ADD COLUMN encounter_npcs_before_json TEXT');
         }
       },
     }),

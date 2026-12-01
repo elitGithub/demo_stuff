@@ -1,15 +1,19 @@
+import { BrainTab } from './BrainTab.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 
 export class InspectorDrawer {
   static #SceneTabId = 'scene';
+  static #BrainTabId = 'brain';
   static #SettingsTabId = 'settings';
+  static #BrainNoCampaignMessage = 'Select or create a campaign to see its brain.';
 
   static #Tabs = Object.freeze([
     { id: InspectorDrawer.#SceneTabId, label: 'Scene' },
     { id: 'cast', label: 'Cast' },
     { id: 'memory', label: 'Memory' },
     { id: 'findings', label: 'Findings' },
+    { id: InspectorDrawer.#BrainTabId, label: 'Brain' },
     { id: InspectorDrawer.#SettingsTabId, label: 'Settings' },
   ]);
 
@@ -111,6 +115,8 @@ export class InspectorDrawer {
   #documentRef;
   #callbacks;
   #firstWarningElement = null;
+  #brainTab;
+  #brainWaiting = 0;
 
   #isOpen = false;
   #activeTab = 'scene';
@@ -245,6 +251,11 @@ export class InspectorDrawer {
     this.#backdropElement = backdropElement;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#callbacks = callbacks;
+    this.#brainTab = new BrainTab({
+      documentRef: this.#documentRef,
+      callbacks: this.#callbacks,
+      requestRender: (focusId = '') => this.#renderKeepingFocus(focusId),
+    });
 
     this.#backdropElement.addEventListener('click', () => {
       this.setOpen(false);
@@ -365,6 +376,11 @@ export class InspectorDrawer {
       this.#memoryData.queryDraft = '';
       this.#findingsData.replacements = new Map();
       this.#findingsData.error = '';
+      this.#brainWaiting = 0;
+      this.#brainTab.setCampaign(nextId);
+      if (this.#activeTab === InspectorDrawer.#BrainTabId && nextId !== null && typeof this.#callbacks.onLoadBrain === 'function') {
+        void this.#callbacks.onLoadBrain();
+      }
     }
     if (this.#documentRef !== null) {
       FocusKeeper.keep({
@@ -512,7 +528,60 @@ export class InspectorDrawer {
     };
     this.#settingsData.error = '';
     this.#applyBlankModelDefaults();
+    this.#brainTab.setTurnsInFull(settings.brainRoundTurns);
     this.render();
+  }
+
+  /**
+   * @param {{covered: number, pending: number, needsReview: number, running: boolean, modelConfigured: boolean, lastRound: object | null}} status
+   * @returns {void}
+   */
+  setBrainStatus(status) {
+    this.#brainWaiting = status.pending + status.needsReview;
+    this.#brainTab.setStatus(status);
+  }
+
+  /**
+   * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
+   * @param {{append?: boolean}} [options]
+   * @returns {void}
+   */
+  setBrainCharactersPage(page, options) {
+    this.#brainTab.setCharactersPage(page, options);
+  }
+
+  /**
+   * @param {string} characterId
+   * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
+   * @param {{append?: boolean}} [options]
+   * @returns {void}
+   */
+  setBrainSummariesPage(characterId, page, options) {
+    this.#brainTab.setSummariesPage(characterId, page, options);
+  }
+
+  /**
+   * @param {{stopping: boolean} | null} state
+   * @returns {void}
+   */
+  setBrainRunning(state) {
+    this.#brainTab.setRunning(state);
+  }
+
+  /**
+   * @param {{event: string, data: object}} roundEvent
+   * @returns {void}
+   */
+  applyBrainRoundEvent(roundEvent) {
+    this.#brainTab.applyRoundEvent(roundEvent);
+  }
+
+  /**
+   * @param {string} message
+   * @returns {void}
+   */
+  setBrainError(message) {
+    this.#brainTab.setError(message);
   }
 
   /**
@@ -608,6 +677,9 @@ export class InspectorDrawer {
       }
       if (tab.id === 'memory' && this.#memoryData.dirty) {
         tabButton.append(this.#buildBadge('Out of date', 'is-dirty'));
+      }
+      if (tab.id === InspectorDrawer.#BrainTabId && this.#brainWaiting > 0) {
+        tabButton.append(this.#buildBadge(String(this.#brainWaiting), 'is-warning'));
       }
 
       tabButton.addEventListener('click', () => {
@@ -1890,6 +1962,15 @@ export class InspectorDrawer {
           museSection.append(museCard);
         }
         body.append(museSection);
+        break;
+      }
+
+      case InspectorDrawer.#BrainTabId: {
+        if (this.#campaign === null) {
+          body.append(this.#buildAlert(InspectorDrawer.#BrainNoCampaignMessage, 'info'));
+          break;
+        }
+        body.append(this.#brainTab.build());
         break;
       }
 

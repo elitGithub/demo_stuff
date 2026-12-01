@@ -1398,7 +1398,7 @@ describe('SqliteStore schema upgrades', () => {
     } finally {
       firstOpen.close();
     }
-    assert.equal(readUserVersion(dbPath), 1);
+    assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
 
     const rawDb = new DatabaseSync(dbPath);
     try {
@@ -1422,7 +1422,7 @@ describe('SqliteStore schema upgrades', () => {
     } finally {
       secondOpen.close();
     }
-    assert.equal(readUserVersion(dbPath), 1);
+    assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
   });
 
   it('rolls the whole upgrade back when the fill step fails and succeeds once the data is repaired', () => {
@@ -1446,7 +1446,7 @@ describe('SqliteStore schema upgrades', () => {
     } finally {
       store.close();
     }
-    assert.equal(readUserVersion(dbPath), 1);
+    assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
   });
 
   it('opens a database whose schema was applied but whose version write never happened', () => {
@@ -1472,7 +1472,7 @@ describe('SqliteStore schema upgrades', () => {
     } finally {
       store.close();
     }
-    assert.equal(readUserVersion(dbPath), 1);
+    assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
   });
 
   it('upgrades a version-0 database that has characters but no spend_log', () => {
@@ -1485,7 +1485,7 @@ describe('SqliteStore schema upgrades', () => {
     } finally {
       store.close();
     }
-    assert.equal(readUserVersion(dbPath), 1);
+    assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
   });
 
   it('never overwrites a card that was already written when an upgrade runs again', () => {
@@ -1508,7 +1508,7 @@ describe('SqliteStore schema upgrades', () => {
     } finally {
       second.close();
     }
-    assert.equal(readUserVersion(dbPath), 1);
+    assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
   });
 
   it('refuses a database that is newer than this app and says so with both version numbers', () => {
@@ -1522,7 +1522,10 @@ describe('SqliteStore schema upgrades', () => {
     } finally {
       rawDb.close();
     }
-    assert.throws(() => new SqliteStore(dbPath), /version 99 is newer than this app supports \(1\)/);
+    assert.throws(
+      () => new SqliteStore(dbPath),
+      new RegExp(`version 99 is newer than this app supports \\(${SchemaUpgrades.Latest}\\)`),
+    );
     assert.equal(readUserVersion(dbPath), 99);
     const inspector = new DatabaseSync(dbPath);
     try {
@@ -1605,8 +1608,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
-    assert.equal(SchemaUpgrades.Latest, 1);
-    assert.deepEqual(SchemaUpgrades.steps.map((step) => step.version), [1]);
+    assert.equal(SchemaUpgrades.Latest, 2);
+    assert.deepEqual(SchemaUpgrades.steps.map((step) => step.version), [1, 2]);
     assert.equal(Object.isFrozen(SchemaUpgrades.steps), true);
 
     const reopened = new SqliteStore(dbPath);
@@ -5758,6 +5761,7 @@ describe('SqliteStore brain rounds: summaries, coverage and the last round', () 
         newTurns: 2,
         storedSummaries: 0,
         staleSummaries: 0,
+        summaryCount: 0,
         pendingProposals: 0,
         draft: true,
         covered: true,
@@ -5805,10 +5809,13 @@ describe('SqliteStore brain rounds: summaries, coverage and the last round', () 
         ...decided,
         readSeq: second.round.toSeq,
         newTurns: 0,
+        summaryCount: 1,
         covered: false,
         reason: CoverageReason.NothingNew,
         lastRow: quiet.lastRow,
       });
+      assert.equal(quiet.storedSummaries, 0);
+      assert.equal(quiet.summaryCount, store.loadBrainSummaries(lizeId).length);
 
       const [behind] = store.loadBrainSummaries(lizeId);
       runRawStatement(dbPath, SUMMARY_SUITE.Sql.MarkStale, BRAIN_SUITE.StoredFlag.Yes, behind.id);
@@ -5824,6 +5831,7 @@ describe('SqliteStore brain rounds: summaries, coverage and the last round', () 
         ...outOfDate,
         newTurns: newer.length,
         storedSummaries: 1,
+        summaryCount: 2,
         lastRow: ahead.lastRow,
       });
     } finally {

@@ -706,6 +706,9 @@ round has ended.
   how long the turns are) and say "about"; the finished line gives the real numbers.
 - A character who has not had a round yet shows what her first round will do ("1,384 new turns: about 50 in full,
   older ones left to the book").
+- A character whose summaries are already stored past her read point (a round failed or was stopped after writing
+  them) counts them in and names them: "164 new turns: about 50 in full, about 114 older in 3 summaries, 2 already
+  written" (operator, 2026-12-01).
 - A character covered because a summary of hers is out of date shows it ("1 summary to rewrite").
 - A character with stored summaries has a "Summaries (3)" toggle on her line that lists them, newest first, each
   with its turn range and an "Out of date" pill when it is.

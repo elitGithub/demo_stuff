@@ -32,6 +32,8 @@ export class WorldsApp {
   });
 
   static #AbortErrorName = 'AbortError';
+  static #BrainTabId = 'brain';
+  static #BrainPageSize = 25;
 
   #api;
   #rootElement;
@@ -82,6 +84,8 @@ export class WorldsApp {
 
   #activeTurnController = null;
   #syncSaving = false;
+  #brainRounds = new Map();
+  #brainListSeq = 0;
 
   /**
    * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null}} options
@@ -321,6 +325,8 @@ export class WorldsApp {
                 this.#refreshFindings(campaignId),
                 this.#refreshRulings(campaignId),
               ]);
+            } else if (tabId === WorldsApp.#BrainTabId) {
+              await this.#loadBrain(campaignId);
             } else if (tabId === 'cast' || tabId === 'scene') {
               await this.#refreshCast({ includeArchived: this.#castIncludeArchived });
             } else if (tabId === 'settings') {
@@ -596,6 +602,97 @@ export class WorldsApp {
           this.#renderTopBar();
         },
         onRefreshModels: () => this.#loadModels(true),
+        onLoadBrain: async () => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          await this.#loadBrain(campaignId);
+        },
+        onLoadMoreBrainCharacters: async (afterCursor) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          const listSeq = this.#brainListSeq;
+          try {
+            const page = await this.#api.listBrainCharacters(campaignId, {
+              limit: WorldsApp.#BrainPageSize,
+              after: afterCursor,
+            });
+            if (this.#activeCampaignId !== campaignId || this.#brainListSeq !== listSeq) {
+              return;
+            }
+            this.#inspectorDrawer.setBrainCharactersPage(page, { append: true });
+          } catch (moreError) {
+            if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
+              this.#inspectorDrawer.setBrainError(moreError instanceof Error ? moreError.message : String(moreError));
+            }
+          }
+        },
+        onLoadBrainSummaries: async (characterId, afterCursor) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          const listSeq = this.#brainListSeq;
+          try {
+            const page = await this.#api.listBrainSummaries(campaignId, characterId, {
+              limit: WorldsApp.#BrainPageSize,
+              after: afterCursor,
+            });
+            if (this.#activeCampaignId !== campaignId || this.#brainListSeq !== listSeq) {
+              return;
+            }
+            this.#inspectorDrawer.setBrainSummariesPage(characterId, page, { append: afterCursor !== null });
+          } catch (summariesError) {
+            if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
+              this.#inspectorDrawer.setBrainError(
+                summariesError instanceof Error ? summariesError.message : String(summariesError),
+              );
+            }
+          }
+        },
+        onRunBrainRound: async (characterIds) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null || this.#brainRounds.has(campaignId)) {
+            return;
+          }
+          const round = { controller: new AbortController(), stopping: false, events: [] };
+          this.#brainRounds.set(campaignId, round);
+          this.#inspectorDrawer.setBrainRunning({ stopping: false });
+          try {
+            await this.#api.runBrainRound(campaignId, characterIds === null ? {} : { characterIds }, {
+              onEvent: (roundEvent) => {
+                round.events.push(roundEvent);
+                if (this.#activeCampaignId === campaignId) {
+                  this.#inspectorDrawer.applyBrainRoundEvent(roundEvent);
+                }
+              },
+              signal: round.controller.signal,
+            });
+          } catch (roundError) {
+            const isAbort = roundError instanceof Error && roundError.name === WorldsApp.#AbortErrorName;
+            if (!isAbort && this.#activeCampaignId === campaignId) {
+              this.#inspectorDrawer.setBrainError(roundError instanceof Error ? roundError.message : String(roundError));
+            }
+          } finally {
+            this.#brainRounds.delete(campaignId);
+            if (this.#activeCampaignId === campaignId) {
+              this.#inspectorDrawer.setBrainRunning(null);
+              await this.#loadBrain(campaignId);
+            }
+          }
+        },
+        onStopBrainRound: () => {
+          const round = this.#brainRounds.get(this.#activeCampaignId);
+          if (round === undefined || round.stopping) {
+            return;
+          }
+          round.stopping = true;
+          this.#inspectorDrawer.setBrainRunning({ stopping: true });
+          round.controller.abort();
+        },
       },
     });
   }
@@ -753,6 +850,14 @@ export class WorldsApp {
       return;
     }
 
+    const runningRound = this.#brainRounds.get(campaignId);
+    if (runningRound !== undefined) {
+      this.#inspectorDrawer.setBrainRunning({ stopping: runningRound.stopping });
+      for (const roundEvent of runningRound.events) {
+        this.#inspectorDrawer.applyBrainRoundEvent(roundEvent);
+      }
+    }
+
     const castSeqAtStart = this.#castRequestSeq;
     try {
       const [turnsPage, castPage, allActiveCast] = await Promise.all([
@@ -801,6 +906,7 @@ export class WorldsApp {
   #cancelCampaignLoads() {
     this.#campaignLoadSeq += 1;
     this.#castRequestSeq += 1;
+    this.#brainListSeq += 1;
     if (this.#castAbortController !== null) {
       this.#castAbortController.abort();
       this.#castAbortController = null;
@@ -1149,6 +1255,30 @@ export class WorldsApp {
       return;
     }
     this.#inspectorDrawer.setRulingsPage(page, { append });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Promise<void>}
+   */
+  async #loadBrain(campaignId) {
+    this.#brainListSeq += 1;
+    const listSeq = this.#brainListSeq;
+    try {
+      const [status, charactersPage] = await Promise.all([
+        this.#api.getBrainStatus(campaignId),
+        this.#api.listBrainCharacters(campaignId, { limit: WorldsApp.#BrainPageSize }),
+      ]);
+      if (this.#activeCampaignId !== campaignId || this.#brainListSeq !== listSeq) {
+        return;
+      }
+      this.#inspectorDrawer.setBrainStatus(status);
+      this.#inspectorDrawer.setBrainCharactersPage(charactersPage);
+    } catch (loadError) {
+      if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
+        this.#inspectorDrawer.setBrainError(loadError instanceof Error ? loadError.message : String(loadError));
+      }
+    }
   }
 
   /**

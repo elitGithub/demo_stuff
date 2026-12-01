@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-11-28 (HEAD `cd2adb7`)
+Last updated: 2026-12-01 (HEAD `cd2adb7`)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -18,6 +18,14 @@ Living index of completed foundations and upcoming major initiatives discussed f
 ---
 
 ## Upcoming Major Tasks
+
+### Major Task #0 — Solo Campaign Mode, Encounter System, Glossary & Campaign Builder Wizard
+
+- **Reference:** `docs/superpowers/specs/2026-12-01-solo-campaign-design.md`, `docs/superpowers/plans/2026-12-01-solo-campaign.md`
+- **Status:** Brainstormed, design audited & approved 2026-12-01; implementation plan ready for operator approval (7 tasks).
+- **Goal:** Add an extensible `campaign_type` architecture (`ensemble`, `solo`, foundation for `one_scene`/`survival`/`horde`), locked-trait Narrator-voiced `encounter_npcs`, JS-rolled weighted demographic/attitude `EncounterConfig`, per-campaign `Always`/`On mention` Glossary injected into Director and Narrator, cross-scene solo Narrator history with Scribe/Pedant skipped, and a TSB-style 5-step Campaign Builder wizard + in-play Inspector generators.
+
+---
 
 ### Major Task #1 — Character Brain, Dreaming & Consolidation (Reply Tuning Project 2)
 

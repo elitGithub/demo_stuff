@@ -5685,7 +5685,7 @@ const BRAIN_ROUTES = Object.freeze({
   PageKeys: Object.freeze(['items', 'nextCursor', 'total']),
   CharacterKeys: Object.freeze([
     'characterId', 'covered', 'draft', 'firstRound', 'lastRow', 'name', 'newTurns', 'pendingProposals', 'readSeq',
-    'reason', 'slug', 'staleSummaries', 'storedSummaries',
+    'reason', 'slug', 'staleSummaries', 'storedSummaries', 'summaryCount',
   ]),
   ProposalKeys: Object.freeze([
     'aboutName', 'action', 'basedOnChangedTurn', 'characterId', 'characterName', 'currentText', 'entryId', 'field',

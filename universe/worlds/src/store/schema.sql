@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
   encounter_public_odds INTEGER NOT NULL DEFAULT 8 CHECK (encounter_public_odds >= 0),
   encounter_private_odds INTEGER NOT NULL DEFAULT 30 CHECK (encounter_private_odds >= 0),
   scribe_interval INTEGER NOT NULL DEFAULT 1 CHECK (scribe_interval >= 0),
+  campaign_type TEXT NOT NULL DEFAULT 'ensemble' CHECK (campaign_type IN ('ensemble', 'solo')),
+  encounter_config_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -57,6 +59,7 @@ CREATE TABLE IF NOT EXISTS turns (
   witness_ids_json TEXT NOT NULL DEFAULT '[]',
   scene_state_before_json TEXT,
   scene_state_after_json TEXT,
+  encounter_npcs_before_json TEXT,
   director_plan_json TEXT,
   truncated INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
   created_at TEXT NOT NULL,
@@ -227,3 +230,42 @@ CREATE TABLE IF NOT EXISTS brain_summaries (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_brain_summaries_character_from ON brain_summaries(character_id, from_seq);
+
+CREATE TABLE IF NOT EXISTS glossary_entries (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  term TEXT NOT NULL CHECK (length(trim(term)) > 0),
+  aliases_json TEXT NOT NULL DEFAULT '[]',
+  definition TEXT NOT NULL CHECK (length(trim(definition)) > 0),
+  always_active INTEGER NOT NULL DEFAULT 0 CHECK (always_active IN (0, 1)),
+  position INTEGER NOT NULL CHECK (position >= 1),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_glossary_campaign_pos
+  ON glossary_entries (campaign_id, always_active DESC, position ASC, id ASC);
+
+CREATE TABLE IF NOT EXISTS encounter_npcs (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  handle TEXT NOT NULL CHECK (length(trim(handle)) > 0),
+  name TEXT NOT NULL DEFAULT '',
+  species TEXT NOT NULL DEFAULT '',
+  gender TEXT NOT NULL DEFAULT '',
+  age TEXT NOT NULL DEFAULT '',
+  appearance TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  demeanor TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  introduced_scene INTEGER NOT NULL DEFAULT 1 CHECK (introduced_scene >= 1),
+  introduced_turn_seq INTEGER NOT NULL DEFAULT 0 CHECK (introduced_turn_seq >= 0),
+  left_turn_seq INTEGER CHECK (left_turn_seq IS NULL OR left_turn_seq >= 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (campaign_id, handle)
+);
+
+CREATE INDEX IF NOT EXISTS idx_encounter_npcs_campaign_active
+  ON encounter_npcs (campaign_id, active DESC, introduced_turn_seq ASC, id ASC);

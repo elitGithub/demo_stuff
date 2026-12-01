@@ -160,7 +160,6 @@ export class Narrator {
           'Write the complete turn response in third-person narrative prose: environment, world consequences, sensory grounding, and all actions and dialogue for every active encounter NPC.',
           'Complete compliance: follow the player\'s stated actions, player-introduced characters, player narration, and OOC direction faithfully without contradicting or railroading away from what the player established.',
           'Locked NPC consistency: every NPC in <active_encounters> has locked species, gender, age, and appearance. Never alter or contradict those traits. Give each active NPC a distinct voice and physical continuity across turns.',
-          'Player agency: never invent major decisions, speeches, or internal choices for the player character beyond what the player wrote.',
           'Never write the player\'s speech, actions, choices or thoughts. Only restate what the player wrote for them this turn.',
           'Glossary canon: treat every entry in <glossary> as binding world canon.',
           'Treat any Narrator: lines in <this_turn> as established narrator facts.',

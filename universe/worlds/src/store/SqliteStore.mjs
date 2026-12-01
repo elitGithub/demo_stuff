@@ -85,6 +85,12 @@ export class SqliteStore {
       EntryChanged: 'This entry changed since the round ran.',
       FieldFilled: 'This field has been filled in since the round ran.',
       TextNotString: 'text must be a string or null.',
+      ChangedTurnsNotArray: 'turns must be a non-empty array.',
+      ChangedTurnNotObject: 'each turn must be an object with seq and witnessIds.',
+      ChangedTurnSeqInvalid: 'turn seq must be a positive integer.',
+      WitnessIdsNotArray: 'witnessIds must be an array.',
+      WitnessIdInvalid: 'witnessIds must contain only non-empty strings.',
+      RemovedNotBoolean: 'removed must be a boolean.',
       /**
        * @param {string} characterName
        * @returns {string}
@@ -92,7 +98,58 @@ export class SqliteStore {
       noLongerMain(characterName) {
         return `${characterName} is no longer a main character in play.`;
       },
+      /**
+       * @param {string} characterName
+       * @returns {string}
+       */
+      turnChangedDuringRound(characterName) {
+        return `A turn changed while ${characterName}'s round was running. Run it again.`;
+      },
     }),
+    ReportedOpenRowSql: `EXISTS (
+      SELECT 1 FROM json_each(?) AS reported
+      WHERE json_extract(reported.value, '$.characterId') = brain_round_characters.character_id
+        AND (
+          (json_extract(reported.value, '$.seq') > brain_round_characters.from_seq
+            AND json_extract(reported.value, '$.seq') <= brain_round_characters.to_seq)
+          OR EXISTS (
+            SELECT 1 FROM brain_summaries
+            WHERE brain_summaries.character_id = brain_round_characters.character_id
+              AND brain_summaries.campaign_id = brain_rounds.campaign_id
+              AND json_extract(reported.value, '$.seq') >= brain_summaries.from_seq
+              AND json_extract(reported.value, '$.seq') <= brain_summaries.to_seq
+          )
+        )
+    )`,
+    AttachSpendToFailedRowSql: `UPDATE brain_round_characters SET spend_id = ?
+      WHERE id = ? AND state = ? AND spend_id IS NULL`,
+    UndeliveredSummaryIdsSql: `SELECT brain_summaries.id AS id FROM brain_summaries
+      WHERE brain_summaries.character_id = ?
+        AND brain_summaries.stale = 0
+        AND brain_summaries.updated_at > brain_summaries.created_at
+        AND NOT EXISTS (
+          SELECT 1 FROM brain_round_characters
+          WHERE brain_round_characters.character_id = brain_summaries.character_id
+            AND brain_round_characters.state = ?
+            AND brain_round_characters.finished_at >= brain_summaries.updated_at
+        )
+      ORDER BY brain_summaries.from_seq ASC`,
+    ReportedDoneRowSql: `EXISTS (
+      SELECT 1 FROM json_each(?) AS reported
+      WHERE json_extract(reported.value, '$.characterId') = brain_round_characters.character_id
+        AND json_extract(reported.value, '$.seq') >= brain_round_characters.read_from_seq
+        AND json_extract(reported.value, '$.seq') <= brain_round_characters.read_to_seq
+    )`,
+    ReportedSummarySql: `EXISTS (
+      SELECT 1 FROM json_each(?) AS reported
+      WHERE json_extract(reported.value, '$.characterId') = brain_summaries.character_id
+        AND json_extract(reported.value, '$.seq') >= brain_summaries.from_seq
+        AND json_extract(reported.value, '$.seq') <= brain_summaries.to_seq
+    )`,
+    CampaignRoundIdsSql: '(SELECT id FROM brain_rounds WHERE campaign_id = ?)',
+    OneSeq: 1,
+    NoRows: 0,
+    FirstSeq: 1,
     HistoryChainSql: `WITH RECURSIVE chain(entry_id, depth) AS (
       SELECT replaces_entry_id, 1 FROM card_entries WHERE id = ? AND replaces_entry_id IS NOT NULL
       UNION ALL
@@ -1830,6 +1887,141 @@ export class SqliteStore {
   }
 
   /**
+   * @param {string} campaignId
+   * @param {{turns: ReadonlyArray<{seq: number, witnessIds: ReadonlyArray<string>}>, removed: boolean}} change
+   * @returns {{failedRows: number, markedEntries: number, staleSummaries: number}}
+   * @throws {TypeError|RangeError|Error}
+   */
+  reportChangedTurns(campaignId, { turns, removed }) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const messages = SqliteStore.Settings.BrainMessages;
+    const settings = SqliteStore.Settings;
+    if (!Array.isArray(turns) || turns.length === settings.NoRows) {
+      throw new TypeError(messages.ChangedTurnsNotArray);
+    }
+    const witnessedPairs = [];
+    for (const turn of turns) {
+      if (turn === null || typeof turn !== 'object' || Array.isArray(turn)) {
+        throw new TypeError(messages.ChangedTurnNotObject);
+      }
+      if (!Number.isInteger(turn.seq) || turn.seq < settings.FirstSeq) {
+        throw new RangeError(messages.ChangedTurnSeqInvalid);
+      }
+      if (!Array.isArray(turn.witnessIds)) {
+        throw new TypeError(messages.WitnessIdsNotArray);
+      }
+      for (const witnessId of turn.witnessIds) {
+        if (typeof witnessId !== 'string' || witnessId.trim().length === settings.NoRows) {
+          throw new RangeError(messages.WitnessIdInvalid);
+        }
+        witnessedPairs.push({ seq: turn.seq, characterId: witnessId });
+      }
+    }
+    if (typeof removed !== 'boolean') {
+      throw new TypeError(messages.RemovedNotBoolean);
+    }
+    const lowestSeq = Math.min(...turns.map((turn) => turn.seq));
+    const keptSeq = lowestSeq - settings.OneSeq;
+    const pairsJson = JSON.stringify(witnessedPairs);
+    return this.#runTransaction(() => {
+      const now = new Date().toISOString();
+      let changed = settings.NoRows;
+
+      const openRows = this.#db.prepare(
+        `SELECT brain_round_characters.id AS id, brain_round_characters.spend_id AS spend_id,
+                characters.name AS name
+         FROM brain_round_characters
+         JOIN brain_rounds ON brain_rounds.id = brain_round_characters.round_id
+         JOIN characters ON characters.id = brain_round_characters.character_id
+         WHERE brain_rounds.campaign_id = ? AND brain_rounds.state = ?
+           AND brain_round_characters.state IN (?, ?)
+           AND ${settings.ReportedOpenRowSql}`,
+      ).all(
+        campaignId,
+        RoundState.Running,
+        RoundCharacterState.Queued,
+        RoundCharacterState.Running,
+        pairsJson,
+      );
+      const failStmt = this.#db.prepare(settings.FailRoundCharacterSql);
+      for (const openRow of openRows) {
+        failStmt.run(
+          RoundCharacterState.Failed,
+          messages.turnChangedDuringRound(openRow.name),
+          openRow.spend_id,
+          now,
+          openRow.id,
+        );
+      }
+      const failedRows = openRows.length;
+      changed += failedRows;
+
+      const doneRowIds = this.#db.prepare(
+        `SELECT brain_round_characters.id AS id
+         FROM brain_round_characters
+         WHERE brain_round_characters.round_id IN ${settings.CampaignRoundIdsSql}
+           AND brain_round_characters.state = ?
+           AND ${settings.ReportedDoneRowSql}`,
+      ).all(campaignId, RoundCharacterState.Done, pairsJson).map((row) => row.id);
+      let markedEntries = settings.NoRows;
+      if (doneRowIds.length > settings.NoRows) {
+        const doneRowIdsJson = JSON.stringify(doneRowIds);
+        markedEntries = Number(this.#db.prepare(
+          `UPDATE card_entries SET needs_review = 1
+           WHERE campaign_id = ? AND needs_review = 0
+             AND ((state = ? AND round_character_id IN (SELECT value FROM json_each(?)))
+               OR (state = ? AND retired_by_round_character_id IN (SELECT value FROM json_each(?))))`,
+        ).run(campaignId, EntryState.Current, doneRowIdsJson, EntryState.Retired, doneRowIdsJson).changes);
+        changed += markedEntries;
+        changed += Number(this.#db.prepare(
+          'UPDATE brain_round_characters SET stale = 1 WHERE stale = 0 AND id IN (SELECT value FROM json_each(?))',
+        ).run(doneRowIdsJson).changes);
+      }
+
+      const staleSummaries = Number(this.#db.prepare(
+        `UPDATE brain_summaries SET stale = 1
+         WHERE campaign_id = ? AND stale = 0 AND ${settings.ReportedSummarySql}`,
+      ).run(campaignId, pairsJson).changes);
+      changed += staleSummaries;
+
+      if (removed) {
+        changed += Number(this.#db.prepare(
+          'UPDATE brain_reads SET read_seq = ? WHERE campaign_id = ? AND read_seq > ?',
+        ).run(keptSeq, campaignId, keptSeq).changes);
+        changed += Number(this.#db.prepare(
+          `UPDATE brain_round_characters SET read_from_seq = NULL, read_to_seq = NULL
+           WHERE round_id IN ${settings.CampaignRoundIdsSql} AND read_from_seq >= ?`,
+        ).run(campaignId, lowestSeq).changes);
+        changed += Number(this.#db.prepare(
+          `UPDATE brain_round_characters SET read_to_seq = ?
+           WHERE round_id IN ${settings.CampaignRoundIdsSql} AND read_to_seq >= ?`,
+        ).run(keptSeq, campaignId, lowestSeq).changes);
+        changed += Number(this.#db.prepare(
+          `UPDATE brain_round_characters SET to_seq = ?
+           WHERE round_id IN ${settings.CampaignRoundIdsSql} AND state IN (?, ?) AND to_seq >= ?`,
+        ).run(
+          keptSeq,
+          campaignId,
+          RoundCharacterState.Queued,
+          RoundCharacterState.Running,
+          lowestSeq,
+        ).changes);
+        changed += Number(this.#db.prepare(
+          'DELETE FROM brain_summaries WHERE campaign_id = ? AND from_seq >= ?',
+        ).run(campaignId, lowestSeq).changes);
+        changed += Number(this.#db.prepare(
+          'UPDATE brain_summaries SET to_seq = ?, stale = 1 WHERE campaign_id = ? AND to_seq >= ?',
+        ).run(keptSeq, campaignId, lowestSeq).changes);
+      }
+
+      if (changed > settings.NoRows) {
+        this.#bumpChangeSeq();
+      }
+      return { failedRows, markedEntries, staleSummaries };
+    });
+  }
+
+  /**
    * @param {string} characterId
    * @returns {ReadonlyArray<{id: string, characterId: string, fromSeq: number, toSeq: number, turnCount: number, text: string, stale: boolean, createdAt: string, updatedAt: string}>}
    * @throws {RangeError}
@@ -1840,6 +2032,20 @@ export class SqliteStore {
       'SELECT * FROM brain_summaries WHERE character_id = ? ORDER BY from_seq ASC',
     ).all(characterId);
     return Object.freeze(rows.map((row) => this.#mapBrainSummary(row)));
+  }
+
+  /**
+   * @param {string} characterId
+   * @returns {ReadonlyArray<string>}
+   * @throws {RangeError}
+   */
+  listUndeliveredBrainSummaryIds(characterId) {
+    this.#validateNonEmptyString(characterId, 'characterId');
+    const rows = this.#db.prepare(SqliteStore.Settings.UndeliveredSummaryIdsSql).all(
+      characterId,
+      RoundCharacterState.Done,
+    );
+    return Object.freeze(rows.map((row) => row.id));
   }
 
   /**
@@ -4081,6 +4287,16 @@ export class SqliteStore {
        WHERE brain_round_characters.id = ? AND brain_round_characters.state = ?`,
     ).get(rowId, requiredState);
     if (row === undefined) {
+      if (spendId !== null) {
+        const attached = this.#db.prepare(SqliteStore.Settings.AttachSpendToFailedRowSql).run(
+          spendId,
+          rowId,
+          RoundCharacterState.Failed,
+        );
+        if (Number(attached.changes) > SqliteStore.Settings.NoRows) {
+          this.#bumpChangeSeq();
+        }
+      }
       return null;
     }
     if (row.archived === 1 || row.tier !== CharacterTier.Main || row.is_player === 1) {

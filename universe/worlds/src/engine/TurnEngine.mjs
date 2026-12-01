@@ -279,6 +279,10 @@ export class TurnEngine {
           if (deleted === null) {
             throw new Error('Failed to delete latest assistant turn.');
           }
+          this.#store.reportChangedTurns(campaignId, {
+            turns: [{ seq: assistantTurn.seq, witnessIds: this.#unionBeatWitnessIds(assistantTurn) }],
+            removed: true,
+          });
           this.#withdrawFromSavedBook(
             campaignId,
             [deleted.deletedTurnId],
@@ -317,6 +321,13 @@ export class TurnEngine {
         if (deletedResult === null) {
           throw new Error('Failed to delete latest turn pair.');
         }
+        this.#store.reportChangedTurns(campaignId, {
+          turns: [latestPair.userTurn, latestPair.assistantTurn].map((pairTurn) => ({
+            seq: pairTurn.seq,
+            witnessIds: this.#unionBeatWitnessIds(pairTurn),
+          })),
+          removed: true,
+        });
 
         const snapshot = this.#loadCampaignSnapshot(campaignId);
         this.#withdrawFromSavedBook(
@@ -386,9 +397,16 @@ export class TurnEngine {
           throw new RangeError('beatId is required when editing a multi-beat turn.');
         }
 
+        const editedBeat = turn.beats.find((beat) => beat.id === targetBeatId);
         const updatedTurn = this.#store.updateBeatText(campaignId, targetBeatId, text);
         if (updatedTurn === null) {
           throw new Error(`Failed to update beat text for beat ${targetBeatId}.`);
+        }
+        if (editedBeat.text !== text) {
+          this.#store.reportChangedTurns(campaignId, {
+            turns: [{ seq: turn.seq, witnessIds: editedBeat.witnessIds }],
+            removed: false,
+          });
         }
 
         const snapshot = this.#loadCampaignSnapshot(campaignId);
@@ -406,6 +424,14 @@ export class TurnEngine {
     } finally {
       this.#inFlight.delete(campaignId);
     }
+  }
+
+  /**
+   * @param {{beats: ReadonlyArray<{witnessIds: ReadonlyArray<string>}>}} turn
+   * @returns {string[]}
+   */
+  #unionBeatWitnessIds(turn) {
+    return [...new Set(turn.beats.flatMap((beat) => beat.witnessIds))];
   }
 
   /**

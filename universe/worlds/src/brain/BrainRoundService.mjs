@@ -65,6 +65,13 @@ export class BrainRoundService {
         return `Turn ${seq} is too long for the Scribe model to summarise.`;
       },
       /**
+       * @param {{name: string, firstSeq: number, lastSeq: number, neededTokens: number, availableTokens: number | null, model: string, contextLength: number | null}} options
+       * @returns {string}
+       */
+      summaryNoLongerFits({ name, firstSeq, lastSeq, neededTokens, availableTokens, model, contextLength }) {
+        return `${name}'s summary of turns ${firstSeq} to ${lastSeq} no longer fits the Scribe model: it needs about ${neededTokens} tokens, ${availableTokens} are available (${model}, context ${contextLength}).`;
+      },
+      /**
        * @param {string} name
        * @returns {string}
        */
@@ -339,7 +346,6 @@ export class BrainRoundService {
           }
           const older = witnessedAll.slice(settings.Index.First, witnessedAll.length - chosen.length);
 
-          const rewrittenIds = new Set();
           for (const summary of store.loadBrainSummaries(characterId).filter((stored) => stored.stale)) {
             const rangeTurns = this.#witnessedTurns(
               this.#turnsBetween(turns, summary.fromSeq, summary.toSeq),
@@ -350,12 +356,17 @@ export class BrainRoundService {
               await this.#emit(emit, BrainRoundEvent.SummaryDone, { characterId, written });
               continue;
             }
-            if (!this.#fits(this.#summaryMessages(name, rangeTurns), scribeBudget)) {
-              const overflowing = rangeTurns.find((turn, index) => !this.#fits(
-                this.#summaryMessages(name, rangeTurns.slice(settings.Index.First, index + settings.Count.Unit)),
-                scribeBudget,
-              ));
-              throw new Error(messages.tooLong(overflowing.seq));
+            const rewriteMessages = this.#summaryMessages(name, rangeTurns);
+            if (!this.#fits(rewriteMessages, scribeBudget)) {
+              throw new Error(messages.summaryNoLongerFits({
+                name,
+                firstSeq: summary.fromSeq,
+                lastSeq: summary.toSeq,
+                neededTokens: this.#tokensOf(rewriteMessages, scribeBudget),
+                availableTokens: scribeBudget.limitTokens,
+                model: planned.scribeModel,
+                contextLength: this.#modelCatalog.contextLength(planned.scribeModel),
+              }));
             }
             const rewritten = await this.#summarise({ planned, campaignId, name, turns: rangeTurns, signal });
             unstoredSpendId = rewritten.spendId;
@@ -373,7 +384,6 @@ export class BrainRoundService {
             unstoredSpendId = null;
             written += settings.Count.Unit;
             await this.#emit(emit, BrainRoundEvent.SummaryDone, { characterId, written });
-            rewrittenIds.add(summary.id);
           }
 
           if (!plannedCharacter.firstRound) {
@@ -420,6 +430,7 @@ export class BrainRoundService {
             }
           }
 
+          const undeliveredIds = new Set(store.listUndeliveredBrainSummaryIds(characterId));
           const summaries = store.loadBrainSummaries(characterId);
           const turnCountByFromSeq = new Map(summaries.map((summary) => [summary.fromSeq, summary.turnCount]));
           const firstChosenSeq = chosen.length === settings.Count.None
@@ -427,7 +438,7 @@ export class BrainRoundService {
             : chosen[settings.Index.First].seq;
           const candidates = summaries
             .filter((summary) => (summary.fromSeq > row.fromSeq && summary.toSeq < firstChosenSeq)
-              || (rewrittenIds.has(summary.id) && summary.toSeq <= row.fromSeq))
+              || (undeliveredIds.has(summary.id) && summary.toSeq <= row.fromSeq))
             .map((summary) => ({
               fromSeq: summary.fromSeq,
               toSeq: summary.toSeq,

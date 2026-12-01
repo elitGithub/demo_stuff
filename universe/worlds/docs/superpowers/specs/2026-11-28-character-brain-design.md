@@ -308,7 +308,11 @@ written per character and only from what she witnessed:
   regenerated, her summary that covers it is marked out of date. Her next round first writes every out-of-date
   summary of hers again, from the boxes she witnessed in its stretch as they then are, one request each; a
   summary with no turn left is deleted. A summary rewritten this way is given to that round even when it lies
-  behind her read point, introduced as revised, so the change reaches her.
+  behind her read point, introduced as revised, so the change reaches her. If that round fails for her, the
+  rewritten summary stays undelivered and later rounds send it as revised until one of her rounds finishes after
+  the rewrite (operator, 2026-12-01). When a stored summary's turns no longer fit the Scribe model,
+  her round fails with "{name}'s summary of turns {first} to {last} no longer fits the Scribe model: it needs about
+  {n} tokens, {m} are available ({model}, context {c})." (operator, 2026-12-01).
 - **Cost and time:** in play with a round at least every N turns, and no edits of summarised turns, this step
   never runs. Otherwise it is one cheap request per stretch of N older turns and one per rewritten summary, one
   after another, before her round request; the Brain tab shows the progress, and a stopped round keeps the
@@ -569,9 +573,11 @@ which returns early when there is no book. Below, "she witnessed it" means she i
 is the lowest reported turn.
 
 - **A round that is still open:** every character of it who is queued or running, has a reported turn inside her
-  window (`from_seq`, `to_seq`] and witnessed it, fails: "A turn changed while {name}'s round was running. Run it
-  again." Nothing more of hers is stored from that round; a summary or an answer that arrives afterwards is
-  discarded. Her read point stays.
+  window (`from_seq`, `to_seq`] or inside any stored summary of hers, and witnessed it, fails: "A turn changed
+  while {name}'s round was running. Run it again." (the summary case: operator, 2026-12-01). Nothing more of hers
+  is stored from that round; a summary or an answer that arrives afterwards is discarded, and a paid request that
+  was in flight still counts in the round cost. Her read point stays.
+- **An edit that leaves the text unchanged reports nothing** (operator, 2026-12-01).
 - **Finished requests:** every finished request whose read range contains a reported turn she witnessed is marked.
   Entries it made current, and entries it retired, get `needs_review`. Pending proposals from it show "Based on a
   turn that has since changed."

@@ -6544,3 +6544,1005 @@ describe('SqliteStore brain rounds: proposals and review', () => {
     }
   });
 });
+
+describe('SqliteStore brain rounds: changed turns', () => {
+  const CHANGED_SUITE = Object.freeze({
+    Seqs: Object.freeze({
+      Inside: 10,
+      BeforeInside: 9,
+      Before: 4,
+      After: 19,
+      Removed: 15,
+      KeptBeforeRemoved: 14,
+      RemovedNext: 16,
+      BehindSummary: 3,
+      AheadSummary: 27,
+      BeyondEverything: 100,
+    }),
+    Summaries: Object.freeze({
+      Behind: Object.freeze({ fromSeq: 2, toSeq: 4, turnCount: 3, text: 'Lize counted the crates on the pier.' }),
+      Ahead: Object.freeze({ fromSeq: 25, toSeq: 30, turnCount: 6, text: 'Lize rowed out to the buoy at night.' }),
+      Around: Object.freeze({ fromSeq: 8, toSeq: 12, turnCount: 5, text: 'Lize argued with the ferryman.' }),
+      Late: Object.freeze({ fromSeq: 22, toSeq: 24, turnCount: 3, text: 'Lize waited for the tide.' }),
+      Reaching: Object.freeze({ fromSeq: 10, toSeq: 16, turnCount: 7, text: 'Lize followed the smugglers.' }),
+      Wide: Object.freeze({ fromSeq: 10, toSeq: 20, turnCount: 11, text: 'Lize followed the smugglers home.' }),
+      StartsAtRemoved: Object.freeze({ fromSeq: 15, toSeq: 20, turnCount: 6, text: 'Frost mended the net.' }),
+      StartsLater: Object.freeze({ fromSeq: 21, toSeq: 30, turnCount: 10, text: 'Frost sold the catch.' }),
+    }),
+    FrostRange: Object.freeze({ readFromSeq: 16, readToSeq: 19 }),
+    GamelRange: Object.freeze({ readFromSeq: 2, readToSeq: 9 }),
+    GamelToSeq: 10,
+    Flag: Object.freeze({ Yes: 1, No: 0 }),
+    MadeEntries: 3,
+    First: 0,
+    NoRows: 0,
+    One: 1,
+    Two: 2,
+    NoIds: Object.freeze([]),
+    SpendCosts: Object.freeze([0.5, 0.25, 0.125, 0.0625]),
+    NothingChanged: Object.freeze({ failedRows: 0, markedEntries: 0, staleSummaries: 0 }),
+    EmptyId: '',
+    EmptyWitness: '',
+    BlankWitness: '  ',
+    NotAnArray: 'lize',
+    NotABoolean: 'yes',
+    ArrayTurn: Object.freeze([]),
+    FractionalSeq: 1.5,
+    ZeroSeq: 0,
+    NegativeSeq: -1,
+    Messages: Object.freeze({
+      CampaignId: 'campaignId must be a non-empty string.',
+      CharacterId: 'characterId must be a non-empty string.',
+      TurnsNotArray: 'turns must be a non-empty array.',
+      TurnNotObject: 'each turn must be an object with seq and witnessIds.',
+      SeqInvalid: 'turn seq must be a positive integer.',
+      WitnessIdsNotArray: 'witnessIds must be an array.',
+      WitnessIdInvalid: 'witnessIds must contain only non-empty strings.',
+      RemovedNotBoolean: 'removed must be a boolean.',
+      LizeTurnChanged: "A turn changed while Lize's round was running. Run it again.",
+      FrostTurnChanged: "A turn changed while Frost Weaver's round was running. Run it again.",
+    }),
+    Sql: Object.freeze({
+      ReadFlags: 'SELECT id, character_id AS characterId, needs_review AS marked FROM card_entries ORDER BY id',
+      ReadSummaryRanges: `SELECT character_id AS characterId, from_seq AS fromSeq, to_seq AS toSeq, stale
+        FROM brain_summaries ORDER BY character_id, from_seq`,
+      SetSpend: 'UPDATE brain_round_characters SET spend_id = ? WHERE id = ?',
+      Snapshot: Object.freeze([
+        'SELECT * FROM brain_round_characters ORDER BY id',
+        'SELECT * FROM card_entries ORDER BY id',
+        'SELECT * FROM brain_summaries ORDER BY id',
+        'SELECT * FROM brain_reads ORDER BY character_id',
+      ]),
+    }),
+  });
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @param {ReadonlyArray<{character: {id: string}, proposals?: ReadonlyArray<object>, summaries?: ReadonlyArray<object>, finish?: Record<string, unknown>}>} plans
+   * @param {number} [toSeq]
+   * @returns {Array<{id: string, characterId: string}>}
+   * @throws {Error}
+   */
+  function runChangedRound(store, campaignId, plans, toSeq = BRAIN_SUITE.ToSeq) {
+    const { round, rows } = openRunningRows(store, campaignId, plans.map((plan) => plan.character), toSeq);
+    rows.forEach((row, index) => {
+      const { proposals = [], summaries = [], finish = {} } = plans[index];
+      saveSummaries(store, row.id, summaries);
+      assert.equal(store.finishBrainRoundCharacter(row.id, { ...BRAIN_SUITE.Finish, proposals, ...finish }), true);
+    });
+    store.endBrainRound(round.id, RoundState.Done);
+    return rows;
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @param {ReadonlyArray<string | null>} [keptKinds]
+   * @returns {Array<{proposal: object, entry: object | null}>}
+   * @throws {Error}
+   */
+  function acceptPendingExcept(store, campaignId, keptKinds = []) {
+    return listAllPending(store, campaignId)
+      .filter((item) => !keptKinds.includes(item.kind))
+      .map((item) => store.acceptBrainProposal(campaignId, item.id));
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @param {ReadonlyArray<number>} seqs
+   * @param {ReadonlyArray<string>} witnessIds
+   * @param {boolean} removed
+   * @returns {{failedRows: number, markedEntries: number, staleSummaries: number}}
+   * @throws {Error}
+   */
+  function reportTurns(store, campaignId, seqs, witnessIds, removed) {
+    return store.reportChangedTurns(campaignId, {
+      turns: seqs.map((seq) => ({ seq, witnessIds })),
+      removed,
+    });
+  }
+
+  /**
+   * @param {string} dbPath
+   * @returns {Array<{id: string, characterId: string, marked: number}>}
+   * @throws {Error}
+   */
+  function readReviewFlags(dbPath) {
+    return runRawStatement(dbPath, CHANGED_SUITE.Sql.ReadFlags).map((row) => ({ ...row }));
+  }
+
+  /**
+   * @param {string} dbPath
+   * @returns {Array<{characterId: string, fromSeq: number, toSeq: number, stale: number}>}
+   * @throws {Error}
+   */
+  function readSummaryRanges(dbPath) {
+    return runRawStatement(dbPath, CHANGED_SUITE.Sql.ReadSummaryRanges).map((row) => ({ ...row }));
+  }
+
+  /**
+   * @param {string} dbPath
+   * @returns {Array<Array<Record<string, unknown>>>}
+   * @throws {Error}
+   */
+  function readBrainSnapshot(dbPath) {
+    return CHANGED_SUITE.Sql.Snapshot.map((statement) => runRawStatement(dbPath, statement).map((row) => ({ ...row })));
+  }
+
+  /**
+   * @param {string} dbPath
+   * @param {string} rowId
+   * @returns {{readFromSeq: number | null, readToSeq: number | null, toSeq: number}}
+   * @throws {Error}
+   */
+  function readRowRange(dbPath, rowId) {
+    const row = readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, rowId);
+    return { readFromSeq: row.read_from_seq, readToSeq: row.read_to_seq, toSeq: row.to_seq };
+  }
+
+  /**
+   * @param {string} dbPath
+   * @param {string} rowId
+   * @returns {number}
+   * @throws {Error}
+   */
+  function readRowStale(dbPath, rowId) {
+    return Number(readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, rowId).stale);
+  }
+
+  /**
+   * @param {string} dbPath
+   * @param {string} rowId
+   * @returns {Record<string, unknown>}
+   * @throws {Error}
+   */
+  function readRowRecord(dbPath, rowId) {
+    return readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, rowId);
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @param {number} costUsd
+   * @returns {{id: string}}
+   * @throws {Error}
+   */
+  function recordMindSpend(store, campaignId, costUsd) {
+    return store.recordSpend({ campaignId, ...BRAIN_SUITE.FailedSpend, costUsd });
+  }
+
+  /**
+   * @returns {void}
+   */
+  function advanceClock() {
+    const startedAt = Date.now();
+    let now = startedAt;
+    while (now <= startedAt) {
+      now = Date.now();
+    }
+  }
+
+
+  it('an edit inside a finished read range marks the row and the entries it made', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Texts, Proposals } = REVIEW_SUITE;
+      const likeEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Like, Texts.Like));
+      const habitEntry = store.createCardEntry(campaignId, lizeId, buildEntryPayload(EntryKind.Habit, Texts.Habit));
+      const operatorStatus = store.createCardEntry(
+        campaignId,
+        lizeId,
+        buildEntryPayload(EntryKind.Status, Texts.OperatorStatus),
+      );
+      const [lizeRow] = runChangedRound(store, campaignId, [{
+        character: world.lize,
+        proposals: [
+          BRAIN_SUITE.AddProposal,
+          buildEntryProposal(ProposalAction.Replace, likeEntry, Texts.Replacing),
+          buildEntryProposal(ProposalAction.Retire, habitEntry, null),
+          Proposals.HairField,
+          Proposals.DislikeAdd,
+        ],
+      }]);
+      const outcomes = acceptPendingExcept(store, campaignId, [Proposals.DislikeAdd.kind]);
+      const madeIds = outcomes.map((outcome) => outcome.entry).filter((entry) => entry !== null).map((entry) => entry.id);
+      const cardBefore = store.getCharacter(campaignId, lizeId).card;
+      const sequenceBefore = store.getLocalChangeSeq();
+
+      assert.equal(madeIds.length, CHANGED_SUITE.MadeEntries);
+      assert.equal(listAllPending(store, campaignId).length, CHANGED_SUITE.One);
+      assert.equal(listAllPending(store, campaignId)[CHANGED_SUITE.First].basedOnChangedTurn, false);
+      assert.equal(readRowStale(dbPath, lizeRow.id), CHANGED_SUITE.Flag.No);
+
+      const counts = reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.Inside], [lizeId], false);
+
+      assert.deepEqual(counts, { ...CHANGED_SUITE.NothingChanged, markedEntries: madeIds.length });
+      assert.equal(readRowStale(dbPath, lizeRow.id), CHANGED_SUITE.Flag.Yes);
+      for (const flag of readReviewFlags(dbPath)) {
+        const expectedMarked = madeIds.includes(flag.id) ? CHANGED_SUITE.Flag.Yes : CHANGED_SUITE.Flag.No;
+        assert.equal(flag.marked, expectedMarked);
+      }
+      assert.equal(readReviewFlags(dbPath).find((flag) => flag.id === likeEntry.id).marked, CHANGED_SUITE.Flag.No);
+      assert.equal(readReviewFlags(dbPath).find((flag) => flag.id === operatorStatus.id).marked, CHANGED_SUITE.Flag.No);
+      assert.deepEqual(store.getCharacter(campaignId, lizeId).card, cardBefore);
+      assert.equal(listAllPending(store, campaignId)[CHANGED_SUITE.First].basedOnChangedTurn, true);
+      assert.equal(store.countBrainWaiting(campaignId).needsReview, madeIds.length);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore + CHANGED_SUITE.One);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('an edit before or after a read range marks nothing', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      runChangedRound(store, campaignId, [{
+        character: world.lize,
+        proposals: [BRAIN_SUITE.AddProposal],
+        summaries: [CHANGED_SUITE.Summaries.Late],
+      }]);
+      acceptPendingExcept(store, campaignId);
+      const snapshotBefore = readBrainSnapshot(dbPath);
+      const sequenceBefore = store.getLocalChangeSeq();
+
+      for (const seq of [CHANGED_SUITE.Seqs.Before, CHANGED_SUITE.Seqs.After]) {
+        assert.deepEqual(reportTurns(store, campaignId, [seq], [lizeId], false), CHANGED_SUITE.NothingChanged);
+        assert.deepEqual(readBrainSnapshot(dbPath), snapshotBefore);
+        assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a character who did not witness the box is untouched', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const frostId = world.frost.id;
+      const [lizeRow, frostRow] = runChangedRound(store, campaignId, [
+        { character: world.lize, proposals: [BRAIN_SUITE.AddProposal], summaries: [CHANGED_SUITE.Summaries.Around] },
+        { character: world.frost, proposals: [BRAIN_SUITE.AddProposal], summaries: [CHANGED_SUITE.Summaries.Around] },
+      ]);
+      acceptPendingExcept(store, campaignId);
+
+      const counts = reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.Inside], [frostId], false);
+
+      assert.deepEqual(counts, {
+        failedRows: CHANGED_SUITE.NothingChanged.failedRows,
+        markedEntries: CHANGED_SUITE.One,
+        staleSummaries: CHANGED_SUITE.One,
+      });
+      assert.equal(readRowStale(dbPath, lizeRow.id), CHANGED_SUITE.Flag.No);
+      assert.equal(readRowStale(dbPath, frostRow.id), CHANGED_SUITE.Flag.Yes);
+      for (const flag of readReviewFlags(dbPath)) {
+        const expectedMarked = flag.characterId === frostId ? CHANGED_SUITE.Flag.Yes : CHANGED_SUITE.Flag.No;
+        assert.equal(flag.marked, expectedMarked);
+      }
+      for (const summary of readSummaryRanges(dbPath)) {
+        const expectedStale = summary.characterId === frostId ? CHANGED_SUITE.Flag.Yes : CHANGED_SUITE.Flag.No;
+        assert.equal(summary.stale, expectedStale);
+      }
+      assert.equal(readReviewFlags(dbPath).filter((flag) => flag.characterId === lizeId).length, CHANGED_SUITE.One);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('an edit moves no read point', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const rows = runChangedRound(store, campaignId, [
+        { character: world.lize, summaries: [CHANGED_SUITE.Summaries.Around] },
+        { character: world.frost },
+      ]);
+      const readsBefore = [world.lize, world.frost].map((character) => store.getBrainReadSeq(character.id));
+      const rangesBefore = rows.map((row) => readRowRange(dbPath, row.id));
+      const summariesBefore = readSummaryRanges(dbPath).map((summary) => ({ ...summary, stale: CHANGED_SUITE.Flag.No }));
+
+      reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.Inside], [world.lize.id, world.frost.id], false);
+
+      assert.deepEqual(readsBefore, [BRAIN_SUITE.ToSeq, BRAIN_SUITE.ToSeq]);
+      assert.deepEqual([world.lize, world.frost].map((character) => store.getBrainReadSeq(character.id)), readsBefore);
+      assert.deepEqual(rows.map((row) => readRowRange(dbPath, row.id)), rangesBefore);
+      assert.deepEqual(
+        readSummaryRanges(dbPath).map((summary) => ({ ...summary, stale: CHANGED_SUITE.Flag.No })),
+        summariesBefore,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('an edit of a summarised turn marks her summary and no entry', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Behind, Ahead } = CHANGED_SUITE.Summaries;
+      const [lizeRow] = runChangedRound(store, campaignId, [{
+        character: world.lize,
+        proposals: [BRAIN_SUITE.AddProposal],
+        summaries: [Behind, Ahead],
+      }]);
+      acceptPendingExcept(store, campaignId);
+      const readBefore = store.getBrainReadSeq(lizeId);
+      /**
+       * @returns {number[]}
+       * @throws {Error}
+       */
+      const staleFlags = () => readSummaryRanges(dbPath).map((summary) => summary.stale);
+
+      assert.deepEqual(
+        reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.BehindSummary], [lizeId], false),
+        { ...CHANGED_SUITE.NothingChanged, staleSummaries: CHANGED_SUITE.One },
+      );
+      assert.deepEqual(staleFlags(), [CHANGED_SUITE.Flag.Yes, CHANGED_SUITE.Flag.No]);
+
+      assert.deepEqual(
+        reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.AheadSummary], [lizeId], false),
+        { ...CHANGED_SUITE.NothingChanged, staleSummaries: CHANGED_SUITE.One },
+      );
+      assert.deepEqual(staleFlags(), [CHANGED_SUITE.Flag.Yes, CHANGED_SUITE.Flag.Yes]);
+
+      assert.deepEqual(
+        reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.AheadSummary], [lizeId], false),
+        CHANGED_SUITE.NothingChanged,
+      );
+      assert.equal(readRowStale(dbPath, lizeRow.id), CHANGED_SUITE.Flag.No);
+      assert.equal(store.getBrainReadSeq(lizeId), readBefore);
+      assert.equal(readBefore > Behind.toSeq, true);
+      assert.equal(readBefore < Ahead.fromSeq, true);
+      for (const flag of readReviewFlags(dbPath)) {
+        assert.equal(flag.marked, CHANGED_SUITE.Flag.No);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a removed turn moves read points back and cuts read ranges', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const { Seqs } = CHANGED_SUITE;
+      const [gamelRow] = runChangedRound(
+        store,
+        campaignId,
+        [{ character: world.gamel, finish: CHANGED_SUITE.GamelRange }],
+        CHANGED_SUITE.GamelToSeq,
+      );
+      const [lizeRow, frostRow] = runChangedRound(store, campaignId, [
+        { character: world.lize },
+        { character: world.frost, finish: CHANGED_SUITE.FrostRange },
+      ]);
+      const otherCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      const otherLize = addEntryCharacter(store, otherCampaign.id, ENTRY_SUITE.LizeSlug, ENTRY_SUITE.LizeName);
+      const [otherRow] = runChangedRound(store, otherCampaign.id, [{ character: otherLize }]);
+      const gamelRangeBefore = readRowRange(dbPath, gamelRow.id);
+      const otherRangeBefore = readRowRange(dbPath, otherRow.id);
+      const witnessIds = [world.lize.id, world.frost.id, world.gamel.id];
+
+      reportTurns(store, campaignId, [Seqs.RemovedNext, Seqs.Removed], witnessIds, true);
+
+      assert.equal(store.getBrainReadSeq(world.lize.id), Seqs.KeptBeforeRemoved);
+      assert.equal(store.getBrainReadSeq(world.frost.id), Seqs.KeptBeforeRemoved);
+      assert.equal(store.getBrainReadSeq(world.gamel.id), CHANGED_SUITE.GamelToSeq);
+      assert.deepEqual(readRowRange(dbPath, lizeRow.id), {
+        readFromSeq: BRAIN_SUITE.Finish.readFromSeq,
+        readToSeq: Seqs.KeptBeforeRemoved,
+        toSeq: BRAIN_SUITE.ToSeq,
+      });
+      assert.deepEqual(readRowRange(dbPath, frostRow.id), { readFromSeq: null, readToSeq: null, toSeq: BRAIN_SUITE.ToSeq });
+      assert.deepEqual(readRowRange(dbPath, gamelRow.id), gamelRangeBefore);
+      assert.equal(store.getBrainReadSeq(otherLize.id), BRAIN_SUITE.ToSeq);
+      assert.deepEqual(readRowRange(dbPath, otherRow.id), otherRangeBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a removed turn cuts or deletes summaries', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Summaries, Seqs } = CHANGED_SUITE;
+      runChangedRound(store, campaignId, [
+        { character: world.lize, summaries: [Summaries.Behind, Summaries.Reaching] },
+        { character: world.frost, summaries: [Summaries.StartsAtRemoved, Summaries.StartsLater] },
+      ]);
+
+      reportTurns(store, campaignId, [Seqs.Removed], [], true);
+
+      assert.deepEqual(readSummaryRanges(dbPath), [
+        {
+          characterId: lizeId,
+          fromSeq: Summaries.Behind.fromSeq,
+          toSeq: Summaries.Behind.toSeq,
+          stale: CHANGED_SUITE.Flag.No,
+        },
+        {
+          characterId: lizeId,
+          fromSeq: Summaries.Reaching.fromSeq,
+          toSeq: Seqs.KeptBeforeRemoved,
+          stale: CHANGED_SUITE.Flag.Yes,
+        },
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a reported turn fails the open rows of characters who witnessed it', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const mira = addEntryCharacter(store, campaignId, ENTRY_SUITE.MiraSlug, ENTRY_SUITE.MiraName);
+      const { round, rows } = openBrainRound(store, campaignId, [world.lize, world.frost, world.gamel, mira]);
+      const [lizeRow, frostRow, gamelRow, miraRow] = rows;
+      store.startBrainRoundCharacter(lizeRow.id);
+      store.startBrainRoundCharacter(gamelRow.id);
+      finishBrainRows(store, [miraRow]);
+      const spend = store.recordSpend({ campaignId, ...BRAIN_SUITE.FailedSpend });
+      runRawStatement(dbPath, CHANGED_SUITE.Sql.SetSpend, spend.id, lizeRow.id);
+      /**
+       * @param {{id: string}} row
+       * @returns {Record<string, unknown>}
+       * @throws {Error}
+       */
+      const readRow = (row) => readBrainRecord(dbPath, BRAIN_SUITE.Sql.ReadRow, row.id);
+
+      assert.deepEqual(
+        reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.Inside], [world.lize.id], false),
+        { ...CHANGED_SUITE.NothingChanged, failedRows: CHANGED_SUITE.One },
+      );
+      const failedLize = readRow(lizeRow);
+      assert.equal(failedLize.state, RoundCharacterState.Failed);
+      assert.equal(failedLize.message, CHANGED_SUITE.Messages.LizeTurnChanged);
+      assert.equal(failedLize.spend_id, spend.id);
+      assertTimestamp(failedLize.finished_at);
+      assert.equal(readRow(frostRow).state, RoundCharacterState.Queued);
+      assert.equal(readRow(gamelRow).state, RoundCharacterState.Running);
+      assert.equal(readRow(gamelRow).to_seq, BRAIN_SUITE.ToSeq);
+      assert.equal(readRow(miraRow).stale, CHANGED_SUITE.Flag.No);
+
+      assert.deepEqual(
+        reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.Inside], [world.frost.id, mira.id], true),
+        { ...CHANGED_SUITE.NothingChanged, failedRows: CHANGED_SUITE.One },
+      );
+      const failedFrost = readRow(frostRow);
+      assert.equal(failedFrost.state, RoundCharacterState.Failed);
+      assert.equal(failedFrost.message, CHANGED_SUITE.Messages.FrostTurnChanged);
+      assert.equal(failedFrost.spend_id, null);
+      assert.equal(readRow(lizeRow).message, CHANGED_SUITE.Messages.LizeTurnChanged);
+      assert.equal(readRow(gamelRow).state, RoundCharacterState.Running);
+      assert.equal(readRow(gamelRow).to_seq, CHANGED_SUITE.Seqs.BeforeInside);
+      assert.equal(readRow(miraRow).stale, CHANGED_SUITE.Flag.Yes);
+      assert.equal(readRow(miraRow).read_to_seq, CHANGED_SUITE.Seqs.BeforeInside);
+
+      assert.equal(
+        store.finishBrainRoundCharacter(lizeRow.id, { ...BRAIN_SUITE.Finish, proposals: [BRAIN_SUITE.AddProposal] }),
+        false,
+      );
+      assert.equal(store.failBrainRoundCharacter(lizeRow.id, BRAIN_SUITE.FailMessage), false);
+      assert.equal(countRawRows(dbPath, BRAIN_SUITE.Sql.CountProposalsByRow, lizeRow.id), CHANGED_SUITE.NoRows);
+      assert.equal(store.finishBrainRoundCharacter(gamelRow.id, { ...BRAIN_SUITE.Finish, proposals: [] }), true);
+      assert.equal(store.getBrainReadSeq(world.gamel.id), CHANGED_SUITE.Seqs.BeforeInside);
+      store.endBrainRound(round.id, RoundState.Done);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a turn number reused after a delete is new to every old row', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Seqs, Summaries } = CHANGED_SUITE;
+      runChangedRound(store, campaignId, [{
+        character: world.lize,
+        proposals: [BRAIN_SUITE.AddProposal],
+        summaries: [Summaries.Wide],
+      }]);
+      acceptPendingExcept(store, campaignId);
+
+      reportTurns(store, campaignId, [Seqs.Removed, Seqs.RemovedNext], [lizeId], true);
+      const snapshotAfterRemoval = readBrainSnapshot(dbPath);
+      const sequenceAfterRemoval = store.getLocalChangeSeq();
+
+      assert.deepEqual(reportTurns(store, campaignId, [Seqs.Removed], [lizeId], false), CHANGED_SUITE.NothingChanged);
+      assert.deepEqual(readBrainSnapshot(dbPath), snapshotAfterRemoval);
+      assert.equal(store.getLocalChangeSeq(), sequenceAfterRemoval);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('bad input is refused and nothing changes', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Messages, Seqs } = CHANGED_SUITE;
+      runChangedRound(store, campaignId, [{
+        character: world.lize,
+        proposals: [BRAIN_SUITE.AddProposal],
+        summaries: [CHANGED_SUITE.Summaries.Around],
+      }]);
+      acceptPendingExcept(store, campaignId);
+      const validTurn = { seq: Seqs.Inside, witnessIds: [lizeId] };
+      const cases = [
+        { campaign: CHANGED_SUITE.EmptyId, turns: [validTurn], removed: false, type: RangeError, message: Messages.CampaignId },
+        { campaign: campaignId, turns: [], removed: false, type: TypeError, message: Messages.TurnsNotArray },
+        { campaign: campaignId, turns: null, removed: false, type: TypeError, message: Messages.TurnsNotArray },
+        { campaign: campaignId, turns: [null], removed: false, type: TypeError, message: Messages.TurnNotObject },
+        {
+          campaign: campaignId,
+          turns: [CHANGED_SUITE.ArrayTurn],
+          removed: false,
+          type: TypeError,
+          message: Messages.TurnNotObject,
+        },
+        {
+          campaign: campaignId,
+          turns: [{ seq: CHANGED_SUITE.ZeroSeq, witnessIds: [lizeId] }],
+          removed: false,
+          type: RangeError,
+          message: Messages.SeqInvalid,
+        },
+        {
+          campaign: campaignId,
+          turns: [{ seq: CHANGED_SUITE.FractionalSeq, witnessIds: [lizeId] }],
+          removed: false,
+          type: RangeError,
+          message: Messages.SeqInvalid,
+        },
+        {
+          campaign: campaignId,
+          turns: [validTurn, { seq: CHANGED_SUITE.NegativeSeq, witnessIds: [lizeId] }],
+          removed: true,
+          type: RangeError,
+          message: Messages.SeqInvalid,
+        },
+        {
+          campaign: campaignId,
+          turns: [{ seq: Seqs.Inside, witnessIds: CHANGED_SUITE.NotAnArray }],
+          removed: false,
+          type: TypeError,
+          message: Messages.WitnessIdsNotArray,
+        },
+        {
+          campaign: campaignId,
+          turns: [{ seq: Seqs.Inside, witnessIds: [CHANGED_SUITE.EmptyWitness] }],
+          removed: false,
+          type: RangeError,
+          message: Messages.WitnessIdInvalid,
+        },
+        {
+          campaign: campaignId,
+          turns: [{ seq: Seqs.Inside, witnessIds: [CHANGED_SUITE.BlankWitness] }],
+          removed: false,
+          type: RangeError,
+          message: Messages.WitnessIdInvalid,
+        },
+        {
+          campaign: campaignId,
+          turns: [validTurn],
+          removed: CHANGED_SUITE.NotABoolean,
+          type: TypeError,
+          message: Messages.RemovedNotBoolean,
+        },
+      ];
+      const snapshotBefore = readBrainSnapshot(dbPath);
+      const sequenceBefore = store.getLocalChangeSeq();
+
+      for (const { campaign, turns, removed, type, message } of cases) {
+        assertRefused(() => store.reportChangedTurns(campaign, { turns, removed }), type, message);
+        assert.deepEqual(readBrainSnapshot(dbPath), snapshotBefore);
+        assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('nothing to mark leaves the change sequence alone', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const emptyCampaign = store.createCampaign({ title: ENTRY_SUITE.OtherCampaignTitle });
+      runChangedRound(store, campaignId, [{
+        character: world.lize,
+        proposals: [BRAIN_SUITE.AddProposal],
+        summaries: [CHANGED_SUITE.Summaries.Late],
+      }]);
+      acceptPendingExcept(store, campaignId);
+      const snapshotBefore = readBrainSnapshot(dbPath);
+      const sequenceBefore = store.getLocalChangeSeq();
+      const { Seqs } = CHANGED_SUITE;
+      const reports = [
+        { campaign: campaignId, seq: Seqs.Inside, witnessIds: [], removed: false },
+        { campaign: campaignId, seq: Seqs.Inside, witnessIds: [world.frost.id], removed: false },
+        { campaign: campaignId, seq: Seqs.Before, witnessIds: [lizeId], removed: false },
+        { campaign: campaignId, seq: Seqs.BeyondEverything, witnessIds: [lizeId], removed: true },
+        { campaign: emptyCampaign.id, seq: Seqs.Inside, witnessIds: [lizeId], removed: true },
+      ];
+
+      for (const { campaign, seq, witnessIds, removed } of reports) {
+        assert.deepEqual(reportTurns(store, campaign, [seq], witnessIds, removed), CHANGED_SUITE.NothingChanged);
+        assert.deepEqual(readBrainSnapshot(dbPath), snapshotBefore);
+        assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a reported turn inside her summary fails her open row outside her window', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const { Seqs, Summaries, Messages, Flag } = CHANGED_SUITE;
+      runChangedRound(store, campaignId, [
+        { character: world.lize, summaries: [Summaries.Behind] },
+        { character: world.frost, summaries: [Summaries.Behind] },
+        { character: world.gamel, summaries: [Summaries.Behind] },
+      ]);
+      reportTurns(store, campaignId, [Seqs.BehindSummary], [world.frost.id], false);
+      const { rows } = openRunningRows(store, campaignId, [world.lize, world.frost, world.gamel]);
+      const [lizeRow, frostRow, gamelRow] = rows;
+      const staleBefore = readSummaryRanges(dbPath).map((summary) => ({
+        characterId: summary.characterId,
+        stale: summary.stale,
+      }));
+
+      assert.equal(Seqs.BehindSummary <= BRAIN_SUITE.FromSeq, true);
+      assert.equal(
+        staleBefore.find((summary) => summary.characterId === world.frost.id).stale,
+        Flag.Yes,
+      );
+      assert.equal(
+        staleBefore.find((summary) => summary.characterId === world.lize.id).stale,
+        Flag.No,
+      );
+
+      const counts = reportTurns(store, campaignId, [Seqs.BehindSummary], [world.lize.id, world.frost.id], false);
+
+      assert.deepEqual(counts, { ...CHANGED_SUITE.NothingChanged, failedRows: CHANGED_SUITE.Two, staleSummaries: CHANGED_SUITE.One });
+      const failedLize = readRowRecord(dbPath, lizeRow.id);
+      const failedFrost = readRowRecord(dbPath, frostRow.id);
+      assert.equal(failedLize.state, RoundCharacterState.Failed);
+      assert.equal(failedLize.message, Messages.LizeTurnChanged);
+      assert.equal(failedFrost.state, RoundCharacterState.Failed);
+      assert.equal(failedFrost.message, Messages.FrostTurnChanged);
+      assert.equal(readRowRecord(dbPath, gamelRow.id).state, RoundCharacterState.Running);
+      assert.equal(readRowRecord(dbPath, gamelRow.id).message, null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('an edit at her read point does not fail her open row', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const { rows: [lizeRow] } = openRunningRows(store, campaignId, [world.lize]);
+      const sequenceBefore = store.getLocalChangeSeq();
+
+      assert.equal(readRowRecord(dbPath, lizeRow.id).from_seq, BRAIN_SUITE.FromSeq);
+      assert.deepEqual(
+        reportTurns(store, campaignId, [BRAIN_SUITE.FromSeq], [world.lize.id], false),
+        CHANGED_SUITE.NothingChanged,
+      );
+
+      assert.equal(readRowRecord(dbPath, lizeRow.id).state, RoundCharacterState.Running);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('an edit of the first turn of a read range marks the row', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const [lizeRow] = runChangedRound(store, campaignId, [{ character: world.lize }]);
+
+      assert.equal(readRowRecord(dbPath, lizeRow.id).read_from_seq, BRAIN_SUITE.Finish.readFromSeq);
+      assert.equal(readRowStale(dbPath, lizeRow.id), CHANGED_SUITE.Flag.No);
+
+      reportTurns(store, campaignId, [BRAIN_SUITE.Finish.readFromSeq], [world.lize.id], false);
+
+      assert.equal(readRowStale(dbPath, lizeRow.id), CHANGED_SUITE.Flag.Yes);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a second change re-marks an entry accepted after the first', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      runChangedRound(store, campaignId, [{ character: world.lize, proposals: [BRAIN_SUITE.AddProposal] }]);
+
+      assert.deepEqual(
+        reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.Inside], [world.lize.id], false),
+        CHANGED_SUITE.NothingChanged,
+      );
+      const [accepted] = acceptPendingExcept(store, campaignId);
+      /**
+       * @returns {number}
+       * @throws {Error}
+       */
+      const acceptedFlag = () => readReviewFlags(dbPath).find((flag) => flag.id === accepted.entry.id).marked;
+      assert.equal(acceptedFlag(), CHANGED_SUITE.Flag.No);
+      const sequenceBefore = store.getLocalChangeSeq();
+
+      const counts = reportTurns(store, campaignId, [CHANGED_SUITE.Seqs.Inside], [world.lize.id], false);
+
+      assert.deepEqual(counts, { ...CHANGED_SUITE.NothingChanged, markedEntries: CHANGED_SUITE.One });
+      assert.equal(acceptedFlag(), CHANGED_SUITE.Flag.Yes);
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore + CHANGED_SUITE.One);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a removed turn at an open row\'s last turn cuts it', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const { rows: [lizeRow] } = openRunningRows(store, campaignId, [world.lize]);
+
+      assert.equal(readRowRecord(dbPath, lizeRow.id).to_seq, BRAIN_SUITE.ToSeq);
+      assert.deepEqual(
+        reportTurns(store, campaignId, [BRAIN_SUITE.ToSeq], [], true),
+        CHANGED_SUITE.NothingChanged,
+      );
+
+      assert.equal(readRowRange(dbPath, lizeRow.id).toSeq, BRAIN_SUITE.ToSeq - CHANGED_SUITE.One);
+      assert.equal(readRowRecord(dbPath, lizeRow.id).state, RoundCharacterState.Running);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a paid request landing on a row the report failed keeps its spend', () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const mira = addEntryCharacter(store, campaignId, ENTRY_SUITE.MiraSlug, ENTRY_SUITE.MiraName);
+      const { SpendCosts, Seqs, Summaries, Messages } = CHANGED_SUITE;
+      runChangedRound(store, campaignId, [{ character: world.gamel, summaries: [Summaries.Behind] }]);
+      const [gamelSummary] = store.loadBrainSummaries(world.gamel.id);
+      const characters = [world.lize, world.frost, world.gamel, mira];
+      const { round, rows } = openRunningRows(store, campaignId, characters);
+      const [lizeRow, frostRow, gamelRow, miraRow] = rows;
+      const [lizeSpend, frostSpend, gamelSpend, miraSpend] = SpendCosts.map(
+        (costUsd) => recordMindSpend(store, campaignId, costUsd),
+      );
+
+      assert.deepEqual(
+        reportTurns(store, campaignId, [Seqs.Inside], characters.map((character) => character.id), false),
+        { ...CHANGED_SUITE.NothingChanged, failedRows: rows.length },
+      );
+      const sequenceBefore = store.getLocalChangeSeq();
+
+      assert.equal(
+        store.finishBrainRoundCharacter(lizeRow.id, { ...BRAIN_SUITE.Finish, spendId: lizeSpend.id }),
+        false,
+      );
+      assert.equal(store.getLocalChangeSeq(), sequenceBefore + CHANGED_SUITE.One);
+      assert.equal(
+        store.saveBrainSummary(frostRow.id, { ...BRAIN_SUITE.ChangedSummary, spendId: frostSpend.id }),
+        false,
+      );
+      assert.equal(
+        store.rewriteBrainSummary(gamelRow.id, gamelSummary.id, { ...BRAIN_SUITE.ChangedRewrite, spendId: gamelSpend.id }),
+        false,
+      );
+      assert.equal(store.failBrainRoundCharacter(miraRow.id, BRAIN_SUITE.FailMessage, miraSpend.id), false);
+
+      assert.equal(readRowRecord(dbPath, lizeRow.id).spend_id, lizeSpend.id);
+      assert.equal(readRowRecord(dbPath, frostRow.id).spend_id, frostSpend.id);
+      assert.equal(readRowRecord(dbPath, gamelRow.id).spend_id, gamelSpend.id);
+      assert.equal(readRowRecord(dbPath, miraRow.id).spend_id, miraSpend.id);
+      assert.equal(readRowRecord(dbPath, lizeRow.id).state, RoundCharacterState.Failed);
+      assert.equal(readRowRecord(dbPath, lizeRow.id).message, Messages.LizeTurnChanged);
+      assert.equal(store.loadBrainSummaries(world.frost.id).length, CHANGED_SUITE.NoRows);
+      assert.equal(
+        store.getLastBrainRound(campaignId).costUsd,
+        SpendCosts.reduce((total, costUsd) => total + costUsd, CHANGED_SUITE.NoRows),
+      );
+
+      const lateSpend = recordMindSpend(store, campaignId, SpendCosts[CHANGED_SUITE.First]);
+      const sequenceAfter = store.getLocalChangeSeq();
+      assert.equal(store.failBrainRoundCharacter(lizeRow.id, BRAIN_SUITE.FailMessage, lateSpend.id), false);
+      assert.equal(readRowRecord(dbPath, lizeRow.id).spend_id, lizeSpend.id);
+      assert.equal(store.getLocalChangeSeq(), sequenceAfter);
+      store.endBrainRound(round.id, RoundState.Done);
+
+      const { round: stoppedRound, rows: [stoppedRow] } = openRunningRows(store, campaignId, [world.lize]);
+      store.endBrainRound(stoppedRound.id, RoundState.Interrupted);
+      const stoppedSpend = recordMindSpend(store, campaignId, SpendCosts[CHANGED_SUITE.First]);
+      const sequenceStopped = store.getLocalChangeSeq();
+      assert.equal(
+        store.finishBrainRoundCharacter(stoppedRow.id, { ...BRAIN_SUITE.Finish, spendId: stoppedSpend.id }),
+        false,
+      );
+      assert.equal(readRowRecord(dbPath, stoppedRow.id).state, RoundCharacterState.Interrupted);
+      assert.equal(readRowRecord(dbPath, stoppedRow.id).spend_id, null);
+      assert.equal(store.getLocalChangeSeq(), sequenceStopped);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('undelivered rewritten summaries', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      const { Summaries, Seqs, Messages, NoIds } = CHANGED_SUITE;
+      runChangedRound(store, campaignId, [{ character: world.lize, summaries: [Summaries.Behind, Summaries.Ahead] }]);
+      const [behind, ahead] = store.loadBrainSummaries(lizeId);
+
+      assert.deepEqual(store.listUndeliveredBrainSummaryIds(lizeId), NoIds);
+
+      const { round: secondRound, rows: [secondRow] } = openRunningRows(store, campaignId, [world.lize]);
+      advanceClock();
+      assert.equal(
+        store.rewriteBrainSummary(secondRow.id, behind.id, { ...BRAIN_SUITE.ChangedRewrite, spendId: null }),
+        true,
+      );
+      assert.deepEqual(store.listUndeliveredBrainSummaryIds(lizeId), [behind.id]);
+      advanceClock();
+      assert.equal(store.finishBrainRoundCharacter(secondRow.id, { ...BRAIN_SUITE.Finish }), true);
+      assert.deepEqual(store.listUndeliveredBrainSummaryIds(lizeId), NoIds);
+      store.endBrainRound(secondRound.id, RoundState.Done);
+
+      const { round: thirdRound, rows: [thirdRow] } = openRunningRows(store, campaignId, [world.lize]);
+      advanceClock();
+      for (const summary of [ahead, behind]) {
+        assert.equal(
+          store.rewriteBrainSummary(thirdRow.id, summary.id, { ...BRAIN_SUITE.ChangedRewrite, spendId: null }),
+          true,
+        );
+      }
+      assert.deepEqual(store.listUndeliveredBrainSummaryIds(lizeId), [behind.id, ahead.id]);
+      assert.equal(store.failBrainRoundCharacter(thirdRow.id, BRAIN_SUITE.FailMessage), true);
+      assert.deepEqual(store.listUndeliveredBrainSummaryIds(lizeId), [behind.id, ahead.id]);
+      reportTurns(store, campaignId, [Seqs.AheadSummary], [lizeId], false);
+      assert.deepEqual(store.listUndeliveredBrainSummaryIds(lizeId), [behind.id]);
+      store.endBrainRound(thirdRound.id, RoundState.Done);
+
+      assertRefused(() => store.listUndeliveredBrainSummaryIds(CHANGED_SUITE.EmptyId), RangeError, Messages.CharacterId);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("a reported turn inside another character's summary does not fail her open row", () => {
+    const { store, dbPath } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const { Seqs, Summaries, NoRows } = CHANGED_SUITE;
+      runChangedRound(store, campaignId, [
+        { character: world.lize },
+        { character: world.frost, summaries: [Summaries.Behind] },
+      ]);
+      const { rows: [lizeRow, frostRow] } = openRunningRows(store, campaignId, [world.lize, world.frost]);
+
+      assert.equal(Seqs.BehindSummary <= BRAIN_SUITE.FromSeq, true);
+
+      const counts = reportTurns(store, campaignId, [Seqs.BehindSummary], [world.lize.id], false);
+
+      assert.equal(counts.failedRows, NoRows);
+      const openLize = readRowRecord(dbPath, lizeRow.id);
+      assert.equal(openLize.state, RoundCharacterState.Running);
+      assert.equal(openLize.message, null);
+      assert.equal(readRowRecord(dbPath, frostRow.id).state, RoundCharacterState.Running);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('an edit of the first or last turn of her summary fails her open row', () => {
+    const { Summaries, Messages } = CHANGED_SUITE;
+    for (const seq of [Summaries.Behind.fromSeq, Summaries.Behind.toSeq]) {
+      const { store, dbPath } = openEntryStore();
+      try {
+        const world = seedEntryWorld(store);
+        const campaignId = world.campaign.id;
+        runChangedRound(store, campaignId, [{ character: world.lize, summaries: [Summaries.Behind] }]);
+        const { rows: [lizeRow] } = openRunningRows(store, campaignId, [world.lize]);
+
+        assert.equal(seq <= readRowRecord(dbPath, lizeRow.id).from_seq, true);
+
+        reportTurns(store, campaignId, [seq], [world.lize.id], false);
+
+        const failedLize = readRowRecord(dbPath, lizeRow.id);
+        assert.equal(failedLize.state, RoundCharacterState.Failed);
+        assert.equal(failedLize.message, Messages.LizeTurnChanged);
+      } finally {
+        store.close();
+      }
+    }
+  });
+
+  it("another character's finished row does not deliver her rewritten summary", () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const lizeId = world.lize.id;
+      runChangedRound(store, campaignId, [{ character: world.lize, summaries: [CHANGED_SUITE.Summaries.Behind] }]);
+      const [behind] = store.loadBrainSummaries(lizeId);
+      const { rows: [lizeRow, frostRow] } = openRunningRows(store, campaignId, [world.lize, world.frost]);
+      advanceClock();
+      assert.equal(
+        store.rewriteBrainSummary(lizeRow.id, behind.id, { ...BRAIN_SUITE.ChangedRewrite, spendId: null }),
+        true,
+      );
+      advanceClock();
+      assert.equal(store.finishBrainRoundCharacter(frostRow.id, { ...BRAIN_SUITE.Finish }), true);
+
+      const undelivered = store.listUndeliveredBrainSummaryIds(lizeId);
+
+      assert.deepEqual(undelivered, [behind.id]);
+      assert.equal(Object.isFrozen(undelivered), true);
+    } finally {
+      store.close();
+    }
+  });
+});

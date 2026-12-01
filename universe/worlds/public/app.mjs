@@ -801,6 +801,18 @@ export class WorldsApp {
           }
         },
         /**
+         * @param {{guidance?: string, count?: number, modelOverride?: string | null}} payload
+         * @returns {Promise<Array<object>>}
+         * @throws {Error}
+         */
+        onGenerateGlossary: async ({ guidance, count, modelOverride }) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return [];
+          }
+          return await this.#api.generateCampaignGlossary(campaignId, { guidance, count, modelOverride });
+        },
+        /**
          * @param {object} entry
          * @returns {void}
          */
@@ -838,6 +850,36 @@ export class WorldsApp {
           }
           const updated = await this.#api.updateCampaign(campaign.id, patch);
           this.#applyUpdatedCampaign(updated, { resetDraft: true });
+        },
+        /**
+         * @param {{regionPrompt?: string, modelOverride?: string | null}} payload
+         * @returns {Promise<object>}
+         * @throws {Error}
+         */
+        onDeriveEncounterConfig: async ({ regionPrompt, modelOverride }) => {
+          const campaign = this.#getActiveCampaign();
+          if (campaign === null) {
+            return {};
+          }
+          return await this.#api.generateCampaignEncounterConfig(campaign.id, {
+            regionPrompt,
+            modelOverride,
+          });
+        },
+        /**
+         * @param {{customPrompt?: string, modelOverride?: string | null}} payload
+         * @returns {Promise<Array<object>>}
+         * @throws {Error}
+         */
+        onGenerateEncounterNpcs: async ({ customPrompt, modelOverride }) => {
+          const campaign = this.#getActiveCampaign();
+          if (campaign === null) {
+            return [];
+          }
+          return await this.#api.generateCampaignEncounterNpcs(campaign.id, {
+            customPrompt,
+            modelOverride,
+          });
         },
         /**
          * @returns {Promise<void>}

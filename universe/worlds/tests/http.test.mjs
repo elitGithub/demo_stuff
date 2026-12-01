@@ -8254,3 +8254,389 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
     assert.equal(blockedRegenByComposer.status, SoloHttp.Status.Conflict);
   });
 });
+
+const GeneratorHttp = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  LlmBucketLimit: 30,
+  Status: Object.freeze({
+    Ok: 200,
+    BadRequest: 400,
+    Forbidden: 403,
+    NotFound: 404,
+    MethodNotAllowed: 405,
+    Conflict: 409,
+    TooManyRequests: 429,
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Post: 'POST',
+  }),
+  Path: Object.freeze({
+    GeneratorBase: '/api/generator',
+    CampaignsBase: '/api/campaigns',
+    Scenario: 'scenario',
+    Player: 'player',
+    Character: 'character',
+    CharacterField: 'character-field',
+    EncounterConfig: 'encounter-config',
+    Glossary: 'glossary',
+    Opening: 'opening',
+    EncounterNpcs: 'encounter-npcs',
+    GeneratorSegment: 'generator',
+    Slash: '/',
+  }),
+  Xml: Object.freeze({
+    Scenario: '<title>Ash Harbor</title><premise>Smugglers rule the docks.</premise><style_notes>Gritty noir.</style_notes><hook>A missing barge returns.</hook>',
+    Player: '<name>Corin</name><slug>corin</slug><aliases>Runner</aliases><hair>Black</hair>',
+    Character: '<name>Vespera</name><slug>vespera</slug><age>31</age><lorebook kind="want">Find the logbook.</lorebook>',
+    Field: '<value>Braided silver</value>',
+    EncounterConfig: '<forced_relation>Hostile</forced_relation><group_size min="1" max="2"/><species label="Human" weight="100"/>',
+    Glossary: '<entry term="Tide Watch" aliases="Watch" always_active="no">Dockside patrol.</entry>',
+    Opening: '<scene location="Harbor Gate" day="1" time_label="Night" scene_type="public"/><opening>Fog rolls over the pier.</opening><npc_add handle="guard-1" name="Bram" species="Human">Tall watchman.</npc_add>',
+    Npcs: '<npc_add handle="dock-hand" name="Tavin" species="Human" role="Rigger" demeanor="Wary" status="Coiling rope.">Scarred knuckles.</npc_add>',
+  }),
+  Values: Object.freeze({
+    PlotIdea: 'Smugglers on the harbor.',
+    FieldHair: 'hair',
+    FieldValueHair: 'Braided silver',
+    RegionPrompt: 'Hostile harbor patrols.',
+    Guidance: 'Harbor factions',
+    SoloTitle: 'Harbor Solo',
+    EnsembleTitle: 'Harbor Ensemble',
+    BadModelId: 'not-a-valid-model',
+    DeadModelId: 'dead/generator-model',
+    UnsupportedKeyPayload: Object.freeze({ plotIdea: 'Test', extraBogusField: true }),
+    ScenarioTitle: 'Ash Harbor',
+    PlayerName: 'Corin',
+    CharacterName: 'Vespera',
+    GlossaryTerm: 'Tide Watch',
+    OpeningLocation: 'Harbor Gate',
+    NpcHandle: 'dock-hand',
+    EmptyText: '',
+  }),
+});
+
+describe('Generator HTTP API and WorldsApi client', () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @param {{clientHandlers?: Array<unknown>, modelIds?: Array<string>}} [options]
+   * @returns {Promise<{store: SqliteStore, started: {url: string, csrfToken: string}, headers: Record<string, string>, api: WorldsApi}>}
+   */
+  async function startGeneratorServer({
+    clientHandlers = [],
+    modelIds = [SoloHttp.Models.director, GeneratorHttp.Values.DeadModelId],
+  } = {}) {
+    const env = createTempEnvironment({ envApiKey: SoloHttp.ApiKey });
+    const store = new SqliteStore(SoloHttp.MemoryDb);
+    store.updateSettings({
+      models: { ...SoloHttp.Models },
+      publicOdds: SoloHttp.Values.Zero,
+      privateOdds: SoloHttp.Values.Zero,
+      scribeInterval: SoloHttp.Values.Zero,
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient(clientHandlers, { store });
+    const fake = createFakeModelCatalog({
+      modelIds,
+      /**
+       * @param {string} modelId
+       * @returns {Response | undefined}
+       */
+      answerProvider: (modelId) => {
+        if (modelId === GeneratorHttp.Values.DeadModelId) {
+          return new Response(
+            JSON.stringify({ data: { endpoints: [] } }),
+            { status: GeneratorHttp.Status.Ok, headers: { [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime } },
+          );
+        }
+        return undefined;
+      },
+    });
+    await fake.catalog.listModels();
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const headers = {
+      [SoloHttp.OriginHeader]: started.url,
+      [SoloHttp.CsrfHeader]: started.csrfToken,
+      [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime,
+    };
+    const api = new WorldsApi({
+      baseUrl: started.url,
+      csrfToken: started.csrfToken,
+      /**
+       * @param {string | URL | Request} requestUrl
+       * @param {RequestInit} [requestInit]
+       * @returns {Promise<Response>}
+       */
+      fetchImpl: async (requestUrl, requestInit) => {
+        return await globalThis.fetch(requestUrl, {
+          ...requestInit,
+          headers: { ...requestInit.headers, [SoloHttp.OriginHeader]: started.url },
+        });
+      },
+    });
+    return { store, started, headers, api };
+  }
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} method
+   * @param {string} routePath
+   * @param {unknown} [body]
+   * @param {Record<string, string>} [customHeaders]
+   * @returns {Promise<{status: number, json: any}>}
+   */
+  async function requestGeneratorJson(context, method, routePath, body = undefined, customHeaders = undefined) {
+    const response = await fetch(`${context.started.url}${routePath}`, {
+      method,
+      headers: customHeaders ?? context.headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    const contentType = response.headers.get(SoloHttp.ContentTypeHeader);
+    const json = contentType !== null && contentType.startsWith(SoloHttp.JsonMime) ? JSON.parse(text) : null;
+    return { status: response.status, json };
+  }
+
+  it('calls all 10 generator routes via WorldsApi with zero DB writes and enforces solo guard on encounter-npcs', async () => {
+    const context = await startGeneratorServer({
+      clientHandlers: [
+        { text: GeneratorHttp.Xml.Scenario },
+        { text: GeneratorHttp.Xml.Player },
+        { text: GeneratorHttp.Xml.Character },
+        { text: GeneratorHttp.Xml.Field },
+        { text: GeneratorHttp.Xml.EncounterConfig },
+        { text: GeneratorHttp.Xml.Glossary },
+        { text: GeneratorHttp.Xml.Opening },
+        { text: GeneratorHttp.Xml.EncounterConfig },
+        { text: GeneratorHttp.Xml.Npcs },
+        { text: GeneratorHttp.Xml.Glossary },
+        { text: GeneratorHttp.Xml.EncounterConfig },
+        { text: GeneratorHttp.Xml.Glossary },
+      ],
+    });
+    const solo = context.store.createCampaign({
+      title: GeneratorHttp.Values.SoloTitle,
+      campaignType: CampaignType.Solo,
+    });
+    const ensemble = context.store.createCampaign({
+      title: GeneratorHttp.Values.EnsembleTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+
+    const scenario = await context.api.generateScenario({
+      campaignType: CampaignType.Solo,
+      plotIdea: GeneratorHttp.Values.PlotIdea,
+      hooksCount: GeneratorHttp.One,
+    });
+    assert.equal(scenario.title, GeneratorHttp.Values.ScenarioTitle);
+
+    const player = await context.api.generatePlayer({ scenario });
+    assert.equal(player.name, GeneratorHttp.Values.PlayerName);
+
+    const character = await context.api.generateCharacter({
+      scenario,
+      player,
+      existingCast: [],
+      tier: CharacterTier.Main,
+    });
+    assert.equal(character.name, GeneratorHttp.Values.CharacterName);
+
+    const regenField = await context.api.regenerateCharacterField({
+      scenario,
+      player,
+      characterDraft: character,
+      fieldName: GeneratorHttp.Values.FieldHair,
+    });
+    assert.equal(regenField.value, GeneratorHttp.Values.FieldValueHair);
+
+    const globalConfig = await context.api.generateEncounterConfig({
+      scenario,
+      player,
+      regionPrompt: GeneratorHttp.Values.RegionPrompt,
+    });
+    assert.equal(globalConfig.forcedRelation, SoloHttp.Values.ForcedRelationHostile);
+
+    const globalGlossary = await context.api.generateGlossary({
+      scenario,
+      guidance: GeneratorHttp.Values.Guidance,
+      count: GeneratorHttp.Two,
+    });
+    assert.equal(globalGlossary[GeneratorHttp.Zero].term, GeneratorHttp.Values.GlossaryTerm);
+
+    const opening = await context.api.generateOpening({
+      campaignType: CampaignType.Solo,
+      scenario,
+      player,
+    });
+    assert.equal(opening.location, GeneratorHttp.Values.OpeningLocation);
+    assert.equal(opening.openingEncounterNpcs.length, GeneratorHttp.One);
+
+    const campaignConfig = await context.api.generateCampaignEncounterConfig(solo.id, {
+      regionPrompt: GeneratorHttp.Values.RegionPrompt,
+    });
+    assert.equal(campaignConfig.forcedRelation, SoloHttp.Values.ForcedRelationHostile);
+
+    const campaignNpcs = await context.api.generateCampaignEncounterNpcs(solo.id, {});
+    assert.equal(campaignNpcs[GeneratorHttp.Zero].handle, GeneratorHttp.Values.NpcHandle);
+
+    const campaignGlossary = await context.api.generateCampaignGlossary(solo.id, {
+      guidance: GeneratorHttp.Values.Guidance,
+      count: GeneratorHttp.Two,
+    });
+    assert.equal(campaignGlossary[GeneratorHttp.Zero].term, GeneratorHttp.Values.GlossaryTerm);
+
+    const ensembleConfig = await context.api.generateCampaignEncounterConfig(ensemble.id, {
+      regionPrompt: GeneratorHttp.Values.RegionPrompt,
+    });
+    assert.equal(ensembleConfig.forcedRelation, SoloHttp.Values.ForcedRelationHostile);
+
+    const ensembleGlossary = await context.api.generateCampaignGlossary(ensemble.id, {
+      count: GeneratorHttp.One,
+    });
+    assert.equal(ensembleGlossary[GeneratorHttp.Zero].term, GeneratorHttp.Values.GlossaryTerm);
+
+    const ensembleNpcsRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      `${GeneratorHttp.Path.CampaignsBase}/${ensemble.id}/${GeneratorHttp.Path.GeneratorSegment}/${GeneratorHttp.Path.EncounterNpcs}`,
+      {},
+    );
+    assert.equal(ensembleNpcsRes.status, GeneratorHttp.Status.BadRequest);
+
+    assert.equal(context.store.listCampaigns().total, GeneratorHttp.Two);
+    assert.equal(context.store.listCharacters(solo.id).total, GeneratorHttp.Zero);
+    assert.equal(context.store.listGlossaryEntries(solo.id).total, GeneratorHttp.Zero);
+    assert.equal(context.store.listAllEncounterNpcs(solo.id).length, GeneratorHttp.Zero);
+  });
+
+  it('enforces CSRF, model availability (400/409), and 405 method guards on all 10 generator routes', async () => {
+    const context = await startGeneratorServer();
+    const solo = context.store.createCampaign({
+      title: GeneratorHttp.Values.SoloTitle,
+      campaignType: CampaignType.Solo,
+    });
+
+    const routeCases = [
+      [`${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Scenario}`, { plotIdea: GeneratorHttp.Values.PlotIdea }],
+      [`${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Player}`, { scenario: { title: GeneratorHttp.Values.ScenarioTitle } }],
+      [`${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Character}`, { scenario: { title: GeneratorHttp.Values.ScenarioTitle } }],
+      [
+        `${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.CharacterField}`,
+        {
+          scenario: { title: GeneratorHttp.Values.ScenarioTitle },
+          characterDraft: { name: GeneratorHttp.Values.CharacterName },
+          fieldName: GeneratorHttp.Values.FieldHair,
+        },
+      ],
+      [`${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.EncounterConfig}`, { regionPrompt: GeneratorHttp.Values.RegionPrompt }],
+      [`${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Glossary}`, { guidance: GeneratorHttp.Values.Guidance }],
+      [`${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Opening}`, { scenario: { title: GeneratorHttp.Values.ScenarioTitle } }],
+      [`${GeneratorHttp.Path.CampaignsBase}/${solo.id}/${GeneratorHttp.Path.GeneratorSegment}/${GeneratorHttp.Path.EncounterConfig}`, {}],
+      [`${GeneratorHttp.Path.CampaignsBase}/${solo.id}/${GeneratorHttp.Path.GeneratorSegment}/${GeneratorHttp.Path.EncounterNpcs}`, {}],
+      [`${GeneratorHttp.Path.CampaignsBase}/${solo.id}/${GeneratorHttp.Path.GeneratorSegment}/${GeneratorHttp.Path.Glossary}`, {}],
+    ];
+
+    const noCsrfHeaders = {
+      [SoloHttp.OriginHeader]: context.started.url,
+      [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime,
+    };
+    for (const [routePath, payload] of routeCases) {
+      const csrfFail = await requestGeneratorJson(context, GeneratorHttp.Method.Post, routePath, payload, noCsrfHeaders);
+      assert.equal(csrfFail.status, GeneratorHttp.Status.Forbidden);
+      const getFail = await requestGeneratorJson(context, GeneratorHttp.Method.Get, routePath);
+      assert.equal(getFail.status, GeneratorHttp.Status.MethodNotAllowed);
+    }
+
+    const badKeysRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      `${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Scenario}`,
+      GeneratorHttp.Values.UnsupportedKeyPayload,
+    );
+    assert.equal(badKeysRes.status, GeneratorHttp.Status.BadRequest);
+
+    const invalidOverrideRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      `${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Scenario}`,
+      { plotIdea: GeneratorHttp.Values.PlotIdea, modelOverride: GeneratorHttp.Values.BadModelId },
+    );
+    assert.equal(invalidOverrideRes.status, GeneratorHttp.Status.BadRequest);
+
+    const unservedOverrideRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      `${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Scenario}`,
+      { plotIdea: GeneratorHttp.Values.PlotIdea, modelOverride: GeneratorHttp.Values.DeadModelId },
+    );
+    assert.equal(unservedOverrideRes.status, GeneratorHttp.Status.Conflict);
+
+    context.store.updateSettings({
+      models: {
+        ...SoloHttp.Models,
+        director: GeneratorHttp.Values.EmptyText,
+      },
+    });
+    const blankDirectorRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      `${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Scenario}`,
+      { plotIdea: GeneratorHttp.Values.PlotIdea },
+    );
+    assert.equal(blankDirectorRes.status, GeneratorHttp.Status.BadRequest);
+  });
+
+  it('counts generator routes against the 30/min Llm rate-limit bucket and returns 429 on the 31st request', async () => {
+    const context = await startGeneratorServer({
+      clientHandlers: Array.from(
+        { length: GeneratorHttp.LlmBucketLimit },
+        () => ({ text: GeneratorHttp.Xml.Scenario }),
+      ),
+    });
+    const solo = context.store.createCampaign({
+      title: GeneratorHttp.Values.SoloTitle,
+      campaignType: CampaignType.Solo,
+    });
+
+    for (let callIndex = GeneratorHttp.Zero; callIndex < GeneratorHttp.LlmBucketLimit; callIndex += GeneratorHttp.One) {
+      const okRes = await requestGeneratorJson(
+        context,
+        GeneratorHttp.Method.Post,
+        `${GeneratorHttp.Path.GeneratorBase}/${GeneratorHttp.Path.Scenario}`,
+        { plotIdea: GeneratorHttp.Values.PlotIdea },
+      );
+      assert.equal(okRes.status, GeneratorHttp.Status.Ok);
+    }
+
+    const throttledRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      `${GeneratorHttp.Path.CampaignsBase}/${solo.id}/${GeneratorHttp.Path.GeneratorSegment}/${GeneratorHttp.Path.Glossary}`,
+      {},
+    );
+    assert.equal(throttledRes.status, GeneratorHttp.Status.TooManyRequests);
+  });
+});

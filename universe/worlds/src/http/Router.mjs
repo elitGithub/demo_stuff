@@ -156,6 +156,96 @@ export class Router {
       },
     }),
   });
+  static #Generator = Object.freeze({
+    Segment: 'generator',
+    EmptyText: '',
+    Route: Object.freeze({
+      Scenario: 'scenario',
+      Player: 'player',
+      Character: 'character',
+      CharacterField: 'character-field',
+      EncounterConfig: 'encounter-config',
+      Glossary: 'glossary',
+      Opening: 'opening',
+      EncounterNpcs: 'encounter-npcs',
+    }),
+    Context: Object.freeze({
+      Scenario: 'generatorScenario',
+      Player: 'generatorPlayer',
+      Character: 'generatorCharacter',
+      CharacterField: 'generatorCharacterField',
+      EncounterConfig: 'generatorEncounterConfig',
+      Glossary: 'generatorGlossary',
+      Opening: 'generatorOpening',
+      CampaignEncounterConfig: 'campaignGeneratorEncounterConfig',
+      CampaignEncounterNpcs: 'campaignGeneratorEncounterNpcs',
+      CampaignGlossary: 'campaignGeneratorGlossary',
+    }),
+    ScenarioKeys: Object.freeze(['campaignType', 'plotIdea', 'hooksCount', 'modelOverride']),
+    PlayerKeys: Object.freeze(['scenario', 'nameHint', 'concept', 'modelOverride']),
+    CharacterKeys: Object.freeze(['scenario', 'player', 'existingCast', 'concept', 'tier', 'modelOverride']),
+    CharacterFieldKeys: Object.freeze([
+      'scenario',
+      'player',
+      'characterDraft',
+      'fieldName',
+      'guidance',
+      'modelOverride',
+    ]),
+    EncounterConfigKeys: Object.freeze([
+      'scenario',
+      'player',
+      'cast',
+      'regionPrompt',
+      'currentConfig',
+      'modelOverride',
+    ]),
+    GlossaryKeys: Object.freeze([
+      'scenario',
+      'player',
+      'cast',
+      'existingEntries',
+      'guidance',
+      'count',
+      'modelOverride',
+    ]),
+    OpeningKeys: Object.freeze([
+      'campaignType',
+      'scenario',
+      'player',
+      'cast',
+      'encounterConfig',
+      'glossary',
+      'scenePrompt',
+      'draftText',
+      'modelOverride',
+    ]),
+    CampaignEncounterConfigKeys: Object.freeze(['regionPrompt', 'modelOverride']),
+    CampaignEncounterNpcsKeys: Object.freeze(['customPrompt', 'rolledSlots', 'modelOverride']),
+    CampaignGlossaryKeys: Object.freeze(['guidance', 'count', 'modelOverride']),
+    RequiredMethods: Object.freeze([
+      'generateScenario',
+      'generatePlayer',
+      'generateCharacter',
+      'regenerateCharacterField',
+      'generateEncounterConfig',
+      'generateGlossary',
+      'generateOpening',
+      'generateEncounterNpcs',
+    ]),
+    Status: Object.freeze({
+      Ok: 200,
+      BadRequest: 400,
+      MethodNotAllowed: 405,
+      ServiceUnavailable: 503,
+    }),
+    Messages: Object.freeze({
+      BadService: 'campaignGeneratorService must be null or provide all generator methods.',
+      Unavailable: 'Generator service is not available.',
+      InvalidModelOverride: 'modelOverride must be a string or null.',
+      MethodNotAllowed: 'Method not allowed.',
+    }),
+  });
 
   #config;
   #store;
@@ -164,6 +254,7 @@ export class Router {
   #museService;
   #brainRoundService;
   #turnEngine;
+  #campaignGeneratorService;
   #syncService;
   #publicDir;
   #csrfToken;
@@ -177,7 +268,7 @@ export class Router {
   #activeCampaignLlmCounts = new Map();
 
   /**
-   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, brainRoundService: object, turnEngine: object, syncService?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object}} options
+   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object}} options
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -193,6 +284,7 @@ export class Router {
       museService,
       brainRoundService,
       turnEngine,
+      campaignGeneratorService = null,
       syncService = null,
       publicDir,
       csrfToken,
@@ -230,6 +322,14 @@ export class Router {
     }
     if (turnEngine === null || typeof turnEngine !== 'object' || typeof turnEngine.isInFlight !== 'function') {
       throw new TypeError('turnEngine must be a TurnEngine instance.');
+    }
+    if (campaignGeneratorService !== null) {
+      if (
+        typeof campaignGeneratorService !== 'object' ||
+        Router.#Generator.RequiredMethods.some((methodName) => typeof campaignGeneratorService[methodName] !== 'function')
+      ) {
+        throw new TypeError(Router.#Generator.Messages.BadService);
+      }
     }
     if (syncService !== null && (typeof syncService !== 'object' || typeof syncService.pushSnapshot !== 'function')) {
       throw new TypeError('syncService must be null or provide pushSnapshot().');
@@ -274,6 +374,7 @@ export class Router {
     this.#museService = museService;
     this.#brainRoundService = brainRoundService;
     this.#turnEngine = turnEngine;
+    this.#campaignGeneratorService = campaignGeneratorService;
     this.#syncService = syncService;
     this.#publicDir = publicDir;
     this.#csrfToken = csrfToken;
@@ -419,18 +520,22 @@ export class Router {
 
       const isLlmRoute =
         method === 'POST' &&
-        segments.length >= 4 &&
-        segments[1] === 'campaigns' &&
-        segments[2].length > 0 &&
         (
-          (segments.length === 4 && segments[3] === 'turns') ||
-          (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') ||
-          (segments.length === 5 &&
-            segments[3] === 'memory' &&
-            (segments[4] === 'update' || segments[4] === 'tell' || segments[4] === 'muse')) ||
-          (segments.length === 5 &&
-            segments[3] === Router.#Brain.Segment &&
-            segments[4] === Router.#Brain.Rounds)
+          (segments.length >= 2 && segments[1] === Router.#Generator.Segment) ||
+          (segments.length >= 4 &&
+            segments[1] === 'campaigns' &&
+            segments[2].length > 0 &&
+            (
+              (segments.length === 4 && segments[3] === 'turns') ||
+              (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') ||
+              (segments.length === 5 &&
+                segments[3] === 'memory' &&
+                (segments[4] === 'update' || segments[4] === 'tell' || segments[4] === 'muse')) ||
+              (segments.length === 5 &&
+                segments[3] === Router.#Brain.Segment &&
+                segments[4] === Router.#Brain.Rounds) ||
+              (segments.length >= 5 && segments[3] === Router.#Generator.Segment)
+            ))
         );
 
       const clientKey = typeof request.socket?.remoteAddress === 'string' && request.socket.remoteAddress.length > 0
@@ -655,6 +760,143 @@ export class Router {
           ...syncResult,
         });
         return;
+      }
+
+      if (segments.length === 3 && segments[1] === Router.#Generator.Segment) {
+        const generatorRoute = segments[2];
+        const generatorRouteMap = new Map([
+          [
+            Router.#Generator.Route.Scenario,
+            {
+              keys: Router.#Generator.ScenarioKeys,
+              context: Router.#Generator.Context.Scenario,
+              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateScenario({
+                campaignType: body.campaignType,
+                plotIdea: body.plotIdea,
+                hooksCount: body.hooksCount,
+                modelOverride,
+                signal,
+              }),
+            },
+          ],
+          [
+            Router.#Generator.Route.Player,
+            {
+              keys: Router.#Generator.PlayerKeys,
+              context: Router.#Generator.Context.Player,
+              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generatePlayer({
+                scenario: body.scenario,
+                nameHint: body.nameHint,
+                concept: body.concept,
+                modelOverride,
+                signal,
+              }),
+            },
+          ],
+          [
+            Router.#Generator.Route.Character,
+            {
+              keys: Router.#Generator.CharacterKeys,
+              context: Router.#Generator.Context.Character,
+              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateCharacter({
+                scenario: body.scenario,
+                player: body.player,
+                existingCast: body.existingCast,
+                concept: body.concept,
+                tier: body.tier,
+                modelOverride,
+                signal,
+              }),
+            },
+          ],
+          [
+            Router.#Generator.Route.CharacterField,
+            {
+              keys: Router.#Generator.CharacterFieldKeys,
+              context: Router.#Generator.Context.CharacterField,
+              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.regenerateCharacterField({
+                scenario: body.scenario,
+                player: body.player,
+                characterDraft: body.characterDraft,
+                fieldName: body.fieldName,
+                guidance: body.guidance,
+                modelOverride,
+                signal,
+              }),
+            },
+          ],
+          [
+            Router.#Generator.Route.EncounterConfig,
+            {
+              keys: Router.#Generator.EncounterConfigKeys,
+              context: Router.#Generator.Context.EncounterConfig,
+              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateEncounterConfig({
+                scenario: body.scenario,
+                player: body.player,
+                cast: body.cast,
+                regionPrompt: body.regionPrompt,
+                currentConfig: body.currentConfig,
+                campaignId: null,
+                modelOverride,
+                signal,
+              }),
+            },
+          ],
+          [
+            Router.#Generator.Route.Glossary,
+            {
+              keys: Router.#Generator.GlossaryKeys,
+              context: Router.#Generator.Context.Glossary,
+              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateGlossary({
+                scenario: body.scenario,
+                player: body.player,
+                cast: body.cast,
+                existingEntries: body.existingEntries,
+                guidance: body.guidance,
+                count: body.count,
+                campaignId: null,
+                modelOverride,
+                signal,
+              }),
+            },
+          ],
+          [
+            Router.#Generator.Route.Opening,
+            {
+              keys: Router.#Generator.OpeningKeys,
+              context: Router.#Generator.Context.Opening,
+              execute: (body, modelOverride, signal) => this.#campaignGeneratorService.generateOpening({
+                campaignType: body.campaignType,
+                scenario: body.scenario,
+                player: body.player,
+                cast: body.cast,
+                encounterConfig: body.encounterConfig,
+                glossary: body.glossary,
+                scenePrompt: body.scenePrompt,
+                draftText: body.draftText,
+                modelOverride,
+                signal,
+              }),
+            },
+          ],
+        ]);
+        const routeSpec = generatorRouteMap.get(generatorRoute);
+        if (routeSpec !== undefined) {
+          if (method !== Router.#Solo.Method.Post) {
+            this.#sendJson(response, Router.#Generator.Status.MethodNotAllowed, {
+              error: Router.#Generator.Messages.MethodNotAllowed,
+            });
+            return;
+          }
+          const result = await this.#runWithAbortController(request, response, async (signal) => {
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, routeSpec.keys, routeSpec.context);
+            const modelOverride = await this.#resolveGeneratorModel(body, signal);
+            return await routeSpec.execute(body, modelOverride, signal);
+          });
+          this.#sendJson(response, Router.#Generator.Status.Ok, result);
+          return;
+        }
       }
 
       if (segments.length === 2 && segments[1] === 'campaigns') {
@@ -2083,6 +2325,98 @@ export class Router {
           });
           return;
         }
+
+        if (segments.length === 5 && segments[3] === Router.#Generator.Segment) {
+          const campaignAction = segments[4];
+          if (
+            campaignAction === Router.#Generator.Route.EncounterConfig ||
+            campaignAction === Router.#Generator.Route.EncounterNpcs ||
+            campaignAction === Router.#Generator.Route.Glossary
+          ) {
+            if (method !== Router.#Solo.Method.Post) {
+              this.#sendJson(response, Router.#Generator.Status.MethodNotAllowed, {
+                error: Router.#Generator.Messages.MethodNotAllowed,
+              });
+              return;
+            }
+            const generated = await this.#runWithAbortController(request, response, async (signal) => {
+              const campaign = campaignAction === Router.#Generator.Route.EncounterNpcs
+                ? this.#requireSoloCampaign(campaignId)
+                : this.#requireCampaign(campaignId);
+              const body = await Security.readJsonBody(request, { allowEmpty: true });
+              if (campaignAction === Router.#Generator.Route.EncounterConfig) {
+                this.#assertAllowedKeys(
+                  body,
+                  Router.#Generator.CampaignEncounterConfigKeys,
+                  Router.#Generator.Context.CampaignEncounterConfig,
+                );
+                const modelOverride = await this.#resolveGeneratorModel(body, signal);
+                const { player, cast } = this.#loadCampaignCharacters(campaign);
+                return await this.#campaignGeneratorService.generateEncounterConfig({
+                  scenario: {
+                    title: campaign.title,
+                    premise: campaign.premise,
+                    styleNotes: campaign.styleNotes,
+                  },
+                  player,
+                  cast,
+                  regionPrompt: body.regionPrompt,
+                  currentConfig: campaign.encounterConfig,
+                  campaignId: campaign.id,
+                  modelOverride,
+                  signal,
+                });
+              }
+              if (campaignAction === Router.#Generator.Route.EncounterNpcs) {
+                this.#assertAllowedKeys(
+                  body,
+                  Router.#Generator.CampaignEncounterNpcsKeys,
+                  Router.#Generator.Context.CampaignEncounterNpcs,
+                );
+                const modelOverride = await this.#resolveGeneratorModel(body, signal);
+                const activeNpcs = this.#store
+                  .listAllEncounterNpcs(campaignId)
+                  .filter((npc) => npc.active === true);
+                const glossary = this.#store.listAllGlossaryEntries(campaignId);
+                return await this.#campaignGeneratorService.generateEncounterNpcs({
+                  campaign,
+                  encounterConfig: campaign.encounterConfig,
+                  rolledSlots: body.rolledSlots,
+                  customPrompt: body.customPrompt,
+                  activeNpcs,
+                  glossary,
+                  modelOverride,
+                  signal,
+                });
+              }
+              this.#assertAllowedKeys(
+                body,
+                Router.#Generator.CampaignGlossaryKeys,
+                Router.#Generator.Context.CampaignGlossary,
+              );
+              const modelOverride = await this.#resolveGeneratorModel(body, signal);
+              const { player, cast } = this.#loadCampaignCharacters(campaign);
+              const existingEntries = this.#store.listAllGlossaryEntries(campaignId);
+              return await this.#campaignGeneratorService.generateGlossary({
+                scenario: {
+                  title: campaign.title,
+                  premise: campaign.premise,
+                  styleNotes: campaign.styleNotes,
+                },
+                player,
+                cast,
+                existingEntries,
+                guidance: body.guidance,
+                count: body.count,
+                campaignId: campaign.id,
+                modelOverride,
+                signal,
+              });
+            });
+            this.#sendJson(response, Router.#Generator.Status.Ok, generated);
+            return;
+          }
+        }
       }
 
       this.#sendJson(response, 404, { error: 'Not found.' });
@@ -2099,6 +2433,57 @@ export class Router {
         response.end();
       }
     }
+  }
+
+  /**
+   * @param {Record<string, unknown>} body
+   * @param {AbortSignal} signal
+   * @returns {Promise<string | null>}
+   * @throws {Error}
+   */
+  async #resolveGeneratorModel(body, signal) {
+    if (this.#campaignGeneratorService === null) {
+      throw this.#createHttpError(
+        Router.#Generator.Status.ServiceUnavailable,
+        Router.#Generator.Messages.Unavailable,
+      );
+    }
+    if (body.modelOverride !== undefined && body.modelOverride !== null && typeof body.modelOverride !== 'string') {
+      throw this.#createHttpError(
+        Router.#Generator.Status.BadRequest,
+        Router.#Generator.Messages.InvalidModelOverride,
+      );
+    }
+    const trimmedOverride = typeof body.modelOverride === 'string'
+      ? body.modelOverride.trim()
+      : Router.#Generator.EmptyText;
+    const isOverride = trimmedOverride.length > 0;
+    const modelId = isOverride ? trimmedOverride : this.#store.getSettings().models.director;
+    const availability = await this.#modelAvailability.checkResolvedModel(modelId, { isOverride, signal });
+    if (!availability.ok) {
+      throw this.#createHttpError(availability.statusCode, availability.message);
+    }
+    return isOverride ? trimmedOverride : null;
+  }
+
+  /**
+   * @param {object} campaign
+   * @returns {{player: object | null, cast: Array<object>}}
+   */
+  #loadCampaignCharacters(campaign) {
+    const activeCharacters = this.#scribeService
+      .listAllCharacters(campaign.id)
+      .filter((character) => character.archived !== true);
+    let player = null;
+    const cast = [];
+    for (const character of activeCharacters) {
+      if (player === null && (character.id === campaign.playerCharacterId || character.isPlayer === true)) {
+        player = character;
+      } else {
+        cast.push(character);
+      }
+    }
+    return { player, cast };
   }
 
   /**

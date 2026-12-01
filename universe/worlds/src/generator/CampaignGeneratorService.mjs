@@ -1,0 +1,1574 @@
+import { Director } from '../engine/Director.mjs';
+import { EncounterNpcRoster } from '../engine/EncounterNpcRoster.mjs';
+import { EncounterRoller } from '../engine/EncounterRoller.mjs';
+import { TagReader } from '../engine/TagReader.mjs';
+import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
+import { ScribeText } from '../scribe/ScribeText.mjs';
+import { CardEntryRules } from '../store/CardEntryRules.mjs';
+import { CharacterCard } from '../store/CharacterCard.mjs';
+import { EncounterConfig } from '../store/EncounterConfig.mjs';
+import { SqliteStore } from '../store/SqliteStore.mjs';
+import { CampaignType } from '../store/enums/CampaignType.mjs';
+import { CharacterTier } from '../store/enums/CharacterTier.mjs';
+import { EntryKind } from '../store/enums/EntryKind.mjs';
+import { SceneType } from '../store/enums/SceneType.mjs';
+import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { TurnMode } from '../store/enums/TurnMode.mjs';
+
+export class CampaignGeneratorService {
+  static Settings = Object.freeze({
+    EmptyText: '',
+    Space: ' ',
+    Newline: '\n',
+    SectionSeparator: '\n\n',
+    CommaSeparator: ',',
+    CommaSpace: ', ',
+    Hyphen: '-',
+    RoleSystem: 'system',
+    RoleUser: 'user',
+    DefaultHooksCount: 4,
+    MinHooksCount: 1,
+    MaxHooksCount: 10,
+    DefaultGlossaryCount: 5,
+    MinGlossaryCount: 1,
+    MaxGlossaryCount: 15,
+    MaxSlugLength: 48,
+    MaxAliasesCount: 20,
+    MaxSpeechExamplesCount: 5,
+    DefaultDay: 1,
+    FallbackPlayerName: 'Protagonist',
+    FallbackPlayerSlug: 'player-character',
+    FallbackCharacterName: 'Companion',
+    FallbackCharacterSlug: 'companion',
+    SpeechExampleField: 'speechExample',
+    SlugStripPattern: /[^a-z0-9]+/g,
+    SlugTrimPattern: /^-+|-+$/g,
+    ControlCharPattern: /[\p{Cc}\p{Zl}\p{Zp}]+/gu,
+    AngleBracketPattern: /[<>]/g,
+    AngleOrControlPattern: /[\p{Cc}<>]/u,
+    WhitespaceCollapsePattern: /\s+/g,
+    TagWhitespacePattern: /[\r\n\t]+/g,
+    DayExtractPattern: /(\d+)/,
+    BoolYes: 'yes',
+    BoolTrue: 'true',
+    Tag: Object.freeze({
+      Title: 'title',
+      Premise: 'premise',
+      StyleNotes: 'style_notes',
+      Hook: 'hook',
+      Name: 'name',
+      Slug: 'slug',
+      Aliases: 'aliases',
+      SpeechExample: 'speech_example',
+      Lorebook: 'lorebook',
+      Value: 'value',
+      ForcedRelation: 'forced_relation',
+      GroupSize: 'group_size',
+      RegionNotes: 'region_notes',
+      Species: 'species',
+      Gender: 'gender',
+      AgeBracket: 'age_bracket',
+      Stance: 'stance',
+      Entry: 'entry',
+      Scene: 'scene',
+      Location: 'location',
+      Day: 'day',
+      TimeLabel: 'time_label',
+      SceneType: 'scene_type',
+      Opening: 'opening',
+      NpcAdd: 'npc_add',
+    }),
+    Attr: Object.freeze({
+      Kind: 'kind',
+      About: 'about',
+      Label: 'label',
+      Weight: 'weight',
+      Min: 'min',
+      Max: 'max',
+      Term: 'term',
+      Aliases: 'aliases',
+      AlwaysActive: 'always_active',
+      Location: 'location',
+      Day: 'day',
+      TimeLabel: 'time_label',
+      SceneType: 'scene_type',
+      Handle: 'handle',
+      Name: 'name',
+      Species: 'species',
+      Gender: 'gender',
+      Age: 'age',
+      Appearance: 'appearance',
+      Role: 'role',
+      Demeanor: 'demeanor',
+      Status: 'status',
+    }),
+    EncounterConfigTags: Object.freeze([
+      'forced_relation',
+      'group_size',
+      'region_notes',
+      'species',
+      'gender',
+      'age_bracket',
+      'stance',
+    ]),
+    WeightedTagMap: Object.freeze([
+      Object.freeze({ tagName: 'species', configKey: 'species' }),
+      Object.freeze({ tagName: 'gender', configKey: 'genders' }),
+      Object.freeze({ tagName: 'age_bracket', configKey: 'ageBrackets' }),
+      Object.freeze({ tagName: 'stance', configKey: 'stances' }),
+    ]),
+    Messages: Object.freeze({
+      OptionsNotObject: 'CampaignGeneratorService options must be a plain object.',
+      InvalidStore: 'store must provide getSettings().',
+      InvalidClient: 'client must provide complete().',
+      InvalidModelCatalog: 'modelCatalog must provide contextLength().',
+      InvalidRandom: 'random must be a function.',
+      InvalidOptionsObject: 'Generator options must be a plain object.',
+      MissingDirectorModel: 'Director model is not configured.',
+      EmptyReply: 'Generator model returned an empty reply.',
+      InvalidPlotIdea: 'plotIdea must be a non-empty string.',
+      InvalidHooksCount: 'hooksCount must be an integer between 1 and 10.',
+      InvalidScenario: 'scenario must be a plain object.',
+      InvalidCharacterDraft: 'characterDraft must be a plain object.',
+      InvalidExistingCast: 'existingCast must be an array.',
+      InvalidCast: 'cast must be an array.',
+      InvalidExistingEntries: 'existingEntries must be an array.',
+      InvalidGlossary: 'glossary must be an array.',
+      InvalidActiveNpcs: 'activeNpcs must be an array.',
+      InvalidGlossaryCount: 'count must be an integer between 1 and 15.',
+      InvalidCampaign: 'campaign must be a plain object with a non-empty string id.',
+      InvalidModelOverride: 'modelOverride must be null or a string.',
+      InvalidSignal: 'signal must be null or an AbortSignal.',
+      InvalidStringArg: 'Optional string generator argument must be a string.',
+      InvalidCampaignId: 'campaignId must be null or a non-empty string.',
+      MissingScenarioTags: 'Generator reply did not include required <title> and <premise> tags.',
+      MissingPlayerTags: 'Generator reply did not include player character details.',
+      MissingCharacterTags: 'Generator reply did not include character details.',
+      MissingFieldValue: 'Generator reply did not include a non-empty <value> tag.',
+      MissingEncounterConfigTags: 'Generator reply did not include any recognized encounter configuration tags.',
+      MissingGlossaryTags: 'Generator reply did not include any <entry> tags.',
+      NoValidGlossaryEntries: 'Generator reply contained no valid new glossary entries.',
+      MissingOpeningText: 'Generator reply did not include a non-empty <opening> tag.',
+      MissingEncounterNpcs: 'Generator reply did not include any valid <npc_add> entries.',
+    }),
+  });
+
+  #store;
+  #client;
+  #modelCatalog;
+  #random;
+
+  /**
+   * @param {{store: object, client: object, modelCatalog: object, random?: () => number}} [options]
+   * @throws {TypeError}
+   */
+  constructor(options = {}) {
+    const settings = CampaignGeneratorService.Settings;
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(settings.Messages.OptionsNotObject);
+    }
+    const { store, client, modelCatalog, random = Math.random } = options;
+    if (store === null || typeof store !== 'object' || typeof store.getSettings !== 'function') {
+      throw new TypeError(settings.Messages.InvalidStore);
+    }
+    if (client === null || typeof client !== 'object' || typeof client.complete !== 'function') {
+      throw new TypeError(settings.Messages.InvalidClient);
+    }
+    if (
+      modelCatalog === null ||
+      typeof modelCatalog !== 'object' ||
+      typeof modelCatalog.contextLength !== 'function'
+    ) {
+      throw new TypeError(settings.Messages.InvalidModelCatalog);
+    }
+    if (typeof random !== 'function') {
+      throw new TypeError(settings.Messages.InvalidRandom);
+    }
+    this.#store = store;
+    this.#client = client;
+    this.#modelCatalog = modelCatalog;
+    this.#random = random;
+  }
+
+  /**
+   * @param {{campaignType?: string, plotIdea: string, hooksCount?: number, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{title: string, premise: string, styleNotes: string, hooks: ReadonlyArray<string>}>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  async generateScenario(options = {}) {
+    const settings = CampaignGeneratorService.Settings;
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(settings.Messages.InvalidOptionsObject);
+    }
+    const {
+      campaignType = CampaignType.Solo,
+      plotIdea,
+      hooksCount = settings.DefaultHooksCount,
+      modelOverride = null,
+      signal = null,
+    } = options;
+
+    CampaignType.label(campaignType);
+    if (typeof plotIdea !== 'string' || plotIdea.trim().length === 0) {
+      throw new RangeError(settings.Messages.InvalidPlotIdea);
+    }
+    if (!Number.isInteger(hooksCount) || hooksCount < settings.MinHooksCount || hooksCount > settings.MaxHooksCount) {
+      throw new RangeError(settings.Messages.InvalidHooksCount);
+    }
+
+    const systemPrompt = [
+      'You are designing an interactive roleplay campaign premise.',
+      'Return ONLY structured XML tags without extra commentary:',
+      '<title>Concise campaign title</title>',
+      '<premise>Rich setting premise, core tension, and starting stakes</premise>',
+      '<style_notes>Tone, prose style, pacing, and boundaries</style_notes>',
+      `Emit ${hooksCount} <hook>...</hook> tags with distinct plot hooks.`,
+    ].join(settings.Newline);
+
+    const userPrompt = [
+      `CAMPAIGN TYPE: ${CampaignType.label(campaignType)} (${campaignType})`,
+      `HOOKS COUNT: ${hooksCount}`,
+      `PLOT IDEA:\n${plotIdea.trim()}`,
+    ].join(settings.SectionSeparator);
+
+    const rawReply = await this.#callModel({
+      messages: [
+        { role: settings.RoleSystem, content: systemPrompt },
+        { role: settings.RoleUser, content: userPrompt },
+      ],
+      campaignId: null,
+      modelOverride,
+      signal,
+    });
+
+    const title = this.#sanitizeText(
+      this.#readFirstTagBody(rawReply, settings.Tag.Title),
+      ScribeAnswer.Settings.MaxLabel * 2,
+    );
+    const premise = this.#readFirstTagBody(rawReply, settings.Tag.Premise);
+    const styleNotes = this.#readFirstTagBody(rawReply, settings.Tag.StyleNotes);
+
+    if (title.length === 0 || premise.length === 0) {
+      throw new Error(settings.Messages.MissingScenarioTags);
+    }
+
+    const hooks = [];
+    for (const hookTag of TagReader.read(rawReply, settings.Tag.Hook)) {
+      const cleanedHook = hookTag.body.trim();
+      if (cleanedHook.length > 0) {
+        hooks.push(cleanedHook);
+      }
+      if (hooks.length >= hooksCount) {
+        break;
+      }
+    }
+
+    return Object.freeze({
+      title,
+      premise,
+      styleNotes,
+      hooks: Object.freeze(hooks),
+    });
+  }
+
+  /**
+   * @param {{scenario: object, nameHint?: string, concept?: string, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, card: Readonly<object>}>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  async generatePlayer(options = {}) {
+    const settings = CampaignGeneratorService.Settings;
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(settings.Messages.InvalidOptionsObject);
+    }
+    const {
+      scenario,
+      nameHint = settings.EmptyText,
+      concept = settings.EmptyText,
+      modelOverride = null,
+      signal = null,
+    } = options;
+
+    if (!this.#isPlainObject(scenario)) {
+      throw new TypeError(settings.Messages.InvalidScenario);
+    }
+    this.#assertOptionalString(nameHint);
+    this.#assertOptionalString(concept);
+
+    const cardTagGuide = CharacterCard.TextFields.map((fieldName) => `<${fieldName}>...</${fieldName}>`).join(
+      settings.Newline,
+    );
+    const systemPrompt = [
+      'You are creating the player character profile for a roleplay campaign.',
+      'Return ONLY structured XML tags:',
+      '<name>Character name (max 60 chars, never "Narrator")</name>',
+      '<slug>lowercase-ascii-slug</slug>',
+      '<aliases>comma-separated optional aliases</aliases>',
+      '<speech_example>Optional example line of dialogue</speech_example>',
+      cardTagGuide,
+    ].join(settings.Newline);
+
+    const userSections = [this.#formatScenarioContext(scenario)];
+    if (nameHint.trim().length > 0) {
+      userSections.push(`NAME HINT: ${nameHint.trim()}`);
+    }
+    if (concept.trim().length > 0) {
+      userSections.push(`PLAYER CONCEPT: ${concept.trim()}`);
+    }
+
+    const rawReply = await this.#callModel({
+      messages: [
+        { role: settings.RoleSystem, content: systemPrompt },
+        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
+      ],
+      campaignId: null,
+      modelOverride,
+      signal,
+    });
+
+    const parsed = this.#parseCharacterProfile({
+      rawReply,
+      fallbackName: nameHint.trim().length > 0 ? nameHint.trim() : settings.FallbackPlayerName,
+      fallbackSlug: settings.FallbackPlayerSlug,
+      takenSlugs: new Set([ScribeAnswer.Settings.NarratorName]),
+      allowLorebook: false,
+    });
+    if (parsed === null) {
+      throw new Error(settings.Messages.MissingPlayerTags);
+    }
+
+    return Object.freeze({
+      name: parsed.name,
+      slug: parsed.slug,
+      aliases: parsed.aliases,
+      card: parsed.card,
+    });
+  }
+
+  /**
+   * @param {{scenario: object, player?: object | null, existingCast?: ReadonlyArray<object>, concept?: string, tier?: string, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, tier: string, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>}>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  async generateCharacter(options = {}) {
+    const settings = CampaignGeneratorService.Settings;
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(settings.Messages.InvalidOptionsObject);
+    }
+    const {
+      scenario,
+      player = null,
+      existingCast = [],
+      concept = settings.EmptyText,
+      tier = CharacterTier.Main,
+      modelOverride = null,
+      signal = null,
+    } = options;
+
+    if (!this.#isPlainObject(scenario)) {
+      throw new TypeError(settings.Messages.InvalidScenario);
+    }
+    if (!Array.isArray(existingCast)) {
+      throw new TypeError(settings.Messages.InvalidExistingCast);
+    }
+    this.#assertOptionalString(concept);
+    CharacterTier.label(tier);
+
+    const allowedLoreKinds = CardEntryRules.Settings.RoundKinds.join(settings.CommaSpace);
+    const cardTagGuide = CharacterCard.TextFields.map((fieldName) => `<${fieldName}>...</${fieldName}>`).join(
+      settings.Newline,
+    );
+    const systemPrompt = [
+      'You are creating an NPC cast member for a roleplay campaign.',
+      'Return ONLY structured XML tags:',
+      '<name>Character name (max 60 chars, never "Narrator")</name>',
+      '<slug>lowercase-ascii-slug</slug>',
+      '<aliases>comma-separated optional aliases</aliases>',
+      '<speech_example>Optional example line of dialogue</speech_example>',
+      cardTagGuide,
+      `Emit optional <lorebook kind="..." about="...">single-line fact <= 500 chars</lorebook> tags. Valid kinds: ${allowedLoreKinds}. Include about="..." ONLY when kind="relationship".`,
+    ].join(settings.Newline);
+
+    const userSections = [
+      this.#formatScenarioContext(scenario),
+      `CHARACTER TIER: ${CharacterTier.label(tier)} (${tier})`,
+    ];
+    if (player !== null && player !== undefined) {
+      const playerSummary = Director.formatPlayerSummary(player);
+      if (playerSummary.length > 0) {
+        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
+      }
+    }
+    const castContext = this.#formatCastContext(existingCast);
+    if (castContext.length > 0) {
+      userSections.push(castContext);
+    }
+    if (concept.trim().length > 0) {
+      userSections.push(`CHARACTER CONCEPT: ${concept.trim()}`);
+    }
+
+    const rawReply = await this.#callModel({
+      messages: [
+        { role: settings.RoleSystem, content: systemPrompt },
+        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
+      ],
+      campaignId: null,
+      modelOverride,
+      signal,
+    });
+
+    const takenSlugs = new Set([ScribeAnswer.Settings.NarratorName]);
+    if (player !== null && player !== undefined && typeof player.slug === 'string' && player.slug.trim().length > 0) {
+      takenSlugs.add(this.#normalizeSlug(player.slug, settings.FallbackPlayerSlug, settings.FallbackPlayerSlug));
+    }
+    for (const member of existingCast) {
+      if (member !== null && typeof member === 'object' && typeof member.slug === 'string' && member.slug.trim().length > 0) {
+        takenSlugs.add(this.#normalizeSlug(member.slug, settings.FallbackCharacterSlug, settings.FallbackCharacterSlug));
+      }
+    }
+
+    const parsed = this.#parseCharacterProfile({
+      rawReply,
+      fallbackName: settings.FallbackCharacterName,
+      fallbackSlug: settings.FallbackCharacterSlug,
+      takenSlugs,
+      allowLorebook: true,
+    });
+    if (parsed === null) {
+      throw new Error(settings.Messages.MissingCharacterTags);
+    }
+
+    return Object.freeze({
+      name: parsed.name,
+      slug: parsed.slug,
+      aliases: parsed.aliases,
+      tier,
+      card: parsed.card,
+      lorebookEntries: parsed.lorebookEntries,
+    });
+  }
+
+  /**
+   * @param {{scenario: object, player?: object | null, characterDraft: object, fieldName: string, guidance?: string, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{fieldName: string, value: string}>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  async regenerateCharacterField(options = {}) {
+    const settings = CampaignGeneratorService.Settings;
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(settings.Messages.InvalidOptionsObject);
+    }
+    const {
+      scenario,
+      player = null,
+      characterDraft,
+      fieldName,
+      guidance = settings.EmptyText,
+      modelOverride = null,
+      signal = null,
+    } = options;
+
+    if (!this.#isPlainObject(scenario)) {
+      throw new TypeError(settings.Messages.InvalidScenario);
+    }
+    if (!this.#isPlainObject(characterDraft)) {
+      throw new TypeError(settings.Messages.InvalidCharacterDraft);
+    }
+    const validFields = new Set([...CharacterCard.TextFields, settings.SpeechExampleField]);
+    if (typeof fieldName !== 'string' || !validFields.has(fieldName)) {
+      throw new RangeError(`Unsupported character field: ${String(fieldName)}`);
+    }
+    this.#assertOptionalString(guidance);
+
+    const systemPrompt = [
+      'You are regenerating a single field on a roleplay character sheet.',
+      'Return ONLY <value>...</value> containing the updated field text.',
+    ].join(settings.Newline);
+
+    const draftLines = [];
+    if (typeof characterDraft.name === 'string' && characterDraft.name.trim().length > 0) {
+      draftLines.push(`Name: ${characterDraft.name.trim()}`);
+    }
+    if (this.#isPlainObject(characterDraft.card)) {
+      for (const key of CharacterCard.TextFields) {
+        const val = characterDraft.card[key];
+        if (typeof val === 'string' && val.trim().length > 0) {
+          draftLines.push(`${key}: ${val.trim()}`);
+        }
+      }
+    }
+
+    const userSections = [
+      this.#formatScenarioContext(scenario),
+      `TARGET FIELD: ${fieldName}`,
+    ];
+    if (player !== null && player !== undefined) {
+      const playerSummary = Director.formatPlayerSummary(player);
+      if (playerSummary.length > 0) {
+        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
+      }
+    }
+    if (draftLines.length > 0) {
+      userSections.push(`CHARACTER DRAFT:\n${draftLines.join(settings.Newline)}`);
+    }
+    if (guidance.trim().length > 0) {
+      userSections.push(`GUIDANCE: ${guidance.trim()}`);
+    }
+
+    const rawReply = await this.#callModel({
+      messages: [
+        { role: settings.RoleSystem, content: systemPrompt },
+        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
+      ],
+      campaignId: null,
+      modelOverride,
+      signal,
+    });
+
+    const value = this.#readFirstTagBody(rawReply, settings.Tag.Value);
+    if (value.length === 0) {
+      throw new Error(settings.Messages.MissingFieldValue);
+    }
+
+    return Object.freeze({
+      fieldName,
+      value,
+    });
+  }
+
+  /**
+   * @param {{scenario?: object | null, player?: object | null, cast?: ReadonlyArray<object>, regionPrompt?: string, currentConfig?: EncounterConfig | Record<string, unknown> | null, campaignId?: string | null, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<object>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  async generateEncounterConfig(options = {}) {
+    const settings = CampaignGeneratorService.Settings;
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(settings.Messages.InvalidOptionsObject);
+    }
+    const {
+      scenario = null,
+      player = null,
+      cast = [],
+      regionPrompt = settings.EmptyText,
+      currentConfig = null,
+      campaignId = null,
+      modelOverride = null,
+      signal = null,
+    } = options;
+
+    if (scenario !== null && !this.#isPlainObject(scenario)) {
+      throw new TypeError(settings.Messages.InvalidScenario);
+    }
+    if (!Array.isArray(cast)) {
+      throw new TypeError(settings.Messages.InvalidCast);
+    }
+    this.#assertOptionalString(regionPrompt);
+    this.#assertOptionalCampaignId(campaignId);
+    const normalizedCurrent = currentConfig !== null ? EncounterConfig.fromObject(currentConfig) : null;
+
+    const systemPrompt = [
+      'You translate world/region demographics, attitude premises, and player-relative traits into an EncounterConfig table with integer weights.',
+      'Return ONLY structured XML tags:',
+      '<forced_relation>Optional baseline relation for all new encounters (<= 200 chars, omit or leave empty if stances should roll)</forced_relation>',
+      '<group_size min="1" max="3"/>',
+      '<region_notes>Concise regional encounter rules and customs (<= 1000 chars)</region_notes>',
+      '<species label="Human" weight="60"/>',
+      '<gender label="Female" weight="50"/>',
+      '<age_bracket label="Adult" weight="50"/>',
+      '<stance label="friendly" weight="50"/>',
+    ].join(settings.Newline);
+
+    const userSections = [];
+    if (scenario !== null) {
+      userSections.push(this.#formatScenarioContext(scenario));
+    }
+    if (player !== null && player !== undefined) {
+      const playerSummary = Director.formatPlayerSummary(player);
+      if (playerSummary.length > 0) {
+        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
+      }
+    }
+    const castContext = this.#formatCastContext(cast);
+    if (castContext.length > 0) {
+      userSections.push(castContext);
+    }
+    if (regionPrompt.trim().length > 0) {
+      userSections.push(`REGION PROMPT:\n${regionPrompt.trim()}`);
+    }
+    if (normalizedCurrent !== null) {
+      userSections.push(`CURRENT ENCOUNTER CONFIG:\n${normalizedCurrent.toJson()}`);
+    }
+
+    const rawReply = await this.#callModel({
+      messages: [
+        { role: settings.RoleSystem, content: systemPrompt },
+        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
+      ],
+      campaignId,
+      modelOverride,
+      signal,
+    });
+
+    let matchedTagCount = 0;
+    for (const tagName of settings.EncounterConfigTags) {
+      matchedTagCount += TagReader.read(rawReply, tagName).length;
+    }
+    if (matchedTagCount === 0) {
+      throw new Error(settings.Messages.MissingEncounterConfigTags);
+    }
+
+    const configSettings = EncounterConfig.Settings;
+    const rawConfig = {
+      forcedRelation: this.#sanitizeText(
+        this.#readFirstTagBody(rawReply, settings.Tag.ForcedRelation),
+        configSettings.MaxForcedRelationLength,
+      ),
+      regionNotes: this.#sanitizeText(
+        this.#readFirstTagBody(rawReply, settings.Tag.RegionNotes),
+        configSettings.MaxRegionNotesLength,
+      ),
+      groupSizeMin: configSettings.DefaultGroupSizeMin,
+      groupSizeMax: configSettings.DefaultGroupSizeMax,
+    };
+
+    const groupTags = TagReader.read(rawReply, settings.Tag.GroupSize);
+    if (groupTags.length > 0) {
+      const groupAttrs = groupTags[0].attributes;
+      const parsedMin = Number(groupAttrs[settings.Attr.Min]);
+      const parsedMax = Number(groupAttrs[settings.Attr.Max]);
+      if (Number.isFinite(parsedMin)) {
+        rawConfig.groupSizeMin = Math.min(
+          configSettings.MaxGroupSize,
+          Math.max(configSettings.MinGroupSize, Math.round(parsedMin)),
+        );
+      }
+      if (Number.isFinite(parsedMax)) {
+        const clampedMax = Math.min(
+          configSettings.MaxGroupSize,
+          Math.max(configSettings.MinGroupSize, Math.round(parsedMax)),
+        );
+        rawConfig.groupSizeMax = Math.max(rawConfig.groupSizeMin, clampedMax);
+      } else {
+        rawConfig.groupSizeMax = Math.max(rawConfig.groupSizeMin, rawConfig.groupSizeMax);
+      }
+    }
+
+    for (const mapping of settings.WeightedTagMap) {
+      const seenLabels = new Set();
+      const entries = [];
+      for (const itemTag of TagReader.read(rawReply, mapping.tagName)) {
+        const rawLabel = typeof itemTag.attributes[settings.Attr.Label] === 'string'
+          ? itemTag.attributes[settings.Attr.Label]
+          : itemTag.body;
+        const cleanLabel = this.#sanitizeText(rawLabel, configSettings.MaxLabelLength);
+        if (cleanLabel.length === 0) {
+          continue;
+        }
+        const foldedLabel = cleanLabel.toLowerCase();
+        if (seenLabels.has(foldedLabel)) {
+          continue;
+        }
+        const parsedWeight = Number(itemTag.attributes[settings.Attr.Weight]);
+        if (!Number.isFinite(parsedWeight) || parsedWeight <= 0) {
+          continue;
+        }
+        const roundedWeight = Math.round(parsedWeight);
+        if (roundedWeight <= 0) {
+          continue;
+        }
+        const clampedWeight = Math.min(configSettings.MaxWeight, Math.max(configSettings.MinWeight, roundedWeight));
+        seenLabels.add(foldedLabel);
+        entries.push({ label: cleanLabel, weight: clampedWeight });
+        if (entries.length >= configSettings.MaxWeightedEntries) {
+          break;
+        }
+      }
+      rawConfig[mapping.configKey] = entries;
+    }
+
+    const validatedObj = EncounterConfig.fromObject(rawConfig).toObject();
+    const frozenObj = {
+      groupSizeMin: validatedObj.groupSizeMin,
+      groupSizeMax: validatedObj.groupSizeMax,
+      regionNotes: validatedObj.regionNotes,
+      forcedRelation: validatedObj.forcedRelation,
+    };
+    for (const field of configSettings.WeightedFields) {
+      frozenObj[field] = Object.freeze(validatedObj[field].map((entry) => Object.freeze({ ...entry })));
+    }
+    return Object.freeze(frozenObj);
+  }
+
+  /**
+   * @param {{scenario?: object | null, player?: object | null, cast?: ReadonlyArray<object>, existingEntries?: ReadonlyArray<object>, guidance?: string, count?: number, campaignId?: string | null, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<ReadonlyArray<Readonly<{term: string, aliases: ReadonlyArray<string>, definition: string, alwaysActive: boolean}>>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  async generateGlossary(options = {}) {
+    const settings = CampaignGeneratorService.Settings;
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(settings.Messages.InvalidOptionsObject);
+    }
+    const {
+      scenario = null,
+      player = null,
+      cast = [],
+      existingEntries = [],
+      guidance = settings.EmptyText,
+      count = settings.DefaultGlossaryCount,
+      campaignId = null,
+      modelOverride = null,
+      signal = null,
+    } = options;
+
+    if (scenario !== null && !this.#isPlainObject(scenario)) {
+      throw new TypeError(settings.Messages.InvalidScenario);
+    }
+    if (!Array.isArray(cast)) {
+      throw new TypeError(settings.Messages.InvalidCast);
+    }
+    if (!Array.isArray(existingEntries)) {
+      throw new TypeError(settings.Messages.InvalidExistingEntries);
+    }
+    this.#assertOptionalString(guidance);
+    if (!Number.isInteger(count) || count < settings.MinGlossaryCount || count > settings.MaxGlossaryCount) {
+      throw new RangeError(settings.Messages.InvalidGlossaryCount);
+    }
+    this.#assertOptionalCampaignId(campaignId);
+
+    const systemPrompt = [
+      'You are generating canonical world glossary entries for a roleplay campaign.',
+      `Emit up to ${count} <entry term="..." aliases="comma,separated" always_active="yes|no">concise definition</entry> tags.`,
+      'Do NOT repeat any existing glossary terms. Do NOT include < or > inside term, aliases, or definition.',
+    ].join(settings.Newline);
+
+    const userSections = [];
+    if (scenario !== null) {
+      userSections.push(this.#formatScenarioContext(scenario));
+    }
+    if (player !== null && player !== undefined) {
+      const playerSummary = Director.formatPlayerSummary(player);
+      if (playerSummary.length > 0) {
+        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
+      }
+    }
+    const castContext = this.#formatCastContext(cast);
+    if (castContext.length > 0) {
+      userSections.push(castContext);
+    }
+    const existingContext = this.#formatGlossaryContext(existingEntries);
+    if (existingContext.length > 0) {
+      userSections.push(`EXISTING GLOSSARY TERMS (DO NOT DUPLICATE):\n${existingContext}`);
+    }
+    if (guidance.trim().length > 0) {
+      userSections.push(`GUIDANCE: ${guidance.trim()}`);
+    }
+
+    const rawReply = await this.#callModel({
+      messages: [
+        { role: settings.RoleSystem, content: systemPrompt },
+        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
+      ],
+      campaignId,
+      modelOverride,
+      signal,
+    });
+
+    const entryTags = TagReader.read(rawReply, settings.Tag.Entry);
+    if (entryTags.length === 0) {
+      throw new Error(settings.Messages.MissingGlossaryTags);
+    }
+
+    const storeSettings = SqliteStore.Settings;
+    const seenTerms = new Set();
+    for (const existing of existingEntries) {
+      if (existing !== null && typeof existing === 'object' && typeof existing.term === 'string') {
+        const folded = existing.term.trim().toLowerCase();
+        if (folded.length > 0) {
+          seenTerms.add(folded);
+        }
+      }
+    }
+
+    const entries = [];
+    for (const entryTag of entryTags) {
+      const rawTerm = typeof entryTag.attributes[settings.Attr.Term] === 'string'
+        ? entryTag.attributes[settings.Attr.Term].trim()
+        : settings.EmptyText;
+      const rawDefinition = entryTag.body
+        .replace(settings.TagWhitespacePattern, settings.Space)
+        .trim();
+
+      if (rawTerm.length === 0 || rawDefinition.length === 0) {
+        continue;
+      }
+      if (
+        storeSettings.GlossaryForbiddenPattern.test(rawTerm) ||
+        storeSettings.GlossaryForbiddenPattern.test(rawDefinition)
+      ) {
+        continue;
+      }
+      if (Array.from(rawTerm).length > storeSettings.MaxGlossaryTermLength) {
+        continue;
+      }
+      const cleanDefinition = Array.from(rawDefinition)
+        .slice(0, storeSettings.MaxGlossaryDefinitionLength)
+        .join(settings.EmptyText)
+        .trim();
+      if (cleanDefinition.length === 0) {
+        continue;
+      }
+
+      const foldedTerm = rawTerm.toLowerCase();
+      if (seenTerms.has(foldedTerm)) {
+        continue;
+      }
+      seenTerms.add(foldedTerm);
+
+      const rawAliasesText = typeof entryTag.attributes[settings.Attr.Aliases] === 'string'
+        ? entryTag.attributes[settings.Attr.Aliases]
+        : settings.EmptyText;
+      const seenAliases = new Set();
+      const aliases = [];
+      for (const aliasPart of rawAliasesText.split(settings.CommaSeparator)) {
+        const cleanAlias = aliasPart.trim();
+        if (cleanAlias.length === 0) {
+          continue;
+        }
+        if (
+          storeSettings.GlossaryForbiddenPattern.test(cleanAlias) ||
+          Array.from(cleanAlias).length > storeSettings.MaxGlossaryTermLength
+        ) {
+          continue;
+        }
+        const foldedAlias = cleanAlias.toLowerCase();
+        if (foldedAlias === foldedTerm || seenAliases.has(foldedAlias)) {
+          continue;
+        }
+        seenAliases.add(foldedAlias);
+        aliases.push(cleanAlias);
+        if (aliases.length >= storeSettings.MaxGlossaryAliases) {
+          break;
+        }
+      }
+
+      const rawAlways = typeof entryTag.attributes[settings.Attr.AlwaysActive] === 'string'
+        ? entryTag.attributes[settings.Attr.AlwaysActive].trim().toLowerCase()
+        : settings.EmptyText;
+      const alwaysActive = rawAlways === settings.BoolYes || rawAlways === settings.BoolTrue;
+
+      entries.push(
+        Object.freeze({
+          term: rawTerm,
+          aliases: Object.freeze(aliases),
+          definition: cleanDefinition,
+          alwaysActive,
+        }),
+      );
+      if (entries.length >= count) {
+        break;
+      }
+    }
+
+    if (entries.length === 0) {
+      throw new Error(settings.Messages.NoValidGlossaryEntries);
+    }
+
+    return Object.freeze(entries);
+  }
+
+  /**
+   * @param {{campaignType?: string, scenario: object, player?: object | null, cast?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, glossary?: ReadonlyArray<object>, scenePrompt?: string, draftText?: string, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{location: string, day: number, timeLabel: string, sceneType: string, openingMessage: string, openingEncounterNpcs: ReadonlyArray<Readonly<object>>}>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  async generateOpening(options = {}) {
+    const settings = CampaignGeneratorService.Settings;
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(settings.Messages.InvalidOptionsObject);
+    }
+    const {
+      campaignType = CampaignType.Solo,
+      scenario,
+      player = null,
+      cast = [],
+      encounterConfig = null,
+      glossary = [],
+      scenePrompt = settings.EmptyText,
+      draftText = settings.EmptyText,
+      modelOverride = null,
+      signal = null,
+    } = options;
+
+    CampaignType.label(campaignType);
+    if (!this.#isPlainObject(scenario)) {
+      throw new TypeError(settings.Messages.InvalidScenario);
+    }
+    if (!Array.isArray(cast)) {
+      throw new TypeError(settings.Messages.InvalidCast);
+    }
+    if (!Array.isArray(glossary)) {
+      throw new TypeError(settings.Messages.InvalidGlossary);
+    }
+    this.#assertOptionalString(scenePrompt);
+    this.#assertOptionalString(draftText);
+
+    const normalizedConfig = encounterConfig !== null ? EncounterConfig.fromObject(encounterConfig) : null;
+    const isSolo = campaignType === CampaignType.Solo;
+
+    const systemLines = [
+      'You are writing the opening scene narration for a roleplay campaign.',
+      'Return structured XML tags:',
+      '<scene location="..." day="1" time_label="Morning" scene_type="public"/>',
+      '<opening>Evocative opening scene narration establishing place, mood, and immediate hook.</opening>',
+    ];
+    if (isSolo) {
+      systemLines.push(
+        'If any encounter NPCs are immediately present in the opening scene, emit one <npc_add handle="slug" name="..." species="..." gender="..." age="..." role="..." demeanor="..." status="...">appearance description</npc_add> per NPC.',
+      );
+    }
+
+    const userSections = [
+      `CAMPAIGN TYPE: ${CampaignType.label(campaignType)} (${campaignType})`,
+      this.#formatScenarioContext(scenario),
+    ];
+    if (player !== null && player !== undefined) {
+      const playerSummary = Director.formatPlayerSummary(player);
+      if (playerSummary.length > 0) {
+        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
+      }
+    }
+    const castContext = this.#formatCastContext(cast);
+    if (castContext.length > 0) {
+      userSections.push(castContext);
+    }
+    if (normalizedConfig !== null) {
+      userSections.push(`ENCOUNTER CONFIG:\n${normalizedConfig.toJson()}`);
+    }
+    const glossaryContext = this.#formatGlossaryContext(glossary);
+    if (glossaryContext.length > 0) {
+      userSections.push(`GLOSSARY:\n${glossaryContext}`);
+    }
+    if (scenePrompt.trim().length > 0) {
+      userSections.push(`SCENE PROMPT:\n${scenePrompt.trim()}`);
+    }
+    if (draftText.trim().length > 0) {
+      userSections.push(`PLAYER DRAFT TO REVISE OR EXPAND:\n${draftText.trim()}`);
+    }
+
+    const rawReply = await this.#callModel({
+      messages: [
+        { role: settings.RoleSystem, content: systemLines.join(settings.Newline) },
+        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
+      ],
+      campaignId: null,
+      modelOverride,
+      signal,
+    });
+
+    const sceneTags = TagReader.read(rawReply, settings.Tag.Scene);
+    const sceneAttrs = sceneTags.length > 0 ? sceneTags[0].attributes : {};
+    const rawLocation = typeof sceneAttrs[settings.Attr.Location] === 'string'
+      ? sceneAttrs[settings.Attr.Location]
+      : this.#readFirstTagBody(rawReply, settings.Tag.Location);
+    const location = this.#sanitizeText(rawLocation, EncounterNpcRoster.Settings.MaxFieldLength);
+
+    const rawDayText = typeof sceneAttrs[settings.Attr.Day] === 'string'
+      ? sceneAttrs[settings.Attr.Day]
+      : this.#readFirstTagBody(rawReply, settings.Tag.Day);
+    const dayMatch = settings.DayExtractPattern.exec(rawDayText);
+    const parsedDay = dayMatch !== null ? Number.parseInt(dayMatch[1], 10) : settings.DefaultDay;
+    const day = Number.isSafeInteger(parsedDay) && parsedDay >= 1 ? parsedDay : settings.DefaultDay;
+
+    const rawTimeLabel = typeof sceneAttrs[settings.Attr.TimeLabel] === 'string'
+      ? sceneAttrs[settings.Attr.TimeLabel]
+      : this.#readFirstTagBody(rawReply, settings.Tag.TimeLabel);
+    const timeLabel = this.#sanitizeText(rawTimeLabel, EncounterNpcRoster.Settings.MaxFieldLength);
+
+    const rawSceneType = typeof sceneAttrs[settings.Attr.SceneType] === 'string'
+      ? sceneAttrs[settings.Attr.SceneType]
+      : this.#readFirstTagBody(rawReply, settings.Tag.SceneType);
+    const sceneType = rawSceneType.trim().toLowerCase() === SceneType.Private
+      ? SceneType.Private
+      : SceneType.Public;
+
+    const openingMessage = this.#readFirstTagBody(rawReply, settings.Tag.Opening);
+    if (openingMessage.length === 0) {
+      throw new Error(settings.Messages.MissingOpeningText);
+    }
+
+    const openingEncounterNpcs = isSolo
+      ? this.#parseNpcAddTags(rawReply, new Set())
+      : Object.freeze([]);
+
+    return Object.freeze({
+      location,
+      day,
+      timeLabel,
+      sceneType,
+      openingMessage,
+      openingEncounterNpcs,
+    });
+  }
+
+  /**
+   * @param {{campaign: object, encounterConfig?: EncounterConfig | Record<string, unknown> | null, rolledSlots?: Readonly<{stance?: string | null, slots: ReadonlyArray<object>}> | ReadonlyArray<object> | null, customPrompt?: string, activeNpcs?: ReadonlyArray<object>, glossary?: ReadonlyArray<object>, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<ReadonlyArray<Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string}>>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  async generateEncounterNpcs(options = {}) {
+    const settings = CampaignGeneratorService.Settings;
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(settings.Messages.InvalidOptionsObject);
+    }
+    const {
+      campaign,
+      encounterConfig = null,
+      rolledSlots = null,
+      customPrompt = settings.EmptyText,
+      activeNpcs = [],
+      glossary = [],
+      modelOverride = null,
+      signal = null,
+    } = options;
+
+    if (!this.#isPlainObject(campaign) || typeof campaign.id !== 'string' || campaign.id.trim().length === 0) {
+      throw new TypeError(settings.Messages.InvalidCampaign);
+    }
+    if (!Array.isArray(activeNpcs)) {
+      throw new TypeError(settings.Messages.InvalidActiveNpcs);
+    }
+    if (!Array.isArray(glossary)) {
+      throw new TypeError(settings.Messages.InvalidGlossary);
+    }
+    this.#assertOptionalString(customPrompt);
+
+    const normalizedConfig = EncounterConfig.fromObject(
+      encounterConfig !== null ? encounterConfig : (campaign.encounterConfig ?? {}),
+    );
+    const trimmedCustomPrompt = customPrompt.trim();
+
+    let effectiveRoll = null;
+    if (trimmedCustomPrompt.length === 0) {
+      if (Array.isArray(rolledSlots)) {
+        effectiveRoll = {
+          stance: normalizedConfig.forcedRelation.length > 0 ? normalizedConfig.forcedRelation : null,
+          slots: rolledSlots,
+        };
+      } else if (this.#isPlainObject(rolledSlots) && Array.isArray(rolledSlots.slots)) {
+        effectiveRoll = {
+          stance: typeof rolledSlots.stance === 'string' && rolledSlots.stance.trim().length > 0
+            ? rolledSlots.stance.trim()
+            : (normalizedConfig.forcedRelation.length > 0 ? normalizedConfig.forcedRelation : null),
+          slots: rolledSlots.slots,
+        };
+      } else {
+        effectiveRoll = EncounterRoller.rollSoloEncounter({
+          mode: TurnMode.Encounter,
+          sceneType: campaign.sceneState?.sceneType ?? SceneType.Public,
+          publicOdds: 0,
+          privateOdds: 0,
+          encounterConfig: normalizedConfig,
+          random: this.#random,
+        });
+      }
+    }
+
+    const systemPrompt = [
+      'You are generating encounter NPC cards for a solo roleplay scene.',
+      'Emit one <npc_add handle="slug" name="..." species="..." gender="..." age="..." role="..." demeanor="..." status="...">appearance description</npc_add> per NPC.',
+      'Every NPC MUST have at least one of name, species, or appearance non-empty.',
+    ].join(settings.Newline);
+
+    const userSections = [
+      this.#formatScenarioContext({
+        title: campaign.title,
+        premise: campaign.premise,
+        styleNotes: campaign.styleNotes,
+      }),
+    ];
+    if (this.#isPlainObject(campaign.sceneState)) {
+      const sceneParts = [];
+      if (typeof campaign.sceneState.location === 'string' && campaign.sceneState.location.trim().length > 0) {
+        sceneParts.push(`Location: ${campaign.sceneState.location.trim()}`);
+      }
+      if (Number.isInteger(campaign.sceneState.day)) {
+        sceneParts.push(`Day: ${campaign.sceneState.day}`);
+      }
+      if (typeof campaign.sceneState.timeLabel === 'string' && campaign.sceneState.timeLabel.trim().length > 0) {
+        sceneParts.push(`Time: ${campaign.sceneState.timeLabel.trim()}`);
+      }
+      if (typeof campaign.sceneState.sceneType === 'string') {
+        sceneParts.push(`Visibility: ${campaign.sceneState.sceneType}`);
+      }
+      if (sceneParts.length > 0) {
+        userSections.push(`SCENE STATE:\n${sceneParts.join(settings.CommaSpace)}`);
+      }
+    }
+    userSections.push(`ENCOUNTER CONFIG:\n${normalizedConfig.toJson()}`);
+
+    if (effectiveRoll !== null) {
+      const slotLines = effectiveRoll.slots.map((slot, slotIndex) => {
+        const slotNumber = Number.isInteger(slot.index) ? slot.index : slotIndex + 1;
+        const speciesText = typeof slot.species === 'string' && slot.species.length > 0 ? slot.species : 'any';
+        const genderText = typeof slot.gender === 'string' && slot.gender.length > 0 ? slot.gender : 'any';
+        const ageText = typeof slot.ageBracket === 'string' && slot.ageBracket.length > 0 ? slot.ageBracket : 'any';
+        return `Slot ${slotNumber}: species=${speciesText}, gender=${genderText}, ageBracket=${ageText}`;
+      });
+      const rollHeader = effectiveRoll.stance !== null && effectiveRoll.stance !== undefined
+        ? `ROLLED ENCOUNTER CONSTRAINTS (group stance: ${effectiveRoll.stance}):`
+        : 'ROLLED ENCOUNTER CONSTRAINTS:';
+      userSections.push(`${rollHeader}\n${slotLines.join(settings.Newline)}`);
+    } else {
+      const customLines = [`CUSTOM ENCOUNTER REQUEST:\n${trimmedCustomPrompt}`];
+      if (normalizedConfig.forcedRelation.length > 0) {
+        customLines.push(`FORCED RELATION (honor unless overridden above): ${normalizedConfig.forcedRelation}`);
+      }
+      userSections.push(customLines.join(settings.Newline));
+    }
+
+    const activeHandles = activeNpcs
+      .filter((npc) => npc !== null && typeof npc === 'object' && typeof npc.handle === 'string')
+      .map((npc) => npc.handle.trim())
+      .filter((handle) => handle.length > 0);
+    if (activeHandles.length > 0) {
+      userSections.push(`ACTIVE HANDLES TO AVOID COLLIDING WITH: ${activeHandles.join(settings.CommaSpace)}`);
+    }
+
+    const glossaryContext = this.#formatGlossaryContext(glossary);
+    if (glossaryContext.length > 0) {
+      userSections.push(`GLOSSARY:\n${glossaryContext}`);
+    }
+
+    const rawReply = await this.#callModel({
+      messages: [
+        { role: settings.RoleSystem, content: systemPrompt },
+        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
+      ],
+      campaignId: campaign.id,
+      modelOverride,
+      signal,
+    });
+
+    const takenHandles = new Set(activeHandles.map((handle) => EncounterNpcRoster.normalizeHandle(handle)));
+    const parsedNpcs = this.#parseNpcAddTags(rawReply, takenHandles);
+    if (parsedNpcs.length === 0) {
+      throw new Error(settings.Messages.MissingEncounterNpcs);
+    }
+
+    return parsedNpcs;
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  #isPlainObject(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      return false;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  #assertOptionalString(value) {
+    if (typeof value !== 'string') {
+      throw new TypeError(CampaignGeneratorService.Settings.Messages.InvalidStringArg);
+    }
+  }
+
+  /**
+   * @param {unknown} campaignId
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  #assertOptionalCampaignId(campaignId) {
+    if (campaignId !== null && (typeof campaignId !== 'string' || campaignId.trim().length === 0)) {
+      throw new RangeError(CampaignGeneratorService.Settings.Messages.InvalidCampaignId);
+    }
+  }
+
+  /**
+   * @param {{messages: Array<{role: string, content: string}>, campaignId: string | null, modelOverride: string | null, signal: AbortSignal | null}} options
+   * @returns {Promise<string>}
+   * @throws {TypeError | Error}
+   */
+  async #callModel({ messages, campaignId, modelOverride, signal }) {
+    const settings = CampaignGeneratorService.Settings;
+    if (modelOverride !== null && modelOverride !== undefined && typeof modelOverride !== 'string') {
+      throw new TypeError(settings.Messages.InvalidModelOverride);
+    }
+    if (signal !== null && signal !== undefined && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
+      throw new TypeError(settings.Messages.InvalidSignal);
+    }
+
+    const storeSettings = this.#store.getSettings();
+    const trimmedOverride = typeof modelOverride === 'string' ? modelOverride.trim() : settings.EmptyText;
+    const directorSlot = typeof storeSettings.models?.director === 'string'
+      ? storeSettings.models.director.trim()
+      : settings.EmptyText;
+    const resolvedModel = trimmedOverride.length > 0 ? trimmedOverride : directorSlot;
+    if (resolvedModel.length === 0) {
+      throw new Error(settings.Messages.MissingDirectorModel);
+    }
+
+    this.#modelCatalog.contextLength(resolvedModel);
+    const completion = await this.#client.complete({
+      model: resolvedModel,
+      messages,
+      maxTokens: storeSettings.replyReserve,
+      stage: SpendStage.Director,
+      campaignId,
+      signal,
+    });
+
+    const rawReply = typeof completion?.text === 'string' ? completion.text.trim() : settings.EmptyText;
+    if (rawReply.length === 0) {
+      throw new Error(settings.Messages.EmptyReply);
+    }
+    return rawReply;
+  }
+
+  /**
+   * @param {unknown} rawValue
+   * @param {number} maxLength
+   * @returns {string}
+   */
+  #sanitizeText(rawValue, maxLength) {
+    const settings = CampaignGeneratorService.Settings;
+    if (typeof rawValue !== 'string') {
+      return settings.EmptyText;
+    }
+    const cleaned = rawValue
+      .toWellFormed()
+      .replace(settings.ControlCharPattern, settings.Space)
+      .replace(settings.AngleBracketPattern, settings.EmptyText)
+      .replace(settings.WhitespaceCollapsePattern, settings.Space)
+      .trim();
+    if (cleaned.length === 0) {
+      return settings.EmptyText;
+    }
+    return Array.from(cleaned).slice(0, maxLength).join(settings.EmptyText).trim();
+  }
+
+  /**
+   * @param {string} rawReply
+   * @param {string} tagName
+   * @returns {string}
+   */
+  #readFirstTagBody(rawReply, tagName) {
+    const matches = TagReader.read(rawReply, tagName);
+    if (matches.length === 0) {
+      return CampaignGeneratorService.Settings.EmptyText;
+    }
+    return matches[0].body.trim();
+  }
+
+  /**
+   * @param {string} rawSlug
+   * @param {string} fallbackText
+   * @param {string} defaultSlug
+   * @returns {string}
+   */
+  #normalizeSlug(rawSlug, fallbackText, defaultSlug) {
+    const settings = CampaignGeneratorService.Settings;
+    const candidate = typeof rawSlug === 'string' && rawSlug.trim().length > 0 ? rawSlug : fallbackText;
+    const normalized = candidate
+      .toLowerCase()
+      .replace(settings.SlugStripPattern, settings.Hyphen)
+      .replace(settings.SlugTrimPattern, settings.EmptyText)
+      .slice(0, settings.MaxSlugLength)
+      .replace(settings.SlugTrimPattern, settings.EmptyText);
+    return normalized.length > 0 ? normalized : defaultSlug;
+  }
+
+  /**
+   * @param {{rawReply: string, fallbackName: string, fallbackSlug: string, takenSlugs: Set<string>, allowLorebook: boolean}} options
+   * @returns {Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>}> | null}
+   */
+  #parseCharacterProfile({ rawReply, fallbackName, fallbackSlug, takenSlugs, allowLorebook }) {
+    const settings = CampaignGeneratorService.Settings;
+    const rawName = this.#sanitizeText(
+      this.#readFirstTagBody(rawReply, settings.Tag.Name),
+      ScribeAnswer.Settings.MaxLabel,
+    );
+    const rawSlug = this.#readFirstTagBody(rawReply, settings.Tag.Slug);
+
+    let cardTagCount = 0;
+    const cardInput = {};
+    for (const fieldName of CharacterCard.TextFields) {
+      const matched = TagReader.read(rawReply, fieldName);
+      if (matched.length > 0) {
+        cardTagCount += 1;
+        cardInput[fieldName] = matched[0].body.trim();
+      } else {
+        cardInput[fieldName] = settings.EmptyText;
+      }
+    }
+
+    const speechExamples = [];
+    for (const speechTag of TagReader.read(rawReply, settings.Tag.SpeechExample)) {
+      const exampleText = speechTag.body.trim();
+      if (exampleText.length > 0) {
+        speechExamples.push(exampleText);
+      }
+      if (speechExamples.length >= settings.MaxSpeechExamplesCount) {
+        break;
+      }
+    }
+    cardInput.speechExamples = speechExamples;
+
+    if (rawName.length === 0 && rawSlug.length === 0 && cardTagCount === 0 && speechExamples.length === 0) {
+      return null;
+    }
+
+    const baseName = rawName.length > 0 ? rawName : fallbackName;
+    const safeName = ScribeText.normaliseName(baseName) === ScribeAnswer.Settings.NarratorName
+      ? fallbackName
+      : baseName;
+
+    let candidateSlug = this.#normalizeSlug(rawSlug, safeName, fallbackSlug);
+    if (takenSlugs.has(candidateSlug)) {
+      let suffixIndex = 2;
+      while (true) {
+        const suffix = `${settings.Hyphen}${suffixIndex}`;
+        const prefixBudget = settings.MaxSlugLength - suffix.length;
+        const trimmedPrefix = candidateSlug
+          .slice(0, prefixBudget)
+          .replace(settings.SlugTrimPattern, settings.EmptyText);
+        const safePrefix = trimmedPrefix.length > 0 ? trimmedPrefix : fallbackSlug.slice(0, Math.max(1, prefixBudget));
+        const nextCandidate = `${safePrefix}${suffix}`;
+        if (!takenSlugs.has(nextCandidate)) {
+          candidateSlug = nextCandidate;
+          break;
+        }
+        suffixIndex += 1;
+      }
+    }
+    takenSlugs.add(candidateSlug);
+
+    const rawAliases = this.#readFirstTagBody(rawReply, settings.Tag.Aliases);
+    const foldedName = safeName.toLowerCase();
+    const seenAliases = new Set();
+    const aliases = [];
+    for (const aliasPart of rawAliases.split(settings.CommaSeparator)) {
+      const cleanAlias = this.#sanitizeText(aliasPart, ScribeAnswer.Settings.MaxLabel);
+      if (cleanAlias.length === 0) {
+        continue;
+      }
+      const foldedAlias = cleanAlias.toLowerCase();
+      if (foldedAlias === foldedName || seenAliases.has(foldedAlias)) {
+        continue;
+      }
+      seenAliases.add(foldedAlias);
+      aliases.push(cleanAlias);
+      if (aliases.length >= settings.MaxAliasesCount) {
+        break;
+      }
+    }
+
+    const normalizedCardObj = CharacterCard.fromObject(cardInput).toObject();
+    const { filedFactIds, ...cardWithoutFiled } = normalizedCardObj;
+    if (filedFactIds !== undefined) {
+      cardWithoutFiled.speechExamples = Object.freeze([...normalizedCardObj.speechExamples]);
+    }
+    Object.freeze(cardWithoutFiled);
+
+    const lorebookEntries = [];
+    if (allowLorebook) {
+      const ruleSettings = CardEntryRules.Settings;
+      const validKinds = new Set(ruleSettings.RoundKinds);
+      let hasStatus = false;
+      const seenRelTargets = new Set();
+      const seenEntryKeys = new Set();
+
+      for (const loreTag of TagReader.read(rawReply, settings.Tag.Lorebook)) {
+        const rawKind = typeof loreTag.attributes[settings.Attr.Kind] === 'string'
+          ? loreTag.attributes[settings.Attr.Kind].trim().toLowerCase()
+          : settings.EmptyText;
+        if (!validKinds.has(rawKind)) {
+          continue;
+        }
+        const cleanText = this.#sanitizeText(loreTag.body, ruleSettings.MaxTextLength);
+        if (cleanText.length === 0) {
+          continue;
+        }
+        if (CardEntryRules.findLineProblem(cleanText, ruleSettings.TextField, ruleSettings.MaxTextLength) !== null) {
+          continue;
+        }
+
+        let cleanAbout = null;
+        if (rawKind === EntryKind.Relationship) {
+          const rawAbout = typeof loreTag.attributes[settings.Attr.About] === 'string'
+            ? loreTag.attributes[settings.Attr.About]
+            : settings.EmptyText;
+          cleanAbout = this.#sanitizeText(rawAbout, ruleSettings.MaxAboutLength);
+          if (cleanAbout.length === 0 || CardEntryRules.findAboutProblem(cleanAbout) !== null) {
+            continue;
+          }
+          const foldedAbout = ScribeText.normaliseName(cleanAbout);
+          if (seenRelTargets.has(foldedAbout)) {
+            continue;
+          }
+          seenRelTargets.add(foldedAbout);
+        } else if (rawKind === EntryKind.Status) {
+          if (hasStatus) {
+            continue;
+          }
+          hasStatus = true;
+        }
+
+        const dedupeKey = `${rawKind}|${cleanAbout === null ? settings.EmptyText : ScribeText.normaliseName(cleanAbout)}|${cleanText.toLowerCase()}`;
+        if (seenEntryKeys.has(dedupeKey)) {
+          continue;
+        }
+        seenEntryKeys.add(dedupeKey);
+        lorebookEntries.push(
+          Object.freeze({
+            kind: rawKind,
+            about: cleanAbout,
+            text: cleanText,
+          }),
+        );
+      }
+    }
+
+    return Object.freeze({
+      name: safeName,
+      slug: candidateSlug,
+      aliases: Object.freeze(aliases),
+      card: cardWithoutFiled,
+      lorebookEntries: Object.freeze(lorebookEntries),
+    });
+  }
+
+  /**
+   * @param {string} rawReply
+   * @param {Set<string>} takenHandles
+   * @returns {ReadonlyArray<Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string}>>}
+   */
+  #parseNpcAddTags(rawReply, takenHandles) {
+    const settings = CampaignGeneratorService.Settings;
+    const rosterSettings = EncounterNpcRoster.Settings;
+    const workingTaken = new Set(takenHandles);
+    const npcs = [];
+
+    for (const addTag of TagReader.read(rawReply, settings.Tag.NpcAdd)) {
+      const attrs = addTag.attributes;
+      const name = this.#sanitizeText(attrs[settings.Attr.Name], rosterSettings.MaxNameLength);
+      const species = this.#sanitizeText(attrs[settings.Attr.Species], rosterSettings.MaxFieldLength);
+      const gender = this.#sanitizeText(attrs[settings.Attr.Gender], rosterSettings.MaxFieldLength);
+      const age = this.#sanitizeText(attrs[settings.Attr.Age], rosterSettings.MaxFieldLength);
+      const attrAppearance = this.#sanitizeText(attrs[settings.Attr.Appearance], rosterSettings.MaxAppearanceLength);
+      const bodyAppearance = this.#sanitizeText(addTag.body, rosterSettings.MaxAppearanceLength);
+      const appearance = bodyAppearance.length > 0 ? bodyAppearance : attrAppearance;
+      const role = this.#sanitizeText(attrs[settings.Attr.Role], rosterSettings.MaxFieldLength);
+      const demeanor = this.#sanitizeText(attrs[settings.Attr.Demeanor], rosterSettings.MaxFieldLength);
+      const status = this.#sanitizeText(attrs[settings.Attr.Status], rosterSettings.MaxStatusLength);
+
+      if (name.length === 0 && species.length === 0 && appearance.length === 0) {
+        continue;
+      }
+
+      const rawHandle = this.#sanitizeText(attrs[settings.Attr.Handle], rosterSettings.MaxFieldLength);
+      const fallbackSeed = name.length > 0 ? name : (species.length > 0 ? species : appearance);
+      const baseHandle = EncounterNpcRoster.normalizeHandle(rawHandle, fallbackSeed);
+      const uniqueHandle = EncounterNpcRoster.disambiguateHandle(baseHandle, workingTaken);
+      workingTaken.add(uniqueHandle);
+
+      npcs.push(
+        Object.freeze({
+          handle: uniqueHandle,
+          name,
+          species,
+          gender,
+          age,
+          appearance,
+          role,
+          demeanor,
+          status,
+        }),
+      );
+    }
+
+    return Object.freeze(npcs);
+  }
+
+  /**
+   * @param {object} scenario
+   * @returns {string}
+   */
+  #formatScenarioContext(scenario) {
+    const settings = CampaignGeneratorService.Settings;
+    const lines = [];
+    if (typeof scenario.title === 'string' && scenario.title.trim().length > 0) {
+      lines.push(`Title: ${scenario.title.trim()}`);
+    }
+    if (typeof scenario.premise === 'string' && scenario.premise.trim().length > 0) {
+      lines.push(`Premise: ${scenario.premise.trim()}`);
+    }
+    if (typeof scenario.styleNotes === 'string' && scenario.styleNotes.trim().length > 0) {
+      lines.push(`Style notes: ${scenario.styleNotes.trim()}`);
+    }
+    if (lines.length === 0) {
+      return settings.EmptyText;
+    }
+    return `SCENARIO:\n${lines.join(settings.Newline)}`;
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} cast
+   * @returns {string}
+   */
+  #formatCastContext(cast) {
+    const settings = CampaignGeneratorService.Settings;
+    const lines = [];
+    for (const member of cast) {
+      if (member === null || typeof member !== 'object') {
+        continue;
+      }
+      const nameText = typeof member.name === 'string' ? member.name.trim() : settings.EmptyText;
+      const slugText = typeof member.slug === 'string' ? member.slug.trim() : settings.EmptyText;
+      const summaryText = typeof member.card?.personalitySummary === 'string'
+        ? member.card.personalitySummary.trim()
+        : settings.EmptyText;
+      if (nameText.length === 0 && slugText.length === 0) {
+        continue;
+      }
+      const slugPart = slugText.length > 0 ? ` (${slugText})` : settings.EmptyText;
+      const summaryPart = summaryText.length > 0 ? `: ${summaryText}` : settings.EmptyText;
+      lines.push(`- ${nameText}${slugPart}${summaryPart}`);
+    }
+    if (lines.length === 0) {
+      return settings.EmptyText;
+    }
+    return `EXISTING CAST:\n${lines.join(settings.Newline)}`;
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} glossary
+   * @returns {string}
+   */
+  #formatGlossaryContext(glossary) {
+    const settings = CampaignGeneratorService.Settings;
+    const lines = [];
+    for (const entry of glossary) {
+      if (entry === null || typeof entry !== 'object' || typeof entry.term !== 'string') {
+        continue;
+      }
+      const termText = entry.term.trim();
+      if (termText.length === 0) {
+        continue;
+      }
+      const defText = typeof entry.definition === 'string' ? entry.definition.trim() : settings.EmptyText;
+      lines.push(defText.length > 0 ? `- ${termText}: ${defText}` : `- ${termText}`);
+    }
+    return lines.join(settings.Newline);
+  }
+}

@@ -15005,3 +15005,419 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     assert.deepEqual(harness.unexpected, []);
   });
 });
+
+const InspectorGeneratorUiSuite = Object.freeze({
+  Empty: '',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Five: 5,
+  CampaignId: Object.freeze({
+    SoloOne: 'camp-solo-gen-1',
+    SoloTwo: 'camp-solo-gen-2',
+  }),
+  CampaignType: Object.freeze({
+    Solo: 'solo',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+    Created: 201,
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Post: 'POST',
+    Patch: 'PATCH',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+  Selector: Object.freeze({
+    Div: 'div',
+    Button: 'button',
+    Drawer: '#inspector-drawer',
+    DrawerTabGlossary: '#drawer-tab-glossary',
+    DrawerTabEncounters: '#drawer-tab-encounters',
+    GlossaryGenerateToggle: '#glossary-generate-toggle',
+    GlossaryGenerateForm: '#glossary-generate-form',
+    GlossaryGenerateGuidance: '#glossary-generate-guidance',
+    GlossaryGenerateCount: '#glossary-generate-count',
+    GlossaryGenerateModel: '#glossary-generate-model',
+    GlossaryGenerateSubmit: '#glossary-generate-submit',
+    GlossaryPreviewList: '#glossary-preview-list',
+    GlossaryPreviewCardZero: '#glossary-preview-card-0',
+    GlossaryPreviewAddZero: '#glossary-preview-add-0',
+    GlossaryPreviewDiscardZero: '#glossary-preview-discard-0',
+    EncountersDeriveToggle: '#encounters-derive-toggle',
+    EncountersDeriveForm: '#encounters-derive-form',
+    EncountersDerivePrompt: '#encounters-derive-prompt',
+    EncountersDeriveModel: '#encounters-derive-model',
+    EncountersDerivePreview: '#encounters-derive-preview',
+    EncountersDeriveCancel: '#encounters-derive-preview-cancel',
+    EncountersDeriveApply: '#encounters-derive-preview-apply',
+    EncountersForcedInput: '#encounters-forced-relation',
+    EncountersGenNpcsToggle: '#encounters-generate-npcs-toggle',
+    EncountersGenNpcsForm: '#encounters-generate-npcs-form',
+    EncountersGenNpcsPrompt: '#encounters-generate-npcs-prompt',
+    EncountersGenNpcsModel: '#encounters-generate-npcs-model',
+    EncountersPreviewCardZero: '#encounters-preview-npc-0',
+    EncountersPreviewCardOne: '#encounters-preview-npc-1',
+    EncountersPreviewNameZero: '#encounters-preview-npc-field-0-name',
+    EncountersPreviewRoleZero: '#encounters-preview-npc-field-0-role',
+    EncountersPreviewDiscardOne: '#encounters-preview-npc-discard-1',
+    EncountersPreviewAdd: '#encounters-preview-npcs-add',
+  }),
+  Route: Object.freeze({
+    Campaigns: '/api/campaigns',
+    Characters: '/api/campaigns/camp-solo-gen-1/characters',
+    Turns: '/api/campaigns/camp-solo-gen-1/turns',
+    Glossary: '/api/campaigns/camp-solo-gen-1/glossary',
+    EncounterNpcs: '/api/campaigns/camp-solo-gen-1/encounter-npcs',
+    GeneratorGlossary: '/api/campaigns/camp-solo-gen-1/generator/glossary',
+    GeneratorEncounterConfig: '/api/campaigns/camp-solo-gen-1/generator/encounter-config',
+    GeneratorEncounterNpcs: '/api/campaigns/camp-solo-gen-1/generator/encounter-npcs',
+  }),
+  Sample: Object.freeze({
+    Guidance: 'Harbor factions and tide signals',
+    CountThreeText: '3',
+    ModelOverride: 'vendor/custom-director',
+    RegionPrompt: 'Flooded lower wards where elves guard the locks.',
+    CustomNpcPrompt: 'Dockside toll collectors.',
+    EditedName: 'Captain Lyra',
+    EditedRole: 'Lock Master',
+    EntryOne: Object.freeze({
+      id: 'gen-gloss-1',
+      term: 'Tide Bell',
+      aliases: Object.freeze(['Brass Bell']),
+      definition: 'Warning bell rung before surges.',
+      alwaysActive: false,
+    }),
+    EntryTwo: Object.freeze({
+      id: 'gen-gloss-2',
+      term: 'Lock Guild',
+      aliases: Object.freeze([]),
+      definition: 'Keepers of the sea gates.',
+      alwaysActive: true,
+    }),
+    DerivedConfig: Object.freeze({
+      species: Object.freeze([{ label: 'Elf', weight: 85 }, { label: 'Human', weight: 15 }]),
+      genders: Object.freeze([{ label: 'Female', weight: 70 }, { label: 'Male', weight: 30 }]),
+      ageBrackets: Object.freeze([{ label: 'Adult', weight: 100 }]),
+      stances: Object.freeze([{ label: 'wary', weight: 100 }]),
+      groupSizeMin: 2,
+      groupSizeMax: 4,
+      regionNotes: 'Elves guard every sea lock.',
+      forcedRelation: 'Wary / guarded',
+    }),
+    NpcOne: Object.freeze({
+      handle: 'lock-elf',
+      name: 'Lyra',
+      species: 'Elf',
+      gender: 'Female',
+      age: 'Adult',
+      appearance: 'Silver cloak and brass key.',
+      role: 'Gatekeeper',
+      demeanor: 'Guarded',
+      status: 'Inspecting passes.',
+    }),
+    NpcTwo: Object.freeze({
+      handle: 'lock-guard',
+      name: 'Dorian',
+      species: 'Human',
+      gender: 'Male',
+      age: '30s',
+      appearance: 'Oilskin coat.',
+      role: 'Guard',
+      demeanor: 'Stoic',
+      status: 'Holding a lantern.',
+    }),
+  }),
+});
+
+describe('In-Play Inspector Generators (GlossaryTab, EncountersTab, InspectorDrawer, WorldsApp)', () => {
+  it('previews generated Glossary entries without saving until Add, discards cleanly, and clears on campaign switch', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(InspectorGeneratorUiSuite.Selector.Div);
+    const createdPayloads = [];
+    const generateCalls = [];
+    let resolveDeferredGenerate = null;
+    let useDeferred = false;
+
+    const tab = new GlossaryTab({
+      documentRef,
+      callbacks: {
+        onLoadGlossary: async () => {},
+        onCreateGlossaryEntry: async (payload) => {
+          createdPayloads.push(payload);
+        },
+        onUpdateGlossaryEntry: async () => {},
+        onRequestDeleteGlossaryEntry: () => {},
+        onGenerateEntries: async (requestPayload) => {
+          generateCalls.push(requestPayload);
+          if (useDeferred) {
+            return await new Promise((resolve) => {
+              resolveDeferredGenerate = resolve;
+            });
+          }
+          return [
+            { ...InspectorGeneratorUiSuite.Sample.EntryOne },
+            { ...InspectorGeneratorUiSuite.Sample.EntryTwo },
+          ];
+        },
+      },
+      requestRender: () => {
+        host.replaceChildren(tab.build());
+      },
+    });
+
+    tab.setCampaign(InspectorGeneratorUiSuite.CampaignId.SoloOne);
+    tab.setPage({ items: [], total: InspectorGeneratorUiSuite.Zero, nextCursor: null });
+
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateToggle).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateGuidance).value = InspectorGeneratorUiSuite.Sample.Guidance;
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateGuidance).dispatchEvent(InspectorGeneratorUiSuite.Event.Input);
+    host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateCount).value = InspectorGeneratorUiSuite.Sample.CountThreeText;
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateCount).dispatchEvent(InspectorGeneratorUiSuite.Event.Input);
+    host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateModel).value = InspectorGeneratorUiSuite.Sample.ModelOverride;
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateModel).dispatchEvent(InspectorGeneratorUiSuite.Event.Input);
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
+
+    assert.equal(generateCalls.length, InspectorGeneratorUiSuite.One);
+    assert.deepEqual(generateCalls[InspectorGeneratorUiSuite.Zero], {
+      guidance: InspectorGeneratorUiSuite.Sample.Guidance,
+      count: InspectorGeneratorUiSuite.Three,
+      modelOverride: InspectorGeneratorUiSuite.Sample.ModelOverride,
+    });
+    assert.equal(createdPayloads.length, InspectorGeneratorUiSuite.Zero);
+    assert.notEqual(host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryPreviewList), null);
+    assert.equal(host.textContent.includes(InspectorGeneratorUiSuite.Sample.EntryOne.term), true);
+    assert.equal(host.textContent.includes(InspectorGeneratorUiSuite.Sample.EntryTwo.term), true);
+
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryPreviewAddZero).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    assert.equal(createdPayloads.length, InspectorGeneratorUiSuite.One);
+    assert.equal(createdPayloads[InspectorGeneratorUiSuite.Zero].term, InspectorGeneratorUiSuite.Sample.EntryOne.term);
+    assert.equal(host.textContent.includes(InspectorGeneratorUiSuite.Sample.EntryOne.term), false);
+    assert.equal(host.textContent.includes(InspectorGeneratorUiSuite.Sample.EntryTwo.term), true);
+
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryPreviewDiscardZero).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    assert.equal(createdPayloads.length, InspectorGeneratorUiSuite.One);
+    assert.equal(host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryPreviewList), null);
+
+    useDeferred = true;
+    const pendingGen = host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
+    tab.setCampaign(InspectorGeneratorUiSuite.CampaignId.SoloTwo);
+    assert.equal(host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateForm), null);
+    resolveDeferredGenerate([{ ...InspectorGeneratorUiSuite.Sample.EntryOne }]);
+    await pendingGen;
+    assert.equal(host.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryPreviewList), null);
+  });
+
+  it('previews derived EncounterConfig without saving until Apply and previews editable NPCs until Add to Scene', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(InspectorGeneratorUiSuite.Selector.Div);
+    const savedConfigs = [];
+    const createdNpcs = [];
+    const deriveCalls = [];
+    const npcGenCalls = [];
+
+    const tab = new EncountersTab({
+      documentRef,
+      callbacks: {
+        onSaveEncounterConfig: async (payload) => {
+          savedConfigs.push(payload);
+        },
+        onLoadMoreEncounterNpcs: async () => {},
+        onCreateEncounterNpc: async (payload) => {
+          createdNpcs.push(payload);
+        },
+        onUpdateEncounterNpc: async () => {},
+        onRequestDeleteEncounterNpc: () => {},
+        onDeriveConfig: async (payload) => {
+          deriveCalls.push(payload);
+          return InspectorGeneratorUiSuite.Sample.DerivedConfig;
+        },
+        onGenerateNpcs: async (payload) => {
+          npcGenCalls.push(payload);
+          return [
+            { ...InspectorGeneratorUiSuite.Sample.NpcOne },
+            { ...InspectorGeneratorUiSuite.Sample.NpcTwo },
+          ];
+        },
+      },
+      requestRender: () => {
+        host.replaceChildren(tab.build());
+      },
+    });
+
+    const soloCampaign = buildSoloTestCampaign(
+      InspectorGeneratorUiSuite.CampaignId.SoloOne,
+      InspectorGeneratorUiSuite.CampaignType.Solo,
+    );
+    tab.setCampaign(soloCampaign);
+    tab.setNpcsPages({
+      activePage: { items: [], total: InspectorGeneratorUiSuite.Zero, nextCursor: null },
+      pastPage: { items: [], total: InspectorGeneratorUiSuite.Zero, nextCursor: null },
+    });
+
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveToggle).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDerivePrompt).value = InspectorGeneratorUiSuite.Sample.RegionPrompt;
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDerivePrompt).dispatchEvent(InspectorGeneratorUiSuite.Event.Input);
+    host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveModel).value = InspectorGeneratorUiSuite.Sample.ModelOverride;
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveModel).dispatchEvent(InspectorGeneratorUiSuite.Event.Input);
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
+
+    assert.equal(deriveCalls.length, InspectorGeneratorUiSuite.One);
+    assert.deepEqual(deriveCalls[InspectorGeneratorUiSuite.Zero], {
+      regionPrompt: InspectorGeneratorUiSuite.Sample.RegionPrompt,
+      modelOverride: InspectorGeneratorUiSuite.Sample.ModelOverride,
+    });
+    assert.equal(savedConfigs.length, InspectorGeneratorUiSuite.Zero);
+    assert.notEqual(host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDerivePreview), null);
+    assert.equal(
+      host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDerivePreview).textContent.includes(
+        InspectorGeneratorUiSuite.Sample.DerivedConfig.regionNotes,
+      ),
+      true,
+    );
+
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveCancel).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    assert.equal(savedConfigs.length, InspectorGeneratorUiSuite.Zero);
+    assert.equal(host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDerivePreview), null);
+
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveApply).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    assert.equal(savedConfigs.length, InspectorGeneratorUiSuite.One);
+    assert.deepEqual(savedConfigs[InspectorGeneratorUiSuite.Zero].encounterConfig, InspectorGeneratorUiSuite.Sample.DerivedConfig);
+    assert.equal(host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDerivePreview), null);
+    assert.equal(
+      host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersForcedInput).value,
+      InspectorGeneratorUiSuite.Sample.DerivedConfig.forcedRelation,
+    );
+
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersGenNpcsToggle).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersGenNpcsPrompt).value = InspectorGeneratorUiSuite.Sample.CustomNpcPrompt;
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersGenNpcsPrompt).dispatchEvent(InspectorGeneratorUiSuite.Event.Input);
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersGenNpcsForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
+
+    assert.equal(npcGenCalls.length, InspectorGeneratorUiSuite.One);
+    assert.equal(createdNpcs.length, InspectorGeneratorUiSuite.Zero);
+    assert.notEqual(host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewCardZero), null);
+    assert.notEqual(host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewCardOne), null);
+
+    host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewNameZero).value = InspectorGeneratorUiSuite.Sample.EditedName;
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewNameZero).dispatchEvent(InspectorGeneratorUiSuite.Event.Input);
+    host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewRoleZero).value = InspectorGeneratorUiSuite.Sample.EditedRole;
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewRoleZero).dispatchEvent(InspectorGeneratorUiSuite.Event.Input);
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewDiscardOne).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    assert.equal(host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewCardOne), null);
+
+    await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewAdd).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    assert.equal(createdNpcs.length, InspectorGeneratorUiSuite.One);
+    assert.equal(createdNpcs[InspectorGeneratorUiSuite.Zero].name, InspectorGeneratorUiSuite.Sample.EditedName);
+    assert.equal(createdNpcs[InspectorGeneratorUiSuite.Zero].role, InspectorGeneratorUiSuite.Sample.EditedRole);
+    assert.equal(createdNpcs[InspectorGeneratorUiSuite.Zero].handle, InspectorGeneratorUiSuite.Sample.NpcOne.handle);
+    assert.equal(host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewCardZero), null);
+  });
+
+  it('wires WorldsApp -> InspectorDrawer -> GlossaryTab & EncountersTab to campaign generator API endpoints', async () => {
+    let campaignRecord = buildSoloTestCampaign(
+      InspectorGeneratorUiSuite.CampaignId.SoloOne,
+      InspectorGeneratorUiSuite.CampaignType.Solo,
+    );
+    let glossaryItems = [];
+    let npcItems = [];
+
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} record
+       * @returns {Promise<{status: number, body: object} | null>}
+       */
+      routeOverride: async (record) => {
+        if (record.method === InspectorGeneratorUiSuite.Method.Get && record.path === InspectorGeneratorUiSuite.Route.Campaigns) {
+          return { status: InspectorGeneratorUiSuite.Status.Ok, body: buildPage([campaignRecord]) };
+        }
+        if (record.method === InspectorGeneratorUiSuite.Method.Get && record.path === InspectorGeneratorUiSuite.Route.Characters) {
+          return { status: InspectorGeneratorUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        if (record.method === InspectorGeneratorUiSuite.Method.Get && record.path === InspectorGeneratorUiSuite.Route.Turns) {
+          return { status: InspectorGeneratorUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        if (record.path === InspectorGeneratorUiSuite.Route.Glossary) {
+          if (record.method === InspectorGeneratorUiSuite.Method.Get) {
+            return { status: InspectorGeneratorUiSuite.Status.Ok, body: buildPage(glossaryItems) };
+          }
+          if (record.method === InspectorGeneratorUiSuite.Method.Post) {
+            const created = { ...record.body, id: InspectorGeneratorUiSuite.Sample.EntryOne.id };
+            glossaryItems = [...glossaryItems, created];
+            return { status: InspectorGeneratorUiSuite.Status.Created, body: created };
+          }
+        }
+        if (record.path === InspectorGeneratorUiSuite.Route.EncounterNpcs) {
+          if (record.method === InspectorGeneratorUiSuite.Method.Get) {
+            return { status: InspectorGeneratorUiSuite.Status.Ok, body: buildPage(npcItems) };
+          }
+          if (record.method === InspectorGeneratorUiSuite.Method.Post) {
+            const created = { ...record.body, id: InspectorGeneratorUiSuite.Sample.NpcOne.handle, active: true };
+            npcItems = [...npcItems, created];
+            return { status: InspectorGeneratorUiSuite.Status.Created, body: created };
+          }
+        }
+        if (record.method === InspectorGeneratorUiSuite.Method.Patch && record.path === `${InspectorGeneratorUiSuite.Route.Campaigns}/${InspectorGeneratorUiSuite.CampaignId.SoloOne}`) {
+          campaignRecord = { ...campaignRecord, ...record.body };
+          return { status: InspectorGeneratorUiSuite.Status.Ok, body: campaignRecord };
+        }
+        if (record.method === InspectorGeneratorUiSuite.Method.Post && record.path === InspectorGeneratorUiSuite.Route.GeneratorGlossary) {
+          return { status: InspectorGeneratorUiSuite.Status.Ok, body: [{ ...InspectorGeneratorUiSuite.Sample.EntryOne }] };
+        }
+        if (record.method === InspectorGeneratorUiSuite.Method.Post && record.path === InspectorGeneratorUiSuite.Route.GeneratorEncounterConfig) {
+          return { status: InspectorGeneratorUiSuite.Status.Ok, body: InspectorGeneratorUiSuite.Sample.DerivedConfig };
+        }
+        if (record.method === InspectorGeneratorUiSuite.Method.Post && record.path === InspectorGeneratorUiSuite.Route.GeneratorEncounterNpcs) {
+          return { status: InspectorGeneratorUiSuite.Status.Ok, body: [{ ...InspectorGeneratorUiSuite.Sample.NpcOne }] };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(InspectorGeneratorUiSuite.Selector.Drawer);
+
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.DrawerTabGlossary).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateToggle) !== null);
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateToggle).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryPreviewAddZero) !== null);
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryPreviewAddZero).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(InspectorGeneratorUiSuite.Sample.EntryOne.term));
+
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.DrawerTabEncounters).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveToggle) !== null);
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveToggle).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveApply) !== null);
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveApply).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    await waitUntil(() => campaignRecord.encounterConfig.forcedRelation === InspectorGeneratorUiSuite.Sample.DerivedConfig.forcedRelation);
+
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersGenNpcsToggle).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersGenNpcsForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewAdd) !== null);
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersPreviewAdd).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(InspectorGeneratorUiSuite.Sample.NpcOne.name));
+
+    assert.equal(
+      harness.requests.some((req) => req.path === InspectorGeneratorUiSuite.Route.GeneratorGlossary && req.method === InspectorGeneratorUiSuite.Method.Post),
+      true,
+    );
+    assert.equal(
+      harness.requests.some((req) => req.path === InspectorGeneratorUiSuite.Route.GeneratorEncounterConfig && req.method === InspectorGeneratorUiSuite.Method.Post),
+      true,
+    );
+    assert.equal(
+      harness.requests.some((req) => req.path === InspectorGeneratorUiSuite.Route.GeneratorEncounterNpcs && req.method === InspectorGeneratorUiSuite.Method.Post),
+      true,
+    );
+    assert.deepEqual(harness.unexpected, []);
+  });
+});

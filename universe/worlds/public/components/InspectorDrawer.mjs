@@ -283,9 +283,17 @@ export class InspectorDrawer {
         }
       },
     });
+    const glossaryCallbacks = Object.create(this.#callbacks);
+    if (typeof this.#callbacks.onGenerateGlossary === 'function') {
+      /**
+       * @param {Record<string, unknown>} payload
+       * @returns {Promise<Array<object>>}
+       */
+      glossaryCallbacks.onGenerateEntries = (payload) => this.#callbacks.onGenerateGlossary(payload);
+    }
     this.#glossaryTab = new GlossaryTab({
       documentRef: this.#documentRef,
-      callbacks: this.#callbacks,
+      callbacks: glossaryCallbacks,
       /**
        * @param {string} [focusId]
        * @returns {void}
@@ -296,9 +304,24 @@ export class InspectorDrawer {
         }
       },
     });
+    const encountersCallbacks = Object.create(this.#callbacks);
+    if (typeof this.#callbacks.onDeriveEncounterConfig === 'function') {
+      /**
+       * @param {Record<string, unknown>} payload
+       * @returns {Promise<object>}
+       */
+      encountersCallbacks.onDeriveConfig = (payload) => this.#callbacks.onDeriveEncounterConfig(payload);
+    }
+    if (typeof this.#callbacks.onGenerateEncounterNpcs === 'function') {
+      /**
+       * @param {Record<string, unknown>} payload
+       * @returns {Promise<Array<object>>}
+       */
+      encountersCallbacks.onGenerateNpcs = (payload) => this.#callbacks.onGenerateEncounterNpcs(payload);
+    }
     this.#encountersTab = new EncountersTab({
       documentRef: this.#documentRef,
-      callbacks: this.#callbacks,
+      callbacks: encountersCallbacks,
       /**
        * @param {string} [focusId]
        * @returns {void}

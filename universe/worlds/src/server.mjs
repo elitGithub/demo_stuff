@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BrainRoundService } from './brain/BrainRoundService.mjs';
 import { WorldsConfig } from './config.mjs';
+import { CampaignGeneratorService } from './generator/CampaignGeneratorService.mjs';
 import { RateLimiter } from './http/RateLimiter.mjs';
 import { Router } from './http/Router.mjs';
 import { Security } from './http/Security.mjs';
@@ -182,6 +183,11 @@ export class WorldsServer {
         pedantService,
         modelCatalog: activeModelCatalog,
       });
+      const campaignGeneratorService = new CampaignGeneratorService({
+        store: activeStore,
+        client: activeClient,
+        modelCatalog: activeModelCatalog,
+      });
 
       const activeControllers = new Set();
       const getSyncStatus = () => {
@@ -199,6 +205,7 @@ export class WorldsServer {
         museService,
         brainRoundService,
         turnEngine,
+        campaignGeneratorService,
         syncService,
         publicDir,
         csrfToken,

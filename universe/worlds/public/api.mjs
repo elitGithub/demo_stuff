@@ -49,6 +49,18 @@ export class WorldsApi {
     AfterParam: 'after',
   });
 
+  static Generator = Object.freeze({
+    Segment: 'generator',
+    Scenario: 'scenario',
+    Player: 'player',
+    Character: 'character',
+    CharacterField: 'character-field',
+    EncounterConfig: 'encounter-config',
+    Glossary: 'glossary',
+    Opening: 'opening',
+    EncounterNpcs: 'encounter-npcs',
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -1155,6 +1167,159 @@ export class WorldsApi {
    */
   #encounterNpcsPath(campaignId) {
     return `/api/campaigns/${encodeURIComponent(campaignId)}/${WorldsApi.EncounterNpcs.Segment}`;
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async generateScenario(payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#generatorPath(WorldsApi.Generator.Scenario), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async generatePlayer(payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#generatorPath(WorldsApi.Generator.Player), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async generateCharacter(payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#generatorPath(WorldsApi.Generator.Character), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{fieldName: string, value: string}>}
+   * @throws {Error}
+   */
+  async regenerateCharacterField(payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#generatorPath(WorldsApi.Generator.CharacterField), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async generateEncounterConfig(payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#generatorPath(WorldsApi.Generator.EncounterConfig), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Array<object>>}
+   * @throws {Error}
+   */
+  async generateGlossary(payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#generatorPath(WorldsApi.Generator.Glossary), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async generateOpening(payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#generatorPath(WorldsApi.Generator.Opening), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async generateCampaignEncounterConfig(campaignId, payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      this.#campaignGeneratorPath(campaignId, WorldsApi.Generator.EncounterConfig),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Array<object>>}
+   * @throws {Error}
+   */
+  async generateCampaignEncounterNpcs(campaignId, payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      this.#campaignGeneratorPath(campaignId, WorldsApi.Generator.EncounterNpcs),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} [payload]
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Array<object>>}
+   * @throws {Error}
+   */
+  async generateCampaignGlossary(campaignId, payload = {}, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      this.#campaignGeneratorPath(campaignId, WorldsApi.Generator.Glossary),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} action
+   * @returns {string}
+   */
+  #generatorPath(action) {
+    return `/api/${WorldsApi.Generator.Segment}/${action}`;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} action
+   * @returns {string}
+   */
+  #campaignGeneratorPath(campaignId, action) {
+    return `/api/campaigns/${encodeURIComponent(campaignId)}/${WorldsApi.Generator.Segment}/${action}`;
   }
 
   /**

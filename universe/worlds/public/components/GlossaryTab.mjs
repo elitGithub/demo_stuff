@@ -7,6 +7,11 @@ export class GlossaryTab {
   static #MaxAliases = 20;
   static #MaxDefinitionLength = 1000;
   static #DefinitionRows = 3;
+  static #GuidanceRows = 2;
+  static #MinGenerateCount = 1;
+  static #MaxGenerateCount = 15;
+  static #DefaultGenerateCount = 5;
+  static #DigitsPattern = /^\d+$/;
   static #EmptyPage = Object.freeze({
     items: Object.freeze([]),
     total: 0,
@@ -19,6 +24,19 @@ export class GlossaryTab {
   static #Ids = Object.freeze({
     SearchInput: 'glossary-search-input',
     AddToggle: 'glossary-add-toggle',
+    GenerateToggle: 'glossary-generate-toggle',
+    GenerateForm: 'glossary-generate-form',
+    GenerateGuidance: 'glossary-generate-guidance',
+    GenerateCount: 'glossary-generate-count',
+    GenerateModel: 'glossary-generate-model',
+    GenerateCancel: 'glossary-generate-cancel',
+    GenerateSubmit: 'glossary-generate-submit',
+    PreviewList: 'glossary-preview-list',
+    PreviewCardPrefix: 'glossary-preview-card-',
+    PreviewAddPrefix: 'glossary-preview-add-',
+    PreviewDiscardPrefix: 'glossary-preview-discard-',
+    PreviewClear: 'glossary-preview-clear',
+    PreviewAddAll: 'glossary-preview-add-all',
     AddForm: 'glossary-add-form',
     AddTerm: 'glossary-add-term',
     AddAliases: 'glossary-add-aliases',
@@ -38,14 +56,19 @@ export class GlossaryTab {
   static #Css = Object.freeze({
     Section: 'inspector-section',
     Header: 'section-header',
+    HeaderActions: 'header-actions',
     Title: 'section-title',
     SplitRow: 'action-row-split',
+    GridTwo: 'form-grid-two',
     FieldGroup: 'field-group',
     FieldLabel: 'field-label',
     FieldControl: 'field-control',
     RequiredMarker: 'required-marker',
     CheckboxRow: 'checkbox-row',
     FormBox: 'lorebook-form',
+    GeneratorPanel: 'generator-panel',
+    PreviewList: 'generator-preview-list',
+    PreviewCard: 'generator-preview-card',
     InlineEditor: 'inline-editor',
     List: 'card-list',
     Card: 'item-card',
@@ -80,11 +103,26 @@ export class GlossaryTab {
     Create: 'onCreateGlossaryEntry',
     Update: 'onUpdateGlossaryEntry',
     RequestDelete: 'onRequestDeleteGlossaryEntry',
+    Generate: 'onGenerateEntries',
   });
 
   static #Text = Object.freeze({
     Title: 'Glossary',
     AddEntry: 'Add Entry',
+    GenerateEntries: 'Generate Entries',
+    GuidanceLabel: 'Guidance (optional)',
+    GuidancePlaceholder: 'Topics, factions, magic rules, or locations to cover',
+    CountLabel: 'Count',
+    ModelOverrideLabel: 'Model override (optional)',
+    ModelOverridePlaceholder: 'Default: Director model',
+    Generate: 'Generate',
+    Generating: 'Generating...',
+    PreviewHeading: 'Generated Glossary Preview',
+    Add: 'Add',
+    Adding: 'Adding...',
+    Discard: 'Discard',
+    AddAll: 'Add All',
+    ClearPreview: 'Clear Preview',
     SearchPlaceholder: 'Search term, alias, or definition...',
     Search: 'Search',
     Clear: 'Clear',
@@ -115,6 +153,7 @@ export class GlossaryTab {
     DocumentRef: 'documentRef must be an object or null.',
     Callbacks: 'callbacks must be an object.',
     RequestRender: 'requestRender must be a function.',
+    GenerateCountInvalid: `Count must be an integer between ${GlossaryTab.#MinGenerateCount} and ${GlossaryTab.#MaxGenerateCount}.`,
     QueryTooLong: `Search text must be ${GlossaryTab.#MaxQueryLength} characters or fewer.`,
     QueryControlChar: 'Search text must not contain control characters.',
     TermRequired: 'Term is required.',
@@ -180,6 +219,24 @@ export class GlossaryTab {
   #editDraft = GlossaryTab.#emptyDraft();
   #editSaving = false;
   #editError = GlossaryTab.#Empty;
+  #generateOpen = false;
+  #generateDraft = GlossaryTab.#emptyGenerateDraft();
+  #generating = false;
+  #generateError = GlossaryTab.#Empty;
+  #generatePreview = [];
+  #previewBusyIndex = null;
+  #previewAddingAll = false;
+
+  /**
+   * @returns {{guidance: string, count: string, modelOverride: string}}
+   */
+  static #emptyGenerateDraft() {
+    return {
+      guidance: GlossaryTab.#Empty,
+      count: String(GlossaryTab.#DefaultGenerateCount),
+      modelOverride: GlossaryTab.#Empty,
+    };
+  }
 
   /**
    * @returns {{term: string, aliasesText: string, definition: string, alwaysActive: boolean}}
@@ -241,6 +298,13 @@ export class GlossaryTab {
     this.#editDraft = GlossaryTab.#emptyDraft();
     this.#editSaving = false;
     this.#editError = GlossaryTab.#Empty;
+    this.#generateOpen = false;
+    this.#generateDraft = GlossaryTab.#emptyGenerateDraft();
+    this.#generating = false;
+    this.#generateError = GlossaryTab.#Empty;
+    this.#generatePreview = [];
+    this.#previewBusyIndex = null;
+    this.#previewAddingAll = false;
     this.#requestRender();
   }
 
@@ -314,8 +378,28 @@ export class GlossaryTab {
       : GlossaryTab.#Text.Title;
     header.append(title);
 
+    const headerActions = this.#documentRef.createElement('div');
+    headerActions.className = GlossaryTab.#Css.HeaderActions;
+    const canGenerate = typeof this.#callbacks[GlossaryTab.#Callback.Generate] === 'function';
+    if (canGenerate && !this.#generateOpen) {
+      headerActions.append(
+        this.#buildButton(GlossaryTab.#Text.GenerateEntries, {
+          id: GlossaryTab.#Ids.GenerateToggle,
+          variant: GlossaryTab.#Variant.Secondary,
+          compact: true,
+          disabled: this.#generating || this.#previewAddingAll,
+          onClick: () => {
+            this.#generateOpen = true;
+            this.#generateError = GlossaryTab.#Empty;
+            this.#addOpen = false;
+            this.#editingId = null;
+            this.#requestRender(GlossaryTab.#Ids.GenerateGuidance);
+          },
+        }),
+      );
+    }
     if (!this.#addOpen) {
-      header.append(
+      headerActions.append(
         this.#buildButton(GlossaryTab.#Text.AddEntry, {
           id: GlossaryTab.#Ids.AddToggle,
           variant: GlossaryTab.#Variant.Primary,
@@ -325,10 +409,14 @@ export class GlossaryTab {
             this.#addDraft = GlossaryTab.#emptyDraft();
             this.#addError = GlossaryTab.#Empty;
             this.#editingId = null;
+            this.#generateOpen = false;
             this.#requestRender(GlossaryTab.#Ids.AddTerm);
           },
         }),
       );
+    }
+    if (headerActions.children.length > 0) {
+      header.append(headerActions);
     }
     section.append(header);
 
@@ -396,6 +484,312 @@ export class GlossaryTab {
 
     if (this.#error.length > 0) {
       section.append(this.#buildAlert(this.#error, GlossaryTab.#Css.AlertDanger, true));
+    }
+
+    if (canGenerate && (this.#generateOpen || this.#generatePreview.length > 0)) {
+      const panel = this.#documentRef.createElement('div');
+      panel.className = GlossaryTab.#Css.GeneratorPanel;
+      const isBusy = this.#generating || this.#previewAddingAll || this.#previewBusyIndex !== null;
+
+      if (this.#generateOpen) {
+        const form = this.#documentRef.createElement('form');
+        form.id = GlossaryTab.#Ids.GenerateForm;
+        form.className = GlossaryTab.#Css.FormBox;
+        form.noValidate = true;
+
+        const guidanceArea = this.#documentRef.createElement('textarea');
+        guidanceArea.id = GlossaryTab.#Ids.GenerateGuidance;
+        guidanceArea.className = GlossaryTab.#Css.FieldControl;
+        guidanceArea.rows = GlossaryTab.#GuidanceRows;
+        guidanceArea.placeholder = GlossaryTab.#Text.GuidancePlaceholder;
+        guidanceArea.value = this.#generateDraft.guidance;
+        guidanceArea.disabled = isBusy;
+        guidanceArea.addEventListener(GlossaryTab.#Event.Input, () => {
+          this.#generateDraft.guidance = guidanceArea.value;
+        });
+        form.append(this.#buildField(GlossaryTab.#Text.GuidanceLabel, guidanceArea));
+
+        const optionsGrid = this.#documentRef.createElement('div');
+        optionsGrid.className = GlossaryTab.#Css.GridTwo;
+
+        const countInput = this.#documentRef.createElement('input');
+        countInput.id = GlossaryTab.#Ids.GenerateCount;
+        countInput.type = 'number';
+        countInput.min = String(GlossaryTab.#MinGenerateCount);
+        countInput.max = String(GlossaryTab.#MaxGenerateCount);
+        countInput.step = '1';
+        countInput.className = GlossaryTab.#Css.FieldControl;
+        countInput.value = this.#generateDraft.count;
+        countInput.disabled = isBusy;
+        countInput.addEventListener(GlossaryTab.#Event.Input, () => {
+          this.#generateDraft.count = countInput.value;
+        });
+        optionsGrid.append(this.#buildField(GlossaryTab.#Text.CountLabel, countInput));
+
+        const modelInput = this.#documentRef.createElement('input');
+        modelInput.id = GlossaryTab.#Ids.GenerateModel;
+        modelInput.type = 'text';
+        modelInput.className = GlossaryTab.#Css.FieldControl;
+        modelInput.placeholder = GlossaryTab.#Text.ModelOverridePlaceholder;
+        modelInput.value = this.#generateDraft.modelOverride;
+        modelInput.disabled = isBusy;
+        modelInput.addEventListener(GlossaryTab.#Event.Input, () => {
+          this.#generateDraft.modelOverride = modelInput.value;
+        });
+        optionsGrid.append(this.#buildField(GlossaryTab.#Text.ModelOverrideLabel, modelInput));
+        form.append(optionsGrid);
+
+        if (this.#generateError.length > 0) {
+          form.append(this.#buildAlert(this.#generateError, GlossaryTab.#Css.AlertDanger, true));
+        }
+
+        const actions = this.#documentRef.createElement('div');
+        actions.className = GlossaryTab.#Css.Actions;
+        actions.append(
+          this.#buildButton(GlossaryTab.#Text.Cancel, {
+            id: GlossaryTab.#Ids.GenerateCancel,
+            variant: GlossaryTab.#Variant.Secondary,
+            compact: true,
+            disabled: isBusy,
+            onClick: () => {
+              this.#generateOpen = false;
+              this.#generateError = GlossaryTab.#Empty;
+              this.#requestRender(GlossaryTab.#Ids.GenerateToggle);
+            },
+          }),
+          this.#buildButton(GlossaryTab.#Text.Generate, {
+            id: GlossaryTab.#Ids.GenerateSubmit,
+            variant: GlossaryTab.#Variant.Primary,
+            compact: true,
+            type: 'submit',
+            busy: this.#generating,
+            busyLabel: GlossaryTab.#Text.Generating,
+            disabled: isBusy && !this.#generating,
+          }),
+        );
+        form.append(actions);
+
+        form.addEventListener(GlossaryTab.#Event.Submit, async (event) => {
+          event.preventDefault();
+          if (isBusy) {
+            return;
+          }
+          const trimmedCount = this.#generateDraft.count.trim();
+          const parsedCount = Number.parseInt(trimmedCount, 10);
+          if (
+            !GlossaryTab.#DigitsPattern.test(trimmedCount) ||
+            !Number.isSafeInteger(parsedCount) ||
+            parsedCount < GlossaryTab.#MinGenerateCount ||
+            parsedCount > GlossaryTab.#MaxGenerateCount
+          ) {
+            this.#generateError = GlossaryTab.#Errors.GenerateCountInvalid;
+            this.#requestRender(GlossaryTab.#Ids.GenerateCount);
+            return;
+          }
+
+          const version = this.#campaignVersion;
+          this.#generating = true;
+          this.#generateError = GlossaryTab.#Empty;
+          this.#requestRender(GlossaryTab.#Ids.GenerateSubmit);
+          try {
+            const trimmedModel = this.#generateDraft.modelOverride.trim();
+            const generated = await this.#callbacks[GlossaryTab.#Callback.Generate]({
+              guidance: this.#generateDraft.guidance.trim(),
+              count: parsedCount,
+              modelOverride: trimmedModel.length > 0 ? trimmedModel : null,
+            });
+            if (version !== this.#campaignVersion) {
+              return;
+            }
+            this.#generatePreview = Array.isArray(generated) ? generated.map((item) => ({ ...item })) : [];
+          } catch (genError) {
+            if (version !== this.#campaignVersion) {
+              return;
+            }
+            this.#generateError = genError instanceof Error ? genError.message : String(genError);
+          } finally {
+            if (version === this.#campaignVersion) {
+              this.#generating = false;
+              this.#requestRender();
+            }
+          }
+        });
+
+        panel.append(form);
+      }
+
+      if (this.#generatePreview.length > 0) {
+        if (!this.#generateOpen && this.#generateError.length > 0) {
+          panel.append(this.#buildAlert(this.#generateError, GlossaryTab.#Css.AlertDanger, true));
+        }
+        const previewHeader = this.#documentRef.createElement('div');
+        previewHeader.className = GlossaryTab.#Css.Header;
+        const previewTitle = this.#documentRef.createElement('span');
+        previewTitle.className = GlossaryTab.#Css.FieldLabel;
+        previewTitle.textContent = GlossaryTab.#Format.countedTitle(
+          GlossaryTab.#Text.PreviewHeading,
+          this.#generatePreview.length,
+        );
+        previewHeader.append(previewTitle);
+        panel.append(previewHeader);
+
+        const previewList = this.#documentRef.createElement('div');
+        previewList.id = GlossaryTab.#Ids.PreviewList;
+        previewList.className = GlossaryTab.#Css.PreviewList;
+
+        for (let previewIndex = 0; previewIndex < this.#generatePreview.length; previewIndex += 1) {
+          const entry = this.#generatePreview[previewIndex];
+          const card = this.#documentRef.createElement('div');
+          card.id = `${GlossaryTab.#Ids.PreviewCardPrefix}${previewIndex}`;
+          card.className = GlossaryTab.#Css.PreviewCard;
+
+          const headRow = this.#documentRef.createElement('div');
+          headRow.className = GlossaryTab.#Css.CardRow;
+          const termEl = this.#documentRef.createElement('span');
+          termEl.className = GlossaryTab.#Css.CardTitle;
+          termEl.textContent = entry.term;
+          const badge = this.#documentRef.createElement('span');
+          badge.className = entry.alwaysActive ? GlossaryTab.#Css.PillSuccess : GlossaryTab.#Css.PillDefault;
+          badge.textContent = entry.alwaysActive
+            ? GlossaryTab.#Text.AlwaysBadge
+            : GlossaryTab.#Text.OnMentionBadge;
+          headRow.append(termEl, badge);
+          card.append(headRow);
+
+          if (Array.isArray(entry.aliases) && entry.aliases.length > 0) {
+            card.append(
+              this.#buildMeta(`${GlossaryTab.#Text.AliasesPrefix}${entry.aliases.join(GlossaryTab.#JoinSeparator)}`),
+            );
+          }
+
+          const defEl = this.#documentRef.createElement('p');
+          defEl.className = GlossaryTab.#Css.Copy;
+          defEl.textContent = entry.definition;
+          card.append(defEl);
+
+          const rowBusy = this.#previewBusyIndex === previewIndex;
+          const cardActions = this.#documentRef.createElement('div');
+          cardActions.className = GlossaryTab.#Css.Actions;
+          cardActions.append(
+            this.#buildButton(GlossaryTab.#Text.Discard, {
+              id: `${GlossaryTab.#Ids.PreviewDiscardPrefix}${previewIndex}`,
+              variant: GlossaryTab.#Variant.Ghost,
+              compact: true,
+              disabled: isBusy,
+              onClick: () => {
+                this.#generatePreview.splice(previewIndex, 1);
+                this.#generateError = GlossaryTab.#Empty;
+                this.#requestRender();
+              },
+            }),
+            this.#buildButton(GlossaryTab.#Text.Add, {
+              id: `${GlossaryTab.#Ids.PreviewAddPrefix}${previewIndex}`,
+              variant: GlossaryTab.#Variant.Primary,
+              compact: true,
+              busy: rowBusy,
+              busyLabel: GlossaryTab.#Text.Adding,
+              disabled: isBusy && !rowBusy,
+              onClick: async () => {
+                if (isBusy) {
+                  return;
+                }
+                const version = this.#campaignVersion;
+                this.#previewBusyIndex = previewIndex;
+                this.#generateError = GlossaryTab.#Empty;
+                this.#requestRender();
+                try {
+                  await this.#callbacks[GlossaryTab.#Callback.Create]({
+                    term: entry.term,
+                    aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
+                    definition: entry.definition,
+                    alwaysActive: Boolean(entry.alwaysActive),
+                  });
+                  if (version !== this.#campaignVersion) {
+                    return;
+                  }
+                  this.#generatePreview.splice(previewIndex, 1);
+                } catch (addError) {
+                  if (version !== this.#campaignVersion) {
+                    return;
+                  }
+                  this.#generateError = addError instanceof Error ? addError.message : String(addError);
+                } finally {
+                  if (version === this.#campaignVersion) {
+                    this.#previewBusyIndex = null;
+                    this.#requestRender();
+                  }
+                }
+              },
+            }),
+          );
+          card.append(cardActions);
+          previewList.append(card);
+        }
+
+        panel.append(previewList);
+
+        const bulkActions = this.#documentRef.createElement('div');
+        bulkActions.className = GlossaryTab.#Css.Actions;
+        bulkActions.append(
+          this.#buildButton(GlossaryTab.#Text.ClearPreview, {
+            id: GlossaryTab.#Ids.PreviewClear,
+            variant: GlossaryTab.#Variant.Secondary,
+            compact: true,
+            disabled: isBusy,
+            onClick: () => {
+              this.#generatePreview = [];
+              this.#generateError = GlossaryTab.#Empty;
+              this.#requestRender();
+            },
+          }),
+          this.#buildButton(GlossaryTab.#Text.AddAll, {
+            id: GlossaryTab.#Ids.PreviewAddAll,
+            variant: GlossaryTab.#Variant.Primary,
+            compact: true,
+            busy: this.#previewAddingAll,
+            busyLabel: GlossaryTab.#Text.Adding,
+            disabled: isBusy && !this.#previewAddingAll,
+            onClick: async () => {
+              if (isBusy) {
+                return;
+              }
+              const version = this.#campaignVersion;
+              this.#previewAddingAll = true;
+              this.#generateError = GlossaryTab.#Empty;
+              this.#requestRender();
+              try {
+                while (this.#generatePreview.length > 0) {
+                  const nextEntry = this.#generatePreview[0];
+                  await this.#callbacks[GlossaryTab.#Callback.Create]({
+                    term: nextEntry.term,
+                    aliases: Array.isArray(nextEntry.aliases) ? nextEntry.aliases : [],
+                    definition: nextEntry.definition,
+                    alwaysActive: Boolean(nextEntry.alwaysActive),
+                  });
+                  if (version !== this.#campaignVersion) {
+                    return;
+                  }
+                  this.#generatePreview.shift();
+                }
+                this.#generateOpen = false;
+              } catch (addAllError) {
+                if (version !== this.#campaignVersion) {
+                  return;
+                }
+                this.#generateError = addAllError instanceof Error ? addAllError.message : String(addAllError);
+              } finally {
+                if (version === this.#campaignVersion) {
+                  this.#previewAddingAll = false;
+                  this.#requestRender();
+                }
+              }
+            },
+          }),
+        );
+        panel.append(bulkActions);
+      }
+
+      section.append(panel);
     }
 
     if (this.#addOpen) {

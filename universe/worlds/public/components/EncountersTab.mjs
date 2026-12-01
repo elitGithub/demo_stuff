@@ -20,6 +20,7 @@ export class EncountersTab {
   static #MaxNpcStatusLength = 300;
   static #RegionRows = 3;
   static #AppearanceRows = 2;
+  static #PromptRows = 2;
   static #DigitsPattern = /^\d+$/;
   static #ForbiddenPattern = /[\p{Cc}<>]/u;
 
@@ -48,6 +49,15 @@ export class EncountersTab {
 
   static #Ids = Object.freeze({
     ConfigForm: 'encounters-config-form',
+    DeriveToggle: 'encounters-derive-toggle',
+    DeriveForm: 'encounters-derive-form',
+    DerivePrompt: 'encounters-derive-prompt',
+    DeriveModel: 'encounters-derive-model',
+    DeriveCancel: 'encounters-derive-cancel',
+    DeriveSubmit: 'encounters-derive-submit',
+    DerivePreview: 'encounters-derive-preview',
+    DerivePreviewCancel: 'encounters-derive-preview-cancel',
+    DerivePreviewApply: 'encounters-derive-preview-apply',
     ForcedRelationInput: 'encounters-forced-relation',
     ForcedPresetPrefix: 'encounters-forced-preset-',
     ForcedClear: 'encounters-forced-clear',
@@ -65,6 +75,17 @@ export class EncountersTab {
     AddNpcToggle: 'encounters-add-npc-toggle',
     AddNpcForm: 'encounters-add-npc-form',
     AddNpcPrefix: 'encounters-add-npc-',
+    GenerateNpcsToggle: 'encounters-generate-npcs-toggle',
+    GenerateNpcsForm: 'encounters-generate-npcs-form',
+    GenerateNpcsPrompt: 'encounters-generate-npcs-prompt',
+    GenerateNpcsModel: 'encounters-generate-npcs-model',
+    GenerateNpcsCancel: 'encounters-generate-npcs-cancel',
+    GenerateNpcsSubmit: 'encounters-generate-npcs-submit',
+    PreviewNpcCardPrefix: 'encounters-preview-npc-',
+    PreviewNpcFieldPrefix: 'encounters-preview-npc-field-',
+    PreviewNpcDiscardPrefix: 'encounters-preview-npc-discard-',
+    PreviewNpcsCancel: 'encounters-preview-npcs-cancel',
+    PreviewNpcsAdd: 'encounters-preview-npcs-add',
     EditNpcFormPrefix: 'encounter-npc-edit-form-',
     EditNpcPrefix: 'encounter-npc-edit-field-',
     ActiveCardPrefix: 'encounter-npc-card-',
@@ -82,6 +103,7 @@ export class EncountersTab {
     Wrapper: 'encounters-tab',
     Section: 'inspector-section',
     Header: 'section-header',
+    HeaderActions: 'header-actions',
     Title: 'section-title',
     FieldGroup: 'field-group',
     FieldLabel: 'field-label',
@@ -94,6 +116,9 @@ export class EncountersTab {
     WeightedRow: 'weighted-row',
     WeightInput: 'field-control weighted-weight-input',
     FormBox: 'lorebook-form',
+    GeneratorPanel: 'generator-panel',
+    PreviewList: 'generator-preview-list',
+    PreviewCard: 'generator-preview-card',
     InlineEditor: 'inline-editor',
     List: 'card-list',
     Card: 'item-card',
@@ -137,10 +162,35 @@ export class EncountersTab {
     CreateNpc: 'onCreateEncounterNpc',
     UpdateNpc: 'onUpdateEncounterNpc',
     RequestDeleteNpc: 'onRequestDeleteEncounterNpc',
+    DeriveConfig: 'onDeriveConfig',
+    GenerateNpcs: 'onGenerateNpcs',
   });
 
   static #Text = Object.freeze({
     ConfigTitle: 'Demographics, Forced Relation & Odds',
+    DeriveFromRegion: 'Derive from Region Prompt',
+    RegionPromptLabel: 'Region prompt',
+    RegionPromptPlaceholder: 'Describe demographics, customs, hostility/warmth, and group sizes',
+    ModelOverrideLabel: 'Model override (optional)',
+    ModelOverridePlaceholder: 'Default: Director model',
+    Derive: 'Derive',
+    Deriving: 'Deriving...',
+    DerivePreviewTitle: 'Derived Encounter Config Preview',
+    Apply: 'Apply',
+    Applying: 'Applying...',
+    RollGenerateNpcs: 'Roll & Generate NPC(s)',
+    CustomPromptLabel: 'Custom prompt (optional)',
+    CustomPromptPlaceholder: 'Leave blank to roll from Demographics & Odds weights',
+    RollAndGenerate: 'Roll & Generate',
+    Generating: 'Generating...',
+    NpcPreviewTitle: 'Generated Encounter NPC Preview',
+    Discard: 'Discard',
+    AddToScene: 'Add to Scene',
+    Adding: 'Adding...',
+    GroupSizePrefix: 'Group size: ',
+    ForcedRelationPrefix: 'Forced relation: ',
+    RegionNotesPrefix: 'Region notes: ',
+    NoneLabel: '(none)',
     ForcedRelationLabel: 'Forced encounter relation',
     ForcedRelationPlaceholder: 'Optional baseline attitude for new encounters',
     Clear: 'Clear',
@@ -300,17 +350,40 @@ export class EncountersTab {
   #editDraft = EncountersTab.#emptyNpcDraft(false);
   #editSaving = false;
   #editError = EncountersTab.#Empty;
+  #deriveOpen = false;
+  #deriveDraft = EncountersTab.#emptyPromptDraft();
+  #deriving = false;
+  #deriveApplying = false;
+  #deriveError = EncountersTab.#Empty;
+  #derivedPreview = null;
+  #npcGenOpen = false;
+  #npcGenDraft = EncountersTab.#emptyPromptDraft();
+  #npcGenerating = false;
+  #npcPreviewSaving = false;
+  #npcGenError = EncountersTab.#Empty;
+  #npcPreviewList = [];
 
   /**
-   * @param {object | null} campaign
+   * @returns {{prompt: string, modelOverride: string}}
+   */
+  static #emptyPromptDraft() {
+    return {
+      prompt: EncountersTab.#Empty,
+      modelOverride: EncountersTab.#Empty,
+    };
+  }
+
+  /**
+   * @param {object | null} config
+   * @param {string} publicOdds
+   * @param {string} privateOdds
    * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, groupSizeMin: string, groupSizeMax: string, regionNotes: string, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
    */
-  static #draftFromCampaign(campaign) {
-    const config = campaign?.encounterConfig ?? null;
+  static #draftFromConfig(config, publicOdds, privateOdds) {
     const draft = {
       forcedRelation: typeof config?.forcedRelation === 'string' ? config.forcedRelation : EncountersTab.#Empty,
-      publicOdds: String(campaign?.encounterPublicOdds ?? EncountersTab.#DefaultPublicOdds),
-      privateOdds: String(campaign?.encounterPrivateOdds ?? EncountersTab.#DefaultPrivateOdds),
+      publicOdds,
+      privateOdds,
       groupSizeMin: String(config?.groupSizeMin ?? EncountersTab.#DefaultGroupSizeMin),
       groupSizeMax: String(config?.groupSizeMax ?? EncountersTab.#DefaultGroupSizeMax),
       regionNotes: typeof config?.regionNotes === 'string' ? config.regionNotes : EncountersTab.#Empty,
@@ -327,6 +400,18 @@ export class EncountersTab {
       }));
     }
     return draft;
+  }
+
+  /**
+   * @param {object | null} campaign
+   * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, groupSizeMin: string, groupSizeMax: string, regionNotes: string, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
+   */
+  static #draftFromCampaign(campaign) {
+    return EncountersTab.#draftFromConfig(
+      campaign?.encounterConfig ?? null,
+      String(campaign?.encounterPublicOdds ?? EncountersTab.#DefaultPublicOdds),
+      String(campaign?.encounterPrivateOdds ?? EncountersTab.#DefaultPrivateOdds),
+    );
   }
 
   /**
@@ -400,6 +485,18 @@ export class EncountersTab {
       this.#editDraft = EncountersTab.#emptyNpcDraft(false);
       this.#editSaving = false;
       this.#editError = EncountersTab.#Empty;
+      this.#deriveOpen = false;
+      this.#deriveDraft = EncountersTab.#emptyPromptDraft();
+      this.#deriving = false;
+      this.#deriveApplying = false;
+      this.#deriveError = EncountersTab.#Empty;
+      this.#derivedPreview = null;
+      this.#npcGenOpen = false;
+      this.#npcGenDraft = EncountersTab.#emptyPromptDraft();
+      this.#npcGenerating = false;
+      this.#npcPreviewSaving = false;
+      this.#npcGenError = EncountersTab.#Empty;
+      this.#npcPreviewList = [];
     }
     if (resetDraft || previousId !== nextId) {
       this.#configDraft = EncountersTab.#draftFromCampaign(campaign);
@@ -498,15 +595,211 @@ export class EncountersTab {
     const wrapper = this.#documentRef.createElement('div');
     wrapper.className = EncountersTab.#Css.Wrapper;
 
-    const configForm = this.#documentRef.createElement('form');
-    configForm.id = EncountersTab.#Ids.ConfigForm;
-    configForm.className = EncountersTab.#Css.Section;
-    configForm.noValidate = true;
+    const configSection = this.#documentRef.createElement('section');
+    configSection.className = EncountersTab.#Css.Section;
 
+    const configHeader = this.#documentRef.createElement('div');
+    configHeader.className = EncountersTab.#Css.Header;
     const configTitle = this.#documentRef.createElement('h3');
     configTitle.className = EncountersTab.#Css.Title;
     configTitle.textContent = EncountersTab.#Text.ConfigTitle;
-    configForm.append(configTitle);
+    configHeader.append(configTitle);
+    const canDerive = typeof this.#callbacks[EncountersTab.#Callback.DeriveConfig] === 'function';
+    if (canDerive && !this.#deriveOpen) {
+      configHeader.append(
+        this.#buildButton(EncountersTab.#Text.DeriveFromRegion, {
+          id: EncountersTab.#Ids.DeriveToggle,
+          variant: EncountersTab.#Variant.Secondary,
+          compact: true,
+          disabled: this.#deriving || this.#deriveApplying || this.#configSaving,
+          onClick: () => {
+            this.#deriveOpen = true;
+            this.#deriveError = EncountersTab.#Empty;
+            this.#requestRender(EncountersTab.#Ids.DerivePrompt);
+          },
+        }),
+      );
+    }
+    configSection.append(configHeader);
+
+    if (canDerive && (this.#deriveOpen || this.#derivedPreview !== null)) {
+      const panel = this.#documentRef.createElement('div');
+      panel.className = EncountersTab.#Css.GeneratorPanel;
+      const isBusy = this.#deriving || this.#deriveApplying;
+
+      if (this.#deriveOpen) {
+        panel.append(
+          this.#buildGeneratorPromptForm({
+            formId: EncountersTab.#Ids.DeriveForm,
+            promptId: EncountersTab.#Ids.DerivePrompt,
+            promptLabel: EncountersTab.#Text.RegionPromptLabel,
+            promptPlaceholder: EncountersTab.#Text.RegionPromptPlaceholder,
+            modelId: EncountersTab.#Ids.DeriveModel,
+            draft: this.#deriveDraft,
+            busy: isBusy,
+            generating: this.#deriving,
+            error: this.#deriveError,
+            cancelId: EncountersTab.#Ids.DeriveCancel,
+            submitId: EncountersTab.#Ids.DeriveSubmit,
+            submitLabel: EncountersTab.#Text.Derive,
+            busyLabel: EncountersTab.#Text.Deriving,
+            onCancel: () => {
+              this.#deriveOpen = false;
+              this.#deriveError = EncountersTab.#Empty;
+              this.#requestRender(EncountersTab.#Ids.DeriveToggle);
+            },
+            onSubmit: async () => {
+              if (isBusy) {
+                return;
+              }
+              const version = this.#campaignVersion;
+              this.#deriving = true;
+              this.#deriveError = EncountersTab.#Empty;
+              this.#requestRender(EncountersTab.#Ids.DeriveSubmit);
+              try {
+                const trimmedModel = this.#deriveDraft.modelOverride.trim();
+                const derived = await this.#callbacks[EncountersTab.#Callback.DeriveConfig]({
+                  regionPrompt: this.#deriveDraft.prompt.trim(),
+                  modelOverride: trimmedModel.length > 0 ? trimmedModel : null,
+                });
+                if (version !== this.#campaignVersion) {
+                  return;
+                }
+                this.#derivedPreview = derived;
+              } catch (deriveError) {
+                if (version !== this.#campaignVersion) {
+                  return;
+                }
+                this.#deriveError = deriveError instanceof Error ? deriveError.message : String(deriveError);
+              } finally {
+                if (version === this.#campaignVersion) {
+                  this.#deriving = false;
+                  this.#requestRender();
+                }
+              }
+            },
+          }),
+        );
+      }
+
+      if (this.#derivedPreview !== null) {
+        if (!this.#deriveOpen && this.#deriveError.length > 0) {
+          panel.append(this.#buildAlert(this.#deriveError, EncountersTab.#Css.AlertDanger, true));
+        }
+        const previewCard = this.#documentRef.createElement('div');
+        previewCard.id = EncountersTab.#Ids.DerivePreview;
+        previewCard.className = EncountersTab.#Css.PreviewCard;
+
+        const previewTitle = this.#documentRef.createElement('div');
+        previewTitle.className = EncountersTab.#Css.CardTitle;
+        previewTitle.textContent = EncountersTab.#Text.DerivePreviewTitle;
+        previewCard.append(previewTitle);
+
+        const forcedText = typeof this.#derivedPreview.forcedRelation === 'string' && this.#derivedPreview.forcedRelation.length > 0
+          ? this.#derivedPreview.forcedRelation
+          : EncountersTab.#Text.NoneLabel;
+        previewCard.append(this.#buildMeta(`${EncountersTab.#Text.ForcedRelationPrefix}${forcedText}`));
+        previewCard.append(
+          this.#buildMeta(
+            `${EncountersTab.#Text.GroupSizePrefix}${this.#derivedPreview.groupSizeMin}-${this.#derivedPreview.groupSizeMax}`,
+          ),
+        );
+
+        for (const group of EncountersTab.#WeightedGroups) {
+          const rows = Array.isArray(this.#derivedPreview[group.key]) ? this.#derivedPreview[group.key] : [];
+          const formatted = rows.length > 0
+            ? rows.map((row) => `${row.label} (${row.weight})`).join(', ')
+            : EncountersTab.#Text.NoneLabel;
+          previewCard.append(this.#buildMeta(`${group.label}: ${formatted}`));
+        }
+
+        if (typeof this.#derivedPreview.regionNotes === 'string' && this.#derivedPreview.regionNotes.length > 0) {
+          previewCard.append(this.#buildMeta(`${EncountersTab.#Text.RegionNotesPrefix}${this.#derivedPreview.regionNotes}`));
+        }
+
+        const previewActions = this.#documentRef.createElement('div');
+        previewActions.className = EncountersTab.#Css.Actions;
+        previewActions.append(
+          this.#buildButton(EncountersTab.#Text.Cancel, {
+            id: EncountersTab.#Ids.DerivePreviewCancel,
+            variant: EncountersTab.#Variant.Secondary,
+            compact: true,
+            disabled: isBusy,
+            onClick: () => {
+              this.#derivedPreview = null;
+              this.#deriveError = EncountersTab.#Empty;
+              this.#requestRender();
+            },
+          }),
+          this.#buildButton(EncountersTab.#Text.Apply, {
+            id: EncountersTab.#Ids.DerivePreviewApply,
+            variant: EncountersTab.#Variant.Primary,
+            compact: true,
+            busy: this.#deriveApplying,
+            busyLabel: EncountersTab.#Text.Applying,
+            disabled: isBusy && !this.#deriveApplying,
+            onClick: async () => {
+              if (isBusy || this.#derivedPreview === null) {
+                return;
+              }
+              const publicOddsText = this.#configDraft.publicOdds.trim();
+              const parsedPublic = Number.parseInt(publicOddsText, 10);
+              const publicOdds = EncountersTab.#DigitsPattern.test(publicOddsText) && Number.isSafeInteger(parsedPublic) && parsedPublic >= 0
+                ? parsedPublic
+                : (this.#campaign?.encounterPublicOdds ?? EncountersTab.#DefaultPublicOdds);
+              const privateOddsText = this.#configDraft.privateOdds.trim();
+              const parsedPrivate = Number.parseInt(privateOddsText, 10);
+              const privateOdds = EncountersTab.#DigitsPattern.test(privateOddsText) && Number.isSafeInteger(parsedPrivate) && parsedPrivate >= 0
+                ? parsedPrivate
+                : (this.#campaign?.encounterPrivateOdds ?? EncountersTab.#DefaultPrivateOdds);
+
+              const appliedConfig = this.#derivedPreview;
+              const version = this.#campaignVersion;
+              this.#deriveApplying = true;
+              this.#deriveError = EncountersTab.#Empty;
+              this.#requestRender(EncountersTab.#Ids.DerivePreviewApply);
+              try {
+                await this.#callbacks[EncountersTab.#Callback.SaveConfig]({
+                  encounterPublicOdds: publicOdds,
+                  encounterPrivateOdds: privateOdds,
+                  encounterConfig: appliedConfig,
+                });
+                if (version !== this.#campaignVersion) {
+                  return;
+                }
+                this.#configDraft = EncountersTab.#draftFromConfig(
+                  appliedConfig,
+                  String(publicOdds),
+                  String(privateOdds),
+                );
+                this.#derivedPreview = null;
+                this.#deriveOpen = false;
+                this.#configSuccess = EncountersTab.#Text.ConfigSaved;
+              } catch (applyError) {
+                if (version !== this.#campaignVersion) {
+                  return;
+                }
+                this.#deriveError = applyError instanceof Error ? applyError.message : String(applyError);
+              } finally {
+                if (version === this.#campaignVersion) {
+                  this.#deriveApplying = false;
+                  this.#requestRender();
+                }
+              }
+            },
+          }),
+        );
+        previewCard.append(previewActions);
+        panel.append(previewCard);
+      }
+
+      configSection.append(panel);
+    }
+
+    const configForm = this.#documentRef.createElement('form');
+    configForm.id = EncountersTab.#Ids.ConfigForm;
+    configForm.className = EncountersTab.#Css.WeightedGroup;
+    configForm.noValidate = true;
 
     const forcedInput = this.#documentRef.createElement('input');
     forcedInput.id = EncountersTab.#Ids.ForcedRelationInput;
@@ -895,7 +1188,8 @@ export class EncountersTab {
         }
       }
     });
-    wrapper.append(configForm);
+    configSection.append(configForm);
+    wrapper.append(configSection);
 
     const activeSection = this.#documentRef.createElement('section');
     activeSection.className = EncountersTab.#Css.Section;
@@ -908,8 +1202,28 @@ export class EncountersTab {
       ? EncountersTab.#Format.countedTitle(EncountersTab.#Text.ActiveTitle, this.#activeNpcs.total)
       : EncountersTab.#Text.ActiveTitle;
     activeHeader.append(activeTitle);
+    const activeHeaderActions = this.#documentRef.createElement('div');
+    activeHeaderActions.className = EncountersTab.#Css.HeaderActions;
+    const canGenerateNpcs = typeof this.#callbacks[EncountersTab.#Callback.GenerateNpcs] === 'function';
+    if (canGenerateNpcs && !this.#npcGenOpen) {
+      activeHeaderActions.append(
+        this.#buildButton(EncountersTab.#Text.RollGenerateNpcs, {
+          id: EncountersTab.#Ids.GenerateNpcsToggle,
+          variant: EncountersTab.#Variant.Secondary,
+          compact: true,
+          disabled: this.#busyNpcId !== null || this.#npcGenerating || this.#npcPreviewSaving,
+          onClick: () => {
+            this.#npcGenOpen = true;
+            this.#npcGenError = EncountersTab.#Empty;
+            this.#addOpen = false;
+            this.#editingNpcId = null;
+            this.#requestRender(EncountersTab.#Ids.GenerateNpcsPrompt);
+          },
+        }),
+      );
+    }
     if (!this.#addOpen) {
-      activeHeader.append(
+      activeHeaderActions.append(
         this.#buildButton(EncountersTab.#Text.AddNpc, {
           id: EncountersTab.#Ids.AddNpcToggle,
           variant: EncountersTab.#Variant.Primary,
@@ -920,15 +1234,272 @@ export class EncountersTab {
             this.#addDraft = EncountersTab.#emptyNpcDraft(true);
             this.#addError = EncountersTab.#Empty;
             this.#editingNpcId = null;
+            this.#npcGenOpen = false;
             this.#requestRender(`${EncountersTab.#Ids.AddNpcPrefix}${EncountersTab.#FieldKey.Name}`);
           },
         }),
       );
     }
+    if (activeHeaderActions.children.length > 0) {
+      activeHeader.append(activeHeaderActions);
+    }
     activeSection.append(activeHeader);
 
     if (this.#npcsError.length > 0) {
       activeSection.append(this.#buildAlert(this.#npcsError, EncountersTab.#Css.AlertDanger, true));
+    }
+
+    if (canGenerateNpcs && (this.#npcGenOpen || this.#npcPreviewList.length > 0)) {
+      const panel = this.#documentRef.createElement('div');
+      panel.className = EncountersTab.#Css.GeneratorPanel;
+      const isBusy = this.#npcGenerating || this.#npcPreviewSaving;
+
+      if (this.#npcGenOpen) {
+        panel.append(
+          this.#buildGeneratorPromptForm({
+            formId: EncountersTab.#Ids.GenerateNpcsForm,
+            promptId: EncountersTab.#Ids.GenerateNpcsPrompt,
+            promptLabel: EncountersTab.#Text.CustomPromptLabel,
+            promptPlaceholder: EncountersTab.#Text.CustomPromptPlaceholder,
+            modelId: EncountersTab.#Ids.GenerateNpcsModel,
+            draft: this.#npcGenDraft,
+            busy: isBusy,
+            generating: this.#npcGenerating,
+            error: this.#npcGenError,
+            cancelId: EncountersTab.#Ids.GenerateNpcsCancel,
+            submitId: EncountersTab.#Ids.GenerateNpcsSubmit,
+            submitLabel: EncountersTab.#Text.RollAndGenerate,
+            busyLabel: EncountersTab.#Text.Generating,
+            onCancel: () => {
+              this.#npcGenOpen = false;
+              this.#npcGenError = EncountersTab.#Empty;
+              this.#requestRender(EncountersTab.#Ids.GenerateNpcsToggle);
+            },
+            onSubmit: async () => {
+              if (isBusy) {
+                return;
+              }
+              const version = this.#campaignVersion;
+              this.#npcGenerating = true;
+              this.#npcGenError = EncountersTab.#Empty;
+              this.#requestRender(EncountersTab.#Ids.GenerateNpcsSubmit);
+              try {
+                const trimmedModel = this.#npcGenDraft.modelOverride.trim();
+                const generatedNpcs = await this.#callbacks[EncountersTab.#Callback.GenerateNpcs]({
+                  customPrompt: this.#npcGenDraft.prompt.trim(),
+                  modelOverride: trimmedModel.length > 0 ? trimmedModel : null,
+                });
+                if (version !== this.#campaignVersion) {
+                  return;
+                }
+                this.#npcPreviewList = Array.isArray(generatedNpcs)
+                  ? generatedNpcs.map((npc) => ({
+                      handle: typeof npc.handle === 'string' ? npc.handle : EncountersTab.#Empty,
+                      name: typeof npc.name === 'string' ? npc.name : EncountersTab.#Empty,
+                      species: typeof npc.species === 'string' ? npc.species : EncountersTab.#Empty,
+                      gender: typeof npc.gender === 'string' ? npc.gender : EncountersTab.#Empty,
+                      age: typeof npc.age === 'string' ? npc.age : EncountersTab.#Empty,
+                      appearance: typeof npc.appearance === 'string' ? npc.appearance : EncountersTab.#Empty,
+                      role: typeof npc.role === 'string' ? npc.role : EncountersTab.#Empty,
+                      demeanor: typeof npc.demeanor === 'string' ? npc.demeanor : EncountersTab.#Empty,
+                      status: typeof npc.status === 'string' ? npc.status : EncountersTab.#Empty,
+                    }))
+                  : [];
+              } catch (genError) {
+                if (version !== this.#campaignVersion) {
+                  return;
+                }
+                this.#npcGenError = genError instanceof Error ? genError.message : String(genError);
+              } finally {
+                if (version === this.#campaignVersion) {
+                  this.#npcGenerating = false;
+                  this.#requestRender();
+                }
+              }
+            },
+          }),
+        );
+      }
+
+      if (this.#npcPreviewList.length > 0) {
+        if (!this.#npcGenOpen && this.#npcGenError.length > 0) {
+          panel.append(this.#buildAlert(this.#npcGenError, EncountersTab.#Css.AlertDanger, true));
+        }
+
+        const previewHeader = this.#documentRef.createElement('div');
+        previewHeader.className = EncountersTab.#Css.Header;
+        const previewTitle = this.#documentRef.createElement('span');
+        previewTitle.className = EncountersTab.#Css.FieldLabel;
+        previewTitle.textContent = EncountersTab.#Format.countedTitle(
+          EncountersTab.#Text.NpcPreviewTitle,
+          this.#npcPreviewList.length,
+        );
+        previewHeader.append(previewTitle);
+        panel.append(previewHeader);
+
+        const previewList = this.#documentRef.createElement('div');
+        previewList.className = EncountersTab.#Css.PreviewList;
+
+        for (let npcIndex = 0; npcIndex < this.#npcPreviewList.length; npcIndex += 1) {
+          const draft = this.#npcPreviewList[npcIndex];
+          const card = this.#documentRef.createElement('div');
+          card.id = `${EncountersTab.#Ids.PreviewNpcCardPrefix}${npcIndex}`;
+          card.className = EncountersTab.#Css.PreviewCard;
+
+          const cardHead = this.#documentRef.createElement('div');
+          cardHead.className = EncountersTab.#Css.CardRow;
+          cardHead.append(
+            this.#buildBadge(
+              draft.handle.length > 0 ? `@${draft.handle}` : EncountersTab.#Text.UnnamedNpc,
+              EncountersTab.#Css.TagPill,
+            ),
+            this.#buildButton(EncountersTab.#Text.Discard, {
+              id: `${EncountersTab.#Ids.PreviewNpcDiscardPrefix}${npcIndex}`,
+              variant: EncountersTab.#Variant.Ghost,
+              compact: true,
+              disabled: isBusy,
+              onClick: () => {
+                this.#npcPreviewList.splice(npcIndex, 1);
+                this.#npcGenError = EncountersTab.#Empty;
+                this.#requestRender();
+              },
+            }),
+          );
+          card.append(cardHead);
+
+          const fieldPrefix = `${EncountersTab.#Ids.PreviewNpcFieldPrefix}${npcIndex}-`;
+          const fieldsGrid = this.#documentRef.createElement('div');
+          fieldsGrid.className = EncountersTab.#Css.GridTwo;
+          fieldsGrid.append(
+            this.#buildField(
+              EncountersTab.#Text.NameLabel,
+              this.#buildTextInput({
+                id: `${fieldPrefix}${EncountersTab.#FieldKey.Name}`,
+                value: draft.name,
+                maxLength: EncountersTab.#MaxNpcNameLength,
+                disabled: isBusy,
+                onInput: (nextValue) => {
+                  draft.name = nextValue;
+                },
+              }),
+            ),
+          );
+          for (const [key, label] of EncountersTab.#OptionalNpcFormFields) {
+            fieldsGrid.append(
+              this.#buildField(
+                label,
+                this.#buildTextInput({
+                  id: `${fieldPrefix}${key}`,
+                  value: draft[key],
+                  maxLength: EncountersTab.#MaxNpcFieldLength,
+                  disabled: isBusy,
+                  onInput: (nextValue) => {
+                    draft[key] = nextValue;
+                  },
+                }),
+              ),
+            );
+          }
+          card.append(fieldsGrid);
+
+          const appearanceArea = this.#documentRef.createElement('textarea');
+          appearanceArea.id = `${fieldPrefix}${EncountersTab.#FieldKey.Appearance}`;
+          appearanceArea.className = EncountersTab.#Css.FieldControl;
+          appearanceArea.rows = EncountersTab.#AppearanceRows;
+          appearanceArea.maxLength = EncountersTab.#MaxNpcAppearanceLength;
+          appearanceArea.value = draft.appearance;
+          appearanceArea.disabled = isBusy;
+          appearanceArea.addEventListener(EncountersTab.#Event.Input, () => {
+            draft.appearance = appearanceArea.value;
+          });
+          card.append(this.#buildField(EncountersTab.#Text.AppearanceLabel, appearanceArea));
+
+          card.append(
+            this.#buildField(
+              EncountersTab.#Text.StatusLabel,
+              this.#buildTextInput({
+                id: `${fieldPrefix}${EncountersTab.#FieldKey.Status}`,
+                value: draft.status,
+                maxLength: EncountersTab.#MaxNpcStatusLength,
+                disabled: isBusy,
+                onInput: (nextValue) => {
+                  draft.status = nextValue;
+                },
+              }),
+            ),
+          );
+
+          previewList.append(card);
+        }
+
+        panel.append(previewList);
+
+        const previewActions = this.#documentRef.createElement('div');
+        previewActions.className = EncountersTab.#Css.Actions;
+        previewActions.append(
+          this.#buildButton(EncountersTab.#Text.Cancel, {
+            id: EncountersTab.#Ids.PreviewNpcsCancel,
+            variant: EncountersTab.#Variant.Secondary,
+            compact: true,
+            disabled: isBusy,
+            onClick: () => {
+              this.#npcPreviewList = [];
+              this.#npcGenError = EncountersTab.#Empty;
+              this.#requestRender();
+            },
+          }),
+          this.#buildButton(EncountersTab.#Text.AddToScene, {
+            id: EncountersTab.#Ids.PreviewNpcsAdd,
+            variant: EncountersTab.#Variant.Primary,
+            compact: true,
+            busy: this.#npcPreviewSaving,
+            busyLabel: EncountersTab.#Text.Adding,
+            disabled: isBusy && !this.#npcPreviewSaving,
+            onClick: async () => {
+              if (isBusy) {
+                return;
+              }
+              const payloads = [];
+              for (const draft of this.#npcPreviewList) {
+                const validated = this.#validateNpcDraft(draft, { includeHandle: true });
+                if (validated.error !== null) {
+                  this.#npcGenError = validated.error;
+                  this.#requestRender();
+                  return;
+                }
+                payloads.push(validated.payload);
+              }
+              const version = this.#campaignVersion;
+              this.#npcPreviewSaving = true;
+              this.#npcGenError = EncountersTab.#Empty;
+              this.#requestRender(EncountersTab.#Ids.PreviewNpcsAdd);
+              try {
+                for (const payload of payloads) {
+                  await this.#callbacks[EncountersTab.#Callback.CreateNpc](payload);
+                  if (version !== this.#campaignVersion) {
+                    return;
+                  }
+                  this.#npcPreviewList.shift();
+                }
+                this.#npcGenOpen = false;
+              } catch (createError) {
+                if (version !== this.#campaignVersion) {
+                  return;
+                }
+                this.#npcGenError = createError instanceof Error ? createError.message : String(createError);
+              } finally {
+                if (version === this.#campaignVersion) {
+                  this.#npcPreviewSaving = false;
+                  this.#requestRender();
+                }
+              }
+            },
+          }),
+        );
+        panel.append(previewActions);
+      }
+
+      activeSection.append(panel);
     }
 
     if (this.#addOpen) {
@@ -1645,5 +2216,92 @@ export class EncountersTab {
       button.addEventListener(EncountersTab.#Event.Click, onClick);
     }
     return button;
+  }
+
+  /**
+   * @param {{formId: string, promptId: string, promptLabel: string, promptPlaceholder: string, modelId: string, draft: {prompt: string, modelOverride: string}, busy: boolean, generating: boolean, error: string, cancelId: string, submitId: string, submitLabel: string, busyLabel: string, onCancel: () => void, onSubmit: () => Promise<void>}} options
+   * @returns {HTMLFormElement}
+   */
+  #buildGeneratorPromptForm({
+    formId,
+    promptId,
+    promptLabel,
+    promptPlaceholder,
+    modelId,
+    draft,
+    busy,
+    generating,
+    error,
+    cancelId,
+    submitId,
+    submitLabel,
+    busyLabel,
+    onCancel,
+    onSubmit,
+  }) {
+    const form = this.#documentRef.createElement('form');
+    form.id = formId;
+    form.className = EncountersTab.#Css.FormBox;
+    form.noValidate = true;
+
+    const promptArea = this.#documentRef.createElement('textarea');
+    promptArea.id = promptId;
+    promptArea.className = EncountersTab.#Css.FieldControl;
+    promptArea.rows = EncountersTab.#PromptRows;
+    promptArea.placeholder = promptPlaceholder;
+    promptArea.value = draft.prompt;
+    promptArea.disabled = busy;
+    promptArea.addEventListener(EncountersTab.#Event.Input, () => {
+      draft.prompt = promptArea.value;
+    });
+    form.append(this.#buildField(promptLabel, promptArea));
+
+    form.append(
+      this.#buildField(
+        EncountersTab.#Text.ModelOverrideLabel,
+        this.#buildTextInput({
+          id: modelId,
+          value: draft.modelOverride,
+          maxLength: EncountersTab.#MaxForcedRelationLength,
+          placeholder: EncountersTab.#Text.ModelOverridePlaceholder,
+          disabled: busy,
+          onInput: (nextValue) => {
+            draft.modelOverride = nextValue;
+          },
+        }),
+      ),
+    );
+
+    if (error.length > 0) {
+      form.append(this.#buildAlert(error, EncountersTab.#Css.AlertDanger, true));
+    }
+
+    const actions = this.#documentRef.createElement('div');
+    actions.className = EncountersTab.#Css.Actions;
+    actions.append(
+      this.#buildButton(EncountersTab.#Text.Cancel, {
+        id: cancelId,
+        variant: EncountersTab.#Variant.Secondary,
+        compact: true,
+        disabled: busy,
+        onClick: onCancel,
+      }),
+      this.#buildButton(submitLabel, {
+        id: submitId,
+        variant: EncountersTab.#Variant.Primary,
+        compact: true,
+        type: 'submit',
+        busy: generating,
+        busyLabel,
+        disabled: busy && !generating,
+      }),
+    );
+    form.append(actions);
+
+    form.addEventListener(EncountersTab.#Event.Submit, async (event) => {
+      event.preventDefault();
+      await onSubmit();
+    });
+    return form;
   }
 }

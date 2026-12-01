@@ -1,8 +1,13 @@
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { EncounterConfig } from '../store/EncounterConfig.mjs';
+import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
+import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
+import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { TagReader } from './TagReader.mjs';
@@ -21,6 +26,11 @@ export class Director {
     Narrator: 'narrator',
     Direction: 'direction',
     Style: 'style',
+    NpcAdd: 'npc_add',
+    NpcUpdate: 'npc_update',
+    NpcLeave: 'npc_leave',
+    NpcStay: 'npc_stay',
+    NpcReturn: 'npc_return',
   });
 
   static #AttrNames = Object.freeze({
@@ -31,6 +41,15 @@ export class Director {
     Accepted: 'accepted',
     Reacting: 'reacting',
     Length: 'length',
+    Handle: 'handle',
+    Name: 'name',
+    Species: 'species',
+    Gender: 'gender',
+    Age: 'age',
+    Appearance: 'appearance',
+    Role: 'role',
+    Demeanor: 'demeanor',
+    Status: 'status',
   });
 
   static #PacingModes = Object.freeze({
@@ -69,6 +88,20 @@ export class Director {
       Director.#TagNames.Direction,
       Director.#TagNames.Style,
     ]),
+    SoloRecognisedTags: Object.freeze([
+      Director.#TagNames.Scene,
+      Director.#TagNames.Situation,
+      Director.#TagNames.Input,
+      Director.#TagNames.Encounter,
+      Director.#TagNames.Pacing,
+      Director.#TagNames.Narrator,
+      Director.#TagNames.Style,
+      Director.#TagNames.NpcAdd,
+      Director.#TagNames.NpcUpdate,
+      Director.#TagNames.NpcLeave,
+      Director.#TagNames.NpcStay,
+      Director.#TagNames.NpcReturn,
+    ]),
     Attr: Director.#AttrNames,
     Pacing: Object.freeze({
       ...Director.#PacingModes,
@@ -100,21 +133,39 @@ export class Director {
     ReactingPlayer: 'player',
     ForbiddenKeys: Object.freeze(['__proto__', 'constructor', 'prototype']),
     HistoryMaxTurns: 8,
+    GlossaryHaystackTurns: 4,
     DefaultReplyReserve: 3000,
     SummaryMaxLength: 220,
     SummaryEllipsisLength: 217,
     Ellipsis: '...',
     EmptyText: '',
+    Space: ' ',
     NoneLabel: '(none)',
     SectionSeparator: '\n\n',
     LineSeparator: '\n',
     PipeSeparator: '|',
     CommaSeparator: ',',
     CommaSpaceSeparator: ', ',
+    RoleSystem: 'system',
+    RoleUser: 'user',
+    RecentTurnsHeader: 'RECENT TURNS:\n',
     DefaultStance: 'unplanned',
     DefaultTargetKind: 'stranger',
     AbortName: 'AbortError',
     AbortMessage: 'Turn aborted',
+    PlayerSummaryFields: Object.freeze([
+      Object.freeze({ key: 'age', label: 'Age' }),
+      Object.freeze({ key: 'hair', label: 'Hair' }),
+      Object.freeze({ key: 'eyes', label: 'Eyes' }),
+      Object.freeze({ key: 'height', label: 'Height' }),
+      Object.freeze({ key: 'body', label: 'Body' }),
+      Object.freeze({ key: 'face', label: 'Face' }),
+      Object.freeze({ key: 'features', label: 'Features' }),
+      Object.freeze({ key: 'personalitySummary', label: 'Personality' }),
+      Object.freeze({ key: 'traits', label: 'Traits' }),
+      Object.freeze({ key: 'scenario', label: 'Background' }),
+      Object.freeze({ key: 'characterNote', label: 'Notes' }),
+    ]),
     StyleDescriptions: Object.freeze({
       [SceneStyle.Explicit]: 'sexual activity in vivid detail, escalating tension',
       [SceneStyle.Combat]: 'blow-by-blow fighting, footing, weapons, injuries, momentum',
@@ -140,6 +191,55 @@ export class Director {
       return /^(?:day\s+)?(\d+)$/i;
     },
   });
+
+  /**
+   * @param {Readonly<Record<string, string>>} attributes
+   * @param {string} attrName
+   * @returns {string}
+   */
+  static #readAttr(attributes, attrName) {
+    const rawValue = attributes[attrName];
+    return typeof rawValue === 'string' ? rawValue.trim() : Director.Settings.EmptyText;
+  }
+
+  /**
+   * @param {object | null | undefined} playerChar
+   * @returns {string}
+   */
+  static formatPlayerSummary(playerChar) {
+    const settings = Director.Settings;
+    if (playerChar === null || playerChar === undefined || typeof playerChar !== 'object') {
+      return settings.EmptyText;
+    }
+    const lines = [];
+    const trimmedName = typeof playerChar.name === 'string' ? playerChar.name.trim() : settings.EmptyText;
+    const aliasList = Array.isArray(playerChar.aliases)
+      ? playerChar.aliases
+          .filter((alias) => typeof alias === 'string' && alias.trim().length > 0)
+          .map((alias) => alias.trim())
+      : [];
+    if (trimmedName.length > 0) {
+      const aliasSuffix = aliasList.length > 0
+        ? ` (also: ${aliasList.join(settings.CommaSpaceSeparator)})`
+        : settings.EmptyText;
+      lines.push(`Name: ${trimmedName}${aliasSuffix}`);
+    }
+    if (playerChar.card !== null && playerChar.card !== undefined && typeof playerChar.card === 'object') {
+      for (const fieldSpec of settings.PlayerSummaryFields) {
+        const rawField = playerChar.card[fieldSpec.key];
+        if (typeof rawField !== 'string') {
+          continue;
+        }
+        const normalized = CharacterCard.requestValue(rawField)
+          .replace(settings.WhitespacePattern, settings.Space)
+          .trim();
+        if (normalized.length > 0) {
+          lines.push(`${fieldSpec.label}: ${normalized}`);
+        }
+      }
+    }
+    return lines.join(settings.LineSeparator);
+  }
 
   /**
    * @param {unknown} rawList
@@ -169,7 +269,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, userText: string, narrationText?: string | null, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, userText: string, narrationText?: string | null, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: object | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -178,6 +278,7 @@ export class Director {
       throw new TypeError('Director options must be a plain object.');
     }
 
+    const settings = Director.Settings;
     const {
       campaign,
       characters,
@@ -189,6 +290,10 @@ export class Director {
       oocNudge = null,
       encounterRoll,
       openThreadTitles = [],
+      glossaryEntries = [],
+      encounterNpcs = [],
+      encounterConfig = null,
+      priorSituation = settings.EmptyText,
       model,
       client,
       signal = null,
@@ -247,6 +352,15 @@ export class Director {
     if (!Array.isArray(openThreadTitles)) {
       throw new TypeError('openThreadTitles must be an array.');
     }
+    if (!Array.isArray(glossaryEntries)) {
+      throw new TypeError('glossaryEntries must be an array.');
+    }
+    if (!Array.isArray(encounterNpcs)) {
+      throw new TypeError('encounterNpcs must be an array.');
+    }
+    if (typeof priorSituation !== 'string') {
+      throw new TypeError('priorSituation must be a string.');
+    }
     if (typeof model !== 'string' || model.trim().length === 0) {
       throw new RangeError('model must be a non-empty string.');
     }
@@ -286,7 +400,9 @@ export class Director {
       }
     }
 
-    const settings = Director.Settings;
+    const campaignType = campaign.campaignType ?? CampaignType.Ensemble;
+    const profile = CampaignTypeProfile.for(campaignType);
+    const isSolo = profile.usesEncounterNpcs;
 
     if (signal !== null && signal.aborted) {
       const abortError = new Error(settings.AbortMessage);
@@ -308,117 +424,20 @@ export class Director {
       }
     }
 
+    const playerChar = typeof campaign.playerCharacterId === 'string' && campaign.playerCharacterId.length > 0
+      ? nonArchivedById.get(campaign.playerCharacterId) ?? null
+      : null;
+
     const prePresentSet = new Set(preState.presentIds);
     const preRemoteSet = new Set(preState.remoteIds);
-
-    const rosterLines = nonArchivedChars.map((character) => {
-      let presence = settings.Presence.Absent;
-      if (prePresentSet.has(character.id)) {
-        presence = settings.Presence.Present;
-      } else if (preRemoteSet.has(character.id)) {
-        presence = settings.Presence.Remote;
-      }
-      const isPlayer = character.id === campaign.playerCharacterId || character.isPlayer === true;
-      const aliases = Array.isArray(character.aliases) && character.aliases.length > 0
-        ? ` | aliases: ${character.aliases.join(settings.CommaSpaceSeparator)}`
-        : settings.EmptyText;
-      const rawPersona = CharacterCard.requestValue(character.card.personalitySummary)
-        .replace(settings.WhitespacePattern, ' ')
-        .trim();
-      const personaSummary = rawPersona.length > settings.SummaryMaxLength
-        ? `${rawPersona.slice(0, settings.SummaryEllipsisLength)}${settings.Ellipsis}`
-        : rawPersona;
-      const summaryPart = personaSummary.length > 0 ? ` | summary: ${personaSummary}` : settings.EmptyText;
-      return `- slug: ${character.slug} | name: ${character.name}${aliases} | tier: ${character.tier} | isPlayer: ${String(isPlayer)} | presence: ${presence}${summaryPart}`;
-    });
-
-    const prePresentSlugs = [];
-    for (const characterId of preState.presentIds) {
-      const matchedChar = nonArchivedById.get(characterId);
-      if (matchedChar !== undefined && typeof matchedChar.slug === 'string') {
-        prePresentSlugs.push(matchedChar.slug);
-      }
-    }
-    const preRemoteSlugs = [];
-    for (const characterId of preState.remoteIds) {
-      const matchedChar = nonArchivedById.get(characterId);
-      if (matchedChar !== undefined && typeof matchedChar.slug === 'string') {
-        preRemoteSlugs.push(matchedChar.slug);
-      }
-    }
-
-    const absentNonPlayerCast = nonArchivedChars
-      .filter((character) => {
-        return (
-          character.id !== campaign.playerCharacterId &&
-          !prePresentSet.has(character.id) &&
-          !preRemoteSet.has(character.id)
-        );
-      })
-      .map((character) => `${character.slug} (${character.name})`);
-
-    const responderRuleLine = maxResponders === null
-      ? '5. <direction> tags list each non-player character who should speak or act this turn in reply order; every to slug must appear in <present> or <remote> and must NOT be the player character.'
-      : `5. Emit at most ${maxResponders} <direction> tags; every to slug must appear in <present> or <remote> and must NOT be the player character.`;
 
     const styleLines = SceneStyle.AllValues.map((styleName) => {
       return `- ${styleName}: ${settings.StyleDescriptions[styleName]}`;
     });
 
-    const systemPrompt = [
-      'You are the Turn Director for an ongoing multi-character narrative campaign.',
-      'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
-      '',
-      'Strict rules:',
-      '1. Talking ABOUT an absent character NEVER makes them present or remote. Only explicit arrival, scene transition, or accepted encounter brings someone into <present> or <remote>.',
-      '2. Cut-away scenes where the player character is elsewhere MUST omit the player slug from <present> and <remote>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
-      '3. NEVER emit a <direction> tag for the player character (isPlayer: true).',
-      '4. NEVER invent unprompted character arrivals when encounterRoll.triggered is false and neither userText, narration, nor oocNudge explicitly brings a character into the scene.',
-      responderRuleLine,
-      '6. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
-      '7. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
-      '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
-      '9. When <scene changed="yes">, reset walk-ons unless explicitly carried over in <walkons enter="..."/>.',
-      '10. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
-      '',
-      'Scene styles for <style>:',
-      ...styleLines,
-      '',
-      'Required tagged output format:',
-      '<scene changed="yes|no">{place} | day {n} | {time label} | public|private</scene>',
-      '<situation>{one line}</situation>',
-      '<input>player|narrator</input>',
-      '<present>{slug}, {slug}</present>',
-      '<remote>{slug}</remote>',
-      '<offscreen to="{slug}">{note}</offscreen>',
-      '<walkons enter="{name}, {name}" leave="{name}"/>',
-      '<encounter accepted="yes|no">{brief}</encounter>',
-      '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
-      '<narrator>{what the narration should cover}</narrator>',
-      '<direction to="{slug}" reacting="{slug or player}" length="short|medium|long">{beat goal, data that matters}</direction>',
-      '<style>{name}</style>',
-    ].join(settings.LineSeparator);
-
     const premiseBody = typeof campaign.premise === 'string' && campaign.premise.trim().length > 0
       ? campaign.premise.trim()
       : settings.NoneLabel;
-    const fixedBeforeHistory = [
-      `CAMPAIGN PREMISE:\n${premiseBody}`,
-      `CURRENT SCENE STATE (preState):\n${JSON.stringify({
-        sceneNumber: preState.sceneNumber,
-        day: preState.day,
-        timeLabel: preState.timeLabel,
-        location: preState.location,
-        sceneType: preState.sceneType,
-        presentSlugs: prePresentSlugs,
-        remoteSlugs: preRemoteSlugs,
-        activeWalkOns: preState.activeWalkOns,
-        offscreenNotes: preState.offscreenNotes,
-      })}`,
-      `CAST ROSTER:\n${rosterLines.length > 0 ? rosterLines.join(settings.LineSeparator) : settings.NoneLabel}`,
-      `ACTIVE WALK-ONS:\n${preState.activeWalkOns.length > 0 ? preState.activeWalkOns.join(settings.CommaSpaceSeparator) : settings.NoneLabel}`,
-      `OPEN THREADS:\n${openThreadTitles.length > 0 ? openThreadTitles.map((title) => `- ${title}`).join(settings.LineSeparator) : settings.NoneLabel}`,
-    ];
 
     const inputLines = [
       `mode: ${mode}`,
@@ -431,17 +450,54 @@ export class Director {
       inputLines.push(`oocNudge: ${oocNudge.trim()}`);
     }
 
-    const fixedAfterHistory = [
-      `ENCOUNTER ROLL CANDIDATE:\n${JSON.stringify({
-        triggered: encounterRoll.triggered,
-        forced: encounterRoll.forced,
-        plausibilityRequired: encounterRoll.plausibilityRequired,
-        targetKind: encounterRoll.targetKind ?? null,
-        stance: encounterRoll.stance ?? null,
-        absentCastCandidates: absentNonPlayerCast,
-      })}`,
-      `CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`,
-    ];
+    const lastRecentTurn = recentTurns.length > 0 ? recentTurns[recentTurns.length - 1] : null;
+    const fallbackSituation =
+      lastRecentTurn !== null &&
+      lastRecentTurn !== undefined &&
+      typeof lastRecentTurn === 'object' &&
+      lastRecentTurn.directorPlan !== null &&
+      typeof lastRecentTurn.directorPlan === 'object' &&
+      typeof lastRecentTurn.directorPlan.situation === 'string'
+        ? lastRecentTurn.directorPlan.situation.trim()
+        : settings.EmptyText;
+    const resolvedPriorSituation = priorSituation.trim().length > 0 ? priorSituation.trim() : fallbackSituation;
+
+    const haystackParts = [userText];
+    if (narrationText !== null && narrationText.trim().length > 0) {
+      haystackParts.push(narrationText.trim());
+    }
+    if (oocNudge !== null && oocNudge.trim().length > 0) {
+      haystackParts.push(oocNudge.trim());
+    }
+    if (preState.location.trim().length > 0) {
+      haystackParts.push(preState.location.trim());
+    }
+    if (resolvedPriorSituation.length > 0) {
+      haystackParts.push(resolvedPriorSituation);
+    }
+    if (isSolo) {
+      for (const npc of encounterNpcs) {
+        if (npc !== null && typeof npc === 'object' && npc.active === true) {
+          for (const npcField of [npc.name, npc.species, npc.appearance, npc.role, npc.demeanor, npc.status]) {
+            if (typeof npcField === 'string' && npcField.trim().length > 0) {
+              haystackParts.push(npcField.trim());
+            }
+          }
+        }
+      }
+    }
+    const recentHaystackTurns = recentTurns.slice(-settings.GlossaryHaystackTurns);
+    for (const turn of recentHaystackTurns) {
+      if (turn === null || typeof turn !== 'object' || !Array.isArray(turn.beats)) {
+        continue;
+      }
+      for (const beat of turn.beats) {
+        if (beat !== null && typeof beat === 'object' && typeof beat.text === 'string' && beat.text.trim().length > 0) {
+          haystackParts.push(beat.text.trim());
+        }
+      }
+    }
+    const glossaryHaystack = haystackParts.join(settings.LineSeparator);
 
     const normalizedModel = model.trim();
     const effectiveBudget = budget !== null
@@ -451,39 +507,335 @@ export class Director {
           replyReserve: replyReserve === null ? settings.DefaultReplyReserve : replyReserve,
           charsPerToken: RequestBudget.StartingCharsPerToken,
         });
-    const fixedUserTextWithNone = [
-      ...fixedBeforeHistory,
-      `RECENT TURNS:\n${settings.NoneLabel}`,
-      ...fixedAfterHistory,
-    ].join(settings.SectionSeparator);
-    const mandatoryTokens = effectiveBudget.estimate(systemPrompt) + effectiveBudget.estimate(fixedUserTextWithNone);
-    if (effectiveBudget.limitTokens !== null && mandatoryTokens > effectiveBudget.limitTokens) {
-      throw new Error(`Mandatory prompt exceeds context budget for Director on model ${normalizedModel}.`);
-    }
-    const fixedUserText = [
-      ...fixedBeforeHistory,
-      'RECENT TURNS:\n',
-      ...fixedAfterHistory,
-    ].join(settings.SectionSeparator);
-    const usedTokens = effectiveBudget.estimate(systemPrompt) + effectiveBudget.estimate(fixedUserText);
-    const historyWindow = HistoryWindow.build({
-      turns: recentTurns,
-      characterId: null,
-      maxTurns: settings.HistoryMaxTurns,
-      budget: effectiveBudget,
-      usedTokens,
-    });
-    const recentTurnsBody = historyWindow.turnCount > 0 ? historyWindow.text : settings.NoneLabel;
 
-    const userPromptSections = [
-      ...fixedBeforeHistory,
-      `RECENT TURNS:\n${recentTurnsBody}`,
-      ...fixedAfterHistory,
-    ];
+    let systemPrompt;
+    let userPromptSections;
+
+    if (isSolo) {
+      systemPrompt = [
+        'You are the Turn Director for a solo Narrator-led RPG campaign.',
+        'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
+        '',
+        'Strict rules:',
+        '1. Complete compliance: the player\'s stated actions, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
+        '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true, accept the encounter (<encounter accepted="yes">) and emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, ageBracket, and group stance. If neither applies, do not invent unprompted NPCs.',
+        '3. Locked trait immutability: for any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, or status changes (or filling an unnamed NPC\'s name once), <npc_leave handle="..."/> when an active NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body.',
+        '4. Glossary canon: treat every definition in <glossary> as binding world canon. You may also draw from any term listed in Available glossary terms; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
+        '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
+        '6. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
+        '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+        '',
+        'Scene styles for <style>:',
+        ...styleLines,
+        '',
+        'Required tagged output format:',
+        '<scene changed="yes|no">{place} | day {n} | {time label} | public|private</scene>',
+        '<situation>{one line}</situation>',
+        '<input>player|narrator</input>',
+        '<encounter accepted="yes|no">{brief}</encounter>',
+        '<pacing>narrator_only</pacing>',
+        '<narrator>{what the narration should cover}</narrator>',
+        '<style>{name}</style>',
+        '<npc_add handle="{slug}" name="{optional}" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}">{appearance}</npc_add>',
+        '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}"/>',
+        '<npc_leave handle="{slug}"/>',
+        '<npc_stay handle="{slug}"/>',
+        '<npc_return handle="{slug}" role="{optional}" demeanor="{optional}" status="{optional}"/>',
+      ].join(settings.LineSeparator);
+
+      const styleNotesBody = typeof campaign.styleNotes === 'string' && campaign.styleNotes.trim().length > 0
+        ? campaign.styleNotes.trim()
+        : settings.NoneLabel;
+      const playerSummaryText = Director.formatPlayerSummary(playerChar);
+      const rawEncounterConfig = encounterConfig !== null ? encounterConfig : campaign.encounterConfig;
+      const normalizedEncounterConfig = EncounterConfig.fromObject(rawEncounterConfig).toObject();
+      const soloSceneStatePayload = {
+        sceneNumber: preState.sceneNumber,
+        day: preState.day,
+        timeLabel: preState.timeLabel,
+        location: preState.location,
+        sceneType: preState.sceneType,
+        ...(resolvedPriorSituation.length > 0 ? { situation: resolvedPriorSituation } : {}),
+      };
+      const soloFixedBefore = [
+        `CAMPAIGN PREMISE:\n${premiseBody}`,
+        `STYLE NOTES:\n${styleNotesBody}`,
+      ];
+      if (playerSummaryText.length > 0) {
+        soloFixedBefore.push(`PLAYER CHARACTER:\n${playerSummaryText}`);
+      }
+      soloFixedBefore.push(
+        `CURRENT SCENE STATE (preState):\n${JSON.stringify(soloSceneStatePayload)}`,
+        `ENCOUNTER CONFIG:\n${JSON.stringify(normalizedEncounterConfig)}`,
+      );
+
+      const soloFixedAfter = [
+        `ENCOUNTER ROLL:\n${JSON.stringify({
+          triggered: encounterRoll.triggered,
+          forced: encounterRoll.forced,
+          plausibilityRequired: encounterRoll.plausibilityRequired === true,
+          targetKind: encounterRoll.targetKind ?? null,
+          stance: encounterRoll.stance ?? null,
+          slots: Array.isArray(encounterRoll.slots) ? encounterRoll.slots : [],
+        })}`,
+        `CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`,
+      ];
+
+      const mandatoryUserText = [
+        ...soloFixedBefore,
+        `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
+        ...soloFixedAfter,
+      ].join(settings.SectionSeparator);
+      const mandatoryTokens = effectiveBudget.estimate(systemPrompt) + effectiveBudget.estimate(mandatoryUserText);
+      if (effectiveBudget.limitTokens !== null && mandatoryTokens > effectiveBudget.limitTokens) {
+        throw new Error(`Mandatory prompt exceeds context budget for Director on model ${normalizedModel}.`);
+      }
+
+      const packedSections = [];
+      const activeUsedText = [
+        ...soloFixedBefore,
+        `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
+        ...soloFixedAfter,
+      ].join(settings.SectionSeparator);
+      const activeUsedTokens =
+        effectiveBudget.estimate(systemPrompt) +
+        effectiveBudget.estimate(`${activeUsedText}${settings.SectionSeparator}`);
+      const activeBlock = EncounterNpcRoster.formatActiveBlock({
+        npcs: encounterNpcs,
+        budget: effectiveBudget,
+        usedTokens: activeUsedTokens,
+      });
+      if (activeBlock.text.length > 0) {
+        packedSections.push(activeBlock.text);
+      }
+
+      const departedUsedText = [
+        ...soloFixedBefore,
+        ...packedSections,
+        `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
+        ...soloFixedAfter,
+      ].join(settings.SectionSeparator);
+      const departedUsedTokens =
+        effectiveBudget.estimate(systemPrompt) +
+        effectiveBudget.estimate(`${departedUsedText}${settings.SectionSeparator}`);
+      const departedBlock = EncounterNpcRoster.formatDepartedIndex({
+        npcs: encounterNpcs,
+        budget: effectiveBudget,
+        usedTokens: departedUsedTokens,
+      });
+      if (departedBlock.text.length > 0) {
+        packedSections.push(departedBlock.text);
+      }
+
+      if (glossaryEntries.length > 0) {
+        const glossaryUsedText = [
+          ...soloFixedBefore,
+          ...packedSections,
+          `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
+          ...soloFixedAfter,
+        ].join(settings.SectionSeparator);
+        const glossaryUsedTokens =
+          effectiveBudget.estimate(systemPrompt) +
+          effectiveBudget.estimate(`${glossaryUsedText}${settings.SectionSeparator}`);
+        const glossaryBlock = GlossaryMatcher.selectForDirector({
+          entries: glossaryEntries,
+          haystackText: glossaryHaystack,
+          budget: effectiveBudget,
+          usedTokens: glossaryUsedTokens,
+        });
+        if (glossaryBlock.text.length > 0) {
+          packedSections.push(glossaryBlock.text);
+        }
+      }
+
+      const fixedForHistoryText = [
+        ...soloFixedBefore,
+        ...packedSections,
+        settings.RecentTurnsHeader,
+        ...soloFixedAfter,
+      ].join(settings.SectionSeparator);
+      const usedForHistoryTokens = effectiveBudget.estimate(systemPrompt) + effectiveBudget.estimate(fixedForHistoryText);
+      const historyWindow = HistoryWindow.build({
+        turns: recentTurns,
+        characterId: null,
+        maxTurns: settings.HistoryMaxTurns,
+        budget: effectiveBudget,
+        usedTokens: usedForHistoryTokens,
+      });
+      const recentTurnsBody = historyWindow.turnCount > 0 ? historyWindow.text : settings.NoneLabel;
+
+      userPromptSections = [
+        ...soloFixedBefore,
+        ...packedSections,
+        `${settings.RecentTurnsHeader}${recentTurnsBody}`,
+        ...soloFixedAfter,
+      ];
+    } else {
+      const rosterLines = nonArchivedChars.map((character) => {
+        let presence = settings.Presence.Absent;
+        if (prePresentSet.has(character.id)) {
+          presence = settings.Presence.Present;
+        } else if (preRemoteSet.has(character.id)) {
+          presence = settings.Presence.Remote;
+        }
+        const isPlayer = character.id === campaign.playerCharacterId || character.isPlayer === true;
+        const aliases = Array.isArray(character.aliases) && character.aliases.length > 0
+          ? ` | aliases: ${character.aliases.join(settings.CommaSpaceSeparator)}`
+          : settings.EmptyText;
+        const rawPersona = CharacterCard.requestValue(character.card.personalitySummary)
+          .replace(settings.WhitespacePattern, settings.Space)
+          .trim();
+        const personaSummary = rawPersona.length > settings.SummaryMaxLength
+          ? `${rawPersona.slice(0, settings.SummaryEllipsisLength)}${settings.Ellipsis}`
+          : rawPersona;
+        const summaryPart = personaSummary.length > 0 ? ` | summary: ${personaSummary}` : settings.EmptyText;
+        return `- slug: ${character.slug} | name: ${character.name}${aliases} | tier: ${character.tier} | isPlayer: ${String(isPlayer)} | presence: ${presence}${summaryPart}`;
+      });
+
+      const prePresentSlugs = [];
+      for (const characterId of preState.presentIds) {
+        const matchedChar = nonArchivedById.get(characterId);
+        if (matchedChar !== undefined && typeof matchedChar.slug === 'string') {
+          prePresentSlugs.push(matchedChar.slug);
+        }
+      }
+      const preRemoteSlugs = [];
+      for (const characterId of preState.remoteIds) {
+        const matchedChar = nonArchivedById.get(characterId);
+        if (matchedChar !== undefined && typeof matchedChar.slug === 'string') {
+          preRemoteSlugs.push(matchedChar.slug);
+        }
+      }
+
+      const absentNonPlayerCast = nonArchivedChars
+        .filter((character) => {
+          return (
+            character.id !== campaign.playerCharacterId &&
+            !prePresentSet.has(character.id) &&
+            !preRemoteSet.has(character.id)
+          );
+        })
+        .map((character) => `${character.slug} (${character.name})`);
+
+      const responderRuleLine = maxResponders === null
+        ? '5. <direction> tags list each non-player character who should speak or act this turn in reply order; every to slug must appear in <present> or <remote> and must NOT be the player character.'
+        : `5. Emit at most ${maxResponders} <direction> tags; every to slug must appear in <present> or <remote> and must NOT be the player character.`;
+
+      systemPrompt = [
+        'You are the Turn Director for an ongoing multi-character narrative campaign.',
+        'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
+        '',
+        'Strict rules:',
+        '1. Talking ABOUT an absent character NEVER makes them present or remote. Only explicit arrival, scene transition, or accepted encounter brings someone into <present> or <remote>.',
+        '2. Cut-away scenes where the player character is elsewhere MUST omit the player slug from <present> and <remote>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
+        '3. NEVER emit a <direction> tag for the player character (isPlayer: true).',
+        '4. NEVER invent unprompted character arrivals when encounterRoll.triggered is false and neither userText, narration, nor oocNudge explicitly brings a character into the scene.',
+        responderRuleLine,
+        '6. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
+        '7. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
+        '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
+        '9. When <scene changed="yes">, reset walk-ons unless explicitly carried over in <walkons enter="..."/>.',
+        '10. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
+        '',
+        'Scene styles for <style>:',
+        ...styleLines,
+        '',
+        'Required tagged output format:',
+        '<scene changed="yes|no">{place} | day {n} | {time label} | public|private</scene>',
+        '<situation>{one line}</situation>',
+        '<input>player|narrator</input>',
+        '<present>{slug}, {slug}</present>',
+        '<remote>{slug}</remote>',
+        '<offscreen to="{slug}">{note}</offscreen>',
+        '<walkons enter="{name}, {name}" leave="{name}"/>',
+        '<encounter accepted="yes|no">{brief}</encounter>',
+        '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
+        '<narrator>{what the narration should cover}</narrator>',
+        '<direction to="{slug}" reacting="{slug or player}" length="short|medium|long">{beat goal, data that matters}</direction>',
+        '<style>{name}</style>',
+      ].join(settings.LineSeparator);
+
+      const fixedBeforeHistory = [
+        `CAMPAIGN PREMISE:\n${premiseBody}`,
+        `CURRENT SCENE STATE (preState):\n${JSON.stringify({
+          sceneNumber: preState.sceneNumber,
+          day: preState.day,
+          timeLabel: preState.timeLabel,
+          location: preState.location,
+          sceneType: preState.sceneType,
+          presentSlugs: prePresentSlugs,
+          remoteSlugs: preRemoteSlugs,
+          activeWalkOns: preState.activeWalkOns,
+          offscreenNotes: preState.offscreenNotes,
+        })}`,
+        `CAST ROSTER:\n${rosterLines.length > 0 ? rosterLines.join(settings.LineSeparator) : settings.NoneLabel}`,
+        `ACTIVE WALK-ONS:\n${preState.activeWalkOns.length > 0 ? preState.activeWalkOns.join(settings.CommaSpaceSeparator) : settings.NoneLabel}`,
+        `OPEN THREADS:\n${openThreadTitles.length > 0 ? openThreadTitles.map((title) => `- ${title}`).join(settings.LineSeparator) : settings.NoneLabel}`,
+      ];
+
+      const fixedAfterHistory = [
+        `ENCOUNTER ROLL CANDIDATE:\n${JSON.stringify({
+          triggered: encounterRoll.triggered,
+          forced: encounterRoll.forced,
+          plausibilityRequired: encounterRoll.plausibilityRequired,
+          targetKind: encounterRoll.targetKind ?? null,
+          stance: encounterRoll.stance ?? null,
+          absentCastCandidates: absentNonPlayerCast,
+        })}`,
+        `CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`,
+      ];
+
+      const fixedUserTextWithNone = [
+        ...fixedBeforeHistory,
+        `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
+        ...fixedAfterHistory,
+      ].join(settings.SectionSeparator);
+      const mandatoryTokens = effectiveBudget.estimate(systemPrompt) + effectiveBudget.estimate(fixedUserTextWithNone);
+      if (effectiveBudget.limitTokens !== null && mandatoryTokens > effectiveBudget.limitTokens) {
+        throw new Error(`Mandatory prompt exceeds context budget for Director on model ${normalizedModel}.`);
+      }
+
+      const beforeHistorySections = [...fixedBeforeHistory];
+      if (glossaryEntries.length > 0) {
+        const glossaryUsedTokens =
+          effectiveBudget.estimate(systemPrompt) +
+          effectiveBudget.estimate(`${fixedUserTextWithNone}${settings.SectionSeparator}`);
+        const glossarySelection = GlossaryMatcher.selectForDirector({
+          entries: glossaryEntries,
+          haystackText: glossaryHaystack,
+          budget: effectiveBudget,
+          usedTokens: glossaryUsedTokens,
+        });
+        if (glossarySelection.text.length > 0) {
+          beforeHistorySections.push(glossarySelection.text);
+        }
+      }
+
+      const fixedUserText = [
+        ...beforeHistorySections,
+        settings.RecentTurnsHeader,
+        ...fixedAfterHistory,
+      ].join(settings.SectionSeparator);
+      const usedTokens = effectiveBudget.estimate(systemPrompt) + effectiveBudget.estimate(fixedUserText);
+      const historyWindow = HistoryWindow.build({
+        turns: recentTurns,
+        characterId: null,
+        maxTurns: settings.HistoryMaxTurns,
+        budget: effectiveBudget,
+        usedTokens,
+      });
+      const recentTurnsBody = historyWindow.turnCount > 0 ? historyWindow.text : settings.NoneLabel;
+
+      userPromptSections = [
+        ...beforeHistorySections,
+        `${settings.RecentTurnsHeader}${recentTurnsBody}`,
+        ...fixedAfterHistory,
+      ];
+    }
 
     const messages = [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPromptSections.join(settings.SectionSeparator) },
+      { role: settings.RoleSystem, content: systemPrompt },
+      { role: settings.RoleUser, content: userPromptSections.join(settings.SectionSeparator) },
     ];
 
     const spendIds = [];
@@ -501,17 +853,15 @@ export class Director {
 
     const rawReply = typeof completion.text === 'string' ? completion.text : settings.EmptyText;
     const tagMap = new Map();
+    const recognisedTags = isSolo ? settings.SoloRecognisedTags : settings.RecognisedTags;
     let totalMatchedTags = 0;
-    for (const tagName of settings.RecognisedTags) {
+    for (const tagName of recognisedTags) {
       const matchedTags = TagReader.read(rawReply, tagName);
       tagMap.set(tagName, matchedTags);
       totalMatchedTags += matchedTags.length;
     }
 
     const directorMissed = totalMatchedTags === 0;
-    const playerChar = typeof campaign.playerCharacterId === 'string' && campaign.playerCharacterId.length > 0
-      ? nonArchivedById.get(campaign.playerCharacterId) ?? null
-      : null;
 
     let sceneChanged = false;
     let sceneNumber = preState.sceneNumber;
@@ -530,11 +880,16 @@ export class Director {
     let activeWalkOns = [];
     let parsedAccepted = false;
     let rawEncounterBrief = settings.EmptyText;
-    let pacing = settings.Pacing.FocusedOne;
+    let pacing = isSolo ? settings.Pacing.NarratorOnly : settings.Pacing.FocusedOne;
     let narratorDirective = settings.EmptyText;
     let responders = [];
     let style = SceneStyle.None;
     let offscreenTags = [];
+    const npcAdds = [];
+    const npcUpdates = [];
+    const npcLeaves = [];
+    const npcStayHandles = [];
+    const npcReturns = [];
 
     if (directorMissed) {
       presentIds = [...preState.presentIds];
@@ -543,25 +898,33 @@ export class Director {
       style = typeof preState.style === 'string' && SceneStyle.AllValues.includes(preState.style)
         ? preState.style
         : SceneStyle.None;
-      for (const character of nonArchivedChars) {
-        if (maxResponders !== null && responders.length >= maxResponders) {
-          break;
+      if (isSolo) {
+        if (playerChar !== null && !presentIds.includes(playerChar.id)) {
+          presentIds.push(playerChar.id);
         }
-        if (
-          prePresentSet.has(character.id) &&
-          character.id !== campaign.playerCharacterId &&
-          character.isPlayer !== true
-        ) {
-          responders.push(
-            Object.freeze({
-              characterId: character.id,
-              slug: character.slug,
-              name: character.name,
-              beatGoal: settings.EmptyText,
-              length: settings.Length.Medium,
-              reacting: settings.ReactingPlayer,
-            }),
-          );
+        pacing = settings.Pacing.NarratorOnly;
+        responders = [];
+      } else {
+        for (const character of nonArchivedChars) {
+          if (maxResponders !== null && responders.length >= maxResponders) {
+            break;
+          }
+          if (
+            prePresentSet.has(character.id) &&
+            character.id !== campaign.playerCharacterId &&
+            character.isPlayer !== true
+          ) {
+            responders.push(
+              Object.freeze({
+                characterId: character.id,
+                slug: character.slug,
+                name: character.name,
+                beatGoal: settings.EmptyText,
+                length: settings.Length.Medium,
+                reacting: settings.ReactingPlayer,
+              }),
+            );
+          }
         }
       }
     } else {
@@ -612,8 +975,8 @@ export class Director {
         }
       }
 
-      const presentTags = tagMap.get(settings.Tag.Present);
       const presentSet = new Set();
+      const presentTags = isSolo ? [] : tagMap.get(settings.Tag.Present);
       if (presentTags.length === 0) {
         for (const characterId of preState.presentIds) {
           if (nonArchivedById.has(characterId) && !presentSet.has(characterId)) {
@@ -635,8 +998,8 @@ export class Director {
         }
       }
 
-      const remoteTags = tagMap.get(settings.Tag.Remote);
       const remoteSet = new Set();
+      const remoteTags = isSolo ? [] : tagMap.get(settings.Tag.Remote);
       if (remoteTags.length === 0) {
         for (const characterId of preState.remoteIds) {
           if (nonArchivedById.has(characterId) && !presentSet.has(characterId) && !remoteSet.has(characterId)) {
@@ -672,28 +1035,32 @@ export class Director {
         }
       }
 
-      const rawEnterNames = [];
-      const rawLeaveNames = [];
-      for (const walkOnTag of tagMap.get(settings.Tag.WalkOns)) {
-        const enterAttr = walkOnTag.attributes[settings.Attr.Enter];
-        if (typeof enterAttr === 'string') {
-          rawEnterNames.push(...enterAttr.split(settings.CommaSeparator));
+      if (isSolo) {
+        activeWalkOns = sceneChanged ? [] : Director.sanitizeNames(preState.activeWalkOns);
+      } else {
+        const rawEnterNames = [];
+        const rawLeaveNames = [];
+        for (const walkOnTag of tagMap.get(settings.Tag.WalkOns)) {
+          const enterAttr = walkOnTag.attributes[settings.Attr.Enter];
+          if (typeof enterAttr === 'string') {
+            rawEnterNames.push(...enterAttr.split(settings.CommaSeparator));
+          }
+          const leaveAttr = walkOnTag.attributes[settings.Attr.Leave];
+          if (typeof leaveAttr === 'string') {
+            rawLeaveNames.push(...leaveAttr.split(settings.CommaSeparator));
+          }
         }
-        const leaveAttr = walkOnTag.attributes[settings.Attr.Leave];
-        if (typeof leaveAttr === 'string') {
-          rawLeaveNames.push(...leaveAttr.split(settings.CommaSeparator));
-        }
-      }
-      walkOnsEnter = Director.sanitizeNames(rawEnterNames);
-      walkOnsLeave = Director.sanitizeNames(rawLeaveNames);
-      const leaveLowerSet = new Set(walkOnsLeave.map((name) => name.toLowerCase()));
-      const startingWalkOns = sceneChanged ? [] : Director.sanitizeNames(preState.activeWalkOns);
-      const activeWalkOnLower = new Set();
-      for (const walkOnName of [...startingWalkOns, ...walkOnsEnter]) {
-        const lowerName = walkOnName.toLowerCase();
-        if (!leaveLowerSet.has(lowerName) && !activeWalkOnLower.has(lowerName)) {
-          activeWalkOnLower.add(lowerName);
-          activeWalkOns.push(walkOnName);
+        walkOnsEnter = Director.sanitizeNames(rawEnterNames);
+        walkOnsLeave = Director.sanitizeNames(rawLeaveNames);
+        const leaveLowerSet = new Set(walkOnsLeave.map((name) => name.toLowerCase()));
+        const startingWalkOns = sceneChanged ? [] : Director.sanitizeNames(preState.activeWalkOns);
+        const activeWalkOnLower = new Set();
+        for (const walkOnName of [...startingWalkOns, ...walkOnsEnter]) {
+          const lowerName = walkOnName.toLowerCase();
+          if (!leaveLowerSet.has(lowerName) && !activeWalkOnLower.has(lowerName)) {
+            activeWalkOnLower.add(lowerName);
+            activeWalkOns.push(walkOnName);
+          }
         }
       }
 
@@ -705,11 +1072,15 @@ export class Director {
         rawEncounterBrief = encounterTag.body.trim();
       }
 
-      const pacingTags = tagMap.get(settings.Tag.Pacing);
-      if (pacingTags.length > 0) {
-        const candidatePacing = pacingTags[0].body.trim().toLowerCase();
-        if (settings.Pacing.ValidValues.includes(candidatePacing)) {
-          pacing = candidatePacing;
+      if (isSolo) {
+        pacing = settings.Pacing.NarratorOnly;
+      } else {
+        const pacingTags = tagMap.get(settings.Tag.Pacing);
+        if (pacingTags.length > 0) {
+          const candidatePacing = pacingTags[0].body.trim().toLowerCase();
+          if (settings.Pacing.ValidValues.includes(candidatePacing)) {
+            pacing = candidatePacing;
+          }
         }
       }
 
@@ -718,68 +1089,176 @@ export class Director {
         narratorDirective = narratorTags[0].body.trim();
       }
 
-      const participantIdSet = new Set([...presentIds, ...remoteIds]);
-      const seenResponderIds = new Set();
-      if (pacing !== settings.Pacing.NarratorOnly) {
-        for (const directionTag of tagMap.get(settings.Tag.Direction)) {
-          if (maxResponders !== null && responders.length >= maxResponders) {
-            break;
-          }
-          const rawTo = directionTag.attributes[settings.Attr.To];
-          if (typeof rawTo !== 'string') {
-            continue;
-          }
-          const matchedChar = slugToChar.get(rawTo.trim().toLowerCase());
-          if (matchedChar === undefined) {
-            continue;
-          }
+      if (isSolo) {
+        responders = [];
+        for (const addTag of tagMap.get(settings.Tag.NpcAdd)) {
+          const handle = Director.#readAttr(addTag.attributes, settings.Attr.Handle);
+          const name = Director.#readAttr(addTag.attributes, settings.Attr.Name);
+          const species = Director.#readAttr(addTag.attributes, settings.Attr.Species);
+          const gender = Director.#readAttr(addTag.attributes, settings.Attr.Gender);
+          const age = Director.#readAttr(addTag.attributes, settings.Attr.Age);
+          const bodyAppearance = addTag.body.trim();
+          const appearance = bodyAppearance.length > 0
+            ? bodyAppearance
+            : Director.#readAttr(addTag.attributes, settings.Attr.Appearance);
+          const role = Director.#readAttr(addTag.attributes, settings.Attr.Role);
+          const demeanor = Director.#readAttr(addTag.attributes, settings.Attr.Demeanor);
+          const status = Director.#readAttr(addTag.attributes, settings.Attr.Status);
           if (
-            (campaign.playerCharacterId !== null && matchedChar.id === campaign.playerCharacterId) ||
-            matchedChar.isPlayer === true
+            handle.length === 0 &&
+            name.length === 0 &&
+            species.length === 0 &&
+            gender.length === 0 &&
+            age.length === 0 &&
+            appearance.length === 0 &&
+            role.length === 0 &&
+            demeanor.length === 0 &&
+            status.length === 0
           ) {
             continue;
           }
-          if (!participantIdSet.has(matchedChar.id) || seenResponderIds.has(matchedChar.id)) {
-            continue;
-          }
-          seenResponderIds.add(matchedChar.id);
-
-          const rawLength = directionTag.attributes[settings.Attr.Length];
-          const normalizedLength = typeof rawLength === 'string'
-            ? rawLength.trim().toLowerCase()
-            : settings.EmptyText;
-          const length = settings.Length.ValidValues.includes(normalizedLength)
-            ? normalizedLength
-            : settings.Length.Medium;
-
-          let reacting = settings.ReactingPlayer;
-          const rawReacting = directionTag.attributes[settings.Attr.Reacting];
-          if (typeof rawReacting === 'string') {
-            const lowerReacting = rawReacting.trim().toLowerCase();
-            if (lowerReacting.length > 0 && lowerReacting !== settings.ReactingPlayer) {
-              const reactingChar = slugToChar.get(lowerReacting);
-              if (
-                reactingChar !== undefined &&
-                participantIdSet.has(reactingChar.id) &&
-                reactingChar.id !== matchedChar.id &&
-                !(campaign.playerCharacterId !== null && reactingChar.id === campaign.playerCharacterId) &&
-                reactingChar.isPlayer !== true
-              ) {
-                reacting = reactingChar.slug;
-              }
-            }
-          }
-
-          responders.push(
+          npcAdds.push(
             Object.freeze({
-              characterId: matchedChar.id,
-              slug: matchedChar.slug,
-              name: matchedChar.name,
-              beatGoal: directionTag.body.trim(),
-              length,
-              reacting,
+              handle,
+              name,
+              species,
+              gender,
+              age,
+              appearance,
+              role,
+              demeanor,
+              status,
             }),
           );
+        }
+
+        for (const updateTag of tagMap.get(settings.Tag.NpcUpdate)) {
+          const handle = Director.#readAttr(updateTag.attributes, settings.Attr.Handle);
+          const name = Director.#readAttr(updateTag.attributes, settings.Attr.Name);
+          if (handle.length === 0 && name.length === 0) {
+            continue;
+          }
+          const role = Director.#readAttr(updateTag.attributes, settings.Attr.Role);
+          const demeanor = Director.#readAttr(updateTag.attributes, settings.Attr.Demeanor);
+          const attrStatus = Director.#readAttr(updateTag.attributes, settings.Attr.Status);
+          const status = attrStatus.length > 0 ? attrStatus : updateTag.body.trim();
+          npcUpdates.push(
+            Object.freeze({
+              handle,
+              name,
+              role,
+              demeanor,
+              status,
+            }),
+          );
+        }
+
+        for (const leaveTag of tagMap.get(settings.Tag.NpcLeave)) {
+          const attrHandle = Director.#readAttr(leaveTag.attributes, settings.Attr.Handle);
+          const handle = attrHandle.length > 0 ? attrHandle : leaveTag.body.trim();
+          const name = Director.#readAttr(leaveTag.attributes, settings.Attr.Name);
+          if (handle.length === 0 && name.length === 0) {
+            continue;
+          }
+          npcLeaves.push(Object.freeze({ handle, name }));
+        }
+
+        for (const stayTag of tagMap.get(settings.Tag.NpcStay)) {
+          const attrHandle = Director.#readAttr(stayTag.attributes, settings.Attr.Handle);
+          const rawHandles = attrHandle.length > 0 ? attrHandle : stayTag.body.trim();
+          for (const part of rawHandles.split(settings.CommaSeparator)) {
+            const trimmedHandle = part.trim();
+            if (trimmedHandle.length > 0) {
+              npcStayHandles.push(trimmedHandle);
+            }
+          }
+        }
+
+        for (const returnTag of tagMap.get(settings.Tag.NpcReturn)) {
+          const attrHandle = Director.#readAttr(returnTag.attributes, settings.Attr.Handle);
+          const handle = attrHandle.length > 0 ? attrHandle : returnTag.body.trim();
+          if (handle.length === 0) {
+            continue;
+          }
+          const role = Director.#readAttr(returnTag.attributes, settings.Attr.Role);
+          const demeanor = Director.#readAttr(returnTag.attributes, settings.Attr.Demeanor);
+          const attrStatus = Director.#readAttr(returnTag.attributes, settings.Attr.Status);
+          const status = attrStatus.length > 0
+            ? attrStatus
+            : (attrHandle.length > 0 ? returnTag.body.trim() : settings.EmptyText);
+          npcReturns.push(
+            Object.freeze({
+              handle,
+              role,
+              demeanor,
+              status,
+            }),
+          );
+        }
+      } else {
+        const participantIdSet = new Set([...presentIds, ...remoteIds]);
+        const seenResponderIds = new Set();
+        if (pacing !== settings.Pacing.NarratorOnly) {
+          for (const directionTag of tagMap.get(settings.Tag.Direction)) {
+            if (maxResponders !== null && responders.length >= maxResponders) {
+              break;
+            }
+            const rawTo = directionTag.attributes[settings.Attr.To];
+            if (typeof rawTo !== 'string') {
+              continue;
+            }
+            const matchedChar = slugToChar.get(rawTo.trim().toLowerCase());
+            if (matchedChar === undefined) {
+              continue;
+            }
+            if (
+              (campaign.playerCharacterId !== null && matchedChar.id === campaign.playerCharacterId) ||
+              matchedChar.isPlayer === true
+            ) {
+              continue;
+            }
+            if (!participantIdSet.has(matchedChar.id) || seenResponderIds.has(matchedChar.id)) {
+              continue;
+            }
+            seenResponderIds.add(matchedChar.id);
+
+            const rawLength = directionTag.attributes[settings.Attr.Length];
+            const normalizedLength = typeof rawLength === 'string'
+              ? rawLength.trim().toLowerCase()
+              : settings.EmptyText;
+            const length = settings.Length.ValidValues.includes(normalizedLength)
+              ? normalizedLength
+              : settings.Length.Medium;
+
+            let reacting = settings.ReactingPlayer;
+            const rawReacting = directionTag.attributes[settings.Attr.Reacting];
+            if (typeof rawReacting === 'string') {
+              const lowerReacting = rawReacting.trim().toLowerCase();
+              if (lowerReacting.length > 0 && lowerReacting !== settings.ReactingPlayer) {
+                const reactingChar = slugToChar.get(lowerReacting);
+                if (
+                  reactingChar !== undefined &&
+                  participantIdSet.has(reactingChar.id) &&
+                  reactingChar.id !== matchedChar.id &&
+                  !(campaign.playerCharacterId !== null && reactingChar.id === campaign.playerCharacterId) &&
+                  reactingChar.isPlayer !== true
+                ) {
+                  reacting = reactingChar.slug;
+                }
+              }
+            }
+
+            responders.push(
+              Object.freeze({
+                characterId: matchedChar.id,
+                slug: matchedChar.slug,
+                name: matchedChar.name,
+                beatGoal: directionTag.body.trim(),
+                length,
+                reacting,
+              }),
+            );
+          }
         }
       }
 
@@ -791,7 +1270,7 @@ export class Director {
         }
       }
 
-      offscreenTags = tagMap.get(settings.Tag.Offscreen);
+      offscreenTags = isSolo ? [] : tagMap.get(settings.Tag.Offscreen);
     }
 
     const presentSlugLowerSet = new Set();
@@ -880,7 +1359,7 @@ export class Director {
     } else if (!encounterRoll.triggered) {
       encounterAccepted = false;
       encounterBrief = settings.EmptyText;
-    } else if (!encounterRoll.forced) {
+    } else if (encounterRoll.plausibilityRequired === true) {
       encounterAccepted = parsedAccepted;
       encounterBrief = encounterAccepted
         ? (rawEncounterBrief.length > 0 ? rawEncounterBrief : defaultEncounterBrief)
@@ -929,6 +1408,11 @@ export class Director {
       narratorDirective,
       directorMissed,
       style,
+      npcAdds: Object.freeze(npcAdds),
+      npcUpdates: Object.freeze(npcUpdates),
+      npcLeaves: Object.freeze(npcLeaves),
+      npcStayHandles: Object.freeze(npcStayHandles),
+      npcReturns: Object.freeze(npcReturns),
     });
 
     const nextState = Object.freeze({

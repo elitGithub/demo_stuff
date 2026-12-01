@@ -4,6 +4,14 @@ import { ModelCatalog } from './ModelCatalog.mjs';
 export class ModelAvailabilityService {
   static TurnSlots = Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']);
   static #Slots = Object.freeze([...ModelAvailabilityService.TurnSlots, 'brainRound']);
+  static #Status = Object.freeze({
+    BadRequest: 400,
+    Conflict: 409,
+  });
+  static #Message = Object.freeze({
+    MissingDirectorModel: 'Director model is not configured.',
+    EmptyText: '',
+  });
 
   #modelCatalog;
   #store;
@@ -131,6 +139,60 @@ export class ModelAvailabilityService {
       return null;
     }
     return `Refused: ${parts.join('; ')}. Change it in Settings or the character window.`;
+  }
+
+  /**
+   * @param {unknown} modelId
+   * @param {{isOverride?: boolean, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{ok: boolean, statusCode: 400 | 409 | null, message: string | null}>>}
+   * @throws {TypeError | Error}
+   */
+  async checkResolvedModel(modelId, { isOverride = false, signal = null } = {}) {
+    if (typeof isOverride !== 'boolean') {
+      throw new TypeError('isOverride must be a boolean.');
+    }
+    if (typeof modelId !== 'string' || modelId.trim().length === 0) {
+      return Object.freeze({
+        ok: false,
+        statusCode: ModelAvailabilityService.#Status.BadRequest,
+        message: ModelAvailabilityService.#Message.MissingDirectorModel,
+      });
+    }
+    const trimmedModelId = modelId.trim();
+    if (isOverride && !ModelCatalog.isValidModelId(trimmedModelId)) {
+      return Object.freeze({
+        ok: false,
+        statusCode: ModelAvailabilityService.#Status.BadRequest,
+        message: `Model override '${trimmedModelId}' is not a valid OpenRouter model ID.`,
+      });
+    }
+    const cachedStatus = this.#modelCatalog.modelStatus(trimmedModelId);
+    if (cachedStatus === ModelAvailability.Unserved) {
+      const checkedAt = this.#modelCatalog.modelCheckedAt(trimmedModelId);
+      const checkedSuffix = typeof checkedAt === 'string' && checkedAt.length > 0
+        ? ` (checked ${checkedAt})`
+        : ModelAvailabilityService.#Message.EmptyText;
+      return Object.freeze({
+        ok: false,
+        statusCode: ModelAvailabilityService.#Status.Conflict,
+        message: `Refused: model ${trimmedModelId} is not served by any OpenRouter provider${checkedSuffix}.`,
+      });
+    }
+    if (isOverride && cachedStatus !== ModelAvailability.Served) {
+      const checkResult = await this.#modelCatalog.checkModel(trimmedModelId, { signal });
+      if (checkResult.outcome === ModelAvailability.Unserved) {
+        return Object.freeze({
+          ok: false,
+          statusCode: ModelAvailabilityService.#Status.Conflict,
+          message: `Refused: model ${trimmedModelId} is not served by any OpenRouter provider.`,
+        });
+      }
+    }
+    return Object.freeze({
+      ok: true,
+      statusCode: null,
+      message: null,
+    });
   }
 
   /**

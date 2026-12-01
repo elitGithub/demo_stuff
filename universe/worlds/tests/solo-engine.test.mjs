@@ -1,15 +1,27 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CampaignTypeProfile } from '../src/engine/CampaignTypeProfile.mjs';
+import { Director } from '../src/engine/Director.mjs';
 import { EncounterNpcRoster } from '../src/engine/EncounterNpcRoster.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
 import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
+import { Narrator } from '../src/engine/Narrator.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
+import { TagReader } from '../src/engine/TagReader.mjs';
+import { TurnEngine } from '../src/engine/TurnEngine.mjs';
+import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
+import { ModelAvailabilityService } from '../src/openrouter/ModelAvailabilityService.mjs';
+import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
+import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
+import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
+import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
+import { SqliteStore } from '../src/store/SqliteStore.mjs';
 
 const Fixture = Object.freeze({
   EmptyText: '',
@@ -175,6 +187,97 @@ const Fixture = Object.freeze({
   BeatCrossStream: 'I cross the stream.',
   BeatPinesLane: 'Pines crowd the lane.',
   BeatMakeCamp: 'I make camp.',
+  MemoryDbPath: ':memory:',
+  FakeApiKey: 'sk-test-solo-engine-key',
+  ModelDirector: 'openai/gpt-4.1-mini',
+  ModelComposer: 'openai/gpt-4.1',
+  ModelMain: 'openai/gpt-4.1-main',
+  ModelRecurring: 'openai/gpt-4.1-recurring',
+  ModelScribe: 'openai/gpt-4.1-scribe',
+  ModelOverrideGood: 'anthropic/claude-3.7-sonnet',
+  ModelOverrideUnserved: 'vendor/dead-model',
+  ModelOverrideUnchecked: 'vendor/unchecked-model',
+  ModelOverrideInvalid: 'not a valid model id',
+  CheckedTimestamp: '2026-12-01T12:00:00.000Z',
+  UncheckedReason: 'timeout',
+  StreamEntryType: 'stream',
+  ContentTypeSse: 'text/event-stream',
+  ContentTypeJson: 'application/json',
+  FinishStop: 'stop',
+  DoneFrame: 'data: [DONE]\n\n',
+  SoloCampaignTitle: 'Iron Border Solo',
+  EnsembleCampaignTitle: 'Iron Border Ensemble',
+  CampaignPremise: 'A frostbitten frontier where orc mercenaries and elf scouts share the road.',
+  CampaignStyleNotes: 'Taut third-person prose with crisp sensory detail.',
+  PlayerSlug: 'rowan',
+  PlayerName: 'Rowan',
+  PlayerAlias: 'Ranger Rowan',
+  PlayerAge: '28',
+  PlayerHair: 'Dark brown',
+  PlayerPersonality: 'Measured frontier tracker.',
+  NpcSlugLize: 'lize',
+  NpcNameLize: 'Lize',
+  HandleOrcTwo: 'orc-2',
+  HandleElfTwo: 'elf-2',
+  NameBrug: 'Brug',
+  NameSera: 'Sera',
+  NameFael: 'Fael',
+  NameGrokRenamed: 'Grok',
+  AppearanceOrcTwo: 'Broad shoulders, notched axe, fur mantle',
+  AppearanceElfTwo: 'Ash-blond hair, leather jerkin, twin daggers',
+  PlayerActionFourApproaching: 'I step onto the stone bridge and spot two orcs and two elves approaching.',
+  PlayerActionZeroChars: 'Wind sweeps across the empty bridge as dusk settles.',
+  PlayerActionMiss: 'I check the lantern oil and listen to the river.',
+  PlayerActionTurnTwo: 'I greet Grok and ask why they hold the crossing.',
+  PlayerActionLeaveBridge: 'I leave the bridge behind and head down the forest road with Lyra.',
+  PlayerActionReturnGrok: 'At the bend in the road, Grok catches up to us.',
+  PlayerActionRedTide: 'I scan the bay from the bridge parapet.',
+  PlayerActionEnsembleGlossary: 'I step into the courtyard and salute.',
+  EditedBeatText: 'Edited solo narration text.',
+  SituationBridgeFour: 'Four travelers converge on the North Gate bridge.',
+  SituationCrossingTalk: 'Grok lowers his blade and parleys on the bridge.',
+  SituationForestRoad: 'Rowan and Lyra march down the Forest Road.',
+  SituationGrokReturns: 'Grok jogs up the road to rejoin the parley.',
+  SituationBayWatch: 'The bay water turns crimson near the viaduct.',
+  NarratorDirFour: 'Describe the two orcs and two elves stepping onto the bridge and trading guarded greetings.',
+  NarratorDirMutate: 'Have Grok answer gruffly while leaning on his axe.',
+  NarratorDirSceneChange: 'Describe leaving the gate behind and walking onto the pine-lined Forest Road with Lyra.',
+  NarratorDirReturn: 'Describe Grok catching up along the road.',
+  NarratorDirRedTide: 'Have the patrol warn that the Red Tide is rolling into the bay tonight.',
+  NarratorDirEnsemble: 'Describe the courtyard under the Iron Law.',
+  NarrationFour: 'Two burly orcs and two lean elves halt at the arch, hands resting on hilts.',
+  NarrationZeroChars: 'Cold mist curls around the empty stonework.',
+  NarrationMissed: 'The lantern flame steadies against the river draft.',
+  NarrationTurnTwo: 'Grok grunts, his scarred jaw flexing as he lowers his blade.',
+  NarrationSceneTwo: 'Frost crunches beneath boots as the Forest Road opens ahead with Lyra at Rowan\'s side.',
+  NarrationReturn: 'Grok jogs up the Forest Road, breathing mist into the dawn air.',
+  NarrationRedTide: 'A scout points toward the bay as the Red Tide glows dull crimson.',
+  NarrationRegenAlt: 'Regenerated outcome where Grok waves Rowan across peacefully.',
+  NarrationEnsemble: 'Snow falls across the courtyard where the Iron Law holds.',
+  UntaggedDirectorMiss: 'Just keep the scene quiet and let the river flow.',
+  StatusParley: 'Leaning on his axe and talking',
+  StatusRoadMarch: 'Walking beside Rowan',
+  StatusCatchingUp: 'Catching his breath on the road',
+  DemeanorGuarded: 'Guarded',
+  TimeDawn: 'Dawn',
+  PlayerSectionMarker: 'PLAYER CHARACTER:',
+  PlayerTagOpen: '<player>',
+  SceneStateTagOpen: '<scene_state>',
+  ActiveEncountersTagOpen: '<active_encounters>',
+  GlossaryTagOpen: '<glossary>',
+  DepartedEncountersTagOpen: '<departed_encounters>',
+  StoryStateTagOpen: '<story_state>',
+  HistoryTagOpen: '<history>',
+  RecentTurnsMarker: 'RECENT TURNS:',
+  DoubleActiveOpen: '<active_encounters>\n<active_encounters>',
+  DoubleGlossaryOpen: '<glossary>\n<glossary>',
+  MissingDirectorModelError: 'Director model is not configured.',
+  ScribeForbiddenError: 'Scribe must not be called in solo mode.',
+  PedantForbiddenError: 'Pedant must not be called in solo mode.',
+  MandatoryOverflowPattern: /Mandatory prompt exceeds context budget/,
+  RefusedPattern: /Refused:/,
+  NotValidModelPattern: /not a valid OpenRouter model ID/,
+  NotServedPattern: /not served by any OpenRouter provider/,
 });
 
 /**
@@ -232,6 +335,196 @@ function createBudget(limitTokens, charsPerToken = 1) {
   }
   const replyReserve = 100;
   return RequestBudget.create({ contextLength: limitTokens + replyReserve, replyReserve, charsPerToken });
+}
+
+/**
+ * @param {string} text
+ * @returns {ReadableStream<Uint8Array>}
+ */
+function buildSoloSseStream(text) {
+  const encoder = new TextEncoder();
+  const frames = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`,
+    `data: ${JSON.stringify({
+      choices: [{ delta: {}, finish_reason: Fixture.FinishStop }],
+      usage: { prompt_tokens: 120, completion_tokens: 45, cost: 0.0012 },
+    })}\n\n`,
+    Fixture.DoneFrame,
+  ];
+  return new ReadableStream({
+    start(controller) {
+      for (const frame of frames) {
+        controller.enqueue(encoder.encode(frame));
+      }
+      controller.close();
+    },
+  });
+}
+
+/**
+ * @param {ReadonlyArray<{type?: string, text: string}>} handlers
+ * @param {SqliteStore | null} [store]
+ * @returns {{client: OpenRouterClient, calls: Array<{payload: object}>}}
+ */
+function createScriptedOpenRouterClient(handlers, store = null) {
+  const queue = [...handlers];
+  const calls = [];
+  const client = new OpenRouterClient({
+    apiKeyProvider: () => Fixture.FakeApiKey,
+    retryOptions: {
+      delaysMs: [0],
+      wait: async () => {},
+    },
+    onSpend: store === null ? null : (spendDto) => store.recordSpend(spendDto),
+    fetchImpl: async (url, init) => {
+      const payload = JSON.parse(init.body);
+      calls.push({ payload });
+      const entry = queue.shift();
+      if (entry === undefined) {
+        throw new Error(`Unexpected OpenRouter call at index ${calls.length - 1}.`);
+      }
+      if (entry.type === Fixture.StreamEntryType) {
+        return new Response(buildSoloSseStream(entry.text), {
+          status: 200,
+          headers: { 'content-type': Fixture.ContentTypeSse },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: entry.text }, finish_reason: Fixture.FinishStop }],
+          usage: { prompt_tokens: 110, completion_tokens: 35, cost: 0.0011 },
+        }),
+        { status: 200, headers: { 'content-type': Fixture.ContentTypeJson } },
+      );
+    },
+  });
+  return { client, calls };
+}
+
+/**
+ * @param {Record<string, number | null>} [contextLengths]
+ * @returns {{contextLength: (modelId: string) => number | null}}
+ */
+function createCatalogStub(contextLengths = {}) {
+  return {
+    /**
+     * @param {string} modelId
+     * @returns {number | null}
+     */
+    contextLength(modelId) {
+      return Object.hasOwn(contextLengths, modelId) ? contextLengths[modelId] : null;
+    },
+  };
+}
+
+/**
+ * @param {string} narrationBody
+ * @returns {{type: string, text: string}}
+ */
+function buildNarrationStream(narrationBody) {
+  const tagName = Narrator.Settings.Tag.Narration;
+  return {
+    type: Fixture.StreamEntryType,
+    text: `<${tagName}>${narrationBody}</${tagName}>`,
+  };
+}
+
+/**
+ * @param {{withPlayer?: boolean, publicOdds?: number, privateOdds?: number, encounterConfig?: object, models?: Partial<Record<string, string>>}} [options]
+ * @returns {{store: SqliteStore, campaign: object, player: object | null, throwingScribe: object, throwingPedant: object}}
+ */
+function createSoloWorld({
+  withPlayer = true,
+  publicOdds = 0,
+  privateOdds = 0,
+  encounterConfig = Fixture.SoloEncounterConfig,
+  models = {},
+} = {}) {
+  const store = new SqliteStore(Fixture.MemoryDbPath);
+  store.updateSettings({
+    pedantEnabled: true,
+    models: {
+      director: Fixture.ModelDirector,
+      composer: Fixture.ModelComposer,
+      main: Fixture.EmptyText,
+      recurring: Fixture.EmptyText,
+      scribe: Fixture.EmptyText,
+      ...models,
+    },
+  });
+
+  const campaign = store.createCampaign({
+    title: Fixture.SoloCampaignTitle,
+    campaignType: CampaignType.Solo,
+    premise: Fixture.CampaignPremise,
+    styleNotes: Fixture.CampaignStyleNotes,
+    encounterConfig,
+    encounterPublicOdds: publicOdds,
+    encounterPrivateOdds: privateOdds,
+    sceneState: {
+      sceneNumber: 1,
+      day: 1,
+      timeLabel: Fixture.TimeMorning,
+      location: Fixture.LocationNorthGate,
+      sceneType: SceneType.Public,
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      activeWalkOns: [],
+    },
+  });
+
+  let player = null;
+  if (withPlayer) {
+    player = store.createCharacter(campaign.id, {
+      slug: Fixture.PlayerSlug,
+      name: Fixture.PlayerName,
+      aliases: [Fixture.PlayerAlias],
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      card: {
+        age: Fixture.PlayerAge,
+        hair: Fixture.PlayerHair,
+        personalitySummary: Fixture.PlayerPersonality,
+      },
+    });
+    store.updateCampaign(campaign.id, { playerCharacterId: player.id });
+  }
+
+  const throwingScribe = {
+    /**
+     * @returns {never}
+     * @throws {Error}
+     */
+    loadState() {
+      throw new Error(Fixture.ScribeForbiddenError);
+    },
+    /**
+     * @returns {Promise<never>}
+     * @throws {Error}
+     */
+    async updateMemory() {
+      throw new Error(Fixture.ScribeForbiddenError);
+    },
+  };
+
+  const throwingPedant = {
+    /**
+     * @returns {Promise<never>}
+     * @throws {Error}
+     */
+    async checkTurn() {
+      throw new Error(Fixture.PedantForbiddenError);
+    },
+  };
+
+  return {
+    store,
+    campaign: store.getCampaign(campaign.id),
+    player,
+    throwingScribe,
+    throwingPedant,
+  };
 }
 
 describe('CampaignTypeProfile', () => {
@@ -1294,5 +1587,942 @@ describe('HistoryWindow cross-scene headers', () => {
       }),
       TypeError,
     );
+  });
+});
+
+describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
+  it('runs a full solo turn with 1 player and 0 NPCs, adds 4 encounter NPCs, emits encounterNpcs, and never invokes Scribe or Pedant', async () => {
+    const { store, campaign, player, throwingScribe, throwingPedant } = createSoloWorld({
+      publicOdds: 1,
+      privateOdds: 0,
+    });
+    try {
+      store.createGlossaryEntry(campaign.id, {
+        term: Fixture.TermIronLaw,
+        aliases: [],
+        definition: Fixture.DefIronLaw,
+        alwaysActive: true,
+      });
+
+      const directorReply = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.Tension}</style>`,
+        `<npc_add handle="${Fixture.HandleOrcOne}" name="${Fixture.NameGrok}" species="${Fixture.OrcLabel}" gender="${Fixture.MaleLabel}" age="${Fixture.AdultLabel}" role="${Fixture.RoleMercenary}" demeanor="${Fixture.DemeanorHostile}" status="${Fixture.StatusBridge}">${Fixture.AppearanceGrok}</npc_add>`,
+        `<npc_add handle="${Fixture.HandleOrcTwo}" name="${Fixture.NameBrug}" species="${Fixture.OrcLabel}" gender="${Fixture.MaleLabel}" age="${Fixture.AdultLabel}" role="${Fixture.RoleMercenary}" demeanor="${Fixture.DemeanorWary}" status="${Fixture.StatusBridge}">${Fixture.AppearanceOrcTwo}</npc_add>`,
+        `<npc_add handle="${Fixture.HandleElfOne}" name="${Fixture.NameLyra}" species="${Fixture.ElfLabel}" gender="${Fixture.FemaleLabel}" age="${Fixture.EarlyTwentiesLabel}" role="${Fixture.RoleScout}" demeanor="${Fixture.DemeanorWatchful}" status="${Fixture.StatusWall}">${Fixture.AppearanceElf}</npc_add>`,
+        `<npc_add handle="${Fixture.HandleElfTwo}" name="${Fixture.NameFael}" species="${Fixture.ElfLabel}" gender="${Fixture.MaleLabel}" age="${Fixture.EarlyTwentiesLabel}" role="${Fixture.RoleScout}" demeanor="${Fixture.DemeanorWatchful}" status="${Fixture.StatusWall}">${Fixture.AppearanceElfTwo}</npc_add>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: directorReply },
+          buildNarrationStream(Fixture.NarrationFour),
+        ],
+        store,
+      );
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createRandomSequence([0.0, 0.5, 0.2, 0.1, 0.1, 0.1, 0.8, 0.95, 0.8]),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const events = [];
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: Fixture.PlayerActionFourApproaching,
+        emit: (eventPayload) => {
+          events.push(eventPayload);
+        },
+      });
+
+      assert.equal(calls.length, 2);
+      assert.equal(result.plan.pacing, Director.Settings.Pacing.NarratorOnly);
+      assert.deepEqual(result.plan.responders, []);
+      assert.equal(result.plan.encounterAccepted, true);
+      assert.equal(result.plan.npcAdds.length, 4);
+
+      const directorUserPrompt = calls[0].payload.messages[1].content;
+      assert.equal(directorUserPrompt.includes(Fixture.PlayerSectionMarker), true);
+      assert.equal(directorUserPrompt.includes(Fixture.PlayerName), true);
+      assert.equal(directorUserPrompt.includes(Fixture.DefIronLaw), true);
+
+      const narratorUserPrompt = calls[1].payload.messages[1].content;
+      const playerPos = narratorUserPrompt.indexOf(Fixture.PlayerTagOpen);
+      const scenePos = narratorUserPrompt.indexOf(Fixture.SceneStateTagOpen);
+      const activePos = narratorUserPrompt.indexOf(Fixture.ActiveEncountersTagOpen);
+      const glossaryPos = narratorUserPrompt.indexOf(Fixture.GlossaryTagOpen);
+      assert.equal(playerPos >= 0, true);
+      assert.equal(scenePos > playerPos, true);
+      assert.equal(activePos > scenePos, true);
+      assert.equal(glossaryPos > activePos, true);
+      assert.equal(narratorUserPrompt.includes(Fixture.DoubleActiveOpen), false);
+      assert.equal(narratorUserPrompt.includes(Fixture.DoubleGlossaryOpen), false);
+      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceGrok), true);
+      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceElfTwo), true);
+      assert.equal(narratorUserPrompt.includes(Fixture.DefIronLaw), true);
+
+      const storedNpcs = store.listAllEncounterNpcs(campaign.id);
+      assert.equal(storedNpcs.length, 4);
+      assert.deepEqual(
+        storedNpcs.map((npc) => npc.handle),
+        [Fixture.HandleOrcOne, Fixture.HandleOrcTwo, Fixture.HandleElfOne, Fixture.HandleElfTwo],
+      );
+      assert.equal(storedNpcs.every((npc) => npc.active === true && npc.introducedTurnSeq === 2), true);
+      assert.deepEqual(result.userTurn.encounterNpcsBefore, []);
+      assert.equal(result.assistantTurn.beats.length, 1);
+      assert.equal(result.assistantTurn.beats[0].speakerType, SpeakerType.Narrator);
+      assert.equal(result.assistantTurn.beats[0].text, Fixture.NarrationFour);
+      assert.deepEqual(result.sceneState.presentIds, [player.id]);
+
+      const committedEvent = events.find((entry) => entry.event === TurnEngine.Settings.Event.Committed);
+      assert.notEqual(committedEvent, undefined);
+      assert.equal(committedEvent.data.encounterNpcs.length, 4);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('runs a full solo turn cleanly with 0 characters (playerCharacterId === null)', async () => {
+    const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld({ withPlayer: false });
+    try {
+      const directorReply = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        '<input>narrator</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: directorReply },
+          buildNarrationStream(Fixture.NarrationZeroChars),
+        ],
+        store,
+      );
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: Fixture.PlayerActionZeroChars,
+      });
+
+      assert.equal(calls.length, 2);
+      assert.equal(calls[0].payload.messages[1].content.includes(Fixture.PlayerSectionMarker), false);
+      assert.equal(calls[1].payload.messages[1].content.includes(Fixture.PlayerTagOpen), false);
+      assert.equal(result.userTurn.beats[0].speakerType, SpeakerType.Narrator);
+      assert.equal(result.userTurn.beats[0].characterId, null);
+      assert.equal(result.assistantTurn.beats[0].text, Fixture.NarrationZeroChars);
+      assert.deepEqual(result.sceneState.presentIds, []);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('never fails with zero boxes when solo Director misses tags and preserves player presence and preEncounterNpcs', async () => {
+    const { store, campaign, player, throwingScribe, throwingPedant } = createSoloWorld();
+    try {
+      const existingNpc = store.createEncounterNpc(campaign.id, {
+        handle: Fixture.HandleOrcOne,
+        name: Fixture.NameGrok,
+        species: Fixture.OrcLabel,
+        gender: Fixture.MaleLabel,
+        age: Fixture.AdultLabel,
+        appearance: Fixture.AppearanceGrok,
+        role: Fixture.RoleMercenary,
+        demeanor: Fixture.DemeanorHostile,
+        status: Fixture.StatusBridge,
+      });
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: Fixture.UntaggedDirectorMiss },
+          buildNarrationStream(Fixture.NarrationMissed),
+        ],
+        store,
+      );
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: Fixture.PlayerActionMiss,
+      });
+
+      assert.equal(calls.length, 2);
+      assert.equal(result.plan.directorMissed, true);
+      assert.equal(result.plan.pacing, Director.Settings.Pacing.NarratorOnly);
+      assert.deepEqual(result.plan.responders, []);
+      assert.deepEqual(result.plan.npcAdds, []);
+      assert.deepEqual(result.plan.npcUpdates, []);
+      assert.deepEqual(result.plan.npcLeaves, []);
+      assert.deepEqual(result.plan.npcStayHandles, []);
+      assert.deepEqual(result.plan.npcReturns, []);
+      assert.equal(result.sceneState.presentIds.includes(player.id), true);
+      assert.equal(result.assistantTurn.beats[0].text, Fixture.NarrationMissed);
+      assert.equal(
+        calls[1].payload.messages[1].content.includes(TurnEngine.Settings.DefaultSceneDirection),
+        true,
+      );
+
+      const npcsAfter = store.listAllEncounterNpcs(campaign.id);
+      assert.equal(npcsAfter.length, 1);
+      assert.equal(npcsAfter[0].id, existingNpc.id);
+      assert.equal(npcsAfter[0].appearance, Fixture.AppearanceGrok);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('keeps locked NPC traits immutable on Turn 2 when Director tries to mutate them via npc_add and npc_update', async () => {
+    const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld();
+    try {
+      const createdNpc = store.createEncounterNpc(campaign.id, {
+        handle: Fixture.HandleOrcOne,
+        name: Fixture.EmptyText,
+        species: Fixture.OrcLabel,
+        gender: Fixture.MaleLabel,
+        age: Fixture.AdultLabel,
+        appearance: Fixture.AppearanceGrok,
+        role: Fixture.RoleMercenary,
+        demeanor: Fixture.DemeanorHostile,
+        status: Fixture.StatusBridge,
+      });
+
+      const directorReply = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationCrossingTalk}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirMutate}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+        `<npc_add handle="${Fixture.HandleOrcOne}" name="${Fixture.NameGrokRenamed}" species="${Fixture.ElfLabel}" gender="${Fixture.FemaleLabel}" age="${Fixture.ElderLabel}" demeanor="${Fixture.DemeanorGuarded}">${Fixture.AppearanceElf}</npc_add>`,
+        `<npc_update handle="${Fixture.HandleOrcOne}" species="${Fixture.HumanLabel}" gender="${Fixture.FemaleLabel}" age="${Fixture.ElderLabel}" appearance="${Fixture.AppearanceIgnored}" status="${Fixture.StatusParley}"/>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: directorReply },
+          buildNarrationStream(Fixture.NarrationTurnTwo),
+        ],
+        store,
+      );
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: Fixture.PlayerActionTurnTwo,
+      });
+
+      const npcsAfter = store.listAllEncounterNpcs(campaign.id);
+      assert.equal(npcsAfter.length, 1);
+      assert.equal(npcsAfter[0].id, createdNpc.id);
+      assert.equal(npcsAfter[0].name, Fixture.NameGrokRenamed);
+      assert.equal(npcsAfter[0].species, Fixture.OrcLabel);
+      assert.equal(npcsAfter[0].gender, Fixture.MaleLabel);
+      assert.equal(npcsAfter[0].age, Fixture.AdultLabel);
+      assert.equal(npcsAfter[0].appearance, Fixture.AppearanceGrok);
+      assert.equal(npcsAfter[0].demeanor, Fixture.DemeanorGuarded);
+      assert.equal(npcsAfter[0].status, Fixture.StatusParley);
+
+      const narratorUserPrompt = calls[1].payload.messages[1].content;
+      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceGrok), true);
+      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceElf), false);
+      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceIgnored), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('handles sceneChanged cross-scene Narrator history, npc_stay, departed index, and npc_return without invoking Scribe', async () => {
+    const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld();
+    try {
+      const turnOneDirector = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+        `<npc_add handle="${Fixture.HandleOrcOne}" name="${Fixture.NameGrok}" species="${Fixture.OrcLabel}" gender="${Fixture.MaleLabel}" age="${Fixture.AdultLabel}" role="${Fixture.RoleMercenary}" demeanor="${Fixture.DemeanorHostile}" status="${Fixture.StatusBridge}">${Fixture.AppearanceGrok}</npc_add>`,
+        `<npc_add handle="${Fixture.HandleElfOne}" name="${Fixture.NameLyra}" species="${Fixture.ElfLabel}" gender="${Fixture.FemaleLabel}" age="${Fixture.EarlyTwentiesLabel}" role="${Fixture.RoleScout}" demeanor="${Fixture.DemeanorWatchful}" status="${Fixture.StatusWall}">${Fixture.AppearanceElf}</npc_add>`,
+      ].join(Fixture.LineSeparator);
+
+      const turnTwoDirector = [
+        `<scene changed="yes">${Fixture.LocationForestRoad} | day 2 | ${Fixture.TimeDawn} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationForestRoad}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirSceneChange}</narrator>`,
+        `<style>${SceneStyle.Travel}</style>`,
+        `<npc_stay handle="${Fixture.HandleElfOne}"/>`,
+        `<npc_update handle="${Fixture.HandleElfOne}" status="${Fixture.StatusRoadMarch}"/>`,
+      ].join(Fixture.LineSeparator);
+
+      const turnThreeDirector = [
+        `<scene changed="no">${Fixture.LocationForestRoad} | day 2 | ${Fixture.TimeDawn} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationGrokReturns}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirReturn}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+        `<npc_return handle="${Fixture.HandleOrcOne}" demeanor="${Fixture.DemeanorWary}" status="${Fixture.StatusCatchingUp}"/>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: turnOneDirector },
+          buildNarrationStream(Fixture.NarrationFour),
+          { text: turnTwoDirector },
+          buildNarrationStream(Fixture.NarrationSceneTwo),
+          { text: turnThreeDirector },
+          buildNarrationStream(Fixture.NarrationReturn),
+        ],
+        store,
+      );
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: Fixture.PlayerActionFourApproaching });
+      const turnTwoResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: Fixture.PlayerActionLeaveBridge,
+      });
+
+      assert.equal(turnTwoResult.plan.sceneChanged, true);
+      assert.equal(turnTwoResult.sceneState.sceneNumber, 2);
+
+      const turnTwoNarratorPrompt = calls[3].payload.messages[1].content;
+      const expectedSceneOneHeader = `[Scene #1: ${Fixture.LocationNorthGate} | Day 1, ${Fixture.TimeMorning}]`;
+      assert.equal(turnTwoNarratorPrompt.includes(Fixture.HistoryTagOpen), true);
+      assert.equal(turnTwoNarratorPrompt.includes(expectedSceneOneHeader), true);
+      assert.equal(turnTwoNarratorPrompt.includes(Fixture.NarrationFour), true);
+      const activeTags = TagReader.read(turnTwoNarratorPrompt, Narrator.Settings.Tag.ActiveEncounters);
+      assert.equal(activeTags.length, 1);
+      assert.equal(activeTags[0].body.includes(Fixture.HandleElfOne), true);
+      assert.equal(activeTags[0].body.includes(Fixture.HandleOrcOne), false);
+      const directionTags = TagReader.read(turnTwoNarratorPrompt, Narrator.Settings.Tag.Direction);
+      assert.equal(directionTags.length, 1);
+      assert.equal(directionTags[0].body.includes(Fixture.HandleOrcOne), true);
+
+      const npcsAfterTurnTwo = store.listAllEncounterNpcs(campaign.id);
+      const orcAfterLeave = npcsAfterTurnTwo.find((npc) => npc.handle === Fixture.HandleOrcOne);
+      const elfAfterStay = npcsAfterTurnTwo.find((npc) => npc.handle === Fixture.HandleElfOne);
+      assert.equal(orcAfterLeave.active, false);
+      assert.equal(orcAfterLeave.leftTurnSeq, 4);
+      assert.equal(elfAfterStay.active, true);
+      assert.equal(elfAfterStay.status, Fixture.StatusRoadMarch);
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: Fixture.PlayerActionReturnGrok,
+      });
+
+      const turnThreeDirectorPrompt = calls[4].payload.messages[1].content;
+      assert.equal(turnThreeDirectorPrompt.includes(Fixture.DepartedEncountersTagOpen), true);
+      assert.equal(turnThreeDirectorPrompt.includes(Fixture.HandleOrcOne), true);
+
+      const npcsAfterReturn = store.listAllEncounterNpcs(campaign.id);
+      const revivedOrc = npcsAfterReturn.find((npc) => npc.handle === Fixture.HandleOrcOne);
+      assert.equal(revivedOrc.id, orcAfterLeave.id);
+      assert.equal(revivedOrc.active, true);
+      assert.equal(revivedOrc.leftTurnSeq, null);
+      assert.equal(revivedOrc.appearance, Fixture.AppearanceGrok);
+      assert.equal(revivedOrc.demeanor, Fixture.DemeanorWary);
+      assert.equal(revivedOrc.status, Fixture.StatusCatchingUp);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('auto-loads glossary definition for Narrator when Director draws an on_mention term from the index, and supports glossary in ensemble', async () => {
+    const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld();
+    try {
+      store.createGlossaryEntry(campaign.id, {
+        term: Fixture.TermIronLaw,
+        aliases: [],
+        definition: Fixture.DefIronLaw,
+        alwaysActive: true,
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: Fixture.TermRedTide,
+        aliases: [],
+        definition: Fixture.DefRedTide,
+        alwaysActive: false,
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: Fixture.TermGlassTower,
+        aliases: [],
+        definition: Fixture.DefGlassTower,
+        alwaysActive: false,
+      });
+
+      const directorReply = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBayWatch}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirRedTide}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: directorReply },
+          buildNarrationStream(Fixture.NarrationRedTide),
+        ],
+        store,
+      );
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: Fixture.PlayerActionRedTide,
+      });
+
+      const directorUserPrompt = calls[0].payload.messages[1].content;
+      assert.equal(directorUserPrompt.includes(Fixture.DefIronLaw), true);
+      assert.equal(directorUserPrompt.includes(GlossaryMatcher.Settings.IndexPrefix), true);
+      assert.equal(directorUserPrompt.includes(Fixture.TermRedTide), true);
+      assert.equal(directorUserPrompt.includes(Fixture.DefRedTide), false);
+
+      const narratorUserPrompt = calls[1].payload.messages[1].content;
+      assert.equal(narratorUserPrompt.includes(Fixture.DefIronLaw), true);
+      assert.equal(narratorUserPrompt.includes(Fixture.DefRedTide), true);
+      assert.equal(narratorUserPrompt.includes(Fixture.TermGlassTower), false);
+      assert.equal(narratorUserPrompt.includes(GlossaryMatcher.Settings.IndexPrefix), false);
+    } finally {
+      store.close();
+    }
+
+    const ensembleStore = new SqliteStore(Fixture.MemoryDbPath);
+    try {
+      ensembleStore.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: Fixture.ModelDirector,
+          composer: Fixture.ModelComposer,
+          main: Fixture.ModelMain,
+          recurring: Fixture.ModelRecurring,
+          scribe: Fixture.ModelScribe,
+        },
+      });
+      const ensembleCampaign = ensembleStore.createCampaign({
+        title: Fixture.EnsembleCampaignTitle,
+        campaignType: CampaignType.Ensemble,
+        premise: Fixture.CampaignPremise,
+        styleNotes: Fixture.CampaignStyleNotes,
+        scribeInterval: 0,
+        sceneState: {
+          sceneNumber: 1,
+          day: 1,
+          timeLabel: Fixture.TimeMorning,
+          location: Fixture.LocationNorthGate,
+          sceneType: SceneType.Public,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+      const ensemblePlayer = ensembleStore.createCharacter(ensembleCampaign.id, {
+        slug: Fixture.PlayerSlug,
+        name: Fixture.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+      });
+      ensembleStore.updateCampaign(ensembleCampaign.id, {
+        sceneState: {
+          ...ensembleStore.getCampaign(ensembleCampaign.id).sceneState,
+          presentIds: [ensemblePlayer.id],
+        },
+      });
+      ensembleStore.createGlossaryEntry(ensembleCampaign.id, {
+        term: Fixture.TermIronLaw,
+        aliases: [],
+        definition: Fixture.DefIronLaw,
+        alwaysActive: true,
+      });
+
+      const ensembleDirectorReply = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        '<input>player</input>',
+        `<present>${Fixture.PlayerSlug}</present>`,
+        '<remote></remote>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirEnsemble}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: ensembleDirectorReply },
+          buildNarrationStream(Fixture.NarrationEnsemble),
+        ],
+        ensembleStore,
+      );
+      const scribeService = new ScribeService({
+        store: ensembleStore,
+        client,
+        modelCatalog: createCatalogStub(),
+      });
+      const ensembleEngine = new TurnEngine({
+        store: ensembleStore,
+        client,
+        scribeService,
+        modelCatalog: createCatalogStub(),
+      });
+
+      await ensembleEngine.runTurn({
+        campaignId: ensembleCampaign.id,
+        text: Fixture.PlayerActionEnsembleGlossary,
+      });
+
+      const ensembleDirectorPrompt = calls[0].payload.messages[1].content;
+      const dirGlossaryPos = ensembleDirectorPrompt.indexOf(Fixture.GlossaryTagOpen);
+      const dirRecentPos = ensembleDirectorPrompt.indexOf(Fixture.RecentTurnsMarker);
+      assert.equal(dirGlossaryPos >= 0, true);
+      assert.equal(dirRecentPos > dirGlossaryPos, true);
+
+      const ensembleNarratorPrompt = calls[1].payload.messages[1].content;
+      const narGlossaryPos = ensembleNarratorPrompt.indexOf(Fixture.GlossaryTagOpen);
+      const narStoryPos = ensembleNarratorPrompt.indexOf(Fixture.StoryStateTagOpen);
+      assert.equal(narGlossaryPos >= 0, true);
+      assert.equal(narStoryPos > narGlossaryPos, true);
+      assert.equal(ensembleNarratorPrompt.includes(Fixture.DoubleGlossaryOpen), false);
+      assert.equal(ensembleNarratorPrompt.includes(Fixture.DefIronLaw), true);
+    } finally {
+      ensembleStore.close();
+    }
+  });
+
+  it('restores encounterNpcsBefore on regenerateLastTurn and deleteLastTurnPair, and edits beats without Scribe', async () => {
+    const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld();
+    try {
+      const turnOneDirector = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+        `<npc_add handle="${Fixture.HandleOrcOne}" name="${Fixture.NameGrok}" species="${Fixture.OrcLabel}" gender="${Fixture.MaleLabel}" age="${Fixture.AdultLabel}" role="${Fixture.RoleMercenary}" demeanor="${Fixture.DemeanorHostile}" status="${Fixture.StatusBridge}">${Fixture.AppearanceGrok}</npc_add>`,
+      ].join(Fixture.LineSeparator);
+
+      const turnTwoDirector = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationCrossingTalk}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirMutate}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+        `<npc_add handle="${Fixture.HandleElfOne}" name="${Fixture.NameLyra}" species="${Fixture.ElfLabel}" gender="${Fixture.FemaleLabel}" age="${Fixture.EarlyTwentiesLabel}" role="${Fixture.RoleScout}" demeanor="${Fixture.DemeanorWatchful}" status="${Fixture.StatusWall}">${Fixture.AppearanceElf}</npc_add>`,
+        `<npc_leave handle="${Fixture.HandleOrcOne}"/>`,
+      ].join(Fixture.LineSeparator);
+
+      const regenDirector = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationCrossingTalk}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirMutate}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+        `<npc_update handle="${Fixture.HandleOrcOne}" demeanor="${Fixture.DemeanorGuarded}" status="${Fixture.StatusParley}"/>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: turnOneDirector },
+          buildNarrationStream(Fixture.NarrationFour),
+          { text: turnTwoDirector },
+          buildNarrationStream(Fixture.NarrationTurnTwo),
+          { text: regenDirector },
+          buildNarrationStream(Fixture.NarrationRegenAlt),
+        ],
+        store,
+      );
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: Fixture.PlayerActionFourApproaching });
+      const npcsAfterTurnOne = store.listAllEncounterNpcs(campaign.id);
+      assert.equal(npcsAfterTurnOne.length, 1);
+      const originalOrcId = npcsAfterTurnOne[0].id;
+
+      await engine.runTurn({ campaignId: campaign.id, text: Fixture.PlayerActionTurnTwo });
+      assert.equal(store.listAllEncounterNpcs(campaign.id).length, 2);
+
+      const regenResult = await engine.regenerateLastTurn({ campaignId: campaign.id });
+      const regenDirectorPrompt = calls[4].payload.messages[1].content;
+      assert.equal(regenDirectorPrompt.includes(Fixture.HandleOrcOne), true);
+      assert.equal(regenDirectorPrompt.includes(Fixture.HandleElfOne), false);
+      assert.equal(regenDirectorPrompt.includes(Fixture.DepartedEncountersTagOpen), false);
+
+      const npcsAfterRegen = store.listAllEncounterNpcs(campaign.id);
+      assert.equal(npcsAfterRegen.length, 1);
+      assert.equal(npcsAfterRegen[0].id, originalOrcId);
+      assert.equal(npcsAfterRegen[0].active, true);
+      assert.equal(npcsAfterRegen[0].status, Fixture.StatusParley);
+      assert.equal(regenResult.assistantTurn.beats[0].text, Fixture.NarrationRegenAlt);
+
+      const editedTurn = engine.editTurn({
+        campaignId: campaign.id,
+        turnId: regenResult.assistantTurn.id,
+        text: Fixture.EditedBeatText,
+      });
+      assert.equal(editedTurn.beats[0].text, Fixture.EditedBeatText);
+
+      const deleteResult = engine.deleteLastTurnPair({ campaignId: campaign.id });
+      assert.equal(Array.isArray(deleteResult.restoredEncounterNpcs), true);
+      assert.equal(deleteResult.restoredEncounterNpcs.length, 1);
+      assert.equal(deleteResult.restoredEncounterNpcs[0].id, originalOrcId);
+      assert.equal(deleteResult.restoredEncounterNpcs[0].status, Fixture.StatusBridge);
+      assert.equal(store.listAllEncounterNpcs(campaign.id)[0].status, Fixture.StatusBridge);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('enforces mandatory context budgets for Solo Director and Solo Narrator', async () => {
+    const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld();
+    try {
+      const { client } = createScriptedOpenRouterClient([], store);
+      const tinyDirectorEngine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: 500,
+          [Fixture.ModelComposer]: null,
+        }),
+      });
+      await assert.rejects(
+        () => tinyDirectorEngine.runTurn({ campaignId: campaign.id, text: Fixture.PlayerActionMiss }),
+        Fixture.MandatoryOverflowPattern,
+      );
+
+      const directorReply = [
+        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+      const { client: narratorOverflowClient } = createScriptedOpenRouterClient(
+        [{ text: directorReply }],
+        store,
+      );
+      const tinyNarratorEngine = new TurnEngine({
+        store,
+        client: narratorOverflowClient,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: null,
+          [Fixture.ModelComposer]: 500,
+        }),
+      });
+      await assert.rejects(
+        () => tinyNarratorEngine.runTurn({ campaignId: campaign.id, text: Fixture.PlayerActionMiss }),
+        Fixture.MandatoryOverflowPattern,
+      );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('ModelAvailabilityService solo scoping and checkResolvedModel', () => {
+  it('allows solo turns when main, recurring, scribe, and overrides are unserved, and blocks when director or composer is unserved', () => {
+    const statuses = new Map([
+      [Fixture.ModelDirector, ModelAvailability.Served],
+      [Fixture.ModelComposer, ModelAvailability.Served],
+      [Fixture.ModelMain, ModelAvailability.Unserved],
+      [Fixture.ModelRecurring, ModelAvailability.Unserved],
+      [Fixture.ModelScribe, ModelAvailability.Unserved],
+      [Fixture.ModelOverrideUnserved, ModelAvailability.Unserved],
+    ]);
+
+    const fakeCatalog = {
+      /**
+       * @returns {Promise<{outcome: string, reason: null, cacheWarning: null}>}
+       */
+      async checkModel() {
+        return { outcome: ModelAvailability.Served, reason: null, cacheWarning: null };
+      },
+      /**
+       * @param {string} modelId
+       * @returns {string | null}
+       */
+      modelStatus(modelId) {
+        return statuses.get(modelId) ?? null;
+      },
+      /**
+       * @param {string} modelId
+       * @returns {string | null}
+       */
+      modelCheckedAt(modelId) {
+        return statuses.has(modelId) ? Fixture.CheckedTimestamp : null;
+      },
+    };
+    const fakeStore = {
+      /**
+       * @returns {{models: Record<string, string>}}
+       */
+      getSettings() {
+        return {
+          models: {
+            director: Fixture.ModelDirector,
+            composer: Fixture.ModelComposer,
+            main: Fixture.ModelMain,
+            recurring: Fixture.ModelRecurring,
+            scribe: Fixture.ModelScribe,
+          },
+        };
+      },
+    };
+    const fakeScribe = {
+      /**
+       * @returns {Array<{name: string, archived: boolean, modelOverride: string}>}
+       */
+      listAllCharacters() {
+        return [{ name: Fixture.NpcNameLize, archived: false, modelOverride: Fixture.ModelOverrideUnserved }];
+      },
+    };
+
+    const availabilityService = new ModelAvailabilityService({
+      modelCatalog: fakeCatalog,
+      store: fakeStore,
+      scribeService: fakeScribe,
+    });
+
+    const soloProfile = CampaignTypeProfile.for(CampaignType.Solo);
+    const ensembleProfile = CampaignTypeProfile.for(CampaignType.Ensemble);
+
+    assert.equal(
+      availabilityService.blockingMessage(Fixture.SoloCampaignTitle, {
+        slots: soloProfile.requiredModelSlots,
+        includeOverrides: soloProfile.usesCharacterBrains,
+      }),
+      null,
+    );
+    assert.match(
+      availabilityService.blockingMessage(Fixture.EnsembleCampaignTitle, {
+        slots: ensembleProfile.requiredModelSlots,
+        includeOverrides: ensembleProfile.usesCharacterBrains,
+      }),
+      Fixture.RefusedPattern,
+    );
+
+    statuses.set(Fixture.ModelDirector, ModelAvailability.Unserved);
+    assert.match(
+      availabilityService.blockingMessage(Fixture.SoloCampaignTitle, {
+        slots: soloProfile.requiredModelSlots,
+        includeOverrides: soloProfile.usesCharacterBrains,
+      }),
+      Fixture.RefusedPattern,
+    );
+
+    statuses.set(Fixture.ModelDirector, ModelAvailability.Served);
+    statuses.set(Fixture.ModelComposer, ModelAvailability.Unserved);
+    assert.match(
+      availabilityService.blockingMessage(Fixture.SoloCampaignTitle, {
+        slots: soloProfile.requiredModelSlots,
+        includeOverrides: soloProfile.usesCharacterBrains,
+      }),
+      Fixture.RefusedPattern,
+    );
+  });
+
+  it('validates format, cached status, and on-demand override checks in checkResolvedModel', async () => {
+    const statuses = new Map([
+      [Fixture.ModelDirector, ModelAvailability.Served],
+      [Fixture.ModelOverrideUnserved, ModelAvailability.Unserved],
+    ]);
+    const checkCalls = [];
+    const checkOutcomes = new Map([
+      [Fixture.ModelOverrideGood, { outcome: ModelAvailability.Served, reason: null, cacheWarning: null }],
+      [Fixture.ModelOverrideUnchecked, { outcome: ModelAvailability.Unchecked, reason: Fixture.UncheckedReason, cacheWarning: null }],
+      [Fixture.ModelMain, { outcome: ModelAvailability.Unserved, reason: null, cacheWarning: null }],
+    ]);
+
+    const fakeCatalog = {
+      /**
+       * @param {string} modelId
+       * @param {{signal?: AbortSignal | null}} options
+       * @returns {Promise<{outcome: string, reason: string | null, cacheWarning: null}>}
+       */
+      async checkModel(modelId, options) {
+        checkCalls.push({ modelId, signal: options.signal });
+        return checkOutcomes.get(modelId) ?? { outcome: ModelAvailability.Served, reason: null, cacheWarning: null };
+      },
+      /**
+       * @param {string} modelId
+       * @returns {string | null}
+       */
+      modelStatus(modelId) {
+        return statuses.get(modelId) ?? null;
+      },
+      /**
+       * @param {string} modelId
+       * @returns {string | null}
+       */
+      modelCheckedAt(modelId) {
+        return statuses.has(modelId) ? Fixture.CheckedTimestamp : null;
+      },
+    };
+
+    const availabilityService = new ModelAvailabilityService({
+      modelCatalog: fakeCatalog,
+      store: {
+        /**
+         * @returns {{models: Record<string, string>}}
+         */
+        getSettings() {
+          return { models: {} };
+        },
+      },
+      scribeService: {
+        /**
+         * @returns {Array<object>}
+         */
+        listAllCharacters() {
+          return [];
+        },
+      },
+    });
+
+    await assert.rejects(
+      () => availabilityService.checkResolvedModel(Fixture.ModelDirector, { isOverride: Fixture.InvalidBooleanFlag }),
+      TypeError,
+    );
+
+    const blankCheck = await availabilityService.checkResolvedModel(Fixture.BlankSpaces);
+    assert.deepEqual(blankCheck, {
+      ok: false,
+      statusCode: 400,
+      message: Fixture.MissingDirectorModelError,
+    });
+    const nullCheck = await availabilityService.checkResolvedModel(null);
+    assert.deepEqual(nullCheck, {
+      ok: false,
+      statusCode: 400,
+      message: Fixture.MissingDirectorModelError,
+    });
+
+    const invalidOverride = await availabilityService.checkResolvedModel(Fixture.ModelOverrideInvalid, {
+      isOverride: true,
+    });
+    assert.equal(invalidOverride.ok, false);
+    assert.equal(invalidOverride.statusCode, 400);
+    assert.match(invalidOverride.message, Fixture.NotValidModelPattern);
+    assert.equal(checkCalls.length, 0);
+
+    const cachedUnserved = await availabilityService.checkResolvedModel(Fixture.ModelOverrideUnserved, {
+      isOverride: false,
+    });
+    assert.equal(cachedUnserved.ok, false);
+    assert.equal(cachedUnserved.statusCode, 409);
+    assert.match(cachedUnserved.message, Fixture.NotServedPattern);
+    assert.equal(checkCalls.length, 0);
+
+    const cachedServedOverride = await availabilityService.checkResolvedModel(Fixture.ModelDirector, {
+      isOverride: true,
+    });
+    assert.deepEqual(cachedServedOverride, { ok: true, statusCode: null, message: null });
+    assert.equal(checkCalls.length, 0);
+
+    const uncachedDefault = await availabilityService.checkResolvedModel(Fixture.ModelOverrideGood, {
+      isOverride: false,
+    });
+    assert.deepEqual(uncachedDefault, { ok: true, statusCode: null, message: null });
+    assert.equal(checkCalls.length, 0);
+
+    const abortController = new AbortController();
+    const checkedGoodOverride = await availabilityService.checkResolvedModel(Fixture.ModelOverrideGood, {
+      isOverride: true,
+      signal: abortController.signal,
+    });
+    assert.deepEqual(checkedGoodOverride, { ok: true, statusCode: null, message: null });
+    assert.equal(checkCalls.length, 1);
+    assert.equal(checkCalls[0].modelId, Fixture.ModelOverrideGood);
+    assert.equal(checkCalls[0].signal, abortController.signal);
+
+    const checkedUncheckedOverride = await availabilityService.checkResolvedModel(Fixture.ModelOverrideUnchecked, {
+      isOverride: true,
+    });
+    assert.deepEqual(checkedUncheckedOverride, { ok: true, statusCode: null, message: null });
+    assert.equal(checkCalls.length, 2);
+
+    const checkedUnservedOverride = await availabilityService.checkResolvedModel(Fixture.ModelMain, {
+      isOverride: true,
+    });
+    assert.equal(checkedUnservedOverride.ok, false);
+    assert.equal(checkedUnservedOverride.statusCode, 409);
+    assert.match(checkedUnservedOverride.message, Fixture.NotServedPattern);
+    assert.equal(checkCalls.length, 3);
   });
 });

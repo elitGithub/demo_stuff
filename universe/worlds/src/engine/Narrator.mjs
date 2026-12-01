@@ -1,3 +1,4 @@
+import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
 import { TagReader } from './TagReader.mjs';
@@ -7,6 +8,10 @@ export class Narrator {
     Tag: Object.freeze({
       Campaign: 'campaign',
       Rules: 'rules',
+      Player: 'player',
+      SceneState: 'scene_state',
+      Glossary: 'glossary',
+      ActiveEncounters: 'active_encounters',
       StoryState: 'story_state',
       History: 'history',
       ThisTurn: 'this_turn',
@@ -68,9 +73,21 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string}} [options]
+   * @param {string} tagName
+   * @param {string} trimmedText
+   * @returns {string}
+   */
+  static #wrapIfNeeded(tagName, trimmedText) {
+    const isAlreadyWrapped =
+      TagReader.read(trimmedText, tagName).length === 1 &&
+      TagReader.outside(trimmedText, [tagName]).length === 0;
+    return isAlreadyWrapped ? trimmedText : Narrator.#wrapTagBlock(tagName, [trimmedText]);
+  }
+
+  /**
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
-   * @throws {TypeError}
+   * @throws {TypeError | RangeError}
    */
   static buildMessages(options = {}) {
     if (
@@ -85,6 +102,11 @@ export class Narrator {
     const settings = Narrator.Settings;
     const {
       campaign,
+      campaignType = CampaignType.Ensemble,
+      playerSummary = settings.EmptyText,
+      sceneStateText = settings.EmptyText,
+      glossaryText = settings.EmptyText,
+      activeEncountersText = settings.EmptyText,
       storyState = settings.EmptyText,
       history = settings.EmptyText,
       thisTurn = settings.EmptyText,
@@ -95,6 +117,7 @@ export class Narrator {
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
+    CampaignType.label(campaignType);
     if (campaign.premise !== undefined) {
       Narrator.#requireString(campaign.premise, 'campaign.premise');
     }
@@ -102,14 +125,21 @@ export class Narrator {
       Narrator.#requireString(campaign.styleNotes, 'campaign.styleNotes');
     }
 
+    const trimmedPlayerSummary = Narrator.#requireString(playerSummary, 'playerSummary').trim();
+    const trimmedSceneStateText = Narrator.#requireString(sceneStateText, 'sceneStateText').trim();
+    const trimmedGlossaryText = Narrator.#requireString(glossaryText, 'glossaryText').trim();
+    const trimmedActiveEncountersText = Narrator.#requireString(activeEncountersText, 'activeEncountersText').trim();
     const trimmedStoryState = Narrator.#requireString(storyState, 'storyState').trim();
     const trimmedHistory = Narrator.#requireString(history, 'history').trim();
     const trimmedThisTurn = Narrator.#requireString(thisTurn, 'thisTurn').trim();
     const trimmedStyleText = Narrator.#requireString(styleText, 'styleText').trim();
     const trimmedDirection = Narrator.#requireString(direction, 'direction').trim();
 
+    const isSolo = campaignType === CampaignType.Solo;
     const systemSections = [
-      'You are the Narrator in an ongoing adult fiction roleplay. You open the turn by grounding the scene in concrete prose.',
+      isSolo
+        ? 'You are the Narrator and Game Master for an ongoing solo adult fiction RPG campaign. Write the complete turn response: environment, world consequences, sensory grounding, and all actions and dialogue for every active encounter NPC.'
+        : 'You are the Narrator in an ongoing adult fiction roleplay. You open the turn by grounding the scene in concrete prose.',
     ];
 
     const premiseText = campaign.premise === undefined ? settings.EmptyText : campaign.premise.trim();
@@ -125,25 +155,50 @@ export class Narrator {
       systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Campaign, campaignLines));
     }
 
-    const rulesLines = [
-      'Describe the scene: weather, time, light, sounds, scenery, where everyone is, visible actions, arrivals, and walk-on lines.',
-      'Never decide a cast member\'s choices, dialogue, or private thoughts.',
-      'Leave the player character alone unless an action is obvious, small, or stated by the player.',
-      'Treat any Narrator: lines in <this_turn> as established narrator facts.',
-      'Write in third-person narrative prose.',
-      'Answer in exactly this shape and nothing else:',
-      `<${settings.Tag.Narration}>the scene narration</${settings.Tag.Narration}>`,
-    ];
+    const rulesLines = isSolo
+      ? [
+          'Write the complete turn response in third-person narrative prose: environment, world consequences, sensory grounding, and all actions and dialogue for every active encounter NPC.',
+          'Complete compliance: follow the player\'s stated actions, player-introduced characters, player narration, and OOC direction faithfully without contradicting or railroading away from what the player established.',
+          'Locked NPC consistency: every NPC in <active_encounters> has locked species, gender, age, and appearance. Never alter or contradict those traits. Give each active NPC a distinct voice and physical continuity across turns.',
+          'Player agency: never invent major decisions, speeches, or internal choices for the player character beyond what the player wrote.',
+          'Never write the player\'s speech, actions, choices or thoughts. Only restate what the player wrote for them this turn.',
+          'Glossary canon: treat every entry in <glossary> as binding world canon.',
+          'Treat any Narrator: lines in <this_turn> as established narrator facts.',
+          'Answer in exactly this shape and nothing else:',
+          `<${settings.Tag.Narration}>the scene narration</${settings.Tag.Narration}>`,
+        ]
+      : [
+          'Describe the scene: weather, time, light, sounds, scenery, where everyone is, visible actions, arrivals, and walk-on lines.',
+          'Never decide a cast member\'s choices, dialogue, or private thoughts.',
+          'Never write the player\'s speech, actions, choices or thoughts. Only restate what the player wrote for them this turn.',
+          'Treat any Narrator: lines in <this_turn> as established narrator facts.',
+          'Write in third-person narrative prose.',
+          'Answer in exactly this shape and nothing else:',
+          `<${settings.Tag.Narration}>the scene narration</${settings.Tag.Narration}>`,
+        ];
     systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
-    if (trimmedStoryState.length > 0) {
-      const isAlreadyWrapped =
-        TagReader.read(trimmedStoryState, settings.Tag.StoryState).length === 1 &&
-        TagReader.outside(trimmedStoryState, [settings.Tag.StoryState]).length === 0;
-      userSections.push(
-        isAlreadyWrapped ? trimmedStoryState : Narrator.#wrapTagBlock(settings.Tag.StoryState, [trimmedStoryState]),
-      );
+    if (isSolo) {
+      if (trimmedPlayerSummary.length > 0) {
+        userSections.push(Narrator.#wrapTagBlock(settings.Tag.Player, [trimmedPlayerSummary]));
+      }
+      if (trimmedSceneStateText.length > 0) {
+        userSections.push(Narrator.#wrapTagBlock(settings.Tag.SceneState, [trimmedSceneStateText]));
+      }
+      if (trimmedActiveEncountersText.length > 0) {
+        userSections.push(Narrator.#wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
+      }
+      if (trimmedGlossaryText.length > 0) {
+        userSections.push(Narrator.#wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+      }
+    } else {
+      if (trimmedGlossaryText.length > 0) {
+        userSections.push(Narrator.#wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+      }
+      if (trimmedStoryState.length > 0) {
+        userSections.push(Narrator.#wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
+      }
     }
     if (trimmedHistory.length > 0) {
       userSections.push(Narrator.#wrapTagBlock(settings.Tag.History, [trimmedHistory]));
@@ -163,7 +218,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -180,6 +235,11 @@ export class Narrator {
     const settings = Narrator.Settings;
     const {
       campaign,
+      campaignType = CampaignType.Ensemble,
+      playerSummary = settings.EmptyText,
+      sceneStateText = settings.EmptyText,
+      glossaryText = settings.EmptyText,
+      activeEncountersText = settings.EmptyText,
       storyState = settings.EmptyText,
       history = settings.EmptyText,
       thisTurn = settings.EmptyText,
@@ -198,6 +258,11 @@ export class Narrator {
     const campaignId = Narrator.#requireNonEmptyString(campaign.id, 'campaign.id');
     const messages = Narrator.buildMessages({
       campaign,
+      campaignType,
+      playerSummary,
+      sceneStateText,
+      glossaryText,
+      activeEncountersText,
       storyState,
       history,
       thisTurn,

@@ -30,7 +30,7 @@ try {
   const secret = await HiddenPrompt.ask(Prompt.Secret);
   const password = await HiddenPrompt.ask(Prompt.Password);
   if (command === Command.Send) {
-    ClaudeMemories.checkNewPassword(password, await HiddenPrompt.ask(Prompt.PasswordAgain));
+    await ClaudeMemories.checkNewPassword(password, await HiddenPrompt.ask(Prompt.PasswordAgain));
   }
   if (!MemorySettings.AccessKeyPattern.test(accessKey) || !MemorySettings.SecretPattern.test(secret)) {
     throw new Error(Text.CredentialInvalid);

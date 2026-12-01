@@ -70,7 +70,7 @@ One-time setup:
 
 1. Create the R2 bucket `claude-memories`.
 2. Create an R2 API token with Object Read & Write on `claude-memories` only. Its access key id and secret access key are not stored on either PC; you type them at each run.
-3. On each PC, write `local/claude-memories.json` (git ignores `local/`). It holds nothing secret. `machine` must differ between the two PCs and match `^[a-z0-9][a-z0-9-]{0,39}$`. Every path is absolute. A ledger name is a single folder name under `ledgerRoot`. Two `settings` files may not share a file name.
+3. On each PC, write `local/claude-memories.json` (git ignores `local/`). It holds nothing secret. `machine` must differ between the two PCs and match `^[a-z0-9][a-z0-9-]*$`. Every path is absolute. A ledger name is a single folder name under `ledgerRoot`. Two `settings` files may not share a file name.
 
    ```json
    {
@@ -93,7 +93,9 @@ node scripts/claude-memories.mjs send
 node scripts/claude-memories.mjs get
 ```
 
-`send` asks for the password twice (at least 12 characters), then uploads this PC's file as `<machine>.locked`, replacing only this PC's previous send. Every `CLAUDE.md` and `CLAUDE.local.md` is sent as `REMOTE-CLAUDE.md` and `REMOTE-CLAUDE.local.md`, so the other PC's instructions are never loaded as live ones. `get` downloads the one other PC's file, opens it, checks every path, size and sha256, and replaces `local/remote-machine/` only when the whole file is good; `MANIFEST.json` in it names the sender and the time. It stops with a message if no other PC has sent, or if two have. A forgotten password makes that send unreadable; send again. If both PCs use the same `machine` name they share one slot.
+`send` asks for the password twice and refuses a weak one: fewer than 12 characters, one character repeated, or one of the most-used passwords; then it uploads this PC's file as `<machine>.locked`, replacing only this PC's previous send. Every `CLAUDE.md` and `CLAUDE.local.md` is sent as `REMOTE-CLAUDE.md` and `REMOTE-CLAUDE.local.md`, so the other PC's instructions are never loaded as live ones. `get` downloads the one other PC's file, opens it, checks every path, size and sha256, and replaces `local/remote-machine/` only when the whole file is good; `MANIFEST.json` in it names the sender and the time. It stops with a message if no other PC has sent, or if two have. A forgotten password makes that send unreadable; send again. If both PCs use the same `machine` name they share one slot.
+
+The most-used list (`src/memories/common-passwords.txt`) is the entries of 12 or more characters of SecLists `Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt` (the NCSC's 100,000 most-used passwords from Have I Been Pwned data, SecLists commit `1a7bb91`), lowercased and de-duplicated: 1,197 lines.
 
 ## Limits
 

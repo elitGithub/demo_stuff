@@ -129,11 +129,7 @@ export const MemoryPack = Object.freeze({
    * @throws {Error}
    */
   pack(machine, entries, sentAt) {
-    const { MaxPackBytes, ManifestVersion, Encoding, Text } = MemorySettings;
-    const total = entries.reduce((sum, entry) => sum + entry.bytes.length, 0);
-    if (total > MaxPackBytes) {
-      throw new Error(Text.PackTooBig(total, MaxPackBytes));
-    }
+    const { ManifestVersion, Encoding } = MemorySettings;
     const document = {
       manifest: {
         version: ManifestVersion,
@@ -154,12 +150,12 @@ export const MemoryPack = Object.freeze({
    */
   unpack(plain, slotMachine) {
     const {
-      Text, Encoding, ManifestVersion, MaxDocumentBytes, PathSeparator, CurrentFolder, ParentFolder, PackFolder,
+      Text, Encoding, ManifestVersion, PathSeparator, CurrentFolder, ParentFolder, PackFolder,
       InstructionFiles, NullBytePattern, Sha256Pattern, MinPathSegments,
     } = MemorySettings;
     let document;
     try {
-      document = JSON.parse(gunzipSync(plain, { maxOutputLength: MaxDocumentBytes }).toString(Encoding.Utf8));
+      document = JSON.parse(gunzipSync(plain).toString(Encoding.Utf8));
     } catch (error) {
       throw new Error(Text.PackUnreadable, { cause: error });
     }

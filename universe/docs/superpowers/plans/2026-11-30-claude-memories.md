@@ -60,8 +60,8 @@ from `src/r2.mjs`, `CloudStore.listObjects` from `src/sync/CloudStore.mjs`, `nod
 **Interfaces:**
 - Produces (nothing later depends on them; listed so the reviewer can check names):
   - `MemorySettings` (frozen): every number and text of the spec. Numbers: magic `CLAUDEMEM`, format 1, salt 16,
-    IV 12, tag 16, key 32, scrypt `{ N: 131072, r: 8, p: 1, maxmem: 268435456 }`, minimum password 12, maximum pack
-    104857600 bytes, folder mode `0o700`, file mode `0o600`, machine pattern `^[a-z0-9][a-z0-9-]{0,39}$`. Names:
+    IV 12, tag 16, key 32, scrypt `{ N: 131072, r: 8, p: 1, maxmem: 268435456 }`, folder mode `0o700`, file mode
+    `0o600`, machine pattern `^[a-z0-9][a-z0-9-]*$` (no size caps; password rules per spec "Send" step 2: operator 2026-12-01). Names:
     slot suffix `.locked`, settings file `claude-memories.json`, landing folder `remote-machine`, suffixes
     `.incoming` and `.previous`, `MANIFEST.json`, the four pack folders, the two instruction file names and the
     `REMOTE-` prefix. Texts: every message quoted in the spec, parameterised ones as functions.

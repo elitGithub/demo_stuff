@@ -11,7 +11,6 @@ import { ClaudeMemories } from '../src/memories/ClaudeMemories.mjs';
 import { MemoryConfig } from '../src/memories/MemoryConfig.mjs';
 import { MemoryLanding } from '../src/memories/MemoryLanding.mjs';
 import { MemoryLock } from '../src/memories/MemoryLock.mjs';
-import { MemoryPack } from '../src/memories/MemoryPack.mjs';
 import { MemorySettings } from '../src/memories/MemorySettings.mjs';
 import { digest } from '../src/r2.mjs';
 import { FileErrors } from '../src/sync/FileErrors.mjs';
@@ -31,10 +30,14 @@ const Secret = Object.freeze({
   SecretKey: 'test-secret-access-key-0001',
   Password: 'correct horse battery staple',
   Wrong: 'wrong horse battery staple',
-  Eleven: 'abcdefghijk',
-  Twelve: 'abcdefghijkl',
-  Mismatch: 'abcdefghijkm',
+  Short: 'abcdefghijm',
+  Repeated: 'zzzzzzzzzzzzzz',
+  CommonUpper: 'QWERTY123456',
+  CommonMixed: 'Password1234',
 });
+const MinPassword = 12;
+const ListedPasswords = 1197;
+const PasswordList = new URL('../src/memories/common-passwords.txt', import.meta.url);
 const Dir = Object.freeze({
   Memory: 'memory',
   Shared: 'shared',
@@ -153,9 +156,6 @@ const Fixture = Object.freeze({
   ModeMask: 0o777,
   FolderMode: 0o700,
   FileMode: 0o600,
-  MinPassword: 12,
-  MaxPackBytes: 104857600,
-  OverMaxPackBytes: 104857601,
   BadNameBytes: Object.freeze([0x6e, 0xe9, 0x2e, 0x6d, 0x64]),
   ExitFailure: 1,
   Sends: 2,
@@ -870,12 +870,40 @@ test('get writes only inside the landing folder', async () => {
   }
 });
 
-test('checks a new password', () => {
-  assert.throws(() => ClaudeMemories.checkNewPassword(Secret.Twelve, Secret.Mismatch), { message: Text.PasswordMismatch });
-  assert.throws(() => ClaudeMemories.checkNewPassword(Secret.Eleven, Secret.Eleven), {
-    message: Text.PasswordShort(Fixture.MinPassword),
-  });
-  assert.doesNotThrow(() => ClaudeMemories.checkNewPassword(Secret.Twelve, Secret.Twelve));
+test('refuses two different passwords', async () => {
+  const message = await messageOf(ClaudeMemories.checkNewPassword(Secret.Password, Secret.Wrong));
+  assert.equal(message, Text.PasswordMismatch);
+});
+
+test('refuses a password shorter than the minimum', async () => {
+  const message = await messageOf(ClaudeMemories.checkNewPassword(Secret.Short, Secret.Short));
+  assert.equal(message, Text.PasswordShort(MinPassword));
+});
+
+test('refuses a password that is one character repeated', async () => {
+  const message = await messageOf(ClaudeMemories.checkNewPassword(Secret.Repeated, Secret.Repeated));
+  assert.equal(message, Text.PasswordRepeated);
+});
+
+test('refuses a password on the most-used list in any case', async () => {
+  for (const password of [Secret.CommonUpper, Secret.CommonMixed]) {
+    const message = await messageOf(ClaudeMemories.checkNewPassword(password, password));
+    assert.equal(message, Text.PasswordCommon);
+  }
+});
+
+test('accepts a long uncommon password', async () => {
+  await assert.doesNotReject(ClaudeMemories.checkNewPassword(Secret.Password, Secret.Password));
+});
+
+test('the most-used list holds 1197 lowercase lines of 12 or more characters', async () => {
+  const lines = (await readFile(PasswordList, Encoding.Utf8)).split(MemorySettings.CommonPasswordsSeparator).filter((line) => line.length > 0);
+  assert.equal(lines.length, ListedPasswords);
+  assert.equal(new Set(lines).size, ListedPasswords);
+  for (const line of lines) {
+    assert.equal([...line].length >= MinPassword, true);
+    assert.equal(line, line.toLowerCase());
+  }
 });
 
 test('names status and code on an R2 refusal', async () => {
@@ -934,13 +962,6 @@ test('refuses an unknown command before anything else', () => {
   });
   assert.equal(run.status, Fixture.ExitFailure);
   assert.equal(run.stderr.includes(Text.Usage), true);
-});
-
-test('pack refuses more than the maximum before compressing', () => {
-  const bytes = Buffer.alloc(Fixture.OverMaxPackBytes);
-  assert.throws(() => MemoryPack.pack(Machine.Alpha, [{ path: Path.Honest, bytes }], new Date(Fixture.SentAt)), {
-    message: Text.PackTooBig(Fixture.OverMaxPackBytes, Fixture.MaxPackBytes),
-  });
 });
 
 test('lock and unlock round trip with a fresh salt each time', async () => {

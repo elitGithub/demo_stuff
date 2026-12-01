@@ -20,9 +20,6 @@ export const MemorySettings = Object.freeze({
   HeaderBytes: magic.length + formatBytes + saltBytes + ivBytes,
   Cipher: 'aes-256-gcm',
   Scrypt: Object.freeze({ N: 131072, r: 8, p: 1, maxmem: 268435456 }),
-  MinPasswordLength: 12,
-  MaxPackBytes: 104857600,
-  MaxDocumentBytes: 419430400,
   FolderMode: 0o700,
   FileMode: 0o600,
   BytesPerMegabyte: 1048576,
@@ -30,11 +27,14 @@ export const MemorySettings = Object.freeze({
   MillisecondsPerSecond: 1000,
   MinPathSegments: 2,
   EveryKey: '',
+  MinPasswordLength: 12,
+  CommonPasswordsFile: 'common-passwords.txt',
+  CommonPasswordsSeparator: /\r?\n/,
   ReaddirOptions: Object.freeze({ withFileTypes: true, encoding: 'buffer' }),
   ManifestIndent: 2,
   ExitFailure: 1,
   ExitInterrupted: 130,
-  MachinePattern: /^[a-z0-9][a-z0-9-]{0,39}$/,
+  MachinePattern: /^[a-z0-9][a-z0-9-]*$/,
   AccountPattern: /^[a-z0-9-]+$/i,
   BucketPattern: /^[a-z0-9][a-z0-9-]*$/,
   AccessKeyPattern: /^[a-z0-9]+$/i,
@@ -96,11 +96,21 @@ export const MemorySettings = Object.freeze({
     NotTerminal: 'Run this in your own terminal.',
     CredentialInvalid: 'The R2 access key id or the R2 secret access key is empty or malformed.',
     PasswordMismatch: 'The two passwords differ.',
+    PasswordRepeated: 'The password is one character repeated.',
+    PasswordCommon: 'The password is on the list of the most-used passwords.',
     NothingToGet: 'Nothing to get: no other machine has sent yet.',
     ManifestMissing: `Pack check failed: ${manifestFile} is missing.`,
     ManifestInvalid: `Pack check failed: ${manifestFile} is not valid.`,
     PackUnreadable: 'Pack check failed: the pack cannot be read.',
     ActionList: 'Listing the bucket',
+
+    /**
+     * @param {number} minimum
+     * @returns {string}
+     */
+    PasswordShort(minimum) {
+      return `The password must be at least ${minimum} characters.`;
+    },
 
     /**
      * @param {string} file
@@ -125,14 +135,6 @@ export const MemorySettings = Object.freeze({
      */
     ConfigField(file, field) {
       return `Settings file ${file}: "${field}" is missing or not valid.`;
-    },
-
-    /**
-     * @param {number} minimum
-     * @returns {string}
-     */
-    PasswordShort(minimum) {
-      return `The password must be at least ${minimum} characters.`;
     },
 
     /**
@@ -181,15 +183,6 @@ export const MemorySettings = Object.freeze({
      */
     NameNotUtf8(folder) {
       return `Cannot pack ${folder}: it holds a name that is not valid UTF-8.`;
-    },
-
-    /**
-     * @param {number} size
-     * @param {number} limit
-     * @returns {string}
-     */
-    PackTooBig(size, limit) {
-      return `The files add up to ${size} bytes before compression; the limit is ${limit} bytes.`;
     },
 
     /**

@@ -97,7 +97,7 @@ know, so that nothing local is ever overwritten and nothing is readable by anyon
 }
 ```
 
-   `machine` must differ between the two PCs and match `^[a-z0-9][a-z0-9-]{0,39}$`. A ledger name is a single folder
+   `machine` must differ between the two PCs and match `^[a-z0-9][a-z0-9-]*$` (no length cap). A ledger name is a single folder
    name (no `/`, not `.` or `..`). Two `settings` files may not share a file name. A missing or malformed file, or a
    missing field, stops the command with a message naming the file and the field; no prompt is shown first.
 
@@ -112,8 +112,14 @@ know, so that nothing local is ever overwritten and nothing is readable by anyon
 ### Send
 
 1. Read the settings file; refuse as above.
-2. Prompts: access key id, secret, password, then "Password again". A mismatch stops before any file is read. A
-   password shorter than 12 characters is refused.
+2. Prompts: access key id, secret, password, then "Password again". A mismatch stops before any file is read. Weak
+   passwords are refused before any file is read (operator, 2026-12-01): fewer than 12 characters (code points;
+   this covers an empty one), one character repeated, or a match, ignoring case, in `src/memories/common-passwords.txt`.
+   That file holds the entries of 12 or more characters of SecLists
+   `Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt` (the NCSC's 100,000 most-used passwords from Have
+   I Been Pwned data; SecLists commit `1a7bb91`), lowercased and de-duplicated in source order: 1,197 lines, sha256
+   `3ca4ac25fdaabb70343603fd238352a3ca7c3ea71677cd5041afbac033f1a55c` with LF endings as stored in git (a CRLF
+   checkout hashes differently; the code reads either).
 3. Collect regular files: everything under `memory` (as `memory/...`), under `sharedMemory` (as `shared-memory/...`),
    the `settings` files (as `settings/<file name>`), and everything under `ledgerRoot/<name>` for each listed ledger
    (as `ledgers/<name>/...`). A source path that does not exist, or is itself a symbolic link, stops the send,
@@ -123,7 +129,7 @@ know, so that nothing local is ever overwritten and nothing is readable by anyon
    loads a `CLAUDE.md` from a folder whose files it reads, which would turn the other PC's instructions into live
    ones here. If a folder already holds a file with the new name, the send stops, naming it.
 4. Build the pack: `MANIFEST.json` (`{ version: 1, machine, sentAt (ISO 8601 UTC), files: [{ path, size, sha256 }] }`)
-   plus every file's bytes. More than 100 MB before compression stops the send with the size.
+   plus every file's bytes. No size cap on sending or unpacking (operator, 2026-12-01).
 5. Compress (gzip), then lock it (format below).
 6. Upload as `<machine>.locked` with a plain PUT (no condition), replacing only this PC's previous send. The
    request timeout grows with the size (not the fixed 15 seconds alone). No request is retried.
@@ -183,8 +189,8 @@ shell around it. The scrypt numbers are the real ones in the tests too. Cases th
 - a slot renamed to another machine's name (manifest mismatch): refused;
 - a pack built by the test with `../`, an absolute path, a path outside the four folders, an extra file, a missing
   file, a wrong sha256: each refused, nothing written;
-- a missing source path, a ledger name with `/`, two settings files with one name, a password mismatch, a short
-  password: each refused before any upload;
+- a missing source path, a ledger name with `/`, two settings files with one name, a password mismatch: each
+  refused before any upload;
 - send never writes or deletes another slot; get never writes outside the landing folder;
 - a get that fails after download leaves the previous `remote-machine/` exactly as it was;
 - leftover `.incoming` and `.previous` folders are cleaned up by the next get;
@@ -212,7 +218,8 @@ the two commands, and the rule that `remote-machine/` is read-only reference.
   is left as the sync tests need it.
 - A configured source path that is a symbolic link is refused; landing files are readable by the operator's account
   only; no request is retried.
-- A password of at least 12 characters; a 100 MB cap before compression; a third PC is refused.
+- A third PC is refused. (A 100 MB cap was here; it was invented and is removed, operator 2026-12-01. The password
+  rules in "Send" step 2 are the operator's own, same day.)
 - The script lives in `universe/` because the R2 code it reuses lives there; it serves the whole workspace's ledgers.
 
 ## Left to the builder

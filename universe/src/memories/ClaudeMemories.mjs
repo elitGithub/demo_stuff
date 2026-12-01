@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { CloudStore } from '../sync/CloudStore.mjs';
 import { SyncSettings } from '../sync/SyncSettings.mjs';
 import { MemoryLanding } from './MemoryLanding.mjs';
@@ -22,15 +23,24 @@ export class ClaudeMemories {
   /**
    * @param {string} password
    * @param {string} again
-   * @returns {void}
+   * @returns {Promise<void>}
    * @throws {Error}
    */
-  static checkNewPassword(password, again) {
+  static async checkNewPassword(password, again) {
+    const { Text, MinPasswordLength, CommonPasswordsFile, CommonPasswordsSeparator, Encoding } = MemorySettings;
     if (password !== again) {
-      throw new Error(MemorySettings.Text.PasswordMismatch);
+      throw new Error(Text.PasswordMismatch);
     }
-    if ([...password].length < MemorySettings.MinPasswordLength) {
-      throw new Error(MemorySettings.Text.PasswordShort(MemorySettings.MinPasswordLength));
+    const characters = [...password];
+    if (characters.length < MinPasswordLength) {
+      throw new Error(Text.PasswordShort(MinPasswordLength));
+    }
+    if (characters.every((character) => character === characters[0])) {
+      throw new Error(Text.PasswordRepeated);
+    }
+    const common = await readFile(new URL(CommonPasswordsFile, import.meta.url), Encoding.Utf8);
+    if (common.split(CommonPasswordsSeparator).includes(password.toLowerCase())) {
+      throw new Error(Text.PasswordCommon);
     }
   }
 

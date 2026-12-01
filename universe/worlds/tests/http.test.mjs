@@ -21,10 +21,12 @@ import { SseStream } from '../src/http/SseStream.mjs';
 import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
 import { ModelAvailabilityService } from '../src/openrouter/ModelAvailabilityService.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
+import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { WorldsServer } from '../src/server.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
+import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
@@ -7280,3 +7282,975 @@ function createGate() {
   });
   return { promise, open };
 }
+
+const SoloHttp = Object.freeze({
+  MemoryDb: ':memory:',
+  ApiKey: 'sk-solo-http-test-key',
+  PathSeparator: '/',
+  QueryPrefix: '?',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  EventStreamMime: 'text/event-stream',
+  TypeofString: 'string',
+  Methods: Object.freeze({
+    Get: 'GET',
+    Post: 'POST',
+    Put: 'PUT',
+    Patch: 'PATCH',
+    Delete: 'DELETE',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+    Created: 201,
+    BadRequest: 400,
+    Forbidden: 403,
+    NotFound: 404,
+    MethodNotAllowed: 405,
+    Conflict: 409,
+  }),
+  Segments: Object.freeze({
+    Campaigns: '/api/campaigns',
+    FromWizard: 'from-wizard',
+    Turns: 'turns',
+    Regenerate: 'regenerate',
+    Last: 'last',
+    Glossary: 'glossary',
+    EncounterNpcs: 'encounter-npcs',
+    Memory: 'memory',
+    Update: 'update',
+    Tell: 'tell',
+    Muse: 'muse',
+    Findings: 'findings',
+    Resolve: 'resolve',
+    Brain: 'brain',
+    Characters: 'characters',
+    Summaries: 'summaries',
+    Proposals: 'proposals',
+    Accept: 'accept',
+    Drop: 'drop',
+    AcceptAll: 'accept-all',
+    Review: 'review',
+    Rounds: 'rounds',
+  }),
+  Params: Object.freeze({
+    Limit: 'limit',
+    After: 'after',
+    Query: 'q',
+    Active: 'active',
+  }),
+  Models: Object.freeze({
+    director: 'openrouter/solo-dir',
+    composer: 'openrouter/solo-comp',
+    main: 'openrouter/solo-main',
+    recurring: 'openrouter/solo-rec',
+    scribe: 'openrouter/solo-scribe',
+    brainRound: 'openrouter/solo-brain',
+  }),
+  DeadModelPrefix: 'dead/',
+  DeadModels: Object.freeze({
+    Director: 'dead/director',
+    Composer: 'dead/composer',
+    Main: 'dead/main',
+    Recurring: 'dead/recurring',
+    Scribe: 'dead/scribe',
+    Override: 'dead/override',
+  }),
+  Messages: Object.freeze({
+    NotAvailableForSolo: 'Not available for solo campaigns.',
+    NotAvailableForEnsemble: 'Not available for ensemble campaigns.',
+    MethodNotAllowed: 'Method not allowed.',
+    NotFound: 'Not found.',
+    InvalidActive: 'active must be 1, 0, true, or false.',
+    SceneIdsInvalid: 'New campaign sceneState cannot reference characters before creation.',
+    ScenePinnedStyleInvalid: 'sceneState.pinnedStyle must be null or a valid SceneStyle.',
+    SceneStyleInvalid: 'sceneState.style must be a valid SceneStyle.',
+  }),
+  Values: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    PageSizeTwo: 2,
+    DefaultLimit: 25,
+    MaxListLimit: 50,
+    TellPreviewPayload: Object.freeze({ action: 'preview', instruction: 'Test' }),
+    BlankNpcPayload: Object.freeze({ name: '', species: '', appearance: '' }),
+    DirectorFinishReason: 'stop',
+    DirectorUsage: Object.freeze({ prompt_tokens: 40, completion_tokens: 20, cost: 0.0004 }),
+    SoloTitle: 'Solo Crossing',
+    EnsembleTitle: 'Ensemble Keep',
+    Premise: 'A lone courier crosses a contested border.',
+    StyleNotes: 'Crisp low fantasy.',
+    ForcedRelationWary: 'Wary / guarded',
+    ForcedRelationHostile: 'Hostile',
+    LocationBridge: 'Salt Bridge',
+    TimeMorning: 'Morning',
+    PlayerSlug: 'frost',
+    PlayerName: 'Frost',
+    PlayerHair: 'Silver',
+    CastSlug: 'elara',
+    CastName: 'Elara',
+    CastEyes: 'Amber',
+    CastTrait: 'Watches the bridge toll.',
+    NarratorText: 'Narrator',
+    ReservedSlug: 'narrator',
+    ReservedNameVariants: Object.freeze(['Narrator', '  NARRATOR  ']),
+    InvalidSlug: 'Bad Slug!',
+    BadStyleValue: 'invalid-style',
+    BogusId: 'missing-id-999',
+    ActiveTrueDigit: '1',
+    ActiveFalseDigit: '0',
+    ActiveTrueWord: 'true',
+    ActiveFalseWord: 'false',
+    ActiveInvalid: 'maybe',
+    TurnInputHello: 'Frost steps onto the bridge.',
+    TurnInputSecond: 'Frost raises a lantern.',
+    DirectorSoloReply: [
+      '<scene changed="no">Salt Bridge | day 1 | Morning | public</scene>',
+      '<situation>Patrol watches the bridge.</situation>',
+      '<input>player_tag</input>',
+      '<present>frost</present>',
+      '<remote></remote>',
+      '<npc_add handle="sentry-1" name="Bram" species="Human" gender="Male" age="30s" appearance="Grey cloak and halberd." role="Gate sentry" demeanor="Wary" status="Holding the lantern"/>',
+      '<pacing>narrator_only</pacing>',
+      '<narrator>Describe Bram lowering the halberd slightly.</narrator>',
+      '<style>none</style>',
+    ].join('\n'),
+    DirectorSoloStayReply: [
+      '<scene changed="no">Salt Bridge | day 1 | Morning | public</scene>',
+      '<situation>Lantern light reveals the toll stone.</situation>',
+      '<input>player_tag</input>',
+      '<present>frost</present>',
+      '<remote></remote>',
+      '<npc_stay handle="sentry-1"/>',
+      '<pacing>narrator_only</pacing>',
+      '<narrator>Continue at the toll stone.</narrator>',
+      '<style>none</style>',
+    ].join('\n'),
+    NarratorSoloProse: 'Bram lowers his halberd an inch and studies the courier seal.',
+    NarratorRegenProse: 'Bram steps aside by the toll stone and gestures toward the lantern.',
+    GlossaryEntries: Object.freeze([
+      Object.freeze({
+        term: 'Salt Bridge',
+        aliases: Object.freeze(['The Crossing']),
+        definition: 'Stone toll span over the grey river.',
+        alwaysActive: true,
+      }),
+      Object.freeze({
+        term: 'Courier Seal',
+        aliases: Object.freeze(['Silver Stamp']),
+        definition: 'Lead and silver pass issued by the guild.',
+        alwaysActive: false,
+      }),
+      Object.freeze({
+        term: 'Grey Watch',
+        aliases: Object.freeze(['Bridge Guard']),
+        definition: 'Border garrison patrolling the toll road.',
+        alwaysActive: false,
+      }),
+    ]),
+    GlossaryDuplicateUpper: 'SALT BRIDGE',
+    GlossarySearchQuery: 'silver',
+    GlossaryUpdatedDefinition: 'Guild-stamped silver pass.',
+    NpcGrok: Object.freeze({
+      handle: 'orc-1',
+      name: 'Grok',
+      species: 'Orc',
+      gender: 'Male',
+      age: 'Mid-30s',
+      appearance: 'Scarred jaw and iron pauldron.',
+      role: 'Mercenary',
+      demeanor: 'Hostile',
+      status: 'Blocking the bridge',
+    }),
+    NpcSentry: Object.freeze({
+      handle: 'sentry-2',
+      name: 'Tarin',
+      species: 'Human',
+      gender: 'Female',
+      age: '20s',
+      appearance: 'Wool cloak and brass whistle.',
+      role: 'Toll clerk',
+      demeanor: 'Alert',
+      status: 'Checking manifests',
+    }),
+    NpcScout: Object.freeze({
+      handle: 'scout-3',
+      name: 'Vex',
+      species: 'Elf',
+      gender: 'Nonbinary',
+      age: '40s',
+      appearance: 'Ashwood bow and green hood.',
+      role: 'Outrider',
+      demeanor: 'Quiet',
+      status: 'Perched on the ridge',
+    }),
+    NpcUpdatedStatus: 'Stepped aside with lantern raised',
+    OpeningNpcs: Object.freeze([
+      Object.freeze({
+        handle: 'orc-1',
+        name: 'Grok',
+        species: 'Orc',
+        gender: 'Male',
+        age: '30s',
+        appearance: 'Iron pauldron and notched axe.',
+        role: 'Toll guard',
+        demeanor: 'Wary',
+        status: 'Standing at the gate',
+      }),
+    ]),
+    OpeningTurns: Object.freeze([
+      Object.freeze({
+        role: TurnRole.Assistant,
+        text: '@: Rain patters on the stones.\n@Grok: State your business, courier.',
+      }),
+      Object.freeze({
+        role: TurnRole.User,
+        text: '@Frost: I carry dispatches for the keep.\n@Wanderer: Keep your voice down.',
+      }),
+    ]),
+    SseEventDone: 'done',
+    SseEventError: 'error',
+  }),
+});
+
+describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client', () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @param {{clientHandlers?: Array<unknown>, modelIds?: Array<string>, prepare?: ((store: SqliteStore) => object) | null}} [options]
+   * @returns {Promise<{env: object, store: SqliteStore, fake: ReturnType<typeof createFakeModelCatalog>, server: WorldsServer, started: {url: string, port: number, csrfToken: string}, headers: Record<string, string>, prepared: any}>}
+   * @throws {Error}
+   */
+  async function startSoloHttpServer({
+    clientHandlers = [],
+    modelIds = [],
+    prepare = null,
+  } = {}) {
+    const env = createTempEnvironment({ envApiKey: SoloHttp.ApiKey });
+    const store = new SqliteStore(SoloHttp.MemoryDb);
+    store.updateSettings({
+      models: { ...SoloHttp.Models },
+      publicOdds: SoloHttp.Values.Zero,
+      privateOdds: SoloHttp.Values.Zero,
+      scribeInterval: SoloHttp.Values.Zero,
+      pedantEnabled: false,
+    });
+    const prepared = prepare === null ? null : prepare(store);
+    const { client } = createScriptedOpenRouterClient(clientHandlers, { store });
+    const fake = createFakeModelCatalog({
+      modelIds,
+      /**
+       * @param {string} modelId
+       * @returns {Response | undefined}
+       */
+      answerProvider: (modelId) => {
+        if (modelId.startsWith(SoloHttp.DeadModelPrefix)) {
+          return new Response(
+            JSON.stringify({ data: { endpoints: [] } }),
+            { status: SoloHttp.Status.Ok, headers: { [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime } },
+          );
+        }
+        return undefined;
+      },
+    });
+    if (modelIds.length > SoloHttp.Values.Zero) {
+      await fake.catalog.listModels();
+    }
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const headers = {
+      [SoloHttp.OriginHeader]: started.url,
+      [SoloHttp.CsrfHeader]: started.csrfToken,
+      [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime,
+    };
+    return { env, store, fake, server, started, headers, prepared };
+  }
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} method
+   * @param {string} pathName
+   * @param {unknown} [body]
+   * @param {Record<string, string>} [customHeaders]
+   * @returns {Promise<{status: number, json: any}>}
+   * @throws {Error}
+   */
+  async function requestSoloJson(context, method, pathName, body = undefined, customHeaders = undefined) {
+    const response = await fetch(`${context.started.url}${pathName}`, {
+      method,
+      headers: customHeaders ?? context.headers,
+      body: typeof body === SoloHttp.TypeofString || body === undefined ? body : JSON.stringify(body),
+    });
+    const text = await response.text();
+    const contentType = response.headers.get(SoloHttp.ContentTypeHeader);
+    const json = contentType !== null && contentType.startsWith(SoloHttp.JsonMime) ? JSON.parse(text) : null;
+    return { status: response.status, json };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {...string} tail
+   * @returns {string}
+   */
+  function campaignRoute(campaignId, ...tail) {
+    return [SoloHttp.Segments.Campaigns, campaignId, ...tail].join(SoloHttp.PathSeparator);
+  }
+
+  /**
+   * @param {{started: {url: string, csrfToken: string}}} context
+   * @returns {{api: WorldsApi, recorded: Array<{url: URL, method: string}>}}
+   */
+  function createSoloApiClient(context) {
+    const recorded = [];
+    const api = new WorldsApi({
+      baseUrl: context.started.url,
+      csrfToken: context.started.csrfToken,
+      /**
+       * @param {string | URL | Request} requestUrl
+       * @param {RequestInit} [requestInit]
+       * @returns {Promise<Response>}
+       * @throws {Error}
+       */
+      fetchImpl: async (requestUrl, requestInit) => {
+        recorded.push({ url: new URL(String(requestUrl)), method: requestInit.method });
+        return await globalThis.fetch(requestUrl, {
+          ...requestInit,
+          headers: { ...requestInit.headers, [SoloHttp.OriginHeader]: context.started.url },
+        });
+      },
+    });
+    return { api, recorded };
+  }
+
+  it('requires CSRF on all new mutating routes and rejects campaignType mutation', async () => {
+    const context = await startSoloHttpServer();
+    const soloCampaign = context.store.createCampaign({
+      title: SoloHttp.Values.SoloTitle,
+      campaignType: CampaignType.Solo,
+    });
+    const ensembleCampaign = context.store.createCampaign({
+      title: SoloHttp.Values.EnsembleTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+    const glossaryItem = context.store.createGlossaryEntry(
+      soloCampaign.id,
+      SoloHttp.Values.GlossaryEntries[SoloHttp.Values.Zero],
+    );
+    const npcItem = context.store.createEncounterNpc(soloCampaign.id, SoloHttp.Values.NpcGrok);
+    const headersWithoutCsrf = {
+      [SoloHttp.OriginHeader]: context.started.url,
+      [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime,
+    };
+
+    const csrfChecks = [
+      [SoloHttp.Methods.Post, campaignRoute(SoloHttp.Segments.FromWizard), { title: SoloHttp.Values.SoloTitle }],
+      [SoloHttp.Methods.Post, campaignRoute(soloCampaign.id, SoloHttp.Segments.Glossary), SoloHttp.Values.GlossaryEntries[SoloHttp.Values.One]],
+      [SoloHttp.Methods.Patch, campaignRoute(soloCampaign.id, SoloHttp.Segments.Glossary, glossaryItem.id), { definition: SoloHttp.Values.GlossaryUpdatedDefinition }],
+      [SoloHttp.Methods.Delete, campaignRoute(soloCampaign.id, SoloHttp.Segments.Glossary, glossaryItem.id), undefined],
+      [SoloHttp.Methods.Post, campaignRoute(soloCampaign.id, SoloHttp.Segments.EncounterNpcs), SoloHttp.Values.NpcSentry],
+      [SoloHttp.Methods.Patch, campaignRoute(soloCampaign.id, SoloHttp.Segments.EncounterNpcs, npcItem.id), { status: SoloHttp.Values.NpcUpdatedStatus }],
+      [SoloHttp.Methods.Delete, campaignRoute(soloCampaign.id, SoloHttp.Segments.EncounterNpcs, npcItem.id), undefined],
+    ];
+    for (const [method, pathName, body] of csrfChecks) {
+      const result = await requestSoloJson(context, method, pathName, body, headersWithoutCsrf);
+      assert.equal(result.status, SoloHttp.Status.Forbidden);
+    }
+
+    const changeTypeRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Patch,
+      campaignRoute(soloCampaign.id),
+      { campaignType: CampaignType.Ensemble },
+    );
+    assert.equal(changeTypeRes.status, SoloHttp.Status.BadRequest);
+    assert.equal(changeTypeRes.json.error, SqliteStore.Settings.SoloMessages.CampaignTypeImmutable);
+
+    const patchSoloRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Patch,
+      campaignRoute(soloCampaign.id),
+      { encounterConfig: { forcedRelation: SoloHttp.Values.ForcedRelationWary } },
+    );
+    assert.equal(patchSoloRes.status, SoloHttp.Status.Ok);
+    assert.equal(patchSoloRes.json.encounterConfig.forcedRelation, SoloHttp.Values.ForcedRelationWary);
+
+    const patchEnsembleRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Patch,
+      campaignRoute(ensembleCampaign.id),
+      { encounterConfig: { forcedRelation: SoloHttp.Values.ForcedRelationHostile } },
+    );
+    assert.equal(patchEnsembleRes.status, SoloHttp.Status.Ok);
+    assert.equal(patchEnsembleRes.json.encounterConfig.forcedRelation, SoloHttp.Values.ForcedRelationHostile);
+  });
+
+  it('enforces strict campaign-type boundary guards across memory, findings, brain, and encounter-npcs', async () => {
+    const context = await startSoloHttpServer();
+    const solo = context.store.createCampaign({
+      title: SoloHttp.Values.SoloTitle,
+      campaignType: CampaignType.Solo,
+    });
+    const ensemble = context.store.createCampaign({
+      title: SoloHttp.Values.EnsembleTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+
+    const soloBlockedRoutes = [
+      [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Memory), undefined],
+      [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Memory, SoloHttp.Segments.Update), {}],
+      [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Memory, SoloHttp.Segments.Tell), SoloHttp.Values.TellPreviewPayload],
+      [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Memory, SoloHttp.Segments.Muse), {}],
+      [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Findings), undefined],
+      [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Findings, SoloHttp.Values.BogusId, SoloHttp.Segments.Resolve), { action: FindingStatus.Dismissed }],
+      [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Brain), undefined],
+      [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Brain, SoloHttp.Segments.Characters), undefined],
+      [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Brain, SoloHttp.Segments.Characters, SoloHttp.Values.BogusId, SoloHttp.Segments.Summaries), undefined],
+      [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Brain, SoloHttp.Segments.Proposals), undefined],
+      [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Brain, SoloHttp.Segments.Proposals, SoloHttp.Segments.AcceptAll), {}],
+      [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Brain, SoloHttp.Segments.Proposals, SoloHttp.Values.BogusId, SoloHttp.Segments.Accept), {}],
+      [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Brain, SoloHttp.Segments.Proposals, SoloHttp.Values.BogusId, SoloHttp.Segments.Drop), {}],
+      [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Brain, SoloHttp.Segments.Review), undefined],
+      [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Brain, SoloHttp.Segments.Rounds), {}],
+    ];
+    for (const [method, pathName, body] of soloBlockedRoutes) {
+      const res = await requestSoloJson(context, method, pathName, body);
+      assert.equal(res.status, SoloHttp.Status.BadRequest, `${method} ${pathName}`);
+      assert.equal(res.json.error, SoloHttp.Messages.NotAvailableForSolo);
+    }
+
+    assert.equal((await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.Memory))).status, SoloHttp.Status.Ok);
+    assert.equal((await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.Findings))).status, SoloHttp.Status.Ok);
+    assert.equal((await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.Brain))).status, SoloHttp.Status.Ok);
+
+    const ensembleBlockedRoutes = [
+      [SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.EncounterNpcs), undefined],
+      [SoloHttp.Methods.Post, campaignRoute(ensemble.id, SoloHttp.Segments.EncounterNpcs), SoloHttp.Values.NpcGrok],
+      [SoloHttp.Methods.Patch, campaignRoute(ensemble.id, SoloHttp.Segments.EncounterNpcs, SoloHttp.Values.BogusId), { status: SoloHttp.Values.NpcUpdatedStatus }],
+      [SoloHttp.Methods.Delete, campaignRoute(ensemble.id, SoloHttp.Segments.EncounterNpcs, SoloHttp.Values.BogusId), undefined],
+    ];
+    for (const [method, pathName, body] of ensembleBlockedRoutes) {
+      const res = await requestSoloJson(context, method, pathName, body);
+      assert.equal(res.status, SoloHttp.Status.BadRequest, `${method} ${pathName}`);
+      assert.equal(res.json.error, SoloHttp.Messages.NotAvailableForEnsemble);
+    }
+
+    assert.equal(
+      (await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(SoloHttp.Values.BogusId, SoloHttp.Segments.EncounterNpcs))).status,
+      SoloHttp.Status.NotFound,
+    );
+    assert.equal(
+      (await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(SoloHttp.Values.BogusId, SoloHttp.Segments.Brain))).status,
+      SoloHttp.Status.NotFound,
+    );
+    assert.equal(
+      (await requestSoloJson(context, SoloHttp.Methods.Put, campaignRoute(solo.id, SoloHttp.Segments.EncounterNpcs), {})).status,
+      SoloHttp.Status.MethodNotAllowed,
+    );
+  });
+
+  it('handles POST /api/campaigns/from-wizard for solo and ensemble and rolls back invalid payloads', async () => {
+    const context = await startSoloHttpServer();
+
+    for (const badMethod of [SoloHttp.Methods.Get, SoloHttp.Methods.Patch, SoloHttp.Methods.Delete]) {
+      const methodRes = await requestSoloJson(
+        context,
+        badMethod,
+        campaignRoute(SoloHttp.Segments.FromWizard),
+      );
+      assert.equal(methodRes.status, SoloHttp.Status.MethodNotAllowed);
+      assert.equal(methodRes.json.error, SoloHttp.Messages.MethodNotAllowed);
+    }
+
+    const soloWizardRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(SoloHttp.Segments.FromWizard),
+      {
+        campaignType: CampaignType.Solo,
+        title: SoloHttp.Values.SoloTitle,
+        premise: SoloHttp.Values.Premise,
+        styleNotes: SoloHttp.Values.StyleNotes,
+        encounterConfig: { forcedRelation: SoloHttp.Values.ForcedRelationWary },
+        sceneState: {
+          sceneNumber: SoloHttp.Values.One,
+          day: SoloHttp.Values.One,
+          timeLabel: SoloHttp.Values.TimeMorning,
+          location: SoloHttp.Values.LocationBridge,
+          sceneType: SceneType.Public,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+          style: SceneStyle.None,
+          pinnedStyle: null,
+        },
+        player: {
+          slug: SoloHttp.Values.PlayerSlug,
+          name: SoloHttp.Values.PlayerName,
+          card: { hair: SoloHttp.Values.PlayerHair },
+        },
+        glossary: [SoloHttp.Values.GlossaryEntries[SoloHttp.Values.Zero]],
+        openingEncounterNpcs: SoloHttp.Values.OpeningNpcs,
+        openingTurns: SoloHttp.Values.OpeningTurns,
+      },
+    );
+    assert.equal(soloWizardRes.status, SoloHttp.Status.Created);
+    assert.equal(soloWizardRes.json.campaign.campaignType, CampaignType.Solo);
+    assert.equal(soloWizardRes.json.campaign.scribeInterval, SoloHttp.Values.Zero);
+    assert.equal(soloWizardRes.json.encounterNpcCount, SoloHttp.Values.One);
+    assert.equal(soloWizardRes.json.openingTurnCount, SoloHttp.Values.Two);
+    assert.equal(soloWizardRes.json.hasOpeningTurn, true);
+
+    const soloPlayer = soloWizardRes.json.characters[SoloHttp.Values.Zero];
+    assert.equal(soloPlayer.isPlayer, true);
+    assert.deepEqual(soloWizardRes.json.campaign.sceneState.presentIds, [soloPlayer.id]);
+
+    const turnsRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Get,
+      campaignRoute(soloWizardRes.json.campaign.id, SoloHttp.Segments.Turns),
+    );
+    assert.equal(turnsRes.status, SoloHttp.Status.Ok);
+    assert.equal(turnsRes.json.total, SoloHttp.Values.Two);
+    const orderedTurns = [...turnsRes.json.items].sort((left, right) => left.seq - right.seq);
+    assert.equal(orderedTurns[SoloHttp.Values.Zero].role, TurnRole.Assistant);
+    assert.equal(orderedTurns[SoloHttp.Values.Zero].beats[SoloHttp.Values.Zero].speakerType, SpeakerType.Narrator);
+    assert.deepEqual(orderedTurns[SoloHttp.Values.Zero].beats[SoloHttp.Values.Zero].witnessIds, [soloPlayer.id]);
+    assert.equal(orderedTurns[SoloHttp.Values.One].role, TurnRole.User);
+    assert.equal(orderedTurns[SoloHttp.Values.One].beats[SoloHttp.Values.Zero].characterId, soloPlayer.id);
+    assert.equal(orderedTurns[SoloHttp.Values.One].beats[SoloHttp.Values.One].characterId, null);
+
+    const ensembleWizardRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(SoloHttp.Segments.FromWizard),
+      {
+        campaignType: CampaignType.Ensemble,
+        title: SoloHttp.Values.EnsembleTitle,
+        player: {
+          slug: SoloHttp.Values.PlayerSlug,
+          name: SoloHttp.Values.PlayerName,
+        },
+        cast: [
+          {
+            slug: SoloHttp.Values.CastSlug,
+            name: SoloHttp.Values.CastName,
+            card: { eyes: SoloHttp.Values.CastEyes },
+            lorebookEntries: [{ kind: EntryKind.Trait, text: SoloHttp.Values.CastTrait }],
+          },
+        ],
+      },
+    );
+    assert.equal(ensembleWizardRes.status, SoloHttp.Status.Created);
+    assert.equal(ensembleWizardRes.json.campaign.campaignType, CampaignType.Ensemble);
+    assert.equal(ensembleWizardRes.json.characters.length, SoloHttp.Values.Two);
+    for (const syncedCharacter of ensembleWizardRes.json.characters) {
+      assert.equal(typeof syncedCharacter.scribeSubjectId, SoloHttp.TypeofString);
+      assert.ok(syncedCharacter.scribeSubjectId.length > SoloHttp.Values.Zero);
+    }
+    const ensembleBook = context.store.getScribeBook(ensembleWizardRes.json.campaign.id);
+    assert.notEqual(ensembleBook, null);
+    assert.ok(JSON.parse(ensembleBook.bookJson).entries.length > SoloHttp.Values.Zero);
+
+    const baselineTotal = context.store.listCampaigns({ limit: SoloHttp.Values.MaxListLimit }).total;
+    const tooLongName = SoloHttp.Values.PlayerName.repeat(ScribeAnswer.Settings.MaxLabel);
+    const invalidPayloads = [
+      {
+        title: SoloHttp.Values.EnsembleTitle,
+        player: { slug: SoloHttp.Values.InvalidSlug, name: SoloHttp.Values.PlayerName },
+      },
+      {
+        title: SoloHttp.Values.EnsembleTitle,
+        player: { slug: SoloHttp.Values.ReservedSlug, name: SoloHttp.Values.PlayerName },
+      },
+      {
+        title: SoloHttp.Values.EnsembleTitle,
+        player: { slug: SoloHttp.Values.PlayerSlug, name: SoloHttp.Values.ReservedNameVariants[SoloHttp.Values.One] },
+      },
+      {
+        title: SoloHttp.Values.EnsembleTitle,
+        player: { slug: SoloHttp.Values.PlayerSlug, name: tooLongName },
+      },
+      {
+        title: SoloHttp.Values.EnsembleTitle,
+        player: { slug: SoloHttp.Values.PlayerSlug, name: SoloHttp.Values.PlayerName, card: { filedFactIds: { hair: SoloHttp.Values.BogusId } } },
+      },
+      {
+        title: SoloHttp.Values.EnsembleTitle,
+        cast: [{ slug: SoloHttp.Values.CastSlug, name: SoloHttp.Values.CastName, lorebookEntries: [{ kind: SoloHttp.Values.BadStyleValue, text: SoloHttp.Values.CastTrait }] }],
+      },
+      {
+        campaignType: CampaignType.Ensemble,
+        title: SoloHttp.Values.EnsembleTitle,
+        openingEncounterNpcs: SoloHttp.Values.OpeningNpcs,
+      },
+      {
+        campaignType: CampaignType.Solo,
+        title: SoloHttp.Values.SoloTitle,
+        openingMessage: SoloHttp.Values.TurnInputHello,
+        openingTurns: SoloHttp.Values.OpeningTurns,
+      },
+      {
+        campaignType: CampaignType.Solo,
+        title: SoloHttp.Values.SoloTitle,
+        sceneState: { presentIds: [SoloHttp.Values.BogusId] },
+      },
+      {
+        campaignType: CampaignType.Solo,
+        title: SoloHttp.Values.SoloTitle,
+        sceneState: { pinnedStyle: SoloHttp.Values.BadStyleValue },
+      },
+    ];
+    for (const badPayload of invalidPayloads) {
+      const badRes = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Post,
+        campaignRoute(SoloHttp.Segments.FromWizard),
+        badPayload,
+      );
+      assert.equal(badRes.status, SoloHttp.Status.BadRequest);
+      assert.equal(context.store.listCampaigns({ limit: SoloHttp.Values.MaxListLimit }).total, baselineTotal);
+    }
+  });
+
+  it('supports glossary pagination, search, duplicate guard, cross-campaign 404, and WorldsApi methods', async () => {
+    const context = await startSoloHttpServer();
+    const { api, recorded } = createSoloApiClient(context);
+    const primary = context.store.createCampaign({
+      title: SoloHttp.Values.SoloTitle,
+      campaignType: CampaignType.Solo,
+    });
+    const secondary = context.store.createCampaign({
+      title: SoloHttp.Values.EnsembleTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+
+    const createdEntries = [];
+    for (const entry of SoloHttp.Values.GlossaryEntries) {
+      createdEntries.push(await api.createGlossaryEntry(primary.id, entry));
+    }
+
+    const dupRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(primary.id, SoloHttp.Segments.Glossary),
+      {
+        term: SoloHttp.Values.GlossaryDuplicateUpper,
+        definition: SoloHttp.Values.GlossaryUpdatedDefinition,
+      },
+    );
+    assert.equal(dupRes.status, SoloHttp.Status.BadRequest);
+
+    const pageOne = await api.listGlossary(primary.id, { limit: SoloHttp.Values.PageSizeTwo });
+    assert.equal(pageOne.total, SoloHttp.Values.Three);
+    assert.equal(pageOne.items.length, SoloHttp.Values.PageSizeTwo);
+    assert.notEqual(pageOne.nextCursor, null);
+
+    const pageTwo = await api.listGlossary(primary.id, {
+      limit: SoloHttp.Values.PageSizeTwo,
+      after: pageOne.nextCursor,
+    });
+    assert.equal(pageTwo.items.length, SoloHttp.Values.One);
+    assert.equal(pageTwo.nextCursor, null);
+
+    const searched = await api.listGlossary(primary.id, { query: SoloHttp.Values.GlossarySearchQuery });
+    assert.equal(searched.total, SoloHttp.Values.One);
+    assert.equal(searched.items[SoloHttp.Values.Zero].id, createdEntries[SoloHttp.Values.One].id);
+
+    const updated = await api.updateGlossaryEntry(
+      primary.id,
+      createdEntries[SoloHttp.Values.One].id,
+      { definition: SoloHttp.Values.GlossaryUpdatedDefinition },
+    );
+    assert.equal(updated.definition, SoloHttp.Values.GlossaryUpdatedDefinition);
+
+    const crossPatchRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Patch,
+      campaignRoute(secondary.id, SoloHttp.Segments.Glossary, createdEntries[SoloHttp.Values.Zero].id),
+      { definition: SoloHttp.Values.GlossaryUpdatedDefinition },
+    );
+    assert.equal(crossPatchRes.status, SoloHttp.Status.NotFound);
+
+    const crossDeleteRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Delete,
+      campaignRoute(secondary.id, SoloHttp.Segments.Glossary, createdEntries[SoloHttp.Values.Zero].id),
+    );
+    assert.equal(crossDeleteRes.status, SoloHttp.Status.NotFound);
+
+    const deleted = await api.deleteGlossaryEntry(primary.id, createdEntries[SoloHttp.Values.Two].id);
+    assert.deepEqual(deleted, { deleted: true, id: createdEntries[SoloHttp.Values.Two].id });
+
+    const searchCall = recorded.find((call) => call.url.searchParams.has(WorldsApi.Glossary.QueryParam));
+    assert.notEqual(searchCall, undefined);
+    assert.equal(searchCall.url.searchParams.get(WorldsApi.Glossary.QueryParam), SoloHttp.Values.GlossarySearchQuery);
+    assert.equal(
+      (await requestSoloJson(context, SoloHttp.Methods.Put, campaignRoute(primary.id, SoloHttp.Segments.Glossary), {})).status,
+      SoloHttp.Status.MethodNotAllowed,
+    );
+  });
+
+  it('supports encounter-npc CRUD, active filtering, pagination, in-flight 409, and DELETE /turns/last restoration', async () => {
+    const turnStarted = createGate();
+    const releaseTurn = createGate();
+    const context = await startSoloHttpServer({
+      clientHandlers: [
+        async () => {
+          turnStarted.open();
+          await releaseTurn.promise;
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { content: SoloHttp.Values.DirectorSoloReply }, finish_reason: SoloHttp.Values.DirectorFinishReason }],
+              usage: SoloHttp.Values.DirectorUsage,
+            }),
+            { status: SoloHttp.Status.Ok, headers: { [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime } },
+          );
+        },
+        {
+          type: STREAM_HANDLER_TYPE,
+          text: buildNarratorTaggedText(SoloHttp.Values.NarratorSoloProse),
+        },
+      ],
+    });
+    const { api, recorded } = createSoloApiClient(context);
+    const wizardCreated = await api.createCampaignFromWizard({
+      campaignType: CampaignType.Solo,
+      title: SoloHttp.Values.SoloTitle,
+      player: { slug: SoloHttp.Values.PlayerSlug, name: SoloHttp.Values.PlayerName },
+    });
+    const soloId = wizardCreated.campaign.id;
+    const otherSolo = context.store.createCampaign({
+      title: SoloHttp.Values.EnsembleTitle,
+      campaignType: CampaignType.Solo,
+    });
+
+    const npcOne = await api.createEncounterNpc(soloId, SoloHttp.Values.NpcGrok);
+    const npcTwo = await api.createEncounterNpc(soloId, SoloHttp.Values.NpcSentry);
+    const npcThree = await api.createEncounterNpc(soloId, SoloHttp.Values.NpcScout);
+    const deactivated = await api.updateEncounterNpc(soloId, npcTwo.id, { active: false });
+    assert.equal(deactivated.active, false);
+
+    const activeList = await api.listEncounterNpcs(soloId, { active: true });
+    assert.equal(activeList.total, SoloHttp.Values.Two);
+    const inactiveList = await api.listEncounterNpcs(soloId, { active: false });
+    assert.equal(inactiveList.total, SoloHttp.Values.One);
+    assert.equal(inactiveList.items[SoloHttp.Values.Zero].id, npcTwo.id);
+
+    const activeCall = recorded.find((call) => call.url.searchParams.get(WorldsApi.EncounterNpcs.ActiveParam) === SoloHttp.Values.ActiveTrueDigit);
+    const inactiveCall = recorded.find((call) => call.url.searchParams.get(WorldsApi.EncounterNpcs.ActiveParam) === SoloHttp.Values.ActiveFalseDigit);
+    assert.notEqual(activeCall, undefined);
+    assert.notEqual(inactiveCall, undefined);
+
+    const badActiveRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Get,
+      `${campaignRoute(soloId, SoloHttp.Segments.EncounterNpcs)}${SoloHttp.QueryPrefix}${SoloHttp.Params.Active}=${SoloHttp.Values.ActiveInvalid}`,
+    );
+    assert.equal(badActiveRes.status, SoloHttp.Status.BadRequest);
+    assert.equal(badActiveRes.json.error, SoloHttp.Messages.InvalidActive);
+
+    const pageOne = await api.listEncounterNpcs(soloId, { limit: SoloHttp.Values.PageSizeTwo });
+    assert.equal(pageOne.total, SoloHttp.Values.Three);
+    assert.equal(pageOne.items.length, SoloHttp.Values.PageSizeTwo);
+    const pageTwo = await api.listEncounterNpcs(soloId, {
+      limit: SoloHttp.Values.PageSizeTwo,
+      after: pageOne.nextCursor,
+    });
+    assert.equal(pageTwo.items.length, SoloHttp.Values.One);
+    assert.equal(pageTwo.nextCursor, null);
+
+    const blankIdentityRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(soloId, SoloHttp.Segments.EncounterNpcs),
+      SoloHttp.Values.BlankNpcPayload,
+    );
+    assert.equal(blankIdentityRes.status, SoloHttp.Status.BadRequest);
+
+    const crossPatchRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Patch,
+      campaignRoute(otherSolo.id, SoloHttp.Segments.EncounterNpcs, npcOne.id),
+      { status: SoloHttp.Values.NpcUpdatedStatus },
+    );
+    assert.equal(crossPatchRes.status, SoloHttp.Status.NotFound);
+
+    const crossDeleteRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Delete,
+      campaignRoute(otherSolo.id, SoloHttp.Segments.EncounterNpcs, npcOne.id),
+    );
+    assert.equal(crossDeleteRes.status, SoloHttp.Status.NotFound);
+
+    const turnPromise = fetch(`${context.started.url}${campaignRoute(soloId, SoloHttp.Segments.Turns)}`, {
+      method: SoloHttp.Methods.Post,
+      headers: context.headers,
+      body: JSON.stringify({ text: SoloHttp.Values.TurnInputHello, mode: TurnMode.Normal }),
+    });
+    await turnStarted.promise;
+
+    const inFlightPatchCampaign = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Patch,
+      campaignRoute(soloId),
+      { encounterConfig: { forcedRelation: SoloHttp.Values.ForcedRelationHostile } },
+    );
+    assert.equal(inFlightPatchCampaign.status, SoloHttp.Status.Conflict);
+
+    const inFlightCreateNpc = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(soloId, SoloHttp.Segments.EncounterNpcs),
+      SoloHttp.Values.NpcSentry,
+    );
+    assert.equal(inFlightCreateNpc.status, SoloHttp.Status.Conflict);
+
+    const inFlightPatchNpc = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Patch,
+      campaignRoute(soloId, SoloHttp.Segments.EncounterNpcs, npcOne.id),
+      { status: SoloHttp.Values.NpcUpdatedStatus },
+    );
+    assert.equal(inFlightPatchNpc.status, SoloHttp.Status.Conflict);
+
+    const inFlightDeleteNpc = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Delete,
+      campaignRoute(soloId, SoloHttp.Segments.EncounterNpcs, npcOne.id),
+    );
+    assert.equal(inFlightDeleteNpc.status, SoloHttp.Status.Conflict);
+
+    releaseTurn.open();
+    const turnResponse = await turnPromise;
+    assert.equal(turnResponse.status, SoloHttp.Status.Ok);
+    const turnEvents = await readAllSseEvents(turnResponse);
+    const doneEvent = turnEvents.find((eventItem) => eventItem.event === SoloHttp.Values.SseEventDone);
+    assert.notEqual(doneEvent, undefined);
+    assert.ok(Array.isArray(doneEvent.data.encounterNpcs));
+    assert.equal(doneEvent.data.encounterNpcs.length, SoloHttp.Values.Three + SoloHttp.Values.One);
+
+    const deletedPair = await api.deleteLastTurnPair(soloId);
+    assert.ok(Array.isArray(deletedPair.restoredEncounterNpcs));
+    assert.equal(deletedPair.restoredEncounterNpcs.length, SoloHttp.Values.Three);
+
+    const deletedNpcRes = await api.deleteEncounterNpc(soloId, npcThree.id);
+    assert.deepEqual(deletedNpcRes, { deleted: true, id: npcThree.id });
+  });
+
+  it('scopes model availability on solo turns/regenerate and streams encounterNpcs on SSE done', async () => {
+    const context = await startSoloHttpServer({
+      modelIds: [
+        SoloHttp.Models.director,
+        SoloHttp.Models.composer,
+        SoloHttp.DeadModels.Director,
+        SoloHttp.DeadModels.Composer,
+        SoloHttp.DeadModels.Main,
+        SoloHttp.DeadModels.Recurring,
+        SoloHttp.DeadModels.Scribe,
+        SoloHttp.DeadModels.Override,
+      ],
+      clientHandlers: [
+        { text: SoloHttp.Values.DirectorSoloReply },
+        { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText(SoloHttp.Values.NarratorSoloProse) },
+        { text: SoloHttp.Values.DirectorSoloStayReply },
+        { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText(SoloHttp.Values.NarratorRegenProse) },
+      ],
+    });
+
+    const solo = context.store.createCampaign({
+      title: SoloHttp.Values.SoloTitle,
+      campaignType: CampaignType.Solo,
+    });
+    const player = context.store.createCharacter(solo.id, {
+      slug: SoloHttp.Values.PlayerSlug,
+      name: SoloHttp.Values.PlayerName,
+      isPlayer: true,
+      modelOverride: SoloHttp.DeadModels.Override,
+    });
+    context.store.updateCampaign(solo.id, { playerCharacterId: player.id });
+
+    context.store.updateSettings({
+      models: {
+        ...SoloHttp.Models,
+        main: SoloHttp.DeadModels.Main,
+        recurring: SoloHttp.DeadModels.Recurring,
+        scribe: SoloHttp.DeadModels.Scribe,
+      },
+    });
+    assert.equal(context.fake.catalog.modelStatus(SoloHttp.DeadModels.Main), ModelAvailability.Unserved);
+    assert.equal(context.fake.catalog.modelStatus(SoloHttp.DeadModels.Override), ModelAvailability.Unserved);
+
+    const { api } = createSoloApiClient(context);
+    const turnEvents = [];
+    await api.runTurn(
+      solo.id,
+      { text: SoloHttp.Values.TurnInputHello, mode: TurnMode.Normal },
+      {
+        onEvent: (eventItem) => {
+          turnEvents.push(eventItem);
+        },
+      },
+    );
+    const firstDone = turnEvents.find((eventItem) => eventItem.event === SoloHttp.Values.SseEventDone);
+    assert.notEqual(firstDone, undefined);
+    assert.equal(firstDone.data.encounterNpcs.length, SoloHttp.Values.One);
+
+    const regenEvents = [];
+    await api.regenerateLastTurn(solo.id, {
+      onEvent: (eventItem) => {
+        regenEvents.push(eventItem);
+      },
+    });
+    const regenDone = regenEvents.find((eventItem) => eventItem.event === SoloHttp.Values.SseEventDone);
+    assert.notEqual(regenDone, undefined);
+    assert.equal(regenDone.data.encounterNpcs.length, SoloHttp.Values.Zero);
+
+    context.store.updateSettings({
+      models: {
+        ...SoloHttp.Models,
+        director: SoloHttp.DeadModels.Director,
+      },
+    });
+    const blockedByDirector = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(solo.id, SoloHttp.Segments.Turns),
+      { text: SoloHttp.Values.TurnInputSecond, mode: TurnMode.Normal },
+    );
+    assert.equal(blockedByDirector.status, SoloHttp.Status.Conflict);
+
+    context.store.updateSettings({
+      models: {
+        ...SoloHttp.Models,
+        composer: SoloHttp.DeadModels.Composer,
+      },
+    });
+    const blockedRegenByComposer = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(solo.id, SoloHttp.Segments.Turns, SoloHttp.Segments.Regenerate),
+    );
+    assert.equal(blockedRegenByComposer.status, SoloHttp.Status.Conflict);
+  });
+});

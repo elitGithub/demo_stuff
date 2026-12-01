@@ -1,5 +1,6 @@
   import fs from 'node:fs';
 import { WorldsConfig } from '../config.mjs';
+import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
 import { NarrationParts } from '../engine/NarrationParts.mjs';
 import { CardFiling } from '../scribe/CardFiling.mjs';
 import { ScribeAnalyzer } from '../scribe/ScribeAnalyzer.mjs';
@@ -9,8 +10,11 @@ import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
+import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
+import { CampaignType } from '../store/enums/CampaignType.mjs';
+import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
@@ -75,6 +79,80 @@ export class Router {
        */
       characterNotFound(characterId) {
         return `Character not found: ${characterId}`;
+      },
+    }),
+  });
+  static #Solo = Object.freeze({
+    Segment: Object.freeze({
+      Campaigns: 'campaigns',
+      FromWizard: 'from-wizard',
+      Glossary: 'glossary',
+      EncounterNpcs: 'encounter-npcs',
+    }),
+    Method: Object.freeze({
+      Get: 'GET',
+      Post: 'POST',
+      Patch: 'PATCH',
+      Delete: 'DELETE',
+    }),
+    Param: Object.freeze({
+      Query: 'q',
+      Active: 'active',
+    }),
+    Field: Object.freeze({
+      CampaignType: 'campaignType',
+      EncounterConfig: 'encounterConfig',
+    }),
+    Label: Object.freeze({
+      Wizard: 'wizard',
+      WizardPlayer: 'wizardPlayer',
+      WizardCast: 'wizardCast',
+      WizardLorebookEntry: 'wizardLorebookEntry',
+      GlossaryEntry: 'glossaryEntry',
+      EncounterNpc: 'encounterNpc',
+    }),
+    ActiveTrueDigit: '1',
+    ActiveTrueWord: 'true',
+    ActiveFalseDigit: '0',
+    ActiveFalseWord: 'false',
+    CampaignCreateKeys: Object.freeze([
+      'title',
+      'premise',
+      'styleNotes',
+      'encounterPublicOdds',
+      'encounterPrivateOdds',
+      'scribeInterval',
+      'sceneState',
+      'campaignType',
+      'encounterConfig',
+    ]),
+    Status: Object.freeze({
+      Ok: 200,
+      Created: 201,
+      BadRequest: 400,
+      NotFound: 404,
+      MethodNotAllowed: 405,
+    }),
+    Messages: Object.freeze({
+      MethodNotAllowed: 'Method not allowed.',
+      NotAvailableForSolo: 'Not available for solo campaigns.',
+      NotAvailableForEnsemble: 'Not available for ensemble campaigns.',
+      InvalidActiveParam: 'active must be 1, 0, true, or false.',
+      WizardCastNotArray: 'cast must be an array.',
+      WizardPlayerNotObject: 'player must be null or a plain object.',
+      WizardCastItemNotObject: 'cast entries must be plain objects.',
+      WizardLorebookNotArray: 'cast member lorebookEntries must be an array.',
+      WizardLorebookItemNotObject: 'lorebookEntries items must be plain objects.',
+      SceneCharacterIdsBeforeCreate: 'New campaign sceneState cannot reference characters before creation.',
+      SceneStateNotObject: 'sceneState must be a plain object.',
+      ScenePinnedStyleInvalid: 'sceneState.pinnedStyle must be null or a valid SceneStyle.',
+      SceneStyleInvalid: 'sceneState.style must be a valid SceneStyle.',
+      /**
+       * @param {number} maxLength
+       * @returns {string}
+       */
+      queryTooLong(maxLength) {
+        return `q must be at most ${maxLength} characters without control characters.`;
       },
     }),
   });
@@ -595,25 +673,116 @@ export class Router {
           const body = await Security.readJsonBody(request);
           this.#assertAllowedKeys(
             body,
-            ['title', 'premise', 'styleNotes', 'encounterPublicOdds', 'encounterPrivateOdds', 'scribeInterval', 'sceneState'],
+            Router.#Solo.CampaignCreateKeys,
             'campaign',
           );
           if (body.sceneState !== undefined) {
-            if (body.sceneState === null || typeof body.sceneState !== 'object' || Array.isArray(body.sceneState)) {
-              throw this.#createHttpError(400, 'sceneState must be a plain object.');
-            }
-            if (
-              (Array.isArray(body.sceneState.presentIds) && body.sceneState.presentIds.length > 0) ||
-              (Array.isArray(body.sceneState.remoteIds) && body.sceneState.remoteIds.length > 0)
-            ) {
-              throw this.#createHttpError(400, 'New campaign sceneState cannot reference characters before creation.');
-            }
+            this.#assertNewCampaignSceneState(body.sceneState);
           }
           const created = this.#store.createCampaign(body);
           this.#sendJson(response, 201, created);
           return;
         }
         this.#sendJson(response, 405, { error: 'Method not allowed.' });
+        return;
+      }
+
+      if (
+        segments.length === 3 &&
+        segments[1] === Router.#Solo.Segment.Campaigns &&
+        segments[2] === Router.#Solo.Segment.FromWizard
+      ) {
+        if (method !== Router.#Solo.Method.Post) {
+          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
+            error: Router.#Solo.Messages.MethodNotAllowed,
+          });
+          return;
+        }
+        const body = await Security.readJsonBody(request);
+        this.#assertAllowedKeys(body, SqliteStore.Settings.WizardAllowedKeys, Router.#Solo.Label.Wizard);
+        if (body.sceneState !== undefined) {
+          this.#assertNewCampaignSceneState(body.sceneState);
+          this.#assertSceneStateStyles(body.sceneState);
+        }
+        if (body.player !== undefined && body.player !== null) {
+          if (typeof body.player !== 'object' || Array.isArray(body.player)) {
+            throw this.#createHttpError(
+              Router.#Solo.Status.BadRequest,
+              Router.#Solo.Messages.WizardPlayerNotObject,
+            );
+          }
+          this.#assertAllowedKeys(body.player, SqliteStore.Settings.WizardPlayerKeys, Router.#Solo.Label.WizardPlayer);
+          this.#assertCharacterIdentity(body.player);
+        }
+        if (body.cast !== undefined) {
+          if (!Array.isArray(body.cast)) {
+            throw this.#createHttpError(
+              Router.#Solo.Status.BadRequest,
+              Router.#Solo.Messages.WizardCastNotArray,
+            );
+          }
+          for (const castItem of body.cast) {
+            if (castItem === null || typeof castItem !== 'object' || Array.isArray(castItem)) {
+              throw this.#createHttpError(
+                Router.#Solo.Status.BadRequest,
+                Router.#Solo.Messages.WizardCastItemNotObject,
+              );
+            }
+            this.#assertAllowedKeys(castItem, SqliteStore.Settings.WizardCastKeys, Router.#Solo.Label.WizardCast);
+            this.#assertCharacterIdentity(castItem);
+            if (castItem.lorebookEntries !== undefined) {
+              if (!Array.isArray(castItem.lorebookEntries)) {
+                throw this.#createHttpError(
+                  Router.#Solo.Status.BadRequest,
+                  Router.#Solo.Messages.WizardLorebookNotArray,
+                );
+              }
+              for (const lorebookEntry of castItem.lorebookEntries) {
+                if (lorebookEntry === null || typeof lorebookEntry !== 'object' || Array.isArray(lorebookEntry)) {
+                  throw this.#createHttpError(
+                    Router.#Solo.Status.BadRequest,
+                    Router.#Solo.Messages.WizardLorebookItemNotObject,
+                  );
+                }
+                this.#assertAllowedKeys(
+                  lorebookEntry,
+                  SqliteStore.Settings.WizardLorebookEntryKeys,
+                  Router.#Solo.Label.WizardLorebookEntry,
+                );
+                if (!EntryKind.AllValues.includes(lorebookEntry.kind)) {
+                  throw this.#createHttpError(
+                    Router.#Solo.Status.BadRequest,
+                    SqliteStore.Settings.EntryMessages.UnknownKind,
+                  );
+                }
+                CardEntryRules.checkText(lorebookEntry.text);
+                CardEntryRules.checkAbout(lorebookEntry.kind, lorebookEntry.about);
+              }
+            }
+          }
+        }
+        const created = this.#store.createCampaignFromWizard(body);
+        let characters = created.characters;
+        if (created.campaign.campaignType === CampaignType.Ensemble && characters.length > 0) {
+          characters = this.#store.runTransaction(() => {
+            const firstPass = created.characters.map((character) => {
+              return this.#syncCharacterInBook(created.campaign.id, character, CharacterCard.empty());
+            });
+            if (this.#store.getScribeBook(created.campaign.id) === null) {
+              return firstPass;
+            }
+            return firstPass.map((character) => {
+              if (character.scribeSubjectId !== null) {
+                return character;
+              }
+              return this.#syncCharacterInBook(created.campaign.id, character, CharacterCard.empty());
+            });
+          });
+        }
+        this.#sendJson(response, Router.#Solo.Status.Created, {
+          ...created,
+          characters,
+        });
         return;
       }
 
@@ -624,29 +793,21 @@ export class Router {
           if (method === 'PATCH') {
             const body = await Security.readJsonBody(request);
             this.#requireCampaign(campaignId);
-            if (body.sceneState !== undefined || body.playerCharacterId !== undefined) {
+            if (Object.hasOwn(body, Router.#Solo.Field.CampaignType)) {
+              throw this.#createHttpError(
+                Router.#Solo.Status.BadRequest,
+                SqliteStore.Settings.SoloMessages.CampaignTypeImmutable,
+              );
+            }
+            if (
+              body.sceneState !== undefined ||
+              body.playerCharacterId !== undefined ||
+              body[Router.#Solo.Field.EncounterConfig] !== undefined
+            ) {
               this.#requireIdleCampaign(campaignId);
             }
             if (body.sceneState !== undefined) {
-              if (body.sceneState === null || typeof body.sceneState !== 'object' || Array.isArray(body.sceneState)) {
-                throw this.#createHttpError(400, 'sceneState must be a plain object.');
-              }
-              if (body.sceneState.pinnedStyle !== undefined && body.sceneState.pinnedStyle !== null) {
-                if (
-                  typeof body.sceneState.pinnedStyle !== 'string' ||
-                  !SceneStyle.AllValues.includes(body.sceneState.pinnedStyle)
-                ) {
-                  throw this.#createHttpError(400, 'sceneState.pinnedStyle must be null or a valid SceneStyle.');
-                }
-              }
-              if (body.sceneState.style !== undefined) {
-                if (
-                  typeof body.sceneState.style !== 'string' ||
-                  !SceneStyle.AllValues.includes(body.sceneState.style)
-                ) {
-                  throw this.#createHttpError(400, 'sceneState.style must be a valid SceneStyle.');
-                }
-              }
+              this.#assertSceneStateStyles(body.sceneState);
               const idsToCheck = [];
               if (Array.isArray(body.sceneState.presentIds)) {
                 idsToCheck.push(...body.sceneState.presentIds);
@@ -784,19 +945,7 @@ export class Router {
               ],
               'character',
             );
-            this.#assertClientCard(body.card);
-            if (body.slug === 'narrator') {
-              throw this.#createHttpError(400, 'Character slug "narrator" is reserved.');
-            }
-            if (typeof body.name === 'string') {
-              const trimmedName = body.name.trim();
-              if (trimmedName.length > ScribeAnswer.Settings.MaxLabel) {
-                throw this.#createHttpError(400, `Character name exceeds maximum length (${ScribeAnswer.Settings.MaxLabel}).`);
-              }
-              if (ScribeText.normaliseName(trimmedName) === 'narrator') {
-                throw this.#createHttpError(400, 'Character name "Narrator" is reserved.');
-              }
-            }
+            this.#assertCharacterIdentity(body);
             if (body.isPlayer === true && body.archived === true) {
               throw this.#createHttpError(400, 'Archived character cannot be marked as active player.');
             }
@@ -946,7 +1095,7 @@ export class Router {
             this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           this.#sendJson(response, Router.#Brain.Status.Ok, this.#brainRoundService.status(campaignId));
           return;
         }
@@ -956,7 +1105,7 @@ export class Router {
             this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = this.#parseCursorParam(searchParams);
           this.#sendJson(
@@ -978,7 +1127,7 @@ export class Router {
             this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = this.#parseCursorParam(searchParams);
           this.#sendJson(
@@ -994,7 +1143,7 @@ export class Router {
             this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = this.#parseCursorParam(searchParams);
           this.#sendJson(
@@ -1015,7 +1164,7 @@ export class Router {
             this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, Router.#Brain.AcceptAllKeys, Router.#Brain.AcceptAllLabel);
           const hasCharacterId = body.characterId !== undefined;
@@ -1049,7 +1198,7 @@ export class Router {
             this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, Router.#Brain.AcceptKeys, Router.#Brain.AcceptLabel);
           if (body.text !== undefined && typeof body.text !== 'string') {
@@ -1079,7 +1228,7 @@ export class Router {
             this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, Router.#Brain.NoKeys, Router.#Brain.DropLabel);
           this.#requireIdleCampaign(campaignId);
@@ -1096,7 +1245,7 @@ export class Router {
             this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
           const after = this.#parseCursorParam(searchParams);
           this.#sendJson(
@@ -1112,7 +1261,7 @@ export class Router {
             this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, Router.#Brain.RoundKeys, Router.#Brain.RoundLabel);
           const hasCharacterIds = body.characterIds !== undefined;
@@ -1179,19 +1328,7 @@ export class Router {
               ],
               'character',
             );
-            this.#assertClientCard(body.card);
-            if (body.slug === 'narrator') {
-              throw this.#createHttpError(400, 'Character slug "narrator" is reserved.');
-            }
-            if (typeof body.name === 'string') {
-              const trimmedName = body.name.trim();
-              if (trimmedName.length > ScribeAnswer.Settings.MaxLabel) {
-                throw this.#createHttpError(400, `Character name exceeds maximum length (${ScribeAnswer.Settings.MaxLabel}).`);
-              }
-              if (ScribeText.normaliseName(trimmedName) === 'narrator') {
-                throw this.#createHttpError(400, 'Character name "Narrator" is reserved.');
-              }
-            }
+            this.#assertCharacterIdentity(body);
             if (body.isPlayer !== undefined && typeof body.isPlayer !== 'boolean') {
               throw this.#createHttpError(400, 'isPlayer must be a boolean.');
             }
@@ -1283,7 +1420,7 @@ export class Router {
             return;
           }
           if (method === 'POST') {
-            this.#requireCampaign(campaignId);
+            const campaign = this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             this.#assertAllowedKeys(body, ['text', 'mode', 'oocNudge', 'narration'], 'turn');
 
@@ -1316,7 +1453,11 @@ export class Router {
               throw this.#createHttpError(400, 'Turn text must not be empty.');
             }
 
-            this.#assertModelsAvailable(campaignId);
+            const profile = CampaignTypeProfile.for(campaign.campaignType);
+            this.#assertModelsAvailable(campaignId, {
+              slots: profile.requiredModelSlots,
+              includeOverrides: profile.usesCharacterBrains,
+            });
             this.#requireIdleCampaign(campaignId);
 
             await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
@@ -1343,13 +1484,17 @@ export class Router {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireCampaign(campaignId);
+          const campaign = this.#requireCampaign(campaignId);
           await Security.readJsonBody(request, { allowEmpty: true });
           const latestPair = this.#store.getLatestTurnPair(campaignId);
           if (latestPair === null || latestPair.userTurn === null || latestPair.assistantTurn === null) {
             throw this.#createHttpError(404, 'No latest turn pair available to regenerate.');
           }
-          this.#assertModelsAvailable(campaignId);
+          const profile = CampaignTypeProfile.for(campaign.campaignType);
+          this.#assertModelsAvailable(campaignId, {
+            slots: profile.requiredModelSlots,
+            includeOverrides: profile.usesCharacterBrains,
+          });
           this.#requireIdleCampaign(campaignId);
 
           await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
@@ -1415,7 +1560,7 @@ export class Router {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           let section = 'subjects';
           if (searchParams.has('section')) {
             const requestedSection = searchParams.get('section');
@@ -1576,7 +1721,7 @@ export class Router {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertModelsAvailable(campaignId);
           this.#requireIdleCampaign(campaignId);
@@ -1602,7 +1747,7 @@ export class Router {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request);
           if (body.action !== 'preview' && body.action !== 'commit') {
             throw this.#createHttpError(400, 'tell action must be "preview" or "commit".');
@@ -1671,7 +1816,7 @@ export class Router {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, ['excludeThreadIds'], 'muse');
           const excludeThreadIds = body.excludeThreadIds === undefined ? [] : body.excludeThreadIds;
@@ -1703,7 +1848,7 @@ export class Router {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           let status = null;
           if (searchParams.has('status')) {
             const requestedStatus = searchParams.get('status');
@@ -1726,7 +1871,7 @@ export class Router {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireCampaign(campaignId);
+          this.#requireEnsembleCampaign(campaignId);
           const findingId = segments[4];
           const body = await Security.readJsonBody(request);
           this.#assertAllowedKeys(body, ['action', 'replacementText'], 'resolveFinding');
@@ -1768,6 +1913,176 @@ export class Router {
           }
           return;
         }
+
+        if (segments.length === 4 && segments[3] === Router.#Solo.Segment.Glossary) {
+          if (method === Router.#Solo.Method.Get) {
+            this.#requireCampaign(campaignId);
+            const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+            const after = this.#parseCursorParam(searchParams);
+            const rawQuery = searchParams.has(Router.#Solo.Param.Query)
+              ? searchParams.get(Router.#Solo.Param.Query)
+              : null;
+            if (
+              rawQuery !== null &&
+              (
+                rawQuery.length > SqliteStore.Settings.MaxGlossaryQueryLength ||
+                SqliteStore.Settings.ControlCharPattern.test(rawQuery)
+              )
+            ) {
+              throw this.#createHttpError(
+                Router.#Solo.Status.BadRequest,
+                Router.#Solo.Messages.queryTooLong(SqliteStore.Settings.MaxGlossaryQueryLength),
+              );
+            }
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Ok,
+              this.#store.listGlossaryEntries(campaignId, { query: rawQuery, limit, after }),
+            );
+            return;
+          }
+          if (method === Router.#Solo.Method.Post) {
+            this.#requireCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(
+              body,
+              SqliteStore.Settings.GlossaryAllowedKeys,
+              Router.#Solo.Label.GlossaryEntry,
+            );
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Created,
+              this.#store.createGlossaryEntry(campaignId, body),
+            );
+            return;
+          }
+          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
+            error: Router.#Solo.Messages.MethodNotAllowed,
+          });
+          return;
+        }
+
+        if (
+          segments.length === 5 &&
+          segments[3] === Router.#Solo.Segment.Glossary &&
+          segments[4].length > 0
+        ) {
+          const entryId = segments[4];
+          if (method === Router.#Solo.Method.Patch) {
+            this.#requireCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(
+              body,
+              SqliteStore.Settings.GlossaryAllowedKeys,
+              Router.#Solo.Label.GlossaryEntry,
+            );
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Ok,
+              this.#requireFound(this.#store.updateGlossaryEntry(campaignId, entryId, body)),
+            );
+            return;
+          }
+          if (method === Router.#Solo.Method.Delete) {
+            this.#requireCampaign(campaignId);
+            const deleted = this.#store.deleteGlossaryEntry(campaignId, entryId);
+            if (!deleted) {
+              throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
+            }
+            this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: entryId });
+            return;
+          }
+          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
+            error: Router.#Solo.Messages.MethodNotAllowed,
+          });
+          return;
+        }
+
+        if (segments.length === 4 && segments[3] === Router.#Solo.Segment.EncounterNpcs) {
+          if (method === Router.#Solo.Method.Get) {
+            this.#requireSoloCampaign(campaignId);
+            let active = null;
+            if (searchParams.has(Router.#Solo.Param.Active)) {
+              const rawActive = searchParams.get(Router.#Solo.Param.Active);
+              if (rawActive === Router.#Solo.ActiveTrueDigit || rawActive === Router.#Solo.ActiveTrueWord) {
+                active = true;
+              } else if (rawActive === Router.#Solo.ActiveFalseDigit || rawActive === Router.#Solo.ActiveFalseWord) {
+                active = false;
+              } else {
+                throw this.#createHttpError(
+                  Router.#Solo.Status.BadRequest,
+                  Router.#Solo.Messages.InvalidActiveParam,
+                );
+              }
+            }
+            const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+            const after = this.#parseCursorParam(searchParams);
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Ok,
+              this.#store.listEncounterNpcs(campaignId, { active, limit, after }),
+            );
+            return;
+          }
+          if (method === Router.#Solo.Method.Post) {
+            this.#requireSoloCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(
+              body,
+              SqliteStore.Settings.NpcCreateKeys,
+              Router.#Solo.Label.EncounterNpc,
+            );
+            this.#requireIdleCampaign(campaignId);
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Created,
+              this.#store.createEncounterNpc(campaignId, body),
+            );
+            return;
+          }
+          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
+            error: Router.#Solo.Messages.MethodNotAllowed,
+          });
+          return;
+        }
+
+        if (
+          segments.length === 5 &&
+          segments[3] === Router.#Solo.Segment.EncounterNpcs &&
+          segments[4].length > 0
+        ) {
+          const npcId = segments[4];
+          if (method === Router.#Solo.Method.Patch) {
+            this.#requireSoloCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(
+              body,
+              SqliteStore.Settings.NpcUpdateKeys,
+              Router.#Solo.Label.EncounterNpc,
+            );
+            this.#requireIdleCampaign(campaignId);
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Ok,
+              this.#requireFound(this.#store.updateEncounterNpc(campaignId, npcId, body)),
+            );
+            return;
+          }
+          if (method === Router.#Solo.Method.Delete) {
+            this.#requireSoloCampaign(campaignId);
+            this.#requireIdleCampaign(campaignId);
+            const deleted = this.#store.deleteEncounterNpc(campaignId, npcId);
+            if (!deleted) {
+              throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
+            }
+            this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: npcId });
+            return;
+          }
+          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
+            error: Router.#Solo.Messages.MethodNotAllowed,
+          });
+          return;
+        }
       }
 
       this.#sendJson(response, 404, { error: 'Not found.' });
@@ -1806,6 +2121,32 @@ export class Router {
     const campaign = this.#store.getCampaign(campaignId);
     if (campaign === null) {
       throw this.#createHttpError(404, `Campaign not found: ${campaignId}`);
+    }
+    return campaign;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {object}
+   * @throws {Error}
+   */
+  #requireEnsembleCampaign(campaignId) {
+    const campaign = this.#requireCampaign(campaignId);
+    if (campaign.campaignType === CampaignType.Solo) {
+      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.NotAvailableForSolo);
+    }
+    return campaign;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {object}
+   * @throws {Error}
+   */
+  #requireSoloCampaign(campaignId) {
+    const campaign = this.#requireCampaign(campaignId);
+    if (campaign.campaignType !== CampaignType.Solo) {
+      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.NotAvailableForEnsemble);
     }
     return campaign;
   }
@@ -1898,6 +2239,77 @@ export class Router {
   }
 
   /**
+   * @param {unknown} sceneState
+   * @returns {void}
+   * @throws {Error}
+   */
+  #assertNewCampaignSceneState(sceneState) {
+    if (sceneState === null || typeof sceneState !== 'object' || Array.isArray(sceneState)) {
+      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.SceneStateNotObject);
+    }
+    if (
+      (Array.isArray(sceneState.presentIds) && sceneState.presentIds.length > 0) ||
+      (Array.isArray(sceneState.remoteIds) && sceneState.remoteIds.length > 0)
+    ) {
+      throw this.#createHttpError(
+        Router.#Solo.Status.BadRequest,
+        Router.#Solo.Messages.SceneCharacterIdsBeforeCreate,
+      );
+    }
+  }
+
+  /**
+   * @param {unknown} sceneState
+   * @returns {void}
+   * @throws {Error}
+   */
+  #assertSceneStateStyles(sceneState) {
+    if (sceneState === null || typeof sceneState !== 'object' || Array.isArray(sceneState)) {
+      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.SceneStateNotObject);
+    }
+    if (sceneState.pinnedStyle !== undefined && sceneState.pinnedStyle !== null) {
+      if (typeof sceneState.pinnedStyle !== 'string' || !SceneStyle.AllValues.includes(sceneState.pinnedStyle)) {
+        throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.ScenePinnedStyleInvalid);
+      }
+    }
+    if (sceneState.style !== undefined) {
+      if (typeof sceneState.style !== 'string' || !SceneStyle.AllValues.includes(sceneState.style)) {
+        throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.SceneStyleInvalid);
+      }
+    }
+  }
+
+  /**
+   * @param {Record<string, unknown>} characterPayload
+   * @returns {void}
+   * @throws {Error}
+   */
+  #assertCharacterIdentity(characterPayload) {
+    this.#assertClientCard(characterPayload.card);
+    if (characterPayload.slug === ScribeAnswer.Settings.NarratorName) {
+      throw this.#createHttpError(
+        Router.#Solo.Status.BadRequest,
+        SqliteStore.Settings.SoloMessages.ReservedNarratorSlug,
+      );
+    }
+    if (typeof characterPayload.name === 'string') {
+      const trimmedName = characterPayload.name.trim();
+      if (trimmedName.length > ScribeAnswer.Settings.MaxLabel) {
+        throw this.#createHttpError(
+          Router.#Solo.Status.BadRequest,
+          `Character name exceeds maximum length (${ScribeAnswer.Settings.MaxLabel}).`,
+        );
+      }
+      if (ScribeText.normaliseName(trimmedName) === ScribeAnswer.Settings.NarratorName) {
+        throw this.#createHttpError(
+          Router.#Solo.Status.BadRequest,
+          SqliteStore.Settings.SoloMessages.ReservedNarratorName,
+        );
+      }
+    }
+  }
+
+  /**
    * @param {unknown} card
    * @returns {void}
    * @throws {Error}
@@ -1978,11 +2390,12 @@ export class Router {
 
   /**
    * @param {string} campaignId
+   * @param {{slots?: ReadonlyArray<string>, includeOverrides?: boolean}} [availabilityOptions]
    * @returns {void}
    * @throws {Error}
    */
-  #assertModelsAvailable(campaignId) {
-    const blockingMessage = this.#modelAvailability.blockingMessage(campaignId);
+  #assertModelsAvailable(campaignId, availabilityOptions = undefined) {
+    const blockingMessage = this.#modelAvailability.blockingMessage(campaignId, availabilityOptions);
     if (blockingMessage !== null) {
       throw this.#createHttpError(409, blockingMessage);
     }
@@ -2126,6 +2539,7 @@ export class Router {
           sceneState: result.sceneState,
           findings,
           memoryUpdated,
+          ...(result.encounterNpcs !== undefined ? { encounterNpcs: result.encounterNpcs } : {}),
         });
       }
     } catch (turnError) {

@@ -27,6 +27,28 @@ export class WorldsApi {
     AfterParam: 'after',
   });
 
+  static Wizard = Object.freeze({
+    Segment: 'from-wizard',
+  });
+
+  static Glossary = Object.freeze({
+    Segment: 'glossary',
+    DefaultLimit: 25,
+    QueryParam: 'q',
+    LimitParam: 'limit',
+    AfterParam: 'after',
+  });
+
+  static EncounterNpcs = Object.freeze({
+    Segment: 'encounter-npcs',
+    DefaultLimit: 25,
+    ActiveParam: 'active',
+    ActiveTrueValue: '1',
+    ActiveFalseValue: '0',
+    LimitParam: 'limit',
+    AfterParam: 'after',
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -354,6 +376,19 @@ export class WorldsApi {
    */
   async createCampaign(payload, { signal = null } = {}) {
     return await this.#requestJson('POST', '/api/campaigns', { body: payload, signal });
+  }
+
+  /**
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{campaign: object, characters: Array<object>, glossaryCount: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean}>}
+   * @throws {Error}
+   */
+  async createCampaignFromWizard(payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', `/api/campaigns/${WorldsApi.Wizard.Segment}`, {
+      body: payload,
+      signal,
+    });
   }
 
   /**
@@ -835,7 +870,7 @@ export class WorldsApi {
   /**
    * @param {string} campaignId
    * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{deletedUserTurnId: string, deletedAssistantTurnId: string, deletedSeqs: [number, number], restoredSceneState: object}>}
+   * @returns {Promise<{deletedUserTurnId: string, deletedAssistantTurnId: string, deletedSeqs: [number, number], restoredSceneState: object, restoredEncounterNpcs?: Array<object> | null}>}
    * @throws {Error}
    */
   async deleteLastTurnPair(campaignId, { signal = null } = {}) {
@@ -959,6 +994,167 @@ export class WorldsApi {
       `/api/campaigns/${encodeURIComponent(campaignId)}/findings/${encodeURIComponent(findingId)}/resolve`,
       { body, signal },
     );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{query?: string, limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listGlossary(
+    campaignId,
+    { query = '', limit = WorldsApi.Glossary.DefaultLimit, after = null, signal = null } = {},
+  ) {
+    const params = new URLSearchParams({
+      [WorldsApi.Glossary.LimitParam]: String(limit),
+    });
+    if (typeof query === 'string' && query.trim().length > 0) {
+      params.set(WorldsApi.Glossary.QueryParam, query.trim());
+    }
+    if (typeof after === 'string' && after.length > 0) {
+      params.set(WorldsApi.Glossary.AfterParam, after);
+    }
+    return await this.#requestJson(
+      'GET',
+      `${this.#glossaryPath(campaignId)}?${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{term: string, aliases?: Array<string>, definition: string, alwaysActive?: boolean}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async createGlossaryEntry(campaignId, payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#glossaryPath(campaignId), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} entryId
+   * @param {Record<string, unknown>} patch
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async updateGlossaryEntry(campaignId, entryId, patch, { signal = null } = {}) {
+    return await this.#requestJson(
+      'PATCH',
+      `${this.#glossaryPath(campaignId)}/${encodeURIComponent(entryId)}`,
+      { body: patch, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} entryId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean, id: string}>}
+   * @throws {Error}
+   */
+  async deleteGlossaryEntry(campaignId, entryId, { signal = null } = {}) {
+    return await this.#requestJson(
+      'DELETE',
+      `${this.#glossaryPath(campaignId)}/${encodeURIComponent(entryId)}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {string}
+   */
+  #glossaryPath(campaignId) {
+    return `/api/campaigns/${encodeURIComponent(campaignId)}/${WorldsApi.Glossary.Segment}`;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{active?: boolean | null, limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listEncounterNpcs(
+    campaignId,
+    { active = null, limit = WorldsApi.EncounterNpcs.DefaultLimit, after = null, signal = null } = {},
+  ) {
+    const params = new URLSearchParams({
+      [WorldsApi.EncounterNpcs.LimitParam]: String(limit),
+    });
+    if (typeof active === 'boolean') {
+      params.set(
+        WorldsApi.EncounterNpcs.ActiveParam,
+        active ? WorldsApi.EncounterNpcs.ActiveTrueValue : WorldsApi.EncounterNpcs.ActiveFalseValue,
+      );
+    }
+    if (typeof after === 'string' && after.length > 0) {
+      params.set(WorldsApi.EncounterNpcs.AfterParam, after);
+    }
+    return await this.#requestJson(
+      'GET',
+      `${this.#encounterNpcsPath(campaignId)}?${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Record<string, unknown>} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async createEncounterNpc(campaignId, payload, { signal = null } = {}) {
+    return await this.#requestJson('POST', this.#encounterNpcsPath(campaignId), {
+      body: payload,
+      signal,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} npcId
+   * @param {Record<string, unknown>} patch
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async updateEncounterNpc(campaignId, npcId, patch, { signal = null } = {}) {
+    return await this.#requestJson(
+      'PATCH',
+      `${this.#encounterNpcsPath(campaignId)}/${encodeURIComponent(npcId)}`,
+      { body: patch, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} npcId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean, id: string}>}
+   * @throws {Error}
+   */
+  async deleteEncounterNpc(campaignId, npcId, { signal = null } = {}) {
+    return await this.#requestJson(
+      'DELETE',
+      `${this.#encounterNpcsPath(campaignId)}/${encodeURIComponent(npcId)}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {string}
+   */
+  #encounterNpcsPath(campaignId) {
+    return `/api/campaigns/${encodeURIComponent(campaignId)}/${WorldsApi.EncounterNpcs.Segment}`;
   }
 
   /**

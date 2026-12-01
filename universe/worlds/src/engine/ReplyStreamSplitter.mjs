@@ -108,7 +108,7 @@ export class ReplyStreamSplitter {
     return { found: false, scanIndex: buffer.length, quote };
   }
 
-  #raw =ReplyStreamSplitter.Settings.EmptyText;
+  #raw = ReplyStreamSplitter.Settings.EmptyText;
   #visible = ReplyStreamSplitter.Settings.EmptyText;
   #buffer = ReplyStreamSplitter.Settings.EmptyText;
   #state = ReplyStreamSplitter.Settings.State.Outside;

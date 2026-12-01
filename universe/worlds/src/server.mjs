@@ -252,6 +252,16 @@ export class WorldsServer {
   }
 
   /**
+   * @param {string | undefined} argvPath
+   * @param {string} moduleUrl
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  static isEntryPoint(argvPath, moduleUrl) {
+    return argvPath ? path.resolve(argvPath) === fileURLToPath(moduleUrl) : false;
+  }
+
+  /**
    * @returns {Promise<void>}
    * @throws {Error}
    */
@@ -476,8 +486,7 @@ export class WorldsServer {
   }
 }
 
-const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-if (entryPath !== null && entryPath === fileURLToPath(import.meta.url)) {
+if (WorldsServer.isEntryPoint(process.argv[1], import.meta.url)) {
   WorldsServer.runCli().catch((bootError) => {
     process.stderr.write(`${bootError instanceof Error ? bootError.message : String(bootError)}\n`);
     process.exitCode = 1;

@@ -15,16 +15,6 @@ import { BrainRoundRequest } from './BrainRoundRequest.mjs';
 import { BrainStretches } from './BrainStretches.mjs';
 import { BrainSummaryRequest } from './BrainSummaryRequest.mjs';
 
-/**
- * @returns {Error & {statusCode: number}}
- */
-function notFoundError() {
-  const settings = BrainRoundService.Settings;
-  const error = new Error(settings.Messages.NotFound);
-  error.statusCode = settings.NotFoundStatus;
-  return error;
-}
-
 export class BrainRoundService {
   static Settings = Object.freeze({
     NotFoundStatus: 404,
@@ -105,6 +95,16 @@ export class BrainRoundService {
     }),
   });
 
+  /**
+   * @returns {Error & {statusCode: number}}
+   */
+  static #notFoundError() {
+    const settings = BrainRoundService.Settings;
+    const error = new Error(settings.Messages.NotFound);
+    error.statusCode = settings.NotFoundStatus;
+    return error;
+  }
+
   #store;
   #client;
   #scribeService;
@@ -157,14 +157,14 @@ export class BrainRoundService {
     const settings = BrainRoundService.Settings;
     const messages = settings.Messages;
     if (this.#store.getCampaign(campaignId) === null) {
-      throw notFoundError();
+      throw BrainRoundService.#notFoundError();
     }
     const coverage = this.#store.loadBrainCoverage(campaignId);
     let chosen = coverage.filter((item) => item.covered);
     if (characterIds !== null) {
       const listed = characterIds.map((characterId) => this.#store.getCharacter(campaignId, characterId));
       if (listed.includes(null)) {
-        throw notFoundError();
+        throw BrainRoundService.#notFoundError();
       }
       for (const character of listed) {
         const item = coverage.find((candidate) => candidate.characterId === character.id);
@@ -220,7 +220,7 @@ export class BrainRoundService {
   status(campaignId) {
     const settings = BrainRoundService.Settings;
     if (this.#store.getCampaign(campaignId) === null) {
-      throw notFoundError();
+      throw BrainRoundService.#notFoundError();
     }
     const { pending, needsReview } = this.#store.countBrainWaiting(campaignId);
     return Object.freeze({

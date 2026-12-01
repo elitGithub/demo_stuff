@@ -14,6 +14,8 @@ export class ChatView {
   static #ThoughtsButtonText = 'Thoughts';
   static #StreamingHeaderText = 'Replying...';
   static #RegeneratingHeaderText = 'Regenerating reply...';
+  static #UserRole = 'user';
+  static #AssistantRole = 'assistant';
   static #ValidTokens = new Set(['sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral']);
 
   #container;
@@ -391,11 +393,17 @@ export class ChatView {
       return;
     }
 
-    const visibleTurns = this.#streamingState?.regenerating === true && this.#turns.length > 0 && this.#turns[this.#turns.length - 1].role === 'assistant'
+    const visibleTurns = this.#streamingState?.regenerating === true && this.#turns.length > 0 && this.#turns[this.#turns.length - 1].role === ChatView.#AssistantRole
       ? this.#turns.slice(0, -1)
       : this.#turns;
 
-    const latestAssistantTurn = [...visibleTurns].reverse().find((turn) => turn.role === 'assistant') ?? null;
+    const lastVisibleTurn = visibleTurns.length > 0 ? visibleTurns[visibleTurns.length - 1] : null;
+    const previousVisibleTurn = visibleTurns.length >= 2 ? visibleTurns[visibleTurns.length - 2] : null;
+    const canRegenerateOrDeleteLast =
+      lastVisibleTurn !== null &&
+      lastVisibleTurn.role === ChatView.#AssistantRole &&
+      previousVisibleTurn !== null &&
+      previousVisibleTurn.role === ChatView.#UserRole;
 
     for (const turn of visibleTurns) {
       const turnCard = this.#documentRef.createElement('article');
@@ -593,7 +601,7 @@ export class ChatView {
         turnCard.append(beatList);
       }
 
-      if (latestAssistantTurn !== null && turn.id === latestAssistantTurn.id && this.#streamingState === null) {
+      if (canRegenerateOrDeleteLast && turn.id === lastVisibleTurn.id && this.#streamingState === null) {
         const actionBar = this.#documentRef.createElement('div');
         actionBar.className = 'turn-actions';
 

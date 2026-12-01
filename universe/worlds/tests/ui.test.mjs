@@ -11,6 +11,8 @@ import { CharacterModal } from '../public/components/CharacterModal.mjs';
 import { ChatView } from '../public/components/ChatView.mjs';
 import { ComposerBar } from '../public/components/ComposerBar.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
+import { EncountersTab } from '../public/components/EncountersTab.mjs';
+import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
 import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { Security } from '../src/http/Security.mjs';
@@ -1256,7 +1258,9 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/ChatView.mjs',
       'components/ComposerBar.mjs',
       'components/ConfirmModal.mjs',
+      'components/EncountersTab.mjs',
       'components/FocusKeeper.mjs',
+      'components/GlossaryTab.mjs',
       'components/InspectorDrawer.mjs',
       'components/LorebookSection.mjs',
       'components/ModelCatalogView.mjs',
@@ -1322,6 +1326,13 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.scene-style-status',
       '.settings-styles-section',
       '.settings-style-textarea',
+      '.preset-chip-row',
+      '.preset-chip',
+      '.weighted-group',
+      '.weighted-row',
+      '.npc-locked-bar',
+      '.npc-locked-appearance',
+      '.npc-mutable-grid',
       ':focus-visible',
       '@media (prefers-reduced-motion: reduce)',
       '@media (min-width: 960px)',
@@ -2114,7 +2125,9 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/components/CampaignModal.mjs', 'application/javascript; charset=utf-8'],
       ['/components/CharacterModal.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ConfirmModal.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/EncountersTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/FocusKeeper.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/GlossaryTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ModelCatalogView.mjs', 'application/javascript; charset=utf-8'],
     ];
     for (const [assetPath, expectedContentType] of staticAssets) {
@@ -11161,7 +11174,7 @@ describe('Brain tab Round block', () => {
       Other: 'scene',
       Memory: 'memory',
       Settings: 'settings',
-      Labels: Object.freeze(['Scene', 'Cast', 'Memory', 'Findings', 'Brain', 'Settings']),
+      Labels: Object.freeze(['Scene', 'Cast', 'Glossary', 'Memory', 'Findings', 'Brain', 'Settings']),
     }),
     Selector: Object.freeze({
       Drawer: '#inspector-drawer',
@@ -12496,7 +12509,7 @@ describe('Brain tab Round block', () => {
         Rounds: /^\/api\/campaigns\/(camp-[12])\/brain\/rounds$/,
         Turns: /^\/api\/campaigns\/camp-[12]\/turns$/,
         Regenerate: /^\/api\/campaigns\/camp-[12]\/turns\/regenerate$/,
-        TurnEdit: /^\/api\/campaigns\/camp-1\/turns\/turn-a$/,
+        TurnEdit: /^\/api\/campaigns\/camp-1\/turns\/turn-[ua]$/,
         TurnLast: /^\/api\/campaigns\/camp-1\/turns\/last$/,
       }),
       Selector: Object.freeze({
@@ -12517,9 +12530,26 @@ describe('Brain tab Round block', () => {
       }),
       Change: Object.freeze({ Play: 'play', Edit: 'edit', Delete: 'delete', Regenerate: 'regenerate' }),
       Typed: Object.freeze({ Message: 'Hello Lize.', Edited: 'An edited line.' }),
+      UserTurn: Object.freeze({
+        id: 'turn-u',
+        seq: 1,
+        role: 'user',
+        mode: 'normal',
+        sceneNumber: 1,
+        rawText: 'Step onto the pier.',
+        beats: Object.freeze([
+          Object.freeze({
+            id: 'beat-u',
+            speakerType: 'player',
+            characterId: null,
+            speakerName: 'Frost',
+            text: 'Step onto the pier.',
+          }),
+        ]),
+      }),
       Turn: Object.freeze({
         id: 'turn-a',
-        seq: 1,
+        seq: 2,
         role: 'assistant',
         mode: 'normal',
         sceneNumber: 1,
@@ -12779,7 +12809,7 @@ describe('Brain tab Round block', () => {
         secondCampaign,
         routeOverride: server.route,
         turnsByCampaign: withTurn
-          ? { [BRAIN_SUITE.CampaignId.First]: [APP_SUITE.Turn], [BRAIN_SUITE.CampaignId.Second]: [] }
+          ? { [BRAIN_SUITE.CampaignId.First]: [APP_SUITE.UserTurn, APP_SUITE.Turn], [BRAIN_SUITE.CampaignId.Second]: [] }
           : null,
       });
       await harness.app.init();
@@ -13577,5 +13607,1401 @@ describe('Brain tab Round block', () => {
       assert.deepEqual(readSummaryTexts(), []);
       assert.deepEqual(harness.unexpected, []);
     });
+  });
+});
+
+const SoloUiSuite = Object.freeze({
+  Empty: '',
+  NewlinePair: '\n\n',
+  CampaignType: Object.freeze({
+    Ensemble: 'ensemble',
+    Solo: 'solo',
+    EnsembleLabel: 'Ensemble',
+    SoloLabel: 'Solo',
+  }),
+  FieldKey: Object.freeze({
+    CampaignType: 'campaignType',
+    EncounterConfig: 'encounterConfig',
+    RoleSuffix: '-role',
+  }),
+  Tab: Object.freeze({
+    Scene: 'scene',
+    Encounters: 'encounters',
+    Glossary: 'glossary',
+    Cast: 'cast',
+    Memory: 'memory',
+    Findings: 'findings',
+    Brain: 'brain',
+    Settings: 'settings',
+  }),
+  ExpectedTabs: Object.freeze({
+    Solo: Object.freeze(['Scene', 'Encounters', 'Glossary', 'Cast', 'Settings']),
+    Ensemble: Object.freeze(['Scene', 'Cast', 'Glossary', 'Memory', 'Findings', 'Brain', 'Settings']),
+  }),
+  Preset: Object.freeze({
+    Hostile: 'Hostile',
+    Friendly: 'Friendly',
+    Attracted: 'Friendly + attracted to the player',
+    Wary: 'Wary / guarded',
+    Clear: 'Clear',
+  }),
+  Id: Object.freeze({
+    ModalRoot: '#modal-root',
+    ChatView: '#chat-view',
+    ComposerBar: '#composer-bar',
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ComposerText: '#composer-text-input',
+    FindingsBadge: '#findings-badge',
+    SceneLocationInput: '#scene-location-input',
+    CampaignTitleInput: '#campaign-title-input',
+    CampaignTypeSelect: '#campaign-type-select',
+    CampaignTypeBadge: '#campaign-type-badge',
+    CampaignScribeInput: '#campaign-scribe-interval-input',
+    CampaignForcedInput: '#campaign-forced-relation-input',
+    CampaignForcedClear: '#campaign-forced-clear',
+    CampaignForcedPresetZero: '#campaign-forced-preset-0',
+    CampaignForcedPresetTwo: '#campaign-forced-preset-2',
+    DrawerTabPrefix: '#drawer-tab-',
+    GlossarySearchInput: '#glossary-search-input',
+    GlossaryAddToggle: '#glossary-add-toggle',
+    GlossaryAddForm: '#glossary-add-form',
+    GlossaryAddTerm: '#glossary-add-term',
+    GlossaryAddAliases: '#glossary-add-aliases',
+    GlossaryAddDefinition: '#glossary-add-definition',
+    GlossaryAddAlways: '#glossary-add-always',
+    GlossaryLoadMore: '#glossary-load-more',
+    GlossaryEditPrefix: '#glossary-edit-',
+    GlossaryEditFormPrefix: '#glossary-edit-form-',
+    GlossaryEditTermPrefix: '#glossary-edit-term-',
+    GlossaryDeletePrefix: '#glossary-delete-',
+    EncountersConfigForm: '#encounters-config-form',
+    EncountersConfigSave: '#encounters-config-save',
+    EncountersForcedInput: '#encounters-forced-relation',
+    EncountersForcedPresetOne: '#encounters-forced-preset-1',
+    EncountersPublicOdds: '#encounters-public-odds',
+    EncountersPrivateOdds: '#encounters-private-odds',
+    EncountersGroupMin: '#encounters-group-min',
+    EncountersGroupMax: '#encounters-group-max',
+    EncountersRegionNotes: '#encounters-region-notes',
+    EncountersConfigCancel: '#encounters-config-cancel',
+    EncountersAddRowSpecies: '#encounters-add-row-species',
+    EncountersRowLabelSpeciesZero: '#encounters-row-label-species-0',
+    EncountersRowLabelSpeciesOne: '#encounters-row-label-species-1',
+    EncountersRowWeightSpeciesZero: '#encounters-row-weight-species-0',
+    EncountersRowRemoveSpeciesZero: '#encounters-row-remove-species-0',
+    EncountersAddNpcToggle: '#encounters-add-npc-toggle',
+    EncountersAddNpcForm: '#encounters-add-npc-form',
+    EncountersAddNpcName: '#encounters-add-npc-name',
+    EncountersAddNpcSpecies: '#encounters-add-npc-species',
+    EncountersAddNpcGender: '#encounters-add-npc-gender',
+    EncountersAddNpcAge: '#encounters-add-npc-age',
+    EncountersAddNpcAppearance: '#encounters-add-npc-appearance',
+    EncountersAddNpcRole: '#encounters-add-npc-role',
+    EncountersAddNpcDemeanor: '#encounters-add-npc-demeanor',
+    EncountersAddNpcStatus: '#encounters-add-npc-status',
+    EncountersActiveMore: '#encounters-active-more',
+    EncountersPastDetails: '#encounters-past-details',
+    EncountersPastMore: '#encounters-past-more',
+    EncounterNpcCardPrefix: '#encounter-npc-card-',
+    EncounterNpcPastCardPrefix: '#encounter-npc-past-card-',
+    EncounterNpcEditBtnPrefix: '#encounter-npc-edit-',
+    EncounterNpcEditFormPrefix: '#encounter-npc-edit-form-',
+    EncounterNpcEditRolePrefix: '#encounter-npc-edit-field-',
+    EncounterNpcLeavePrefix: '#encounter-npc-leave-',
+    EncounterNpcReenterPrefix: '#encounter-npc-reenter-',
+    EncounterNpcDeletePrefix: '#encounter-npc-delete-',
+  }),
+  Selector: Object.freeze({
+    Button: 'button',
+    Span: 'span',
+    Textarea: 'textarea',
+    ActiveClass: 'is-active',
+    HiddenClass: 'is-hidden',
+    ModalCard: '.modal-card',
+    InlineEditor: '.inline-editor',
+    TabButton: '.tab-btn',
+    TurnCard: '.turn-card',
+    InlineAlertDanger: '.inline-alert.is-danger',
+    NpcLockedBar: '.npc-locked-bar',
+    NpcLockedAppearance: '.npc-locked-appearance',
+    NpcMutableGrid: '.npc-mutable-grid',
+    Form: 'form',
+    SubmitButton: 'button[type="submit"]',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+  ButtonLabel: Object.freeze({
+    Edit: 'Edit',
+    Regenerate: 'Regenerate',
+    Delete: 'Delete',
+    DeleteEntry: 'Delete Entry',
+    DeleteNpc: 'Delete NPC',
+    DeleteTurn: 'Delete Turn',
+    Cancel: 'Cancel',
+    Save: 'Save',
+    Saving: 'Saving...',
+    Search: 'Search',
+    Loading: 'Loading...',
+    Clear: 'Clear',
+    Send: 'Send',
+    MarkLeft: 'Mark Left',
+    ReenterScene: 'Re-enter Scene',
+    LoadMore: 'Load more',
+  }),
+  UiText: Object.freeze({
+    OneBadge: '1',
+    ShowingOneOfTwo: 'Showing 1 of 2',
+    ShowingTwoOfTwo: 'Showing 2 of 2',
+    ShowingOneOfOne: 'Showing 1 of 1',
+    LockedBadge: 'LOCKED',
+    ConfigSaved: 'Encounter config saved.',
+    PastTwo: 'Past / Left NPCs (2)',
+    PastOne: 'Past / Left NPCs (1)',
+    ActiveOne: 'Active Encounter NPCs (1)',
+    StaleFailure: 'Stale failure',
+  }),
+  CampaignId: Object.freeze({
+    Ensemble: 'camp-ensemble',
+    Solo: 'camp-solo',
+    SoloTwo: 'camp-solo-2',
+    SoloThree: 'camp-solo-3',
+  }),
+  Route: Object.freeze({
+    CampaignsBase: '/api/campaigns',
+    CharactersSuffix: '/characters',
+    TurnsSuffix: '/turns',
+    FindingsSuffix: '/findings',
+    MemorySuffix: '/memory',
+    BrainSuffix: '/brain',
+    BrainCharactersSuffix: '/brain/characters',
+  }),
+  RoutePattern: Object.freeze({
+    EnsembleOnly: /\/api\/campaigns\/[^/]+\/(?:memory|findings|brain)/,
+    Glossary: /^\/api\/campaigns\/([^/]+)\/glossary$/,
+    GlossaryEntry: /^\/api\/campaigns\/([^/]+)\/glossary\/([^/]+)$/,
+    EncounterNpcs: /^\/api\/campaigns\/([^/]+)\/encounter-npcs$/,
+    EncounterNpcItem: /^\/api\/campaigns\/([^/]+)\/encounter-npcs\/([^/]+)$/,
+    CampaignPatch: /^\/api\/campaigns\/([^/]+)$/,
+    Turns: /^\/api\/campaigns\/([^/]+)\/turns$/,
+    TurnEdit: /^\/api\/campaigns\/([^/]+)\/turns\/([^/]+)$/,
+    TurnDeleteLast: /^\/api\/campaigns\/([^/]+)\/turns\/last$/,
+  }),
+  Header: Object.freeze({
+    ContentType: 'content-type',
+    EventStream: 'text/event-stream',
+    SseCommittedPrefix: 'event: committed\ndata: ',
+    SseDonePrefix: 'event: done\ndata: ',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+    Created: 201,
+    BadRequest: 400,
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Post: 'POST',
+    Patch: 'PATCH',
+    Delete: 'DELETE',
+  }),
+  QueryParam: Object.freeze({
+    Active: 'active',
+    Query: 'q',
+    After: 'after',
+    ActiveTrue: '1',
+    ActiveFalse: '0',
+  }),
+  Sample: Object.freeze({
+    TitleSolo: 'Ashfen Solo',
+    TitleSoloTwo: 'Ridge Solo',
+    TitleSoloThree: 'Vale Solo',
+    TitleEnsemble: 'Harbor Ensemble',
+    TitleEdited: 'Ashfen Solo Revised',
+    Premise: 'Outskirts of Ashfen.',
+    Location: 'Ashfen Gate',
+    TimeLabel: 'Dusk',
+    SceneTypePublic: 'public',
+    SpeakerNarrator: 'Narrator',
+    SpeakerPlayer: 'Player',
+    OpeningTurnId: 'turn-open-1',
+    OpeningBeatId: 'beat-open-1',
+    OpeningLine: 'Rain sweeps across Ashfen Gate.',
+    UserTurnOneId: 'turn-u-1',
+    UserBeatOneId: 'beat-u-1',
+    UserLineOne: 'Step inside.',
+    AssistantTurnTwoId: 'turn-a-2',
+    AssistantBeatTwoId: 'beat-a-2',
+    AssistantLineTwo: 'Lanterns flicker.',
+    UserTurnThreeId: 'turn-u-3',
+    UserBeatThreeId: 'beat-u-3',
+    UserLineThree: 'Call out.',
+    UserTurnTwoId: 'turn-u-2',
+    AssistantTurnThreeId: 'turn-a-3',
+    SoloTurnOneId: 'solo-turn-1',
+    SoloBeatOneId: 'solo-beat-1',
+    SoloUserLineOne: 'Approach the gate.',
+    SoloTurnTwoId: 'solo-turn-2',
+    SoloBeatTwoId: 'solo-beat-2',
+    SoloAssistantLineTwo: 'Grok raises a hand.',
+    SoloTurnThreeId: 'solo-turn-3',
+    SoloBeatThreeId: 'solo-beat-3',
+    SoloTurnFourId: 'solo-turn-4',
+    SoloBeatFourId: 'solo-beat-4',
+    SoloAssistantLineFour: 'A new scout arrives.',
+    SoloComposerLine: 'Look toward the wall.',
+    SoloEditedLine: 'Approach carefully.',
+    FindingId: 'f-1',
+    FindingKind: 'contradiction',
+    FindingSummary: 'Check date',
+    MemorySectionSubjects: 'subjects',
+    ScribeDefault: 10,
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    FiveText: '5',
+    WeightElf: 70,
+    WeightFemale: 90,
+    WeightAdult: 100,
+    WeightFriendly: 60,
+    LabelElf: 'Elf',
+    LabelDwarf: 'Dwarf',
+    LabelFemale: 'Female',
+    LabelAdult: 'Adult',
+    LabelStanceFriendly: 'friendly',
+    Seven: 7,
+    Twenty: 20,
+    ExistingConfig: Object.freeze({
+      species: Object.freeze([Object.freeze({ label: 'Elf', weight: 70 })]),
+      genders: Object.freeze([Object.freeze({ label: 'Female', weight: 90 })]),
+      ageBrackets: Object.freeze([Object.freeze({ label: 'Adult', weight: 100 })]),
+      stances: Object.freeze([Object.freeze({ label: 'friendly', weight: 60 })]),
+      groupSizeMin: 1,
+      groupSizeMax: 3,
+      regionNotes: 'Border keep.',
+      forcedRelation: 'Wary / guarded',
+    }),
+    GlossaryIdPrefix: 'gloss-',
+    GlossaryIdOne: 'gloss-1',
+    GlossaryIdTwo: 'gloss-2',
+    TermOne: 'Second Age',
+    TermOneRevised: 'Second Age Revised',
+    AliasesOne: Object.freeze(['Age of Ash', 'Silver Era']),
+    DefOne: 'Era following the shatter.',
+    TermTwo: 'Ashfen Ward',
+    TermTwoSearch: 'Ward',
+    DefTwo: 'Protective border seal.',
+    DefDuplicate: 'Duplicate test',
+    TermThree: 'Third Age',
+    AliasThree: 'Era of Cinders',
+    DuplicateError: 'Glossary term already exists in this campaign.',
+    NpcIdPrefix: 'npc-',
+    NpcDefaultHandle: 'sentry-1',
+    NpcOne: Object.freeze({
+      id: 'npc-1',
+      handle: 'orc-1',
+      name: 'Grok',
+      species: 'Orc',
+      gender: 'Male',
+      age: 'Mid-30s',
+      appearance: 'Scarred jaw and iron shoulder plate',
+      role: 'Mercenary',
+      demeanor: 'Guarded',
+      status: 'Watching the gate',
+      active: true,
+    }),
+    NpcTwo: Object.freeze({
+      id: 'npc-2',
+      handle: 'elf-1',
+      name: 'Sylra',
+      species: 'Elf',
+      gender: 'Female',
+      age: 'Early 20s',
+      appearance: 'Silver braid and green cloak',
+      role: 'Scout',
+      demeanor: 'Curious',
+      status: 'On the stone wall',
+      active: true,
+    }),
+    NpcPast: Object.freeze({
+      id: 'npc-3',
+      handle: 'merchant-1',
+      name: 'Bram',
+      species: 'Human',
+      gender: 'Male',
+      age: '50s',
+      appearance: 'Wool cloak and brass spectacles',
+      role: 'Trader',
+      demeanor: 'Eager',
+      status: 'Packed his cart',
+      active: false,
+    }),
+    NpcAddedName: 'Kael',
+    NpcAddedSpecies: 'Human',
+    NpcAddedAppearance: 'Tall ranger',
+    NpcEditedRole: 'Gate Captain',
+    NpcLive: Object.freeze({
+      id: 'npc-live-99',
+      handle: 'scout-99',
+      name: 'Vesper',
+      species: 'Elf',
+      gender: 'Female',
+      age: '20s',
+      appearance: 'Hooded ranger cloak',
+      role: 'Scout',
+      demeanor: 'Alert',
+      status: 'Arrived at the gate',
+      active: true,
+    }),
+    CursorGlossaryPageTwo: 'glossary-cursor-2',
+    CursorNpcActiveTwo: 'npc-active-cursor-2',
+    ScenePresenceHeading: 'Cast Presence',
+    WalkOnsHeading: 'Active Walk-ons',
+  }),
+});
+
+/**
+ * @param {object} container
+ * @param {string} text
+ * @returns {boolean}
+ */
+function hasButtonWithText(container, text) {
+  return container.querySelectorAll(SoloUiSuite.Selector.Button).some((button) => button.textContent === text);
+}
+
+/**
+ * @param {string} campaignId
+ * @param {string} campaignType
+ * @param {object} [overrides]
+ * @returns {object}
+ */
+function buildSoloTestCampaign(campaignId, campaignType, overrides = {}) {
+  return {
+    id: campaignId,
+    title: campaignType === SoloUiSuite.CampaignType.Solo
+      ? SoloUiSuite.Sample.TitleSolo
+      : SoloUiSuite.Sample.TitleEnsemble,
+    premise: SoloUiSuite.Sample.Premise,
+    styleNotes: SoloUiSuite.Empty,
+    campaignType,
+    encounterPublicOdds: SoloUiSuite.Sample.Seven,
+    encounterPrivateOdds: SoloUiSuite.Sample.Twenty,
+    scribeInterval: campaignType === SoloUiSuite.CampaignType.Solo
+      ? SoloUiSuite.Sample.Zero
+      : SoloUiSuite.Sample.ScribeDefault,
+    playerCharacterId: null,
+    encounterConfig: {
+      species: [{ label: SoloUiSuite.Sample.LabelElf, weight: SoloUiSuite.Sample.WeightElf }],
+      genders: [{ label: SoloUiSuite.Sample.LabelFemale, weight: SoloUiSuite.Sample.WeightFemale }],
+      ageBrackets: [{ label: SoloUiSuite.Sample.LabelAdult, weight: SoloUiSuite.Sample.WeightAdult }],
+      stances: [{ label: SoloUiSuite.Sample.LabelStanceFriendly, weight: SoloUiSuite.Sample.WeightFriendly }],
+      groupSizeMin: SoloUiSuite.Sample.One,
+      groupSizeMax: SoloUiSuite.Sample.Three,
+      regionNotes: SoloUiSuite.Sample.ExistingConfig.regionNotes,
+      forcedRelation: SoloUiSuite.Empty,
+    },
+    sceneState: {
+      sceneNumber: SoloUiSuite.Sample.One,
+      day: SoloUiSuite.Sample.One,
+      timeLabel: SoloUiSuite.Sample.TimeLabel,
+      location: SoloUiSuite.Sample.Location,
+      sceneType: SoloUiSuite.Sample.SceneTypePublic,
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      activeWalkOns: [],
+    },
+    ...overrides,
+  };
+}
+
+describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab, InspectorDrawer, WorldsApp)', () => {
+  it('shows Edit only on standalone opening assistant Turn #1 and trailing user turns in ChatView', () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const chatContainer = shell.querySelector(SoloUiSuite.Id.ChatView);
+    const chatView = new ChatView({
+      container: chatContainer,
+      documentRef,
+      onLoadEarlier: async () => {},
+      onRegenerate: async () => {},
+      onSaveEdit: async () => {},
+      onRequestDelete: () => {},
+    });
+    chatView.setCampaignActive(true);
+
+    const openingAssistant = {
+      id: SoloUiSuite.Sample.OpeningTurnId,
+      seq: SoloUiSuite.Sample.One,
+      role: TurnRole.Assistant,
+      mode: TurnMode.Narrator,
+      sceneNumber: SoloUiSuite.Sample.One,
+      rawText: SoloUiSuite.Sample.OpeningLine,
+      beats: [
+        {
+          id: SoloUiSuite.Sample.OpeningBeatId,
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: SoloUiSuite.Sample.SpeakerNarrator,
+          text: SoloUiSuite.Sample.OpeningLine,
+        },
+      ],
+    };
+    chatView.setTurnsPage({ items: [openingAssistant], total: SoloUiSuite.Sample.One, nextCursor: null });
+    assert.equal(hasButtonWithText(chatContainer, SoloUiSuite.ButtonLabel.Edit), true);
+    assert.equal(hasButtonWithText(chatContainer, SoloUiSuite.ButtonLabel.Regenerate), false);
+    assert.equal(hasButtonWithText(chatContainer, SoloUiSuite.ButtonLabel.Delete), false);
+
+    const trailingUserTurns = [
+      {
+        id: SoloUiSuite.Sample.UserTurnOneId,
+        seq: SoloUiSuite.Sample.One,
+        role: TurnRole.User,
+        mode: TurnMode.Normal,
+        sceneNumber: SoloUiSuite.Sample.One,
+        rawText: SoloUiSuite.Sample.UserLineOne,
+        beats: [
+          {
+            id: SoloUiSuite.Sample.UserBeatOneId,
+            speakerType: SpeakerType.Player,
+            characterId: null,
+            speakerName: SoloUiSuite.Sample.SpeakerPlayer,
+            text: SoloUiSuite.Sample.UserLineOne,
+          },
+        ],
+      },
+      {
+        id: SoloUiSuite.Sample.AssistantTurnTwoId,
+        seq: SoloUiSuite.Sample.Two,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Narrator,
+        sceneNumber: SoloUiSuite.Sample.One,
+        rawText: SoloUiSuite.Sample.AssistantLineTwo,
+        beats: [
+          {
+            id: SoloUiSuite.Sample.AssistantBeatTwoId,
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SoloUiSuite.Sample.SpeakerNarrator,
+            text: SoloUiSuite.Sample.AssistantLineTwo,
+          },
+        ],
+      },
+      {
+        id: SoloUiSuite.Sample.UserTurnThreeId,
+        seq: SoloUiSuite.Sample.Three,
+        role: TurnRole.User,
+        mode: TurnMode.Normal,
+        sceneNumber: SoloUiSuite.Sample.One,
+        rawText: SoloUiSuite.Sample.UserLineThree,
+        beats: [
+          {
+            id: SoloUiSuite.Sample.UserBeatThreeId,
+            speakerType: SpeakerType.Player,
+            characterId: null,
+            speakerName: SoloUiSuite.Sample.SpeakerPlayer,
+            text: SoloUiSuite.Sample.UserLineThree,
+          },
+        ],
+      },
+    ];
+    chatView.setTurnsPage({ items: trailingUserTurns, total: SoloUiSuite.Sample.Three, nextCursor: null });
+    assert.equal(
+      chatContainer.querySelectorAll(SoloUiSuite.Selector.Button).filter(
+        (button) => button.textContent === SoloUiSuite.ButtonLabel.Edit,
+      ).length,
+      SoloUiSuite.Sample.Three,
+    );
+    assert.equal(hasButtonWithText(chatContainer, SoloUiSuite.ButtonLabel.Regenerate), false);
+    assert.equal(hasButtonWithText(chatContainer, SoloUiSuite.ButtonLabel.Delete), false);
+
+    const pairedEndingTurns = [
+      openingAssistant,
+      { ...trailingUserTurns[SoloUiSuite.Sample.Zero], seq: SoloUiSuite.Sample.Two, id: SoloUiSuite.Sample.UserTurnTwoId },
+      { ...trailingUserTurns[SoloUiSuite.Sample.One], seq: SoloUiSuite.Sample.Three, id: SoloUiSuite.Sample.AssistantTurnThreeId },
+    ];
+    chatView.setTurnsPage({ items: pairedEndingTurns, total: SoloUiSuite.Sample.Three, nextCursor: null });
+    assert.equal(
+      chatContainer.querySelectorAll(SoloUiSuite.Selector.Button).filter(
+        (button) => button.textContent === SoloUiSuite.ButtonLabel.Regenerate,
+      ).length,
+      SoloUiSuite.Sample.One,
+    );
+    assert.equal(
+      chatContainer.querySelectorAll(SoloUiSuite.Selector.Button).filter(
+        (button) => button.textContent === SoloUiSuite.ButtonLabel.Delete,
+      ).length,
+      SoloUiSuite.Sample.One,
+    );
+    const cards = chatContainer.querySelectorAll(SoloUiSuite.Selector.TurnCard);
+    assert.equal(hasButtonWithText(cards[SoloUiSuite.Sample.Zero], SoloUiSuite.ButtonLabel.Regenerate), false);
+    assert.equal(hasButtonWithText(cards[SoloUiSuite.Sample.Two], SoloUiSuite.ButtonLabel.Regenerate), true);
+    assert.equal(hasButtonWithText(cards[SoloUiSuite.Sample.Two], SoloUiSuite.ButtonLabel.Delete), true);
+  });
+
+  it('handles CampaignModal type toggle, scribeInterval visibility/restore, forcedRelation presets, and edit payload preservation', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(SoloUiSuite.Id.ModalRoot);
+    const savedPayloads = [];
+
+    const modal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async (payload, existing) => {
+        savedPayloads.push({ payload, existing });
+      },
+      onRequestDelete: () => {},
+    });
+
+    const settings = {
+      ...buildBrowserSettings(),
+      scribeInterval: SoloUiSuite.Sample.ScribeDefault,
+    };
+    modal.open({ campaign: null, settings });
+
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value, SoloUiSuite.CampaignType.Ensemble);
+    assert.notEqual(modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
+
+    const typeSelect = modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect);
+    typeSelect.value = SoloUiSuite.CampaignType.Solo;
+    await typeSelect.dispatchEvent(SoloUiSuite.Event.Change);
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
+
+    modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value = SoloUiSuite.CampaignType.Ensemble;
+    await modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).dispatchEvent(SoloUiSuite.Event.Change);
+    assert.equal(
+      modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput).value,
+      String(SoloUiSuite.Sample.ScribeDefault),
+    );
+
+    await modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetTwo).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Attracted);
+    await modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedClear).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Empty);
+
+    modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value = SoloUiSuite.CampaignType.Solo;
+    await modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).dispatchEvent(SoloUiSuite.Event.Change);
+    await modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(SoloUiSuite.Event.Click);
+
+    const titleInput = modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput);
+    titleInput.value = SoloUiSuite.Sample.TitleSolo;
+    await titleInput.dispatchEvent(SoloUiSuite.Event.Input);
+    await modalRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
+
+    assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
+    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero].payload.campaignType, SoloUiSuite.CampaignType.Solo);
+    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero].payload.scribeInterval, SoloUiSuite.Sample.Zero);
+    assert.deepEqual(savedPayloads[SoloUiSuite.Sample.Zero].payload.encounterConfig, {
+      forcedRelation: SoloUiSuite.Preset.Hostile,
+    });
+
+    const existingEnsemble = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
+      encounterConfig: {
+        ...SoloUiSuite.Sample.ExistingConfig,
+        species: [...SoloUiSuite.Sample.ExistingConfig.species],
+        genders: [...SoloUiSuite.Sample.ExistingConfig.genders],
+        ageBrackets: [...SoloUiSuite.Sample.ExistingConfig.ageBrackets],
+        stances: [...SoloUiSuite.Sample.ExistingConfig.stances],
+      },
+    });
+    modal.open({ campaign: existingEnsemble, settings, characters: [] });
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect), null);
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeBadge).textContent, SoloUiSuite.CampaignType.EnsembleLabel);
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Wary);
+
+    modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).value = SoloUiSuite.Sample.TitleEdited;
+    await modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).dispatchEvent(SoloUiSuite.Event.Input);
+    await modalRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
+    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One].payload, SoloUiSuite.FieldKey.CampaignType), false);
+    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One].payload, SoloUiSuite.FieldKey.EncounterConfig), false);
+
+    modal.open({ campaign: existingEnsemble, settings, characters: [] });
+    await modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(SoloUiSuite.Event.Click);
+    await modalRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
+    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Two].payload, SoloUiSuite.FieldKey.CampaignType), false);
+    assert.deepEqual(savedPayloads[SoloUiSuite.Sample.Two].payload.encounterConfig, {
+      ...existingEnsemble.encounterConfig,
+      forcedRelation: SoloUiSuite.Preset.Hostile,
+    });
+
+    const existingSolo = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
+    modal.open({ campaign: existingSolo, settings, characters: [] });
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeBadge).textContent, SoloUiSuite.CampaignType.SoloLabel);
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
+  });
+
+  it('ignores stale async Glossary search and Encounters config save settlements after campaign switches', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+
+    const glossaryHost = documentRef.createElement(SoloUiSuite.Selector.Form);
+    let activeSearchGate = null;
+    const renderGlossary = () => {
+      glossaryHost.replaceChildren(glossaryTab.build());
+    };
+    const glossaryTab = new GlossaryTab({
+      documentRef,
+      callbacks: {
+        onLoadGlossary: async () => {
+          return activeSearchGate.promise;
+        },
+        onCreateGlossaryEntry: async () => {},
+        onUpdateGlossaryEntry: async () => {},
+        onRequestDeleteGlossaryEntry: () => {},
+      },
+      requestRender: () => {
+        renderGlossary();
+      },
+    });
+
+    glossaryTab.setCampaign(SoloUiSuite.CampaignId.Solo);
+    let resolveSearchOne = null;
+    activeSearchGate = {
+      promise: new Promise((resolve) => {
+        resolveSearchOne = resolve;
+      }),
+    };
+    const searchInputOne = glossaryHost.querySelector(SoloUiSuite.Id.GlossarySearchInput);
+    searchInputOne.value = SoloUiSuite.Sample.TermTwoSearch;
+    await searchInputOne.dispatchEvent(SoloUiSuite.Event.Input);
+    const pendingSearchResolve = searchInputOne.parentNode.dispatchEvent(SoloUiSuite.Event.Submit);
+    assert.equal(glossaryHost.querySelector(SoloUiSuite.Id.GlossarySearchInput).disabled, true);
+    assert.equal(hasButtonWithText(glossaryHost, SoloUiSuite.ButtonLabel.Loading), true);
+
+    glossaryTab.setCampaign(SoloUiSuite.CampaignId.SoloTwo);
+    assert.equal(glossaryHost.querySelector(SoloUiSuite.Id.GlossarySearchInput).disabled, false);
+    assert.equal(hasButtonWithText(glossaryHost, SoloUiSuite.ButtonLabel.Search), true);
+
+    resolveSearchOne();
+    await pendingSearchResolve;
+    assert.equal(glossaryHost.querySelector(SoloUiSuite.Id.GlossarySearchInput).disabled, false);
+    assert.equal(hasButtonWithText(glossaryHost, SoloUiSuite.ButtonLabel.Search), true);
+    assert.equal(glossaryHost.querySelector(SoloUiSuite.Selector.InlineAlertDanger), null);
+
+    let rejectSearchTwo = null;
+    activeSearchGate = {
+      promise: new Promise((resolve, reject) => {
+        if (resolve === null) {
+          reject(new Error(SoloUiSuite.UiText.StaleFailure));
+        }
+        rejectSearchTwo = reject;
+      }),
+    };
+    const searchInputTwo = glossaryHost.querySelector(SoloUiSuite.Id.GlossarySearchInput);
+    searchInputTwo.value = SoloUiSuite.Sample.TermTwoSearch;
+    await searchInputTwo.dispatchEvent(SoloUiSuite.Event.Input);
+    const pendingSearchReject = searchInputTwo.parentNode.dispatchEvent(SoloUiSuite.Event.Submit);
+    glossaryTab.setCampaign(SoloUiSuite.CampaignId.SoloThree);
+    rejectSearchTwo(new Error(SoloUiSuite.UiText.StaleFailure));
+    await pendingSearchReject;
+    assert.equal(glossaryHost.querySelector(SoloUiSuite.Id.GlossarySearchInput).disabled, false);
+    assert.equal(glossaryHost.querySelector(SoloUiSuite.Selector.InlineAlertDanger), null);
+    assert.equal(glossaryHost.textContent.includes(SoloUiSuite.UiText.StaleFailure), false);
+
+    const encountersHost = documentRef.createElement(SoloUiSuite.Selector.Form);
+    let activeConfigGate = null;
+    const renderEncounters = () => {
+      encountersHost.replaceChildren(encountersTab.build());
+    };
+    const encountersTab = new EncountersTab({
+      documentRef,
+      callbacks: {
+        onSaveEncounterConfig: async () => {
+          return activeConfigGate.promise;
+        },
+        onLoadMoreEncounterNpcs: async () => {},
+        onCreateEncounterNpc: async () => {},
+        onUpdateEncounterNpc: async () => {},
+        onRequestDeleteEncounterNpc: () => {},
+      },
+      requestRender: () => {
+        renderEncounters();
+      },
+    });
+
+    const soloOne = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo, {
+      title: SoloUiSuite.Sample.TitleSolo,
+    });
+    const soloTwo = buildSoloTestCampaign(SoloUiSuite.CampaignId.SoloTwo, SoloUiSuite.CampaignType.Solo, {
+      title: SoloUiSuite.Sample.TitleSoloTwo,
+      encounterConfig: {
+        ...SoloUiSuite.Sample.ExistingConfig,
+        species: [...SoloUiSuite.Sample.ExistingConfig.species],
+        genders: [...SoloUiSuite.Sample.ExistingConfig.genders],
+        ageBrackets: [...SoloUiSuite.Sample.ExistingConfig.ageBrackets],
+        stances: [...SoloUiSuite.Sample.ExistingConfig.stances],
+        forcedRelation: SoloUiSuite.Preset.Hostile,
+      },
+    });
+    const soloThree = buildSoloTestCampaign(SoloUiSuite.CampaignId.SoloThree, SoloUiSuite.CampaignType.Solo, {
+      title: SoloUiSuite.Sample.TitleSoloThree,
+      encounterConfig: {
+        ...SoloUiSuite.Sample.ExistingConfig,
+        species: [...SoloUiSuite.Sample.ExistingConfig.species],
+        genders: [...SoloUiSuite.Sample.ExistingConfig.genders],
+        ageBrackets: [...SoloUiSuite.Sample.ExistingConfig.ageBrackets],
+        stances: [...SoloUiSuite.Sample.ExistingConfig.stances],
+        forcedRelation: SoloUiSuite.Preset.Friendly,
+      },
+    });
+
+    encountersTab.setCampaign(soloOne);
+    let resolveConfigOne = null;
+    activeConfigGate = {
+      promise: new Promise((resolve) => {
+        resolveConfigOne = resolve;
+      }),
+    };
+    const pendingConfigResolve = encountersHost
+      .querySelector(SoloUiSuite.Id.EncountersConfigForm)
+      .dispatchEvent(SoloUiSuite.Event.Submit);
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersConfigSave).textContent, SoloUiSuite.ButtonLabel.Saving);
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersConfigSave).disabled, true);
+
+    encountersTab.setCampaign(soloTwo);
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersConfigSave).textContent, SoloUiSuite.ButtonLabel.Save);
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersConfigSave).disabled, false);
+
+    resolveConfigOne();
+    await pendingConfigResolve;
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersConfigSave).textContent, SoloUiSuite.ButtonLabel.Save);
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersConfigSave).disabled, false);
+    assert.equal(encountersHost.textContent.includes(SoloUiSuite.UiText.ConfigSaved), false);
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersForcedInput).value, SoloUiSuite.Preset.Hostile);
+
+    let rejectConfigTwo = null;
+    activeConfigGate = {
+      promise: new Promise((resolve, reject) => {
+        if (resolve === null) {
+          reject(new Error(SoloUiSuite.UiText.StaleFailure));
+        }
+        rejectConfigTwo = reject;
+      }),
+    };
+    const pendingConfigReject = encountersHost
+      .querySelector(SoloUiSuite.Id.EncountersConfigForm)
+      .dispatchEvent(SoloUiSuite.Event.Submit);
+    encountersTab.setCampaign(soloThree);
+    rejectConfigTwo(new Error(SoloUiSuite.UiText.StaleFailure));
+    await pendingConfigReject;
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersConfigSave).textContent, SoloUiSuite.ButtonLabel.Save);
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersConfigSave).disabled, false);
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Selector.InlineAlertDanger), null);
+    assert.equal(encountersHost.textContent.includes(SoloUiSuite.UiText.StaleFailure), false);
+    assert.equal(encountersHost.querySelector(SoloUiSuite.Id.EncountersForcedInput).value, SoloUiSuite.Preset.Friendly);
+  });
+
+  it('enforces strict solo vs ensemble tab/API boundaries, Glossary CRUD & pagination, and Encounters CRUD & live updates', async () => {
+    const ensembleCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble);
+    const soloCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
+    let currentSoloCampaign = soloCampaign;
+
+    let glossaryEntries = [
+      {
+        id: SoloUiSuite.Sample.GlossaryIdOne,
+        campaignId: SoloUiSuite.CampaignId.Solo,
+        term: SoloUiSuite.Sample.TermOne,
+        aliases: [...SoloUiSuite.Sample.AliasesOne],
+        definition: SoloUiSuite.Sample.DefOne,
+        alwaysActive: true,
+        position: SoloUiSuite.Sample.One,
+      },
+      {
+        id: SoloUiSuite.Sample.GlossaryIdTwo,
+        campaignId: SoloUiSuite.CampaignId.Solo,
+        term: SoloUiSuite.Sample.TermTwo,
+        aliases: [],
+        definition: SoloUiSuite.Sample.DefTwo,
+        alwaysActive: false,
+        position: SoloUiSuite.Sample.Two,
+      },
+    ];
+
+    let npcRecords = [
+      { ...SoloUiSuite.Sample.NpcOne },
+      { ...SoloUiSuite.Sample.NpcTwo },
+      { ...SoloUiSuite.Sample.NpcPast },
+    ];
+    let turnItems = [
+      {
+        id: SoloUiSuite.Sample.SoloTurnOneId,
+        seq: SoloUiSuite.Sample.One,
+        role: TurnRole.User,
+        mode: TurnMode.Normal,
+        sceneNumber: SoloUiSuite.Sample.One,
+        rawText: SoloUiSuite.Sample.SoloUserLineOne,
+        beats: [
+          {
+            id: SoloUiSuite.Sample.SoloBeatOneId,
+            speakerType: SpeakerType.Player,
+            characterId: null,
+            speakerName: SoloUiSuite.Sample.SpeakerPlayer,
+            text: SoloUiSuite.Sample.SoloUserLineOne,
+          },
+        ],
+      },
+      {
+        id: SoloUiSuite.Sample.SoloTurnTwoId,
+        seq: SoloUiSuite.Sample.Two,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Narrator,
+        sceneNumber: SoloUiSuite.Sample.One,
+        rawText: SoloUiSuite.Sample.SoloAssistantLineTwo,
+        beats: [
+          {
+            id: SoloUiSuite.Sample.SoloBeatTwoId,
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SoloUiSuite.Sample.SpeakerNarrator,
+            text: SoloUiSuite.Sample.SoloAssistantLineTwo,
+          },
+        ],
+      },
+    ];
+
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} record
+       * @returns {Promise<{status: number, body: object} | Response | null>}
+       */
+      routeOverride: async (record) => {
+        if (record.method === SoloUiSuite.Method.Get && record.path === SoloUiSuite.Route.CampaignsBase) {
+          return { status: SoloUiSuite.Status.Ok, body: buildPage([ensembleCampaign, currentSoloCampaign]) };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.CharactersSuffix}`
+        ) {
+          return { status: SoloUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Solo}${SoloUiSuite.Route.CharactersSuffix}`
+        ) {
+          return { status: SoloUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.TurnsSuffix}`
+        ) {
+          return { status: SoloUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Solo}${SoloUiSuite.Route.TurnsSuffix}`
+        ) {
+          return { status: SoloUiSuite.Status.Ok, body: buildPage(turnItems) };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.FindingsSuffix}`
+        ) {
+          return {
+            status: SoloUiSuite.Status.Ok,
+            body: {
+              items: [
+                {
+                  id: SoloUiSuite.Sample.FindingId,
+                  kind: SoloUiSuite.Sample.FindingKind,
+                  summary: SoloUiSuite.Sample.FindingSummary,
+                },
+              ],
+              total: SoloUiSuite.Sample.One,
+              nextCursor: null,
+            },
+          };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.MemorySuffix}`
+        ) {
+          return {
+            status: SoloUiSuite.Status.Ok,
+            body: {
+              ...buildPage([]),
+              section: SoloUiSuite.Sample.MemorySectionSubjects,
+              dirty: false,
+              lastTurnSeq: SoloUiSuite.Sample.Zero,
+              turnsSinceScribe: SoloUiSuite.Sample.Zero,
+              counts: {
+                subjects: SoloUiSuite.Sample.Zero,
+                facts: SoloUiSuite.Sample.Zero,
+                relations: SoloUiSuite.Sample.Zero,
+                threads: SoloUiSuite.Sample.Zero,
+                rulings: SoloUiSuite.Sample.Zero,
+              },
+            },
+          };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.BrainSuffix}`
+        ) {
+          return {
+            status: SoloUiSuite.Status.Ok,
+            body: {
+              covered: SoloUiSuite.Sample.Zero,
+              pending: SoloUiSuite.Sample.Zero,
+              needsReview: SoloUiSuite.Sample.Zero,
+              running: false,
+              modelConfigured: true,
+              lastRound: null,
+            },
+          };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.BrainCharactersSuffix}`
+        ) {
+          return { status: SoloUiSuite.Status.Ok, body: buildPage([]) };
+        }
+
+        const glossListMatch = SoloUiSuite.RoutePattern.Glossary.exec(record.path);
+        if (glossListMatch !== null) {
+          const targetId = glossListMatch[SoloUiSuite.Sample.One];
+          if (record.method === SoloUiSuite.Method.Get) {
+            const rawQuery = record.search.get(SoloUiSuite.QueryParam.Query);
+            const query = typeof rawQuery === 'string' ? rawQuery.trim().toLowerCase() : SoloUiSuite.Empty;
+            const after = record.search.get(SoloUiSuite.QueryParam.After);
+            const filtered = query.length === SoloUiSuite.Sample.Zero
+              ? glossaryEntries
+              : glossaryEntries.filter((entry) => {
+                  return [entry.term, entry.definition, ...entry.aliases].some((field) => field.toLowerCase().includes(query));
+                });
+            if (query.length === SoloUiSuite.Sample.Zero && filtered.length === SoloUiSuite.Sample.Two && after === null) {
+              return {
+                status: SoloUiSuite.Status.Ok,
+                body: {
+                  items: [filtered[SoloUiSuite.Sample.Zero]],
+                  total: SoloUiSuite.Sample.Two,
+                  nextCursor: SoloUiSuite.Sample.CursorGlossaryPageTwo,
+                },
+              };
+            }
+            if (after === SoloUiSuite.Sample.CursorGlossaryPageTwo) {
+              return {
+                status: SoloUiSuite.Status.Ok,
+                body: { items: filtered.slice(SoloUiSuite.Sample.One), total: filtered.length, nextCursor: null },
+              };
+            }
+            return { status: SoloUiSuite.Status.Ok, body: buildPage(filtered) };
+          }
+          if (record.method === SoloUiSuite.Method.Post) {
+            const duplicate = glossaryEntries.some(
+              (entry) => entry.term.toLowerCase() === record.body.term.trim().toLowerCase(),
+            );
+            if (duplicate) {
+              return { status: SoloUiSuite.Status.BadRequest, body: { error: SoloUiSuite.Sample.DuplicateError } };
+            }
+            const created = {
+              id: `${SoloUiSuite.Sample.GlossaryIdPrefix}${glossaryEntries.length + SoloUiSuite.Sample.One}`,
+              campaignId: targetId,
+              term: record.body.term,
+              aliases: record.body.aliases,
+              definition: record.body.definition,
+              alwaysActive: record.body.alwaysActive,
+              position: glossaryEntries.length + SoloUiSuite.Sample.One,
+            };
+            glossaryEntries = [...glossaryEntries, created];
+            return { status: SoloUiSuite.Status.Created, body: created };
+          }
+        }
+
+        const glossEntryMatch = SoloUiSuite.RoutePattern.GlossaryEntry.exec(record.path);
+        if (glossEntryMatch !== null) {
+          const entryId = glossEntryMatch[SoloUiSuite.Sample.Two];
+          if (record.method === SoloUiSuite.Method.Patch) {
+            let updatedEntry = null;
+            glossaryEntries = glossaryEntries.map((entry) => {
+              if (entry.id !== entryId) {
+                return entry;
+              }
+              updatedEntry = { ...entry, ...record.body };
+              return updatedEntry;
+            });
+            return { status: SoloUiSuite.Status.Ok, body: updatedEntry };
+          }
+          if (record.method === SoloUiSuite.Method.Delete) {
+            glossaryEntries = glossaryEntries.filter((entry) => entry.id !== entryId);
+            return { status: SoloUiSuite.Status.Ok, body: { deleted: true, id: entryId } };
+          }
+        }
+
+        const npcsMatch = SoloUiSuite.RoutePattern.EncounterNpcs.exec(record.path);
+        if (npcsMatch !== null) {
+          if (record.method === SoloUiSuite.Method.Get) {
+            const activeParam = record.search.get(SoloUiSuite.QueryParam.Active);
+            const afterParam = record.search.get(SoloUiSuite.QueryParam.After);
+            const wantActive = activeParam === SoloUiSuite.QueryParam.ActiveTrue;
+            const filtered = npcRecords.filter((npc) => npc.active === wantActive);
+            if (
+              wantActive &&
+              filtered.length === SoloUiSuite.Sample.Two &&
+              !filtered.some((npc) => npc.name === SoloUiSuite.Sample.NpcAddedName) &&
+              afterParam === null
+            ) {
+              return {
+                status: SoloUiSuite.Status.Ok,
+                body: {
+                  items: [filtered[SoloUiSuite.Sample.Zero]],
+                  total: filtered.length,
+                  nextCursor: SoloUiSuite.Sample.CursorNpcActiveTwo,
+                },
+              };
+            }
+            if (wantActive && afterParam === SoloUiSuite.Sample.CursorNpcActiveTwo) {
+              return {
+                status: SoloUiSuite.Status.Ok,
+                body: { items: filtered.slice(SoloUiSuite.Sample.One), total: filtered.length, nextCursor: null },
+              };
+            }
+            return { status: SoloUiSuite.Status.Ok, body: buildPage(filtered) };
+          }
+          if (record.method === SoloUiSuite.Method.Post) {
+            const createdNpc = {
+              id: `${SoloUiSuite.Sample.NpcIdPrefix}${npcRecords.length + SoloUiSuite.Sample.One}`,
+              handle: typeof record.body.handle === 'string' ? record.body.handle : SoloUiSuite.Sample.NpcDefaultHandle,
+              name: typeof record.body.name === 'string' ? record.body.name : SoloUiSuite.Empty,
+              species: typeof record.body.species === 'string' ? record.body.species : SoloUiSuite.Empty,
+              gender: typeof record.body.gender === 'string' ? record.body.gender : SoloUiSuite.Empty,
+              age: typeof record.body.age === 'string' ? record.body.age : SoloUiSuite.Empty,
+              appearance: typeof record.body.appearance === 'string' ? record.body.appearance : SoloUiSuite.Empty,
+              role: typeof record.body.role === 'string' ? record.body.role : SoloUiSuite.Empty,
+              demeanor: typeof record.body.demeanor === 'string' ? record.body.demeanor : SoloUiSuite.Empty,
+              status: typeof record.body.status === 'string' ? record.body.status : SoloUiSuite.Empty,
+              active: true,
+            };
+            npcRecords = [...npcRecords, createdNpc];
+            return { status: SoloUiSuite.Status.Created, body: createdNpc };
+          }
+        }
+
+        const npcItemMatch = SoloUiSuite.RoutePattern.EncounterNpcItem.exec(record.path);
+        if (npcItemMatch !== null) {
+          const npcId = npcItemMatch[SoloUiSuite.Sample.Two];
+          if (record.method === SoloUiSuite.Method.Patch) {
+            let updatedNpc = null;
+            npcRecords = npcRecords.map((npc) => {
+              if (npc.id !== npcId) {
+                return npc;
+              }
+              updatedNpc = { ...npc, ...record.body };
+              return updatedNpc;
+            });
+            return { status: SoloUiSuite.Status.Ok, body: updatedNpc };
+          }
+          if (record.method === SoloUiSuite.Method.Delete) {
+            npcRecords = npcRecords.filter((npc) => npc.id !== npcId);
+            return { status: SoloUiSuite.Status.Ok, body: { deleted: true, id: npcId } };
+          }
+        }
+
+        const campaignPatchMatch = SoloUiSuite.RoutePattern.CampaignPatch.exec(record.path);
+        if (campaignPatchMatch !== null && record.method === SoloUiSuite.Method.Patch) {
+          currentSoloCampaign = {
+            ...currentSoloCampaign,
+            ...record.body,
+          };
+          return { status: SoloUiSuite.Status.Ok, body: currentSoloCampaign };
+        }
+
+        const turnEditMatch = SoloUiSuite.RoutePattern.TurnEdit.exec(record.path);
+        if (turnEditMatch !== null && record.method === SoloUiSuite.Method.Patch) {
+          const targetTurn = turnItems.find((item) => item.id === turnEditMatch[SoloUiSuite.Sample.Two]);
+          const editedTurn = { ...targetTurn, rawText: record.body.text };
+          turnItems = turnItems.map((item) => (item.id === editedTurn.id ? editedTurn : item));
+          return { status: SoloUiSuite.Status.Ok, body: editedTurn };
+        }
+
+        const turnDeleteMatch = SoloUiSuite.RoutePattern.TurnDeleteLast.exec(record.path);
+        if (turnDeleteMatch !== null && record.method === SoloUiSuite.Method.Delete) {
+          const restoredNpcs = [{ ...SoloUiSuite.Sample.NpcOne, active: true }];
+          npcRecords = restoredNpcs;
+          turnItems = [];
+          return {
+            status: SoloUiSuite.Status.Ok,
+            body: {
+              deletedUserTurnId: SoloUiSuite.Sample.SoloTurnThreeId,
+              deletedAssistantTurnId: SoloUiSuite.Sample.SoloTurnFourId,
+              deletedSeqs: [SoloUiSuite.Sample.Three, SoloUiSuite.Sample.Four],
+              restoredSceneState: currentSoloCampaign.sceneState,
+              restoredEncounterNpcs: restoredNpcs,
+            },
+          };
+        }
+
+        const turnPostMatch = SoloUiSuite.RoutePattern.Turns.exec(record.path);
+        if (turnPostMatch !== null && record.method === SoloUiSuite.Method.Post) {
+          const newUserTurn = {
+            id: SoloUiSuite.Sample.SoloTurnThreeId,
+            seq: SoloUiSuite.Sample.Three,
+            role: TurnRole.User,
+            mode: TurnMode.Normal,
+            sceneNumber: SoloUiSuite.Sample.One,
+            rawText: record.body.text,
+            beats: [
+              {
+                id: SoloUiSuite.Sample.SoloBeatThreeId,
+                speakerType: SpeakerType.Player,
+                characterId: null,
+                speakerName: SoloUiSuite.Sample.SpeakerPlayer,
+                text: record.body.text,
+              },
+            ],
+          };
+          const newAssistantTurn = {
+            id: SoloUiSuite.Sample.SoloTurnFourId,
+            seq: SoloUiSuite.Sample.Four,
+            role: TurnRole.Assistant,
+            mode: TurnMode.Narrator,
+            sceneNumber: SoloUiSuite.Sample.One,
+            rawText: SoloUiSuite.Sample.SoloAssistantLineFour,
+            beats: [
+              {
+                id: SoloUiSuite.Sample.SoloBeatFourId,
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: SoloUiSuite.Sample.SpeakerNarrator,
+                text: SoloUiSuite.Sample.SoloAssistantLineFour,
+              },
+            ],
+          };
+          const liveNpc = { ...SoloUiSuite.Sample.NpcLive };
+          npcRecords = [liveNpc];
+          turnItems = [...turnItems, newUserTurn, newAssistantTurn];
+          const committedPayload = JSON.stringify({
+            userTurn: newUserTurn,
+            assistantTurn: newAssistantTurn,
+            sceneState: currentSoloCampaign.sceneState,
+            encounterNpcs: [liveNpc],
+          });
+          const sseText = [
+            `${SoloUiSuite.Header.SseCommittedPrefix}${committedPayload}${SoloUiSuite.NewlinePair}`,
+            `${SoloUiSuite.Header.SseDonePrefix}${committedPayload}${SoloUiSuite.NewlinePair}`,
+          ].join(SoloUiSuite.Empty);
+          const encoder = new TextEncoder();
+          const stream = new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode(sseText));
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: SoloUiSuite.Status.Ok,
+            headers: { [SoloUiSuite.Header.ContentType]: SoloUiSuite.Header.EventStream },
+          });
+        }
+
+        return null;
+      },
+    });
+
+    await harness.app.init();
+
+    const drawerEl = harness.shell.querySelector(SoloUiSuite.Id.Drawer);
+    const ensembleTabLabels = drawerEl
+      .querySelectorAll(SoloUiSuite.Selector.TabButton)
+      .map((btn) => btn.querySelector(SoloUiSuite.Selector.Span).textContent);
+    assert.deepEqual(ensembleTabLabels, SoloUiSuite.ExpectedTabs.Ensemble);
+    assert.equal(harness.shell.querySelector(SoloUiSuite.Id.FindingsBadge).textContent, SoloUiSuite.UiText.OneBadge);
+
+    await drawerEl.querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Brain}`).dispatchEvent(SoloUiSuite.Event.Click);
+    await settleApp();
+
+    const requestCountBeforeSolo = harness.requests.length;
+    await harness.app.selectCampaign(SoloUiSuite.CampaignId.Solo);
+    await settleApp();
+
+    const soloTabLabels = drawerEl
+      .querySelectorAll(SoloUiSuite.Selector.TabButton)
+      .map((btn) => btn.querySelector(SoloUiSuite.Selector.Span).textContent);
+    assert.deepEqual(soloTabLabels, SoloUiSuite.ExpectedTabs.Solo);
+    assert.equal(
+      drawerEl
+        .querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Scene}`)
+        .classList.contains(SoloUiSuite.Selector.ActiveClass),
+      true,
+    );
+    assert.equal(
+      harness.shell.querySelector(SoloUiSuite.Id.FindingsBadge).classList.contains(SoloUiSuite.Selector.HiddenClass),
+      true,
+    );
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.Sample.ScenePresenceHeading), false);
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.Sample.WalkOnsHeading), false);
+    assert.equal(drawerEl.querySelector(SoloUiSuite.Id.SceneLocationInput).value, SoloUiSuite.Sample.Location);
+
+    const soloRequests = harness.requests.slice(requestCountBeforeSolo);
+    assert.equal(
+      soloRequests.some((record) => SoloUiSuite.RoutePattern.EnsembleOnly.test(record.path)),
+      false,
+    );
+
+    await drawerEl.querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Glossary}`).dispatchEvent(SoloUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.TermOne));
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.UiText.ShowingOneOfTwo), true);
+
+    await drawerEl.querySelector(SoloUiSuite.Id.GlossaryLoadMore).dispatchEvent(SoloUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.TermTwo));
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.UiText.ShowingTwoOfTwo), true);
+    assert.equal(drawerEl.querySelector(SoloUiSuite.Id.GlossaryLoadMore), null);
+
+    const searchInput = drawerEl.querySelector(SoloUiSuite.Id.GlossarySearchInput);
+    searchInput.value = SoloUiSuite.Sample.TermTwoSearch;
+    await searchInput.dispatchEvent(SoloUiSuite.Event.Input);
+    await searchInput.parentNode.dispatchEvent(SoloUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.UiText.ShowingOneOfOne));
+    await findButton(drawerEl, SoloUiSuite.ButtonLabel.Clear).dispatchEvent(SoloUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.UiText.ShowingOneOfTwo));
+
+    await drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddToggle).dispatchEvent(SoloUiSuite.Event.Click);
+    drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddTerm).value = SoloUiSuite.Sample.TermOne;
+    await drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddTerm).dispatchEvent(SoloUiSuite.Event.Input);
+    drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddDefinition).value = SoloUiSuite.Sample.DefDuplicate;
+    await drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddDefinition).dispatchEvent(SoloUiSuite.Event.Input);
+    await drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddForm).dispatchEvent(SoloUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.DuplicateError));
+
+    drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddTerm).value = SoloUiSuite.Sample.TermThree;
+    await drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddTerm).dispatchEvent(SoloUiSuite.Event.Input);
+    drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddAliases).value = SoloUiSuite.Sample.AliasThree;
+    await drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddAliases).dispatchEvent(SoloUiSuite.Event.Input);
+    drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddAlways).checked = true;
+    await drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddAlways).dispatchEvent(SoloUiSuite.Event.Change);
+    await drawerEl.querySelector(SoloUiSuite.Id.GlossaryAddForm).dispatchEvent(SoloUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.TermThree));
+
+    await drawerEl.querySelector(`${SoloUiSuite.Id.GlossaryEditPrefix}${SoloUiSuite.Sample.GlossaryIdOne}`).dispatchEvent(SoloUiSuite.Event.Click);
+    drawerEl.querySelector(`${SoloUiSuite.Id.GlossaryEditTermPrefix}${SoloUiSuite.Sample.GlossaryIdOne}`).value = SoloUiSuite.Sample.TermOneRevised;
+    await drawerEl.querySelector(`${SoloUiSuite.Id.GlossaryEditTermPrefix}${SoloUiSuite.Sample.GlossaryIdOne}`).dispatchEvent(SoloUiSuite.Event.Input);
+    await drawerEl.querySelector(`${SoloUiSuite.Id.GlossaryEditFormPrefix}${SoloUiSuite.Sample.GlossaryIdOne}`).dispatchEvent(SoloUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.TermOneRevised));
+
+    const modalRoot = harness.shell.querySelector(SoloUiSuite.Id.ModalRoot);
+    await drawerEl.querySelector(`${SoloUiSuite.Id.GlossaryDeletePrefix}${SoloUiSuite.Sample.GlossaryIdTwo}`).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(SoloUiSuite.Selector.ModalCard), null);
+    await findButton(modalRoot, SoloUiSuite.ButtonLabel.Cancel).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.Sample.TermTwo), true);
+
+    await drawerEl.querySelector(`${SoloUiSuite.Id.GlossaryDeletePrefix}${SoloUiSuite.Sample.GlossaryIdTwo}`).dispatchEvent(SoloUiSuite.Event.Click);
+    await findButton(modalRoot, SoloUiSuite.ButtonLabel.DeleteEntry).dispatchEvent(SoloUiSuite.Event.Click);
+    await waitUntil(() => !drawerEl.textContent.includes(SoloUiSuite.Sample.TermTwo));
+
+    await drawerEl.querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Encounters}`).dispatchEvent(SoloUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.NpcOne.name));
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.UiText.ShowingOneOfTwo), true);
+
+    const npcCard = drawerEl.querySelector(`${SoloUiSuite.Id.EncounterNpcCardPrefix}${SoloUiSuite.Sample.NpcOne.id}`);
+    assert.ok(npcCard.querySelector(SoloUiSuite.Selector.NpcLockedBar).textContent.includes(SoloUiSuite.UiText.LockedBadge));
+    assert.ok(npcCard.querySelector(SoloUiSuite.Selector.NpcLockedAppearance).textContent.includes(SoloUiSuite.Sample.NpcOne.appearance));
+    assert.ok(npcCard.querySelector(SoloUiSuite.Selector.NpcMutableGrid).textContent.includes(SoloUiSuite.Sample.NpcOne.role));
+
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersActiveMore).dispatchEvent(SoloUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.NpcTwo.name));
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.UiText.ShowingTwoOfTwo), true);
+
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersForcedPresetOne).dispatchEvent(SoloUiSuite.Event.Click);
+    drawerEl.querySelector(SoloUiSuite.Id.EncountersRowLabelSpeciesZero).value = SoloUiSuite.Sample.LabelDwarf;
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersRowLabelSpeciesZero).dispatchEvent(SoloUiSuite.Event.Input);
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersConfigCancel).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(drawerEl.querySelector(SoloUiSuite.Id.EncountersRowLabelSpeciesZero).value, SoloUiSuite.Sample.LabelElf);
+
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersForcedPresetOne).dispatchEvent(SoloUiSuite.Event.Click);
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersAddRowSpecies).dispatchEvent(SoloUiSuite.Event.Click);
+    drawerEl.querySelector(SoloUiSuite.Id.EncountersRowLabelSpeciesOne).value = SoloUiSuite.Sample.LabelDwarf;
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersRowLabelSpeciesOne).dispatchEvent(SoloUiSuite.Event.Input);
+    drawerEl.querySelector(SoloUiSuite.Id.EncountersPublicOdds).value = SoloUiSuite.Sample.FiveText;
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersPublicOdds).dispatchEvent(SoloUiSuite.Event.Input);
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersConfigForm).dispatchEvent(SoloUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.UiText.ConfigSaved));
+    assert.equal(currentSoloCampaign.encounterPublicOdds, SoloUiSuite.Sample.Five);
+    assert.equal(currentSoloCampaign.encounterConfig.forcedRelation, SoloUiSuite.Preset.Friendly);
+    assert.equal(currentSoloCampaign.encounterConfig.species.length, SoloUiSuite.Sample.Two);
+
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersAddNpcToggle).dispatchEvent(SoloUiSuite.Event.Click);
+    drawerEl.querySelector(SoloUiSuite.Id.EncountersAddNpcName).value = SoloUiSuite.Sample.NpcAddedName;
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersAddNpcName).dispatchEvent(SoloUiSuite.Event.Input);
+    drawerEl.querySelector(SoloUiSuite.Id.EncountersAddNpcSpecies).value = SoloUiSuite.Sample.NpcAddedSpecies;
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersAddNpcSpecies).dispatchEvent(SoloUiSuite.Event.Input);
+    drawerEl.querySelector(SoloUiSuite.Id.EncountersAddNpcAppearance).value = SoloUiSuite.Sample.NpcAddedAppearance;
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersAddNpcAppearance).dispatchEvent(SoloUiSuite.Event.Input);
+    await drawerEl.querySelector(SoloUiSuite.Id.EncountersAddNpcForm).dispatchEvent(SoloUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.NpcAddedName));
+
+    await drawerEl.querySelector(`${SoloUiSuite.Id.EncounterNpcEditBtnPrefix}${SoloUiSuite.Sample.NpcOne.id}`).dispatchEvent(SoloUiSuite.Event.Click);
+    const editRoleInput = drawerEl.querySelector(
+      `${SoloUiSuite.Id.EncounterNpcEditRolePrefix}${SoloUiSuite.Sample.NpcOne.id}${SoloUiSuite.FieldKey.RoleSuffix}`,
+    );
+    editRoleInput.value = SoloUiSuite.Sample.NpcEditedRole;
+    await editRoleInput.dispatchEvent(SoloUiSuite.Event.Input);
+    await drawerEl.querySelector(`${SoloUiSuite.Id.EncounterNpcEditFormPrefix}${SoloUiSuite.Sample.NpcOne.id}`).dispatchEvent(SoloUiSuite.Event.Submit);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.NpcEditedRole));
+
+    await drawerEl.querySelector(`${SoloUiSuite.Id.EncounterNpcLeavePrefix}${SoloUiSuite.Sample.NpcOne.id}`).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Selector.ModalCard), null);
+    await waitUntil(() => drawerEl.querySelector(`${SoloUiSuite.Id.EncounterNpcPastCardPrefix}${SoloUiSuite.Sample.NpcOne.id}`) !== null);
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.UiText.PastTwo), true);
+
+    await drawerEl.querySelector(`${SoloUiSuite.Id.EncounterNpcReenterPrefix}${SoloUiSuite.Sample.NpcOne.id}`).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(modalRoot.querySelector(SoloUiSuite.Selector.ModalCard), null);
+    await waitUntil(() => drawerEl.querySelector(`${SoloUiSuite.Id.EncounterNpcCardPrefix}${SoloUiSuite.Sample.NpcOne.id}`) !== null);
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.UiText.PastOne), true);
+
+    await drawerEl.querySelector(`${SoloUiSuite.Id.EncounterNpcDeletePrefix}${SoloUiSuite.Sample.NpcTwo.id}`).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(SoloUiSuite.Selector.ModalCard), null);
+    await findButton(modalRoot, SoloUiSuite.ButtonLabel.DeleteNpc).dispatchEvent(SoloUiSuite.Event.Click);
+    await waitUntil(() => !drawerEl.textContent.includes(SoloUiSuite.Sample.NpcTwo.name));
+
+    const composerInput = harness.shell.querySelector(SoloUiSuite.Id.ComposerText);
+    composerInput.value = SoloUiSuite.Sample.SoloComposerLine;
+    await composerInput.dispatchEvent(SoloUiSuite.Event.Input);
+    await findButton(harness.shell.querySelector(SoloUiSuite.Id.ComposerBar), SoloUiSuite.ButtonLabel.Send).dispatchEvent(SoloUiSuite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.NpcLive.name));
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.UiText.ActiveOne), true);
+
+    const chatEl = harness.shell.querySelector(SoloUiSuite.Id.ChatView);
+    const editButtons = chatEl
+      .querySelectorAll(SoloUiSuite.Selector.Button)
+      .filter((button) => button.textContent === SoloUiSuite.ButtonLabel.Edit);
+    await editButtons[SoloUiSuite.Sample.Zero].dispatchEvent(SoloUiSuite.Event.Click);
+    const editForm = chatEl.querySelector(SoloUiSuite.Selector.InlineEditor);
+    editForm.querySelector(SoloUiSuite.Selector.Textarea).value = SoloUiSuite.Sample.SoloEditedLine;
+    await editForm.querySelector(SoloUiSuite.Selector.Textarea).dispatchEvent(SoloUiSuite.Event.Input);
+    await editForm.dispatchEvent(SoloUiSuite.Event.Submit);
+    await settleApp();
+
+    const deleteTurnButtons = chatEl
+      .querySelectorAll(SoloUiSuite.Selector.Button)
+      .filter((button) => button.textContent === SoloUiSuite.ButtonLabel.Delete);
+    await deleteTurnButtons[SoloUiSuite.Sample.Zero].dispatchEvent(SoloUiSuite.Event.Click);
+    await findButton(modalRoot, SoloUiSuite.ButtonLabel.DeleteTurn).dispatchEvent(SoloUiSuite.Event.Click);
+    await waitUntil(
+      () => drawerEl.textContent.includes(SoloUiSuite.Sample.NpcOne.name) && !drawerEl.textContent.includes(SoloUiSuite.Sample.NpcLive.name),
+    );
+
+    const allSoloPhaseRequests = harness.requests.slice(requestCountBeforeSolo);
+    assert.equal(
+      allSoloPhaseRequests.some((record) => SoloUiSuite.RoutePattern.EnsembleOnly.test(record.path)),
+      false,
+    );
+
+    await harness.app.selectCampaign(SoloUiSuite.CampaignId.Ensemble);
+    await settleApp();
+    const restoredTabLabels = drawerEl
+      .querySelectorAll(SoloUiSuite.Selector.TabButton)
+      .map((btn) => btn.querySelector(SoloUiSuite.Selector.Span).textContent);
+    assert.deepEqual(restoredTabLabels, SoloUiSuite.ExpectedTabs.Ensemble);
+    assert.equal(
+      drawerEl
+        .querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Scene}`)
+        .classList.contains(SoloUiSuite.Selector.ActiveClass),
+      true,
+    );
+    assert.deepEqual(harness.unexpected, []);
   });
 });

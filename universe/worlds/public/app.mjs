@@ -33,7 +33,12 @@ export class WorldsApp {
 
   static #AbortErrorName = 'AbortError';
   static #BrainTabId = 'brain';
+  static #GlossaryTabId = 'glossary';
+  static #EncountersTabId = 'encounters';
+  static #SoloCampaignType = 'solo';
   static #BrainPageSize = 25;
+  static #GlossaryPageSize = 25;
+  static #EncountersPageSize = 25;
 
   #api;
   #rootElement;
@@ -86,6 +91,8 @@ export class WorldsApp {
   #syncSaving = false;
   #brainRounds = new Map();
   #brainListSeq = 0;
+  #glossaryLoadSeq = 0;
+  #encountersLoadSeq = 0;
 
   /**
    * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null}} options
@@ -253,12 +260,14 @@ export class WorldsApp {
         }
         const updatedTurn = await this.#api.editTurn(campaignId, turnId, { text, beatId });
         this.#chatView.replaceTurn(updatedTurn);
-        try {
-          await this.#refreshMemory(campaignId);
-        } catch (refreshError) {
-          this.#setGlobalBanner(refreshError instanceof Error ? refreshError.message : String(refreshError), 'warning');
+        if (!this.#isSoloCampaign()) {
+          try {
+            await this.#refreshMemory(campaignId);
+          } catch (refreshError) {
+            this.#setGlobalBanner(refreshError instanceof Error ? refreshError.message : String(refreshError), 'warning');
+          }
+          await this.#reloadBrainWhenShown(campaignId);
         }
-        await this.#reloadBrainWhenShown(campaignId);
       },
       onRequestDelete: () => {
         const campaignId = this.#activeCampaignId;
@@ -285,15 +294,20 @@ export class WorldsApp {
                   sceneState: result.restoredSceneState,
                 });
               }
+              if (Array.isArray(result.restoredEncounterNpcs)) {
+                this.#inspectorDrawer.applyLiveEncounterNpcs(result.restoredEncounterNpcs);
+              }
               this.#chatView.removeLastTurnPair();
-              try {
-                await Promise.all([
-                  this.#refreshFindings(campaignId),
-                  this.#refreshMemory(campaignId),
-                  this.#reloadBrainWhenShown(campaignId),
-                ]);
-              } catch (refreshError) {
-                this.#setGlobalBanner(refreshError instanceof Error ? refreshError.message : String(refreshError), 'warning');
+              if (!this.#isSoloCampaign()) {
+                try {
+                  await Promise.all([
+                    this.#refreshFindings(campaignId),
+                    this.#refreshMemory(campaignId),
+                    this.#reloadBrainWhenShown(campaignId),
+                  ]);
+                } catch (refreshError) {
+                  this.#setGlobalBanner(refreshError instanceof Error ? refreshError.message : String(refreshError), 'warning');
+                }
               }
             } finally {
               this.#chatView.setActionBusy(false);
@@ -331,14 +345,26 @@ export class WorldsApp {
           }
           try {
             if (tabId === 'memory') {
-              await this.#refreshMemory(campaignId);
+              if (!this.#isSoloCampaign()) {
+                await this.#refreshMemory(campaignId);
+              }
             } else if (tabId === 'findings') {
-              await Promise.all([
-                this.#refreshFindings(campaignId),
-                this.#refreshRulings(campaignId),
-              ]);
+              if (!this.#isSoloCampaign()) {
+                await Promise.all([
+                  this.#refreshFindings(campaignId),
+                  this.#refreshRulings(campaignId),
+                ]);
+              }
             } else if (tabId === WorldsApp.#BrainTabId) {
-              await this.#loadBrain(campaignId);
+              if (!this.#isSoloCampaign()) {
+                await this.#loadBrain(campaignId);
+              }
+            } else if (tabId === WorldsApp.#GlossaryTabId) {
+              await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
+            } else if (tabId === WorldsApp.#EncountersTabId) {
+              if (this.#isSoloCampaign()) {
+                await this.#loadEncounterNpcs(campaignId);
+              }
             } else if (tabId === 'cast' || tabId === 'scene') {
               await this.#refreshCast({ includeArchived: this.#castIncludeArchived });
             } else if (tabId === 'settings') {
@@ -732,6 +758,185 @@ export class WorldsApp {
           this.#inspectorDrawer.setBrainRunning({ stopping: true });
           round.controller.abort();
         },
+        /**
+         * @param {{query?: string, after?: string | null, append?: boolean}} [options]
+         * @returns {Promise<void>}
+         */
+        onLoadGlossary: async ({ query = '', after = null, append = false } = {}) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          await this.#loadGlossary(campaignId, { query, after, append });
+        },
+        /**
+         * @param {{term: string, aliases: Array<string>, definition: string, alwaysActive: boolean}} payload
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
+        onCreateGlossaryEntry: async (payload) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          await this.#api.createGlossaryEntry(campaignId, payload);
+          if (this.#activeCampaignId === campaignId) {
+            await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
+          }
+        },
+        /**
+         * @param {string} entryId
+         * @param {{term: string, aliases: Array<string>, definition: string, alwaysActive: boolean}} patch
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
+        onUpdateGlossaryEntry: async (entryId, patch) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          await this.#api.updateGlossaryEntry(campaignId, entryId, patch);
+          if (this.#activeCampaignId === campaignId) {
+            await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
+          }
+        },
+        /**
+         * @param {object} entry
+         * @returns {void}
+         */
+        onRequestDeleteGlossaryEntry: (entry) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          this.#confirmModal.open({
+            title: 'Delete glossary entry?',
+            message: `Permanently delete "${entry.term}" from the glossary?`,
+            confirmLabel: 'Delete Entry',
+            busyLabel: 'Deleting...',
+            /**
+             * @returns {Promise<void>}
+             * @throws {Error}
+             */
+            onConfirm: async () => {
+              await this.#api.deleteGlossaryEntry(campaignId, entry.id);
+              if (this.#activeCampaignId === campaignId) {
+                await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
+              }
+            },
+          });
+        },
+        /**
+         * @param {{encounterPublicOdds: number, encounterPrivateOdds: number, encounterConfig: object}} patch
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
+        onSaveEncounterConfig: async (patch) => {
+          const campaign = this.#getActiveCampaign();
+          if (campaign === null) {
+            return;
+          }
+          const updated = await this.#api.updateCampaign(campaign.id, patch);
+          this.#applyUpdatedCampaign(updated, { resetDraft: true });
+        },
+        /**
+         * @returns {Promise<void>}
+         */
+        onLoadEncounterNpcs: async () => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          await this.#loadEncounterNpcs(campaignId);
+        },
+        /**
+         * @param {{active: boolean, after: string | null}} options
+         * @returns {Promise<void>}
+         */
+        onLoadMoreEncounterNpcs: async ({ active, after }) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null || !this.#isSoloCampaign()) {
+            return;
+          }
+          const encSeq = this.#encountersLoadSeq;
+          try {
+            const page = await this.#api.listEncounterNpcs(campaignId, {
+              active,
+              limit: WorldsApp.#EncountersPageSize,
+              after,
+            });
+            if (this.#activeCampaignId !== campaignId || encSeq !== this.#encountersLoadSeq) {
+              return;
+            }
+            if (active) {
+              this.#inspectorDrawer.setEncounterNpcsPages({ activePage: page, appendActive: true });
+            } else {
+              this.#inspectorDrawer.setEncounterNpcsPages({ pastPage: page, appendPast: true });
+            }
+          } catch (loadError) {
+            if (this.#activeCampaignId === campaignId && encSeq === this.#encountersLoadSeq) {
+              this.#inspectorDrawer.setEncountersError(loadError instanceof Error ? loadError.message : String(loadError));
+            }
+          }
+        },
+        /**
+         * @param {Record<string, string>} payload
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
+        onCreateEncounterNpc: async (payload) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          await this.#api.createEncounterNpc(campaignId, payload);
+          if (this.#activeCampaignId === campaignId) {
+            await this.#loadEncounterNpcs(campaignId);
+          }
+        },
+        /**
+         * @param {string} npcId
+         * @param {Record<string, unknown>} patch
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
+        onUpdateEncounterNpc: async (npcId, patch) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          await this.#api.updateEncounterNpc(campaignId, npcId, patch);
+          if (this.#activeCampaignId === campaignId) {
+            await this.#loadEncounterNpcs(campaignId);
+          }
+        },
+        /**
+         * @param {object} npc
+         * @returns {void}
+         */
+        onRequestDeleteEncounterNpc: (npc) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          const label = typeof npc.name === 'string' && npc.name.trim().length > 0 ? npc.name.trim() : `@${npc.handle}`;
+          this.#confirmModal.open({
+            title: 'Delete encounter NPC?',
+            message: `Permanently delete "${label}" (@${npc.handle})?`,
+            confirmLabel: 'Delete NPC',
+            busyLabel: 'Deleting...',
+            /**
+             * @returns {Promise<void>}
+             * @throws {Error}
+             */
+            onConfirm: async () => {
+              await this.#api.deleteEncounterNpc(campaignId, npc.id);
+              if (this.#activeCampaignId === campaignId) {
+                await this.#loadEncounterNpcs(campaignId);
+              }
+            },
+          });
+        },
       },
     });
   }
@@ -882,18 +1087,24 @@ export class WorldsApp {
     this.#chatView.setCampaignActive(activeCampaign !== null);
     this.#composerBar.setCampaignActive(activeCampaign !== null);
     this.#composerBar.setAlert(null);
-    this.#inspectorDrawer.setCampaign(activeCampaign, { resetDraft: true });
+    this.#inspectorDrawer.setCampaign(activeCampaign, { resetDraft: true, skipEncounterLoad: true });
     this.#renderTopBar();
 
     if (activeCampaign === null) {
       return;
     }
 
-    const runningRound = this.#brainRounds.get(campaignId);
-    if (runningRound !== undefined) {
-      this.#inspectorDrawer.setBrainRunning({ stopping: runningRound.stopping });
-      for (const roundEvent of runningRound.events) {
-        this.#inspectorDrawer.applyBrainRoundEvent(roundEvent);
+    const isSolo = this.#isSoloCampaign(activeCampaign);
+    if (isSolo) {
+      this.#openFindingsTotal = 0;
+      this.#renderTopBar();
+    } else {
+      const runningRound = this.#brainRounds.get(campaignId);
+      if (runningRound !== undefined) {
+        this.#inspectorDrawer.setBrainRunning({ stopping: runningRound.stopping });
+        for (const roundEvent of runningRound.events) {
+          this.#inspectorDrawer.applyBrainRoundEvent(roundEvent);
+        }
       }
     }
 
@@ -923,11 +1134,15 @@ export class WorldsApp {
       }
       this.#chatView.setTurnsPage(turnsPage);
 
-      await Promise.all([
-        this.#refreshFindings(campaignId, { loadSeq }),
-        this.#refreshMemory(campaignId, { loadSeq }),
-        this.#refreshRulings(campaignId, { loadSeq }),
-      ]);
+      if (isSolo) {
+        await this.#loadEncounterNpcs(campaignId, { loadSeq });
+      } else {
+        await Promise.all([
+          this.#refreshFindings(campaignId, { loadSeq }),
+          this.#refreshMemory(campaignId, { loadSeq }),
+          this.#refreshRulings(campaignId, { loadSeq }),
+        ]);
+      }
     } catch (loadError) {
       if (loadSeq !== this.#campaignLoadSeq || this.#activeCampaignId !== campaignId) {
         return;
@@ -946,6 +1161,8 @@ export class WorldsApp {
     this.#campaignLoadSeq += 1;
     this.#castRequestSeq += 1;
     this.#brainListSeq += 1;
+    this.#glossaryLoadSeq += 1;
+    this.#encountersLoadSeq += 1;
     if (this.#castAbortController !== null) {
       this.#castAbortController.abort();
       this.#castAbortController = null;
@@ -1246,6 +1463,10 @@ export class WorldsApp {
     campaignId,
     { section = this.#memorySection, query = this.#memoryQuery, after = null, append = false, loadSeq = null } = {},
   ) {
+    const campaign = this.#campaigns.find((entry) => entry.id === campaignId) ?? null;
+    if (this.#activeCampaignId !== campaignId || this.#isSoloCampaign(campaign)) {
+      return;
+    }
     const page = await this.#api.getMemory(campaignId, {
       section,
       query,
@@ -1266,6 +1487,10 @@ export class WorldsApp {
    * @returns {Promise<void>}
    */
   async #refreshFindings(campaignId, { after = null, append = false, loadSeq = null } = {}) {
+    const campaign = this.#campaigns.find((entry) => entry.id === campaignId) ?? null;
+    if (this.#activeCampaignId !== campaignId || this.#isSoloCampaign(campaign)) {
+      return;
+    }
     const page = await this.#api.listFindings(campaignId, {
       status: 'open',
       limit: 25,
@@ -1285,6 +1510,10 @@ export class WorldsApp {
    * @returns {Promise<void>}
    */
   async #refreshRulings(campaignId, { after = null, append = false, loadSeq = null } = {}) {
+    const campaign = this.#campaigns.find((entry) => entry.id === campaignId) ?? null;
+    if (this.#activeCampaignId !== campaignId || this.#isSoloCampaign(campaign)) {
+      return;
+    }
     const page = await this.#api.getMemory(campaignId, {
       section: 'rulings',
       limit: 25,
@@ -1301,6 +1530,10 @@ export class WorldsApp {
    * @returns {Promise<void>}
    */
   async #reloadBrainWhenShown(campaignId) {
+    const campaign = this.#campaigns.find((entry) => entry.id === campaignId) ?? null;
+    if (this.#isSoloCampaign(campaign)) {
+      return;
+    }
     if (
       this.#inspectorDrawer.getActiveTab() === WorldsApp.#BrainTabId
       && this.#activeCampaignId === campaignId
@@ -1314,6 +1547,10 @@ export class WorldsApp {
    * @returns {Promise<void>}
    */
   async #loadBrain(campaignId) {
+    const campaign = this.#campaigns.find((entry) => entry.id === campaignId) ?? null;
+    if (this.#isSoloCampaign(campaign)) {
+      return;
+    }
     this.#brainListSeq += 1;
     const listSeq = this.#brainListSeq;
     try {
@@ -1331,6 +1568,87 @@ export class WorldsApp {
         this.#inspectorDrawer.setBrainError(loadError instanceof Error ? loadError.message : String(loadError));
       }
     }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{query?: string, after?: string | null, append?: boolean, loadSeq?: number | null}} [options]
+   * @returns {Promise<void>}
+   */
+  async #loadGlossary(campaignId, { query = '', after = null, append = false, loadSeq = null } = {}) {
+    this.#glossaryLoadSeq += 1;
+    const glossarySeq = this.#glossaryLoadSeq;
+    if (!append) {
+      this.#inspectorDrawer.setGlossaryLoading(true);
+    }
+    try {
+      const page = await this.#api.listGlossary(campaignId, {
+        query,
+        limit: WorldsApp.#GlossaryPageSize,
+        after,
+      });
+      if (
+        this.#activeCampaignId !== campaignId ||
+        glossarySeq !== this.#glossaryLoadSeq ||
+        (loadSeq !== null && loadSeq !== this.#campaignLoadSeq)
+      ) {
+        return;
+      }
+      this.#inspectorDrawer.setGlossaryPage(page, { append, query });
+    } catch (loadError) {
+      if (
+        this.#activeCampaignId === campaignId &&
+        glossarySeq === this.#glossaryLoadSeq &&
+        (loadSeq === null || loadSeq === this.#campaignLoadSeq)
+      ) {
+        this.#inspectorDrawer.setGlossaryError(loadError instanceof Error ? loadError.message : String(loadError));
+      }
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{loadSeq?: number | null}} [options]
+   * @returns {Promise<void>}
+   */
+  async #loadEncounterNpcs(campaignId, { loadSeq = null } = {}) {
+    const campaign = this.#campaigns.find((entry) => entry.id === campaignId) ?? null;
+    if (!this.#isSoloCampaign(campaign)) {
+      return;
+    }
+    this.#encountersLoadSeq += 1;
+    const encSeq = this.#encountersLoadSeq;
+    this.#inspectorDrawer.setEncountersLoading({ active: true, past: true });
+    try {
+      const [activePage, pastPage] = await Promise.all([
+        this.#api.listEncounterNpcs(campaignId, { active: true, limit: WorldsApp.#EncountersPageSize }),
+        this.#api.listEncounterNpcs(campaignId, { active: false, limit: WorldsApp.#EncountersPageSize }),
+      ]);
+      if (
+        this.#activeCampaignId !== campaignId ||
+        encSeq !== this.#encountersLoadSeq ||
+        (loadSeq !== null && loadSeq !== this.#campaignLoadSeq)
+      ) {
+        return;
+      }
+      this.#inspectorDrawer.setEncounterNpcsPages({ activePage, pastPage });
+    } catch (loadError) {
+      if (
+        this.#activeCampaignId === campaignId &&
+        encSeq === this.#encountersLoadSeq &&
+        (loadSeq === null || loadSeq === this.#campaignLoadSeq)
+      ) {
+        this.#inspectorDrawer.setEncountersError(loadError instanceof Error ? loadError.message : String(loadError));
+      }
+    }
+  }
+
+  /**
+   * @param {object | null} [campaign]
+   * @returns {boolean}
+   */
+  #isSoloCampaign(campaign = this.#getActiveCampaign()) {
+    return campaign !== null && campaign.campaignType === WorldsApp.#SoloCampaignType;
   }
 
   /**
@@ -1413,6 +1731,9 @@ export class WorldsApp {
                 sceneState: data.sceneState,
               });
             }
+            if (Array.isArray(data?.encounterNpcs)) {
+              this.#inspectorDrawer.applyLiveEncounterNpcs(data.encounterNpcs);
+            }
             if (data?.userTurn && data?.assistantTurn) {
               this.#chatView.commitStream({
                 userTurn: data.userTurn,
@@ -1425,14 +1746,18 @@ export class WorldsApp {
             break;
           }
           case WorldsApp.#SseEvent.Findings: {
-            await this.#refreshFindings(campaignId);
+            if (!this.#isSoloCampaign()) {
+              await this.#refreshFindings(campaignId);
+            }
             break;
           }
           case WorldsApp.#SseEvent.MemoryUpdated: {
-            await Promise.all([
-              this.#refreshMemory(campaignId),
-              this.#refreshRulings(campaignId),
-            ]);
+            if (!this.#isSoloCampaign()) {
+              await Promise.all([
+                this.#refreshMemory(campaignId),
+                this.#refreshRulings(campaignId),
+              ]);
+            }
             break;
           }
           case WorldsApp.#SseEvent.Warning: {
@@ -1449,12 +1774,17 @@ export class WorldsApp {
                 sceneState: data.sceneState,
               });
             }
-            await Promise.all([
-              this.#refreshFindings(campaignId),
-              this.#refreshMemory(campaignId),
-              this.#refreshRulings(campaignId),
-              this.#reloadBrainWhenShown(campaignId),
-            ]);
+            if (Array.isArray(data?.encounterNpcs)) {
+              this.#inspectorDrawer.applyLiveEncounterNpcs(data.encounterNpcs);
+            }
+            if (!this.#isSoloCampaign()) {
+              await Promise.all([
+                this.#refreshFindings(campaignId),
+                this.#refreshMemory(campaignId),
+                this.#refreshRulings(campaignId),
+                this.#reloadBrainWhenShown(campaignId),
+              ]);
+            }
             break;
           }
         }

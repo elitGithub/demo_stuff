@@ -1,30 +1,155 @@
+import { FocusKeeper } from './FocusKeeper.mjs';
+
 export class CampaignModal {
+  static #CampaignType = Object.freeze({
+    Ensemble: 'ensemble',
+    Solo: 'solo',
+  });
+
+  static #CampaignTypeLabels = Object.freeze({
+    ensemble: 'Ensemble',
+    solo: 'Solo',
+  });
+
+  static #CampaignTypeOptions = Object.freeze([
+    Object.freeze({ value: CampaignModal.#CampaignType.Ensemble, label: 'Ensemble' }),
+    Object.freeze({ value: CampaignModal.#CampaignType.Solo, label: 'Solo' }),
+  ]);
+
+  static #ForcedRelationPresets = Object.freeze([
+    'Hostile',
+    'Friendly',
+    'Friendly + attracted to the player',
+    'Wary / guarded',
+  ]);
+
+  static #Defaults = Object.freeze({
+    PublicOdds: 8,
+    PrivateOdds: 30,
+    ScribeInterval: 10,
+    SoloScribeInterval: 0,
+    MaxForcedRelationLength: 200,
+    TitleRows: 3,
+    StyleRows: 2,
+  });
+
+  static #Ids = Object.freeze({
+    ModalTitle: 'campaign-modal-title',
+    TitleInput: 'campaign-title-input',
+    TypeSelect: 'campaign-type-select',
+    TypeBadge: 'campaign-type-badge',
+    PremiseInput: 'campaign-premise-input',
+    StyleInput: 'campaign-style-input',
+    ForcedRelationInput: 'campaign-forced-relation-input',
+    ForcedPresetPrefix: 'campaign-forced-preset-',
+    ForcedClearButton: 'campaign-forced-clear',
+    PublicOddsInput: 'campaign-public-odds-input',
+    PrivateOddsInput: 'campaign-private-odds-input',
+    ScribeIntervalInput: 'campaign-scribe-interval-input',
+    PlayerSelect: 'campaign-player-select',
+    BuilderButton: 'campaign-open-builder-btn',
+  });
+
+  static #Css = Object.freeze({
+    Backdrop: 'modal-backdrop',
+    Card: 'modal-card',
+    Header: 'modal-header',
+    Title: 'modal-title',
+    Body: 'modal-body',
+    Footer: 'modal-footer',
+    FooterActions: 'modal-footer-actions',
+    FieldGroup: 'field-group',
+    FieldLabel: 'field-label',
+    FieldControl: 'field-control',
+    RequiredMarker: 'required-marker',
+    GridTwo: 'form-grid-two',
+    AlertDanger: 'inline-alert is-danger',
+    TagPill: 'tag-pill',
+    PresetRow: 'preset-chip-row',
+    PresetChip: 'preset-chip',
+    PresetChipActive: 'preset-chip is-active',
+    ButtonPrimary: 'btn btn-primary',
+    ButtonPrimaryLoading: 'btn btn-primary is-loading',
+    ButtonSecondary: 'btn btn-secondary',
+    ButtonSecondaryCompact: 'btn btn-secondary btn-compact',
+    ButtonGhostCompact: 'btn btn-ghost btn-compact',
+    ButtonDanger: 'btn is-danger',
+  });
+
+  static #Text = Object.freeze({
+    NewTitle: 'New Campaign',
+    EditTitle: 'Edit Campaign',
+    OpenBuilder: 'Open Builder',
+    Close: 'Close',
+    Cancel: 'Cancel',
+    Save: 'Save',
+    Saving: 'Saving...',
+    Delete: 'Delete',
+    Clear: 'Clear',
+    TitleLabel: 'Title',
+    TitlePlaceholder: 'Campaign title',
+    TypeLabel: 'Campaign type',
+    PremiseLabel: 'Premise',
+    PremisePlaceholder: 'Setting, stakes, and starting situation',
+    StyleLabel: 'Style notes',
+    StylePlaceholder: 'Tone, prose pacing, and style instructions',
+    ForcedRelationLabel: 'Forced encounter relation',
+    ForcedRelationPlaceholder: 'Optional baseline attitude for new encounters',
+    PublicOddsLabel: 'Public odds (1/N, 0=off)',
+    PrivateOddsLabel: 'Private odds (1/N, 0=off)',
+    ScribeIntervalLabel: 'Scribe interval (0=manual)',
+    PlayerLabel: 'Player character',
+    PlayerNoneOption: '(None - Ensemble / Spectator)',
+  });
+
+  static #Errors = Object.freeze({
+    Options: 'CampaignModal options must be a plain object.',
+    ModalRoot: 'modalRoot element is required.',
+    Callbacks: 'onSave and onRequestDelete callbacks are required.',
+    OpenBuilder: 'onOpenBuilder must be null or a function.',
+    TitleRequired: 'Title is required.',
+    PublicOddsInvalid: 'Public encounter odds must be a non-negative integer.',
+    PrivateOddsInvalid: 'Private encounter odds must be a non-negative integer.',
+    ScribeIntervalInvalid: 'Scribe interval must be a non-negative integer.',
+    ForcedRelationLength: `Forced encounter relation must be at most ${CampaignModal.#Defaults.MaxForcedRelationLength} characters.`,
+    ForcedRelationChars: 'Forced encounter relation must not contain <, >, or control characters.',
+  });
+
+  static #DigitsPattern = /^\d+$/;
+  static #ForbiddenPattern = /[\p{Cc}<>]/u;
+  static #ScrollSelector = '.modal-card';
+
   #modalRoot;
   #documentRef;
   #onSave;
   #onRequestDelete;
+  #onOpenBuilder;
   #state = null;
   #keyHandler = null;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void}} options
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void, onOpenBuilder?: (() => void) | null}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-      throw new TypeError('CampaignModal options must be a plain object.');
+      throw new TypeError(CampaignModal.#Errors.Options);
     }
-    const { modalRoot, documentRef = null, onSave, onRequestDelete } = options;
+    const { modalRoot, documentRef = null, onSave, onRequestDelete, onOpenBuilder = null } = options;
     if (modalRoot === null || typeof modalRoot !== 'object') {
-      throw new TypeError('modalRoot element is required.');
+      throw new TypeError(CampaignModal.#Errors.ModalRoot);
     }
     if (typeof onSave !== 'function' || typeof onRequestDelete !== 'function') {
-      throw new TypeError('onSave and onRequestDelete callbacks are required.');
+      throw new TypeError(CampaignModal.#Errors.Callbacks);
+    }
+    if (onOpenBuilder !== null && typeof onOpenBuilder !== 'function') {
+      throw new TypeError(CampaignModal.#Errors.OpenBuilder);
     }
     this.#modalRoot = modalRoot;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSave = onSave;
     this.#onRequestDelete = onRequestDelete;
+    this.#onOpenBuilder = onOpenBuilder;
   }
 
   /**
@@ -34,22 +159,37 @@ export class CampaignModal {
   open({ campaign = null, settings = null, characters = [] } = {}) {
     this.close();
     const isEdit = campaign !== null && typeof campaign === 'object';
+    const campaignType = isEdit && campaign.campaignType === CampaignModal.#CampaignType.Solo
+      ? CampaignModal.#CampaignType.Solo
+      : CampaignModal.#CampaignType.Ensemble;
+    const defaultScribeInterval = String(settings?.scribeInterval ?? CampaignModal.#Defaults.ScribeInterval);
+    const initialScribeInterval = isEdit
+      ? String(campaign.scribeInterval ?? CampaignModal.#Defaults.ScribeInterval)
+      : (campaignType === CampaignModal.#CampaignType.Solo
+          ? String(CampaignModal.#Defaults.SoloScribeInterval)
+          : defaultScribeInterval);
+    const initialForcedRelation = isEdit && typeof campaign.encounterConfig?.forcedRelation === 'string'
+      ? campaign.encounterConfig.forcedRelation
+      : '';
+
     this.#state = {
       campaign: isEdit ? campaign : null,
       characters: Array.isArray(characters) ? characters.filter((entry) => !entry.archived) : [],
+      defaultScribeInterval,
+      originalForcedRelation: initialForcedRelation.trim(),
       values: {
+        campaignType,
         title: isEdit ? String(campaign.title ?? '') : '',
         premise: isEdit ? String(campaign.premise ?? '') : '',
         styleNotes: isEdit ? String(campaign.styleNotes ?? '') : '',
+        forcedRelation: initialForcedRelation,
         encounterPublicOdds: isEdit
-          ? String(campaign.encounterPublicOdds ?? 8)
-          : String(settings?.publicOdds ?? 8),
+          ? String(campaign.encounterPublicOdds ?? CampaignModal.#Defaults.PublicOdds)
+          : String(settings?.publicOdds ?? CampaignModal.#Defaults.PublicOdds),
         encounterPrivateOdds: isEdit
-          ? String(campaign.encounterPrivateOdds ?? 30)
-          : String(settings?.privateOdds ?? 30),
-        scribeInterval: isEdit
-          ? String(campaign.scribeInterval ?? 10)
-          : String(settings?.scribeInterval ?? 10),
+          ? String(campaign.encounterPrivateOdds ?? CampaignModal.#Defaults.PrivateOdds)
+          : String(settings?.privateOdds ?? CampaignModal.#Defaults.PrivateOdds),
+        scribeInterval: initialScribeInterval,
         playerCharacterId: isEdit && typeof campaign.playerCharacterId === 'string'
           ? campaign.playerCharacterId
           : '',
@@ -68,7 +208,7 @@ export class CampaignModal {
       this.#documentRef.addEventListener('keydown', this.#keyHandler);
     }
 
-    this.#render();
+    this.#render({ initialFocus: true });
   }
 
   /**
@@ -84,18 +224,39 @@ export class CampaignModal {
   }
 
   /**
+   * @param {{initialFocus?: boolean, returnFocusId?: string}} [options]
    * @returns {void}
    */
-  #render() {
+  #renderKeepingFocus({ initialFocus = false, returnFocusId = '' } = {}) {
+    if (this.#documentRef === null) {
+      return;
+    }
+    FocusKeeper.keep({
+      documentRef: this.#documentRef,
+      containerElement: this.#modalRoot,
+      scrollSelector: CampaignModal.#ScrollSelector,
+      renderFn: () => {
+        this.#render({ initialFocus });
+      },
+      returnFocusId,
+    });
+  }
+
+  /**
+   * @param {{initialFocus?: boolean}} [options]
+   * @returns {void}
+   */
+  #render({ initialFocus = false } = {}) {
     if (this.#state === null || this.#documentRef === null) {
       return;
     }
 
     const state = this.#state;
     const isEdit = state.campaign !== null;
+    const isSolo = state.values.campaignType === CampaignModal.#CampaignType.Solo;
 
     const backdrop = this.#documentRef.createElement('div');
-    backdrop.className = 'modal-backdrop';
+    backdrop.className = CampaignModal.#Css.Backdrop;
     backdrop.addEventListener('click', (event) => {
       if (event.target === backdrop && !state.busy) {
         this.close();
@@ -103,126 +264,230 @@ export class CampaignModal {
     });
 
     const card = this.#documentRef.createElement('form');
-    card.className = 'modal-card';
+    card.className = CampaignModal.#Css.Card;
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
-    card.setAttribute('aria-labelledby', 'campaign-modal-title');
+    card.setAttribute('aria-labelledby', CampaignModal.#Ids.ModalTitle);
     card.noValidate = true;
 
     const header = this.#documentRef.createElement('div');
-    header.className = 'modal-header';
+    header.className = CampaignModal.#Css.Header;
 
     const titleHeading = this.#documentRef.createElement('h2');
-    titleHeading.id = 'campaign-modal-title';
-    titleHeading.className = 'modal-title';
-    titleHeading.textContent = isEdit ? 'Edit Campaign' : 'New Campaign';
+    titleHeading.id = CampaignModal.#Ids.ModalTitle;
+    titleHeading.className = CampaignModal.#Css.Title;
+    titleHeading.textContent = isEdit ? CampaignModal.#Text.EditTitle : CampaignModal.#Text.NewTitle;
+
+    const headerActions = this.#documentRef.createElement('div');
+    headerActions.className = CampaignModal.#Css.FooterActions;
+
+    if (!isEdit && typeof this.#onOpenBuilder === 'function') {
+      const builderButton = this.#documentRef.createElement('button');
+      builderButton.id = CampaignModal.#Ids.BuilderButton;
+      builderButton.type = 'button';
+      builderButton.className = CampaignModal.#Css.ButtonSecondaryCompact;
+      builderButton.textContent = CampaignModal.#Text.OpenBuilder;
+      builderButton.disabled = state.busy;
+      builderButton.addEventListener('click', () => {
+        if (!state.busy) {
+          this.close();
+          this.#onOpenBuilder();
+        }
+      });
+      headerActions.append(builderButton);
+    }
 
     const closeButton = this.#documentRef.createElement('button');
     closeButton.type = 'button';
-    closeButton.className = 'btn btn-ghost btn-compact';
-    closeButton.textContent = 'Close';
+    closeButton.className = CampaignModal.#Css.ButtonGhostCompact;
+    closeButton.textContent = CampaignModal.#Text.Close;
     closeButton.disabled = state.busy;
     closeButton.addEventListener('click', () => {
       if (!state.busy) {
         this.close();
       }
     });
-    header.append(titleHeading, closeButton);
+    headerActions.append(closeButton);
+    header.append(titleHeading, headerActions);
 
     const body = this.#documentRef.createElement('div');
-    body.className = 'modal-body';
+    body.className = CampaignModal.#Css.Body;
+
+    if (isEdit) {
+      const typeGroup = this.#documentRef.createElement('div');
+      typeGroup.className = CampaignModal.#Css.FieldGroup;
+      const typeLabel = this.#documentRef.createElement('span');
+      typeLabel.className = CampaignModal.#Css.FieldLabel;
+      typeLabel.textContent = CampaignModal.#Text.TypeLabel;
+      const typeBadgeRow = this.#documentRef.createElement('div');
+      const typeBadge = this.#documentRef.createElement('span');
+      typeBadge.id = CampaignModal.#Ids.TypeBadge;
+      typeBadge.className = CampaignModal.#Css.TagPill;
+      typeBadge.textContent = CampaignModal.#CampaignTypeLabels[state.values.campaignType];
+      typeBadgeRow.append(typeBadge);
+      typeGroup.append(typeLabel, typeBadgeRow);
+      body.append(typeGroup);
+    } else {
+      const typeSelect = this.#documentRef.createElement('select');
+      typeSelect.id = CampaignModal.#Ids.TypeSelect;
+      typeSelect.className = CampaignModal.#Css.FieldControl;
+      typeSelect.disabled = state.busy;
+      for (const optionDef of CampaignModal.#CampaignTypeOptions) {
+        const optionEl = this.#documentRef.createElement('option');
+        optionEl.value = optionDef.value;
+        optionEl.textContent = optionDef.label;
+        typeSelect.append(optionEl);
+      }
+      typeSelect.value = state.values.campaignType;
+      typeSelect.addEventListener('change', () => {
+        state.values.campaignType = typeSelect.value;
+        state.values.scribeInterval = state.values.campaignType === CampaignModal.#CampaignType.Solo
+          ? String(CampaignModal.#Defaults.SoloScribeInterval)
+          : state.defaultScribeInterval;
+        this.#renderKeepingFocus({ returnFocusId: CampaignModal.#Ids.TypeSelect });
+      });
+      body.append(this.#createField(CampaignModal.#Text.TypeLabel, typeSelect));
+    }
 
     const titleInput = this.#documentRef.createElement('input');
-    titleInput.id = 'campaign-title-input';
+    titleInput.id = CampaignModal.#Ids.TitleInput;
     titleInput.type = 'text';
-    titleInput.className = 'field-control';
+    titleInput.className = CampaignModal.#Css.FieldControl;
     titleInput.required = true;
     titleInput.setAttribute('aria-required', 'true');
     titleInput.value = state.values.title;
     titleInput.disabled = state.busy;
-    titleInput.placeholder = 'Campaign title';
+    titleInput.placeholder = CampaignModal.#Text.TitlePlaceholder;
     titleInput.addEventListener('input', () => {
       state.values.title = titleInput.value;
     });
-    body.append(this.#createField('Title', titleInput, { required: true }));
+    body.append(this.#createField(CampaignModal.#Text.TitleLabel, titleInput, { required: true }));
 
     const premiseInput = this.#documentRef.createElement('textarea');
-    premiseInput.id = 'campaign-premise-input';
-    premiseInput.className = 'field-control';
-    premiseInput.rows = 3;
+    premiseInput.id = CampaignModal.#Ids.PremiseInput;
+    premiseInput.className = CampaignModal.#Css.FieldControl;
+    premiseInput.rows = CampaignModal.#Defaults.TitleRows;
     premiseInput.value = state.values.premise;
     premiseInput.disabled = state.busy;
-    premiseInput.placeholder = 'Setting, stakes, and starting situation';
+    premiseInput.placeholder = CampaignModal.#Text.PremisePlaceholder;
     premiseInput.addEventListener('input', () => {
       state.values.premise = premiseInput.value;
     });
-    body.append(this.#createField('Premise', premiseInput));
+    body.append(this.#createField(CampaignModal.#Text.PremiseLabel, premiseInput));
 
     const styleInput = this.#documentRef.createElement('textarea');
-    styleInput.id = 'campaign-style-input';
-    styleInput.className = 'field-control';
-    styleInput.rows = 2;
+    styleInput.id = CampaignModal.#Ids.StyleInput;
+    styleInput.className = CampaignModal.#Css.FieldControl;
+    styleInput.rows = CampaignModal.#Defaults.StyleRows;
     styleInput.value = state.values.styleNotes;
     styleInput.disabled = state.busy;
-    styleInput.placeholder = 'Tone, prose pacing, and style instructions';
+    styleInput.placeholder = CampaignModal.#Text.StylePlaceholder;
     styleInput.addEventListener('input', () => {
       state.values.styleNotes = styleInput.value;
     });
-    body.append(this.#createField('Style notes', styleInput));
+    body.append(this.#createField(CampaignModal.#Text.StyleLabel, styleInput));
+
+    const forcedInput = this.#documentRef.createElement('input');
+    forcedInput.id = CampaignModal.#Ids.ForcedRelationInput;
+    forcedInput.type = 'text';
+    forcedInput.className = CampaignModal.#Css.FieldControl;
+    forcedInput.maxLength = CampaignModal.#Defaults.MaxForcedRelationLength;
+    forcedInput.value = state.values.forcedRelation;
+    forcedInput.disabled = state.busy;
+    forcedInput.placeholder = CampaignModal.#Text.ForcedRelationPlaceholder;
+    forcedInput.addEventListener('input', () => {
+      state.values.forcedRelation = forcedInput.value;
+    });
+    const forcedField = this.#createField(CampaignModal.#Text.ForcedRelationLabel, forcedInput);
+
+    const presetRow = this.#documentRef.createElement('div');
+    presetRow.className = CampaignModal.#Css.PresetRow;
+    const trimmedCurrentPreset = state.values.forcedRelation.trim();
+    for (let presetIndex = 0; presetIndex < CampaignModal.#ForcedRelationPresets.length; presetIndex += 1) {
+      const presetText = CampaignModal.#ForcedRelationPresets[presetIndex];
+      const presetBtn = this.#documentRef.createElement('button');
+      presetBtn.id = `${CampaignModal.#Ids.ForcedPresetPrefix}${presetIndex}`;
+      presetBtn.type = 'button';
+      presetBtn.className = trimmedCurrentPreset === presetText
+        ? CampaignModal.#Css.PresetChipActive
+        : CampaignModal.#Css.PresetChip;
+      presetBtn.textContent = presetText;
+      presetBtn.disabled = state.busy;
+      presetBtn.addEventListener('click', () => {
+        state.values.forcedRelation = presetText;
+        this.#renderKeepingFocus({ returnFocusId: presetBtn.id });
+      });
+      presetRow.append(presetBtn);
+    }
+    const clearPresetBtn = this.#documentRef.createElement('button');
+    clearPresetBtn.id = CampaignModal.#Ids.ForcedClearButton;
+    clearPresetBtn.type = 'button';
+    clearPresetBtn.className = CampaignModal.#Css.PresetChip;
+    clearPresetBtn.textContent = CampaignModal.#Text.Clear;
+    clearPresetBtn.disabled = state.busy;
+    clearPresetBtn.addEventListener('click', () => {
+      state.values.forcedRelation = '';
+      this.#renderKeepingFocus({ returnFocusId: CampaignModal.#Ids.ForcedRelationInput });
+    });
+    presetRow.append(clearPresetBtn);
+    forcedField.append(presetRow);
+    body.append(forcedField);
 
     const oddsRow = this.#documentRef.createElement('div');
-    oddsRow.className = 'form-grid-two';
+    oddsRow.className = CampaignModal.#Css.GridTwo;
 
     const publicOddsInput = this.#documentRef.createElement('input');
-    publicOddsInput.id = 'campaign-public-odds-input';
+    publicOddsInput.id = CampaignModal.#Ids.PublicOddsInput;
     publicOddsInput.type = 'number';
     publicOddsInput.min = '0';
     publicOddsInput.step = '1';
-    publicOddsInput.className = 'field-control';
+    publicOddsInput.className = CampaignModal.#Css.FieldControl;
     publicOddsInput.value = state.values.encounterPublicOdds;
     publicOddsInput.disabled = state.busy;
     publicOddsInput.addEventListener('input', () => {
       state.values.encounterPublicOdds = publicOddsInput.value;
     });
-    oddsRow.append(this.#createField('Public odds (1/N, 0=off)', publicOddsInput));
+    oddsRow.append(this.#createField(CampaignModal.#Text.PublicOddsLabel, publicOddsInput));
 
     const privateOddsInput = this.#documentRef.createElement('input');
-    privateOddsInput.id = 'campaign-private-odds-input';
+    privateOddsInput.id = CampaignModal.#Ids.PrivateOddsInput;
     privateOddsInput.type = 'number';
     privateOddsInput.min = '0';
     privateOddsInput.step = '1';
-    privateOddsInput.className = 'field-control';
+    privateOddsInput.className = CampaignModal.#Css.FieldControl;
     privateOddsInput.value = state.values.encounterPrivateOdds;
     privateOddsInput.disabled = state.busy;
     privateOddsInput.addEventListener('input', () => {
       state.values.encounterPrivateOdds = privateOddsInput.value;
     });
-    oddsRow.append(this.#createField('Private odds (1/N, 0=off)', privateOddsInput));
+    oddsRow.append(this.#createField(CampaignModal.#Text.PrivateOddsLabel, privateOddsInput));
 
-    const scribeInput = this.#documentRef.createElement('input');
-    scribeInput.id = 'campaign-scribe-interval-input';
-    scribeInput.type = 'number';
-    scribeInput.min = '0';
-    scribeInput.step = '1';
-    scribeInput.className = 'field-control';
-    scribeInput.value = state.values.scribeInterval;
-    scribeInput.disabled = state.busy;
-    scribeInput.addEventListener('input', () => {
-      state.values.scribeInterval = scribeInput.value;
-    });
-    oddsRow.append(this.#createField('Scribe interval (0=manual)', scribeInput));
+    if (!isSolo) {
+      const scribeInput = this.#documentRef.createElement('input');
+      scribeInput.id = CampaignModal.#Ids.ScribeIntervalInput;
+      scribeInput.type = 'number';
+      scribeInput.min = '0';
+      scribeInput.step = '1';
+      scribeInput.className = CampaignModal.#Css.FieldControl;
+      scribeInput.value = state.values.scribeInterval;
+      scribeInput.disabled = state.busy;
+      scribeInput.addEventListener('input', () => {
+        state.values.scribeInterval = scribeInput.value;
+      });
+      oddsRow.append(this.#createField(CampaignModal.#Text.ScribeIntervalLabel, scribeInput));
+    }
 
     body.append(oddsRow);
 
     if (isEdit) {
       const playerSelect = this.#documentRef.createElement('select');
-      playerSelect.id = 'campaign-player-select';
-      playerSelect.className = 'field-control';
+      playerSelect.id = CampaignModal.#Ids.PlayerSelect;
+      playerSelect.className = CampaignModal.#Css.FieldControl;
       playerSelect.disabled = state.busy;
 
       const noneOption = this.#documentRef.createElement('option');
       noneOption.value = '';
-      noneOption.textContent = '(None - Ensemble / Spectator)';
+      noneOption.textContent = CampaignModal.#Text.PlayerNoneOption;
       playerSelect.append(noneOption);
 
       for (const character of state.characters) {
@@ -235,25 +500,25 @@ export class CampaignModal {
       playerSelect.addEventListener('change', () => {
         state.values.playerCharacterId = playerSelect.value;
       });
-      body.append(this.#createField('Player character', playerSelect));
+      body.append(this.#createField(CampaignModal.#Text.PlayerLabel, playerSelect));
     }
 
     if (state.errorMessage.length > 0) {
       const errorBox = this.#documentRef.createElement('div');
-      errorBox.className = 'inline-alert is-danger';
+      errorBox.className = CampaignModal.#Css.AlertDanger;
       errorBox.setAttribute('role', 'alert');
       errorBox.textContent = state.errorMessage;
       body.append(errorBox);
     }
 
     const footer = this.#documentRef.createElement('div');
-    footer.className = 'modal-footer';
+    footer.className = CampaignModal.#Css.Footer;
 
     if (isEdit) {
       const deleteButton = this.#documentRef.createElement('button');
       deleteButton.type = 'button';
-      deleteButton.className = 'btn is-danger';
-      deleteButton.textContent = 'Delete';
+      deleteButton.className = CampaignModal.#Css.ButtonDanger;
+      deleteButton.textContent = CampaignModal.#Text.Delete;
       deleteButton.disabled = state.busy;
       deleteButton.addEventListener('click', () => {
         if (!state.busy && state.campaign !== null) {
@@ -266,12 +531,12 @@ export class CampaignModal {
     }
 
     const rightActions = this.#documentRef.createElement('div');
-    rightActions.className = 'modal-footer-actions';
+    rightActions.className = CampaignModal.#Css.FooterActions;
 
     const cancelButton = this.#documentRef.createElement('button');
     cancelButton.type = 'button';
-    cancelButton.className = 'btn btn-secondary';
-    cancelButton.textContent = 'Cancel';
+    cancelButton.className = CampaignModal.#Css.ButtonSecondary;
+    cancelButton.textContent = CampaignModal.#Text.Cancel;
     cancelButton.disabled = state.busy;
     cancelButton.addEventListener('click', () => {
       if (!state.busy) {
@@ -281,8 +546,8 @@ export class CampaignModal {
 
     const saveButton = this.#documentRef.createElement('button');
     saveButton.type = 'submit';
-    saveButton.className = state.busy ? 'btn btn-primary is-loading' : 'btn btn-primary';
-    saveButton.textContent = state.busy ? 'Saving...' : 'Save';
+    saveButton.className = state.busy ? CampaignModal.#Css.ButtonPrimaryLoading : CampaignModal.#Css.ButtonPrimary;
+    saveButton.textContent = state.busy ? CampaignModal.#Text.Saving : CampaignModal.#Text.Save;
     saveButton.disabled = state.busy;
 
     rightActions.append(cancelButton, saveButton);
@@ -296,28 +561,60 @@ export class CampaignModal {
 
       const trimmedTitle = state.values.title.trim();
       if (trimmedTitle.length === 0) {
-        state.errorMessage = 'Title is required.';
-        this.#render();
+        state.errorMessage = CampaignModal.#Errors.TitleRequired;
+        this.#renderKeepingFocus();
+        return;
+      }
+
+      if (CampaignModal.#ForbiddenPattern.test(state.values.forcedRelation)) {
+        state.errorMessage = CampaignModal.#Errors.ForcedRelationChars;
+        this.#renderKeepingFocus();
+        return;
+      }
+      const trimmedForcedRelation = state.values.forcedRelation.trim();
+      if (Array.from(trimmedForcedRelation).length > CampaignModal.#Defaults.MaxForcedRelationLength) {
+        state.errorMessage = CampaignModal.#Errors.ForcedRelationLength;
+        this.#renderKeepingFocus();
         return;
       }
 
       const publicOdds = Number.parseInt(state.values.encounterPublicOdds, 10);
       const privateOdds = Number.parseInt(state.values.encounterPrivateOdds, 10);
-      const scribeInterval = Number.parseInt(state.values.scribeInterval, 10);
-      if (!/^\d+$/.test(state.values.encounterPublicOdds.trim()) || !Number.isSafeInteger(publicOdds) || publicOdds < 0) {
-        state.errorMessage = 'Public encounter odds must be a non-negative integer.';
-        this.#render();
+      if (
+        !CampaignModal.#DigitsPattern.test(state.values.encounterPublicOdds.trim()) ||
+        !Number.isSafeInteger(publicOdds) ||
+        publicOdds < 0
+      ) {
+        state.errorMessage = CampaignModal.#Errors.PublicOddsInvalid;
+        this.#renderKeepingFocus();
         return;
       }
-      if (!/^\d+$/.test(state.values.encounterPrivateOdds.trim()) || !Number.isSafeInteger(privateOdds) || privateOdds < 0) {
-        state.errorMessage = 'Private encounter odds must be a non-negative integer.';
-        this.#render();
+      if (
+        !CampaignModal.#DigitsPattern.test(state.values.encounterPrivateOdds.trim()) ||
+        !Number.isSafeInteger(privateOdds) ||
+        privateOdds < 0
+      ) {
+        state.errorMessage = CampaignModal.#Errors.PrivateOddsInvalid;
+        this.#renderKeepingFocus();
         return;
       }
-      if (!/^\d+$/.test(state.values.scribeInterval.trim()) || !Number.isSafeInteger(scribeInterval) || scribeInterval < 0) {
-        state.errorMessage = 'Scribe interval must be a non-negative integer.';
-        this.#render();
-        return;
+
+      let scribeInterval = CampaignModal.#Defaults.SoloScribeInterval;
+      if (isSolo) {
+        scribeInterval = isEdit
+          ? Number(state.values.scribeInterval)
+          : CampaignModal.#Defaults.SoloScribeInterval;
+      } else {
+        scribeInterval = Number.parseInt(state.values.scribeInterval, 10);
+        if (
+          !CampaignModal.#DigitsPattern.test(state.values.scribeInterval.trim()) ||
+          !Number.isSafeInteger(scribeInterval) ||
+          scribeInterval < 0
+        ) {
+          state.errorMessage = CampaignModal.#Errors.ScribeIntervalInvalid;
+          this.#renderKeepingFocus();
+          return;
+        }
       }
 
       const payload = {
@@ -328,13 +625,24 @@ export class CampaignModal {
         encounterPrivateOdds: privateOdds,
         scribeInterval,
       };
-      if (isEdit) {
+      if (!isEdit) {
+        payload.campaignType = state.values.campaignType;
+        if (trimmedForcedRelation.length > 0) {
+          payload.encounterConfig = { forcedRelation: trimmedForcedRelation };
+        }
+      } else {
         payload.playerCharacterId = state.values.playerCharacterId.length > 0 ? state.values.playerCharacterId : null;
+        if (trimmedForcedRelation !== state.originalForcedRelation) {
+          const existingConfig = state.campaign.encounterConfig;
+          payload.encounterConfig = existingConfig !== null && typeof existingConfig === 'object'
+            ? { ...existingConfig, forcedRelation: trimmedForcedRelation }
+            : { forcedRelation: trimmedForcedRelation };
+        }
       }
 
       state.busy = true;
       state.errorMessage = '';
-      this.#render();
+      this.#renderKeepingFocus();
       try {
         await this.#onSave(payload, state.campaign);
         this.close();
@@ -342,7 +650,7 @@ export class CampaignModal {
         if (this.#state === state) {
           state.busy = false;
           state.errorMessage = saveError instanceof Error ? saveError.message : String(saveError);
-          this.#render();
+          this.#renderKeepingFocus();
         }
       }
     });
@@ -351,7 +659,7 @@ export class CampaignModal {
     backdrop.append(card);
     this.#modalRoot.replaceChildren(backdrop);
 
-    if (!state.busy && typeof titleInput.focus === 'function') {
+    if (initialFocus && !state.busy && typeof titleInput.focus === 'function') {
       titleInput.focus();
     }
   }
@@ -364,10 +672,10 @@ export class CampaignModal {
    */
   #createField(labelText, controlElement, { required = false } = {}) {
     const group = this.#documentRef.createElement('div');
-    group.className = 'field-group';
+    group.className = CampaignModal.#Css.FieldGroup;
 
     const label = this.#documentRef.createElement('label');
-    label.className = 'field-label';
+    label.className = CampaignModal.#Css.FieldLabel;
     if (typeof controlElement.id === 'string' && controlElement.id.length > 0) {
       label.setAttribute('for', controlElement.id);
     }
@@ -375,7 +683,7 @@ export class CampaignModal {
 
     if (required) {
       const marker = this.#documentRef.createElement('span');
-      marker.className = 'required-marker';
+      marker.className = CampaignModal.#Css.RequiredMarker;
       marker.setAttribute('aria-hidden', 'true');
       marker.textContent = '*';
       label.append(marker);

@@ -1,20 +1,36 @@
 import { BrainTab } from './BrainTab.mjs';
+import { EncountersTab } from './EncountersTab.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { GlossaryTab } from './GlossaryTab.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 
 export class InspectorDrawer {
   static #SceneTabId = 'scene';
+  static #EncountersTabId = 'encounters';
+  static #GlossaryTabId = 'glossary';
   static #BrainTabId = 'brain';
   static #BrainStopId = 'brain-stop';
   static #SettingsTabId = 'settings';
+  static #SoloCampaignType = 'solo';
   static #BrainNoCampaignMessage = 'Select or create a campaign to see its brain.';
+  static #GlossaryNoCampaignMessage = 'Select or create a campaign to manage glossary entries.';
+  static #EncountersNoCampaignMessage = 'Select or create a solo campaign to manage encounters.';
 
-  static #Tabs = Object.freeze([
+  static #EnsembleTabs = Object.freeze([
     { id: InspectorDrawer.#SceneTabId, label: 'Scene' },
     { id: 'cast', label: 'Cast' },
+    { id: InspectorDrawer.#GlossaryTabId, label: 'Glossary' },
     { id: 'memory', label: 'Memory' },
     { id: 'findings', label: 'Findings' },
     { id: InspectorDrawer.#BrainTabId, label: 'Brain' },
+    { id: InspectorDrawer.#SettingsTabId, label: 'Settings' },
+  ]);
+
+  static #SoloTabs = Object.freeze([
+    { id: InspectorDrawer.#SceneTabId, label: 'Scene' },
+    { id: InspectorDrawer.#EncountersTabId, label: 'Encounters' },
+    { id: InspectorDrawer.#GlossaryTabId, label: 'Glossary' },
+    { id: 'cast', label: 'Cast' },
     { id: InspectorDrawer.#SettingsTabId, label: 'Settings' },
   ]);
 
@@ -117,6 +133,8 @@ export class InspectorDrawer {
   #callbacks;
   #firstWarningElement = null;
   #brainTab;
+  #glossaryTab;
+  #encountersTab;
   #brainWaiting = 0;
 
   #isOpen = false;
@@ -265,6 +283,32 @@ export class InspectorDrawer {
         }
       },
     });
+    this.#glossaryTab = new GlossaryTab({
+      documentRef: this.#documentRef,
+      callbacks: this.#callbacks,
+      /**
+       * @param {string} [focusId]
+       * @returns {void}
+       */
+      requestRender: (focusId = '') => {
+        if (this.#activeTab === InspectorDrawer.#GlossaryTabId) {
+          this.#renderKeepingFocus(focusId);
+        }
+      },
+    });
+    this.#encountersTab = new EncountersTab({
+      documentRef: this.#documentRef,
+      callbacks: this.#callbacks,
+      /**
+       * @param {string} [focusId]
+       * @returns {void}
+       */
+      requestRender: (focusId = '') => {
+        if (this.#activeTab === InspectorDrawer.#EncountersTabId) {
+          this.#renderKeepingFocus(focusId);
+        }
+      },
+    });
 
     this.#backdropElement.addEventListener('click', () => {
       this.setOpen(false);
@@ -324,7 +368,7 @@ export class InspectorDrawer {
    * @returns {void}
    */
   setTab(tabId) {
-    if (!InspectorDrawer.#Tabs.some((tab) => tab.id === tabId)) {
+    if (!this.#tabsForCampaign().some((tab) => tab.id === tabId)) {
       return;
     }
     this.#activeTab = tabId;
@@ -339,13 +383,17 @@ export class InspectorDrawer {
 
   /**
    * @param {object | null} campaign
-   * @param {{resetDraft?: boolean}} [options]
+   * @param {{resetDraft?: boolean, skipEncounterLoad?: boolean}} [options]
    * @returns {void}
    */
-  setCampaign(campaign, { resetDraft = true } = {}) {
+  setCampaign(campaign, { resetDraft = true, skipEncounterLoad = false } = {}) {
     const previousId = this.#campaign?.id ?? null;
     this.#campaign = campaign;
     const nextId = campaign?.id ?? null;
+    const allowedTabs = this.#tabsForCampaign(campaign);
+    if (!allowedTabs.some((tab) => tab.id === this.#activeTab)) {
+      this.#activeTab = InspectorDrawer.#SceneTabId;
+    }
     if (resetDraft || previousId !== nextId) {
       const scene = campaign?.sceneState ?? null;
       this.#sceneDraft = {
@@ -356,6 +404,7 @@ export class InspectorDrawer {
       };
       this.#sceneError = '';
     }
+    this.#encountersTab.setCampaign(campaign, { resetDraft });
     if (previousId !== nextId) {
       this.#sceneStyleRequestSeq += 1;
       this.#presenceRequestSeq += 1;
@@ -378,9 +427,19 @@ export class InspectorDrawer {
       this.#castData.loadingMore = false;
       this.#castData.error = '';
       this.#walkOnDraft = '';
+      this.#memoryData.items = [];
+      this.#memoryData.total = 0;
+      this.#memoryData.nextCursor = null;
+      this.#memoryData.dirty = false;
       this.#memoryData.loading = false;
       this.#memoryData.loadingMore = false;
+      this.#findingsData.items = [];
+      this.#findingsData.total = 0;
+      this.#findingsData.nextCursor = null;
       this.#findingsData.loadingMore = false;
+      this.#findingsData.rulingsItems = [];
+      this.#findingsData.rulingsTotal = 0;
+      this.#findingsData.rulingsNextCursor = null;
       this.#findingsData.rulingsLoadingMore = false;
       this.#memoryData.tellInstruction = '';
       this.#memoryData.tellPreview = null;
@@ -394,12 +453,22 @@ export class InspectorDrawer {
       this.#findingsData.error = '';
       this.#brainWaiting = 0;
       this.#brainTab.setCampaign(nextId);
-      if (
-        this.#activeTab === InspectorDrawer.#BrainTabId &&
-        nextId !== null &&
-        typeof this.#callbacks.onLoadBrain === 'function'
-      ) {
-        void this.#callbacks.onLoadBrain();
+      this.#glossaryTab.setCampaign(nextId);
+      if (nextId !== null) {
+        if (this.#activeTab === InspectorDrawer.#BrainTabId && typeof this.#callbacks.onLoadBrain === 'function') {
+          void this.#callbacks.onLoadBrain();
+        } else if (
+          this.#activeTab === InspectorDrawer.#GlossaryTabId &&
+          typeof this.#callbacks.onLoadGlossary === 'function'
+        ) {
+          void this.#callbacks.onLoadGlossary({ query: '', after: null, append: false });
+        } else if (
+          !skipEncounterLoad &&
+          this.#activeTab === InspectorDrawer.#EncountersTabId &&
+          typeof this.#callbacks.onLoadEncounterNpcs === 'function'
+        ) {
+          void this.#callbacks.onLoadEncounterNpcs();
+        }
       }
     }
     if (this.#documentRef !== null) {
@@ -514,6 +583,70 @@ export class InspectorDrawer {
     this.#findingsData.rulingsNextCursor = page.nextCursor ?? null;
     this.#findingsData.rulingsLoadingMore = false;
     this.render();
+  }
+
+  /**
+   * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
+   * @param {{append?: boolean, query?: string}} [options]
+   * @returns {void}
+   */
+  setGlossaryPage(page, options) {
+    this.#glossaryTab.setPage(page, options);
+  }
+
+  /**
+   * @param {boolean} isLoading
+   * @returns {void}
+   */
+  setGlossaryLoading(isLoading) {
+    this.#glossaryTab.setLoading(isLoading);
+  }
+
+  /**
+   * @param {string} message
+   * @returns {void}
+   */
+  setGlossaryError(message) {
+    this.#glossaryTab.setError(message);
+  }
+
+  /**
+   * @returns {string}
+   */
+  getGlossaryQuery() {
+    return this.#glossaryTab.getQuery();
+  }
+
+  /**
+   * @param {{activePage?: {items: Array<object>, total: number, nextCursor: string | null} | null, pastPage?: {items: Array<object>, total: number, nextCursor: string | null} | null, appendActive?: boolean, appendPast?: boolean}} [options]
+   * @returns {void}
+   */
+  setEncounterNpcsPages(options) {
+    this.#encountersTab.setNpcsPages(options);
+  }
+
+  /**
+   * @param {{active?: boolean | null, past?: boolean | null}} [options]
+   * @returns {void}
+   */
+  setEncountersLoading(options) {
+    this.#encountersTab.setLoading(options);
+  }
+
+  /**
+   * @param {string} message
+   * @returns {void}
+   */
+  setEncountersError(message) {
+    this.#encountersTab.setError(message);
+  }
+
+  /**
+   * @param {Array<object>} npcs
+   * @returns {void}
+   */
+  applyLiveEncounterNpcs(npcs) {
+    this.#encountersTab.applyLiveNpcs(npcs);
   }
 
   /**
@@ -692,7 +825,7 @@ export class InspectorDrawer {
     tabBar.className = 'drawer-tabs';
     tabBar.setAttribute('role', 'tablist');
 
-    for (const tab of InspectorDrawer.#Tabs) {
+    for (const tab of this.#tabsForCampaign()) {
       const isSelected = this.#activeTab === tab.id;
       const tabButton = this.#documentRef.createElement('button');
       tabButton.id = `${InspectorDrawer.#TabButtonIdPrefix}${tab.id}`;
@@ -982,7 +1115,8 @@ export class InspectorDrawer {
         styleSection.append(this.#buildField('Scene style', styleSelect));
         body.append(styleSection);
 
-        const presenceSection = this.#documentRef.createElement('section');
+        if (this.#campaign.campaignType !== InspectorDrawer.#SoloCampaignType) {
+          const presenceSection = this.#documentRef.createElement('section');
         presenceSection.className = 'inspector-section';
         const presenceHead = this.#documentRef.createElement('div');
         presenceHead.className = 'section-header';
@@ -1266,6 +1400,25 @@ export class InspectorDrawer {
         });
         walkOnSection.append(addWalkOnForm);
         body.append(walkOnSection);
+        }
+        break;
+      }
+
+      case InspectorDrawer.#GlossaryTabId: {
+        if (this.#campaign === null) {
+          body.append(this.#buildAlert(InspectorDrawer.#GlossaryNoCampaignMessage, 'info'));
+          break;
+        }
+        body.append(this.#glossaryTab.build());
+        break;
+      }
+
+      case InspectorDrawer.#EncountersTabId: {
+        if (this.#campaign === null) {
+          body.append(this.#buildAlert(InspectorDrawer.#EncountersNoCampaignMessage, 'info'));
+          break;
+        }
+        body.append(this.#encountersTab.build());
         break;
       }
 
@@ -2725,6 +2878,16 @@ export class InspectorDrawer {
     }
 
     this.#drawerElement.replaceChildren(header, tabBar, body);
+  }
+
+  /**
+   * @param {object | null} [campaign]
+   * @returns {ReadonlyArray<{id: string, label: string}>}
+   */
+  #tabsForCampaign(campaign = this.#campaign) {
+    return campaign !== null && campaign.campaignType === InspectorDrawer.#SoloCampaignType
+      ? InspectorDrawer.#SoloTabs
+      : InspectorDrawer.#EnsembleTabs;
   }
 
   /**

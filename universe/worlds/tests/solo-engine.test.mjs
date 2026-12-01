@@ -34,12 +34,32 @@ const Fixture = Object.freeze({
   UnknownCampaignTypePattern: /Unknown CampaignType/,
   InvalidEncounterRollValues: Object.freeze([undefined, 7, true, Object.freeze({}), Object.freeze([])]),
   EncounterRollFieldsPattern: /targetKind and stance as a string or null/,
+  EncounterRollPlausibilityPattern: /boolean plausibilityRequired field/,
+  EncounterRollSlotsPattern: /Solo encounterRoll must include a slots array/,
+  EncounterConfigPattern: /encounterConfig must be a plain object/,
+  PlausibilityRequiredJson: '"plausibilityRequired":true',
+  InvalidSlotsValues: Object.freeze([Object.freeze({}), 'slots', 7, null]),
   EncounterRollIdle: Object.freeze({
     triggered: false,
     forced: false,
     plausibilityRequired: false,
     targetKind: null,
     stance: null,
+    slots: Object.freeze([]),
+  }),
+  EncounterRollNoSlots: Object.freeze({
+    triggered: false,
+    forced: false,
+    plausibilityRequired: false,
+    targetKind: null,
+    stance: null,
+  }),
+  EncounterRollMissingPlausibility: Object.freeze({
+    triggered: false,
+    forced: false,
+    targetKind: null,
+    stance: null,
+    slots: Object.freeze([]),
   }),
   EncounterRollMissingTargetKind: Object.freeze({
     triggered: false,
@@ -559,6 +579,44 @@ function createSoloWorld({
     throwingScribe,
     throwingPedant,
   };
+}
+
+/**
+ * @returns {{store: SqliteStore, campaign: object, player: object}}
+ * @throws {Error}
+ */
+function createEnsembleWorld() {
+  const store = new SqliteStore(Fixture.MemoryDbPath);
+  const campaign = store.createCampaign({
+    title: Fixture.EnsembleCampaignTitle,
+    campaignType: CampaignType.Ensemble,
+    premise: Fixture.CampaignPremise,
+    styleNotes: Fixture.CampaignStyleNotes,
+    sceneState: {
+      sceneNumber: 1,
+      day: 1,
+      timeLabel: Fixture.TimeMorning,
+      location: Fixture.LocationNorthGate,
+      sceneType: SceneType.Public,
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      activeWalkOns: [],
+    },
+  });
+  const player = store.createCharacter(campaign.id, {
+    slug: Fixture.PlayerSlug,
+    name: Fixture.PlayerName,
+    isPlayer: true,
+    tier: CharacterTier.Main,
+  });
+  store.updateCampaign(campaign.id, {
+    sceneState: {
+      ...store.getCampaign(campaign.id).sceneState,
+      presentIds: [player.id],
+    },
+  });
+  return { store, campaign: store.getCampaign(campaign.id), player };
 }
 
 /**
@@ -1787,6 +1845,125 @@ describe('Director required campaign and encounter roll fields', () => {
       assert.equal(nullRollLine.includes(Fixture.StanceNullJson), true);
       assert.deepEqual(JSON.parse(nullRollLine), { ...Fixture.EncounterRollIdle, slots: [] });
       assert.deepEqual(JSON.parse(stringRollLine), { ...stringRoll, slots: [] });
+    } finally {
+      store.close();
+    }
+  });
+
+  it('renders plausibilityRequired true unchanged in the solo ENCOUNTER ROLL section', async () => {
+    const { store, campaign, player } = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([{ text: Fixture.UntaggedDirectorMiss }], store);
+      const plausibleRoll = { ...Fixture.EncounterRollIdle, triggered: true, plausibilityRequired: true };
+
+      await Director.planTurn(buildSoloPlanTurnOptions({ campaign, player, client }, { encounterRoll: plausibleRoll }));
+
+      assert.equal(calls.length, 1);
+      const userPrompt = calls[0].payload.messages[1].content;
+      const sectionStart = userPrompt.indexOf(Fixture.EncounterRollHeader);
+      assert.notEqual(sectionStart, -1);
+      const sectionBody = userPrompt.slice(sectionStart + Fixture.EncounterRollHeader.length);
+      const rollLine = sectionBody.split(Fixture.LineSeparator)[1];
+      assert.equal(rollLine.includes(Fixture.PlausibilityRequiredJson), true);
+      assert.deepEqual(JSON.parse(rollLine), { ...plausibleRoll, slots: [] });
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects a solo campaign without encounterConfig instead of defaulting, before any model call', async () => {
+    const { store, campaign, player } = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([], store);
+      const campaignWithoutConfig = { ...campaign };
+      delete campaignWithoutConfig.encounterConfig;
+
+      await assert.rejects(
+        () => Director.planTurn(buildSoloPlanTurnOptions({ campaign: campaignWithoutConfig, player, client })),
+        { name: TypeError.name, message: Fixture.EncounterConfigPattern },
+      );
+      assert.equal(calls.length, 0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects an encounterRoll whose plausibilityRequired is missing or not a boolean, for solo and ensemble, before any model call', async () => {
+    const soloWorld = createSoloWorld();
+    const ensembleWorld = createEnsembleWorld();
+    try {
+      const rejectionShape = { name: TypeError.name, message: Fixture.EncounterRollPlausibilityPattern };
+      const invalidRolls = [
+        Fixture.EncounterRollMissingPlausibility,
+        { ...Fixture.EncounterRollIdle, plausibilityRequired: Fixture.InvalidBooleanFlag },
+      ];
+
+      for (const world of [soloWorld, ensembleWorld]) {
+        const { client, calls } = createScriptedOpenRouterClient([], world.store);
+        for (const invalidRoll of invalidRolls) {
+          await assert.rejects(
+            () => Director.planTurn(buildSoloPlanTurnOptions(
+              { campaign: world.campaign, player: world.player, client },
+              { encounterRoll: invalidRoll },
+            )),
+            rejectionShape,
+          );
+        }
+        assert.equal(calls.length, 0);
+      }
+    } finally {
+      soloWorld.store.close();
+      ensembleWorld.store.close();
+    }
+  });
+
+  it('rejects a solo encounterRoll whose slots is missing or not an array, before any model call', async () => {
+    const { store, campaign, player } = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([], store);
+      const invalidRolls = [
+        Fixture.EncounterRollNoSlots,
+        ...Fixture.InvalidSlotsValues.map((invalidValue) => ({
+          ...Fixture.EncounterRollIdle,
+          slots: invalidValue,
+        })),
+      ];
+
+      for (const invalidRoll of invalidRolls) {
+        await assert.rejects(
+          () => Director.planTurn(buildSoloPlanTurnOptions({ campaign, player, client }, { encounterRoll: invalidRoll })),
+          { name: TypeError.name, message: Fixture.EncounterRollSlotsPattern },
+        );
+      }
+      assert.equal(calls.length, 0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('accepts an ensemble encounterRoll without slots', async () => {
+    const { store, campaign, player } = createEnsembleWorld();
+    try {
+      const ensembleDirectorReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        `<present>${Fixture.PlayerSlug}</present>`,
+        Fixture.RemoteEmptyTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirEnsemble}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+      const { client, calls } = createScriptedOpenRouterClient([{ text: ensembleDirectorReply }], store);
+
+      const result = await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign, player, client },
+        { encounterRoll: Fixture.EncounterRollNoSlots },
+      ));
+
+      assert.equal(calls.length, 1);
+      assert.notEqual(result.plan, undefined);
     } finally {
       store.close();
     }

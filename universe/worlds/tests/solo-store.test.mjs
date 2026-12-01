@@ -288,6 +288,11 @@ describe('EncounterConfig validation and serialization', () => {
     assert.equal(config.regionNotes, 'Border keep along the salt road.');
   });
 
+  it('rejects fromObject and the constructor called without an argument instead of defaulting to empty', () => {
+    assert.throws(() => EncounterConfig.fromObject(), TypeError);
+    assert.throws(() => new EncounterConfig(), TypeError);
+  });
+
   it('rejects non-plain objects, bad weights, duplicates, tag/control chars, and out-of-range bounds', () => {
     assert.throws(() => EncounterConfig.fromObject(null), TypeError);
     assert.throws(() => EncounterConfig.fromObject([]), TypeError);

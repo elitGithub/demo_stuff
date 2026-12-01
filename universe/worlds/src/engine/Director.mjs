@@ -268,7 +268,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, userText: string, narrationText?: string | null, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: object | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, userText: string, narrationText?: string | null, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -291,7 +291,6 @@ export class Director {
       openThreadTitles = [],
       glossaryEntries = [],
       encounterNpcs = [],
-      encounterConfig = null,
       priorSituation = settings.EmptyText,
       model,
       client,
@@ -354,6 +353,9 @@ export class Director {
     ) {
       throw new TypeError('encounterRoll must include targetKind and stance as a string or null.');
     }
+    if (typeof encounterRoll.plausibilityRequired !== 'boolean') {
+      throw new TypeError('encounterRoll must include a boolean plausibilityRequired field.');
+    }
     if (!Array.isArray(openThreadTitles)) {
       throw new TypeError('openThreadTitles must be an array.');
     }
@@ -407,6 +409,9 @@ export class Director {
 
     const profile = CampaignTypeProfile.for(campaign.campaignType);
     const isSolo = profile.usesEncounterNpcs;
+    if (isSolo && !Array.isArray(encounterRoll.slots)) {
+      throw new TypeError('Solo encounterRoll must include a slots array.');
+    }
 
     if (signal !== null && signal.aborted) {
       const abortError = new Error(settings.AbortMessage);
@@ -551,8 +556,7 @@ export class Director {
         ? campaign.styleNotes.trim()
         : settings.NoneLabel;
       const playerSummaryText = Director.formatPlayerSummary(playerChar);
-      const rawEncounterConfig = encounterConfig !== null ? encounterConfig : campaign.encounterConfig;
-      const normalizedEncounterConfig = EncounterConfig.fromObject(rawEncounterConfig).toObject();
+      const normalizedEncounterConfig = EncounterConfig.fromObject(campaign.encounterConfig).toObject();
       const soloSceneStatePayload = {
         sceneNumber: preState.sceneNumber,
         day: preState.day,
@@ -577,10 +581,10 @@ export class Director {
         `ENCOUNTER ROLL:\n${JSON.stringify({
           triggered: encounterRoll.triggered,
           forced: encounterRoll.forced,
-          plausibilityRequired: encounterRoll.plausibilityRequired === true,
+          plausibilityRequired: encounterRoll.plausibilityRequired,
           targetKind: encounterRoll.targetKind,
           stance: encounterRoll.stance,
-          slots: Array.isArray(encounterRoll.slots) ? encounterRoll.slots : [],
+          slots: encounterRoll.slots,
         })}`,
         `CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`,
       ];
@@ -782,8 +786,8 @@ export class Director {
           triggered: encounterRoll.triggered,
           forced: encounterRoll.forced,
           plausibilityRequired: encounterRoll.plausibilityRequired,
-          targetKind: encounterRoll.targetKind ?? null,
-          stance: encounterRoll.stance ?? null,
+          targetKind: encounterRoll.targetKind,
+          stance: encounterRoll.stance,
           absentCastCandidates: absentNonPlayerCast,
         })}`,
         `CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`,
@@ -1363,7 +1367,7 @@ export class Director {
     } else if (!encounterRoll.triggered) {
       encounterAccepted = false;
       encounterBrief = settings.EmptyText;
-    } else if (encounterRoll.plausibilityRequired === true) {
+    } else if (encounterRoll.plausibilityRequired) {
       encounterAccepted = parsedAccepted;
       encounterBrief = encounterAccepted
         ? (rawEncounterBrief.length > 0 ? rawEncounterBrief : defaultEncounterBrief)

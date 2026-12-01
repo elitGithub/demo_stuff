@@ -25,10 +25,10 @@ export class EncounterConfig {
   });
 
   /**
-   * @param {Record<string, unknown>} [raw]
+   * @param {Record<string, unknown>} raw
    * @throws {TypeError | RangeError}
    */
-  constructor(raw = {}) {
+  constructor(raw) {
     const settings = EncounterConfig.Settings;
     if (!EncounterConfig.isPlainObject(raw)) {
       throw new TypeError('encounterConfig must be a plain object.');
@@ -175,11 +175,11 @@ export class EncounterConfig {
   }
 
   /**
-   * @param {unknown} [raw]
+   * @param {unknown} raw
    * @returns {EncounterConfig}
    * @throws {TypeError | RangeError}
    */
-  static fromObject(raw = {}) {
+  static fromObject(raw) {
     if (raw instanceof EncounterConfig) {
       return raw;
     }

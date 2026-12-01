@@ -962,7 +962,6 @@ export class TurnEngine {
       openThreadTitles,
       glossaryEntries,
       encounterNpcs: preEncounterNpcs,
-      encounterConfig: profile.usesEncounterNpcs ? campaign.encounterConfig : null,
       priorSituation,
       model: directorModel,
       client: this.#client,

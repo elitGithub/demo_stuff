@@ -23,14 +23,14 @@ The index of demos is in `README.md`. Each demo has its own README or DEMO.md wi
 
 ## How work is run
 
-When an instruction names an Anthropic model, use a native OpenAI/ChatGPT model of comparable capability for that role. This applies to implementers and reviewers across all demos.
+Every subagent, implementer and reviewer alike, uses the smallest model that keeps quality without damaging it.
 
 1. **Brainstorm first**, one question at a time, until the operator has decided the forks. The operator decides; the assistant proposes argued options and settles nothing on its own.
 2. **Design document** at `<demo>/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, checked by a fresh reviewer reading as a builder, then approved by the operator.
 3. **Plan** at `<demo>/docs/superpowers/plans/YYYY-MM-DD-<topic>.md`: exact files, signatures, values and the tests that try to break each task. Approved by the operator.
 4. **Execution loop, one task at a time:**
-   - an implementer subagent builds the task using the smallest model tier that keeps quality without damaging it (Haiku for mechanical edits, Sonnet or Opus for anything needing reasoning; never a Fable-class subagent); every brief is self-reviewed before dispatch (clear, unambiguous, existing features mapped, review attack list and test code-law checklist included up front); implementers do not run mutant checks (reviewers keep them);
-   - an adversarial Opus reviewer attacks it with the directive "Assume this code has defects and try to prove it. A finding counts only with an input that reproduces it; if you cannot break something, say so.";
+   - an implementer subagent builds the task; every brief is self-reviewed before dispatch (clear, unambiguous, existing features mapped, review attack list and test code-law checklist included up front); implementers do not run mutant checks (reviewers keep them);
+   - an adversarial reviewer attacks it with the directive "Assume this code has defects and try to prove it. A finding counts only with an input that reproduces it; if you cannot break something, say so.";
    - the orchestrating assistant checks the reviewer's claims against the code, one focused check per claim, and never writes implementation code itself;
    - the hand-off to the operator opens with "Commit-ready." or "NOT commit-ready: <what is missing>";
    - only findings of Medium severity or higher start a fix round; technical Low findings and Nits are the orchestrator's call (folded into a round already running when cheap, otherwise dropped, one line in the hand-off), and only a Low that changes what the operator sees or how the product behaves goes to the operator; real-flow proof law applies (no fix without reproduction on real app/API/export flows or the operator's real data; made-up, fuzzed, mocked or hand-built inputs prove nothing; code-law hits are checked on the line, handled as laws and always fixed); fix rounds are proposed to the operator, who rules on them; fixes get a scoped re-review;

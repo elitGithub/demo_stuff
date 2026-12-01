@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { CardEntryRules } from './CardEntryRules.mjs';
+import { OpeningTurnParser } from '../engine/OpeningTurnParser.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
@@ -90,6 +91,22 @@ export class SqliteStore {
       'cast',
       'glossary',
       'openingMessage',
+      'openingEncounterNpcs',
+      'openingTurns',
+    ]),
+    MaxWizardOpeningTurns: 50,
+    MaxWizardOpeningNpcs: 30,
+    WizardOpeningTurnKeys: Object.freeze(['role', 'text']),
+    WizardOpeningNpcKeys: Object.freeze([
+      'handle',
+      'name',
+      'species',
+      'gender',
+      'age',
+      'appearance',
+      'role',
+      'demeanor',
+      'status',
     ]),
     WizardPlayerKeys: Object.freeze([
       'slug',
@@ -140,6 +157,10 @@ export class SqliteStore {
       ReservedNarratorName: 'Character name "Narrator" is reserved.',
       FiledFactIdsRejected: 'card.filedFactIds is not accepted from clients.',
       WizardSceneIdsNotAllowed: 'Wizard sceneState.presentIds and sceneState.remoteIds must be empty.',
+      OpeningExclusive: 'openingMessage and openingTurns cannot both be non-empty.',
+      OpeningNpcsSoloOnly: 'openingEncounterNpcs is only supported on solo campaigns.',
+      OpeningTurnsLimit: 'openingTurns must contain at most 50 entries.',
+      OpeningNpcsLimit: 'openingEncounterNpcs must contain at most 30 entries.',
     }),
     BrainRoundTurnsMin: 10,
     BrainRoundTurnsDefault: 50,
@@ -4356,46 +4377,7 @@ export class SqliteStore {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     const settings = SqliteStore.Settings;
     this.#assertPlainObject(dto, 'Encounter NPC payload', settings.NpcCreateKeys);
-
-    let rawHandle = '';
-    if (dto.handle !== undefined && dto.handle !== null) {
-      rawHandle = this.#validateNpcText(dto.handle, 'handle', settings.MaxNpcFieldLength);
-    }
-    const name = dto.name === undefined ? '' : this.#validateNpcText(dto.name, 'name', settings.MaxNpcNameLength);
-    const species = dto.species === undefined
-      ? ''
-      : this.#validateNpcText(dto.species, 'species', settings.MaxNpcFieldLength);
-    const gender = dto.gender === undefined
-      ? ''
-      : this.#validateNpcText(dto.gender, 'gender', settings.MaxNpcFieldLength);
-    const age = dto.age === undefined
-      ? ''
-      : this.#validateNpcText(dto.age, 'age', settings.MaxNpcFieldLength);
-    const appearance = dto.appearance === undefined
-      ? ''
-      : this.#validateNpcText(dto.appearance, 'appearance', settings.MaxNpcAppearanceLength);
-    const role = dto.role === undefined
-      ? ''
-      : this.#validateNpcText(dto.role, 'role', settings.MaxNpcFieldLength);
-    const demeanor = dto.demeanor === undefined
-      ? ''
-      : this.#validateNpcText(dto.demeanor, 'demeanor', settings.MaxNpcFieldLength);
-    const status = dto.status === undefined
-      ? ''
-      : this.#validateNpcText(dto.status, 'status', settings.MaxNpcStatusLength);
-
-    if (name.length === 0 && species.length === 0 && appearance.length === 0) {
-      throw new RangeError(settings.SoloMessages.NpcIdentityRequired);
-    }
-
-    const handleSeed = rawHandle.length > 0 ? rawHandle : (name || species || appearance);
-    const normalizedSeed = handleSeed
-      .toLowerCase()
-      .replace(settings.NpcHandleSlugStripPattern, '-')
-      .replace(settings.NpcHandleTrimHyphenPattern, '')
-      .slice(0, settings.MaxNpcHandleLength)
-      .replace(settings.NpcHandleTrimHyphenPattern, '');
-    const baseHandle = normalizedSeed.length > 0 ? normalizedSeed : settings.NpcHandleFallback;
+    const normalizedNpc = this.#normalizeNpcCreateDto(dto);
 
     const npcId = randomUUID();
     const now = new Date().toISOString();
@@ -4418,44 +4400,17 @@ export class SqliteStore {
           .all(campaignId)
           .map((row) => row.handle),
       );
-      let handle = baseHandle;
-      if (takenHandles.has(handle)) {
-        let suffixNumber = 2;
-        while (takenHandles.has(handle)) {
-          const suffix = `-${suffixNumber}`;
-          const maxBaseLength = settings.MaxNpcHandleLength - suffix.length;
-          const truncatedBase = baseHandle
-            .slice(0, maxBaseLength)
-            .replace(settings.NpcHandleTrimHyphenPattern, '');
-          const prefix = truncatedBase.length > 0 ? truncatedBase : settings.NpcHandleFallback;
-          handle = `${prefix}${suffix}`;
-          suffixNumber += 1;
-        }
-      }
+      const handle = this.#allocateNpcHandle(normalizedNpc.baseHandle, takenHandles);
 
-      this.#db.prepare(
-        `INSERT INTO encounter_npcs (
-          id, campaign_id, handle, name, species, gender, age, appearance,
-          role, demeanor, status, active, introduced_scene, introduced_turn_seq,
-          left_turn_seq, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, ?)`,
-      ).run(
-        npcId,
+      this.#insertEncounterNpcRow({
+        id: npcId,
         campaignId,
         handle,
-        name,
-        species,
-        gender,
-        age,
-        appearance,
-        role,
-        demeanor,
-        status,
-        sceneState.sceneNumber,
+        ...normalizedNpc,
+        introducedScene: sceneState.sceneNumber,
         introducedTurnSeq,
         now,
-        now,
-      );
+      });
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM encounter_npcs WHERE id = ?').get(npcId);
       return this.#mapEncounterNpc(insertedRow);
@@ -4602,7 +4557,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} payload
-   * @returns {{campaign: object, characters: Array<object>, glossaryCount: number, hasOpeningTurn: boolean}}
+   * @returns {{campaign: object, characters: Array<object>, glossaryCount: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean}}
    * @throws {Error}
    */
   createCampaignFromWizard(payload) {
@@ -4658,6 +4613,48 @@ export class SqliteStore {
       trimmedOpening = payload.openingMessage.trim();
     }
 
+    const rawOpeningTurns = payload.openingTurns === undefined ? [] : payload.openingTurns;
+    if (!Array.isArray(rawOpeningTurns)) {
+      throw new TypeError('openingTurns must be an array.');
+    }
+    if (rawOpeningTurns.length > settings.MaxWizardOpeningTurns) {
+      throw new RangeError(settings.SoloMessages.OpeningTurnsLimit);
+    }
+    const openingTurnDrafts = [];
+    for (const turnItem of rawOpeningTurns) {
+      this.#assertPlainObject(turnItem, 'Wizard opening turn', settings.WizardOpeningTurnKeys);
+      TurnRole.label(turnItem.role);
+      if (typeof turnItem.text !== 'string') {
+        throw new TypeError('openingTurns text must be a string.');
+      }
+      openingTurnDrafts.push({
+        role: turnItem.role,
+        text: turnItem.text,
+      });
+    }
+
+    if (trimmedOpening.length > 0 && openingTurnDrafts.length > 0) {
+      throw new RangeError(settings.SoloMessages.OpeningExclusive);
+    }
+
+    const rawOpeningNpcs = payload.openingEncounterNpcs === undefined ? [] : payload.openingEncounterNpcs;
+    if (!Array.isArray(rawOpeningNpcs)) {
+      throw new TypeError('openingEncounterNpcs must be an array.');
+    }
+    if (rawOpeningNpcs.length > settings.MaxWizardOpeningNpcs) {
+      throw new RangeError(settings.SoloMessages.OpeningNpcsLimit);
+    }
+    const effectiveCampaignType = payload.campaignType === undefined ? CampaignType.Ensemble : payload.campaignType;
+    CampaignType.label(effectiveCampaignType);
+    if (rawOpeningNpcs.length > 0 && effectiveCampaignType !== CampaignType.Solo) {
+      throw new RangeError(settings.SoloMessages.OpeningNpcsSoloOnly);
+    }
+    const openingNpcDrafts = [];
+    for (const npcItem of rawOpeningNpcs) {
+      this.#assertPlainObject(npcItem, 'Wizard opening encounter NPC', settings.WizardOpeningNpcKeys);
+      openingNpcDrafts.push(this.#normalizeNpcCreateDto(npcItem));
+    }
+
     const campaignDto = { title: payload.title };
     for (const campaignField of settings.WizardCampaignFields) {
       if (payload[campaignField] !== undefined) {
@@ -4677,15 +4674,17 @@ export class SqliteStore {
       const characters = [];
       const presentSet = new Set(createdCampaign.sceneState.presentIds);
       let playerCharacterId = null;
+      let createdPlayer = null;
+      const createdCast = [];
 
       if (playerDraft !== null) {
-        const playerCharacter = this.createCharacter(campaignId, {
+        createdPlayer = this.createCharacter(campaignId, {
           ...playerDraft,
           isPlayer: true,
         });
-        characters.push(playerCharacter);
-        playerCharacterId = playerCharacter.id;
-        presentSet.add(playerCharacter.id);
+        characters.push(createdPlayer);
+        playerCharacterId = createdPlayer.id;
+        presentSet.add(createdPlayer.id);
       }
 
       const castRecords = [];
@@ -4695,6 +4694,7 @@ export class SqliteStore {
           isPlayer: false,
         });
         characters.push(castCharacter);
+        createdCast.push(castCharacter);
         if (memberDraft.present) {
           presentSet.add(castCharacter.id);
         }
@@ -4728,14 +4728,127 @@ export class SqliteStore {
         this.createGlossaryEntry(campaignId, glossaryItem);
       }
 
+      const openingTurnCount = openingTurnDrafts.length > 0
+        ? openingTurnDrafts.length
+        : (trimmedOpening.length > 0 ? 1 : 0);
+
+      if (openingNpcDrafts.length > 0) {
+        const npcTimestamp = new Date().toISOString();
+        const introducedTurnSeq = openingTurnCount > 0 ? settings.FirstSeq : 0;
+        const takenHandles = new Set();
+        for (const npcDraft of openingNpcDrafts) {
+          const handle = this.#allocateNpcHandle(npcDraft.baseHandle, takenHandles);
+          this.#insertEncounterNpcRow({
+            id: randomUUID(),
+            campaignId,
+            handle,
+            ...npcDraft,
+            introducedScene: updatedCampaign.sceneState.sceneNumber,
+            introducedTurnSeq,
+            now: npcTimestamp,
+          });
+        }
+      }
+      const initialEncounterNpcs = openingNpcDrafts.length > 0 ? this.listAllEncounterNpcs(campaignId) : [];
+
       let finalCampaign = updatedCampaign;
-      const hasOpeningTurn = trimmedOpening.length > 0;
-      if (hasOpeningTurn) {
+      const isSolo = updatedCampaign.campaignType === CampaignType.Solo;
+      const sceneJson = JSON.stringify(updatedCampaign.sceneState);
+      const witnessIds = updatedCampaign.sceneState.presentIds;
+      const witnessIdsJson = JSON.stringify(witnessIds);
+
+      if (openingTurnDrafts.length > 0) {
+        const insertTurnStmt = this.#db.prepare(
+          `INSERT INTO turns (
+            id, campaign_id, seq, role, mode, raw_text, ooc_nudge, scene_number,
+            witness_ids_json, scene_state_before_json, scene_state_after_json,
+            encounter_npcs_before_json, director_plan_json, truncated, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        const insertBeatStmt = this.#db.prepare(
+          `INSERT INTO beats (
+            id, turn_id, seq, speaker_type, character_id, speaker_name,
+            text, witness_ids_json, mind_packet_json
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        const userNpcsBeforeJson = isSolo ? JSON.stringify(initialEncounterNpcs) : null;
+
+        for (let turnIndex = 0; turnIndex < openingTurnDrafts.length; turnIndex += 1) {
+          const turnDraft = openingTurnDrafts[turnIndex];
+          const seq = turnIndex + 1;
+          const parsedTurn = OpeningTurnParser.parse({
+            role: turnDraft.role,
+            text: turnDraft.text,
+            player: createdPlayer,
+            cast: createdCast,
+            openingEncounterNpcs: initialEncounterNpcs,
+            witnessIds,
+          });
+          const turnNow = new Date().toISOString();
+
+          if (parsedTurn.role === TurnRole.Assistant) {
+            const assistantNpcsBeforeJson = isSolo && seq === settings.FirstSeq
+              ? settings.EmptyJsonArray
+              : null;
+            this.#storeAssistantTurn({
+              campaignId,
+              turnId: randomUUID(),
+              seq,
+              validated: {
+                mode: parsedTurn.mode,
+                rawText: parsedTurn.rawText,
+                sceneNumber: updatedCampaign.sceneState.sceneNumber,
+                witnessIds,
+                directorPlan: null,
+                truncated: false,
+                beats: parsedTurn.beats,
+              },
+              sceneBeforeJson: sceneJson,
+              sceneAfterJson: sceneJson,
+              encounterNpcsBeforeJson: assistantNpcsBeforeJson,
+              spendIds: [],
+              now: turnNow,
+            });
+          } else {
+            const userTurnId = randomUUID();
+            insertTurnStmt.run(
+              userTurnId,
+              campaignId,
+              seq,
+              TurnRole.User,
+              parsedTurn.mode,
+              parsedTurn.rawText,
+              null,
+              updatedCampaign.sceneState.sceneNumber,
+              witnessIdsJson,
+              sceneJson,
+              sceneJson,
+              userNpcsBeforeJson,
+              null,
+              0,
+              turnNow,
+            );
+            for (let beatIndex = 0; beatIndex < parsedTurn.beats.length; beatIndex += 1) {
+              const beat = parsedTurn.beats[beatIndex];
+              insertBeatStmt.run(
+                randomUUID(),
+                userTurnId,
+                beatIndex + 1,
+                beat.speakerType,
+                beat.characterId,
+                beat.speakerName,
+                beat.text,
+                JSON.stringify(beat.witnessIds),
+                null,
+              );
+            }
+          }
+        }
+        this.#bumpChangeSeq();
+        finalCampaign = this.getCampaign(campaignId);
+      } else if (trimmedOpening.length > 0) {
         const now = new Date().toISOString();
-        const sceneJson = JSON.stringify(updatedCampaign.sceneState);
-        const openingNpcsBeforeJson = updatedCampaign.campaignType === CampaignType.Solo
-          ? settings.EmptyJsonArray
-          : null;
+        const openingNpcsBeforeJson = isSolo ? settings.EmptyJsonArray : null;
         this.#storeAssistantTurn({
           campaignId,
           turnId: randomUUID(),
@@ -4744,7 +4857,7 @@ export class SqliteStore {
             mode: TurnMode.Narrator,
             rawText: trimmedOpening,
             sceneNumber: updatedCampaign.sceneState.sceneNumber,
-            witnessIds: updatedCampaign.sceneState.presentIds,
+            witnessIds,
             directorPlan: null,
             truncated: false,
             beats: [
@@ -4753,7 +4866,7 @@ export class SqliteStore {
                 characterId: null,
                 speakerName: settings.NarratorSpeakerName,
                 text: trimmedOpening,
-                witnessIds: updatedCampaign.sceneState.presentIds,
+                witnessIds,
                 mindPacket: null,
               },
             ],
@@ -4766,13 +4879,17 @@ export class SqliteStore {
         });
         this.#bumpChangeSeq();
         finalCampaign = this.getCampaign(campaignId);
+      } else if (openingNpcDrafts.length > 0) {
+        this.#bumpChangeSeq();
       }
 
       return {
         campaign: finalCampaign,
         characters,
         glossaryCount: rawGlossary.length,
-        hasOpeningTurn,
+        encounterNpcCount: initialEncounterNpcs.length,
+        openingTurnCount,
+        hasOpeningTurn: openingTurnCount > 0,
       };
     });
   }
@@ -5762,6 +5879,121 @@ export class SqliteStore {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
+  }
+
+  /**
+   * @param {Record<string, unknown>} dto
+   * @returns {{baseHandle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string}}
+   * @throws {TypeError | RangeError}
+   */
+  #normalizeNpcCreateDto(dto) {
+    const settings = SqliteStore.Settings;
+    let rawHandle = '';
+    if (dto.handle !== undefined && dto.handle !== null) {
+      rawHandle = this.#validateNpcText(dto.handle, 'handle', settings.MaxNpcFieldLength);
+    }
+    const name = dto.name === undefined ? '' : this.#validateNpcText(dto.name, 'name', settings.MaxNpcNameLength);
+    const species = dto.species === undefined
+      ? ''
+      : this.#validateNpcText(dto.species, 'species', settings.MaxNpcFieldLength);
+    const gender = dto.gender === undefined
+      ? ''
+      : this.#validateNpcText(dto.gender, 'gender', settings.MaxNpcFieldLength);
+    const age = dto.age === undefined
+      ? ''
+      : this.#validateNpcText(dto.age, 'age', settings.MaxNpcFieldLength);
+    const appearance = dto.appearance === undefined
+      ? ''
+      : this.#validateNpcText(dto.appearance, 'appearance', settings.MaxNpcAppearanceLength);
+    const role = dto.role === undefined
+      ? ''
+      : this.#validateNpcText(dto.role, 'role', settings.MaxNpcFieldLength);
+    const demeanor = dto.demeanor === undefined
+      ? ''
+      : this.#validateNpcText(dto.demeanor, 'demeanor', settings.MaxNpcFieldLength);
+    const status = dto.status === undefined
+      ? ''
+      : this.#validateNpcText(dto.status, 'status', settings.MaxNpcStatusLength);
+
+    if (name.length === 0 && species.length === 0 && appearance.length === 0) {
+      throw new RangeError(settings.SoloMessages.NpcIdentityRequired);
+    }
+
+    const handleSeed = rawHandle.length > 0 ? rawHandle : (name || species || appearance);
+    const normalizedSeed = handleSeed
+      .toLowerCase()
+      .replace(settings.NpcHandleSlugStripPattern, '-')
+      .replace(settings.NpcHandleTrimHyphenPattern, '')
+      .slice(0, settings.MaxNpcHandleLength)
+      .replace(settings.NpcHandleTrimHyphenPattern, '');
+    const baseHandle = normalizedSeed.length > 0 ? normalizedSeed : settings.NpcHandleFallback;
+
+    return {
+      baseHandle,
+      name,
+      species,
+      gender,
+      age,
+      appearance,
+      role,
+      demeanor,
+      status,
+    };
+  }
+
+  /**
+   * @param {string} baseHandle
+   * @param {Set<string>} takenHandles
+   * @returns {string}
+   */
+  #allocateNpcHandle(baseHandle, takenHandles) {
+    const settings = SqliteStore.Settings;
+    let handle = baseHandle;
+    if (takenHandles.has(handle)) {
+      let suffixNumber = 2;
+      while (takenHandles.has(handle)) {
+        const suffix = `-${suffixNumber}`;
+        const maxBaseLength = settings.MaxNpcHandleLength - suffix.length;
+        const truncatedBase = baseHandle
+          .slice(0, maxBaseLength)
+          .replace(settings.NpcHandleTrimHyphenPattern, '');
+        const prefix = truncatedBase.length > 0 ? truncatedBase : settings.NpcHandleFallback;
+        handle = `${prefix}${suffix}`;
+        suffixNumber += 1;
+      }
+    }
+    takenHandles.add(handle);
+    return handle;
+  }
+
+  /**
+   * @param {{id: string, campaignId: string, handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, introducedScene: number, introducedTurnSeq: number, now: string}} npcFields
+   * @returns {void}
+   */
+  #insertEncounterNpcRow(npcFields) {
+    this.#db.prepare(
+      `INSERT INTO encounter_npcs (
+        id, campaign_id, handle, name, species, gender, age, appearance,
+        role, demeanor, status, active, introduced_scene, introduced_turn_seq,
+        left_turn_seq, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, ?)`,
+    ).run(
+      npcFields.id,
+      npcFields.campaignId,
+      npcFields.handle,
+      npcFields.name,
+      npcFields.species,
+      npcFields.gender,
+      npcFields.age,
+      npcFields.appearance,
+      npcFields.role,
+      npcFields.demeanor,
+      npcFields.status,
+      npcFields.introducedScene,
+      npcFields.introducedTurnSeq,
+      npcFields.now,
+      npcFields.now,
+    );
   }
 
   /**

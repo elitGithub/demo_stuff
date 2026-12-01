@@ -9,6 +9,13 @@ export class EncounterConfig {
     DefaultGroupSizeMin: 1,
     DefaultGroupSizeMax: 3,
     MaxRegionNotesLength: 1000,
+    MaxForcedRelationLength: 200,
+    ForcedRelationPresets: Object.freeze([
+      'Hostile',
+      'Friendly',
+      'Friendly + attracted to the player',
+      'Wary / guarded',
+    ]),
     ControlOrTagPattern: /[\p{Cc}<>]/u,
     WeightedFields: Object.freeze(['species', 'genders', 'ageBrackets', 'stances']),
     AllowedKeys: Object.freeze([
@@ -19,8 +26,10 @@ export class EncounterConfig {
       'groupSizeMin',
       'groupSizeMax',
       'regionNotes',
+      'forcedRelation',
     ]),
     EntryKeys: Object.freeze(['label', 'weight']),
+    EmptyText: '',
     EmptyJson: '{}',
   });
 
@@ -131,7 +140,7 @@ export class EncounterConfig {
       );
     }
 
-    const rawRegionNotes = raw.regionNotes === undefined ? '' : raw.regionNotes;
+    const rawRegionNotes = raw.regionNotes === undefined ? settings.EmptyText : raw.regionNotes;
     if (typeof rawRegionNotes !== 'string') {
       throw new TypeError('encounterConfig.regionNotes must be a string.');
     }
@@ -148,9 +157,27 @@ export class EncounterConfig {
       );
     }
 
+    const rawForcedRelation = raw.forcedRelation === undefined ? settings.EmptyText : raw.forcedRelation;
+    if (typeof rawForcedRelation !== 'string') {
+      throw new TypeError('encounterConfig.forcedRelation must be a string.');
+    }
+    if (!rawForcedRelation.isWellFormed()) {
+      throw new RangeError('encounterConfig.forcedRelation must be well-formed text.');
+    }
+    if (settings.ControlOrTagPattern.test(rawForcedRelation)) {
+      throw new RangeError('encounterConfig.forcedRelation must not contain <, >, or control characters.');
+    }
+    const forcedRelation = rawForcedRelation.trim();
+    if (Array.from(forcedRelation).length > settings.MaxForcedRelationLength) {
+      throw new RangeError(
+        `encounterConfig.forcedRelation must be at most ${settings.MaxForcedRelationLength} characters.`,
+      );
+    }
+
     this.groupSizeMin = groupSizeMin;
     this.groupSizeMax = groupSizeMax;
     this.regionNotes = regionNotes;
+    this.forcedRelation = forcedRelation;
     Object.freeze(this);
   }
 
@@ -203,7 +230,7 @@ export class EncounterConfig {
   }
 
   /**
-   * @returns {{species: Array<{label: string, weight: number}>, genders: Array<{label: string, weight: number}>, ageBrackets: Array<{label: string, weight: number}>, stances: Array<{label: string, weight: number}>, groupSizeMin: number, groupSizeMax: number, regionNotes: string}}
+   * @returns {{species: Array<{label: string, weight: number}>, genders: Array<{label: string, weight: number}>, ageBrackets: Array<{label: string, weight: number}>, stances: Array<{label: string, weight: number}>, groupSizeMin: number, groupSizeMax: number, regionNotes: string, forcedRelation: string}}
    */
   toObject() {
     const result = {};
@@ -216,6 +243,7 @@ export class EncounterConfig {
     result.groupSizeMin = this.groupSizeMin;
     result.groupSizeMax = this.groupSizeMax;
     result.regionNotes = this.regionNotes;
+    result.forcedRelation = this.forcedRelation;
     return result;
   }
 

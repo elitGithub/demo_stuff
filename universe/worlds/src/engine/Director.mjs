@@ -268,7 +268,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, userText: string, narrationText?: string | null, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, userText: string, narrationText?: string | null, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -291,6 +291,7 @@ export class Director {
       openThreadTitles = [],
       glossaryEntries = [],
       encounterNpcs = [],
+      encounterConfig = null,
       priorSituation = settings.EmptyText,
       model,
       client,
@@ -521,18 +522,31 @@ export class Director {
     let userPromptSections;
 
     if (isSolo) {
-      systemPrompt = [
-        'You are the Turn Director for a solo Narrator-led RPG campaign.',
-        'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
-        '',
-        'Strict rules:',
+      const rawSoloConfig = encounterConfig !== null ? encounterConfig : campaign.encounterConfig;
+      const normalizedEncounterConfig = EncounterConfig.fromObject(rawSoloConfig).toObject();
+      const forcedRelation = normalizedEncounterConfig.forcedRelation;
+      const soloStrictRules = [
         '1. Complete compliance: the player\'s stated actions, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
-        '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true, accept the encounter (<encounter accepted="yes">) and emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, ageBracket, and group stance. If neither applies, do not invent unprompted NPCs.',
+        '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, ageBracket, and group stance. If neither applies, do not invent unprompted NPCs.',
         '3. Locked trait immutability: for any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, or status changes (or filling an unnamed NPC\'s name once), <npc_leave handle="..."/> when an active NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body.',
         '4. Glossary canon: treat every definition in <glossary> as binding world canon. You may also draw from any term listed in Available glossary terms; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
         '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
         '6. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
         '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+        '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
+      ];
+      if (forcedRelation.length > 0) {
+        soloStrictRules.push(
+          `9. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
+        );
+      }
+
+      systemPrompt = [
+        'You are the Turn Director for a solo Narrator-led RPG campaign.',
+        'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
+        '',
+        'Strict rules:',
+        ...soloStrictRules,
         '',
         'Scene styles for <style>:',
         ...styleLines,
@@ -556,7 +570,6 @@ export class Director {
         ? campaign.styleNotes.trim()
         : settings.NoneLabel;
       const playerSummaryText = Director.formatPlayerSummary(playerChar);
-      const normalizedEncounterConfig = EncounterConfig.fromObject(campaign.encounterConfig).toObject();
       const soloSceneStatePayload = {
         sceneNumber: preState.sceneNumber,
         day: preState.day,
@@ -725,15 +738,18 @@ export class Director {
         })
         .map((character) => `${character.slug} (${character.name})`);
 
+      const rawEnsembleConfig = encounterConfig !== null
+        ? encounterConfig
+        : (campaign.encounterConfig !== undefined ? campaign.encounterConfig : null);
+      const forcedRelation = rawEnsembleConfig !== null
+        ? EncounterConfig.fromObject(rawEnsembleConfig).forcedRelation
+        : settings.EmptyText;
+
       const responderRuleLine = maxResponders === null
         ? '5. <direction> tags list each non-player character who should speak or act this turn in reply order; every to slug must appear in <present> or <remote> and must NOT be the player character.'
         : `5. Emit at most ${maxResponders} <direction> tags; every to slug must appear in <present> or <remote> and must NOT be the player character.`;
 
-      systemPrompt = [
-        'You are the Turn Director for an ongoing multi-character narrative campaign.',
-        'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
-        '',
-        'Strict rules:',
+      const ensembleStrictRules = [
         '1. Talking ABOUT an absent character NEVER makes them present or remote. Only explicit arrival, scene transition, or accepted encounter brings someone into <present> or <remote>.',
         '2. Cut-away scenes where the player character is elsewhere MUST omit the player slug from <present> and <remote>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
         '3. NEVER emit a <direction> tag for the player character (isPlayer: true).',
@@ -744,6 +760,19 @@ export class Director {
         '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
         '9. When <scene changed="yes">, reset walk-ons unless explicitly carried over in <walkons enter="..."/>.',
         '10. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
+      ];
+      if (forcedRelation.length > 0) {
+        ensembleStrictRules.push(
+          `11. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
+        );
+      }
+
+      systemPrompt = [
+        'You are the Turn Director for an ongoing multi-character narrative campaign.',
+        'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
+        '',
+        'Strict rules:',
+        ...ensembleStrictRules,
         '',
         'Scene styles for <style>:',
         ...styleLines,

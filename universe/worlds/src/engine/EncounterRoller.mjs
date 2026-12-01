@@ -4,7 +4,11 @@ import { TurnMode } from '../store/enums/TurnMode.mjs';
 
 export const EncounterRoller = Object.freeze({
   Settings: Object.freeze({
+    TargetKindCast: 'cast',
     TargetKindStranger: 'stranger',
+    StanceEnemy: 'enemy',
+    StanceFriendly: 'friendly',
+    StanceChatter: 'chatter',
     DefaultStances: Object.freeze([
       Object.freeze({ label: 'enemy', weight: 1 }),
       Object.freeze({ label: 'friendly', weight: 1 }),
@@ -69,8 +73,8 @@ export const EncounterRoller = Object.freeze({
   },
 
   /**
-   * @param {{mode: string, sceneType: string, publicOdds: number, privateOdds: number, absentCast?: ReadonlyArray<unknown>, random?: () => number}} options
-   * @returns {Readonly<{triggered: boolean, forced: boolean, plausibilityRequired: boolean, targetKind: 'cast' | 'stranger' | null, stance: 'enemy' | 'friendly' | 'chatter' | null}>}
+   * @param {{mode: string, sceneType: string, publicOdds: number, privateOdds: number, absentCast?: ReadonlyArray<unknown>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, random?: () => number}} [options]
+   * @returns {Readonly<{triggered: boolean, forced: boolean, plausibilityRequired: boolean, targetKind: 'cast' | 'stranger' | null, stance: string | null}>}
    * @throws {TypeError | RangeError}
    */
   rollEncounter(options = {}) {
@@ -84,6 +88,7 @@ export const EncounterRoller = Object.freeze({
       publicOdds,
       privateOdds,
       absentCast = [],
+      encounterConfig = null,
       random = Math.random,
     } = options;
 
@@ -102,6 +107,10 @@ export const EncounterRoller = Object.freeze({
     if (typeof random !== 'function') {
       throw new TypeError('random must be a function.');
     }
+
+    const normalizedConfig = encounterConfig !== null
+      ? EncounterConfig.fromObject(encounterConfig)
+      : EncounterConfig.empty();
 
     if (mode === TurnMode.Narrator) {
       return Object.freeze({
@@ -137,13 +146,20 @@ export const EncounterRoller = Object.freeze({
     }
 
     const rollTarget = EncounterRoller.rollUnit(random);
-    const rollStance = EncounterRoller.rollUnit(random);
-    const targetKind = absentCast.length > 0 && rollTarget < 1 / 3 ? 'cast' : 'stranger';
-    let stance = 'chatter';
-    if (rollStance < 1 / 3) {
-      stance = 'enemy';
-    } else if (rollStance < 2 / 3) {
-      stance = 'friendly';
+    const targetKind = absentCast.length > 0 && rollTarget < 1 / 3
+      ? EncounterRoller.Settings.TargetKindCast
+      : EncounterRoller.Settings.TargetKindStranger;
+    let stance;
+    if (normalizedConfig.forcedRelation.length > 0) {
+      stance = normalizedConfig.forcedRelation;
+    } else {
+      const rollStance = EncounterRoller.rollUnit(random);
+      stance = EncounterRoller.Settings.StanceChatter;
+      if (rollStance < 1 / 3) {
+        stance = EncounterRoller.Settings.StanceEnemy;
+      } else if (rollStance < 2 / 3) {
+        stance = EncounterRoller.Settings.StanceFriendly;
+      }
     }
 
     return Object.freeze({
@@ -232,10 +248,14 @@ export const EncounterRoller = Object.freeze({
 
     const groupSpan = normalizedConfig.groupSizeMax - normalizedConfig.groupSizeMin + 1;
     const groupCount = normalizedConfig.groupSizeMin + Math.floor(EncounterRoller.rollUnit(random) * groupSpan);
-    const stanceTable = normalizedConfig.stances.length > 0
-      ? normalizedConfig.stances
-      : EncounterRoller.Settings.DefaultStances;
-    const stance = EncounterRoller.pickWeighted(stanceTable, random);
+    const stance = normalizedConfig.forcedRelation.length > 0
+      ? normalizedConfig.forcedRelation
+      : EncounterRoller.pickWeighted(
+          normalizedConfig.stances.length > 0
+            ? normalizedConfig.stances
+            : EncounterRoller.Settings.DefaultStances,
+          random,
+        );
 
     const slots = [];
     for (let slotIndex = 1; slotIndex <= groupCount; slotIndex += 1) {
@@ -255,7 +275,7 @@ export const EncounterRoller = Object.freeze({
     return Object.freeze({
       triggered: true,
       forced: mode === TurnMode.Encounter,
-      plausibilityRequired: false,
+      plausibilityRequired: mode === TurnMode.Normal,
       targetKind: EncounterRoller.Settings.TargetKindStranger,
       stance,
       slots: Object.freeze(slots),

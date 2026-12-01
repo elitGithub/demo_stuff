@@ -7,6 +7,7 @@ import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
 import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
+import { OpeningTurnParser } from '../src/engine/OpeningTurnParser.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
@@ -21,6 +22,7 @@ import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
+import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 
 const Fixture = Object.freeze({
@@ -332,6 +334,31 @@ const Fixture = Object.freeze({
   RefusedPattern: /Refused:/,
   NotValidModelPattern: /not a valid OpenRouter model ID/,
   NotServedPattern: /not served by any OpenRouter provider/,
+  ForcedRelationAttracted: 'Friendly + attracted to the player',
+  ForcedRelationHostile: 'Hostile',
+  ForcedRulePrefix: 'Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it:',
+  SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
+  SoloNarratorCanonRule: 'Treat any non-player character or walk-on line in <this_turn> as already spoken or performed canon: never undo, contradict, or repeat it verbatim; react and continue the scene forward from it.',
+  SoloNarratorAgencyRule: 'Never write the player\'s speech, actions, choices or thoughts. Only restate what the player wrote for them this turn.',
+  LongForcedRelationChar: 'F',
+  HistorySamplePrefix: 'History turn marker #',
+  NarratorMixedCase: 'nArRaToR',
+  TabChar: '\t',
+  ParserPlayerId: 'player-1',
+  ParserPlayerName: 'Frost',
+  ParserPlayerAlias: 'Ranger Frost',
+  ParserCastId: 'cast-1',
+  ParserCastName: 'Elara',
+  ParserCastAlias: 'Red Hawk',
+  ParserNpcHandleOrc: 'orc-1',
+  ParserNpcHandleScout: 'scout-1',
+  ParserNpcNameTalia: 'Talia',
+  ParserWalkOnStranger: 'Stranger',
+  ParserLowerLyraId: 'cast-lower',
+  ParserUpperLyraId: 'cast-upper',
+  ParserLowerLyraName: 'lyra',
+  ParserUpperLyraName: 'Lyra',
+  ParserAmbiguousAlias: 'Shadow',
 });
 
 /**
@@ -866,7 +893,7 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
     assert.deepEqual(normalHit, {
       triggered: true,
       forced: false,
-      plausibilityRequired: false,
+      plausibilityRequired: true,
       targetKind: Fixture.StrangerKind,
       stance: Fixture.StanceEnemy,
       slots: [
@@ -2027,7 +2054,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(calls.length, 2);
       assert.equal(result.plan.pacing, Director.Settings.Pacing.NarratorOnly);
       assert.deepEqual(result.plan.responders, []);
-      assert.equal(result.plan.encounterAccepted, true);
+      assert.equal(result.plan.encounterAccepted, false);
       assert.equal(result.plan.npcAdds.length, 4);
 
       const directorUserPrompt = calls[0].payload.messages[1].content;
@@ -2904,5 +2931,585 @@ describe('ModelAvailabilityService solo scoping and checkResolvedModel', () => {
     assert.equal(checkedUnservedOverride.statusCode, 409);
     assert.match(checkedUnservedOverride.message, Fixture.NotServedPattern);
     assert.equal(checkCalls.length, 3);
+  });
+});
+
+describe('OpeningTurnParser speaker resolution, continuations, and validation', () => {
+  it('parses @:, @Narrator:, leading whitespace, @ without colon, continuations, and priority tiers', () => {
+    const player = {
+      id: Fixture.ParserPlayerId,
+      name: Fixture.ParserPlayerName,
+      aliases: [Fixture.ParserPlayerAlias],
+    };
+    const cast = [
+      {
+        id: Fixture.ParserCastId,
+        name: Fixture.ParserCastName,
+        aliases: [Fixture.ParserCastAlias],
+      },
+    ];
+    const openingEncounterNpcs = [
+      { handle: Fixture.ParserNpcHandleOrc, name: Fixture.EmptyText },
+      { handle: Fixture.HandleFallback, name: Fixture.EmptyText },
+      { handle: Fixture.ParserNpcHandleScout, name: Fixture.ParserNpcNameTalia },
+    ];
+    const witnessIds = [Fixture.ParserPlayerId, Fixture.ParserCastId];
+
+    const userParsed = OpeningTurnParser.parse({
+      role: TurnRole.User,
+      text: [
+        'Plain opening line.',
+        `Mention @${Fixture.ParserCastName} without colon.`,
+        `  ${Fixture.TabChar}@: Fog clings to the arch.`,
+        `@${Fixture.NarratorMixedCase}: Lanterns sway: three of them.`,
+        `@${Fixture.ParserPlayerName.toLowerCase()}:   `,
+        'I draw my cloak tight.',
+        Fixture.EmptyText,
+        `@${Fixture.ParserCastAlias.toLowerCase()}: Keep low.`,
+        `@${Fixture.ParserNpcHandleOrc}: Halt!`,
+        `@${Fixture.ParserNpcHandleScout}: Hold fire.`,
+        `@${Fixture.ParserWalkOnStranger}: Watch from the ditch.`,
+        `@${Fixture.NonAsciiSeed}: Silent step.`,
+        `@${Fixture.ParserCastName}:   `,
+      ].join(Fixture.LineSeparator),
+      player,
+      cast,
+      openingEncounterNpcs,
+      witnessIds,
+    });
+
+    assert.equal(Object.isFrozen(userParsed), true);
+    assert.equal(Object.isFrozen(userParsed.beats), true);
+    assert.equal(userParsed.role, TurnRole.User);
+    assert.equal(userParsed.mode, TurnMode.Normal);
+    assert.equal(userParsed.beats.length, 9);
+
+    assert.equal(userParsed.beats[0].speakerType, SpeakerType.Player);
+    assert.equal(userParsed.beats[0].characterId, Fixture.ParserPlayerId);
+    assert.equal(userParsed.beats[0].speakerName, Fixture.ParserPlayerName);
+    assert.equal(
+      userParsed.beats[0].text,
+      `Plain opening line.${Fixture.LineSeparator}Mention @${Fixture.ParserCastName} without colon.`,
+    );
+    assert.equal(Object.isFrozen(userParsed.beats[0]), true);
+    assert.equal(Object.isFrozen(userParsed.beats[0].witnessIds), true);
+    assert.deepEqual(userParsed.beats[0].witnessIds, witnessIds);
+    assert.equal(userParsed.beats[0].mindPacket, null);
+
+    assert.equal(userParsed.beats[1].speakerType, SpeakerType.Narrator);
+    assert.equal(userParsed.beats[1].characterId, null);
+    assert.equal(userParsed.beats[1].speakerName, Fixture.SpeakerNarrator);
+    assert.equal(userParsed.beats[1].text, 'Fog clings to the arch.');
+
+    assert.equal(userParsed.beats[2].speakerType, SpeakerType.Narrator);
+    assert.equal(userParsed.beats[2].text, 'Lanterns sway: three of them.');
+
+    assert.equal(userParsed.beats[3].speakerType, SpeakerType.Player);
+    assert.equal(userParsed.beats[3].characterId, Fixture.ParserPlayerId);
+    assert.equal(userParsed.beats[3].text, 'I draw my cloak tight.');
+
+    assert.equal(userParsed.beats[4].speakerType, SpeakerType.Character);
+    assert.equal(userParsed.beats[4].characterId, Fixture.ParserCastId);
+    assert.equal(userParsed.beats[4].speakerName, Fixture.ParserCastName);
+    assert.equal(userParsed.beats[4].text, 'Keep low.');
+
+    assert.equal(userParsed.beats[5].speakerType, SpeakerType.Character);
+    assert.equal(userParsed.beats[5].characterId, null);
+    assert.equal(userParsed.beats[5].speakerName, Fixture.ParserNpcHandleOrc);
+
+    assert.equal(userParsed.beats[6].speakerType, SpeakerType.Character);
+    assert.equal(userParsed.beats[6].characterId, null);
+    assert.equal(userParsed.beats[6].speakerName, Fixture.ParserNpcNameTalia);
+
+    assert.equal(userParsed.beats[7].speakerType, SpeakerType.Character);
+    assert.equal(userParsed.beats[7].characterId, null);
+    assert.equal(userParsed.beats[7].speakerName, Fixture.ParserWalkOnStranger);
+
+    assert.equal(userParsed.beats[8].speakerType, SpeakerType.Character);
+    assert.equal(userParsed.beats[8].characterId, null);
+    assert.equal(userParsed.beats[8].speakerName, Fixture.NonAsciiSeed);
+  });
+
+  it('derives Narrator mode when role is assistant, player is null, or all beats are Narrator, and rejects ambiguities and empty turns', () => {
+    const assistantParsed = OpeningTurnParser.parse({
+      role: TurnRole.Assistant,
+      text: `@${Fixture.ParserCastName}: Ready at dawn.`,
+      player: { id: Fixture.ParserPlayerId, name: Fixture.ParserPlayerName },
+      cast: [{ id: Fixture.ParserCastId, name: Fixture.ParserCastName }],
+    });
+    assert.equal(assistantParsed.mode, TurnMode.Narrator);
+    assert.equal(assistantParsed.beats[0].speakerType, SpeakerType.Character);
+    assert.equal(assistantParsed.beats[0].characterId, Fixture.ParserCastId);
+
+    const userNoPlayer = OpeningTurnParser.parse({
+      role: TurnRole.User,
+      text: 'Cold rain drums on slate.',
+      player: null,
+    });
+    assert.equal(userNoPlayer.mode, TurnMode.Narrator);
+    assert.equal(userNoPlayer.beats[0].speakerType, SpeakerType.Narrator);
+    assert.equal(userNoPlayer.beats[0].characterId, null);
+    assert.equal(userNoPlayer.beats[0].speakerName, Fixture.SpeakerNarrator);
+
+    const exactOverCase = OpeningTurnParser.parse({
+      role: TurnRole.User,
+      text: `@${Fixture.ParserLowerLyraName}: Exact case wins.`,
+      cast: [
+        { id: Fixture.ParserLowerLyraId, name: Fixture.ParserLowerLyraName },
+        { id: Fixture.ParserUpperLyraId, name: Fixture.ParserUpperLyraName },
+      ],
+    });
+    assert.equal(exactOverCase.beats[0].characterId, Fixture.ParserLowerLyraId);
+
+    assert.throws(
+      () => OpeningTurnParser.parse({
+        role: TurnRole.User,
+        text: `@${Fixture.ParserAmbiguousAlias}: Who speaks?`,
+        player: {
+          id: Fixture.ParserPlayerId,
+          name: Fixture.ParserPlayerName,
+          aliases: [Fixture.ParserAmbiguousAlias],
+        },
+        cast: [
+          {
+            id: Fixture.ParserCastId,
+            name: Fixture.ParserCastName,
+            aliases: [Fixture.ParserAmbiguousAlias],
+          },
+        ],
+      }),
+      (error) => (
+        error instanceof RangeError &&
+        error.message.includes(Fixture.ParserPlayerName) &&
+        error.message.includes(Fixture.ParserCastName)
+      ),
+    );
+
+    assert.throws(
+      () => OpeningTurnParser.parse({
+        role: TurnRole.User,
+        text: `@${Fixture.SpeakerNarrator}:${Fixture.LineSeparator}@${Fixture.ParserPlayerName}:   `,
+      }),
+      RangeError,
+    );
+    assert.throws(
+      () => OpeningTurnParser.parse({ role: Fixture.InvalidEnumValue, text: 'Hello.' }),
+      RangeError,
+    );
+    assert.throws(
+      () => OpeningTurnParser.parse({ role: TurnRole.User, text: 42 }),
+      TypeError,
+    );
+  });
+});
+
+describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history', () => {
+  it('overrides stance with forcedRelation in rollSoloEncounter and sets plausibilityRequired by mode', () => {
+    const forcedConfig = {
+      ...Fixture.SoloEncounterConfig,
+      forcedRelation: Fixture.ForcedRelationAttracted,
+    };
+    const normalRoll = EncounterRoller.rollSoloEncounter({
+      mode: TurnMode.Normal,
+      sceneType: SceneType.Public,
+      publicOdds: 1,
+      privateOdds: 10,
+      encounterConfig: forcedConfig,
+      random: createRandomSequence([0.0, 0.0, 0.0, 0.0, 0.0]),
+    });
+    assert.equal(normalRoll.triggered, true);
+    assert.equal(normalRoll.plausibilityRequired, true);
+    assert.equal(normalRoll.stance, Fixture.ForcedRelationAttracted);
+    assert.equal(normalRoll.slots.length, 1);
+
+    const encounterRoll = EncounterRoller.rollSoloEncounter({
+      mode: TurnMode.Encounter,
+      sceneType: SceneType.Private,
+      publicOdds: 0,
+      privateOdds: 0,
+      encounterConfig: forcedConfig,
+      random: createRandomSequence([0.0, 0.9, 0.95, 0.9]),
+    });
+    assert.equal(encounterRoll.triggered, true);
+    assert.equal(encounterRoll.forced, true);
+    assert.equal(encounterRoll.plausibilityRequired, false);
+    assert.equal(encounterRoll.stance, Fixture.ForcedRelationAttracted);
+  });
+
+  it('honors <encounter accepted="no"> on solo plausibilityRequired:true and forces acceptance on Encounter mode', async () => {
+    const { store, campaign, player } = createSoloWorld();
+    try {
+      const declineReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirMiss}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+      const { client } = createScriptedOpenRouterClient(
+        [{ text: declineReply }, { text: declineReply }],
+        store,
+      );
+
+      const normalPlausible = await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign, player, client },
+        {
+          mode: TurnMode.Normal,
+          encounterRoll: {
+            ...Fixture.EncounterRollIdle,
+            triggered: true,
+            forced: false,
+            plausibilityRequired: true,
+            targetKind: Fixture.StrangerKind,
+            stance: Fixture.StanceEnemy,
+          },
+        },
+      ));
+      assert.equal(normalPlausible.plan.encounterAccepted, false);
+      assert.equal(normalPlausible.plan.encounterBrief, Fixture.EmptyText);
+
+      const forcedEncounter = await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign, player, client },
+        {
+          mode: TurnMode.Encounter,
+          encounterRoll: {
+            ...Fixture.EncounterRollIdle,
+            triggered: true,
+            forced: true,
+            plausibilityRequired: false,
+            targetKind: Fixture.StrangerKind,
+            stance: Fixture.StanceEnemy,
+          },
+        },
+      ));
+      assert.equal(forcedEncounter.plan.encounterAccepted, true);
+      assert.notEqual(forcedEncounter.plan.encounterBrief, Fixture.EmptyText);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('includes forcedRelation and solo canon rules in Director and Narrator prompts and handles legacy ensemble fixtures', async () => {
+    const soloWorld = createSoloWorld({
+      encounterConfig: {
+        ...Fixture.SoloEncounterConfig,
+        forcedRelation: Fixture.ForcedRelationAttracted,
+      },
+    });
+    const ensembleWorld = createEnsembleWorld();
+    try {
+      const soloReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+      const ensembleReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        `<present>${Fixture.PlayerSlug}</present>`,
+        Fixture.RemoteEmptyTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirEnsemble}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client: soloClient, calls: soloCalls } = createScriptedOpenRouterClient(
+        [{ text: soloReply }],
+        soloWorld.store,
+      );
+      await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: soloWorld.campaign,
+        player: soloWorld.player,
+        client: soloClient,
+      }));
+      const soloDirectorSystem = soloCalls[0].payload.messages[0].content;
+      assert.equal(soloDirectorSystem.includes(Fixture.SoloDirectorCanonRule), true);
+      assert.equal(soloDirectorSystem.includes(Fixture.ForcedRulePrefix), true);
+      assert.equal(soloDirectorSystem.includes(Fixture.ForcedRelationAttracted), true);
+
+      const legacyEnsembleCampaign = { ...ensembleWorld.campaign };
+      delete legacyEnsembleCampaign.encounterConfig;
+      const { client: ensembleClient, calls: ensembleCalls } = createScriptedOpenRouterClient(
+        [{ text: ensembleReply }, { text: ensembleReply }],
+        ensembleWorld.store,
+      );
+      await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: legacyEnsembleCampaign,
+        player: ensembleWorld.player,
+        client: ensembleClient,
+      }));
+      assert.equal(ensembleCalls[0].payload.messages[0].content.includes(Fixture.ForcedRulePrefix), false);
+
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        {
+          campaign: legacyEnsembleCampaign,
+          player: ensembleWorld.player,
+          client: ensembleClient,
+        },
+        { encounterConfig: { forcedRelation: Fixture.ForcedRelationHostile } },
+      ));
+      const ensembleForcedSystem = ensembleCalls[1].payload.messages[0].content;
+      assert.equal(ensembleForcedSystem.includes(Fixture.ForcedRulePrefix), true);
+      assert.equal(ensembleForcedSystem.includes(Fixture.ForcedRelationHostile), true);
+
+      const soloNarratorDefault = Narrator.buildMessages({
+        campaign: soloWorld.campaign,
+        campaignType: CampaignType.Solo,
+        thisTurn: Fixture.PlayerActionMiss,
+      });
+      assert.equal(soloNarratorDefault[0].content.includes(Fixture.SoloNarratorCanonRule), true);
+      assert.equal(soloNarratorDefault[0].content.includes(Fixture.SoloNarratorAgencyRule), true);
+      assert.equal(soloNarratorDefault[0].content.includes(Fixture.ForcedRulePrefix), false);
+
+      const soloNarratorForced = Narrator.buildMessages({
+        campaign: soloWorld.campaign,
+        campaignType: CampaignType.Solo,
+        thisTurn: Fixture.PlayerActionMiss,
+        forcedRelation: Fixture.ForcedRelationAttracted,
+      });
+      assert.equal(soloNarratorForced[0].content.includes(Fixture.ForcedRulePrefix), true);
+      assert.equal(soloNarratorForced[0].content.includes(Fixture.ForcedRelationAttracted), true);
+
+      const ensembleNarratorForced = Narrator.buildMessages({
+        campaign: ensembleWorld.campaign,
+        campaignType: CampaignType.Ensemble,
+        thisTurn: Fixture.PlayerActionMiss,
+        forcedRelation: Fixture.ForcedRelationHostile,
+      });
+      assert.equal(ensembleNarratorForced[0].content.includes(Fixture.ForcedRulePrefix), true);
+      assert.equal(ensembleNarratorForced[0].content.includes(Fixture.ForcedRelationHostile), true);
+
+      assert.throws(
+        () => Narrator.buildMessages({
+          campaign: soloWorld.campaign,
+          campaignType: CampaignType.Solo,
+          forcedRelation: 42,
+        }),
+        TypeError,
+      );
+    } finally {
+      soloWorld.store.close();
+      ensembleWorld.store.close();
+    }
+  });
+
+  it('passes forcedRelation through TurnEngine into Director/Narrator budgets and expands solo Narrator history to 100 turns', async () => {
+    const longForcedRelation = Fixture.LongForcedRelationChar.repeat(EncounterConfig.Settings.MaxForcedRelationLength);
+    const soloWorld = createSoloWorld({
+      encounterConfig: {
+        ...Fixture.SoloEncounterConfig,
+        forcedRelation: longForcedRelation,
+      },
+    });
+    const ensembleWorld = createEnsembleWorld();
+    try {
+      soloWorld.store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: Fixture.ModelDirector,
+          composer: Fixture.ModelComposer,
+          main: Fixture.EmptyText,
+          recurring: Fixture.EmptyText,
+          scribe: Fixture.EmptyText,
+        },
+      });
+      ensembleWorld.store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: Fixture.ModelDirector,
+          composer: Fixture.ModelComposer,
+          main: Fixture.ModelMain,
+          recurring: Fixture.ModelRecurring,
+          scribe: Fixture.ModelScribe,
+        },
+      });
+      ensembleWorld.store.updateCampaign(ensembleWorld.campaign.id, {
+        scribeInterval: 0,
+        encounterConfig: { forcedRelation: longForcedRelation },
+      });
+
+      const soloSeedTurns = [];
+      for (let turnIndex = 1; turnIndex <= 60; turnIndex += 1) {
+        const markerText = `${Fixture.HistorySamplePrefix}${turnIndex}`;
+        soloSeedTurns.push({
+          role: turnIndex % 2 === 1 ? TurnRole.User : TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: markerText,
+          sceneNumber: 1,
+          witnessIds: [soloWorld.player.id],
+          beats: [
+            {
+              speakerType: turnIndex % 2 === 1 ? SpeakerType.Player : SpeakerType.Narrator,
+              characterId: turnIndex % 2 === 1 ? soloWorld.player.id : null,
+              speakerName: turnIndex % 2 === 1 ? soloWorld.player.name : Fixture.SpeakerNarrator,
+              text: markerText,
+              witnessIds: [soloWorld.player.id],
+            },
+          ],
+        });
+      }
+      soloWorld.store.importTurns(soloWorld.campaign.id, soloSeedTurns);
+
+      const ensembleSeedTurns = [];
+      for (let turnIndex = 1; turnIndex <= 30; turnIndex += 1) {
+        const markerText = `${Fixture.HistorySamplePrefix}${turnIndex}`;
+        ensembleSeedTurns.push({
+          role: turnIndex % 2 === 1 ? TurnRole.User : TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: markerText,
+          sceneNumber: 1,
+          witnessIds: [ensembleWorld.player.id],
+          beats: [
+            {
+              speakerType: turnIndex % 2 === 1 ? SpeakerType.Player : SpeakerType.Narrator,
+              characterId: turnIndex % 2 === 1 ? ensembleWorld.player.id : null,
+              speakerName: turnIndex % 2 === 1 ? ensembleWorld.player.name : Fixture.SpeakerNarrator,
+              text: markerText,
+              witnessIds: [ensembleWorld.player.id],
+            },
+          ],
+        });
+      }
+      ensembleWorld.store.importTurns(ensembleWorld.campaign.id, ensembleSeedTurns);
+
+      const soloDirectorReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+      const ensembleDirectorReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        `<present>${Fixture.PlayerSlug}</present>`,
+        Fixture.RemoteEmptyTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirEnsemble}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client: soloClient, calls: soloCalls } = createScriptedOpenRouterClient(
+        [{ text: soloDirectorReply }, buildNarrationStream(Fixture.NarrationFour)],
+        soloWorld.store,
+      );
+      const soloEngine = new TurnEngine({
+        store: soloWorld.store,
+        client: soloClient,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+      await soloEngine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: Fixture.PlayerActionMiss,
+      });
+
+      assert.equal(soloCalls[0].payload.messages[0].content.includes(longForcedRelation), true);
+      assert.equal(soloCalls[1].payload.messages[0].content.includes(longForcedRelation), true);
+      const soloNarratorUser = soloCalls[1].payload.messages[1].content;
+      assert.equal(soloNarratorUser.includes(`${Fixture.HistorySamplePrefix}1`), true);
+      assert.equal(soloNarratorUser.includes(`${Fixture.HistorySamplePrefix}60`), true);
+
+      const mandatoryOnlyMessages = Narrator.buildMessages({
+        campaign: soloWorld.store.getCampaign(soloWorld.campaign.id),
+        campaignType: CampaignType.Solo,
+        playerSummary: Director.formatPlayerSummary(soloWorld.player),
+        sceneStateText: `${Fixture.LocationNorthGate} | Time: Day 1, ${Fixture.TimeMorning} | ${SceneType.Public}\nSituation: ${Fixture.SituationBridgeFour}`,
+        thisTurn: `${soloWorld.player.name}: ${Fixture.PlayerActionMiss}`,
+        direction: Fixture.NarratorDirFour,
+        forcedRelation: longForcedRelation,
+      });
+      const mandatoryWithoutForced = Narrator.buildMessages({
+        campaign: soloWorld.store.getCampaign(soloWorld.campaign.id),
+        campaignType: CampaignType.Solo,
+        playerSummary: Director.formatPlayerSummary(soloWorld.player),
+        sceneStateText: `${Fixture.LocationNorthGate} | Time: Day 1, ${Fixture.TimeMorning} | ${SceneType.Public}\nSituation: ${Fixture.SituationBridgeFour}`,
+        thisTurn: `${soloWorld.player.name}: ${Fixture.PlayerActionMiss}`,
+        direction: Fixture.NarratorDirFour,
+        forcedRelation: Fixture.EmptyText,
+      });
+      const composerCharsPerToken = RequestBudget.charsPerToken({
+        store: soloWorld.store,
+        model: Fixture.ModelComposer,
+      });
+      const tightBudget = RequestBudget.create({
+        contextLength: null,
+        replyReserve: 100,
+        charsPerToken: composerCharsPerToken,
+      });
+      const withForcedTokens =
+        tightBudget.estimate(mandatoryOnlyMessages[0].content) +
+        tightBudget.estimate(mandatoryOnlyMessages[1].content);
+      const withoutForcedTokens =
+        tightBudget.estimate(mandatoryWithoutForced[0].content) +
+        tightBudget.estimate(mandatoryWithoutForced[1].content);
+      assert.equal(withForcedTokens > withoutForcedTokens, true);
+
+      const tightReplyReserve = soloWorld.store.getSettings().replyReserve;
+      const boundaryContextLength = tightReplyReserve + Math.floor((withForcedTokens + withoutForcedTokens) / 2);
+      const { client: overflowClient, calls: overflowCalls } = createScriptedOpenRouterClient(
+        [{ text: soloDirectorReply }],
+        soloWorld.store,
+      );
+      const tightEngine = new TurnEngine({
+        store: soloWorld.store,
+        client: overflowClient,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: null,
+          [Fixture.ModelComposer]: boundaryContextLength,
+        }),
+      });
+      await assert.rejects(
+        () => tightEngine.runTurn({
+          campaignId: soloWorld.campaign.id,
+          text: Fixture.PlayerActionMiss,
+        }),
+        Fixture.MandatoryOverflowPattern,
+      );
+      assert.equal(overflowCalls.length, 1);
+
+      const { client: ensembleClient, calls: ensembleCalls } = createScriptedOpenRouterClient(
+        [{ text: ensembleDirectorReply }, buildNarrationStream(Fixture.NarrationEnsemble)],
+        ensembleWorld.store,
+      );
+      const ensembleScribe = new ScribeService({
+        store: ensembleWorld.store,
+        client: ensembleClient,
+        modelCatalog: createCatalogStub(),
+      });
+      const ensembleEngine = new TurnEngine({
+        store: ensembleWorld.store,
+        client: ensembleClient,
+        scribeService: ensembleScribe,
+        modelCatalog: createCatalogStub(),
+      });
+      await ensembleEngine.runTurn({
+        campaignId: ensembleWorld.campaign.id,
+        text: Fixture.PlayerActionEnsembleGlossary,
+      });
+      assert.equal(ensembleCalls[0].payload.messages[0].content.includes(longForcedRelation), true);
+      assert.equal(ensembleCalls[1].payload.messages[0].content.includes(longForcedRelation), true);
+      const ensembleNarratorUser = ensembleCalls[1].payload.messages[1].content;
+      assert.equal(ensembleNarratorUser.includes(`${Fixture.HistorySamplePrefix}6`), true);
+      assert.equal(ensembleNarratorUser.includes(`${Fixture.HistorySamplePrefix}5${Fixture.LineSeparator}`), false);
+    } finally {
+      soloWorld.store.close();
+      ensembleWorld.store.close();
+    }
   });
 });

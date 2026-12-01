@@ -32,6 +32,7 @@ import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
+import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
@@ -57,6 +58,10 @@ const DEFAULT_REPLY_RESERVE = 3000;
 const PEDANT_FIXTURE_MODEL = 'openai/gpt-4.1-mini';
 const PEDANT_TINY_INPUT_TOKENS = 50;
 const PEDANT_OVERFLOW_PATTERN = /Pedant mandatory prompt exceeds/;
+const ENCOUNTER_CAST_SLUG_SAMPLE = 'viola';
+const FORCED_RELATION_HOSTILE = EncounterConfig.Settings.ForcedRelationPresets[0];
+const FORCED_RELATION_ATTRACTED = EncounterConfig.Settings.ForcedRelationPresets[2];
+const FORCED_RELATION_BAD_TAG = 'Bad<tag>';
 
 /**
  * @param {Record<string, number | null>} [contextLengths]
@@ -506,6 +511,53 @@ describe('EncounterRoller', () => {
         });
       }, RangeError);
     }
+  });
+
+  it('overrides ensemble stance with encounterConfig.forcedRelation when non-empty and rejects invalid encounterConfig', () => {
+    const normalForced = EncounterRoller.rollEncounter({
+      mode: TurnMode.Normal,
+      sceneType: SceneType.Public,
+      publicOdds: 2,
+      privateOdds: 10,
+      absentCast: [],
+      encounterConfig: { forcedRelation: FORCED_RELATION_ATTRACTED },
+      random: () => 0.1,
+    });
+    assert.deepEqual(normalForced, {
+      triggered: true,
+      forced: false,
+      plausibilityRequired: true,
+      targetKind: EncounterRoller.Settings.TargetKindStranger,
+      stance: FORCED_RELATION_ATTRACTED,
+    });
+
+    const encounterForced = EncounterRoller.rollEncounter({
+      mode: TurnMode.Encounter,
+      sceneType: SceneType.Private,
+      publicOdds: 0,
+      privateOdds: 0,
+      absentCast: [ENCOUNTER_CAST_SLUG_SAMPLE],
+      encounterConfig: { forcedRelation: FORCED_RELATION_HOSTILE },
+      random: () => 0.1,
+    });
+    assert.deepEqual(encounterForced, {
+      triggered: true,
+      forced: true,
+      plausibilityRequired: false,
+      targetKind: EncounterRoller.Settings.TargetKindCast,
+      stance: FORCED_RELATION_HOSTILE,
+    });
+
+    assert.throws(
+      () => EncounterRoller.rollEncounter({
+        mode: TurnMode.Normal,
+        sceneType: SceneType.Public,
+        publicOdds: 2,
+        privateOdds: 10,
+        encounterConfig: { forcedRelation: FORCED_RELATION_BAD_TAG },
+      }),
+      RangeError,
+    );
   });
 });
 

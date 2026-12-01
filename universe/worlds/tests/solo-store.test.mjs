@@ -51,7 +51,42 @@ const Fixture = Object.freeze({
     groupSizeMin: 2,
     groupSizeMax: 4,
     regionNotes: 'Border keep along the salt road.',
+    forcedRelation: '',
   }),
+  ForcedRelationWary: 'Wary / guarded',
+  ForcedRelationAstralChar: '𝒜',
+  EmptyText: '',
+  BlankSpaces: '   ',
+  OpeningNpcGrok: Object.freeze({
+    handle: 'Orc-1',
+    name: 'Grok',
+    species: 'Orc',
+    gender: 'Male',
+    age: 'Mid-30s',
+    appearance: 'Scarred jaw and iron pauldron.',
+    role: 'Mercenary',
+    demeanor: 'Hostile',
+    status: 'Blocking the bridge',
+  }),
+  OpeningNpcUnnamed: Object.freeze({
+    handle: 'orc-1',
+    species: 'Orc',
+    appearance: 'Iron pike and battered shield.',
+  }),
+  WizardPlayerSlug: 'frost',
+  WizardPlayerName: 'Frost',
+  WizardPlayerAlias: 'Ranger Frost',
+  WizardCastSlug: 'elara',
+  WizardCastName: 'Elara',
+  WizardCastAlias: 'Red Hawk',
+  WizardNpcHandleOne: 'orc-1',
+  WizardNpcHandleTwo: 'orc-1-2',
+  WizardWalkOnStranger: 'Stranger',
+  WizardAmbiguousAlias: 'Shadow',
+  WizardMutatedStatus: 'Mutated during turn',
+  WizardOpeningIntroA: 'Narrator intro.',
+  WizardOpeningIntroB: 'Other intro.',
+  WizardOpeningTurnLine: 'Line.',
   EmptySceneState: Object.freeze({
     sceneNumber: 1,
     day: 1,
@@ -269,6 +304,7 @@ describe('EncounterConfig validation and serialization', () => {
       groupSizeMin: 1,
       groupSizeMax: 3,
       regionNotes: '',
+      forcedRelation: '',
     });
     assert.deepEqual(EncounterConfig.fromJson('').toObject(), emptyConfig.toObject());
     assert.deepEqual(EncounterConfig.fromJson('{}').toObject(), emptyConfig.toObject());
@@ -281,11 +317,24 @@ describe('EncounterConfig validation and serialization', () => {
       groupSizeMin: 2,
       groupSizeMax: 4,
       regionNotes: '  Border keep along the salt road.  ',
+      forcedRelation: `  ${Fixture.ForcedRelationWary}  `,
     });
     assert.equal(EncounterConfig.fromObject(config), config);
     assert.deepEqual(EncounterConfig.fromJson(config.toJson()).toObject(), config.toObject());
     assert.equal(config.species[0].label, 'Elf');
     assert.equal(config.regionNotes, 'Border keep along the salt road.');
+    assert.equal(config.forcedRelation, Fixture.ForcedRelationWary);
+
+    assert.equal(EncounterConfig.Settings.MaxForcedRelationLength, 200);
+    assert.equal(Object.isFrozen(EncounterConfig.Settings.ForcedRelationPresets), true);
+    assert.equal(EncounterConfig.Settings.ForcedRelationPresets.length, 4);
+    for (const preset of EncounterConfig.Settings.ForcedRelationPresets) {
+      assert.equal(EncounterConfig.fromObject({ forcedRelation: preset }).forcedRelation, preset);
+    }
+
+    assert.equal(EncounterConfig.fromObject({ forcedRelation: Fixture.BlankSpaces }).forcedRelation, Fixture.EmptyText);
+    const maxAstralForced = Fixture.ForcedRelationAstralChar.repeat(EncounterConfig.Settings.MaxForcedRelationLength);
+    assert.equal(EncounterConfig.fromObject({ forcedRelation: maxAstralForced }).forcedRelation, maxAstralForced);
   });
 
   it('rejects fromObject and the constructor called without an argument instead of defaulting to empty', () => {
@@ -362,6 +411,20 @@ describe('EncounterConfig validation and serialization', () => {
     );
     assert.throws(() => EncounterConfig.fromObject({ regionNotes: 'Bad <script>' }), RangeError);
     assert.throws(() => EncounterConfig.fromObject({ regionNotes: 'Line1\nLine2' }), RangeError);
+
+    assert.throws(() => EncounterConfig.fromObject({ forcedRelation: 123 }), TypeError);
+    assert.throws(() => EncounterConfig.fromObject({ forcedRelation: null }), TypeError);
+    assert.throws(
+      () => EncounterConfig.fromObject({
+        forcedRelation: Fixture.ForcedRelationAstralChar.repeat(EncounterConfig.Settings.MaxForcedRelationLength + 1),
+      }),
+      RangeError,
+    );
+    assert.throws(() => EncounterConfig.fromObject({ forcedRelation: 'Hostile <tag>' }), RangeError);
+    assert.throws(() => EncounterConfig.fromObject({ forcedRelation: 'Hostile > player' }), RangeError);
+    assert.throws(() => EncounterConfig.fromObject({ forcedRelation: 'Line1\nLine2' }), RangeError);
+    assert.throws(() => EncounterConfig.fromObject({ forcedRelation: 'Bad\x00null' }), RangeError);
+    assert.throws(() => EncounterConfig.fromObject({ forcedRelation: 'Lone \ud800 surrogate' }), RangeError);
   });
 });
 
@@ -927,6 +990,8 @@ describe('createCampaignFromWizard atomicity and validation', () => {
       assert.equal(result.campaign.playerCharacterId, result.characters[0].id);
       assert.deepEqual(result.campaign.sceneState.presentIds, [result.characters[0].id]);
       assert.equal(result.glossaryCount, 1);
+      assert.equal(result.encounterNpcCount, 0);
+      assert.equal(result.openingTurnCount, 1);
       assert.equal(result.hasOpeningTurn, true);
 
       const turns = store.listTurns(result.campaign.id, { limit: 10 });
@@ -1097,6 +1162,214 @@ describe('createCampaignFromWizard atomicity and validation', () => {
           campaignType: CampaignType.Solo,
           title: 'Non-empty Remote Ids Rejected',
           sceneState: { remoteIds: [Fixture.BogusCharacterId] },
+        }),
+        RangeError,
+      );
+
+      assert.equal(store.listCampaigns({ limit: 50 }).total, 0);
+      assert.equal(store.getLocalChangeSeq(), initialSeq);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('seeds solo openingEncounterNpcs with disambiguated handles and multi-turn openingTurns, and restores NPCs on deleteLastTurnPair', () => {
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const zeroTurnWithNpcs = store.createCampaignFromWizard({
+        campaignType: CampaignType.Solo,
+        title: 'Npcs Without Opening Turns',
+        player: { slug: Fixture.WizardPlayerSlug, name: Fixture.WizardPlayerName },
+        openingEncounterNpcs: [Fixture.OpeningNpcGrok, Fixture.OpeningNpcUnnamed],
+      });
+      assert.equal(zeroTurnWithNpcs.encounterNpcCount, 2);
+      assert.equal(zeroTurnWithNpcs.openingTurnCount, 0);
+      assert.equal(zeroTurnWithNpcs.hasOpeningTurn, false);
+      const zeroTurnNpcs = store.listAllEncounterNpcs(zeroTurnWithNpcs.campaign.id);
+      assert.equal(zeroTurnNpcs.length, 2);
+      assert.deepEqual(
+        zeroTurnNpcs.map((npc) => npc.handle).sort(),
+        [Fixture.WizardNpcHandleOne, Fixture.WizardNpcHandleTwo],
+      );
+      assert.equal(zeroTurnNpcs.every((npc) => npc.introducedTurnSeq === 0 && npc.active === true), true);
+
+      const seeded = store.createCampaignFromWizard({
+        campaignType: CampaignType.Solo,
+        title: 'Seeded Multi-Turn Solo',
+        player: {
+          slug: Fixture.WizardPlayerSlug,
+          name: Fixture.WizardPlayerName,
+          aliases: [Fixture.WizardPlayerAlias],
+        },
+        cast: [
+          {
+            slug: Fixture.WizardCastSlug,
+            name: Fixture.WizardCastName,
+            aliases: [Fixture.WizardCastAlias],
+            present: true,
+          },
+        ],
+        openingEncounterNpcs: [Fixture.OpeningNpcGrok, Fixture.OpeningNpcUnnamed],
+        openingTurns: [
+          {
+            role: TurnRole.Assistant,
+            text: `@: Fog curls under the arch.\n@${Fixture.WizardNpcHandleOne}: Halt right there.`,
+          },
+          {
+            role: TurnRole.User,
+            text: `@${Fixture.WizardPlayerAlias}: Easy now.\n@${Fixture.WizardCastAlias}: We come to trade.\n@${Fixture.WizardWalkOnStranger}: Watch from the ditch.`,
+          },
+          {
+            role: TurnRole.Assistant,
+            text: `@${Fixture.WizardNpcHandleTwo}: Lower your pack.\n@${Fixture.NarratorName}: Rain patters on iron.`,
+          },
+        ],
+      });
+
+      assert.equal(seeded.encounterNpcCount, 2);
+      assert.equal(seeded.openingTurnCount, 3);
+      assert.equal(seeded.hasOpeningTurn, true);
+
+      const player = seeded.characters[0];
+      const elara = seeded.characters[1];
+      assert.deepEqual(seeded.campaign.sceneState.presentIds, [player.id, elara.id]);
+
+      const seededNpcs = store.listAllEncounterNpcs(seeded.campaign.id);
+      assert.equal(seededNpcs.length, 2);
+      assert.equal(seededNpcs.every((npc) => npc.introducedTurnSeq === 1 && npc.introducedScene === 1), true);
+
+      const turnsPage = store.listTurns(seeded.campaign.id, { limit: 10 });
+      assert.equal(turnsPage.total, 3);
+      const [turnThree, turnTwo, turnOne] = turnsPage.items;
+
+      assert.equal(turnOne.seq, 1);
+      assert.equal(turnOne.role, TurnRole.Assistant);
+      assert.equal(turnOne.mode, TurnMode.Narrator);
+      assert.deepEqual(turnOne.encounterNpcsBefore, []);
+      assert.equal(turnOne.beats.length, 2);
+      assert.equal(turnOne.beats[0].speakerType, SpeakerType.Narrator);
+      assert.equal(turnOne.beats[0].characterId, null);
+      assert.deepEqual(turnOne.beats[0].witnessIds, [player.id, elara.id]);
+      assert.equal(turnOne.beats[1].speakerType, SpeakerType.Character);
+      assert.equal(turnOne.beats[1].characterId, null);
+      assert.equal(turnOne.beats[1].speakerName, Fixture.OpeningNpcGrok.name);
+
+      assert.equal(turnTwo.seq, 2);
+      assert.equal(turnTwo.role, TurnRole.User);
+      assert.equal(turnTwo.mode, TurnMode.Normal);
+      assert.deepEqual(turnTwo.encounterNpcsBefore, seededNpcs);
+      assert.equal(turnTwo.beats.length, 3);
+      assert.equal(turnTwo.beats[0].speakerType, SpeakerType.Player);
+      assert.equal(turnTwo.beats[0].characterId, player.id);
+      assert.equal(turnTwo.beats[0].speakerName, player.name);
+      assert.equal(turnTwo.beats[1].speakerType, SpeakerType.Character);
+      assert.equal(turnTwo.beats[1].characterId, elara.id);
+      assert.equal(turnTwo.beats[1].speakerName, elara.name);
+      assert.equal(turnTwo.beats[2].speakerType, SpeakerType.Character);
+      assert.equal(turnTwo.beats[2].characterId, null);
+      assert.equal(turnTwo.beats[2].speakerName, Fixture.WizardWalkOnStranger);
+      assert.equal(turnTwo.beats.every((beat) => beat.witnessIds.length === 2), true);
+
+      assert.equal(turnThree.seq, 3);
+      assert.equal(turnThree.role, TurnRole.Assistant);
+      assert.equal(turnThree.mode, TurnMode.Narrator);
+      assert.equal(turnThree.encounterNpcsBefore, null);
+      assert.equal(turnThree.beats[0].speakerName, Fixture.WizardNpcHandleTwo);
+      assert.equal(turnThree.beats[1].speakerType, SpeakerType.Narrator);
+
+      store.updateEncounterNpc(seeded.campaign.id, seededNpcs[0].id, {
+        active: false,
+        status: Fixture.WizardMutatedStatus,
+      });
+      const rolledBack = store.deleteLastTurnPair(seeded.campaign.id);
+      assert.notEqual(rolledBack, null);
+      assert.deepEqual(rolledBack.deletedSeqs, [2, 3]);
+      assert.deepEqual(rolledBack.restoredEncounterNpcs, seededNpcs);
+      assert.deepEqual(store.listAllEncounterNpcs(seeded.campaign.id), seededNpcs);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects conflicting openingMessage + openingTurns, ensemble openingEncounterNpcs, and invalid multi-turn payloads atomically', () => {
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const initialSeq = store.getLocalChangeSeq();
+
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Solo,
+          title: 'Both Openings',
+          openingMessage: Fixture.WizardOpeningIntroA,
+          openingTurns: [{ role: TurnRole.Assistant, text: Fixture.WizardOpeningIntroB }],
+        }),
+        RangeError,
+      );
+
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Ensemble,
+          title: 'Ensemble With Opening NPCs',
+          openingEncounterNpcs: [Fixture.OpeningNpcGrok],
+        }),
+        RangeError,
+      );
+
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Solo,
+          title: 'Empty Opening Turn Beats',
+          player: { slug: Fixture.WizardPlayerSlug, name: Fixture.WizardPlayerName },
+          openingEncounterNpcs: [Fixture.OpeningNpcGrok],
+          openingTurns: [{ role: TurnRole.User, text: `@${Fixture.WizardPlayerName}:   ` }],
+        }),
+        RangeError,
+      );
+
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Solo,
+          title: 'Ambiguous Opening Speaker',
+          player: {
+            slug: Fixture.WizardPlayerSlug,
+            name: Fixture.WizardPlayerName,
+            aliases: [Fixture.WizardAmbiguousAlias],
+          },
+          cast: [
+            {
+              slug: Fixture.WizardCastSlug,
+              name: Fixture.WizardCastName,
+              aliases: [Fixture.WizardAmbiguousAlias],
+            },
+          ],
+          openingEncounterNpcs: [Fixture.OpeningNpcGrok],
+          openingTurns: [{ role: TurnRole.User, text: `@${Fixture.WizardAmbiguousAlias}: Hi.` }],
+        }),
+        RangeError,
+      );
+
+      const tooManyTurns = Array.from(
+        { length: SqliteStore.Settings.MaxWizardOpeningTurns + 1 },
+        () => ({ role: TurnRole.Assistant, text: Fixture.WizardOpeningTurnLine }),
+      );
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Solo,
+          title: 'Too Many Opening Turns',
+          openingTurns: tooManyTurns,
+        }),
+        RangeError,
+      );
+
+      const tooManyNpcs = Array.from(
+        { length: SqliteStore.Settings.MaxWizardOpeningNpcs + 1 },
+        (unusedValue, npcIndex) => ({ name: `Guard ${npcIndex + 1}` }),
+      );
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Solo,
+          title: 'Too Many Opening NPCs',
+          openingEncounterNpcs: tooManyNpcs,
         }),
         RangeError,
       );

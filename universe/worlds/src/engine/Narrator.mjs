@@ -85,7 +85,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
    */
@@ -112,6 +112,7 @@ export class Narrator {
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
       direction = settings.EmptyText,
+      forcedRelation = settings.EmptyText,
     } = options;
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
@@ -134,6 +135,7 @@ export class Narrator {
     const trimmedThisTurn = Narrator.#requireString(thisTurn, 'thisTurn').trim();
     const trimmedStyleText = Narrator.#requireString(styleText, 'styleText').trim();
     const trimmedDirection = Narrator.#requireString(direction, 'direction').trim();
+    const trimmedForcedRelation = Narrator.#requireString(forcedRelation, 'forcedRelation').trim();
 
     const isSolo = campaignType === CampaignType.Solo;
     const systemSections = [
@@ -163,8 +165,7 @@ export class Narrator {
           'Never write the player\'s speech, actions, choices or thoughts. Only restate what the player wrote for them this turn.',
           'Glossary canon: treat every entry in <glossary> as binding world canon.',
           'Treat any Narrator: lines in <this_turn> as established narrator facts.',
-          'Answer in exactly this shape and nothing else:',
-          `<${settings.Tag.Narration}>the scene narration</${settings.Tag.Narration}>`,
+          'Treat any non-player character or walk-on line in <this_turn> as already spoken or performed canon: never undo, contradict, or repeat it verbatim; react and continue the scene forward from it.',
         ]
       : [
           'Describe the scene: weather, time, light, sounds, scenery, where everyone is, visible actions, arrivals, and walk-on lines.',
@@ -172,9 +173,16 @@ export class Narrator {
           'Never write the player\'s speech, actions, choices or thoughts. Only restate what the player wrote for them this turn.',
           'Treat any Narrator: lines in <this_turn> as established narrator facts.',
           'Write in third-person narrative prose.',
-          'Answer in exactly this shape and nothing else:',
-          `<${settings.Tag.Narration}>the scene narration</${settings.Tag.Narration}>`,
         ];
+    if (trimmedForcedRelation.length > 0) {
+      rulesLines.push(
+        `Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${trimmedForcedRelation}.`,
+      );
+    }
+    rulesLines.push(
+      'Answer in exactly this shape and nothing else:',
+      `<${settings.Tag.Narration}>the scene narration</${settings.Tag.Narration}>`,
+    );
     systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
@@ -217,7 +225,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -244,6 +252,7 @@ export class Narrator {
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
       direction = settings.EmptyText,
+      forcedRelation = settings.EmptyText,
       model,
       replyReserve,
       client,
@@ -267,6 +276,7 @@ export class Narrator {
       thisTurn,
       styleText,
       direction,
+      forcedRelation,
     });
 
     const trimmedModel = Narrator.#requireNonEmptyString(model, 'model');

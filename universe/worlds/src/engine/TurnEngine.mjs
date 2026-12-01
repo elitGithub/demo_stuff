@@ -43,6 +43,7 @@ export class TurnEngine {
     MainHistoryMaxTurns: 25,
     RecurringHistoryMaxTurns: 12,
     NarratorHistoryMaxTurns: 25,
+    SoloNarratorHistoryMaxTurns: 100,
     NarratorSlug: 'narrator',
     EmptyText: '',
     LineSeparator: '\n',
@@ -919,6 +920,7 @@ export class TurnEngine {
           publicOdds: campaign.encounterPublicOdds,
           privateOdds: campaign.encounterPrivateOdds,
           absentCast: absentNonPlayerCast,
+          encounterConfig: campaign.encounterConfig,
           random: this.#random,
         });
 
@@ -962,6 +964,7 @@ export class TurnEngine {
       openThreadTitles,
       glossaryEntries,
       encounterNpcs: preEncounterNpcs,
+      encounterConfig: campaign.encounterConfig,
       priorSituation,
       model: directorModel,
       client: this.#client,
@@ -1169,6 +1172,7 @@ export class TurnEngine {
         }),
       });
 
+      const forcedRelation = campaign.encounterConfig.forcedRelation;
       let narratorPayload;
       if (profile.usesEncounterNpcs) {
         const playerSummary = Director.formatPlayerSummary(playerChar);
@@ -1198,6 +1202,7 @@ export class TurnEngine {
           thisTurn: userTurnText,
           styleText,
           direction: narratorDirection,
+          forcedRelation,
         });
         const soloMandatoryTokens =
           narratorBudget.estimate(soloMandatoryMessages[0].content) +
@@ -1269,6 +1274,7 @@ export class TurnEngine {
                 thisTurn: userTurnText,
                 styleText,
                 direction: narratorDirection,
+                forcedRelation,
               })
             : soloMandatoryMessages;
           const glossaryUsedTokens =
@@ -1293,6 +1299,7 @@ export class TurnEngine {
           thisTurn: userTurnText,
           styleText,
           direction: narratorDirection,
+          forcedRelation,
         });
         const historyWrapper = `${engineSettings.ParagraphSeparator}<${engineSettings.HistoryTag}>${engineSettings.LineSeparator}${engineSettings.LineSeparator}</${engineSettings.HistoryTag}>`;
         const historyUsedTokens =
@@ -1301,7 +1308,7 @@ export class TurnEngine {
         const soloHistoryWindow = HistoryWindow.build({
           turns: priorTurns,
           characterId: null,
-          maxTurns: engineSettings.NarratorHistoryMaxTurns,
+          maxTurns: engineSettings.SoloNarratorHistoryMaxTurns,
           budget: narratorBudget,
           usedTokens: historyUsedTokens,
           includeSceneHeaders: profile.crossSceneNarratorHistory,
@@ -1318,6 +1325,7 @@ export class TurnEngine {
           thisTurn: userTurnText,
           styleText,
           direction: narratorDirection,
+          forcedRelation,
         };
       } else {
         const currentSceneTurns = priorTurns.filter((turn) => turn.sceneNumber === nextState.sceneNumber);
@@ -1350,6 +1358,7 @@ export class TurnEngine {
               thisTurn: userTurnText,
               styleText,
               direction: narratorDirection,
+              forcedRelation,
             });
           },
           scribeState,
@@ -1375,6 +1384,7 @@ export class TurnEngine {
           thisTurn: userTurnText,
           styleText,
           direction: narratorDirection,
+          forcedRelation,
         };
       }
 

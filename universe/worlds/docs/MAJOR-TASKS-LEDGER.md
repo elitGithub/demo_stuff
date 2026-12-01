@@ -27,13 +27,28 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ---
 
+### `@` Lines in the Player's Message (before Character Brain Task 13)
+
+- **Reference:** `docs/superpowers/specs/2026-12-01-at-lines-design.md`
+- **Status:** Brainstormed and design approved by the operator 2026-12-01. Runs before Character Brain Task 13.
+  Plan not written yet. The operator expects to revise the design later.
+- **Goal:** One player message carries several beats in the order written, using Zeta's `@` lines: `@:` or
+  `@Narrator:` for narration, `@Name:` for the player, a cast member (present or away) or a walk-on. It replaces
+  the `Narrator:` prefix, the hidden `<narration>` tags and the narration facts box. A line for someone away is
+  known to her alone. The composer previews the server's beats 500 ms after typing pauses. Identical character
+  names are refused on create and rename.
+
+---
+
 ### Major Task #1 — Character Brain, Dreaming & Consolidation (Reply Tuning Project 2)
 
 - **Reference:** `docs/CHARACTER-BRAIN-IDEA.md`, `docs/superpowers/specs/2026-11-25-reply-tuning-design.md` ("Project split")
 - **Status:** Brainstormed and specified 2026-11-28. Design approved by the operator:
   `docs/superpowers/specs/2026-11-28-character-brain-design.md` (card lorebook, brain round started by hand with
   review, Director wants). It replaces the component list and sub-phases below: no per-turn Thinker; mood meters
-  and off-screen ticks are listed there under "Later". Plan in preparation.
+  and off-screen ticks are listed there under "Later". Plan `docs/superpowers/plans/2026-11-28-character-brain.md`:
+  Tasks 1-12 committed (Task 12, the Brain tab Round block, in `4aef901` and `ae96fe3`; not yet checked in the real
+  app). Task 13 waits until `@` lines are done.
 - **Goal:** Give characters persistent private mental continuity (goals, secrets, emotional state, subjective beliefs) rather than stateless turn-by-turn replies.
 - **Core components:**
   1. **Persistent Mental State + Async Thinker Pass (Talker/Thinker split):** After a turn commits, a background Thinker pass updates a compact, budgeted per-character private state (current goals, hidden agendas, rolling `<subconscious>` summary) injected into that character's next Talker request without inflating history.

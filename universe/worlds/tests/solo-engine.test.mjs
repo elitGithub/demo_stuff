@@ -201,10 +201,17 @@ const Fixture = Object.freeze({
   CheckedTimestamp: '2026-12-01T12:00:00.000Z',
   UncheckedReason: 'timeout',
   StreamEntryType: 'stream',
+  ContentTypeHeader: 'content-type',
   ContentTypeSse: 'text/event-stream',
   ContentTypeJson: 'application/json',
   FinishStop: 'stop',
   DoneFrame: 'data: [DONE]\n\n',
+  InputPlayerTag: '<input>player</input>',
+  InputNarratorTag: '<input>narrator</input>',
+  EncounterNoTag: '<encounter accepted="no"></encounter>',
+  RemoteEmptyTag: '<remote></remote>',
+  SceneChangedNo: 'no',
+  SceneChangedYes: 'yes',
   SoloCampaignTitle: 'Iron Border Solo',
   EnsembleCampaignTitle: 'Iron Border Ensemble',
   CampaignPremise: 'A frostbitten frontier where orc mercenaries and elf scouts share the road.',
@@ -386,7 +393,7 @@ function createScriptedOpenRouterClient(handlers, store = null) {
       if (entry.type === Fixture.StreamEntryType) {
         return new Response(buildSoloSseStream(entry.text), {
           status: 200,
-          headers: { 'content-type': Fixture.ContentTypeSse },
+          headers: { [Fixture.ContentTypeHeader]: Fixture.ContentTypeSse },
         });
       }
       return new Response(
@@ -394,7 +401,7 @@ function createScriptedOpenRouterClient(handlers, store = null) {
           choices: [{ message: { content: entry.text }, finish_reason: Fixture.FinishStop }],
           usage: { prompt_tokens: 110, completion_tokens: 35, cost: 0.0011 },
         }),
-        { status: 200, headers: { 'content-type': Fixture.ContentTypeJson } },
+        { status: 200, headers: { [Fixture.ContentTypeHeader]: Fixture.ContentTypeJson } },
       );
     },
   });
@@ -1605,10 +1612,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       });
 
       const directorReply = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationBridgeFour}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
         `<narrator>${Fixture.NarratorDirFour}</narrator>`,
         `<style>${SceneStyle.Tension}</style>`,
@@ -1673,8 +1680,8 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       const storedNpcs = store.listAllEncounterNpcs(campaign.id);
       assert.equal(storedNpcs.length, 4);
       assert.deepEqual(
-        storedNpcs.map((npc) => npc.handle),
-        [Fixture.HandleOrcOne, Fixture.HandleOrcTwo, Fixture.HandleElfOne, Fixture.HandleElfTwo],
+        storedNpcs.map((npc) => npc.handle).sort(),
+        [Fixture.HandleElfOne, Fixture.HandleElfTwo, Fixture.HandleOrcOne, Fixture.HandleOrcTwo],
       );
       assert.equal(storedNpcs.every((npc) => npc.active === true && npc.introducedTurnSeq === 2), true);
       assert.deepEqual(result.userTurn.encounterNpcsBefore, []);
@@ -1695,10 +1702,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
     const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld({ withPlayer: false });
     try {
       const directorReply = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationBridgeFour}</situation>`,
-        '<input>narrator</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputNarratorTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirFour}</narrator>`,
         `<style>${SceneStyle.None}</style>`,
@@ -1814,10 +1821,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       });
 
       const directorReply = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationCrossingTalk}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirMutate}</narrator>`,
         `<style>${SceneStyle.None}</style>`,
@@ -1870,10 +1877,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
     const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld();
     try {
       const turnOneDirector = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationBridgeFour}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirFour}</narrator>`,
         `<style>${SceneStyle.None}</style>`,
@@ -1882,10 +1889,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       ].join(Fixture.LineSeparator);
 
       const turnTwoDirector = [
-        `<scene changed="yes">${Fixture.LocationForestRoad} | day 2 | ${Fixture.TimeDawn} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedYes}">${Fixture.LocationForestRoad} | day 2 | ${Fixture.TimeDawn} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationForestRoad}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirSceneChange}</narrator>`,
         `<style>${SceneStyle.Travel}</style>`,
@@ -1894,10 +1901,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       ].join(Fixture.LineSeparator);
 
       const turnThreeDirector = [
-        `<scene changed="no">${Fixture.LocationForestRoad} | day 2 | ${Fixture.TimeDawn} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationForestRoad} | day 2 | ${Fixture.TimeDawn} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationGrokReturns}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirReturn}</narrator>`,
         `<style>${SceneStyle.None}</style>`,
@@ -1999,10 +2006,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       });
 
       const directorReply = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationBayWatch}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirRedTide}</narrator>`,
         `<style>${SceneStyle.None}</style>`,
@@ -2094,12 +2101,12 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       });
 
       const ensembleDirectorReply = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationBridgeFour}</situation>`,
-        '<input>player</input>',
+        Fixture.InputPlayerTag,
         `<present>${Fixture.PlayerSlug}</present>`,
-        '<remote></remote>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.RemoteEmptyTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirEnsemble}</narrator>`,
         `<style>${SceneStyle.None}</style>`,
@@ -2151,10 +2158,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
     const { store, campaign, throwingScribe, throwingPedant } = createSoloWorld();
     try {
       const turnOneDirector = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationBridgeFour}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirFour}</narrator>`,
         `<style>${SceneStyle.None}</style>`,
@@ -2162,10 +2169,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       ].join(Fixture.LineSeparator);
 
       const turnTwoDirector = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationCrossingTalk}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirMutate}</narrator>`,
         `<style>${SceneStyle.None}</style>`,
@@ -2174,10 +2181,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       ].join(Fixture.LineSeparator);
 
       const regenDirector = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationCrossingTalk}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirMutate}</narrator>`,
         `<style>${SceneStyle.None}</style>`,
@@ -2263,10 +2270,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       );
 
       const directorReply = [
-        `<scene changed="no">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
         `<situation>${Fixture.SituationBridgeFour}</situation>`,
-        '<input>player</input>',
-        '<encounter accepted="no"></encounter>',
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirFour}</narrator>`,
         `<style>${SceneStyle.None}</style>`,

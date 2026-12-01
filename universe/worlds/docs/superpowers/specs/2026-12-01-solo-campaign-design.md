@@ -17,17 +17,23 @@ The operator wants to run a lightweight, single-player, Narrator-driven AI RPG c
 - a Tavern Scenario Builder (TSB)-style Campaign Builder wizard drafts premises, player character, optional main cast (0..N), demographics, glossary, and opening scene with context accumulation across steps;
 - the campaign-type foundation cleanly supports future campaign types (`one_scene`, `survival`, `horde`, etc.) by swapping Director/Narrator type profiles.
 
-## Operator decisions (2026-12-01)
+## Operator decisions (2026-12-01, revised after Tasks 1-3 re-review)
 
 1. **Campaign types on `campaigns` (Fork 1 -> Option A):** Add `campaign_type` on the existing `campaigns` table, starting with `ensemble` (default, unchanged behavior) and `solo`, structured as an extensible type registry so future types (`one_scene`, `survival`, `horde`, etc.) supply distinct Director/Narrator prompts and pipeline rules.
 2. **Dedicated locked `encounter_npcs` roster (Fork 2 -> Option A):** Random and player-prompted encounter NPCs in `solo` campaigns are stored in a dedicated `encounter_npcs` table managed by the solo Director and voiced by the Narrator. Fixed physical traits (`species`, `gender`, `age`, `appearance`) are locked in code on creation; subsequent Director outputs may update mutable state (`role`, `demeanor`, `status`, active/left) or fill an unnamed NPC's `name` once, never silently overwrite fixed traits. Only the operator (via Inspector edit or explicit player narration) can override fixed traits.
-3. **Structured weighted Encounter Configs rolled in JS (Fork 3 -> Option A):** Each campaign stores an editable Encounter Config (`species`, `genders`, `ageBrackets`, `stances`/attitudes, `groupSizeMin`/`groupSizeMax`, `regionNotes`). Weights can reflect the world premise and player character (e.g., `female: 90, male: 10`, attitude biased positive or negative toward a male player). On triggered/forced encounters, JS rolls the exact count and per-NPC slots deterministically before the Director runs; explicit player prompts always override rolled specs, with config weights filling only unspecified traits.
+3. **Structured weighted Encounter Configs rolled in JS + forced encounter relations for all campaigns (Fork 3 -> Option A; Re-review Forks 3 & 3B -> Option A):**
+   - Each campaign stores an editable `EncounterConfig` (`species`, `genders`, `ageBrackets`, `stances`/attitudes, `forcedRelation`, `groupSizeMin`/`groupSizeMax`, `regionNotes`). Weights can reflect the world premise and player character (e.g., `female: 90, male: 10`, attitude biased positive or negative toward a male player).
+   - Automatic `1/odds` rolls on `normal` solo turns set `plausibilityRequired: true` (matching `ensemble`), so the Director may decline an absurd interruption; the forced **Encounter** button (`mode: 'encounter'`) sets `plausibilityRequired: false`; explicit player prompts always override rolled specs unconditionally.
+   - Optional `forcedRelation` text (with quick presets like `"Hostile"`, `"Friendly"`, `"Friendly + attracted to the player"`, `"Wary / guarded"`) applies to **both `ensemble` and `solo` campaigns**: when non-empty, both `rollEncounter` and `rollSoloEncounter` emit that exact stance, and Director/Narrator treat it as the default starting attitude for all newly arriving encounter NPCs/walk-ons unless the player overrides it.
 4. **Per-campaign Glossary with `Always include` vs `On mention` (Fork 4 -> Option A):** Structured glossary entries (`term`, `aliases`, `definition`, `alwaysActive`) managed directly in the Inspector and seeded optionally by the wizard. Both Director and Narrator receive full definitions of `Always include` entries and matched `On mention` entries; Director also receives a compact index of remaining `On mention` term names so it can draw from them, and any term the Director invokes automatically has its full definition injected into the Narrator's prompt.
-5. **Cross-scene Narrator history and Scribe/Pedant skipped in `solo` (Fork 5 -> Option A):** In `solo` campaigns, Narrator receives a rolling history window across scene transitions (with scene headers, newest-first under `RequestBudget`). Neither `Scribe` (including scene-change auto-runs) nor `Pedant` runs on `solo` turns.
-6. **TSB-style Campaign Builder wizard + in-play generators (Fork 6 -> Option A + Fork 7):**
-   - Reuses the `director` model slot (with an optional per-run override picker in the wizard/generator header; no new mandatory slot in Settings).
-   - 5-step context-accumulating wizard (`Scenario -> Player -> Main Cast (0..N, optional/skippable) -> World Glossary & Encounter Config -> Opening Scene & First Message`) with Edit / Regenerate / Accept on each step, per-field regeneration on characters, per-entry regeneration on glossary items, and atomic campaign creation.
-   - In-play Inspector generators for deriving updated Encounter Config weights from a region prompt and rolling/generating locked `encounter_npcs` on demand.
+5. **Cross-scene Narrator history (`maxTurns: 100`), strict `solo` boundaries, and `@-lines` compatibility (Fork 5 -> Option A; Re-review Forks 2, 4, 5 -> Option A):**
+   - In `solo` campaigns, Narrator receives a rolling cross-scene history window up to `100` turns (with scene headers, newest-first under `RequestBudget`). Neither `Scribe` (including scene-change auto-runs) nor `Pedant` nor `CharacterBrain` runs on `solo` turns.
+   - `ensemble` Inspector keeps the `Brain` tab (`Scene`, `Cast`, `Glossary`, `Memory`, `Findings`, `Brain`, `Settings`). `solo` Inspector shows `Scene`, `Encounters`, `Glossary`, `Cast`, `Settings` (omitting `Memory`, `Findings`, `Brain`, top-bar findings/brain indicators, `Active Walk-Ons`, `Cast Presence`, and `Scribe interval` in `CampaignModal`), and `Router` rejects `memory/*`, `findings/*`, and `brain/*` requests on `solo` campaigns with `400`.
+   - Solo Director and Narrator treat player-written NPC/walk-on lines in `<this_turn>` (matching `@-lines`) as established canon and continue forward from them; Narrator uses one strict player-agency rule (no softer "major decisions" loophole).
+6. **Playable Solo first, then Generators & TSB-style Campaign Builder wizard (Fork 6 -> Option A + Fork 7; Re-review Forks 1 & 6 -> Option A):**
+   - Ship playable Solo CRUD HTTP and Inspector/Modal/ChatView UI first (Tasks 4-6), followed by the stateless generator service + in-play Inspector generators (Task 7), then the 5-step `CampaignBuilderModal` overlay (Task 8).
+   - Generators reuse the `director` model slot (with an optional per-run override picker; no new mandatory slot in Settings).
+   - Step 5 (**Opening Scene**) supports **3 modes** — **Automatic** (AI generates from Steps 1-4), **Player written** (multi-turn list of `Narrator`/`Player` opening turns, `seq: 1..N`, with server-parsed `@:`/`@Name:` beats, zero LLM call), and **Player written with AI help** (iterative prompt/suggestion until accepted) — plus optional `openingEncounterNpcs` on `solo` locked from Turn #1 and created atomically in `createCampaignFromWizard`.
 
 ## Goals, non-goals, anti-goals
 
@@ -61,7 +67,7 @@ The operator wants to run a lightweight, single-player, Narrator-driven AI RPG c
 
 - **Campaign type (`CampaignType`):** Enum on `campaigns.campaign_type`. Initial values: `ensemble`, `solo`.
 - **Type profile (`CampaignTypeProfile`):** Frozen config object per `CampaignType` defining pipeline flags, required model slots, and Director/Narrator prompt sections.
-- **Encounter config (`EncounterConfig`):** Campaign's weighted demographic and attitude table (`species`, `genders`, `ageBrackets`, `stances`, `groupSizeMin`, `groupSizeMax`, `regionNotes`).
+- **Encounter config (`EncounterConfig`):** Campaign's weighted demographic and attitude table (`species`, `genders`, `ageBrackets`, `stances`, `forcedRelation`, `groupSizeMin`, `groupSizeMax`, `regionNotes`).
 - **Encounter roll slot:** One deterministic JS-rolled NPC spec (`{ index, species, gender, ageBracket }`) produced by `EncounterRoller.rollSoloEncounter`.
 - **Encounter NPC (`encounter_npc`):** Lightweight NPC tracked in `encounter_npcs` for Narrator-voiced play. Has immutable fixed traits (`species`, `gender`, `age`, `appearance`), identity (`handle`, `name`), and mutable state (`role`, `demeanor`, `status`, `active`).
 - **Glossary entry (`glossary_entry`):** Canonical world rule or term mapping (`term`, `aliases`, `definition`, `alwaysActive`, `position`).
@@ -203,11 +209,11 @@ When `profile.usesEncounterNpcs` (`campaign.campaignType === CampaignType.Solo`)
    - Compute `targetTurnSeq = existingUserTurn !== null ? existingUserTurn.seq + 1 : (priorTurns.at(-1)?.seq ?? 0) + 2`.
    - Call `EncounterNpcRoster.applyPlan({ preNpcs: preEncounterNpcs, plan, sceneNumber: nextState.sceneNumber, turnSeq: targetTurnSeq })` (Part 4) to produce `nextEncounterNpcs` and a summary of `arrivedNpcs` / `leftNpcs` for Narrator direction.
 5. **Solo Narrator call (`Narrator.narrate`):**
-   - Mandatory fixed sections: solo GM system prompt, `<campaign>` (`premise` + `styleNotes`), `<player>` (player character summary if `playerChar !== null`), `<scene_state>` (`Location`, `Time: Day {day}, {timeLabel}`, `{sceneType}`, `Situation: {plan.situation}`), `<this_turn>`, `<style>`, and `<direction>` (including encounter brief, arriving/leaving NPC notes, and OOC nudge).
+   - Mandatory fixed sections: solo GM system prompt, `<campaign>` (`premise` + `styleNotes`), `<player>` (player character summary if `playerChar !== null`), `<scene_state>` (`Location`, `Time: Day {day}, {timeLabel}`, `{sceneType}`, `Situation: {plan.situation}`), `<this_turn>`, `<style>`, and `<direction>` (including encounter brief, arriving/leaving NPC notes, forced relation when active, and OOC nudge).
    - Variable budgeted sections packed in strict priority order inside `#assembleSoloNarratorContext` after verifying mandatory tokens fit `narratorBudget.limitTokens`:
      1. `<active_encounters>` (active rows of `nextEncounterNpcs` with `[LOCKED]` traits, newest-first if trimming needed, checked via `budget.fits`).
      2. `<glossary>` (`GlossaryMatcher.selectForNarrator`, capped at `Math.floor(remainingBudget * 0.3)` when `limitTokens !== null`, haystack built from `directorUserText`, `directorNarrationText`, `normalizedOocNudge`, last 2 turns of `priorTurns` across scenes, `nextState.location`, `plan.situation`, active `nextEncounterNpcs`, `plan.narratorDirective`, and `plan.encounterBrief`).
-     3. `<history>` (`HistoryWindow.build` over all `priorTurns` with `maxTurns: 25` and `includeSceneHeaders: true`).
+     3. `<history>` (`HistoryWindow.build` over all `priorTurns` with `maxTurns: 100` and `includeSceneHeaders: true`).
    - Streams `<narration>...</narration>` via `ReplyStreamSplitter` unchanged.
 6. **Commit transaction & SSE events:**
    - Commits `userTurn` (with `encounterNpcsBefore: preEncounterNpcs` on `runTurn`), `assistantTurn`, `nextSceneState`, and `nextEncounterNpcs` atomically in SQLite.
@@ -218,10 +224,12 @@ When `profile.usesEncounterNpcs` (`campaign.campaignType === CampaignType.Solo`)
 
 **Solo Director rules:**
 - **Complete compliance:** The player's stated actions, player-introduced characters/groups, player narration, and OOC nudge are absolute canon. Never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.
+- **Player-written NPC/walk-on lines:** Any non-player character or walk-on line in the current turn input (e.g., from `@Name:` beats) is established canon already spoken or performed — never undo or contradict it; direct the scene forward from it.
 - **Encounter rolling & demographics:**
   - If the player explicitly describes approaching/present people (e.g., `"I see two orcs, one female elf, and one male elf"`), emit `<npc_add>` tags matching the player's exact count, species, gender, age, and appearance; use `ENCOUNTER CONFIG` only for unspecified traits.
-  - Otherwise, if `encounterRoll.triggered` is true, accept the encounter (`<encounter accepted="yes">`) and emit one `<npc_add>` per rolled slot matching the exact rolled `species`, `gender`, `ageBracket`, and group `stance`.
+  - Otherwise, if `encounterRoll.triggered` is true: when `encounterRoll.plausibilityRequired` is true (`mode: 'normal'`), accept (`<encounter accepted="yes">`) only if an encounter is plausible in the current scene, otherwise decline (`<encounter accepted="no"></encounter>`); when `encounterRoll.plausibilityRequired` is false (`mode: 'encounter'`), accept unconditionally. When accepting, emit one `<npc_add>` per rolled slot matching the exact rolled `species`, `gender`, `ageBracket`, and group `stance`.
   - If neither applies, do not invent unprompted NPCs.
+- **Forced encounter disposition (all campaigns — `solo` and `ensemble`):** When `encounterConfig.forcedRelation` is non-empty, both `solo` and `ensemble` Directors receive a mandatory rule that every newly introduced encounter NPC or walk-on starts with that disposition toward the player unless the player explicitly specifies another attitude.
 - **Trait immutability:** For any existing active handle in `<active_encounters>`, never alter `species`, `gender`, `age`, or `appearance`. Use `<npc_update>` for demeanor/status changes, `<npc_leave>` when they depart, `<npc_stay>` on `<scene changed="yes">` if they travel with the player, and `<npc_return handle="..."/>` only to bring back a listed departed NPC. Avoid double quotes inside tag attributes; place appearance prose in the `<npc_add>` tag body.
 - **Glossary:** Treat every definition in `<glossary>` as binding world canon. You may also draw from any term in `AVAILABLE GLOSSARY TERMS`; mentioning it in `<narrator>`, `<situation>`, or `<encounter>` loads its full canon for the Narrator.
 - **Output:** Always emit `<pacing>narrator_only</pacing>` and a concrete `<narrator>` directive. Never emit `<direction>` or `<walkons>`.
@@ -229,8 +237,10 @@ When `profile.usesEncounterNpcs` (`campaign.campaignType === CampaignType.Solo`)
 **Solo Narrator (GM) rules:**
 - **Role:** You are the Narrator and Game Master for a solo RPG campaign. Write the complete turn response: environment, world consequences, sensory grounding, and all actions and dialogue for every active encounter NPC.
 - **Complete compliance:** Follow the player's actions, narration, and OOC direction faithfully without contradicting or railroading away from what the player established.
+- **Player-written NPC/walk-on lines:** Treat any non-player character or walk-on line in `<this_turn>` as already spoken/performed canon; never undo, contradict, or repeat it verbatim — react and continue the scene forward from it (that NPC may act or speak again if the scene calls for it).
 - **Locked NPC consistency:** Every NPC in `<active_encounters>` has locked `species`, `gender`, `age`, and `appearance`. Never alter or contradict these traits. Give each active NPC distinct voice and physical continuity across turns.
-- **Player agency:** Never invent major decisions, speeches, or internal choices for the player character beyond what the player wrote.
+- **Forced encounter disposition (all campaigns — `solo` and `ensemble`):** When `encounterConfig.forcedRelation` is non-empty, both `solo` and `ensemble` Narrators receive the active disposition rule so newly introduced encounter NPCs/walk-ons reflect that starting attitude unless the player overrides it.
+- **Player agency (single strict rule):** Never write the player's speech, actions, choices, or thoughts. Only restate what the player wrote for them this turn.
 - **Glossary:** Treat every entry in `<glossary>` as binding world canon.
 - **Output shape:** `<narration>...</narration>` (unchanged).
 
@@ -267,6 +277,7 @@ Add optional `includeSceneHeaders = false` to `HistoryWindow.build`:
     { "label": "chatter", "weight": 30 },
     { "label": "enemy", "weight": 10 }
   ],
+  "forcedRelation": "",
   "groupSizeMin": 1,
   "groupSizeMax": 3,
   "regionNotes": "After the war, men are rare and warmly welcomed by most townsfolk."
@@ -274,22 +285,25 @@ Add optional `includeSceneHeaders = false` to `HistoryWindow.build`:
 ```
 Validation rules:
 - Each weight list has `0..30` entries; each entry has a non-empty `label` (trimmed, `1..80` chars, no `<`, `>`, or control chars) and positive integer `weight` (`1..10000`). Duplicate case-insensitive labels are rejected on save.
+- `forcedRelation` optional string (`<= 200` chars after trim, no `<`, `>`, or control chars; default `''`). Applies to **all** campaigns (`ensemble` and `solo`). UI offers quick presets (`Hostile`, `Friendly`, `Friendly + attracted to the player`, `Wary / guarded`) plus free-text input.
 - `groupSizeMin` integer `1..12`; `groupSizeMax` integer `groupSizeMin..12`.
 - `regionNotes` string (`<= 1000` chars, no `<`, `>`, or control chars).
-- Empty config (`{}`) normalizes to empty arrays (`species: []`, `genders: []`, `ageBrackets: []`, `stances: []`), `groupSizeMin: 1`, `groupSizeMax: 3`, `regionNotes: ''`.
+- Empty config (`{}`) normalizes to empty arrays (`species: []`, `genders: []`, `ageBrackets: []`, `stances: []`), `forcedRelation: ''`, `groupSizeMin: 1`, `groupSizeMax: 3`, `regionNotes: ''`.
 
-### 3.2 `EncounterRoller.rollSoloEncounter` (`src/engine/EncounterRoller.mjs`)
-- Inputs: `{ mode, sceneType, publicOdds, privateOdds, encounterConfig, random = Math.random }`.
-- Trigger check:
-  - `mode === 'narrator'` -> `{ triggered: false, forced: false, plausibilityRequired: false, targetKind: null, stance: null, slots: [] }`.
-  - `mode === 'normal'` -> uses `sceneType === 'private' ? privateOdds : publicOdds`; `odds === 0` disables; hits when `rollUnit(random) < 1 / odds`.
-  - `mode === 'encounter'` -> always `triggered: true, forced: true`.
-- When triggered:
-  - `count = groupSizeMin + Math.floor(rollUnit(random) * (groupSizeMax - groupSizeMin + 1))`.
-  - `stance` picked via weighted draw from `encounterConfig.stances` (falls back to equal-weight `['enemy', 'friendly', 'chatter']` when empty).
-  - For each `index` from `1` to `count`, independently draw `species`, `gender`, and `ageBracket` from the respective weighted lists (`null` if list is empty -> Director picks from premise).
-  - Returns frozen `{ triggered: true, forced, plausibilityRequired: false, targetKind: 'stranger', stance, slots: Object.freeze([...]) }`.
-- `Director.mjs` encounter acceptance check uses `encounterRoll.plausibilityRequired`: when `triggered && !plausibilityRequired`, `encounterAccepted` is always `true` (keeping `ensemble` unchanged because `rollEncounter` sets `plausibilityRequired: mode === TurnMode.Normal`).
+### 3.2 `EncounterRoller` (`src/engine/EncounterRoller.mjs`)
+- **`rollEncounter` (`ensemble`):** Accepts optional `encounterConfig` (default empty). When `forcedRelation` is non-empty, returns `stance: forcedRelation` instead of rolling `enemy`/`friendly`/`chatter`. All other `ensemble` trigger, targetKind, and `plausibilityRequired: mode === TurnMode.Normal` behavior is unchanged.
+- **`rollSoloEncounter` (`solo`):**
+  - Inputs: `{ mode, sceneType, publicOdds, privateOdds, encounterConfig, random = Math.random }`.
+  - Trigger check:
+    - `mode === 'narrator'` -> `{ triggered: false, forced: false, plausibilityRequired: false, targetKind: null, stance: null, slots: [] }`.
+    - `mode === 'normal'` -> uses `sceneType === 'private' ? privateOdds : publicOdds`; `odds === 0` disables; hits when `rollUnit(random) < 1 / odds`.
+    - `mode === 'encounter'` -> always `triggered: true, forced: true`.
+  - When triggered:
+    - `count = groupSizeMin + Math.floor(rollUnit(random) * (groupSizeMax - groupSizeMin + 1))`.
+    - `stance`: if `encounterConfig.forcedRelation` is non-empty, use `encounterConfig.forcedRelation`; else pick via weighted draw from `encounterConfig.stances` (falling back to equal-weight `['enemy', 'friendly', 'chatter']` when empty).
+    - For each `index` from `1` to `count`, independently draw `species`, `gender`, and `ageBracket` from the respective weighted lists (`null` if list is empty -> Director picks from premise).
+    - Returns frozen `{ triggered: true, forced: mode === 'encounter', plausibilityRequired: mode === TurnMode.Normal, targetKind: 'stranger', stance, slots: Object.freeze([...]) }`.
+- `Director.mjs` encounter acceptance check uses `encounterRoll.plausibilityRequired` on both `ensemble` and `solo`: when `triggered && !plausibilityRequired`, `encounterAccepted` is always `true`; when `triggered && plausibilityRequired`, Director may accept or decline based on scene plausibility.
 
 ---
 
@@ -370,21 +384,24 @@ Service methods (all stateless—write nothing to SQLite):
 4. `regenerateCharacterField({ scenario, player, characterDraft, fieldName, guidance, modelOverride, signal })` -> `{ fieldName, value }` (supports all editable `CharacterCard` text fields plus `speechExample`)
 5. `generateEncounterConfig({ scenario, player, cast, regionPrompt, currentConfig, modelOverride, signal })` -> normalized `EncounterConfig` (translating world demographics and player-relative attitudes into integer weights)
 6. `generateGlossary({ scenario, player, cast, existingEntries, guidance, count, modelOverride, signal })` -> `Array<{ term, aliases, definition, alwaysActive }>` (validated against Part 1.3 rules, deduplicated against `existingEntries`)
-7. `generateOpening({ scenario, player, cast, encounterConfig, glossary, scenePrompt, modelOverride, signal })` -> `{ location, day, timeLabel, sceneType, openingMessage }`
+7. `generateOpening({ scenario, player, cast, encounterConfig, glossary, scenePrompt, draftText, modelOverride, signal })` -> `{ location, day, timeLabel, sceneType, openingMessage, openingEncounterNpcs }` (for `solo`, parses optional `<npc_add>` tags into locked-trait `openingEncounterNpcs`; when `scenePrompt`/`draftText` are omitted, runs in **Automatic** mode; when provided, assists/revises the player's prompt or draft)
 8. `generateEncounterNpcs({ campaign, encounterConfig, rolledSlots, customPrompt, activeNpcs, glossary, modelOverride, signal })` -> `Array<{ handle, name, species, gender, age, appearance, role, demeanor, status }>`
 
 ### 6.2 Atomic campaign creation (`POST /api/campaigns/from-wizard`)
-Validates full payload upfront (including `Router.mjs` character rules: `name <= 60` chars, `"narrator"` reserved for name/slug, unique slugs across player + cast, valid `CharacterCard` with no `filedFactIds`, valid `CardEntryRules` on lorebook entries, valid `EncounterConfig`, valid `Glossary` entries), then executes one SQLite transaction:
+Validates full payload upfront (including `Router.mjs` character rules: `name <= 60` chars, `"narrator"` reserved for name/slug, unique slugs across player + cast, valid `CharacterCard` with no `filedFactIds`, valid `CardEntryRules` on lorebook entries, valid `EncounterConfig`, valid `Glossary` entries, `openingEncounterNpcs` only on `solo`, and `openingMessage` mutually exclusive with `openingTurns`), then executes one SQLite transaction:
 1. Creates campaign with `campaignType`, `title`, `premise`, `styleNotes`, `encounterConfig`, `encounterPublicOdds`, `encounterPrivateOdds`, `scribeInterval` (`0` default for `solo`, `settings.scribeInterval` default for `ensemble`), and opening `sceneState`.
 2. Creates player character (if provided), sets `player_character_id`, and adds player ID to `sceneState.presentIds`.
 3. Creates any accepted main cast characters (`0..N`), inserts their `card_entries` (author `operator`), and adds starting-present cast IDs to `sceneState.presentIds`.
 4. Inserts all accepted `glossary_entries` in order.
-5. If `openingMessage` is non-empty, inserts Turn #1 (`seq: 1`, `role: 'assistant'`, `mode: 'narrator'`, `sceneNumber: 1`, `sceneStateBefore: sceneState`, `sceneStateAfter: sceneState`, `encounterNpcsBefore: campaignType === 'solo' ? [] : null`, single Narrator beat with `witnessIds: sceneState.presentIds`).
-6. For `ensemble` campaigns, syncs created characters into `scribe_books` (`syncCharacterSubject` + `fileCardAppearance`) just like `POST /api/campaigns/:id/characters`.
-7. Bumps `sync_meta.local_change_seq` and returns `{ campaign, characters, glossaryCount, hasOpeningTurn }`.
+5. For `solo` campaigns, inserts any accepted `openingEncounterNpcs` (`0..30`) as active `encounter_npcs` (`introducedScene = sceneState.sceneNumber`, `introducedTurnSeq = openingTurnsCount > 0 ? 1 : 0`) with normalized, disambiguated handles and locked traits, capturing `initialEncounterNpcs`.
+6. Inserts opening turns (inside the transaction, after player/cast/opening NPC IDs and `sceneState.presentIds` exist):
+   - If `openingTurns` (`1..50` items) is provided: each entry specifies `{ role: 'assistant' | 'user', text }`. `OpeningTurnParser.parse` runs inside `createCampaignFromWizard` against the newly created player, cast, `initialEncounterNpcs`, and `sceneState.presentIds`, parsing `@:` / `@Narrator:` / `@Name:` speaker lines (exact name > case-insensitive name > aliases > NPC handle, refusing ambiguous matches; unmatched names become walk-ons with `speakerType: 'character', characterId: null`; plain text before the first `@` marker defaults to `Narrator` on `assistant` turns or when no player exists, and `Player` on `user` turns with a player; `mode` is `TurnMode.Narrator` on `assistant` turns or all-narration turns, else `TurnMode.Normal`). Stored in sequence `seq = 1..N` with `sceneNumber = sceneState.sceneNumber`, `sceneStateBefore = sceneState`, `sceneStateAfter = sceneState`, `witnessIds = sceneState.presentIds`. On `solo`, `encounterNpcsBefore` is `initialEncounterNpcs` on every `user` turn (so deleting/regenerating a trailing pair restores `initialEncounterNpcs`) and `[]` on Turn #1 `assistant` turns with no preceding user turn.
+   - Otherwise, if `openingMessage` is non-empty, inserts Turn #1 (`seq: 1`, `role: 'assistant'`, `mode: 'narrator'`, `sceneNumber: 1`, `sceneStateBefore: sceneState`, `sceneStateAfter: sceneState`, `encounterNpcsBefore: campaignType === 'solo' ? [] : null`, single Narrator beat with `witnessIds: sceneState.presentIds`).
+7. For `ensemble` campaigns, syncs created characters into `scribe_books` (`syncCharacterSubject` + `fileCardAppearance`) just like `POST /api/campaigns/:id/characters`.
+8. Bumps `sync_meta.local_change_seq` and returns `{ campaign, characters, glossaryCount, encounterNpcCount, openingTurnCount, hasOpeningTurn }`.
 
 **Opening Turn #1 compatibility in `ChatView`:**
-- `ChatView` renders **Regenerate** and **Delete** buttons on the latest assistant turn ONLY when a preceding `user` turn exists (`latestAssistantHasPriorUser === true`). When Turn #1 is a standalone opening Narrator turn, **Edit** is shown and **Regenerate** / **Delete** are hidden (eliminating 404 errors).
+- `ChatView` renders **Regenerate** and **Delete** buttons on the latest assistant turn ONLY when it is the final visible turn (`latestAssistantTurn === visibleTurns.at(-1)`) AND an immediately preceding `user` turn exists. When Turn #1 is a standalone opening Narrator turn—or if a seeded multi-turn opening ends on a `user` turn—**Edit** is shown and **Regenerate** / **Delete** are hidden (eliminating 404 errors). When Mode 2 seeds a multi-turn opening ending in a `user` + `assistant` pair, Regenerate/Delete work normally on that pair.
 
 ### 6.3 UI: Campaign Builder Overlay (`public/components/CampaignBuilderModal.mjs`)
 - Opened via **Builder** button next to **New** in the top bar (and linked from `CampaignModal`).
@@ -395,19 +412,26 @@ Validates full payload upfront (including `Router.mjs` character rules: `name <=
   1. **Scenario:** Campaign Type (`Solo (Narrator-led)` / `Ensemble`), Plot idea, Story hooks count, **Generate** / **Regenerate** -> editable Title, Premise, Style notes, Hooks -> **Accept & Next**.
   2. **Player:** Optional Name + Concept -> **Generate** / **Regenerate** -> editable Name, Slug, Aliases, and real `CharacterCard` fields (`age`, `hair`, `eyes`, `height`, `body`, `face`, `features`, `personalitySummary`, `traits`, `scenario`, `characterNote`) -> **Accept & Next** (or **Skip**).
   3. **Main Cast:** For `ensemble`, generate/edit/add `0..N` cast members with full 23-field `CharacterCard`, per-field **Regenerate**, Speech Examples, and Lorebook entries. For `solo`, displays clear notice *"Solo campaigns are Narrator-led and do not run Character Brains—skip this step (default: 0 cast) or switch to Ensemble if you want a brain-driven cast"* with a prominent **Skip & Continue** action (still allowing optional cast if desired, with explicit note that non-player cast are inactive in Solo mode).
-  4. **World & Encounters:** Weighted Encounter Config editor + **Generate from Scenario** / **Regenerate**; Glossary entries list + **Generate Glossary** / **Add Entry** / per-entry **Regenerate** / **Remove** -> **Accept & Next**.
-  5. **Opening Scene:** Optional scene prompt -> **Generate Opening** / **Regenerate** -> editable Location, Day, Time label, Visibility (`public`/`private`), Opening Narrator Message -> **Create Campaign** (rightmost primary action; Cancel left).
+  4. **World & Encounters:** Weighted Encounter Config editor + `Forced encounter relation` field (with presets) + **Generate from Scenario** / **Regenerate**; Glossary entries list + **Generate Glossary** / **Add Entry** / per-entry **Regenerate** / **Remove** -> **Accept & Next**.
+  5. **Opening Scene:** Editable Location, Day, Time label, Visibility (`public`/`private`), plus **3 Opening Modes**:
+     - **Automatic:** Click **Generate Opening** / **Regenerate** to draft opening narration (and `openingEncounterNpcs` on `solo`) purely from Steps 1-4.
+     - **Player written:** Multi-turn opening composer (**Add Narrator Turn** / **Add Player Turn**, reorder/remove, `@:` / `@Name:` speaker-line syntax hint) + manual `openingEncounterNpcs` editor on `solo` — zero LLM call.
+     - **Player written with AI help:** Enter prompt/guidance or rough draft -> **Suggest / Revise with AI** calls `generateOpening` and populates editable opening turns + `openingEncounterNpcs` (on `solo`) for iteration until accepted.
+     - Footer: **Cancel** (left) / **Create Campaign** (rightmost primary).
 
 ### 6.4 UI: Inspector Tabs & Controls
 - **Inspector tabs by campaign type:**
-  - `solo`: `Scene`, `Encounters`, `Glossary`, `Cast`, `Settings` (omits `Memory` and `Findings` tabs; hides top-bar `findings-badge`).
-  - `ensemble`: `Scene`, `Cast`, `Glossary`, `Memory`, `Findings`, `Settings`.
-- **Glossary tab (all campaigns):** Search box, paginated list (`25`/page, `Showing X of Y`), `Always` / `On mention` pill, Add / Edit / Delete (`ConfirmModal`), and **Generate Entries** inline panel.
+  - `solo`: `Scene`, `Encounters`, `Glossary`, `Cast`, `Settings` (omits `Memory`, `Findings`, and `Brain` tabs; hides top-bar `findings-badge` and `brain` indicators; auto-switches to `Scene` if active tab was `memory`/`findings`/`brain`; hides `Active Walk-Ons` and `Cast Presence` on the `Scene` tab).
+  - `ensemble`: `Scene`, `Cast`, `Glossary`, `Memory`, `Findings`, `Brain`, `Settings`.
+- **Glossary tab (all campaigns):** Search box, paginated list (`25`/page, `Showing X of Y`), `Always` / `On mention` pill, Add / Edit / Delete (`ConfirmModal`), and **Generate Entries** inline panel (wired in Task 7).
 - **Encounters tab (`solo` campaigns):**
-  - **Demographics & Odds:** Inline weighted table editor for `species`, `genders`, `ageBrackets`, `stances`, `groupSizeMin/Max`, `regionNotes` + **Derive from Region Prompt** generator with editable preview -> Save / Cancel.
-  - **Active Encounter NPCs:** Cards with locked traits badge (`Species | Gender | Age`), full locked `appearance`, mutable `role`/`demeanor`/`status`, inline Edit, **Mark Left**, Delete (`ConfirmModal`), and **Roll & Generate NPC(s)** panel (optional custom prompt or pure weight roll -> editable preview -> Add to Scene).
+  - **Demographics, Forced Relation & Odds:** Inline `Forced encounter relation` input with quick presets, `encounterPublicOdds` / `encounterPrivateOdds`, weighted table editor for `species`, `genders`, `ageBrackets`, `stances`, `groupSizeMin/Max`, `regionNotes` + **Derive from Region Prompt** generator (wired in Task 7) with editable preview -> Save / Cancel.
+  - **Active Encounter NPCs:** Cards with locked traits badge (`Species | Gender | Age`), full locked `appearance`, mutable `role`/`demeanor`/`status`, inline Edit, **Mark Left**, Delete (`ConfirmModal`), Manual Add form, and **Roll & Generate NPC(s)** panel (wired in Task 7: optional custom prompt or pure weight roll -> editable preview -> Add to Scene).
   - **Past / Left NPCs:** Collapsible paginated list with **Re-enter Scene** button (preserves locked traits).
-- **`CampaignModal`:** Adds `Campaign type` (`Ensemble` / `Solo`) on New Campaign (switching to `Solo` defaults `scribeInterval` to `0` with a note). On Edit Campaign, `Campaign type` displays as a read-only badge.
+- **`CampaignModal`:**
+  - On New Campaign: adds `Campaign type` (`Ensemble` / `Solo`); selecting `Solo` defaults `scribeInterval` to `0` and hides the `Scribe interval` field.
+  - On Edit Campaign: `Campaign type` displays as a read-only badge and `Scribe interval` is hidden for `Solo`.
+  - On **all** campaigns (create and edit): adds `Forced encounter relation` input with quick presets (`Hostile`, `Friendly`, `Friendly + attracted to the player`, `Wary / guarded`), saved into `encounterConfig.forcedRelation`.
 - **Live updates:** `WorldsApp` updates Inspector's `encounterNpcs` on SSE `committed`/`done`, after `deleteLastTurnPair`, and on campaign switch.
 
 ---
@@ -417,9 +441,10 @@ Validates full payload upfront (including `Router.mjs` character rules: `name <=
 All endpoints are loopback-only, CSRF-protected on mutations, and rate-limited. All `/api/generator/*` and `/api/campaigns/:id/generator/*` routes are classified under the `Llm` rate-limit bucket (`30/min`).
 
 ### Campaign & Wizard
-- `POST /api/campaigns` — accepts optional `campaignType` (`'ensemble' | 'solo'`, default `'ensemble'`) and `encounterConfig`.
+- `POST /api/campaigns` — accepts optional `campaignType` (`'ensemble' | 'solo'`, default `'ensemble'`) and `encounterConfig` (including `forcedRelation`).
 - `PATCH /api/campaigns/:id` — accepts optional `encounterConfig`; rejects any `campaignType` key with `400`.
-- `POST /api/campaigns/from-wizard` — atomic creation of campaign + player + cast + glossary + optional opening turn.
+- `POST /api/campaigns/from-wizard` — atomic creation of campaign + player + cast + glossary + optional `openingEncounterNpcs` (`solo`) + optional `openingMessage` or multi-turn `openingTurns` (with server-side `@:` / `@Name:` parsing).
+- Solo/ensemble route guards: `memory/*`, `findings/*`, and `brain/*` routes under `/api/campaigns/:id/...` reject `solo` campaigns with `400` (`Not available for solo campaigns.`), and `encounter-npcs*` / `generator/encounter-npcs` routes reject `ensemble` campaigns with `400` (`Not available for ensemble campaigns.`).
 
 ### Glossary CRUD
 - `GET /api/campaigns/:id/glossary?q=&limit=&after=` — paginated list (`{ items, total, nextCursor }`).
@@ -457,7 +482,7 @@ All tests run against isolated in-memory or temporary SQLite databases and mock 
    - `createCampaignFromWizard` atomicity (rollback on invalid cast/glossary/lorebook leaves zero partial rows) and `ensemble` Scribe card-filing.
 2. **Encounter Config & Dice Roller (`tests/solo-engine.test.mjs`):**
    - Weighted draw boundaries (`0`, `0.9999`, skewed `90/10`, single `100%` option, empty tables fallback).
-   - Group size bounds, `plausibilityRequired: false`, and `mode: 'narrator'` / `'encounter'` / `odds: 0`.
+   - Group size bounds, `plausibilityRequired: mode === TurnMode.Normal`, `mode: 'narrator'` / `'encounter'` / `odds: 0`, and `forcedRelation` overriding stance on both `ensemble` (`rollEncounter`) and `solo` (`rollSoloEncounter`).
 3. **Locked Encounter NPC Roster (`tests/solo-engine.test.mjs`):**
    - `<npc_add>` creates locked traits; re-mentioning an active handle never mutates `species`, `gender`, `age`, or `appearance`.
    - `<npc_add>` colliding with a departed handle or duplicate handle in the same turn auto-disambiguates (`orc-2`) instead of resurrecting an unrelated NPC; `<npc_return>` explicitly reactivates departed NPCs with locked traits intact.

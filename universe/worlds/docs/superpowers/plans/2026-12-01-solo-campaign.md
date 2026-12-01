@@ -4,11 +4,11 @@ Date: 2026-12-01
 Spec: [2026-12-01-solo-campaign-design.md](../specs/2026-12-01-solo-campaign-design.md)
 Scope: `universe/worlds`
 
-Seven sequential, independently verifiable tasks (one task per commit). Every task follows `AGENTS.md` code laws (one declaration per file, tag-only docblocks with `@param`/`@return`/`@throws`, braces always, no single-letter variables, no magic strings, no inline styles, isolated in-memory/temp SQLite in tests).
+Eight sequential, independently verifiable tasks (one task per commit). Tasks 1-3 are already committed; Tasks 4-8 reflect the 2026-12-01 re-review forks (playable Solo first, forced encounter relations across all campaigns, strict `solo` UI/API boundaries while preserving `Brain` on `ensemble`, solo Narrator `@-lines` canon + `maxTurns: 100`, and 3-mode Step 5 Opening Scene with `openingEncounterNpcs`). Every task follows `AGENTS.md` code laws (one declaration per file, tag-only docblocks with `@param`/`@return`/`@throws`, braces always, no single-letter variables, no magic strings, no inline styles, isolated in-memory/temp SQLite in tests).
 
 ---
 
-## Task 1 — Schema v2, Enums, `EncounterConfig`, and `SqliteStore` Persistence
+## Task 1 — Schema v2, Enums, `EncounterConfig`, and `SqliteStore` Persistence `[Committed]`
 
 ### Files
 - `src/store/enums/CampaignType.mjs` (new)
@@ -92,7 +92,7 @@ Seven sequential, independently verifiable tasks (one task per commit). Every ta
 
 ---
 
-## Task 2 — Core Solo Engine Primitives
+## Task 2 — Core Solo Engine Primitives `[Committed]`
 
 ### Files
 - `src/engine/CampaignTypeProfile.mjs` (new)
@@ -169,7 +169,7 @@ Seven sequential, independently verifiable tasks (one task per commit). Every ta
 
 ---
 
-## Task 3 — Solo & Glossary Turn Pipeline (`Director`, `Narrator`, `TurnEngine`, `ModelAvailabilityService`)
+## Task 3 — Solo & Glossary Turn Pipeline (`Director`, `Narrator`, `TurnEngine`, `ModelAvailabilityService`) `[Committed]`
 
 ### Files
 - `src/engine/Director.mjs` (modify)
@@ -237,70 +237,220 @@ Seven sequential, independently verifiable tasks (one task per commit). Every ta
 
 ---
 
-## Task 4 — TSB-Style Campaign & In-Play Generator Service
+## Task 4 — Re-Review Engine & Store Deltas (`forcedRelation`, Plausibility, Solo Narrator/History, Opening NPCs & Multi-Turn Opening)
+
+### Files
+- `src/store/EncounterConfig.mjs` (modify)
+- `src/engine/OpeningTurnParser.mjs` (new — server-side `@:` / `@Narrator:` / `@Name:` parser used by `SqliteStore.createCampaignFromWizard`)
+- `src/store/SqliteStore.mjs` (modify)
+- `src/engine/EncounterRoller.mjs` (modify)
+- `src/engine/Director.mjs` (modify)
+- `src/engine/Narrator.mjs` (modify)
+- `src/engine/TurnEngine.mjs` (modify)
+- `tests/solo-store.test.mjs` (extend & update existing `EncounterConfig` assertions for `forcedRelation: ''`)
+- `tests/solo-engine.test.mjs` (extend & update existing `normalHit.plausibilityRequired` assertion)
+- `tests/engine.test.mjs` (extend/verify)
+
+### Exact Signatures & Values
+1. **`src/store/EncounterConfig.mjs`:**
+   - Extend `EncounterConfig.Settings`:
+     - Add `MaxForcedRelationLength: 200` and `ForcedRelationPresets: Object.freeze(['Hostile', 'Friendly', 'Friendly + attracted to the player', 'Wary / guarded'])`.
+     - Add `'forcedRelation'` to `AllowedKeys`.
+   - Validate optional `raw.forcedRelation` (default `''`): string, `isWellFormed()`, fails `ControlOrTagPattern`, trimmed length `<= 200`. Expose frozen `this.forcedRelation`, include in `toObject()` and `toJson()`.
+2. **`src/engine/OpeningTurnParser.mjs`:**
+   - Static `parse({ role, text, player = null, cast = [], openingEncounterNpcs = [], witnessIds = [] })`:
+     - Validates `role` (`'assistant' | 'user'`), `text` (string).
+     - Uses the same `@` line rule as `at-lines`: optional leading spaces/tabs + `@` + speaker name + `:` on the same line.
+     - `@:` or `@Narrator:` (any case) -> narration beat (`SpeakerType.Narrator`, `characterId: null`, `speakerName: 'Narrator'`).
+     - `@Name:` resolves against `player` + `cast` + `openingEncounterNpcs` in priority order: (1) exact trimmed name, (2) case-insensitive name, (3) case-insensitive aliases (player/cast), (4) normalized handle (for `openingEncounterNpcs`). Refuses ambiguous matches (>1 candidate at the matching tier) with `RangeError` naming every match. For a matched `openingEncounterNpcs` row with empty `name`, uses `trimmedName` as `speakerName` (non-empty) and `characterId: null`. Unmatched names become walk-ons (`SpeakerType.Character`, `characterId: null`, `speakerName: trimmedName`).
+     - Plain text before the first `@` marker defaults to `Narrator` when `role === 'assistant'` or `player === null`, and `Player` (`player.id`, `player.name`) when `role === 'user'` and `player !== null`.
+     - Drops empty beats after trim; throws `RangeError` if no non-empty beats remain.
+     - Derives `mode`: `TurnMode.Narrator` when `role === 'assistant'` or every beat is `SpeakerType.Narrator`, else `TurnMode.Normal`.
+     - Assigns `witnessIds` to every parsed beat and returns frozen `{ role, rawText: text, mode, beats }`.
+3. **`src/engine/EncounterRoller.mjs`:**
+   - `rollEncounter({ mode, sceneType, publicOdds, privateOdds, absentCast = [], encounterConfig = null, random = Math.random })`:
+     - When `encounterConfig !== null`, normalize via `EncounterConfig.fromObject(encounterConfig)`; else `EncounterConfig.empty()`.
+     - When triggered and `normalizedConfig.forcedRelation.length > 0`, use `stance = normalizedConfig.forcedRelation` (preserving existing random `enemy`/`friendly`/`chatter` when empty).
+   - `rollSoloEncounter({ mode, sceneType, publicOdds, privateOdds, encounterConfig, random = Math.random })`:
+     - Set `plausibilityRequired: mode === TurnMode.Normal` when triggered (`false` on `mode === TurnMode.Encounter`).
+     - When triggered and `normalizedConfig.forcedRelation.length > 0`, set `stance = normalizedConfig.forcedRelation` instead of drawing from `stances`.
+4. **`src/engine/Director.mjs`:**
+   - Both `solo` and `ensemble`: resolve `forcedRelation` from explicit `encounterConfig` option if non-null, else `campaign.encounterConfig` when defined (defaulting to `EncounterConfig.empty()` on legacy/ensemble test fixtures without `encounterConfig`, while still validating `campaign.encounterConfig` strictly on `solo`).
+   - When `forcedRelation.length > 0`, append a mandatory disposition rule to the system prompt (both `solo` and `ensemble`): *"Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: {forcedRelation}."*
+   - In `solo` system prompt:
+     - Update rule 2 to reflect `plausibilityRequired`: when `encounterRoll.triggered` is true and `encounterRoll.plausibilityRequired` is true, accept (`<encounter accepted="yes">`) only if plausible in the current scene, else `<encounter accepted="no"></encounter>`; when `plausibilityRequired` is false, accept unconditionally.
+     - Add rule for player-written NPC/walk-on lines: any non-player character or walk-on line in `CURRENT TURN INPUT` is established canon already spoken or performed — never undo or contradict it; direct the scene forward from it.
+5. **`src/engine/Narrator.mjs`:**
+   - In `buildMessages` / `narrate`, accept optional `forcedRelation = ''` (validated string). When non-empty (both `solo` and `ensemble`), include a rule line in `<rules>`: *"Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: {forcedRelation}."*
+   - In `solo` `<rules>` (single strict player-agency rule already in place): add canon rule for player-written NPC/walk-on lines: `'Treat any non-player character or walk-on line in <this_turn> as already spoken or performed canon: never undo, contradict, or repeat it verbatim; react and continue the scene forward from it.'`
+6. **`src/engine/TurnEngine.mjs`:**
+   - Add `SoloNarratorHistoryMaxTurns: 100` to `TurnEngine.Settings` and use it in the solo Narrator `HistoryWindow.build` call (keeping `ensemble` at `NarratorHistoryMaxTurns: 25`).
+   - Pass `encounterConfig: campaign.encounterConfig` into `EncounterRoller.rollEncounter` (for `ensemble`) and into `Director.planTurn` (for both `ensemble` and `solo`).
+   - Pass `forcedRelation: campaign.encounterConfig.forcedRelation` into ALL `Narrator.buildMessages` budgeting calls (`soloMandatoryMessages`, `withActiveMessages`, `withGlossaryMessages`, and `#assembleBudgetedContext` for `ensemble`) as well as `Narrator.narrate` so token budgeting never undercounts the system prompt.
+7. **`src/store/SqliteStore.mjs` (`createCampaignFromWizard`):**
+   - Extend `SqliteStore.Settings.WizardAllowedKeys` with `'openingEncounterNpcs'` and `'openingTurns'`, and add `MaxWizardOpeningTurns: 50`, `MaxWizardOpeningNpcs: 30`, `WizardOpeningTurnKeys: Object.freeze(['role', 'text'])`, `WizardOpeningNpcKeys: Object.freeze(['handle', 'name', 'species', 'gender', 'age', 'appearance', 'role', 'demeanor', 'status'])`.
+   - Reject passing both non-empty `openingMessage` and non-empty `openingTurns` with `RangeError`.
+   - Reject non-empty `openingEncounterNpcs` when `campaignType !== CampaignType.Solo` with `RangeError`.
+   - Inside the transaction, after creating player, cast, and `updatedCampaign` (with `presentIds`):
+     - Insert `openingEncounterNpcs` (`0..30`, active, normalized/disambiguated handles, explicitly setting `introducedScene = updatedCampaign.sceneState.sceneNumber` and `introducedTurnSeq = openingTurnCount > 0 ? 1 : 0` rather than reading `MAX(turns.seq)`), capturing `initialEncounterNpcs`.
+     - If `openingTurns` (`1..50`) is provided: parse each item via `OpeningTurnParser.parse({ role, text, player: createdPlayer, cast: createdCast, openingEncounterNpcs: initialEncounterNpcs, witnessIds: updatedCampaign.sceneState.presentIds })` so real `characterId`s and `witnessIds` are resolved inside the transaction! Store each turn in sequence `seq = 1..N` (`sceneNumber = updatedCampaign.sceneState.sceneNumber`, `sceneStateBefore = sceneState`, `sceneStateAfter = sceneState`, `witnessIds = updatedCampaign.sceneState.presentIds`; on `solo`, store `encounterNpcsBeforeJson = JSON.stringify(initialEncounterNpcs)` on `user` turns and `'[]'` on Turn #1 `assistant` turns with no prior user turn).
+     - Else if `trimmedOpening.length > 0`: keep single Turn #1 assistant insert unchanged (`encounterNpcsBeforeJson: campaignType === 'solo' ? '[]' : null`).
+   - Return `{ campaign: finalCampaign, characters, glossaryCount: rawGlossary.length, encounterNpcCount: initialEncounterNpcs.length, openingTurnCount, hasOpeningTurn: openingTurnCount > 0 }`.
+
+### Break-It Tests (`tests/solo-store.test.mjs`, `tests/solo-engine.test.mjs`, `tests/engine.test.mjs`)
+- `EncounterConfig.fromObject` accepts `forcedRelation` up to 200 chars, rejects `<`/`>`/control chars and >200 chars, defaults to `''`.
+- `OpeningTurnParser.parse` resolves `@Frost:` to player `characterId`, `@Elara:` to cast `characterId`, `@orc-1:` (unnamed NPC) to non-empty `speakerName`, unknown `@Stranger:` to walk-on (`characterId: null`), refuses ambiguous alias collisions with `RangeError`, and drops empty beats.
+- `EncounterRoller.rollSoloEncounter`: `mode: 'normal'` returns `plausibilityRequired: true`; `mode: 'encounter'` returns `plausibilityRequired: false`; `forcedRelation` overrides weighted `stances` on `solo` AND overrides random `enemy`/`friendly`/`chatter` on `ensemble` `rollEncounter`.
+- `Director.planTurn` on `solo` normal roll with `plausibilityRequired: true` honors `<encounter accepted="no">` (does not force acceptance), while `mode: 'encounter'` still forces acceptance.
+- `Director` and `Narrator` prompts include `forcedRelation` rule when non-empty on BOTH `ensemble` and `solo`, omit it when blank, and `TurnEngine` accounts for `forcedRelation` in all Narrator token-budget calculations.
+- Solo `Narrator.buildMessages` includes the player-written NPC/walk-on canon line and keeps the single strict player-agency rule.
+- Solo `TurnEngine` passes up to `100` prior turns into Narrator `HistoryWindow` (bounded by `RequestBudget`) while `ensemble` stays capped at `25`.
+- `SqliteStore.createCampaignFromWizard`:
+  - Inserts `openingEncounterNpcs` (`introducedTurnSeq: 1` when opening turns exist, `0` otherwise) atomically on `solo` and rejects them on `ensemble`.
+  - Stores multi-turn `openingTurns` (`seq: 1..N`) with real resolved `characterId`s and `witnessIds` (never `NULL` / `[]` for created player/cast), and rejects passing both `openingMessage` and `openingTurns`.
+  - Deleting the trailing `user`+`assistant` pair from a seeded multi-turn solo opening restores `openingEncounterNpcs` cleanly instead of wiping them.
+
+### Verification
+- `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/solo-store.test.mjs`
+- `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/solo-engine.test.mjs`
+- `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/engine.test.mjs`
+
+---
+
+## Task 5 — Playable Solo HTTP API & Frontend Client (`Router`, `api.mjs`)
+
+### Files
+- `src/http/Router.mjs` (modify)
+- `public/api.mjs` (modify)
+- `tests/http.test.mjs` (extend)
+
+### Exact Signatures & Values
+1. **`src/http/Router.mjs`:**
+   - Route ordering: match `POST /api/campaigns/from-wizard` BEFORE the `/api/campaigns/:id/...` branch (`segments.length >= 3 && segments[1] === 'campaigns' && segments[2].length > 0`) so `'from-wizard'` is never captured as a `campaignId`.
+   - Scope `#assertModelsAvailable` on `POST /api/campaigns/:id/turns` and `POST /api/campaigns/:id/turns/regenerate` using `CampaignTypeProfile.for(campaign.campaignType).requiredModelSlots` and `includeOverrides: profile.usesCharacterBrains`.
+   - Enforce campaign-type boundary guards:
+     - `#requireEnsembleCampaign(campaign)`: reject `memory/*`, `findings/*`, and `brain/*` routes under `/api/campaigns/:id/...` with `400` (`Not available for solo campaigns.`) when `campaign.campaignType === CampaignType.Solo`.
+     - `#requireSoloCampaign(campaign)`: reject `encounter-npcs*` routes under `/api/campaigns/:id/...` with `400` (`Not available for ensemble campaigns.`) when `campaign.campaignType !== CampaignType.Solo`.
+   - `POST /api/campaigns`: accept optional `campaignType` and `encounterConfig`.
+   - `PATCH /api/campaigns/:id`: accept optional `encounterConfig`, adding `|| body.encounterConfig !== undefined` to `#requireIdleCampaign(campaignId)`; reject any `campaignType` key with `400`.
+   - `POST /api/campaigns/from-wizard`: validate payload (all character name/slug/card/lorebook/glossary/config/openingEncounterNpcs/openingTurns rules; strip/reject `card.filedFactIds`), call `store.createCampaignFromWizard(...)` (which resolves `openingTurns` via `OpeningTurnParser` inside the transaction with real character IDs and `witnessIds`), and for `ensemble` sync created characters into Scribe book (`#syncCharacterInBook`). Return `201`.
+   - Glossary routes (all campaigns):
+     - `GET /api/campaigns/:id/glossary` (`q`, `limit`, `after`)
+     - `POST /api/campaigns/:id/glossary`
+     - `PATCH /api/campaigns/:id/glossary/:entryId`
+     - `DELETE /api/campaigns/:id/glossary/:entryId`
+   - Encounter NPC routes (`solo` campaigns only; all mutations enforce `#requireIdleCampaign(campaignId)`):
+     - `GET /api/campaigns/:id/encounter-npcs` (`active`, `limit`, `after`)
+     - `POST /api/campaigns/:id/encounter-npcs`
+     - `PATCH /api/campaigns/:id/encounter-npcs/:npcId`
+     - `DELETE /api/campaigns/:id/encounter-npcs/:npcId`
+   - Include `encounterNpcs` on SSE `done` event (when present) and `restoredEncounterNpcs` on `DELETE /api/campaigns/:id/turns/last`.
+2. **`public/api.mjs`:**
+   - Add client methods for `createCampaignFromWizard`, `listGlossary`, `createGlossaryEntry`, `updateGlossaryEntry`, `deleteGlossaryEntry`, `listEncounterNpcs`, `createEncounterNpc`, `updateEncounterNpc`, `deleteEncounterNpc`.
+
+### Break-It Tests (`tests/http.test.mjs`)
+- CSRF required on all new POST/PATCH/DELETE routes (missing token -> `403`).
+- `PATCH /api/campaigns/:id` with `campaignType` returns `400`; `PATCH` with `encounterConfig.forcedRelation` succeeds on both `ensemble` and `solo` and returns `409` while a turn is in flight.
+- `memory/*`, `findings/*`, and `brain/*` routes return `400` on `solo` campaigns and keep working on `ensemble`; `encounter-npcs*` routes return `400` on `ensemble` campaigns.
+- `POST /api/campaigns/from-wizard`:
+  - Route is not shadowed by `/api/campaigns/:id`.
+  - Creates `solo` campaign with `openingEncounterNpcs` + multi-turn `@:`/`@Name:` `openingTurns` (`201`) with real `characterId`s and `witnessIds`.
+  - Creates `ensemble` campaign with Scribe-filed cast (`201`).
+  - Rejects invalid slug / reserved `"narrator"` / bad lorebook / `card.filedFactIds` / `openingEncounterNpcs` on `ensemble` / both `openingMessage` and `openingTurns` with `400` and zero leftover DB rows.
+- Glossary CRUD routes paginate, search, reject duplicate term (`400`), and 404 on cross-campaign IDs.
+- Encounter NPC CRUD routes reject mutations while a turn is in flight (`409`), reject blank `name`+`species`+`appearance` (`400`), and return `restoredEncounterNpcs` on `DELETE /turns/last`.
+- `POST /api/campaigns/:id/turns` succeeds on a `solo` campaign even when `main`/`recurring`/`scribe` models are marked `Unserved`, and streams `encounterNpcs` on SSE `done`.
+
+### Verification
+- `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/http.test.mjs`
+
+---
+
+## Task 6 — Playable Solo UI (`InspectorDrawer`, `GlossaryTab`, `EncountersTab`, `CampaignModal`, `ChatView`)
+
+### Files
+- `public/components/GlossaryTab.mjs` (new)
+- `public/components/EncountersTab.mjs` (new)
+- `public/components/InspectorDrawer.mjs` (modify)
+- `public/components/CampaignModal.mjs` (modify)
+- `public/components/ChatView.mjs` (modify)
+- `public/app.mjs` (modify)
+- `public/styles.css` (modify)
+- `tests/ui.test.mjs` (extend & add `components/GlossaryTab.mjs`, `components/EncountersTab.mjs` to the `relativePaths` file-inventory assertion)
+
+### Exact Signatures & Values
+1. **`public/components/CampaignModal.mjs`:**
+   - Constructor accepts optional `onOpenBuilder = null` (used in Task 8 without breaking existing callers).
+   - On New Campaign: adds `Campaign type` selector (`Ensemble` / `Solo`); selecting `Solo` sets `scribeInterval` draft to `'0'` and hides the `Scribe interval` field; switching back to `Ensemble` restores the default `settings.scribeInterval`.
+   - On Edit Campaign: renders `Campaign type` as a read-only pill/badge, hides `Scribe interval` when `Solo`, and omits `campaignType` from `PATCH` payload.
+   - On **all** campaigns (New & Edit): adds `Forced encounter relation` text input with quick-preset chips (`Hostile`, `Friendly`, `Friendly + attracted to the player`, `Wary / guarded`, `Clear`), merging `forcedRelation` into `encounterConfig` on save (preserving other `encounterConfig` fields on edit).
+2. **`public/components/ChatView.mjs`:**
+   - Renders **Regenerate** and **Delete** buttons on the latest assistant turn ONLY when it is the final visible turn (`latestAssistantTurn === visibleTurns.at(-1)`) AND the immediately preceding turn exists with `role === 'user'`. Standalone opening Turn #1 and any opening sequence ending on a `user` turn show **Edit** only.
+3. **`public/components/GlossaryTab.mjs`:**
+   - Self-contained tab renderer mounted by `InspectorDrawer`: search form, Add Entry form (`Term*`, `Aliases`, `Definition*`, `Always include` checkbox; Cancel left, Save right), paginated cards (`Showing X of Y`, `Load more`), inline Edit, Delete via `ConfirmModal`. (Exposes optional generator hook wired in Task 7.)
+4. **`public/components/EncountersTab.mjs`:**
+   - Self-contained tab renderer for `solo` campaigns:
+     - **Demographics, Forced Relation & Odds** editor: `Forced encounter relation` input with preset chips, `encounterPublicOdds` / `encounterPrivateOdds`, add/remove weighted rows for Species, Genders, Age Brackets, Stances, Group Size min-max, Region Notes, Cancel/Save (saves via `PATCH /api/campaigns/:id`).
+     - **Active Encounter NPCs**: cards displaying locked traits (`Species`, `Gender`, `Age`, `Appearance`) distinctly from mutable state (`Role`, `Demeanor`, `Status`), inline Edit, **Mark Left**, Delete (`ConfirmModal`), Manual Add form.
+     - **Past / Left NPCs**: collapsible paginated `<details>` section with **Re-enter Scene** button.
+     - (Exposes optional generator hooks for **Derive from Region Prompt** and **Roll & Generate NPC(s)** wired in Task 7.)
+5. **`public/components/InspectorDrawer.mjs` & `public/app.mjs`:**
+   - Dynamic tab list based on `campaign.campaignType`:
+     - `solo`: `Scene`, `Encounters`, `Glossary`, `Cast`, `Settings` (hides top-bar `findings-badge` and `brain` indicators; hides `Active Walk-Ons` and `Cast Presence` sections on the `Scene` tab).
+     - `ensemble`: `Scene`, `Cast`, `Glossary`, `Memory`, `Findings`, `Brain`, `Settings` (preserves `Brain` tab unchanged).
+   - In `InspectorDrawer.setCampaign`: validate `#activeTab` against the new campaign's allowed tabs BEFORE triggering any tab-load callback (`onLoadBrain`, etc.) — auto-switching `memory`/`findings`/`brain` -> `scene` on `solo`, and `encounters` -> `scene` on `ensemble` or `null`.
+   - In `WorldsApp` (`public/app.mjs`): guard EVERY `#refreshFindings`, `#refreshMemory`, `#refreshRulings`, and `#reloadBrainWhenShown` call (`selectCampaign`, `onSaveEdit`, `onRequestDelete`, SSE `Done`) so they NEVER fire on `solo` campaigns (avoiding `400` errors), and refresh `Encounters` tab state on SSE `committed`/`done`, after `deleteLastTurnPair`, and on campaign switch.
+6. **`public/styles.css`:**
+   - Tokenized classes using `:root` custom properties only (no raw hex/rgb colors outside `:root`, no inline `style` attributes, no `//` prose comments — passing existing `tests/ui.test.mjs` static guards).
+
+### Break-It Tests (`tests/ui.test.mjs`)
+- `ChatView` hides Regenerate and Delete on standalone opening assistant Turn #1 AND when an opening turn list ends on a `user` turn (`[user, assistant, user]`), while showing Regenerate/Delete when ending on a `user`+`assistant` pair.
+- `CampaignModal` sends `campaignType: 'solo'`, hides `scribeInterval` on Solo, restores default `scribeInterval` when switching back to `Ensemble`, sends `encounterConfig.forcedRelation` on both `ensemble` and `solo`, preserves existing `encounterConfig` weights on edit, and omits `campaignType` on Edit.
+- `InspectorDrawer` + `WorldsApp`:
+  - `solo` shows `Encounters` + `Glossary`, omits `Memory`/`Findings`/`Brain` + `Active Walk-Ons` + `Cast Presence`, and makes zero HTTP calls to `memory/*`, `findings/*`, or `brain/*` on campaign switch (even from `Brain` tab), turn commit, edit, or delete.
+  - Switching `solo` (`Encounters` active) -> `ensemble` resets active tab to `Scene` and keeps `Brain` + `Glossary` + `Memory`/`Findings`.
+- `GlossaryTab` creates, searches, edits, paginates (`Showing X of Y` agrees with records), and confirms before deleting.
+- `EncountersTab` saves weighted encounter config + `forcedRelation` + odds, manually adds/edits NPCs, marks left, re-enters, deletes via `ConfirmModal`, and updates live after turn commit/delete.
+
+### Verification
+- `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/ui.test.mjs`
+
+---
+
+## Task 7 — `CampaignGeneratorService`, Generator HTTP Routes & In-Play Inspector Generators
 
 ### Files
 - `src/generator/CampaignGeneratorService.mjs` (new)
+- `src/http/Router.mjs` (modify)
+- `src/server.mjs` (modify)
+- `public/api.mjs` (modify)
+- `public/components/GlossaryTab.mjs` (modify — wire **Generate Entries** panel)
+- `public/components/EncountersTab.mjs` (modify — wire **Derive from Region Prompt** and **Roll & Generate NPC(s)** panels)
+- `public/app.mjs` (modify — pass generator callbacks into `InspectorDrawer`)
 - `tests/generator.test.mjs` (new)
+- `tests/http.test.mjs` (extend)
+- `tests/ui.test.mjs` (extend)
 
 ### Exact Signatures & Values
 1. **`src/generator/CampaignGeneratorService.mjs`:**
    - Constructor: `constructor({ store, client, modelCatalog })` (validates `store`, `client.complete`, `modelCatalog.contextLength`).
    - All LLM calls pass `stage: SpendStage.Director`, `maxTokens: store.getSettings().replyReserve`, `campaignId: campaignId ?? null`, and `signal`.
    - Parses structured XML tags via `TagReader` (never `JSON.parse` on fragile raw prose), throwing descriptive `Error` on empty or completely unparseable replies.
-   - Methods:
+   - Methods (all stateless — write nothing to SQLite):
      1. `async generateScenario({ campaignType = CampaignType.Solo, plotIdea, hooksCount = 4, modelOverride = null, signal = null })` -> frozen `{ title, premise, styleNotes, hooks }`
      2. `async generatePlayer({ scenario, nameHint = '', concept = '', modelOverride = null, signal = null })` -> frozen `{ name, slug, aliases, card }` (card normalized via `CharacterCard.fromObject`, `filedFactIds` omitted)
-     3. `async generateCharacter({ scenario, player = null, existingCast = [], concept = '', tier = CharacterTier.Main, modelOverride = null, signal = null })` -> frozen `{ name, slug, aliases, tier, card, lorebookEntries }` (each lorebook entry sanitized & deduplicated against `CardEntryRules`)
+     3. `async generateCharacter({ scenario, player = null, existingCast = [], concept = '', tier = CharacterTier.Main, modelOverride = null, signal = null })` -> frozen `{ name, slug, aliases, tier, card, lorebookEntries }` (card normalized via `CharacterCard.fromObject` with **`filedFactIds` omitted** so payloads pass `createCampaignFromWizard`/`Router`; each lorebook entry sanitized & deduplicated against `CardEntryRules`)
      4. `async regenerateCharacterField({ scenario, player = null, characterDraft, fieldName, guidance = '', modelOverride = null, signal = null })` -> frozen `{ fieldName, value }` (supports every editable `CharacterCard` field plus `'speechExample'`)
-     5. `async generateEncounterConfig({ scenario, player = null, cast = [], regionPrompt = '', currentConfig = null, campaignId = null, modelOverride = null, signal = null })` -> frozen `EncounterConfig.toObject()` (explicit prompt instructions translating demographic/attitude premises + player traits into integer weights)
+     5. `async generateEncounterConfig({ scenario, player = null, cast = [], regionPrompt = '', currentConfig = null, campaignId = null, modelOverride = null, signal = null })` -> frozen `EncounterConfig.toObject()` (supports `forcedRelation`, translates demographic/attitude premises + player traits into integer weights)
      6. `async generateGlossary({ scenario, player = null, cast = [], existingEntries = [], guidance = '', count = 5, campaignId = null, modelOverride = null, signal = null })` -> frozen array of `{ term, aliases, definition, alwaysActive }` (validated and deduplicated case-insensitively against `existingEntries`)
-     7. `async generateOpening({ scenario, player = null, cast = [], encounterConfig = null, glossary = [], scenePrompt = '', modelOverride = null, signal = null })` -> frozen `{ location, day, timeLabel, sceneType, openingMessage }`
-     8. `async generateEncounterNpcs({ campaign, encounterConfig, rolledSlots = null, customPrompt = '', activeNpcs = [], glossary = [], modelOverride = null, signal = null })` -> frozen array of `{ handle, name, species, gender, age, appearance, role, demeanor, status }` (when `customPrompt` is blank and `rolledSlots` is null, rolls forced slots via `EncounterRoller.rollSoloEncounter` and enforces rolled species/gender/ageBracket).
-
-### Break-It Tests (`tests/generator.test.mjs`)
-- Each of the 8 methods parses valid tagged output into normalized frozen DTOs and writes nothing to SQLite.
-- Unparseable/empty model reply throws a clear `Error` (never returns blank/broken objects).
-- `generateCharacter` strips `<`/`>`, collapses newlines, deduplicates multiple `status` or duplicate `relationship` entries so output always passes `CardEntryRules`.
-- `generateEncounterConfig` normalizes bad/zero weights and enforces `groupSizeMin <= groupSizeMax`; passes player gender/traits and `regionPrompt` into the prompt.
-- `generateGlossary` deduplicates against `existingEntries` (case-insensitive) and drops invalid entries containing `<`/`>`.
-- `generateEncounterNpcs` without `customPrompt` rolls deterministic slots from `encounterConfig` and passes them as hard constraints; with `customPrompt` honors custom prompt.
-- `regenerateCharacterField` rejects unknown `fieldName` with `RangeError`.
-- Spend is logged under `SpendStage.Director` with `campaignId: null` for pre-creation calls and `campaign.id` for in-play calls.
-
-### Verification
-- `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/generator.test.mjs`
-
----
-
-## Task 5 — HTTP API, Server Wiring, and Frontend API Client
-
-### Files
-- `src/http/Router.mjs` (modify)
-- `src/server.mjs` (modify)
-- `public/api.mjs` (modify)
-- `tests/http.test.mjs` (extend)
-
-### Exact Signatures & Values
-1. **`src/server.mjs`:**
-   - Instantiate `campaignGeneratorService = new CampaignGeneratorService({ store: activeStore, client: activeClient, modelCatalog: activeModelCatalog })` and pass to `new Router({ ..., campaignGeneratorService })`.
-2. **`src/http/Router.mjs`:**
+     7. `async generateOpening({ campaignType = CampaignType.Solo, scenario, player = null, cast = [], encounterConfig = null, glossary = [], scenePrompt = '', draftText = '', modelOverride = null, signal = null })` -> frozen `{ location, day, timeLabel, sceneType, openingMessage, openingEncounterNpcs }` (`openingEncounterNpcs` parsed from `<npc_add>` tags on `solo`, empty array on `ensemble`; supports both Automatic when `scenePrompt`/`draftText` blank and AI-assisted revision when provided)
+     8. `async generateEncounterNpcs({ campaign, encounterConfig, rolledSlots = null, customPrompt = '', activeNpcs = [], glossary = [], modelOverride = null, signal = null })` -> frozen array of `{ handle, name, species, gender, age, appearance, role, demeanor, status }` (when `customPrompt` is blank and `rolledSlots` is null, rolls forced slots via `EncounterRoller.rollSoloEncounter` and enforces rolled species/gender/ageBracket/stance).
+2. **`src/server.mjs`, `src/http/Router.mjs`, `public/api.mjs`:**
+   - `Router` constructor accepts optional `campaignGeneratorService = null` (so existing tests omitting it continue passing; generator routes return `503` if null).
+   - Instantiate `campaignGeneratorService` in `server.mjs` and pass into `Router`.
    - Extend `isLlmRoute` to include `/api/generator/*` and `/api/campaigns/:id/generator/*` (`Llm` rate-limit bucket: 30/min).
-   - Scope `#assertModelsAvailable` on `POST /turns` and `POST /turns/regenerate` using `CampaignTypeProfile.for(campaign.campaignType).requiredModelSlots` and `includeOverrides: profile.usesCharacterBrains`. Keep `memory/*` requiring `['scribe']`.
-   - `POST /api/campaigns`: accept `campaignType`, `encounterConfig`.
-   - `PATCH /api/campaigns/:id`: accept `encounterConfig` (under `#requireIdleCampaign(campaignId)` when `encounterConfig` is changed); reject any `campaignType` key with `400`.
-   - `POST /api/campaigns/from-wizard`: validate payload (all character name/slug/card/lorebook/glossary/config rules), call `store.createCampaignFromWizard(...)`, and for `ensemble` sync created characters into Scribe book (`#syncCharacterInBook`). Return `201`.
-   - Glossary routes:
-     - `GET /api/campaigns/:id/glossary` (`q`, `limit`, `after`)
-     - `POST /api/campaigns/:id/glossary`
-     - `PATCH /api/campaigns/:id/glossary/:entryId`
-     - `DELETE /api/campaigns/:id/glossary/:entryId`
-   - Encounter NPC routes (all mutations enforce `#requireIdleCampaign(campaignId)`):
-     - `GET /api/campaigns/:id/encounter-npcs` (`active`, `limit`, `after`)
-     - `POST /api/campaigns/:id/encounter-npcs`
-     - `PATCH /api/campaigns/:id/encounter-npcs/:npcId`
-     - `DELETE /api/campaigns/:id/encounter-npcs/:npcId`
-   - Generator routes (resolve model via `modelOverride || settings.models.director`, validate with `modelAvailability.checkResolvedModel`, return `400`/`409` on missing/invalid/unserved model):
+   - Guard `POST /api/campaigns/:id/generator/encounter-npcs` with `#requireSoloCampaign(campaign)` (`400` on `ensemble`).
+   - Resolve model via `modelOverride || settings.models.director`, validate with `modelAvailability.checkResolvedModel`, return `400`/`409` on missing/invalid/unserved model:
      - `POST /api/generator/scenario`
      - `POST /api/generator/player`
      - `POST /api/generator/character`
@@ -311,77 +461,41 @@ Seven sequential, independently verifiable tasks (one task per commit). Every ta
      - `POST /api/campaigns/:id/generator/encounter-config`
      - `POST /api/campaigns/:id/generator/encounter-npcs`
      - `POST /api/campaigns/:id/generator/glossary`
-   - Include `encounterNpcs` on SSE `done` event (when present) and `restoredEncounterNpcs` on `DELETE /api/campaigns/:id/turns/last`.
-3. **`public/api.mjs`:**
-   - Add client methods for `createCampaignFromWizard`, `listGlossary`, `createGlossaryEntry`, `updateGlossaryEntry`, `deleteGlossaryEntry`, `listEncounterNpcs`, `createEncounterNpc`, `updateEncounterNpc`, `deleteEncounterNpc`, and all 10 generator endpoints.
+   - Expose all 10 methods in `public/api.mjs`.
+3. **In-Play Inspector Generators (`GlossaryTab`, `EncountersTab`):**
+   - `GlossaryTab`: **Generate Entries** panel (optional guidance + count + model override -> preview list with Add/Discard).
+   - `EncountersTab`: **Derive from Region Prompt** panel (prompt -> preview diff -> Apply/Cancel) and **Roll & Generate NPC(s)** panel (optional custom prompt or weight roll -> editable preview -> Add to Scene / Cancel).
 
-### Break-It Tests (`tests/http.test.mjs`)
-- CSRF required on all new POST/PATCH/DELETE routes (missing token -> `403`).
-- `PATCH /api/campaigns/:id` with `campaignType` returns `400`.
-- `POST /api/campaigns/from-wizard` creates `solo` campaign with opening Narrator turn (201), creates `ensemble` campaign with Scribe-filed cast (201), rejects invalid slug/reserved `"narrator"`/bad lorebook with `400` and zero leftover DB rows.
-- Glossary CRUD routes paginate, search, reject duplicate term (`400`), and 404 on cross-campaign IDs.
-- Encounter NPC CRUD routes reject mutations while a turn is in flight (`409`), reject blank `name`+`species`+`appearance` (`400`), and return `restoredEncounterNpcs` on `DELETE /turns/last`.
-- Generator routes hit the `Llm` rate-limit bucket, return `400` when `director` slot is blank and no override given, return `409` when override is `Unserved`, and write nothing to SQLite.
-- `POST /api/campaigns/:id/turns` succeeds on a `solo` campaign even when `main`/`recurring`/`scribe` models are marked `Unserved`.
+### Break-It Tests (`tests/generator.test.mjs`, `tests/http.test.mjs`, `tests/ui.test.mjs`)
+- Each of the 8 generator methods parses valid tagged output into normalized frozen DTOs and writes nothing to SQLite.
+- Neither `generatePlayer` nor `generateCharacter` includes `filedFactIds` in `card`, and both payloads pass `SqliteStore.createCampaignFromWizard` directly.
+- Unparseable/empty model reply throws a clear `Error`.
+- `generateCharacter` sanitizes lorebook entries so output always passes `CardEntryRules`.
+- `generateEncounterConfig` normalizes bad/zero weights, enforces `groupSizeMin <= groupSizeMax`, preserves/parses `forcedRelation`, and passes player traits + `regionPrompt`.
+- `generateGlossary` deduplicates case-insensitively against `existingEntries` and drops invalid entries containing `<`/`>`.
+- `generateOpening` parses `<npc_add>` into locked-trait `openingEncounterNpcs` for `solo`, returns `[]` for `ensemble`, and passes `scenePrompt`/`draftText` in AI-assisted mode.
+- `generateEncounterNpcs` without `customPrompt` rolls deterministic slots from `encounterConfig` (including `forcedRelation`); with `customPrompt` honors custom prompt.
+- `regenerateCharacterField` rejects unknown `fieldName` with `RangeError`.
+- Spend logs under `SpendStage.Director` (`campaignId: null` pre-creation, `campaign.id` in-play).
+- Generator HTTP routes hit `Llm` rate limit, return `400` on blank director slot without override, return `409` on `Unserved` override, reject `generator/encounter-npcs` on `ensemble` (`400`), and require CSRF.
+- UI tests verify **Generate Entries** preview/add, **Derive from Region** preview without saving until Apply, and **Roll & Generate NPC(s)** preview/add.
 
 ### Verification
+- `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/generator.test.mjs`
 - `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/http.test.mjs`
-
----
-
-## Task 6 — Inspector Tabs (Glossary + Encounters), `CampaignModal`, and `ChatView`
-
-### Files
-- `public/components/GlossaryTab.mjs` (new)
-- `public/components/EncountersTab.mjs` (new)
-- `public/components/InspectorDrawer.mjs` (modify)
-- `public/components/CampaignModal.mjs` (modify)
-- `public/components/ChatView.mjs` (modify)
-- `public/app.mjs` (modify)
-- `public/styles.css` (modify)
-- `tests/ui.test.mjs` (extend)
-
-### Exact Signatures & Values
-1. **`public/components/CampaignModal.mjs`:**
-   - On New Campaign: adds `Campaign type` selector (`Ensemble` / `Solo`); selecting `Solo` sets `scribeInterval` draft to `'0'` and shows helper note.
-   - On Edit Campaign: renders `Campaign type` as a read-only pill/badge and omits `campaignType` from `PATCH` payload.
-2. **`public/components/ChatView.mjs`:**
-   - Renders **Regenerate** and **Delete** buttons on the latest assistant turn ONLY when the immediately preceding turn exists and has `role === 'user'`. Standalone opening Turn #1 shows **Edit** only.
-3. **`public/components/GlossaryTab.mjs`:**
-   - Self-contained tab renderer mounted by `InspectorDrawer`: search form, Add Entry form (`Term*`, `Aliases`, `Definition*`, `Always include` checkbox; Cancel left, Save right), paginated cards (`Showing X of Y`, `Load more`), inline Edit, Delete via `ConfirmModal`, and **Generate Entries** panel (optional guidance + count + model override -> preview list with Add/Discard).
-4. **`public/components/EncountersTab.mjs`:**
-   - Self-contained tab renderer for `solo` campaigns:
-     - **Demographics & Attitudes** editor: add/remove weighted rows for Species, Genders, Age Brackets, Stances, Group Size min–max, Region Notes, Cancel/Save, plus **Derive from Region Prompt** panel (prompt -> preview diff -> Apply/Cancel).
-     - **Active Encounter NPCs**: cards displaying locked traits (`Species`, `Gender`, `Age`, `Appearance`) distinctly from mutable state (`Role`, `Demeanor`, `Status`), inline Edit, **Mark Left**, Delete (`ConfirmModal`), Manual Add form, and **Roll & Generate NPC(s)** panel (optional custom prompt or weight roll -> editable preview -> Add to Scene / Cancel).
-     - **Past / Left NPCs**: collapsible paginated `<details>` section with **Re-enter Scene** button.
-5. **`public/components/InspectorDrawer.mjs` & `public/app.mjs`:**
-   - Dynamic tab list based on `campaign.campaignType`:
-     - `solo`: `Scene`, `Encounters`, `Glossary`, `Cast`, `Settings` (auto-switches to `Scene` if active tab was `memory`/`findings` when switching to a `solo` campaign; hides top-bar `findings-badge`).
-     - `ensemble`: `Scene`, `Cast`, `Glossary`, `Memory`, `Findings`, `Settings`.
-   - `WorldsApp` refreshes `Encounters` tab state on SSE `committed`/`done`, after `deleteLastTurnPair`, and on campaign switch.
-6. **`public/styles.css`:**
-   - Tokenized classes for weighted rows, locked-trait pills, and phone-first responsive grids (zero inline `style` attributes or raw hex colors in templates).
-
-### Break-It Tests (`tests/ui.test.mjs`)
-- `ChatView` hides Regenerate and Delete on standalone opening assistant Turn #1 while showing Edit, and shows Regenerate/Delete once a user+assistant pair follows.
-- `CampaignModal` sends `campaignType: 'solo'` and `scribeInterval: 0` on New Solo Campaign, and omits `campaignType` on Edit.
-- `InspectorDrawer` shows `Encounters` + `Glossary` and omits `Memory`/`Findings` for `solo` campaigns; shows `Glossary` + `Memory`/`Findings` and omits `Encounters` for `ensemble`.
-- `GlossaryTab` creates, searches, edits, paginates (`Showing X of Y` agrees with records), and confirms before deleting.
-- `EncountersTab` saves weighted encounter config, runs Derive-from-Region preview without saving until Apply, rolls/generates NPCs, marks left, re-enters, and updates live after turn commit/delete.
-
-### Verification
 - `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/ui.test.mjs`
 
 ---
 
-## Task 7 — TSB-Style 5-Step Campaign Builder Overlay (`CampaignBuilderModal`)
+## Task 8 — TSB-Style 5-Step Campaign Builder Overlay (`CampaignBuilderModal`)
 
 ### Files
 - `public/components/CampaignBuilderModal.mjs` (new)
 - `public/index.html` (modify)
+- `public/components/CampaignModal.mjs` (modify — add shortcut to open Builder)
 - `public/app.mjs` (modify)
 - `public/styles.css` (modify)
-- `tests/ui.test.mjs` (extend)
+- `tests/ui.test.mjs` (extend & add `components/CampaignBuilderModal.mjs` to `relativePaths`)
 
 ### Exact Signatures & Values
 1. **`public/index.html`:**
@@ -394,16 +508,24 @@ Seven sequential, independently verifiable tasks (one task per commit). Every ta
      1. **Scenario:** Campaign Type, Plot Idea*, Hooks count, **Generate** / **Regenerate** -> editable Title*, Premise, Style notes, Hooks -> **Accept & Next**.
      2. **Player:** Optional Name + Concept -> **Generate** / **Regenerate** -> editable Name, Slug, Aliases, `CharacterCard` fields (`age`, `hair`, `eyes`, `height`, `body`, `face`, `features`, `personalitySummary`, `traits`, `scenario`, `characterNote`) -> **Accept & Next** or **Skip**.
      3. **Main Cast:** For `solo`, shows prominent notice + **Skip & Continue** (0 cast default), while still allowing optional cast; for `ensemble`, supports adding/generating `0..N` characters with full 23-field card, per-field **Regenerate**, Speech Examples (add/generate/remove), and Lorebook entries (add/remove) -> **Accept Character** -> **Continue**.
-     4. **World & Encounters:** Encounter Config weighted editor + **Generate from Scenario** / **Regenerate**; Glossary entries + **Generate Glossary** / **Add Entry** / per-entry **Regenerate** (with guidance) / **Remove** -> **Accept & Next**.
-     5. **Opening Scene:** Optional scene prompt -> **Generate Opening** / **Regenerate** -> editable Location, Day, Time label, Visibility, Opening Narrator Message -> **Cancel** (left) / **Create Campaign** (rightmost primary).
-   - Clicking **Create Campaign** calls `api.createCampaignFromWizard(...)`, closes modal, clears draft, refreshes campaign list, and selects the new campaign (displaying Turn #1 immediately if present).
+     4. **World & Encounters:** `Forced encounter relation` input with presets, Encounter Config weighted editor + **Generate from Scenario** / **Regenerate**; Glossary entries + **Generate Glossary** / **Add Entry** / per-entry **Regenerate** (with guidance) / **Remove** -> **Accept & Next**.
+     5. **Opening Scene:** Editable Location, Day, Time label, Visibility (`public`/`private`), plus **Opening Mode selector**:
+        - **Automatic:** Click **Generate Opening** / **Regenerate** (no prompt required) -> populates opening narration and (`solo`) editable `openingEncounterNpcs`.
+        - **Player written:** Multi-turn opening list (**Add Narrator Turn** / **Add Player Turn**, reorder up/down, remove, `@:` / `@Name:` speaker-line syntax hint) + (`solo`) manual `openingEncounterNpcs` add/edit/remove — zero LLM call.
+        - **Player written with AI help:** Scene prompt / rough draft box + **Suggest / Revise with AI** -> calls `generateOpening({ ..., scenePrompt, draftText })`, wrapping `result.openingMessage` into an editable opening turn `[{ role: 'assistant', text: result.openingMessage }]` (plus `openingEncounterNpcs` on `solo`) so the user can edit, add turns, or revise until accepted.
+        - Footer: **Cancel** (left) / **Create Campaign** (rightmost primary).
+   - Clicking **Create Campaign** strips any `filedFactIds` from character cards, calls `api.createCampaignFromWizard(...)` (Mode 1 sends `openingMessage`; Modes 2 and 3 always send `openingTurns` so even a 1-turn player-written opening preserves `role` and `@:`/`@Name:` beats; `openingEncounterNpcs` sent on `solo`), closes modal, clears draft, refreshes campaign list, and selects the new campaign (displaying opening turn(s) and opening encounter NPCs immediately).
 3. **`public/app.mjs` & `public/styles.css`:**
    - Wire `#campaign-builder-btn` and `CampaignModal` shortcut to open `CampaignBuilderModal`.
-   - Responsive two-panel / phone-first builder CSS tokens (zero inline styles).
+   - Responsive two-panel / phone-first builder CSS tokens using `:root` variables only (zero inline styles, zero raw hex/rgb colors outside `:root`).
 
 ### Break-It Tests (`tests/ui.test.mjs`)
 - Opening Builder with a saved `localStorage` draft displays Resume / Start New banner; Resume restores accepted steps; Start New clears it.
-- Stepping through `Scenario -> Player -> Main Cast (skip for solo) -> World & Encounters -> Opening Scene -> Create Campaign` calls each generator endpoint with accumulated prior context and submits one atomic `createCampaignFromWizard` payload.
+- Stepping through `Scenario -> Player -> Main Cast (skip for solo) -> World & Encounters -> Opening Scene -> Create Campaign` calls each generator endpoint with accumulated prior context and submits one atomic `createCampaignFromWizard` payload with no `filedFactIds` on any card.
+- Step 5 tests all 3 opening modes:
+  - **Automatic** calls `generateOpening` without prompt and populates `openingEncounterNpcs` on `solo`.
+  - **Player written** creates single-turn and multi-turn `openingTurns` (`Narrator` + `Player` with `@:`/`@Name:` lines) + manual `openingEncounterNpcs` with zero generator calls, always submitting `openingTurns`.
+  - **Player written with AI help** passes `scenePrompt` + `draftText` to `generateOpening`, wraps `openingMessage` into editable turns, allows editing/revising, and submits `openingTurns` + `openingEncounterNpcs`.
 - Ensemble path adds 2 Main Cast characters, triggers per-field regeneration on one field without clobbering other fields, and submits both characters.
 - Per-entry Glossary regenerate replaces only the targeted entry; `localStorage` missing/throwing does not crash the modal.
 - Required field validation (`Title`, `Plot Idea` on Generate) and loading states disable double-submission; Escape closes when not busy.

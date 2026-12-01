@@ -35,7 +35,7 @@ export class GlossaryMatcher {
 
   /**
    * @param {ReadonlyArray<string>} haystackTokens
-   * @param {{term: string, aliases?: ReadonlyArray<string>}} entry
+   * @param {{term: string, aliases: ReadonlyArray<string>}} entry
    * @returns {boolean}
    * @throws {TypeError}
    */
@@ -49,14 +49,14 @@ export class GlossaryMatcher {
     if (typeof entry.term !== 'string') {
       throw new TypeError('entry.term must be a string.');
     }
-    if (entry.aliases !== undefined && !Array.isArray(entry.aliases)) {
-      throw new TypeError('entry.aliases must be an array when provided.');
+    if (!Array.isArray(entry.aliases)) {
+      throw new TypeError('entry.aliases must be an array.');
     }
     if (haystackTokens.length === 0) {
       return false;
     }
 
-    const phrases = [entry.term, ...(entry.aliases ?? [])];
+    const phrases = [entry.term, ...entry.aliases];
     for (const phrase of phrases) {
       const needleTokens = GlossaryMatcher.tokenize(phrase);
       if (needleTokens.length === 0 || haystackTokens.length < needleTokens.length) {
@@ -153,10 +153,10 @@ export class GlossaryMatcher {
       if (!Number.isInteger(entry.position)) {
         throw new RangeError('Each glossary entry must have an integer position.');
       }
-      if (entry.aliases !== undefined && !Array.isArray(entry.aliases)) {
-        throw new TypeError('Glossary entry aliases must be an array when provided.');
+      if (!Array.isArray(entry.aliases)) {
+        throw new TypeError('Glossary entry aliases must be an array.');
       }
-      const aliases = (entry.aliases ?? []).map((alias) => {
+      const aliases = entry.aliases.map((alias) => {
         if (typeof alias !== 'string') {
           throw new TypeError('Glossary alias must be a string.');
         }

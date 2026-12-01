@@ -31,6 +31,33 @@ const Fixture = Object.freeze({
   EnsembleSlots: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']),
   SoloSlots: Object.freeze(['director', 'composer']),
   InvalidCampaignTypes: Object.freeze(['unknown', '__proto__', 'toString', null, undefined, 42]),
+  UnknownCampaignTypePattern: /Unknown CampaignType/,
+  InvalidEncounterRollValues: Object.freeze([undefined, 7, true, Object.freeze({}), Object.freeze([])]),
+  EncounterRollFieldsPattern: /targetKind and stance as a string or null/,
+  EncounterRollIdle: Object.freeze({
+    triggered: false,
+    forced: false,
+    plausibilityRequired: false,
+    targetKind: null,
+    stance: null,
+  }),
+  EncounterRollMissingTargetKind: Object.freeze({
+    triggered: false,
+    forced: false,
+    plausibilityRequired: false,
+    stance: null,
+  }),
+  EncounterRollMissingStance: Object.freeze({
+    triggered: false,
+    forced: false,
+    plausibilityRequired: false,
+    targetKind: null,
+  }),
+  EncounterRollHeader: 'ENCOUNTER ROLL:',
+  TargetKindNullJson: '"targetKind":null',
+  StanceNullJson: '"stance":null',
+  InvalidAliasesValues: Object.freeze([undefined, null, 'not-an-array', 7, Object.freeze({})]),
+  AliasesArrayPattern: /aliases must be an array/,
   InvalidEnumValue: 'invalid',
   InvalidWeightLabel: 'Bad',
   InvalidFunctionValue: 'not-a-fn',
@@ -531,6 +558,27 @@ function createSoloWorld({
     player,
     throwingScribe,
     throwingPedant,
+  };
+}
+
+/**
+ * @param {{campaign: object, player: object, client: OpenRouterClient}} context
+ * @param {Partial<Record<string, unknown>>} [overrides]
+ * @returns {object}
+ * @throws {TypeError}
+ */
+function buildSoloPlanTurnOptions(context, overrides = {}) {
+  return {
+    campaign: context.campaign,
+    characters: [context.player],
+    preState: context.campaign.sceneState,
+    recentTurns: [],
+    userText: Fixture.PlayerActionMiss,
+    mode: TurnMode.Normal,
+    encounterRoll: Fixture.EncounterRollIdle,
+    model: Fixture.ModelDirector,
+    client: context.client,
+    ...overrides,
   };
 }
 
@@ -1468,6 +1516,58 @@ describe('GlossaryMatcher', () => {
     assert.equal(unmatchedOnlyNarrator.text, Fixture.EmptyText);
     assert.equal(unmatchedOnlyNarrator.tokens, 0);
   });
+
+  it('rejects an entry whose aliases is missing or not an array on matchesEntry, selectForNarrator, and selectForDirector', () => {
+    const haystackTokens = GlossaryMatcher.tokenize(Fixture.HaystackWatcherHit);
+    const rejectionShape = { name: TypeError.name, message: Fixture.AliasesArrayPattern };
+    const unlimitedBudget = createBudget(null, 1);
+    const onMentionBase = {
+      id: Fixture.GlossaryIdWatcher,
+      term: Fixture.TermWatcher,
+      definition: Fixture.DefWatcher,
+      alwaysActive: false,
+      position: 1,
+    };
+    const alwaysActiveBase = { ...onMentionBase, alwaysActive: true };
+    const invalidEntries = [
+      onMentionBase,
+      alwaysActiveBase,
+      ...Fixture.InvalidAliasesValues.map((invalidAliases) => ({ ...onMentionBase, aliases: invalidAliases })),
+      ...Fixture.InvalidAliasesValues.map((invalidAliases) => ({ ...alwaysActiveBase, aliases: invalidAliases })),
+    ];
+
+    for (const invalidEntry of invalidEntries) {
+      assert.throws(() => GlossaryMatcher.matchesEntry(haystackTokens, invalidEntry), rejectionShape);
+      assert.throws(
+        () => GlossaryMatcher.selectForNarrator({
+          entries: [invalidEntry],
+          haystackText: Fixture.HaystackWatcherHit,
+          budget: unlimitedBudget,
+          usedTokens: 0,
+        }),
+        rejectionShape,
+      );
+      assert.throws(
+        () => GlossaryMatcher.selectForDirector({
+          entries: [invalidEntry],
+          haystackText: Fixture.HaystackWatcherHit,
+          budget: unlimitedBudget,
+          usedTokens: 0,
+        }),
+        rejectionShape,
+      );
+    }
+
+    const validEntry = { ...onMentionBase, aliases: [] };
+    assert.equal(GlossaryMatcher.matchesEntry(haystackTokens, validEntry), true);
+    const validSelection = GlossaryMatcher.selectForNarrator({
+      entries: [validEntry],
+      haystackText: Fixture.HaystackWatcherHit,
+      budget: unlimitedBudget,
+      usedTokens: 0,
+    });
+    assert.deepEqual(validSelection.matchedIds, [Fixture.GlossaryIdWatcher]);
+  });
 });
 
 describe('HistoryWindow cross-scene headers', () => {
@@ -1594,6 +1694,102 @@ describe('HistoryWindow cross-scene headers', () => {
       }),
       TypeError,
     );
+  });
+});
+
+describe('Director required campaign and encounter roll fields', () => {
+  it('rejects an encounterRoll whose targetKind or stance is missing or neither a string nor null, before any model call', async () => {
+    const { store, campaign, player } = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([], store);
+      const context = { campaign, player, client };
+      const rejectionShape = { name: TypeError.name, message: Fixture.EncounterRollFieldsPattern };
+      const invalidRolls = [
+        Fixture.EncounterRollMissingTargetKind,
+        Fixture.EncounterRollMissingStance,
+        ...Fixture.InvalidEncounterRollValues.map((invalidValue) => ({
+          ...Fixture.EncounterRollIdle,
+          targetKind: invalidValue,
+        })),
+        ...Fixture.InvalidEncounterRollValues.map((invalidValue) => ({
+          ...Fixture.EncounterRollIdle,
+          stance: invalidValue,
+        })),
+      ];
+
+      for (const invalidRoll of invalidRolls) {
+        await assert.rejects(
+          () => Director.planTurn(buildSoloPlanTurnOptions(context, { encounterRoll: invalidRoll })),
+          rejectionShape,
+        );
+      }
+      assert.equal(calls.length, 0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects a campaign whose campaignType is undefined or unknown instead of defaulting to ensemble, before any model call', async () => {
+    const { store, campaign, player } = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([], store);
+      const rejectionShape = { name: RangeError.name, message: Fixture.UnknownCampaignTypePattern };
+      const invalidCampaigns = [
+        { ...campaign, campaignType: undefined },
+        ...Fixture.InvalidCampaignTypes.map((invalidType) => ({ ...campaign, campaignType: invalidType })),
+      ];
+
+      for (const invalidCampaign of invalidCampaigns) {
+        await assert.rejects(
+          () => Director.planTurn(
+            buildSoloPlanTurnOptions({ campaign: invalidCampaign, player, client }),
+          ),
+          rejectionShape,
+        );
+      }
+      assert.equal(calls.length, 0);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('renders targetKind and stance unchanged in the solo ENCOUNTER ROLL section for null and string values', async () => {
+    const { store, campaign, player } = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: Fixture.UntaggedDirectorMiss },
+          { text: Fixture.UntaggedDirectorMiss },
+        ],
+        store,
+      );
+      const context = { campaign, player, client };
+      const stringRoll = {
+        ...Fixture.EncounterRollIdle,
+        triggered: true,
+        targetKind: Fixture.StrangerKind,
+        stance: Fixture.StanceEnemy,
+      };
+
+      await Director.planTurn(buildSoloPlanTurnOptions(context));
+      await Director.planTurn(buildSoloPlanTurnOptions(context, { encounterRoll: stringRoll }));
+
+      assert.equal(calls.length, 2);
+      const [nullRollLine, stringRollLine] = calls.map((call) => {
+        const userPrompt = call.payload.messages[1].content;
+        const sectionStart = userPrompt.indexOf(Fixture.EncounterRollHeader);
+        assert.notEqual(sectionStart, -1);
+        const sectionBody = userPrompt.slice(sectionStart + Fixture.EncounterRollHeader.length);
+        return sectionBody.split(Fixture.LineSeparator)[1];
+      });
+
+      assert.equal(nullRollLine.includes(Fixture.TargetKindNullJson), true);
+      assert.equal(nullRollLine.includes(Fixture.StanceNullJson), true);
+      assert.deepEqual(JSON.parse(nullRollLine), { ...Fixture.EncounterRollIdle, slots: [] });
+      assert.deepEqual(JSON.parse(stringRollLine), { ...stringRoll, slots: [] });
+    } finally {
+      store.close();
+    }
   });
 });
 

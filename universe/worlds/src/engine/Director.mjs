@@ -1,6 +1,5 @@
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
-import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
@@ -349,6 +348,12 @@ export class Director {
     if (typeof encounterRoll.triggered !== 'boolean' || typeof encounterRoll.forced !== 'boolean') {
       throw new TypeError('encounterRoll must include boolean triggered and forced fields.');
     }
+    if (
+      (typeof encounterRoll.targetKind !== 'string' && encounterRoll.targetKind !== null) ||
+      (typeof encounterRoll.stance !== 'string' && encounterRoll.stance !== null)
+    ) {
+      throw new TypeError('encounterRoll must include targetKind and stance as a string or null.');
+    }
     if (!Array.isArray(openThreadTitles)) {
       throw new TypeError('openThreadTitles must be an array.');
     }
@@ -400,8 +405,7 @@ export class Director {
       }
     }
 
-    const campaignType = campaign.campaignType ?? CampaignType.Ensemble;
-    const profile = CampaignTypeProfile.for(campaignType);
+    const profile = CampaignTypeProfile.for(campaign.campaignType);
     const isSolo = profile.usesEncounterNpcs;
 
     if (signal !== null && signal.aborted) {
@@ -574,8 +578,8 @@ export class Director {
           triggered: encounterRoll.triggered,
           forced: encounterRoll.forced,
           plausibilityRequired: encounterRoll.plausibilityRequired === true,
-          targetKind: encounterRoll.targetKind ?? null,
-          stance: encounterRoll.stance ?? null,
+          targetKind: encounterRoll.targetKind,
+          stance: encounterRoll.stance,
           slots: Array.isArray(encounterRoll.slots) ? encounterRoll.slots : [],
         })}`,
         `CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`,

@@ -3,7 +3,6 @@ import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
-import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
@@ -201,7 +200,7 @@ export class TurnEngine {
       this.#throwIfAborted(signal);
 
       const snapshot = this.#loadCampaignSnapshot(campaignId);
-      const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType ?? CampaignType.Ensemble);
+      const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
       const scribeState = profile.runsScribe ? this.#scribeService.loadState(campaignId).state : null;
       const preEncounterNpcs = profile.usesEncounterNpcs
         ? this.#store.listAllEncounterNpcs(campaignId)
@@ -267,7 +266,7 @@ export class TurnEngine {
       }
 
       const snapshot = this.#loadCampaignSnapshot(campaignId);
-      const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType ?? CampaignType.Ensemble);
+      const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
       const remainingTurns = snapshot.allTurns.filter((turn) => turn.id !== assistantTurn.id);
       const priorTurns = remainingTurns.filter((turn) => turn.id !== userTurn.id);
 
@@ -362,7 +361,7 @@ export class TurnEngine {
         });
 
         const snapshot = this.#loadCampaignSnapshot(campaignId);
-        const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType ?? CampaignType.Ensemble);
+        const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
         if (profile.runsScribe) {
           this.#withdrawFromSavedBook(
             campaignId,
@@ -445,7 +444,7 @@ export class TurnEngine {
         }
 
         const snapshot = this.#loadCampaignSnapshot(campaignId);
-        const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType ?? CampaignType.Ensemble);
+        const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
         if (profile.runsScribe) {
           this.#withdrawFromSavedBook(
             campaignId,
@@ -892,9 +891,7 @@ export class TurnEngine {
             .map((character) => character.id),
         )
       : new Map();
-    const glossaryEntries = typeof this.#store.listAllGlossaryEntries === 'function'
-      ? this.#store.listAllGlossaryEntries(campaign.id)
-      : engineSettings.EmptyGlossaryEntries;
+    const glossaryEntries = this.#store.listAllGlossaryEntries(campaign.id);
     const matchedPlayer = campaign.playerCharacterId
       ? nonArchivedById.get(campaign.playerCharacterId)
       : undefined;
@@ -965,7 +962,7 @@ export class TurnEngine {
       openThreadTitles,
       glossaryEntries,
       encounterNpcs: preEncounterNpcs,
-      encounterConfig: profile.usesEncounterNpcs ? (campaign.encounterConfig ?? null) : null,
+      encounterConfig: profile.usesEncounterNpcs ? campaign.encounterConfig : null,
       priorSituation,
       model: directorModel,
       client: this.#client,

@@ -240,6 +240,12 @@ export class WorldsApp {
       onRegenerate: async () => {
         await this.#executeSseTurn({ regenerating: true });
       },
+      /**
+       * @param {string} turnId
+       * @param {{text: string, beatId?: string | null}} edit
+       * @returns {Promise<void>}
+       * @throws {Error}
+       */
       onSaveEdit: async (turnId, { text, beatId }) => {
         const campaignId = this.#activeCampaignId;
         if (campaignId === null) {
@@ -252,6 +258,7 @@ export class WorldsApp {
         } catch (refreshError) {
           this.#setGlobalBanner(refreshError instanceof Error ? refreshError.message : String(refreshError), 'warning');
         }
+        await this.#reloadBrainWhenShown(campaignId);
       },
       onRequestDelete: () => {
         const campaignId = this.#activeCampaignId;
@@ -263,6 +270,10 @@ export class WorldsApp {
           message: 'Remove the most recent user message and reply, and restore the scene state before that turn?',
           confirmLabel: 'Delete Turn',
           busyLabel: 'Deleting...',
+          /**
+           * @returns {Promise<void>}
+           * @throws {Error}
+           */
           onConfirm: async () => {
             this.#chatView.setActionBusy(true);
             try {
@@ -279,6 +290,7 @@ export class WorldsApp {
                 await Promise.all([
                   this.#refreshFindings(campaignId),
                   this.#refreshMemory(campaignId),
+                  this.#reloadBrainWhenShown(campaignId),
                 ]);
               } catch (refreshError) {
                 this.#setGlobalBanner(refreshError instanceof Error ? refreshError.message : String(refreshError), 'warning');
@@ -602,6 +614,9 @@ export class WorldsApp {
           this.#renderTopBar();
         },
         onRefreshModels: () => this.#loadModels(true),
+        /**
+         * @returns {Promise<void>}
+         */
         onLoadBrain: async () => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
@@ -609,6 +624,10 @@ export class WorldsApp {
           }
           await this.#loadBrain(campaignId);
         },
+        /**
+         * @param {string | null} afterCursor
+         * @returns {Promise<void>}
+         */
         onLoadMoreBrainCharacters: async (afterCursor) => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
@@ -630,6 +649,11 @@ export class WorldsApp {
             }
           }
         },
+        /**
+         * @param {string} characterId
+         * @param {string | null} afterCursor
+         * @returns {Promise<void>}
+         */
         onLoadBrainSummaries: async (characterId, afterCursor) => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
@@ -653,6 +677,11 @@ export class WorldsApp {
             }
           }
         },
+        /**
+         * @param {Array<string> | null} characterIds
+         * @returns {Promise<void>}
+         * @throws {TypeError}
+         */
         onRunBrainRound: async (characterIds) => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null || this.#brainRounds.has(campaignId)) {
@@ -663,6 +692,10 @@ export class WorldsApp {
           this.#inspectorDrawer.setBrainRunning({ stopping: false });
           try {
             await this.#api.runBrainRound(campaignId, characterIds === null ? {} : { characterIds }, {
+              /**
+               * @param {{event: string, data: object}} roundEvent
+               * @returns {void}
+               */
               onEvent: (roundEvent) => {
                 round.events.push(roundEvent);
                 if (this.#activeCampaignId === campaignId) {
@@ -674,7 +707,9 @@ export class WorldsApp {
           } catch (roundError) {
             const isAbort = roundError instanceof Error && roundError.name === WorldsApp.#AbortErrorName;
             if (!isAbort && this.#activeCampaignId === campaignId) {
-              this.#inspectorDrawer.setBrainError(roundError instanceof Error ? roundError.message : String(roundError));
+              this.#inspectorDrawer.setBrainError(
+                roundError instanceof Error ? roundError.message : String(roundError),
+              );
             }
           } finally {
             this.#brainRounds.delete(campaignId);
@@ -684,6 +719,10 @@ export class WorldsApp {
             }
           }
         },
+        /**
+         * @returns {void}
+         * @throws {TypeError}
+         */
         onStopBrainRound: () => {
           const round = this.#brainRounds.get(this.#activeCampaignId);
           if (round === undefined || round.stopping) {
@@ -1261,6 +1300,19 @@ export class WorldsApp {
    * @param {string} campaignId
    * @returns {Promise<void>}
    */
+  async #reloadBrainWhenShown(campaignId) {
+    if (
+      this.#inspectorDrawer.getActiveTab() === WorldsApp.#BrainTabId
+      && this.#activeCampaignId === campaignId
+    ) {
+      await this.#loadBrain(campaignId);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Promise<void>}
+   */
   async #loadBrain(campaignId) {
     this.#brainListSeq += 1;
     const listSeq = this.#brainListSeq;
@@ -1401,6 +1453,7 @@ export class WorldsApp {
               this.#refreshFindings(campaignId),
               this.#refreshMemory(campaignId),
               this.#refreshRulings(campaignId),
+              this.#reloadBrainWhenShown(campaignId),
             ]);
             break;
           }

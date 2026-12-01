@@ -1,7 +1,17 @@
+import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 
 export const EncounterRoller = Object.freeze({
+  Settings: Object.freeze({
+    TargetKindStranger: 'stranger',
+    DefaultStances: Object.freeze([
+      Object.freeze({ label: 'enemy', weight: 1 }),
+      Object.freeze({ label: 'friendly', weight: 1 }),
+      Object.freeze({ label: 'chatter', weight: 1 }),
+    ]),
+  }),
+
   /**
    * @param {() => number} random
    * @returns {number}
@@ -13,6 +23,49 @@ export const EncounterRoller = Object.freeze({
       throw new RangeError(`random() must return a finite number in [0, 1): ${String(value)}`);
     }
     return value;
+  },
+
+  /**
+   * @param {ReadonlyArray<{label: string, weight: number}>} entries
+   * @param {() => number} [random]
+   * @returns {string | null}
+   * @throws {TypeError | RangeError}
+   */
+  pickWeighted(entries, random = Math.random) {
+    if (!Array.isArray(entries)) {
+      throw new TypeError('entries must be an array.');
+    }
+    if (typeof random !== 'function') {
+      throw new TypeError('random must be a function.');
+    }
+    if (entries.length === 0) {
+      return null;
+    }
+
+    let totalWeight = 0;
+    for (const entry of entries) {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new TypeError('Each weighted entry must be an object.');
+      }
+      if (typeof entry.label !== 'string') {
+        throw new TypeError('Each weighted entry must have a string label.');
+      }
+      if (typeof entry.weight !== 'number' || !Number.isFinite(entry.weight) || entry.weight <= 0) {
+        throw new RangeError(`Weighted entry weight must be a positive finite number: ${String(entry.weight)}`);
+      }
+      totalWeight += entry.weight;
+    }
+
+    const draw = EncounterRoller.rollUnit(random);
+    const targetWeight = draw * totalWeight;
+    let cumulativeWeight = 0;
+    for (const entry of entries) {
+      cumulativeWeight += entry.weight;
+      if (targetWeight < cumulativeWeight) {
+        return entry.label;
+      }
+    }
+    return entries[entries.length - 1].label;
   },
 
   /**
@@ -99,6 +152,113 @@ export const EncounterRoller = Object.freeze({
       plausibilityRequired: mode === TurnMode.Normal,
       targetKind,
       stance,
+    });
+  },
+
+  /**
+   * @param {{mode: string, sceneType: string, publicOdds: number, privateOdds: number, encounterConfig?: EncounterConfig | Record<string, unknown>, random?: () => number}} [options]
+   * @returns {Readonly<{triggered: boolean, forced: boolean, plausibilityRequired: boolean, targetKind: 'stranger' | null, stance: string | null, slots: ReadonlyArray<Readonly<{index: number, species: string | null, gender: string | null, ageBracket: string | null}>>}>}
+   * @throws {TypeError | RangeError}
+   */
+  rollSoloEncounter(options = {}) {
+    if (
+      options === null ||
+      typeof options !== 'object' ||
+      Array.isArray(options) ||
+      (Object.getPrototypeOf(options) !== Object.prototype && Object.getPrototypeOf(options) !== null)
+    ) {
+      throw new TypeError('Solo encounter options must be a plain object.');
+    }
+
+    const {
+      mode,
+      sceneType,
+      publicOdds,
+      privateOdds,
+      encounterConfig,
+      random = Math.random,
+    } = options;
+
+    TurnMode.label(mode);
+    SceneType.label(sceneType);
+
+    if (!Number.isInteger(publicOdds) || publicOdds < 0) {
+      throw new RangeError(`publicOdds must be a non-negative integer: ${String(publicOdds)}`);
+    }
+    if (!Number.isInteger(privateOdds) || privateOdds < 0) {
+      throw new RangeError(`privateOdds must be a non-negative integer: ${String(privateOdds)}`);
+    }
+    if (typeof random !== 'function') {
+      throw new TypeError('random must be a function.');
+    }
+
+    const normalizedConfig = EncounterConfig.fromObject(encounterConfig);
+
+    if (mode === TurnMode.Narrator) {
+      return Object.freeze({
+        triggered: false,
+        forced: false,
+        plausibilityRequired: false,
+        targetKind: null,
+        stance: null,
+        slots: Object.freeze([]),
+      });
+    }
+
+    if (mode === TurnMode.Normal) {
+      const odds = sceneType === SceneType.Private ? privateOdds : publicOdds;
+      if (odds <= 0) {
+        return Object.freeze({
+          triggered: false,
+          forced: false,
+          plausibilityRequired: false,
+          targetKind: null,
+          stance: null,
+          slots: Object.freeze([]),
+        });
+      }
+      const rollHit = EncounterRoller.rollUnit(random);
+      if (rollHit >= 1 / odds) {
+        return Object.freeze({
+          triggered: false,
+          forced: false,
+          plausibilityRequired: false,
+          targetKind: null,
+          stance: null,
+          slots: Object.freeze([]),
+        });
+      }
+    }
+
+    const groupSpan = normalizedConfig.groupSizeMax - normalizedConfig.groupSizeMin + 1;
+    const groupCount = normalizedConfig.groupSizeMin + Math.floor(EncounterRoller.rollUnit(random) * groupSpan);
+    const stanceTable = normalizedConfig.stances.length > 0
+      ? normalizedConfig.stances
+      : EncounterRoller.Settings.DefaultStances;
+    const stance = EncounterRoller.pickWeighted(stanceTable, random);
+
+    const slots = [];
+    for (let slotIndex = 1; slotIndex <= groupCount; slotIndex += 1) {
+      const species = EncounterRoller.pickWeighted(normalizedConfig.species, random);
+      const gender = EncounterRoller.pickWeighted(normalizedConfig.genders, random);
+      const ageBracket = EncounterRoller.pickWeighted(normalizedConfig.ageBrackets, random);
+      slots.push(
+        Object.freeze({
+          index: slotIndex,
+          species,
+          gender,
+          ageBracket,
+        }),
+      );
+    }
+
+    return Object.freeze({
+      triggered: true,
+      forced: mode === TurnMode.Encounter,
+      plausibilityRequired: false,
+      targetKind: EncounterRoller.Settings.TargetKindStranger,
+      stance,
+      slots: Object.freeze(slots),
     });
   },
 });

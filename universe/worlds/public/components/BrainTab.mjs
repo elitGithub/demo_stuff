@@ -53,7 +53,6 @@ export class BrainTab {
     CardTitle: 'item-title',
     Actions: 'action-row-end',
     Pager: 'pager-footer',
-    Summaries: 'brain-summaries',
     Summary: 'brain-summary',
     SummaryText: 'brain-summary-text',
     PillWarning: 'tag-pill is-warning',
@@ -83,7 +82,6 @@ export class BrainTab {
     OutOfDate: 'Out of date',
     NothingNew: 'nothing new',
     DraftNote: 'card will be drafted',
-    LeftToBook: 'older ones left to the book',
     Waiting: 'waiting',
     Thinking: 'thinking...',
     Interrupted: 'interrupted',
@@ -91,9 +89,6 @@ export class BrainTab {
     Summarised: 'summarised',
     LeftOut: 'left out',
     CutOff: 'answer cut off',
-    AlreadyWritten: 'already written',
-    LastRound: 'Last round: ',
-    Currency: '$',
   });
 
   static #Noun = Object.freeze({
@@ -112,7 +107,6 @@ export class BrainTab {
     Running: 'running',
     Done: 'done',
     Failed: 'failed',
-    Interrupted: 'interrupted',
   });
 
   static #Reason = Object.freeze({ ProposalsWaiting: 'proposals_waiting' });
@@ -138,11 +132,6 @@ export class BrainTab {
     DocumentRef: 'documentRef must be an object or null.',
     Callbacks: 'callbacks must be an object.',
     RequestRender: 'requestRender must be a function.',
-    /**
-     * @param {string} state
-     * @returns {string}
-     */
-    rowState: (state) => `Unknown brain round character state: ${state}`,
   });
 
   static #Format = Object.freeze({
@@ -170,7 +159,7 @@ export class BrainTab {
      * @param {number} total
      * @returns {string}
      */
-    showing: (shown, total) => `Showing ${shown} of ${total}`,
+    showing: (shown, total) => `Showing ${BrainTab.#Format.number(shown)} of ${BrainTab.#Format.number(total)}`,
     /**
      * @param {number} covered
      * @returns {string}
@@ -198,35 +187,61 @@ export class BrainTab {
      */
     failed: (message) => `failed: ${message}`,
     /**
-     * @param {string | null} message
+     * @param {string} message
      * @returns {string}
      */
-    interrupted: (message) => {
-      return message === null ? BrainTab.#Text.Interrupted : `${BrainTab.#Text.Interrupted}: ${message}`;
+    interruptedWith: (message) => `interrupted: ${message}`,
+    /**
+     * @param {number} day
+     * @param {string} month
+     * @param {string} hours
+     * @param {string} minutes
+     * @returns {string}
+     */
+    dateTime: (day, month, hours, minutes) => `${day} ${month} ${hours}:${minutes}`,
+    /**
+     * @param {string} text
+     * @returns {string}
+     */
+    lastRoundLine: (text) => `Last round: ${text}`,
+    /**
+     * @param {string} date
+     * @param {string} characters
+     * @param {string} proposals
+     * @returns {string}
+     */
+    roundSummary: (date, characters, proposals) => `${date}, ${characters}, ${proposals}`,
+    /**
+     * @param {string} summary
+     * @param {string} cost
+     * @returns {string}
+     */
+    withCost: (summary, cost) => `${summary}, $${cost}`,
+    /**
+     * @param {string} newTurnsText
+     * @param {number} turnsInFull
+     * @returns {string}
+     */
+    firstRoundSplit: (newTurnsText, turnsInFull) => {
+      return `${newTurnsText}: about ${BrainTab.#Format.number(turnsInFull)} in full, older ones left to the book`;
     },
     /**
-     * @param {string} startedAt
+     * @param {string} newTurnsText
+     * @param {string} inFull
+     * @param {string} older
+     * @param {string} summariesText
      * @returns {string}
      */
-    date: (startedAt) => {
-      const moment = new Date(startedAt);
-      const hours = BrainTab.#Format.pad(moment.getHours());
-      const minutes = BrainTab.#Format.pad(moment.getMinutes());
-      return `${moment.getDate()} ${BrainTab.#Months[moment.getMonth()]} ${hours}:${minutes}`;
+    olderSplit: (newTurnsText, inFull, older, summariesText) => {
+      return `${newTurnsText}: about ${inFull} in full, about ${older} older in ${summariesText}`;
     },
     /**
-     * @param {{startedAt: string, characters: number, proposals: number, costUsd: number | null}} lastRound
+     * @param {string} splitText
+     * @param {number} storedSummaries
      * @returns {string}
      */
-    lastRound: (lastRound) => {
-      const { Text, Noun, Separator } = BrainTab.#Parts;
-      const characters = BrainTab.#Format.counted(lastRound.characters, Noun.Character);
-      const proposals = BrainTab.#Format.counted(lastRound.proposals, Noun.Proposal);
-      const base = [BrainTab.#Format.date(lastRound.startedAt), characters, proposals].join(Separator);
-      const cost = lastRound.costUsd === null
-        ? BrainTab.#Empty
-        : `${Separator}${Text.Currency}${lastRound.costUsd.toFixed(BrainTab.#CostDigits)}`;
-      return `${Text.LastRound}${base}${cost}`;
+    withAlreadyWritten: (splitText, storedSummaries) => {
+      return `${splitText}, ${BrainTab.#Format.number(storedSummaries)} already written`;
     },
     /**
      * @param {{proposals: number, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean}} fields
@@ -250,69 +265,6 @@ export class BrainTab {
       }
       if (fields.truncated) {
         parts.push(Text.CutOff);
-      }
-      return parts.join(Separator);
-    },
-    /**
-     * @param {{state: string, message: string | null, proposals: number, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean}} row
-     * @returns {string}
-     * @throws {RangeError}
-     */
-    lastRow: (row) => {
-      const { Text, RowState, Errors } = BrainTab.#Parts;
-      switch (row.state) {
-        case RowState.Queued:
-          return `${Text.LastRound}${Text.Waiting}`;
-        case RowState.Running:
-          return `${Text.LastRound}${Text.Thinking}`;
-        case RowState.Done:
-          return `${Text.LastRound}${BrainTab.#Format.done(row)}`;
-        case RowState.Failed:
-          return `${Text.LastRound}${BrainTab.#Format.failed(row.message)}`;
-        case RowState.Interrupted:
-          return `${Text.LastRound}${BrainTab.#Format.interrupted(row.message)}`;
-        default:
-          throw new RangeError(Errors.rowState(row.state));
-      }
-    },
-    /**
-     * @param {{newTurns: number, firstRound: boolean, storedSummaries: number, staleSummaries: number, draft: boolean, covered: boolean, reason: string | null, pendingProposals: number}} character
-     * @param {number | null} turnsInFull
-     * @returns {string}
-     */
-    detail: (character, turnsInFull) => {
-      const { Text, Noun, Count, Reason, Separator } = BrainTab.#Parts;
-      if (!character.covered) {
-        return character.reason === Reason.ProposalsWaiting
-          ? BrainTab.#Format.counted(character.pendingProposals, Noun.ProposalWaiting)
-          : Text.NothingNew;
-      }
-      const parts = [];
-      if (character.newTurns > Count.None) {
-        const newTurnsText = BrainTab.#Format.counted(character.newTurns, Noun.NewTurn);
-        if (turnsInFull === null || character.newTurns <= turnsInFull) {
-          parts.push(newTurnsText);
-        } else if (character.firstRound) {
-          parts.push(
-            `${newTurnsText}: about ${BrainTab.#Format.number(turnsInFull)} in full, ${Text.LeftToBook}`,
-          );
-        } else {
-          const older = character.newTurns - turnsInFull;
-          const summaryTotal = Math.max(Math.ceil(older / turnsInFull), character.storedSummaries);
-          const summariesText = BrainTab.#Format.counted(summaryTotal, Noun.Summary);
-          let splitText = `${newTurnsText}: about ${BrainTab.#Format.number(turnsInFull)} in full, `
-            + `about ${BrainTab.#Format.number(older)} older in ${summariesText}`;
-          if (character.storedSummaries > Count.None) {
-            splitText += `${Separator}${BrainTab.#Format.number(character.storedSummaries)} ${Text.AlreadyWritten}`;
-          }
-          parts.push(splitText);
-        }
-      }
-      if (character.draft) {
-        parts.push(Text.DraftNote);
-      }
-      if (character.staleSummaries > Count.None) {
-        parts.push(BrainTab.#Format.counted(character.staleSummaries, Noun.SummaryToRewrite));
       }
       return parts.join(Separator);
     },
@@ -345,6 +297,7 @@ export class BrainTab {
   #running = null;
   #lines = [];
   #error = BrainTab.#Empty;
+  #loadPending = false;
   #element = null;
 
   /**
@@ -387,6 +340,7 @@ export class BrainTab {
     this.#running = null;
     this.#lines = [];
     this.#error = BrainTab.#Empty;
+    this.#loadPending = false;
     this.#requestRender();
   }
 
@@ -404,6 +358,7 @@ export class BrainTab {
    */
   setStatus(status) {
     this.#status = status;
+    this.#loadPending = false;
     this.#requestRender();
   }
 
@@ -413,13 +368,26 @@ export class BrainTab {
    * @returns {void}
    */
   setCharactersPage(page, { append = false } = {}) {
+    const { Count, Callback } = BrainTab.#Parts;
     const items = append ? [...this.#characters.items, ...page.items] : [...page.items];
     this.#characters = { items, total: page.total, nextCursor: page.nextCursor };
     this.#charactersBusy = false;
+    const reopenedIds = [];
     if (!append) {
-      this.#summaries = new Map();
+      const summaryCounts = new Map(items.map((character) => [character.characterId, character.summaryCount]));
+      const keptEntries = new Map();
+      for (const [characterId, entry] of this.#summaries) {
+        if (entry.isOpen && summaryCounts.get(characterId) > Count.None) {
+          keptEntries.set(characterId, { isOpen: true, page: null, busy: true });
+          reopenedIds.push(characterId);
+        }
+      }
+      this.#summaries = keptEntries;
     }
     this.#requestRender();
+    for (const characterId of reopenedIds) {
+      this.#invoke(Callback.LoadSummaries, characterId, null);
+    }
   }
 
   /**
@@ -445,12 +413,18 @@ export class BrainTab {
   /**
    * @param {{stopping: boolean} | null} state
    * @returns {void}
+   * @throws {TypeError}
    */
   setRunning(state) {
     const { Ids } = BrainTab.#Parts;
     if (state === null) {
       this.#running = null;
       this.#lines = [];
+      this.#status = null;
+      this.#characters = BrainTab.#EmptyPage;
+      this.#charactersBusy = false;
+      this.#summaries = new Map();
+      this.#loadPending = true;
       this.#requestRender();
       return;
     }
@@ -463,7 +437,7 @@ export class BrainTab {
     this.#running = { stopping: state.stopping };
     this.#requestRender();
     if (takesFocus) {
-      this.#element?.querySelector(`#${Ids.Stop}`)?.focus();
+      this.#element.querySelector(`#${Ids.Stop}`).focus();
     }
   }
 
@@ -510,6 +484,7 @@ export class BrainTab {
    */
   setError(message) {
     this.#error = message;
+    this.#loadPending = false;
     this.#charactersBusy = false;
     for (const entry of this.#summaries.values()) {
       entry.busy = false;
@@ -519,10 +494,9 @@ export class BrainTab {
 
   /**
    * @returns {HTMLElement}
-   * @throws {RangeError}
    */
   build() {
-    const { Text, Css, Ids, Variant, Count, Callback } = BrainTab.#Parts;
+    const { Text, Noun, Css, Ids, Variant, Count, Callback, RowState, Reason, Separator } = BrainTab.#Parts;
     const section = this.#documentRef.createElement('section');
     section.className = Css.Section;
     this.#element = section;
@@ -564,12 +538,13 @@ export class BrainTab {
     }
 
     if (this.#status === null) {
-      if (this.#error.length > Count.None) {
+      if (this.#error.length > Count.None && !this.#loadPending) {
         section.append(
           this.#buildButton(Text.Retry, {
             id: Ids.Retry,
             onClick: () => {
               this.#error = BrainTab.#Empty;
+              this.#loadPending = true;
               this.#requestRender();
               this.#invoke(Callback.Load);
             },
@@ -598,9 +573,60 @@ export class BrainTab {
         const name = this.#documentRef.createElement('div');
         name.className = Css.CardTitle;
         name.textContent = character.name;
-        card.append(name, this.#buildMeta(BrainTab.#Format.detail(character, this.#turnsInFull)));
-        if (character.lastRow !== null) {
-          card.append(this.#buildMeta(BrainTab.#Format.lastRow(character.lastRow)));
+        let detailText;
+        if (!character.covered) {
+          detailText = character.reason === Reason.ProposalsWaiting
+            ? BrainTab.#Format.counted(character.pendingProposals, Noun.ProposalWaiting)
+            : Text.NothingNew;
+        } else {
+          const detailParts = [];
+          if (character.newTurns > Count.None) {
+            const newTurnsText = BrainTab.#Format.counted(character.newTurns, Noun.NewTurn);
+            if (this.#turnsInFull === null || character.newTurns <= this.#turnsInFull) {
+              detailParts.push(newTurnsText);
+            } else if (character.firstRound) {
+              detailParts.push(BrainTab.#Format.firstRoundSplit(newTurnsText, this.#turnsInFull));
+            } else {
+              const older = character.newTurns - this.#turnsInFull;
+              const summaryTotal = Math.max(Math.ceil(older / this.#turnsInFull), character.storedSummaries);
+              let splitText = BrainTab.#Format.olderSplit(
+                newTurnsText,
+                BrainTab.#Format.number(this.#turnsInFull),
+                BrainTab.#Format.number(older),
+                BrainTab.#Format.counted(summaryTotal, Noun.Summary),
+              );
+              if (character.storedSummaries > Count.None) {
+                splitText = BrainTab.#Format.withAlreadyWritten(splitText, character.storedSummaries);
+              }
+              detailParts.push(splitText);
+            }
+          }
+          if (character.draft) {
+            detailParts.push(Text.DraftNote);
+          }
+          if (character.staleSummaries > Count.None) {
+            detailParts.push(BrainTab.#Format.counted(character.staleSummaries, Noun.SummaryToRewrite));
+          }
+          detailText = detailParts.join(Separator);
+        }
+        card.append(name, this.#buildMeta(detailText));
+        const { lastRow } = character;
+        if (lastRow !== null) {
+          let rowText;
+          if (lastRow.state === RowState.Queued) {
+            rowText = Text.Waiting;
+          } else if (lastRow.state === RowState.Running) {
+            rowText = Text.Thinking;
+          } else if (lastRow.state === RowState.Done) {
+            rowText = BrainTab.#Format.done(lastRow);
+          } else if (lastRow.state === RowState.Failed) {
+            rowText = BrainTab.#Format.failed(lastRow.message);
+          } else {
+            rowText = lastRow.message === null
+              ? Text.Interrupted
+              : BrainTab.#Format.interruptedWith(lastRow.message);
+          }
+          card.append(this.#buildMeta(BrainTab.#Format.lastRoundLine(rowText)));
         }
 
         const hasSummaries = character.summaryCount > Count.None;
@@ -655,7 +681,7 @@ export class BrainTab {
         const openEntry = this.#summaries.get(characterId);
         if (openEntry !== undefined && openEntry.isOpen) {
           const panel = this.#documentRef.createElement('div');
-          panel.className = Css.Summaries;
+          panel.className = Css.List;
           if (openEntry.page === null) {
             if (openEntry.busy) {
               panel.append(this.#buildMeta(Text.LoadingSummaries));
@@ -750,7 +776,23 @@ export class BrainTab {
     }
 
     if (status.lastRound !== null) {
-      section.append(this.#buildMeta(BrainTab.#Format.lastRound(status.lastRound)));
+      const { lastRound } = status;
+      const startedAt = new Date(lastRound.startedAt);
+      const date = BrainTab.#Format.dateTime(
+        startedAt.getDate(),
+        BrainTab.#Months[startedAt.getMonth()],
+        BrainTab.#Format.pad(startedAt.getHours()),
+        BrainTab.#Format.pad(startedAt.getMinutes()),
+      );
+      let roundText = BrainTab.#Format.roundSummary(
+        date,
+        BrainTab.#Format.counted(lastRound.characters, Noun.Character),
+        BrainTab.#Format.counted(lastRound.proposals, Noun.Proposal),
+      );
+      if (lastRound.costUsd !== null) {
+        roundText = BrainTab.#Format.withCost(roundText, lastRound.costUsd.toFixed(BrainTab.#CostDigits));
+      }
+      section.append(this.#buildMeta(BrainTab.#Format.lastRoundLine(roundText)));
     }
     return section;
   }

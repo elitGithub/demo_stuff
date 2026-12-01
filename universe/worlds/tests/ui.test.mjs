@@ -11136,12 +11136,31 @@ describe('Brain tab Round block', () => {
       Eight: 8,
       PageSize: 25,
       Total: 30,
+      Thousand: 1000,
+      Four: 4,
+      Five: 5,
     }),
+    Caret: 2,
     TurnsInFull: 50,
+    Fixture: Object.freeze({
+      RoundId: 'round-1',
+      RowId: 'row-1',
+      CostUsd: 0.014,
+      CharacterIdPrefix: 'char-',
+      SlugPrefix: 'slug-',
+      StaleSummaryId: 'summary-9',
+      Summary: Object.freeze({
+        First: Object.freeze({ id: 'summary-1', fromSeq: 1, toSeq: 40, turnCount: 40 }),
+        Second: Object.freeze({ id: 'summary-2', fromSeq: 41, toSeq: 80 }),
+        Third: Object.freeze({ id: 'summary-3', fromSeq: 81, toSeq: 120 }),
+      }),
+    }),
     Index: Object.freeze({ First: 0, Second: 1, Detail: 0, LastRow: 1 }),
     Tab: Object.freeze({
       Id: 'brain',
       Other: 'scene',
+      Memory: 'memory',
+      Settings: 'settings',
       Labels: Object.freeze(['Scene', 'Cast', 'Memory', 'Findings', 'Brain', 'Settings']),
     }),
     Selector: Object.freeze({
@@ -11159,7 +11178,9 @@ describe('Brain tab Round block', () => {
       Summary: '.brain-summary',
       SummaryText: '.brain-summary-text',
       Button: 'button',
+      Input: 'input',
     }),
+    InputType: Object.freeze({ Search: 'search' }),
     Id: Object.freeze({
       BrainTab: 'drawer-tab-brain',
       Retry: 'brain-retry',
@@ -11170,6 +11191,8 @@ describe('Brain tab Round block', () => {
       RunPrefix: 'brain-run-',
       SummariesPrefix: 'brain-summaries-',
       SummariesMorePrefix: 'brain-summaries-more-',
+      SceneLocation: 'scene-location-input',
+      SettingsTurns: 'settings-brain-round-turns',
     }),
     Class: Object.freeze({
       Warning: 'is-warning',
@@ -11177,6 +11200,7 @@ describe('Brain tab Round block', () => {
       Primary: 'btn-primary',
       Loading: 'is-loading',
       Actions: 'action-row-end',
+      Open: 'is-open',
     }),
     Attribute: Object.freeze({
       Role: 'role',
@@ -11185,8 +11209,8 @@ describe('Brain tab Round block', () => {
       True: 'true',
       False: 'false',
     }),
-    Event: Object.freeze({ Click: 'click' }),
-    Http: Object.freeze({ Get: 'GET', Post: 'POST' }),
+    Event: Object.freeze({ Click: 'click', Input: 'input', Submit: 'submit', Change: 'change' }),
+    Http: Object.freeze({ Get: 'GET', Post: 'POST', Patch: 'PATCH', Delete: 'DELETE' }),
     Query: Object.freeze({ Limit: 'limit', After: 'after' }),
     CampaignId: Object.freeze({ First: 'camp-1', Second: 'camp-2' }),
     Person: Object.freeze({
@@ -11225,15 +11249,18 @@ describe('Brain tab Round block', () => {
       Stopping: 'Stopping...',
       LoadingSummaries: 'Loading summaries...',
       SummariesToggle: 'Summaries (3)',
+      SummariesThousand: 'Summaries (1,000)',
       OutOfDate: 'Out of date',
       ShowingPrefix: 'Showing ',
       ShowingFirstPage: 'Showing 25 of 30',
       ShowingAll: 'Showing 30 of 30',
+      ShowingTwoOfTwo: 'Showing 2 of 2',
       ShowingTwoOfThree: 'Showing 2 of 3',
       ShowingThreeOfThree: 'Showing 3 of 3',
       LastRoundPrefix: 'Last round: ',
       LineJoin: ': ',
       PillThree: '3',
+      PillTwo: '2',
       NamePrefix: 'Name ',
       Waiting: 'waiting',
       Thinking: 'thinking...',
@@ -11339,6 +11366,14 @@ describe('Brain tab Round block', () => {
         proposals: 1,
         costUsd: null,
         text: 'Last round: 5 Jan 03:07, 2 characters, 1 proposal',
+      }),
+      Object.freeze({
+        name: 'zero cost',
+        moment: 'Evening',
+        characters: 1,
+        proposals: 3,
+        costUsd: 0,
+        text: 'Last round: 28 Nov 21:14, 1 character, 3 proposals, $0.00',
       }),
       Object.freeze({
         name: 'two decimals',
@@ -11516,13 +11551,13 @@ describe('Brain tab Round block', () => {
   function buildLastRound(overrides = {}) {
     const startedAt = buildStartedAt(BRAIN_SUITE.Moment.Evening);
     return {
-      id: 'round-1',
+      id: BRAIN_SUITE.Fixture.RoundId,
       state: BRAIN_SUITE.RowState.Done,
       startedAt,
       finishedAt: startedAt,
       characters: BRAIN_SUITE.Count.One,
       proposals: BRAIN_SUITE.Count.Three,
-      costUsd: 0.014,
+      costUsd: BRAIN_SUITE.Fixture.CostUsd,
       ...overrides,
     };
   }
@@ -11533,8 +11568,8 @@ describe('Brain tab Round block', () => {
    */
   function buildLastRow(overrides = {}) {
     return {
-      id: 'row-1',
-      roundId: 'round-1',
+      id: BRAIN_SUITE.Fixture.RowId,
+      roundId: BRAIN_SUITE.Fixture.RoundId,
       state: BRAIN_SUITE.RowState.Done,
       message: null,
       ...BRAIN_SUITE.DoneBase,
@@ -11548,11 +11583,8 @@ describe('Brain tab Round block', () => {
    */
   function buildSummary(overrides = {}) {
     return {
-      id: 'summary-1',
+      ...BRAIN_SUITE.Fixture.Summary.First,
       characterId: BRAIN_SUITE.Person.Lize.characterId,
-      fromSeq: 1,
-      toSeq: 40,
-      turnCount: 40,
       text: BRAIN_SUITE.Text.FirstText,
       stale: false,
       createdAt: buildStartedAt(BRAIN_SUITE.Moment.Evening),
@@ -11569,7 +11601,11 @@ describe('Brain tab Round block', () => {
   function buildNumberedRows(count, firstIndex) {
     return [...Array(count).keys()].map((offset) => {
       const index = firstIndex + offset;
-      return buildRow({ characterId: `char-${index}`, name: `${BRAIN_SUITE.Text.NamePrefix}${index}`, slug: `slug-${index}` });
+      return buildRow({
+        characterId: `${BRAIN_SUITE.Fixture.CharacterIdPrefix}${index}`,
+        name: `${BRAIN_SUITE.Text.NamePrefix}${index}`,
+        slug: `${BRAIN_SUITE.Fixture.SlugPrefix}${index}`,
+      });
     });
   }
 
@@ -11595,6 +11631,7 @@ describe('Brain tab Round block', () => {
    * @param {object} drawerEl
    * @param {string} characterId
    * @returns {Array<string>}
+   * @throws {TypeError}
    */
   function readCardMetas(drawerEl, characterId) {
     return listMetaTexts(readById(drawerEl, `${BRAIN_SUITE.Id.CardPrefix}${characterId}`));
@@ -11603,6 +11640,7 @@ describe('Brain tab Round block', () => {
   /**
    * @param {object} drawerEl
    * @returns {Array<string>}
+   * @throws {TypeError}
    */
   function readLines(drawerEl) {
     return drawerEl.querySelectorAll(BRAIN_SUITE.Selector.Card).map((card) => {
@@ -11615,6 +11653,7 @@ describe('Brain tab Round block', () => {
   /**
    * @param {object} drawerEl
    * @returns {Array<string>}
+   * @throws {TypeError}
    */
   function readCardNames(drawerEl) {
     return drawerEl.querySelectorAll(BRAIN_SUITE.Selector.Card).map((card) => {
@@ -11636,6 +11675,32 @@ describe('Brain tab Round block', () => {
    */
   function readLastRoundTexts(drawerEl) {
     return listMetaTexts(drawerEl).filter((text) => text.startsWith(BRAIN_SUITE.Text.LastRoundPrefix));
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @returns {object}
+   * @throws {TypeError}
+   */
+  function findMemorySearch(drawerEl) {
+    return drawerEl
+      .querySelectorAll(BRAIN_SUITE.Selector.Input)
+      .find((input) => input.type === BRAIN_SUITE.InputType.Search);
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @returns {void}
+   * @throws {TypeError}
+   * @throws {assert.AssertionError}
+   */
+  function expectLoadingBlock(drawerEl) {
+    assert.deepEqual(listMetaTexts(drawerEl), [BRAIN_SUITE.Text.Loading]);
+    assert.equal(listButtons(drawerEl, BRAIN_SUITE.Id.RunPrefix).length, BRAIN_SUITE.Count.None);
+    assert.equal(drawerEl.querySelectorAll(BRAIN_SUITE.Selector.Card).length, BRAIN_SUITE.Count.None);
+    assert.equal(drawerEl.querySelector(BRAIN_SUITE.Selector.Pager), null);
+    assert.equal(readById(drawerEl, BRAIN_SUITE.Id.Stop), null);
+    assert.equal(readById(drawerEl, BRAIN_SUITE.Id.Retry), null);
   }
 
   /**
@@ -11728,6 +11793,7 @@ describe('Brain tab Round block', () => {
 
       /**
        * @returns {object | null}
+       * @throws {TypeError}
        */
       const readPill = () => readById(drawerEl, BRAIN_SUITE.Id.BrainTab).querySelector(BRAIN_SUITE.Selector.Pill);
       assert.equal(readPill(), null);
@@ -11933,7 +11999,7 @@ describe('Brain tab Round block', () => {
       drawer.setBrainSummariesPage(lizeId, buildCastPage(
         [
           buildSummary(),
-          buildSummary({ id: 'summary-2', fromSeq: 41, toSeq: 80, text: BRAIN_SUITE.Text.SecondText, stale: true }),
+          buildSummary({ ...BRAIN_SUITE.Fixture.Summary.Second, text: BRAIN_SUITE.Text.SecondText, stale: true }),
         ],
         { total: BRAIN_SUITE.Count.Three, nextCursor: BRAIN_SUITE.Cursor.Summaries },
       ));
@@ -11966,7 +12032,7 @@ describe('Brain tab Round block', () => {
       drawer.setBrainSummariesPage(
         lizeId,
         buildCastPage(
-          [buildSummary({ id: 'summary-3', fromSeq: 81, toSeq: 120, text: BRAIN_SUITE.Text.ThirdText })],
+          [buildSummary({ ...BRAIN_SUITE.Fixture.Summary.Third, text: BRAIN_SUITE.Text.ThirdText })],
           { total: BRAIN_SUITE.Count.Three },
         ),
         { append: true },
@@ -11983,7 +12049,7 @@ describe('Brain tab Round block', () => {
       assert.equal(calls.summaries.length, BRAIN_SUITE.Count.Two);
     });
 
-    it('ignores a summaries page for a closed toggle or an unknown character, and a fresh characters page closes every toggle', async () => {
+    it('ignores a summaries page for a closed or unknown toggle, and keeps an open one loading', async () => {
       const lizeId = BRAIN_SUITE.Person.Lize.characterId;
       const toggleId = `${BRAIN_SUITE.Id.SummariesPrefix}${lizeId}`;
       const lizeRow = buildRow({ summaryCount: BRAIN_SUITE.Count.Three });
@@ -11994,7 +12060,10 @@ describe('Brain tab Round block', () => {
 
       drawer.setBrainSummariesPage(
         lizeId,
-        buildCastPage([buildSummary({ id: 'summary-9', text: BRAIN_SUITE.Text.StaleText })], { total: BRAIN_SUITE.Count.Three }),
+        buildCastPage(
+          [buildSummary({ id: BRAIN_SUITE.Fixture.StaleSummaryId, text: BRAIN_SUITE.Text.StaleText })],
+          { total: BRAIN_SUITE.Count.Three },
+        ),
       );
       drawer.setBrainSummariesPage(
         BRAIN_SUITE.Person.Ghost.characterId,
@@ -12008,10 +12077,64 @@ describe('Brain tab Round block', () => {
       assert.equal(calls.summaries.length, BRAIN_SUITE.Count.One);
 
       drawer.setBrainCharactersPage(buildCastPage([lizeRow]));
-      assert.equal(readById(drawerEl, toggleId).getAttribute(BRAIN_SUITE.Attribute.Expanded), BRAIN_SUITE.Attribute.False);
+      const { Expanded, True } = BRAIN_SUITE.Attribute;
+      assert.equal(readById(drawerEl, toggleId).getAttribute(Expanded), True);
       assert.equal(drawerEl.querySelectorAll(BRAIN_SUITE.Selector.Summary).length, BRAIN_SUITE.Count.None);
-      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      assert.equal(readCardMetas(drawerEl, lizeId).includes(BRAIN_SUITE.Text.LoadingSummaries), true);
       assert.deepEqual(calls.summaries, [[lizeId, null], [lizeId, null]]);
+    });
+
+    it('reloads an open summaries list on a fresh characters page and drops every other toggle', async () => {
+      const { Lize, Frost, Gamel, Vera } = BRAIN_SUITE.Person;
+      const { Expanded, True, False } = BRAIN_SUITE.Attribute;
+      const { SummariesPrefix, CardPrefix } = BRAIN_SUITE.Id;
+      const { Summary } = BRAIN_SUITE.Selector;
+      const summaryPage = buildCastPage([buildSummary()], { total: BRAIN_SUITE.Count.Three });
+      const lizeRow = buildRow({ summaryCount: BRAIN_SUITE.Count.Three });
+      const frostRow = buildRow({ ...Frost, summaryCount: BRAIN_SUITE.Count.Three });
+      const gamelRow = buildRow({ ...Gamel, summaryCount: BRAIN_SUITE.Count.Three });
+      const { drawer, drawerEl, calls } = createLoadedBrain({
+        rows: [lizeRow, frostRow, gamelRow, buildRow({ ...Vera, summaryCount: BRAIN_SUITE.Count.Three })],
+      });
+      for (const person of [Lize, Frost, Gamel, Vera]) {
+        await readById(drawerEl, `${SummariesPrefix}${person.characterId}`).dispatchEvent(BRAIN_SUITE.Event.Click);
+        drawer.setBrainSummariesPage(person.characterId, summaryPage);
+      }
+      const frostToggleId = `${SummariesPrefix}${Frost.characterId}`;
+      await readById(drawerEl, frostToggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      assert.equal(readById(drawerEl, frostToggleId).getAttribute(Expanded), False);
+      const callsBefore = calls.summaries.length;
+      assert.equal(callsBefore, BRAIN_SUITE.Count.Four);
+
+      drawer.setBrainCharactersPage(buildCastPage([lizeRow, frostRow, buildRow({ ...Vera })]));
+      assert.deepEqual(calls.summaries.slice(callsBefore), [[Lize.characterId, null]]);
+      /**
+       * @returns {object}
+       * @throws {TypeError}
+       */
+      const lizeCard = () => readById(drawerEl, `${CardPrefix}${Lize.characterId}`);
+      assert.equal(readById(drawerEl, `${SummariesPrefix}${Lize.characterId}`).getAttribute(Expanded), True);
+      assert.equal(readCardMetas(drawerEl, Lize.characterId).includes(BRAIN_SUITE.Text.LoadingSummaries), true);
+      assert.equal(lizeCard().querySelectorAll(Summary).length, BRAIN_SUITE.Count.None);
+      assert.equal(readById(drawerEl, frostToggleId).getAttribute(Expanded), False);
+      assert.equal(drawerEl.querySelectorAll(Summary).length, BRAIN_SUITE.Count.None);
+      assert.equal(readById(drawerEl, `${SummariesPrefix}${Vera.characterId}`), null);
+      assert.equal(readById(drawerEl, `${CardPrefix}${Gamel.characterId}`), null);
+
+      drawer.setBrainSummariesPage(Lize.characterId, summaryPage);
+      assert.equal(readCardMetas(drawerEl, Lize.characterId).includes(BRAIN_SUITE.Text.LoadingSummaries), false);
+      assert.equal(lizeCard().querySelectorAll(Summary).length, BRAIN_SUITE.Count.One);
+      assert.equal(calls.summaries.length, callsBefore + BRAIN_SUITE.Count.One);
+
+      await readById(drawerEl, frostToggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      assert.deepEqual(calls.summaries.slice(callsBefore), [[Lize.characterId, null], [Frost.characterId, null]]);
+
+      drawer.setBrainCharactersPage(buildCastPage([lizeRow, frostRow, gamelRow]));
+      assert.equal(readById(drawerEl, `${SummariesPrefix}${Gamel.characterId}`).getAttribute(Expanded), False);
+      assert.deepEqual(
+        calls.summaries.slice(callsBefore + BRAIN_SUITE.Count.Two),
+        [[Lize.characterId, null], [Frost.characterId, null]],
+      );
     });
 
     it('shows Stop in place of every Run and Starting before the first event, and ignores events while not running', async () => {
@@ -12022,7 +12145,7 @@ describe('Brain tab Round block', () => {
       });
       drawer.applyBrainRoundEvent({
         event: BRAIN_SUITE.SseEvent.Started,
-        data: { roundId: 'round-1', characters: [{ ...Lize, newTurns: BRAIN_SUITE.Count.Eight }] },
+        data: { roundId: BRAIN_SUITE.Fixture.RoundId, characters: [{ ...Lize, newTurns: BRAIN_SUITE.Count.Eight }] },
       });
       drawer.setBrainRunning({ stopping: false });
       assert.deepEqual(listMetaTexts(drawerEl), [BRAIN_SUITE.Text.Starting]);
@@ -12048,7 +12171,7 @@ describe('Brain tab Round block', () => {
         drawer.applyBrainRoundEvent({
           event: BRAIN_SUITE.SseEvent.Started,
           data: {
-            roundId: 'round-1',
+            roundId: BRAIN_SUITE.Fixture.RoundId,
             characters: [
               { ...Lize, newTurns: BRAIN_SUITE.Count.Eight },
               { ...Frost, newTurns: BRAIN_SUITE.Count.Three },
@@ -12081,11 +12204,17 @@ describe('Brain tab Round block', () => {
         drawer.applyBrainRoundEvent({ event: BRAIN_SUITE.SseEvent.CharacterDone, data: { characterId: Ghost.characterId, ...fields } });
         drawer.applyBrainRoundEvent({
           event: BRAIN_SUITE.SseEvent.Done,
-          data: { roundId: 'round-1', state: BRAIN_SUITE.RowState.Done, pending: BRAIN_SUITE.Count.None, needsReview: BRAIN_SUITE.Count.None },
+          data: {
+            roundId: BRAIN_SUITE.Fixture.RoundId,
+            state: BRAIN_SUITE.RowState.Done,
+            pending: BRAIN_SUITE.Count.None,
+            needsReview: BRAIN_SUITE.Count.None,
+          },
         });
         assert.deepEqual(readLines(drawerEl), before);
 
         drawer.setBrainRunning(null);
+        drawer.setBrainStatus(buildStatus({ covered: BRAIN_SUITE.Count.Two }));
         drawer.setBrainCharactersPage(buildCastPage([buildRow({ lastRow: buildLastRow({ ...doneCase.fields }) })]));
         const metas = readCardMetas(drawerEl, Lize.characterId);
         assert.equal(metas[BRAIN_SUITE.Index.LastRow], `${BRAIN_SUITE.Text.LastRoundPrefix}${doneCase.text}`);
@@ -12098,7 +12227,7 @@ describe('Brain tab Round block', () => {
       drawer.setBrainRunning({ stopping: false });
       drawer.applyBrainRoundEvent({
         event: BRAIN_SUITE.SseEvent.Started,
-        data: { roundId: 'round-1', characters: [{ ...Lize, newTurns: BRAIN_SUITE.Count.Eight }] },
+        data: { roundId: BRAIN_SUITE.Fixture.RoundId, characters: [{ ...Lize, newTurns: BRAIN_SUITE.Count.Eight }] },
       });
       drawer.setBrainRunning({ stopping: true });
       const stop = readById(drawerEl, BRAIN_SUITE.Id.Stop);
@@ -12108,6 +12237,8 @@ describe('Brain tab Round block', () => {
 
       drawer.setBrainRunning(null);
       assert.equal(readById(drawerEl, BRAIN_SUITE.Id.Stop), null);
+      drawer.setBrainStatus(buildStatus({ lastRound: buildLastRound() }));
+      drawer.setBrainCharactersPage(buildCastPage([buildRow()]));
       assert.notEqual(readById(drawerEl, `${BRAIN_SUITE.Id.RunPrefix}${Lize.characterId}`), null);
       assert.notEqual(readById(drawerEl, BRAIN_SUITE.Id.RunAll), null);
       assert.equal(readLastRoundTexts(drawerEl).length, BRAIN_SUITE.Count.One);
@@ -12125,6 +12256,7 @@ describe('Brain tab Round block', () => {
 
       /**
        * @returns {Array<string>}
+       * @throws {TypeError}
        */
       const readState = () => [
         readById(drawerEl, toggleId).getAttribute(BRAIN_SUITE.Attribute.Expanded),
@@ -12175,6 +12307,183 @@ describe('Brain tab Round block', () => {
       assert.equal(drawerEl.querySelector(BRAIN_SUITE.Selector.Alert), null);
       assert.deepEqual(calls.run, [[[lizeId]], [null]]);
     });
+
+    it('leaves the drawer untouched by every Brain setter on another tab, and only the pill follows', () => {
+      const lizeId = BRAIN_SUITE.Person.Lize.characterId;
+      const { drawer, drawerEl, documentRef } = createLoadedBrain({
+        rows: [buildRow({ summaryCount: BRAIN_SUITE.Count.Three })],
+      });
+      drawer.setTab(BRAIN_SUITE.Tab.Memory);
+      const search = findMemorySearch(drawerEl);
+      search.focus();
+      search.selectionStart = BRAIN_SUITE.Caret;
+
+      /**
+       * @returns {void}
+       * @throws {assert.AssertionError}
+       * @throws {TypeError}
+       */
+      const expectUntouched = () => {
+        assert.equal(findMemorySearch(drawerEl), search);
+        assert.equal(documentRef.activeElement, search);
+        assert.equal(search.selectionStart, BRAIN_SUITE.Caret);
+      };
+
+      drawer.setBrainRunning({ stopping: false });
+      expectUntouched();
+      drawer.applyBrainRoundEvent({
+        event: BRAIN_SUITE.SseEvent.Started,
+        data: {
+          roundId: BRAIN_SUITE.Fixture.RoundId,
+          characters: [{ ...BRAIN_SUITE.Person.Lize, newTurns: BRAIN_SUITE.Count.Eight }],
+        },
+      });
+      expectUntouched();
+      drawer.setBrainError(BRAIN_SUITE.Text.Down);
+      expectUntouched();
+      drawer.setBrainCharactersPage(buildCastPage([buildRow()]));
+      expectUntouched();
+      drawer.setBrainSummariesPage(lizeId, buildCastPage([buildSummary()]));
+      expectUntouched();
+      drawer.setBrainRunning(null);
+      expectUntouched();
+      drawer.setBrainStatus(buildStatus());
+      expectUntouched();
+
+      drawer.setBrainStatus(buildStatus({ pending: BRAIN_SUITE.Count.Two }));
+      assert.equal(
+        readById(drawerEl, BRAIN_SUITE.Id.BrainTab).querySelector(BRAIN_SUITE.Selector.Pill).textContent,
+        BRAIN_SUITE.Text.PillTwo,
+      );
+      drawer.setTab(BRAIN_SUITE.Tab.Id);
+      assert.equal(drawerEl.querySelector(BRAIN_SUITE.Selector.Alert).textContent, BRAIN_SUITE.Text.Down);
+    });
+
+    it('shows the loading line and no Run, list or pager after a round ends, and no Retry while pending', () => {
+      const lizeId = BRAIN_SUITE.Person.Lize.characterId;
+      const { drawer, drawerEl } = createLoadedBrain({
+        rows: [buildRow({ summaryCount: BRAIN_SUITE.Count.Three })],
+        status: buildStatus({ lastRound: buildLastRound() }),
+      });
+      drawer.setBrainRunning({ stopping: false });
+      drawer.setBrainRunning(null);
+      expectLoadingBlock(drawerEl);
+      assert.equal(readById(drawerEl, BRAIN_SUITE.Id.RunAll), null);
+      assert.deepEqual(readLastRoundTexts(drawerEl), []);
+
+      drawer.setBrainStatus(buildStatus({ lastRound: buildLastRound() }));
+      drawer.setBrainCharactersPage(buildCastPage([buildRow({ summaryCount: BRAIN_SUITE.Count.Three })]));
+      assert.notEqual(readById(drawerEl, `${BRAIN_SUITE.Id.RunPrefix}${lizeId}`), null);
+      assert.notEqual(readById(drawerEl, BRAIN_SUITE.Id.RunAll), null);
+      assert.equal(readLastRoundTexts(drawerEl).length, BRAIN_SUITE.Count.One);
+
+      drawer.setBrainRunning({ stopping: false });
+      drawer.setBrainError(BRAIN_SUITE.Text.Down);
+      drawer.setBrainRunning(null);
+      expectLoadingBlock(drawerEl);
+      assert.equal(drawerEl.querySelector(BRAIN_SUITE.Selector.Alert).textContent, BRAIN_SUITE.Text.Down);
+
+      drawer.setBrainError(BRAIN_SUITE.Text.Down);
+      assert.notEqual(readById(drawerEl, BRAIN_SUITE.Id.Retry), null);
+      assert.deepEqual(listMetaTexts(drawerEl), []);
+    });
+
+    it('moves focus from Stop to the Brain tab button when Stop changes or goes, and nowhere without it', () => {
+      for (const nextState of [{ stopping: true }, null]) {
+        const { drawer, drawerEl, documentRef } = createLoadedBrain();
+        drawer.setBrainRunning({ stopping: false });
+        readById(drawerEl, BRAIN_SUITE.Id.Stop).focus();
+        drawer.setBrainRunning(nextState);
+        assert.equal(documentRef.activeElement, readById(drawerEl, BRAIN_SUITE.Id.BrainTab));
+      }
+
+      for (const nextState of [{ stopping: true }, null]) {
+        const { drawer, drawerEl, documentRef } = createLoadedBrain();
+        drawer.setBrainRunning({ stopping: false });
+        assert.equal(documentRef.activeElement, documentRef.body);
+        drawer.setBrainRunning(nextState);
+        assert.notEqual(documentRef.activeElement, readById(drawerEl, BRAIN_SUITE.Id.BrainTab));
+      }
+    });
+
+    it('writes a thousand summaries with the thousands separator in the toggle', () => {
+      const { drawerEl } = createLoadedBrain({ rows: [buildRow({ summaryCount: BRAIN_SUITE.Count.Thousand })] });
+      const toggle = readById(drawerEl, `${BRAIN_SUITE.Id.SummariesPrefix}${BRAIN_SUITE.Person.Lize.characterId}`);
+      assert.equal(toggle.textContent, BRAIN_SUITE.Text.SummariesThousand);
+    });
+
+    it('releases a busy summaries toggle on an error, so that reopening it loads again', async () => {
+      const lizeId = BRAIN_SUITE.Person.Lize.characterId;
+      const toggleId = `${BRAIN_SUITE.Id.SummariesPrefix}${lizeId}`;
+      const { drawer, drawerEl, calls } = createLoadedBrain({
+        rows: [buildRow({ summaryCount: BRAIN_SUITE.Count.Three })],
+      });
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      assert.equal(readCardMetas(drawerEl, lizeId).includes(BRAIN_SUITE.Text.LoadingSummaries), true);
+
+      drawer.setBrainError(BRAIN_SUITE.Text.Down);
+      assert.equal(readCardMetas(drawerEl, lizeId).includes(BRAIN_SUITE.Text.LoadingSummaries), false);
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      assert.deepEqual(calls.summaries, [[lizeId, null], [lizeId, null]]);
+      assert.equal(readCardMetas(drawerEl, lizeId).includes(BRAIN_SUITE.Text.LoadingSummaries), true);
+    });
+
+    it('loads again when a toggle is reopened after its page landed while it was closed', async () => {
+      const lizeId = BRAIN_SUITE.Person.Lize.characterId;
+      const toggleId = `${BRAIN_SUITE.Id.SummariesPrefix}${lizeId}`;
+      const { drawer, drawerEl, calls } = createLoadedBrain({
+        rows: [buildRow({ summaryCount: BRAIN_SUITE.Count.Three })],
+      });
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      drawer.setBrainSummariesPage(lizeId, buildCastPage([buildSummary({ text: BRAIN_SUITE.Text.StaleText })]));
+      assert.equal(drawerEl.querySelectorAll(BRAIN_SUITE.Selector.Summary).length, BRAIN_SUITE.Count.None);
+
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      assert.deepEqual(calls.summaries, [[lizeId, null], [lizeId, null]]);
+      assert.equal(readCardMetas(drawerEl, lizeId).includes(BRAIN_SUITE.Text.LoadingSummaries), true);
+      drawer.setBrainSummariesPage(lizeId, buildCastPage([buildSummary({ text: BRAIN_SUITE.Text.FreshText })]));
+      assert.deepEqual(
+        drawerEl.querySelectorAll(BRAIN_SUITE.Selector.SummaryText).map((node) => node.textContent),
+        [BRAIN_SUITE.Text.FreshText],
+      );
+    });
+
+    it('sends no second summaries request for a toggle opened again while its first load is busy', async () => {
+      const lizeId = BRAIN_SUITE.Person.Lize.characterId;
+      const toggleId = `${BRAIN_SUITE.Id.SummariesPrefix}${lizeId}`;
+      const { drawer, drawerEl, calls } = createLoadedBrain({
+        rows: [buildRow({ summaryCount: BRAIN_SUITE.Count.Three })],
+      });
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      assert.deepEqual(calls.summaries, [[lizeId, null]]);
+      assert.equal(readCardMetas(drawerEl, lizeId).includes(BRAIN_SUITE.Text.LoadingSummaries), true);
+
+      drawer.setBrainSummariesPage(lizeId, buildCastPage([buildSummary()]));
+      assert.equal(drawerEl.querySelectorAll(BRAIN_SUITE.Selector.Summary).length, BRAIN_SUITE.Count.One);
+      assert.equal(calls.summaries.length, BRAIN_SUITE.Count.One);
+    });
+
+    it('clears the error on a summaries toggle press and on a summaries Load more press', async () => {
+      const lizeId = BRAIN_SUITE.Person.Lize.characterId;
+      const toggleId = `${BRAIN_SUITE.Id.SummariesPrefix}${lizeId}`;
+      const { drawer, drawerEl } = createLoadedBrain({ rows: [buildRow({ summaryCount: BRAIN_SUITE.Count.Three })] });
+      drawer.setBrainError(BRAIN_SUITE.Text.Down);
+      await readById(drawerEl, toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      assert.equal(drawerEl.querySelector(BRAIN_SUITE.Selector.Alert), null);
+
+      drawer.setBrainSummariesPage(
+        lizeId,
+        buildCastPage([buildSummary()], { total: BRAIN_SUITE.Count.Three, nextCursor: BRAIN_SUITE.Cursor.Summaries }),
+      );
+      drawer.setBrainError(BRAIN_SUITE.Text.Down);
+      assert.notEqual(drawerEl.querySelector(BRAIN_SUITE.Selector.Alert), null);
+      await readById(drawerEl, `${BRAIN_SUITE.Id.SummariesMorePrefix}${lizeId}`).dispatchEvent(BRAIN_SUITE.Event.Click);
+      assert.equal(drawerEl.querySelector(BRAIN_SUITE.Selector.Alert), null);
+    });
   });
 
   describe('in the app, with a fake network', () => {
@@ -12185,9 +12494,60 @@ describe('Brain tab Round block', () => {
         Characters: /^\/api\/campaigns\/(camp-[12])\/brain\/characters$/,
         Summaries: /^\/api\/campaigns\/(camp-[12])\/brain\/characters\/([^/]+)\/summaries$/,
         Rounds: /^\/api\/campaigns\/(camp-[12])\/brain\/rounds$/,
+        Turns: /^\/api\/campaigns\/camp-[12]\/turns$/,
+        Regenerate: /^\/api\/campaigns\/camp-[12]\/turns\/regenerate$/,
+        TurnEdit: /^\/api\/campaigns\/camp-1\/turns\/turn-a$/,
+        TurnLast: /^\/api\/campaigns\/camp-1\/turns\/last$/,
       }),
+      Selector: Object.freeze({
+        Chat: '#chat-view',
+        ComposerText: '#composer-text-input',
+        ComposerBar: '#composer-bar',
+        ModalRoot: '#modal-root',
+        CampaignSelect: '#campaign-select',
+        EditorForm: '.inline-editor',
+        Textarea: 'textarea',
+      }),
+      Label: Object.freeze({
+        Send: 'Send',
+        Edit: 'Edit',
+        Regenerate: 'Regenerate',
+        Delete: 'Delete',
+        ConfirmDelete: 'Delete Turn',
+      }),
+      Change: Object.freeze({ Play: 'play', Edit: 'edit', Delete: 'delete', Regenerate: 'regenerate' }),
+      Typed: Object.freeze({ Message: 'Hello Lize.', Edited: 'An edited line.' }),
+      Turn: Object.freeze({
+        id: 'turn-a',
+        seq: 1,
+        role: 'assistant',
+        mode: 'normal',
+        sceneNumber: 1,
+        rawText: 'Rain on the pier.',
+        beats: Object.freeze([
+          Object.freeze({
+            id: 'beat-a',
+            speakerType: 'narrator',
+            characterId: null,
+            speakerName: 'Narrator',
+            text: 'Rain on the pier.',
+          }),
+        ]),
+      }),
+      DeletedPair: Object.freeze({
+        deletedUserTurnId: 'turn-u',
+        deletedAssistantTurnId: 'turn-a',
+        deletedSeqs: Object.freeze([0, 1]),
+        restoredSceneState: null,
+      }),
+      FocusCases: Object.freeze([
+        Object.freeze({ tab: BRAIN_SUITE.Tab.Other, inputId: BRAIN_SUITE.Id.SceneLocation, value: 'Harbor Pier' }),
+        Object.freeze({ tab: BRAIN_SUITE.Tab.Settings, inputId: BRAIN_SUITE.Id.SettingsTurns, value: '75' }),
+        Object.freeze({ tab: BRAIN_SUITE.Tab.Memory, inputId: null, value: 'tide' }),
+      ]),
       Group: Object.freeze({ Campaign: 1, Character: 2 }),
       Limit: '25',
+      StreamHead: Object.freeze({ ok: true, status: 200 }),
       CharacterIdsKey: 'characterIds',
       CampaignPathPrefix: '/api/campaigns/',
       /**
@@ -12222,6 +12582,13 @@ describe('Brain tab Round block', () => {
         FrostFailed: Object.freeze({ characterId: 'char-frost', message: 'Boom' }),
         LizeFailed: Object.freeze({ characterId: 'char-lize', message: 'Boom' }),
         Done: Object.freeze({ roundId: 'round-1', state: 'done', pending: 0, needsReview: 0 }),
+        StartedVera: Object.freeze({
+          roundId: 'round-2',
+          characters: Object.freeze([Object.freeze({ characterId: 'char-vera', name: 'Vera', newTurns: 2 })]),
+        }),
+        VeraStarted: Object.freeze({ characterId: 'char-vera' }),
+        TurnDone: Object.freeze({}),
+        UpstreamError: Object.freeze({ statusCode: 502, message: 'Upstream model failure' }),
       }),
       Step: Object.freeze({
         Waiting: 'waiting',
@@ -12298,12 +12665,14 @@ describe('Brain tab Round block', () => {
          * @throws {Error}
          */
         route: async (record) => {
-          const roundsMatch = APP_SUITE.Route.Rounds.exec(record.path);
-          if (roundsMatch !== null) {
-            if (server.failure !== null) {
+          const isRound = APP_SUITE.Route.Rounds.test(record.path);
+          const isTurnStream = record.method === BRAIN_SUITE.Http.Post
+            && (APP_SUITE.Route.Turns.test(record.path) || APP_SUITE.Route.Regenerate.test(record.path));
+          if (isRound || isTurnStream) {
+            if (isRound && server.failure !== null) {
               throw server.failure;
             }
-            if (server.refusal !== null) {
+            if (isRound && server.refusal !== null) {
               return server.refusal;
             }
             const encoder = new TextEncoder();
@@ -12365,7 +12734,7 @@ describe('Brain tab Round block', () => {
                 stream.released = true;
               },
             };
-            stream.response = { ok: true, status: 200, body: { getReader: () => reader } };
+            stream.response = { ...APP_SUITE.StreamHead, body: { getReader: () => reader } };
             server.streams.push(stream);
             return stream.response;
           }
@@ -12374,7 +12743,11 @@ describe('Brain tab Round block', () => {
           const summariesMatch = APP_SUITE.Route.Summaries.exec(record.path);
           const pageKey = record.search.get(BRAIN_SUITE.Query.After) ?? firstKey;
           let answer = null;
-          if (statusMatch !== null) {
+          if (record.method === BRAIN_SUITE.Http.Patch && APP_SUITE.Route.TurnEdit.test(record.path)) {
+            answer = jsonAnswer(APP_SUITE.Turn);
+          } else if (record.method === BRAIN_SUITE.Http.Delete && APP_SUITE.Route.TurnLast.test(record.path)) {
+            answer = jsonAnswer(APP_SUITE.DeletedPair);
+          } else if (statusMatch !== null) {
             answer = jsonAnswer(server.status[statusMatch[APP_SUITE.Group.Campaign]]);
           } else if (charactersMatch !== null) {
             answer = jsonAnswer(server.pages[charactersMatch[APP_SUITE.Group.Campaign]][pageKey]);
@@ -12397,12 +12770,18 @@ describe('Brain tab Round block', () => {
     }
 
     /**
-     * @param {{server: object, secondCampaign?: boolean}} options
+     * @param {{server: object, secondCampaign?: boolean, withTurn?: boolean}} options
      * @returns {Promise<ReturnType<typeof createBrowserHarness>>}
      * @throws {Error}
      */
-    async function openBrainApp({ server, secondCampaign = false }) {
-      const harness = createBrowserHarness({ secondCampaign, routeOverride: server.route });
+    async function openBrainApp({ server, secondCampaign = false, withTurn = false }) {
+      const harness = createBrowserHarness({
+        secondCampaign,
+        routeOverride: server.route,
+        turnsByCampaign: withTurn
+          ? { [BRAIN_SUITE.CampaignId.First]: [APP_SUITE.Turn], [BRAIN_SUITE.CampaignId.Second]: [] }
+          : null,
+      });
       await harness.app.init();
       return harness;
     }
@@ -12482,6 +12861,68 @@ describe('Brain tab Round block', () => {
         status: buildStatus({ covered: BRAIN_SUITE.Count.Two, lastRound: buildLastRound() }),
         text: BRAIN_SUITE.Text.NoRoundLine,
       };
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @param {{streams: Array<object>}} server
+     * @param {string} change
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function changeTurn(harness, server, change) {
+      const chat = harness.shell.querySelector(APP_SUITE.Selector.Chat);
+      const streamsBefore = server.streams.length;
+      const isStreamed = change === APP_SUITE.Change.Play || change === APP_SUITE.Change.Regenerate;
+      if (change === APP_SUITE.Change.Play) {
+        const composerText = harness.shell.querySelector(APP_SUITE.Selector.ComposerText);
+        composerText.value = APP_SUITE.Typed.Message;
+        await composerText.dispatchEvent(BRAIN_SUITE.Event.Input);
+        const composerBar = harness.shell.querySelector(APP_SUITE.Selector.ComposerBar);
+        await findButton(composerBar, APP_SUITE.Label.Send).dispatchEvent(BRAIN_SUITE.Event.Click);
+      } else if (change === APP_SUITE.Change.Regenerate) {
+        await findButton(chat, APP_SUITE.Label.Regenerate).dispatchEvent(BRAIN_SUITE.Event.Click);
+      } else if (change === APP_SUITE.Change.Edit) {
+        await findButton(chat, APP_SUITE.Label.Edit).dispatchEvent(BRAIN_SUITE.Event.Click);
+        const editorForm = chat.querySelector(APP_SUITE.Selector.EditorForm);
+        const editArea = editorForm.querySelector(APP_SUITE.Selector.Textarea);
+        editArea.value = APP_SUITE.Typed.Edited;
+        await editArea.dispatchEvent(BRAIN_SUITE.Event.Input);
+        await editorForm.dispatchEvent(BRAIN_SUITE.Event.Submit);
+      } else {
+        await findButton(chat, APP_SUITE.Label.Delete).dispatchEvent(BRAIN_SUITE.Event.Click);
+        const modalRoot = harness.shell.querySelector(APP_SUITE.Selector.ModalRoot);
+        await findButton(modalRoot, APP_SUITE.Label.ConfirmDelete).dispatchEvent(BRAIN_SUITE.Event.Click);
+      }
+      if (isStreamed) {
+        await waitUntil(() => server.streams.length === streamsBefore + BRAIN_SUITE.Count.One);
+        const stream = server.streams[streamsBefore];
+        stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.TurnDone);
+        stream.end();
+        await waitUntil(() => stream.released);
+      } else {
+        const method = change === APP_SUITE.Change.Edit ? BRAIN_SUITE.Http.Patch : BRAIN_SUITE.Http.Delete;
+        await waitUntil(() => harness.requests.some((record) => record.method === method));
+      }
+    }
+
+    /**
+     * @param {{drawerOpen: boolean, otherTab: boolean}} options
+     * @returns {Promise<{server: object, harness: object}>}
+     * @throws {Error}
+     */
+    async function openForTurnChange({ drawerOpen, otherTab }) {
+      const server = createBrainServer();
+      const harness = await openBrainApp({ server, withTurn: true });
+      await showBrainTab(harness, [BRAIN_SUITE.Person.Lize.name, BRAIN_SUITE.Person.Frost.name]);
+      if (drawerOpen) {
+        await harness.shell.querySelector(BRAIN_SUITE.Selector.DrawerToggle).dispatchEvent(BRAIN_SUITE.Event.Click);
+      }
+      if (otherTab) {
+        await openDrawerTab(harness, BRAIN_SUITE.Tab.Other);
+      }
+      server.status[BRAIN_SUITE.CampaignId.First] = buildStatus({ covered: BRAIN_SUITE.Count.One });
+      return { server, harness };
     }
 
     it('sends no brain request until the Brain tab opens, then one status and one characters request with limit 25', async () => {
@@ -12779,6 +13220,361 @@ describe('Brain tab Round block', () => {
         [BRAIN_SUITE.Text.FreshText],
       );
       assert.equal(drawerOf(harness).querySelector(BRAIN_SUITE.Selector.Alert), null);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('keeps focus, caret and drafts on the Scene, Settings and Memory tabs while round events arrive', async () => {
+      const server = createBrainServer();
+      const harness = await openBrainApp({ server });
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      await showBrainTab(harness, [Lize.name, Frost.name]);
+      const stream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+      stream.emit(BRAIN_SUITE.SseEvent.Started, APP_SUITE.Data.Started);
+      await expectLines(harness, [[Lize.name, APP_SUITE.Step.Waiting], [Frost.name, APP_SUITE.Step.Waiting]]);
+
+      for (const focusCase of APP_SUITE.FocusCases) {
+        await openDrawerTab(harness, focusCase.tab);
+        await settleApp();
+
+        /**
+         * @returns {object}
+         * @throws {TypeError}
+         */
+        const locate = () => (
+          focusCase.inputId === null
+            ? findMemorySearch(drawerOf(harness))
+            : readById(drawerOf(harness), focusCase.inputId)
+        );
+        const input = locate();
+        input.focus();
+        input.value = focusCase.value;
+        await input.dispatchEvent(BRAIN_SUITE.Event.Input);
+        input.selectionStart = BRAIN_SUITE.Caret;
+        input.selectionEnd = BRAIN_SUITE.Caret;
+
+        stream.emit(BRAIN_SUITE.SseEvent.CharacterStarted, APP_SUITE.Data.LizeStarted);
+        stream.emit(BRAIN_SUITE.SseEvent.SummaryDone, APP_SUITE.Data.LizeSummary);
+        await settleApp();
+        assert.equal(locate(), input, focusCase.tab);
+        assert.equal(harness.documentRef.activeElement, input, focusCase.tab);
+        assert.equal(input.value, focusCase.value, focusCase.tab);
+        assert.equal(input.selectionStart, BRAIN_SUITE.Caret, focusCase.tab);
+      }
+
+      stream.end();
+      await waitUntil(() => stream.released);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('reloads the brain once after each turn change with Brain selected and the drawer open', async () => {
+      for (const change of Object.values(APP_SUITE.Change)) {
+        const { server, harness } = await openForTurnChange({ drawerOpen: true, otherTab: false });
+        assert.equal(drawerOf(harness).classList.contains(BRAIN_SUITE.Class.Open), true, change);
+        await changeTurn(harness, server, change);
+        await waitUntil(() => {
+          return readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll).textContent === BRAIN_SUITE.Text.RunAllOne;
+        });
+        await settleApp();
+        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.Two, change);
+        assert.deepEqual(harness.unexpected, [], change);
+      }
+    });
+
+    it('reloads the brain once after each turn change with Brain selected and the drawer closed', async () => {
+      for (const change of Object.values(APP_SUITE.Change)) {
+        const { server, harness } = await openForTurnChange({ drawerOpen: false, otherTab: false });
+        assert.equal(drawerOf(harness).classList.contains(BRAIN_SUITE.Class.Open), false, change);
+        await changeTurn(harness, server, change);
+        await waitUntil(() => {
+          return readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll).textContent === BRAIN_SUITE.Text.RunAllOne;
+        });
+        await settleApp();
+        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.Two, change);
+        assert.deepEqual(harness.unexpected, [], change);
+      }
+    });
+
+    it('sends no brain request after a turn change while another tab is selected', async () => {
+      for (const change of Object.values(APP_SUITE.Change)) {
+        const { server, harness } = await openForTurnChange({ drawerOpen: true, otherTab: true });
+        await changeTurn(harness, server, change);
+        await settleApp();
+        await settleApp();
+        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.One, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.One, change);
+        assert.deepEqual(harness.unexpected, [], change);
+      }
+    });
+
+    it('appends the next characters page, and drops a Load more answer that lands after a reload', async () => {
+      const { Lize, Frost, Gamel } = BRAIN_SUITE.Person;
+      const server = createBrainServer();
+      server.pages[BRAIN_SUITE.CampaignId.First] = {
+        [BRAIN_SUITE.Cursor.FirstKey]: buildCastPage(
+          [buildRow(), buildRow({ ...Frost })],
+          { total: BRAIN_SUITE.Count.Three, nextCursor: BRAIN_SUITE.Cursor.Characters },
+        ),
+        [BRAIN_SUITE.Cursor.Characters]: buildCastPage([buildRow({ ...Gamel })], { total: BRAIN_SUITE.Count.Three }),
+      };
+      const harness = await openBrainApp({ server });
+      await showBrainTab(harness, [Lize.name, Frost.name]);
+      assert.deepEqual(readShowing(drawerOf(harness)), [BRAIN_SUITE.Text.ShowingTwoOfThree]);
+
+      await readById(drawerOf(harness), BRAIN_SUITE.Id.CharactersMore).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await waitUntil(() => readCardNames(drawerOf(harness)).join() === [Lize.name, Frost.name, Gamel.name].join());
+      assert.deepEqual(readShowing(drawerOf(harness)), [BRAIN_SUITE.Text.ShowingThreeOfThree]);
+      assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.CharactersMore), null);
+      const moreRequest = listRequests(harness, APP_SUITE.Route.Characters)[BRAIN_SUITE.Index.Second];
+      assert.equal(moreRequest.search.get(BRAIN_SUITE.Query.After), BRAIN_SUITE.Cursor.Characters);
+
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Other);
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Id);
+      await waitUntil(() => readById(drawerOf(harness), BRAIN_SUITE.Id.CharactersMore) !== null);
+      const gate = server.hold((record) => {
+        return APP_SUITE.Route.Characters.test(record.path)
+          && record.search.get(BRAIN_SUITE.Query.After) === BRAIN_SUITE.Cursor.Characters;
+      });
+      await readById(drawerOf(harness), BRAIN_SUITE.Id.CharactersMore).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Characters).length === BRAIN_SUITE.Count.Four);
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Other);
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Id);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Characters).length === BRAIN_SUITE.Count.Five);
+      await waitUntil(() => {
+        const more = readById(drawerOf(harness), BRAIN_SUITE.Id.CharactersMore);
+        return more !== null && more.textContent === BRAIN_SUITE.Text.LoadMore;
+      });
+      gate.resolve();
+      await settleApp();
+      await settleApp();
+      assert.deepEqual(readCardNames(drawerOf(harness)), [Lize.name, Frost.name]);
+      assert.deepEqual(readShowing(drawerOf(harness)), [BRAIN_SUITE.Text.ShowingTwoOfThree]);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('appends the next summaries page on Load more', async () => {
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      const server = createBrainServer();
+      server.summaries[BRAIN_SUITE.CampaignId.First][Lize.characterId] = {
+        [BRAIN_SUITE.Cursor.FirstKey]: buildCastPage(
+          [buildSummary()],
+          { total: BRAIN_SUITE.Count.Two, nextCursor: BRAIN_SUITE.Cursor.Summaries },
+        ),
+        [BRAIN_SUITE.Cursor.Summaries]: buildCastPage(
+          [buildSummary({ ...BRAIN_SUITE.Fixture.Summary.Second, text: BRAIN_SUITE.Text.SecondText })],
+          { total: BRAIN_SUITE.Count.Two },
+        ),
+      };
+      const harness = await openBrainApp({ server });
+      await showBrainTab(harness, [Lize.name, Frost.name]);
+      await readById(drawerOf(harness), `${BRAIN_SUITE.Id.SummariesPrefix}${Lize.characterId}`)
+        .dispatchEvent(BRAIN_SUITE.Event.Click);
+      await waitUntil(() => {
+        return drawerOf(harness).querySelectorAll(BRAIN_SUITE.Selector.Summary).length === BRAIN_SUITE.Count.One;
+      });
+
+      const moreId = `${BRAIN_SUITE.Id.SummariesMorePrefix}${Lize.characterId}`;
+      await readById(drawerOf(harness), moreId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await waitUntil(() => {
+        return drawerOf(harness).querySelectorAll(BRAIN_SUITE.Selector.Summary).length === BRAIN_SUITE.Count.Two;
+      });
+      assert.deepEqual(
+        drawerOf(harness).querySelectorAll(BRAIN_SUITE.Selector.SummaryText).map((node) => node.textContent),
+        [BRAIN_SUITE.Text.FirstText, BRAIN_SUITE.Text.SecondText],
+      );
+      assert.deepEqual(
+        readShowing(readById(drawerOf(harness), `${BRAIN_SUITE.Id.CardPrefix}${Lize.characterId}`)),
+        [BRAIN_SUITE.Text.ShowingTwoOfTwo],
+      );
+      assert.equal(readById(drawerOf(harness), moreId), null);
+      const moreRequest = listRequests(harness, APP_SUITE.Route.Summaries)[BRAIN_SUITE.Index.Second];
+      assert.equal(moreRequest.search.get(BRAIN_SUITE.Query.After), BRAIN_SUITE.Cursor.Summaries);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('keeps two rounds in two campaigns apart: events, error and end of one never reach the other', async () => {
+      const server = createBrainServer();
+      const { Lize, Frost, Vera } = BRAIN_SUITE.Person;
+      const harness = await openBrainApp({ server, secondCampaign: true });
+      await showBrainTab(harness, [Lize.name, Frost.name]);
+      const firstStream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+
+      await harness.app.selectCampaign(BRAIN_SUITE.CampaignId.Second);
+      await waitUntil(() => readCardNames(drawerOf(harness)).join() === Vera.name);
+      const secondStream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+      secondStream.emit(BRAIN_SUITE.SseEvent.Started, APP_SUITE.Data.StartedVera);
+      await expectLines(harness, [[Vera.name, APP_SUITE.Step.Waiting]]);
+
+      firstStream.emit(BRAIN_SUITE.SseEvent.Started, APP_SUITE.Data.Started);
+      firstStream.emit(BRAIN_SUITE.SseEvent.CharacterStarted, APP_SUITE.Data.LizeStarted);
+      firstStream.emit(BRAIN_SUITE.SseEvent.CharacterFailed, APP_SUITE.Data.FrostFailed);
+      firstStream.emit(BRAIN_SUITE.SseEvent.Error, APP_SUITE.Data.UpstreamError);
+      await waitUntil(() => firstStream.released);
+      await settleApp();
+      assert.deepEqual(
+        readLines(drawerOf(harness)),
+        [`${Vera.name}${BRAIN_SUITE.Text.LineJoin}${APP_SUITE.Step.Waiting}`],
+      );
+      assert.equal(drawerOf(harness).querySelector(BRAIN_SUITE.Selector.Alert), null);
+      assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.Stop).disabled, false);
+
+      secondStream.emit(BRAIN_SUITE.SseEvent.CharacterStarted, APP_SUITE.Data.VeraStarted);
+      await expectLines(harness, [[Vera.name, APP_SUITE.Step.Thinking]]);
+      secondStream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
+      secondStream.end();
+      await waitUntil(() => secondStream.released);
+      await waitUntil(() => readById(drawerOf(harness), BRAIN_SUITE.Id.Stop) === null);
+
+      await harness.app.selectCampaign(BRAIN_SUITE.CampaignId.First);
+      await waitUntil(() => readCardNames(drawerOf(harness)).join() === [Lize.name, Frost.name].join());
+      assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.Stop), null);
+      assert.equal(drawerOf(harness).querySelector(BRAIN_SUITE.Selector.Alert), null);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('shows the loading line after a round ends until the reload answers, then the list', async () => {
+      const server = createBrainServer();
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      const harness = await openBrainApp({ server });
+      await showBrainTab(harness, [Lize.name, Frost.name]);
+      const stream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+      stream.emit(BRAIN_SUITE.SseEvent.Started, APP_SUITE.Data.Started);
+      await expectLines(harness, [[Lize.name, APP_SUITE.Step.Waiting], [Frost.name, APP_SUITE.Step.Waiting]]);
+
+      const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
+      stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
+      stream.end();
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === BRAIN_SUITE.Count.Two);
+      expectLoadingBlock(drawerOf(harness));
+      assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll), null);
+
+      gate.resolve();
+      await waitUntil(() => readCardNames(drawerOf(harness)).join() === [Lize.name, Frost.name].join());
+      assert.notEqual(readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll), null);
+      assert.equal(listMetaTexts(drawerOf(harness)).includes(BRAIN_SUITE.Text.Loading), false);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('leaves the other campaign brain alone when an earlier edit answers after a campaign switch', async () => {
+      const { Lize, Frost, Gamel, Vera } = BRAIN_SUITE.Person;
+      const { First, Second } = BRAIN_SUITE.CampaignId;
+      const server = createBrainServer();
+      server.pages[Second] = {
+        [BRAIN_SUITE.Cursor.FirstKey]: buildCastPage(
+          [buildRow({ ...Vera, summaryCount: BRAIN_SUITE.Count.Three }), buildRow({ ...Gamel })],
+          { total: BRAIN_SUITE.Count.Three, nextCursor: BRAIN_SUITE.Cursor.Characters },
+        ),
+        [BRAIN_SUITE.Cursor.Characters]: buildCastPage([buildRow({ ...Frost })], { total: BRAIN_SUITE.Count.Three }),
+      };
+      server.summaries[Second] = {
+        [Vera.characterId]: {
+          [BRAIN_SUITE.Cursor.FirstKey]: buildCastPage(
+            [buildSummary({ characterId: Vera.characterId })],
+            { total: BRAIN_SUITE.Count.Three },
+          ),
+        },
+      };
+      const editGate = server.hold((record) => record.method === BRAIN_SUITE.Http.Patch);
+      const harness = await openBrainApp({ server, secondCampaign: true, withTurn: true });
+      await showBrainTab(harness, [Lize.name, Frost.name]);
+      const chat = harness.shell.querySelector(APP_SUITE.Selector.Chat);
+      await findButton(chat, APP_SUITE.Label.Edit).dispatchEvent(BRAIN_SUITE.Event.Click);
+      const editorForm = chat.querySelector(APP_SUITE.Selector.EditorForm);
+      const editArea = editorForm.querySelector(APP_SUITE.Selector.Textarea);
+      editArea.value = APP_SUITE.Typed.Edited;
+      await editArea.dispatchEvent(BRAIN_SUITE.Event.Input);
+      const saving = editorForm.dispatchEvent(BRAIN_SUITE.Event.Submit);
+      await waitUntil(() => harness.requests.some((record) => record.method === BRAIN_SUITE.Http.Patch));
+
+      const campaignSelect = harness.shell.querySelector(APP_SUITE.Selector.CampaignSelect);
+      campaignSelect.value = Second;
+      await campaignSelect.dispatchEvent(BRAIN_SUITE.Event.Change);
+      await waitUntil(() => readCardNames(drawerOf(harness)).join() === [Vera.name, Gamel.name].join());
+      const moreGate = server.hold((record) => {
+        return APP_SUITE.Route.Characters.test(record.path)
+          && record.search.get(BRAIN_SUITE.Query.After) === BRAIN_SUITE.Cursor.Characters;
+      });
+      const summariesGate = server.hold((record) => APP_SUITE.Route.Summaries.test(record.path));
+      await readById(drawerOf(harness), BRAIN_SUITE.Id.CharactersMore).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await readById(drawerOf(harness), `${BRAIN_SUITE.Id.SummariesPrefix}${Vera.characterId}`)
+        .dispatchEvent(BRAIN_SUITE.Event.Click);
+      await waitUntil(() => {
+        return listRequests(harness, APP_SUITE.Route.Characters).length === BRAIN_SUITE.Count.Three
+          && listRequests(harness, APP_SUITE.Route.Summaries).length === BRAIN_SUITE.Count.One;
+      });
+
+      /**
+       * @returns {number}
+       */
+      const countFirstBrainRequests = () => {
+        const firstPrefix = `${APP_SUITE.CampaignPathPrefix}${First}`;
+        return harness.requests.filter((record) => {
+          return record.path.startsWith(firstPrefix) && APP_SUITE.Route.Any.test(record.path);
+        }).length;
+      };
+      const firstBrainRequests = countFirstBrainRequests();
+      editGate.resolve();
+      await saving;
+      await settleApp();
+      assert.equal(countFirstBrainRequests(), firstBrainRequests);
+      assert.equal(listMetaTexts(drawerOf(harness)).includes(BRAIN_SUITE.Text.Loading), false);
+
+      moreGate.resolve();
+      summariesGate.resolve();
+      await waitUntil(() => readCardNames(drawerOf(harness)).join() === [Vera.name, Gamel.name, Frost.name].join());
+      await waitUntil(() => {
+        return drawerOf(harness).querySelectorAll(BRAIN_SUITE.Selector.Summary).length === BRAIN_SUITE.Count.One;
+      });
+      assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.CharactersMore), null);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('reloads an open summaries list after a turn is played, and has it closed after a round ends', async () => {
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      const server = createBrainServer();
+      const harness = await openBrainApp({ server, withTurn: true });
+      await showBrainTab(harness, [Lize.name, Frost.name]);
+
+      /**
+       * @returns {Array<string>}
+       * @throws {TypeError}
+       */
+      const readSummaryTexts = () => {
+        return drawerOf(harness).querySelectorAll(BRAIN_SUITE.Selector.SummaryText).map((node) => node.textContent);
+      };
+      const toggleId = `${BRAIN_SUITE.Id.SummariesPrefix}${Lize.characterId}`;
+      await readById(drawerOf(harness), toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await waitUntil(() => readSummaryTexts().length === BRAIN_SUITE.Count.One);
+      const byCharacter = server.summaries[BRAIN_SUITE.CampaignId.First][Lize.characterId];
+      byCharacter[BRAIN_SUITE.Cursor.FirstKey] = buildCastPage(
+        [buildSummary({ text: BRAIN_SUITE.Text.FreshText })],
+        { total: BRAIN_SUITE.Count.Three },
+      );
+
+      await changeTurn(harness, server, APP_SUITE.Change.Play);
+      await waitUntil(() => readSummaryTexts().join() === BRAIN_SUITE.Text.FreshText);
+      await settleApp();
+      const charactersRequests = listRequests(harness, APP_SUITE.Route.Characters);
+      const summariesRequests = listRequests(harness, APP_SUITE.Route.Summaries);
+      assert.equal(charactersRequests.length, BRAIN_SUITE.Count.Two);
+      assert.equal(summariesRequests.length, BRAIN_SUITE.Count.Two);
+      assert.equal(
+        harness.requests.indexOf(charactersRequests[BRAIN_SUITE.Index.Second])
+          < harness.requests.indexOf(summariesRequests[BRAIN_SUITE.Index.Second]),
+        true,
+      );
+      const { Expanded, True, False } = BRAIN_SUITE.Attribute;
+      assert.equal(readById(drawerOf(harness), toggleId).getAttribute(Expanded), True);
+
+      const stream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+      const reloaded = buildReloaded();
+      server.status[BRAIN_SUITE.CampaignId.First] = reloaded.status;
+      await finishRound(harness, stream, reloaded.text);
+      await settleApp();
+      assert.equal(listRequests(harness, APP_SUITE.Route.Summaries).length, BRAIN_SUITE.Count.Two);
+      assert.equal(readById(drawerOf(harness), toggleId).getAttribute(Expanded), False);
+      assert.deepEqual(readSummaryTexts(), []);
       assert.deepEqual(harness.unexpected, []);
     });
   });

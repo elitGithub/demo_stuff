@@ -5,10 +5,16 @@ export const HistoryWindow = Object.freeze({
     LineSeparator: '\n',
     SpeakerSeparator: ': ',
     EmptyText: '',
+    SceneHeaderOpen: '[Scene #',
+    SceneHeaderDetailSeparator: ': ',
+    SceneHeaderPartSeparator: ' | ',
+    SceneHeaderClose: ']',
+    DayPrefix: 'Day ',
+    TimePartSeparator: ', ',
   }),
 
   /**
-   * @param {{turns: ReadonlyArray<object>, characterId?: string | null, maxTurns: number, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number}} [options]
+   * @param {{turns: ReadonlyArray<object>, characterId?: string | null, maxTurns: number, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includeSceneHeaders?: boolean}} [options]
    * @returns {Readonly<{text: string, tokens: number, turnCount: number}>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -22,7 +28,14 @@ export const HistoryWindow = Object.freeze({
       throw new TypeError('HistoryWindow options must be a plain object.');
     }
 
-    const { turns, characterId = null, maxTurns, budget, usedTokens = 0 } = options;
+    const {
+      turns,
+      characterId = null,
+      maxTurns,
+      budget,
+      usedTokens = 0,
+      includeSceneHeaders = false,
+    } = options;
 
     if (!Array.isArray(turns)) {
       throw new TypeError('turns must be an array.');
@@ -66,6 +79,9 @@ export const HistoryWindow = Object.freeze({
     if (!Number.isFinite(usedTokens) || usedTokens < 0) {
       throw new RangeError('usedTokens must be a finite non-negative number.');
     }
+    if (typeof includeSceneHeaders !== 'boolean') {
+      throw new TypeError('includeSceneHeaders must be a boolean.');
+    }
 
     let candidateTurns;
     if (trimmedCharacterId !== null) {
@@ -105,36 +121,95 @@ export const HistoryWindow = Object.freeze({
             text: beat.text,
           }));
         if (cleanBeats.length > 0) {
-          nonEmptyTurns.push({ beats: cleanBeats });
+          const hasSceneStateAfter =
+            turn.sceneStateAfter !== undefined &&
+            turn.sceneStateAfter !== null &&
+            typeof turn.sceneStateAfter === 'object' &&
+            !Array.isArray(turn.sceneStateAfter);
+          nonEmptyTurns.push({
+            sceneNumber: Number.isInteger(turn.sceneNumber) ? turn.sceneNumber : null,
+            sceneStateAfter: hasSceneStateAfter ? turn.sceneStateAfter : null,
+            beats: cleanBeats,
+          });
         }
       }
       candidateTurns = nonEmptyTurns.slice(-maxTurns);
     }
 
     const settings = HistoryWindow.Settings;
-    const candidateTurnTexts = candidateTurns.map((turn) => {
-      return turn.beats
+    const candidateItems = candidateTurns.map((turn) => ({
+      sceneNumber: Number.isInteger(turn.sceneNumber) ? turn.sceneNumber : null,
+      sceneStateAfter:
+        turn.sceneStateAfter !== undefined &&
+        turn.sceneStateAfter !== null &&
+        typeof turn.sceneStateAfter === 'object' &&
+        !Array.isArray(turn.sceneStateAfter)
+          ? turn.sceneStateAfter
+          : null,
+      text: turn.beats
         .map((beat) => `${beat.speakerName}${settings.SpeakerSeparator}${beat.text}`)
-        .join(settings.LineSeparator);
-    });
+        .join(settings.LineSeparator),
+    }));
 
     const selectedReversed = [];
-    for (let turnIndex = candidateTurnTexts.length - 1; turnIndex >= 0; turnIndex -= 1) {
-      const candidateJoinedText = [...selectedReversed, candidateTurnTexts[turnIndex]]
-        .reverse()
-        .join(settings.LineSeparator);
-      if (!budget.fits(usedTokens, candidateJoinedText)) {
+    let acceptedText = settings.EmptyText;
+    for (let turnIndex = candidateItems.length - 1; turnIndex >= 0; turnIndex -= 1) {
+      const candidateOrdered = [...selectedReversed, candidateItems[turnIndex]].reverse();
+      let candidateRendered;
+      if (includeSceneHeaders) {
+        const renderedBlocks = [];
+        let lastSceneNumber = null;
+        for (const item of candidateOrdered) {
+          if (Number.isInteger(item.sceneNumber) && item.sceneNumber !== lastSceneNumber) {
+            const detailParts = [];
+            if (item.sceneStateAfter !== null) {
+              const rawLocation = typeof item.sceneStateAfter.location === 'string'
+                ? item.sceneStateAfter.location.trim()
+                : settings.EmptyText;
+              if (rawLocation.length > 0) {
+                detailParts.push(rawLocation);
+              }
+              const timeParts = [];
+              if (Number.isInteger(item.sceneStateAfter.day)) {
+                timeParts.push(`${settings.DayPrefix}${item.sceneStateAfter.day}`);
+              }
+              const rawTimeLabel = typeof item.sceneStateAfter.timeLabel === 'string'
+                ? item.sceneStateAfter.timeLabel.trim()
+                : settings.EmptyText;
+              if (rawTimeLabel.length > 0) {
+                timeParts.push(rawTimeLabel);
+              }
+              if (timeParts.length > 0) {
+                detailParts.push(timeParts.join(settings.TimePartSeparator));
+              }
+            }
+            const headerLine = detailParts.length > 0
+              ? `${settings.SceneHeaderOpen}${item.sceneNumber}${settings.SceneHeaderDetailSeparator}${detailParts.join(settings.SceneHeaderPartSeparator)}${settings.SceneHeaderClose}`
+              : `${settings.SceneHeaderOpen}${item.sceneNumber}${settings.SceneHeaderClose}`;
+            renderedBlocks.push(headerLine);
+            lastSceneNumber = item.sceneNumber;
+          }
+          renderedBlocks.push(item.text);
+        }
+        candidateRendered = renderedBlocks.join(settings.LineSeparator);
+      } else {
+        candidateRendered = candidateOrdered
+          .map((item) => item.text)
+          .join(settings.LineSeparator);
+      }
+
+      if (!budget.fits(usedTokens, candidateRendered)) {
         break;
       }
-      selectedReversed.push(candidateTurnTexts[turnIndex]);
+      selectedReversed.push(candidateItems[turnIndex]);
+      acceptedText = candidateRendered;
     }
 
-    const selected = selectedReversed.reverse();
-    const text = selected.length === 0 ? settings.EmptyText : selected.join(settings.LineSeparator);
+    const text = selectedReversed.length === 0 ? settings.EmptyText : acceptedText;
     return Object.freeze({
       text,
       tokens: budget.estimate(text),
-      turnCount: selected.length,
+      turnCount: selectedReversed.length,
     });
   },
 });

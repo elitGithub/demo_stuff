@@ -5,6 +5,7 @@ import { ModelCatalogView } from './ModelCatalogView.mjs';
 export class InspectorDrawer {
   static #SceneTabId = 'scene';
   static #BrainTabId = 'brain';
+  static #BrainStopId = 'brain-stop';
   static #SettingsTabId = 'settings';
   static #BrainNoCampaignMessage = 'Select or create a campaign to see its brain.';
 
@@ -254,7 +255,15 @@ export class InspectorDrawer {
     this.#brainTab = new BrainTab({
       documentRef: this.#documentRef,
       callbacks: this.#callbacks,
-      requestRender: (focusId = '') => this.#renderKeepingFocus(focusId),
+      /**
+       * @param {string} [focusId]
+       * @returns {void}
+       */
+      requestRender: (focusId = '') => {
+        if (this.#activeTab === InspectorDrawer.#BrainTabId) {
+          this.#renderKeepingFocus(focusId);
+        }
+      },
     });
 
     this.#backdropElement.addEventListener('click', () => {
@@ -301,6 +310,13 @@ export class InspectorDrawer {
    */
   isOpen() {
     return this.#isOpen;
+  }
+
+  /**
+   * @returns {string}
+   */
+  getActiveTab() {
+    return this.#activeTab;
   }
 
   /**
@@ -378,7 +394,11 @@ export class InspectorDrawer {
       this.#findingsData.error = '';
       this.#brainWaiting = 0;
       this.#brainTab.setCampaign(nextId);
-      if (this.#activeTab === InspectorDrawer.#BrainTabId && nextId !== null && typeof this.#callbacks.onLoadBrain === 'function') {
+      if (
+        this.#activeTab === InspectorDrawer.#BrainTabId &&
+        nextId !== null &&
+        typeof this.#callbacks.onLoadBrain === 'function'
+      ) {
         void this.#callbacks.onLoadBrain();
       }
     }
@@ -537,8 +557,12 @@ export class InspectorDrawer {
    * @returns {void}
    */
   setBrainStatus(status) {
+    const waitingBefore = this.#brainWaiting;
     this.#brainWaiting = status.pending + status.needsReview;
     this.#brainTab.setStatus(status);
+    if (this.#activeTab !== InspectorDrawer.#BrainTabId && waitingBefore !== this.#brainWaiting) {
+      this.#renderKeepingFocus();
+    }
   }
 
   /**
@@ -563,9 +587,18 @@ export class InspectorDrawer {
   /**
    * @param {{stopping: boolean} | null} state
    * @returns {void}
+   * @throws {TypeError}
    */
   setBrainRunning(state) {
+    const activeElement = this.#documentRef === null ? null : this.#documentRef.activeElement;
+    const stopHadFocus = activeElement !== null && activeElement.id === InspectorDrawer.#BrainStopId;
+    const stopGoes = state === null || state.stopping;
     this.#brainTab.setRunning(state);
+    if (stopHadFocus && stopGoes) {
+      this.#drawerElement
+        .querySelector(`#${InspectorDrawer.#TabButtonIdPrefix}${InspectorDrawer.#BrainTabId}`)
+        .focus();
+    }
   }
 
   /**

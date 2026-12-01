@@ -699,6 +699,11 @@ While a round runs the Round block shows one line per character ("waiting", "sum
 "Stopping..." until the stream has ended; Run returns only then. A failed character can be run again once the
 round has ended.
 
+While Brain is the drawer's selected tab (the drawer open or closed), the tab reloads its counts and character list
+after every turn played, edited, deleted or regenerated. When Stop turns into "Stopping..." or goes away at the end
+of a round, keyboard focus moves to the drawer's Brain tab button. Such a reload, or the one when the tab is opened,
+keeps an open "Summaries (N)" list open and reloads its first page (operator, 2026-12-01).
+
 - A blank model slot shows "Brain round model is not configured. Set it in Settings." and disables Run.
 - A character who is not covered shows why ("nothing new", "3 proposals waiting") and has no Run button; Run all
   counts only the covered ones.

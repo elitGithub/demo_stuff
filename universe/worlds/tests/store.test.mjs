@@ -5839,6 +5839,30 @@ describe('SqliteStore brain rounds: summaries, coverage and the last round', () 
     }
   });
 
+  it('counts only her own summaries in her summaryCount when another character has summaries too', () => {
+    const { store } = openEntryStore();
+    try {
+      const world = seedEntryWorld(store);
+      const campaignId = world.campaign.id;
+      const { Oldest, Middle, Newest } = SUMMARY_SUITE.Summaries;
+      const lizeSummaries = [Oldest];
+      const frostSummaries = [Oldest, Middle, Newest];
+      const { rows } = openRunningRows(store, campaignId, [world.lize, world.frost]);
+      const [lizeRow, frostRow] = rows;
+      saveSummaries(store, lizeRow.id, lizeSummaries);
+      saveSummaries(store, frostRow.id, frostSummaries);
+
+      const lize = findCoverage(store, campaignId, world.lize.id);
+      const frost = findCoverage(store, campaignId, world.frost.id);
+      assert.equal(lize.summaryCount, lizeSummaries.length);
+      assert.equal(frost.summaryCount, frostSummaries.length);
+      assert.equal(lize.summaryCount, store.loadBrainSummaries(world.lize.id).length);
+      assert.equal(frost.summaryCount, store.loadBrainSummaries(world.frost.id).length);
+    } finally {
+      store.close();
+    }
+  });
+
   it('asks for a draft only for an entirely empty card that has no finished draft row', () => {
     const { store } = openEntryStore();
     try {

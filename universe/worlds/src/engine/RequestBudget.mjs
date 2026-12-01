@@ -1,25 +1,25 @@
-/**
- * @param {unknown} value
- * @returns {boolean}
- */
-function isPlainObject(value) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
-  }
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
+export class RequestBudget {
+  static StartingCharsPerToken = 3;
 
-export const RequestBudget = Object.freeze({
-  StartingCharsPerToken: 3,
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  static #isPlainObject(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      return false;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  }
 
   /**
    * @param {{store: {lowestCharsPerToken: (model: string) => number | null, lowestCharsPerTokenOverall: () => number | null}, model: string}} [options]
    * @returns {number}
    * @throws {TypeError | RangeError | Error}
    */
-  charsPerToken(options = {}) {
-    if (!isPlainObject(options)) {
+  static charsPerToken(options = {}) {
+    if (!RequestBudget.#isPlainObject(options)) {
       throw new TypeError('RequestBudget.charsPerToken options must be a plain object.');
     }
     const { store, model } = options;
@@ -48,15 +48,15 @@ export const RequestBudget = Object.freeze({
       return overallRatio;
     }
     return RequestBudget.StartingCharsPerToken;
-  },
+  }
 
   /**
    * @param {{contextLength: number | null, replyReserve: number, charsPerToken: number}} [options]
    * @returns {Readonly<{limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}>}
    * @throws {TypeError | RangeError}
    */
-  create(options = {}) {
-    if (!isPlainObject(options)) {
+  static create(options = {}) {
+    if (!RequestBudget.#isPlainObject(options)) {
       throw new TypeError('RequestBudget.create options must be a plain object.');
     }
     const { contextLength, replyReserve, charsPerToken } = options;
@@ -119,5 +119,9 @@ export const RequestBudget = Object.freeze({
     };
 
     return Object.freeze({ limitTokens, estimate, fits });
-  },
-});
+  }
+
+  static {
+    Object.freeze(this);
+  }
+}

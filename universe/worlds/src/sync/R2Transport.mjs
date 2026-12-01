@@ -1,13 +1,13 @@
 import { createHash, createHmac } from 'node:crypto';
 
-const STRONG_ETAG_REGEX = /^"[\x21\x23-\x7e\x80-\xff]*"$/;
-const DEFAULT_TIMEOUT_MS = 15_000;
-const OBJECT_TIMEOUT_MS = 120_000;
-const UNKNOWN_SIZE_TIMEOUT_MS = 60_000;
-const OBJECT_BYTES_PER_SECOND = 25_000;
-const MAX_TIMER_MS = 600_000;
-
 export class R2Transport {
+  static #StrongEtagRegex = /^"[\x21\x23-\x7e\x80-\xff]*"$/;
+  static #DefaultTimeoutMs = 15_000;
+  static #ObjectTimeoutMs = 120_000;
+  static #UnknownSizeTimeoutMs = 60_000;
+  static #ObjectBytesPerSecond = 25_000;
+  static #MaxTimerMs = 600_000;
+
   #account;
   #accessKey;
   #secret;
@@ -21,7 +21,7 @@ export class R2Transport {
    * @param {{fetchImpl?: Function, timeoutMs?: number}} options
    * @throws {Error}
    */
-  constructor(credentials, { fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  constructor(credentials, { fetchImpl = fetch, timeoutMs = R2Transport.#DefaultTimeoutMs } = {}) {
     if (credentials === null || typeof credentials !== 'object') {
       throw new Error('R2Transport requires a valid credentials object.');
     }
@@ -50,7 +50,7 @@ export class R2Transport {
     this.#bucket = bucket;
     this.#host = `${account}.r2.cloudflarestorage.com`;
     this.#fetch = fetchImpl;
-    this.#defaultTimeoutMs = Math.min(Math.ceil(timeoutMs), MAX_TIMER_MS);
+    this.#defaultTimeoutMs = Math.min(Math.ceil(timeoutMs), R2Transport.#MaxTimerMs);
   }
 
   /**
@@ -73,7 +73,7 @@ export class R2Transport {
    * @returns {boolean}
    */
   static isStrongEtag(etag) {
-    return typeof etag === 'string' && STRONG_ETAG_REGEX.test(etag);
+    return typeof etag === 'string' && R2Transport.#StrongEtagRegex.test(etag);
   }
 
   /**
@@ -238,7 +238,7 @@ export class R2Transport {
     const bodyBuffer = Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
     const sizedTimeoutMs = timeoutMs !== undefined
       ? timeoutMs
-      : Math.min(OBJECT_TIMEOUT_MS + Math.ceil(bodyBuffer.length / OBJECT_BYTES_PER_SECOND) * 1000, MAX_TIMER_MS);
+      : Math.min(R2Transport.#ObjectTimeoutMs + Math.ceil(bodyBuffer.length / R2Transport.#ObjectBytesPerSecond) * 1000, R2Transport.#MaxTimerMs);
     const { response, cleanup } = await this.#openResponse('PUT', key, {
       body: bodyBuffer,
       contentType,
@@ -446,7 +446,7 @@ export class R2Transport {
     const requestHeaders = method === 'GET' ? { ...headers, 'accept-encoding': 'identity' } : headers;
     const url = `https://${this.#host}${canonicalUri}${canonicalQuery ? `?${canonicalQuery}` : ''}`;
 
-    const boundedTimeoutMs = Math.min(Math.ceil(timeoutMs), MAX_TIMER_MS);
+    const boundedTimeoutMs = Math.min(Math.ceil(timeoutMs), R2Transport.#MaxTimerMs);
     const phaseController = new AbortController();
     let onParentAbort = null;
     if (signal !== undefined) {
@@ -532,9 +532,9 @@ export class R2Transport {
     const contentLengthHeader = response.headers.get('content-length');
     const contentLength = /^\d+$/.test(String(contentLengthHeader)) ? Number(contentLengthHeader) : Number.NaN;
     const rawBodyTimeoutMs = Number.isSafeInteger(contentLength)
-      ? OBJECT_TIMEOUT_MS + Math.ceil(contentLength / OBJECT_BYTES_PER_SECOND) * 1000
-      : UNKNOWN_SIZE_TIMEOUT_MS;
-    const boundedBodyTimeoutMs = Math.min(rawBodyTimeoutMs, MAX_TIMER_MS);
+      ? R2Transport.#ObjectTimeoutMs + Math.ceil(contentLength / R2Transport.#ObjectBytesPerSecond) * 1000
+      : R2Transport.#UnknownSizeTimeoutMs;
+    const boundedBodyTimeoutMs = Math.min(rawBodyTimeoutMs, R2Transport.#MaxTimerMs);
     const bodyTimeout = AbortSignal.timeout(boundedBodyTimeoutMs);
     const onBodyTimeout = () => {
       phaseController.abort(bodyTimeout.reason ?? new Error(`R2 body download timed out after ${boundedBodyTimeoutMs}ms.`));

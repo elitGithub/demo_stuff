@@ -1,4 +1,4 @@
-const KIND_VALUES = Object.freeze({
+export const EntryKind = Object.freeze({
   Direction: 'direction',
   Status: 'status',
   Relationship: 'relationship',
@@ -11,26 +11,20 @@ const KIND_VALUES = Object.freeze({
   Habit: 'habit',
   Ability: 'ability',
   Other: 'other',
-});
-
-const KIND_LABELS = Object.freeze({
-  [KIND_VALUES.Direction]: 'Direction',
-  [KIND_VALUES.Status]: 'Status',
-  [KIND_VALUES.Relationship]: 'Relationship',
-  [KIND_VALUES.Want]: 'Want',
-  [KIND_VALUES.Belief]: 'Belief',
-  [KIND_VALUES.Like]: 'Like',
-  [KIND_VALUES.Dislike]: 'Dislike',
-  [KIND_VALUES.SexualPreference]: 'Sexual preference',
-  [KIND_VALUES.Trait]: 'Trait',
-  [KIND_VALUES.Habit]: 'Habit',
-  [KIND_VALUES.Ability]: 'Ability',
-  [KIND_VALUES.Other]: 'Other',
-});
-
-export const EntryKind = Object.freeze({
-  ...KIND_VALUES,
-  AllValues: Object.freeze(Object.values(KIND_VALUES)),
+  AllValues: Object.freeze([
+    'direction',
+    'status',
+    'relationship',
+    'want',
+    'belief',
+    'like',
+    'dislike',
+    'sexual_preference',
+    'trait',
+    'habit',
+    'ability',
+    'other',
+  ]),
 
   /**
    * @param {string} value
@@ -38,9 +32,46 @@ export const EntryKind = Object.freeze({
    * @throws {RangeError}
    */
   label(value) {
-    if (typeof value !== 'string' || !Object.hasOwn(KIND_LABELS, value)) {
-      throw new RangeError(`Unknown EntryKind: ${String(value)}`);
+    switch (value) {
+      case 'direction': {
+        return 'Direction';
+      }
+      case 'status': {
+        return 'Status';
+      }
+      case 'relationship': {
+        return 'Relationship';
+      }
+      case 'want': {
+        return 'Want';
+      }
+      case 'belief': {
+        return 'Belief';
+      }
+      case 'like': {
+        return 'Like';
+      }
+      case 'dislike': {
+        return 'Dislike';
+      }
+      case 'sexual_preference': {
+        return 'Sexual preference';
+      }
+      case 'trait': {
+        return 'Trait';
+      }
+      case 'habit': {
+        return 'Habit';
+      }
+      case 'ability': {
+        return 'Ability';
+      }
+      case 'other': {
+        return 'Other';
+      }
+      default: {
+        throw new RangeError(`Unknown EntryKind: ${String(value)}`);
+      }
     }
-    return KIND_LABELS[value];
   },
 });

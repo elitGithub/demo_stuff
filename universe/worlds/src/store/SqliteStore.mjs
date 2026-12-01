@@ -26,9 +26,9 @@ import { SpendStage } from './enums/SpendStage.mjs';
 import { TurnMode } from './enums/TurnMode.mjs';
 import { TurnRole } from './enums/TurnRole.mjs';
 
-const MAX_REPLIES_PER_CHARACTER = 5;
-
 export class SqliteStore {
+  static #MaxRepliesPerCharacter = 5;
+
   static Settings = Object.freeze({
     MaxCharacterQueryLength: 100,
     BrainRoundTurnsMin: 10,
@@ -349,8 +349,8 @@ export class SqliteStore {
           this.#validateNonNegativeInt(patchValue, patchKey);
           updates.push([patchKey, JSON.stringify(patchValue)]);
         } else if (patchKey === 'maxRepliesPerCharacter') {
-          if (!Number.isInteger(patchValue) || patchValue < 1 || patchValue > MAX_REPLIES_PER_CHARACTER) {
-            throw new RangeError(`${patchKey} must be an integer from 1 to ${MAX_REPLIES_PER_CHARACTER}.`);
+          if (!Number.isInteger(patchValue) || patchValue < 1 || patchValue > SqliteStore.#MaxRepliesPerCharacter) {
+            throw new RangeError(`${patchKey} must be an integer from 1 to ${SqliteStore.#MaxRepliesPerCharacter}.`);
           }
           updates.push([patchKey, JSON.stringify(patchValue)]);
         } else if (patchKey === 'replyReserve') {

@@ -1,18 +1,8 @@
-const STATE_VALUES = Object.freeze({
+export const RoundState = Object.freeze({
   Running: 'running',
   Done: 'done',
   Interrupted: 'interrupted',
-});
-
-const STATE_LABELS = Object.freeze({
-  [STATE_VALUES.Running]: 'Running',
-  [STATE_VALUES.Done]: 'Done',
-  [STATE_VALUES.Interrupted]: 'Interrupted',
-});
-
-export const RoundState = Object.freeze({
-  ...STATE_VALUES,
-  AllValues: Object.freeze(Object.values(STATE_VALUES)),
+  AllValues: Object.freeze(['running', 'done', 'interrupted']),
 
   /**
    * @param {string} value
@@ -20,9 +10,19 @@ export const RoundState = Object.freeze({
    * @throws {RangeError}
    */
   label(value) {
-    if (typeof value !== 'string' || !Object.hasOwn(STATE_LABELS, value)) {
-      throw new RangeError(`Unknown RoundState: ${String(value)}`);
+    switch (value) {
+      case 'running': {
+        return 'Running';
+      }
+      case 'done': {
+        return 'Done';
+      }
+      case 'interrupted': {
+        return 'Interrupted';
+      }
+      default: {
+        throw new RangeError(`Unknown RoundState: ${String(value)}`);
+      }
     }
-    return STATE_LABELS[value];
   },
 });

@@ -7,85 +7,85 @@ import { HistoryWindow } from './HistoryWindow.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { TagReader } from './TagReader.mjs';
 
-const TAG_NAMES = Object.freeze({
-  Scene: 'scene',
-  Situation: 'situation',
-  Input: 'input',
-  Present: 'present',
-  Remote: 'remote',
-  Offscreen: 'offscreen',
-  WalkOns: 'walkons',
-  Encounter: 'encounter',
-  Pacing: 'pacing',
-  Narrator: 'narrator',
-  Direction: 'direction',
-  Style: 'style',
-});
+export class Director {
+  static #TagNames = Object.freeze({
+    Scene: 'scene',
+    Situation: 'situation',
+    Input: 'input',
+    Present: 'present',
+    Remote: 'remote',
+    Offscreen: 'offscreen',
+    WalkOns: 'walkons',
+    Encounter: 'encounter',
+    Pacing: 'pacing',
+    Narrator: 'narrator',
+    Direction: 'direction',
+    Style: 'style',
+  });
 
-const ATTR_NAMES = Object.freeze({
-  Changed: 'changed',
-  To: 'to',
-  Enter: 'enter',
-  Leave: 'leave',
-  Accepted: 'accepted',
-  Reacting: 'reacting',
-  Length: 'length',
-});
+  static #AttrNames = Object.freeze({
+    Changed: 'changed',
+    To: 'to',
+    Enter: 'enter',
+    Leave: 'leave',
+    Accepted: 'accepted',
+    Reacting: 'reacting',
+    Length: 'length',
+  });
 
-const PACING_MODES = Object.freeze({
-  IntimateDeep: 'intimate_deep',
-  FocusedOne: 'focused_one',
-  GroupBanter: 'group_banter',
-  NarratorOnly: 'narrator_only',
-});
+  static #PacingModes = Object.freeze({
+    IntimateDeep: 'intimate_deep',
+    FocusedOne: 'focused_one',
+    GroupBanter: 'group_banter',
+    NarratorOnly: 'narrator_only',
+  });
 
-const INPUT_KINDS = Object.freeze({
-  PlayerInScene: 'player_in_scene',
-  NarratorDirection: 'narrator_direction',
-  PlayerTag: 'player',
-  NarratorTag: 'narrator',
-});
+  static #InputKinds = Object.freeze({
+    PlayerInScene: 'player_in_scene',
+    NarratorDirection: 'narrator_direction',
+    PlayerTag: 'player',
+    NarratorTag: 'narrator',
+  });
 
-const RESPONDER_LENGTHS = Object.freeze({
-  Short: 'short',
-  Medium: 'medium',
-  Long: 'long',
-});
+  static #ResponderLengths = Object.freeze({
+    Short: 'short',
+    Medium: 'medium',
+    Long: 'long',
+  });
 
-export const Director = Object.freeze({
-  Settings: Object.freeze({
-    Tag: TAG_NAMES,
+  static Settings = Object.freeze({
+    Tag: Director.#TagNames,
     RecognisedTags: Object.freeze([
-      TAG_NAMES.Scene,
-      TAG_NAMES.Situation,
-      TAG_NAMES.Input,
-      TAG_NAMES.Present,
-      TAG_NAMES.Remote,
-      TAG_NAMES.Offscreen,
-      TAG_NAMES.WalkOns,
-      TAG_NAMES.Encounter,
-      TAG_NAMES.Pacing,
-      TAG_NAMES.Narrator,
-      TAG_NAMES.Direction,
-      TAG_NAMES.Style,
+      Director.#TagNames.Scene,
+      Director.#TagNames.Situation,
+      Director.#TagNames.Input,
+      Director.#TagNames.Present,
+      Director.#TagNames.Remote,
+      Director.#TagNames.Offscreen,
+      Director.#TagNames.WalkOns,
+      Director.#TagNames.Encounter,
+      Director.#TagNames.Pacing,
+      Director.#TagNames.Narrator,
+      Director.#TagNames.Direction,
+      Director.#TagNames.Style,
     ]),
-    Attr: ATTR_NAMES,
+    Attr: Director.#AttrNames,
     Pacing: Object.freeze({
-      ...PACING_MODES,
+      ...Director.#PacingModes,
       ValidValues: Object.freeze([
-        PACING_MODES.IntimateDeep,
-        PACING_MODES.FocusedOne,
-        PACING_MODES.GroupBanter,
-        PACING_MODES.NarratorOnly,
+        Director.#PacingModes.IntimateDeep,
+        Director.#PacingModes.FocusedOne,
+        Director.#PacingModes.GroupBanter,
+        Director.#PacingModes.NarratorOnly,
       ]),
     }),
-    InputKind: INPUT_KINDS,
+    InputKind: Director.#InputKinds,
     Length: Object.freeze({
-      ...RESPONDER_LENGTHS,
+      ...Director.#ResponderLengths,
       ValidValues: Object.freeze([
-        RESPONDER_LENGTHS.Short,
-        RESPONDER_LENGTHS.Medium,
-        RESPONDER_LENGTHS.Long,
+        Director.#ResponderLengths.Short,
+        Director.#ResponderLengths.Medium,
+        Director.#ResponderLengths.Long,
       ]),
     }),
     Bool: Object.freeze({
@@ -139,13 +139,13 @@ export const Director = Object.freeze({
     get DayValuePattern() {
       return /^(?:day\s+)?(\d+)$/i;
     },
-  }),
+  });
 
   /**
    * @param {unknown} rawList
    * @returns {Array<string>}
    */
-  sanitizeNames(rawList) {
+  static sanitizeNames(rawList) {
     if (!Array.isArray(rawList)) {
       return [];
     }
@@ -166,14 +166,14 @@ export const Director = Object.freeze({
       }
     }
     return result;
-  },
+  }
 
   /**
    * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, userText: string, narrationText?: string | null, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
-  async planTurn(options = {}) {
+  static async planTurn(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new TypeError('Director options must be a plain object.');
     }
@@ -948,5 +948,9 @@ export const Director = Object.freeze({
       nextState,
       spendIds: Object.freeze([...spendIds]),
     });
-  },
-});
+  }
+
+  static {
+    Object.freeze(this);
+  }
+}

@@ -5,39 +5,39 @@ import { EntryState } from '../store/enums/EntryState.mjs';
 import { ProposalAction } from '../store/enums/ProposalAction.mjs';
 import { BrainRoundRequest } from './BrainRoundRequest.mjs';
 
-/**
- * @param {string} first
- * @param {string} second
- * @returns {boolean}
- */
-function sameText(first, second) {
-  return first.trim().toLowerCase() === second.trim().toLowerCase();
-}
+export class BrainRoundAnswer {
+  /**
+   * @param {string} first
+   * @param {string} second
+   * @returns {boolean}
+   */
+  static #sameText(first, second) {
+    return first.trim().toLowerCase() === second.trim().toLowerCase();
+  }
 
-/**
- * @param {string} action
- * @param {{id: string, kind: string, aboutName: string | null}} target
- * @param {string | null} text
- * @returns {Readonly<{action: string, entryId: string, kind: string, aboutName: string | null, field: null, text: string | null}>}
- */
-function targetProposal(action, target, text) {
-  return Object.freeze({
-    action,
-    entryId: target.id,
-    kind: target.kind,
-    aboutName: target.aboutName,
-    field: null,
-    text,
-  });
-}
+  /**
+   * @param {string} action
+   * @param {{id: string, kind: string, aboutName: string | null}} target
+   * @param {string | null} text
+   * @returns {Readonly<{action: string, entryId: string, kind: string, aboutName: string | null, field: null, text: string | null}>}
+   */
+  static #targetProposal(action, target, text) {
+    return Object.freeze({
+      action,
+      entryId: target.id,
+      kind: target.kind,
+      aboutName: target.aboutName,
+      field: null,
+      text,
+    });
+  }
 
-export const BrainRoundAnswer = Object.freeze({
   /**
    * @param {{text: string, aliases: Map<string, string>, entries: ReadonlyArray<{id: string, kind: string, aboutName: string | null, aboutCharacterId: string | null, text: string, state: string}>, draft: boolean, cast: ReadonlyArray<{id: string, name: string, slug: string, aliases: ReadonlyArray<string>, archived: boolean}>}} options
    * @returns {Readonly<{proposals: ReadonlyArray<Readonly<{action: string, entryId: string | null, kind: string | null, aboutName: string | null, field: string | null, text: string | null}>>, droppedTags: number, none: boolean}>}
    * @throws {TypeError | RangeError}
    */
-  read({ text, aliases, entries, draft, cast }) {
+  static read({ text, aliases, entries, draft, cast }) {
     const request = BrainRoundRequest.Settings;
     const rules = CardEntryRules.Settings;
     let droppedTags = 0;
@@ -49,7 +49,7 @@ export const BrainRoundAnswer = Object.freeze({
     for (const tag of TagReader.read(text, request.AnswerTag.Retire)) {
       const target = entryById.get(aliases.get(tag.attributes[request.Attr.Id]));
       if (target !== undefined && !retires.has(target.id)) {
-        retires.set(target.id, targetProposal(ProposalAction.Retire, target, null));
+        retires.set(target.id, BrainRoundAnswer.#targetProposal(ProposalAction.Retire, target, null));
       } else {
         droppedTags += 1;
       }
@@ -63,9 +63,9 @@ export const BrainRoundAnswer = Object.freeze({
         && !retires.has(target.id)
         && !replaces.has(target.id)
         && CardEntryRules.findLineProblem(tag.body, rules.TextField, rules.MaxTextLength) === null
-        && !sameText(tag.body, target.text)
+        && !BrainRoundAnswer.#sameText(tag.body, target.text)
       ) {
-        replaces.set(target.id, targetProposal(ProposalAction.Replace, target, tag.body.trim()));
+        replaces.set(target.id, BrainRoundAnswer.#targetProposal(ProposalAction.Replace, target, tag.body.trim()));
       } else {
         droppedTags += 1;
       }
@@ -103,9 +103,9 @@ export const BrainRoundAnswer = Object.freeze({
           !retires.has(target.id)
           && !replaces.has(target.id)
           && !changes.has(target.id)
-          && !sameText(addText, target.text)
+          && !BrainRoundAnswer.#sameText(addText, target.text)
         ) {
-          changes.set(target.id, targetProposal(ProposalAction.Replace, target, addText));
+          changes.set(target.id, BrainRoundAnswer.#targetProposal(ProposalAction.Replace, target, addText));
         } else {
           droppedTags += 1;
         }
@@ -114,7 +114,7 @@ export const BrainRoundAnswer = Object.freeze({
       const slotTaken = rules.SingleSlotKinds.includes(kind) && keptSlots.some((slot) => slot.kind === kind
         && (person === null || CardEntryRules.samePerson(person, slot.person)));
       const isRepeat = !isRelationship
-        && current.some((entry) => entry.kind === kind && sameText(entry.text, addText));
+        && current.some((entry) => entry.kind === kind && BrainRoundAnswer.#sameText(entry.text, addText));
       if (slotTaken || isRepeat) {
         droppedTags += 1;
         continue;
@@ -162,5 +162,9 @@ export const BrainRoundAnswer = Object.freeze({
       droppedTags,
       none,
     });
-  },
-});
+  }
+
+  static {
+    Object.freeze(this);
+  }
+}

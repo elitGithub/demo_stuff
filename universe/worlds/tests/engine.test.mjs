@@ -11897,3 +11897,63 @@ describe('BrainRoundService run', () => {
     assert.ok(tight.sentTokens <= limitTokens);
   });
 });
+
+const STATUS_SUITE = Object.freeze({
+  Titles: Object.freeze({
+    Counts: 'status counts covered characters, waiting work, a running round and the model slot',
+    UnknownCampaign: 'status refuses an unknown campaign',
+  }),
+  UnknownId: 'missing-id',
+  NotFoundStatus: 404,
+  NotFoundMessage: 'Not found.',
+  BlankModel: '',
+  EntryText: 'Wants a quiet harbor.',
+  CoveredCount: 2,
+  PendingCount: 1,
+  ReviewCount: 1,
+  Sql: Object.freeze({ MarkReview: 'UPDATE card_entries SET needs_review = 1 WHERE character_id = ?' }),
+});
+
+describe('BrainRoundService status', () => {
+  const suite = STATUS_SUITE;
+
+  it(suite.Titles.Counts, async () => {
+    await withRunWorld({}, async (context) => {
+      const { lize, viola, mirra } = context;
+      importSeenTurns(context, PLAN_SUITE.FewTurns, [lize.id, viola.id, mirra.id]);
+      completeRound(context, [viola.id], [PLAN_SUITE.Proposal]);
+      context.store.createCardEntry(context.campaign.id, lize.id, { kind: EntryKind.Want, text: suite.EntryText });
+      writeRaw(context, suite.Sql.MarkReview, lize.id);
+
+      const idle = context.service.status(context.campaign.id);
+      assert.equal(idle.covered, suite.CoveredCount);
+      assert.equal(idle.pending, suite.PendingCount);
+      assert.equal(idle.needsReview, suite.ReviewCount);
+      assert.equal(idle.running, false);
+      assert.equal(idle.modelConfigured, true);
+      assert.deepEqual(idle.lastRound, context.store.getLastBrainRound(context.campaign.id));
+      assert.equal(Object.isFrozen(idle), true);
+
+      const opened = context.store.createBrainRound(context.campaign.id, planRound(context, [lize.id]));
+      const running = context.service.status(context.campaign.id);
+      assert.equal(running.running, true);
+      assert.deepEqual(running.lastRound, context.store.getLastBrainRound(context.campaign.id));
+      context.store.endBrainRound(opened.round.id, RoundState.Done);
+      const finished = context.service.status(context.campaign.id);
+      assert.equal(finished.running, false);
+      assert.deepEqual(finished.lastRound, context.store.getLastBrainRound(context.campaign.id));
+
+      context.store.updateSettings({ models: { [BrainRoundService.Settings.Slot.BrainRound]: suite.BlankModel } });
+      assert.equal(context.service.status(context.campaign.id).modelConfigured, false);
+    });
+  });
+
+  it(suite.Titles.UnknownCampaign, () => {
+    const context = createRoundWorld({ models: {}, unservedSlots: [] });
+    assert.throws(() => context.service.status(suite.UnknownId), (error) => {
+      assert.equal(error.statusCode, suite.NotFoundStatus);
+      assert.equal(error.message, suite.NotFoundMessage);
+      return true;
+    });
+  });
+});

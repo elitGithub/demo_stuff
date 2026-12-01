@@ -1,20 +1,9 @@
-const ACTION_VALUES = Object.freeze({
+export const ProposalAction = Object.freeze({
   Add: 'add',
   Replace: 'replace',
   Retire: 'retire',
   Field: 'field',
-});
-
-const ACTION_LABELS = Object.freeze({
-  [ACTION_VALUES.Add]: 'Add',
-  [ACTION_VALUES.Replace]: 'Replace',
-  [ACTION_VALUES.Retire]: 'Retire',
-  [ACTION_VALUES.Field]: 'Field',
-});
-
-export const ProposalAction = Object.freeze({
-  ...ACTION_VALUES,
-  AllValues: Object.freeze(Object.values(ACTION_VALUES)),
+  AllValues: Object.freeze(['add', 'replace', 'retire', 'field']),
 
   /**
    * @param {string} value
@@ -22,9 +11,22 @@ export const ProposalAction = Object.freeze({
    * @throws {RangeError}
    */
   label(value) {
-    if (typeof value !== 'string' || !Object.hasOwn(ACTION_LABELS, value)) {
-      throw new RangeError(`Unknown ProposalAction: ${String(value)}`);
+    switch (value) {
+      case 'add': {
+        return 'Add';
+      }
+      case 'replace': {
+        return 'Replace';
+      }
+      case 'retire': {
+        return 'Retire';
+      }
+      case 'field': {
+        return 'Field';
+      }
+      default: {
+        throw new RangeError(`Unknown ProposalAction: ${String(value)}`);
+      }
     }
-    return ACTION_LABELS[value];
   },
 });

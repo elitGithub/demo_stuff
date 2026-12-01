@@ -6,33 +6,33 @@ import { ComposerBar } from './components/ComposerBar.mjs';
 import { ConfirmModal } from './components/ConfirmModal.mjs';
 import { InspectorDrawer } from './components/InspectorDrawer.mjs';
 
-const Phase = Object.freeze({
-  Directing: 'directing',
-  DirectorDone: 'director_done',
-  Narrating: 'narrating',
-  Replying: 'replying',
-});
-
-const PhaseLabel = Object.freeze({
-  Directing: 'Directing...',
-  DirectorDone: 'Scene planned...',
-  Narrating: 'Narrating...',
-  Replying: 'Replying...',
-});
-
-const SseEvent = Object.freeze({
-  Phase: 'phase',
-  BeatDelta: 'beat_delta',
-  Committed: 'committed',
-  Findings: 'findings',
-  MemoryUpdated: 'memory_updated',
-  Warning: 'warning',
-  Done: 'done',
-});
-
-const AbortErrorName = 'AbortError';
-
 export class WorldsApp {
+  static #Phase = Object.freeze({
+    Directing: 'directing',
+    DirectorDone: 'director_done',
+    Narrating: 'narrating',
+    Replying: 'replying',
+  });
+
+  static #PhaseLabel = Object.freeze({
+    Directing: 'Directing...',
+    DirectorDone: 'Scene planned...',
+    Narrating: 'Narrating...',
+    Replying: 'Replying...',
+  });
+
+  static #SseEvent = Object.freeze({
+    Phase: 'phase',
+    BeatDelta: 'beat_delta',
+    Committed: 'committed',
+    Findings: 'findings',
+    MemoryUpdated: 'memory_updated',
+    Warning: 'warning',
+    Done: 'done',
+  });
+
+  static #AbortErrorName = 'AbortError';
+
   #api;
   #rootElement;
   #documentRef;
@@ -1201,28 +1201,28 @@ export class WorldsApp {
           return;
         }
         switch (event) {
-          case SseEvent.Phase: {
+          case WorldsApp.#SseEvent.Phase: {
             if (data !== null && typeof data === 'object') {
-              if (data.phase === Phase.Directing) {
-                this.#composerBar.setPhase(PhaseLabel.Directing);
-              } else if (data.phase === Phase.DirectorDone) {
-                this.#composerBar.setPhase(PhaseLabel.DirectorDone);
-              } else if (data.phase === Phase.Narrating) {
-                this.#composerBar.setPhase(PhaseLabel.Narrating);
-              } else if (data.phase === Phase.Replying) {
+              if (data.phase === WorldsApp.#Phase.Directing) {
+                this.#composerBar.setPhase(WorldsApp.#PhaseLabel.Directing);
+              } else if (data.phase === WorldsApp.#Phase.DirectorDone) {
+                this.#composerBar.setPhase(WorldsApp.#PhaseLabel.DirectorDone);
+              } else if (data.phase === WorldsApp.#Phase.Narrating) {
+                this.#composerBar.setPhase(WorldsApp.#PhaseLabel.Narrating);
+              } else if (data.phase === WorldsApp.#Phase.Replying) {
                 const speakerName = typeof data.name === 'string' ? data.name.trim() : '';
                 this.#composerBar.setPhase(
-                  speakerName.length > 0 ? `${speakerName} is replying...` : PhaseLabel.Replying,
+                  speakerName.length > 0 ? `${speakerName} is replying...` : WorldsApp.#PhaseLabel.Replying,
                 );
               }
             }
             break;
           }
-          case SseEvent.BeatDelta: {
+          case WorldsApp.#SseEvent.BeatDelta: {
             this.#chatView.appendStreamDelta(data);
             break;
           }
-          case SseEvent.Committed: {
+          case WorldsApp.#SseEvent.Committed: {
             turnCommitted = true;
             const currentCampaign = this.#getActiveCampaign();
             if (currentCampaign !== null && data?.sceneState) {
@@ -1242,24 +1242,24 @@ export class WorldsApp {
             }
             break;
           }
-          case SseEvent.Findings: {
+          case WorldsApp.#SseEvent.Findings: {
             await this.#refreshFindings(campaignId);
             break;
           }
-          case SseEvent.MemoryUpdated: {
+          case WorldsApp.#SseEvent.MemoryUpdated: {
             await Promise.all([
               this.#refreshMemory(campaignId),
               this.#refreshRulings(campaignId),
             ]);
             break;
           }
-          case SseEvent.Warning: {
+          case WorldsApp.#SseEvent.Warning: {
             const stagePrefix = typeof data?.stage === 'string' && data.stage.length > 0 ? `[${data.stage}] ` : '';
             const warnText = `${stagePrefix}${typeof data?.message === 'string' ? data.message : 'Warning'}`;
             this.#composerBar.setAlert(warnText, { level: 'warning' });
             break;
           }
-          case SseEvent.Done: {
+          case WorldsApp.#SseEvent.Done: {
             const currentCampaign = this.#getActiveCampaign();
             if (currentCampaign !== null && data?.sceneState) {
               this.#applyUpdatedCampaign({
@@ -1290,7 +1290,7 @@ export class WorldsApp {
       }
     } catch (turnError) {
       this.#chatView.clearStreaming();
-      if (turnError instanceof Error && turnError.name === AbortErrorName) {
+      if (turnError instanceof Error && turnError.name === WorldsApp.#AbortErrorName) {
         this.#composerBar.setAlert(
           turnCommitted
             ? 'Post-turn checks stopped (turn was already committed).'

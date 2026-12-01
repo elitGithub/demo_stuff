@@ -2,46 +2,8 @@ import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
 import { TagReader } from './TagReader.mjs';
 
-/**
- * @param {unknown} value
- * @param {string} fieldName
- * @returns {string}
- * @throws {TypeError}
- */
-function requireString(value, fieldName) {
-  if (typeof value !== 'string') {
-    throw new TypeError(`${fieldName} must be a string.`);
-  }
-  return value;
-}
-
-/**
- * @param {unknown} value
- * @param {string} fieldName
- * @returns {string}
- * @throws {TypeError | RangeError}
- */
-function requireNonEmptyString(value, fieldName) {
-  const stringValue = requireString(value, fieldName);
-  const trimmed = stringValue.trim();
-  if (trimmed.length === 0) {
-    throw new RangeError(`${fieldName} must be a non-empty string.`);
-  }
-  return trimmed;
-}
-
-/**
- * @param {string} tagName
- * @param {ReadonlyArray<string>} lines
- * @returns {string}
- */
-function wrapTagBlock(tagName, lines) {
-  const settings = Narrator.Settings;
-  return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
-}
-
-export const Narrator = Object.freeze({
-  Settings: Object.freeze({
+export class Narrator {
+  static Settings = Object.freeze({
     Tag: Object.freeze({
       Campaign: 'campaign',
       Rules: 'rules',
@@ -65,14 +27,52 @@ export const Narrator = Object.freeze({
     AbortName: 'AbortError',
     AbortMessage: 'Turn aborted',
     UnclosedNarrationPattern: /<narration(?=\s|\/|>|$)/i,
-  }),
+  });
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static #requireString(value, fieldName) {
+    if (typeof value !== 'string') {
+      throw new TypeError(`${fieldName} must be a string.`);
+    }
+    return value;
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static #requireNonEmptyString(value, fieldName) {
+    const stringValue = Narrator.#requireString(value, fieldName);
+    const trimmed = stringValue.trim();
+    if (trimmed.length === 0) {
+      throw new RangeError(`${fieldName} must be a non-empty string.`);
+    }
+    return trimmed;
+  }
+
+  /**
+   * @param {string} tagName
+   * @param {ReadonlyArray<string>} lines
+   * @returns {string}
+   */
+  static #wrapTagBlock(tagName, lines) {
+    const settings = Narrator.Settings;
+    return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
+  }
 
   /**
    * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError}
    */
-  buildMessages(options = {}) {
+  static buildMessages(options = {}) {
     if (
       options === null ||
       typeof options !== 'object' ||
@@ -96,17 +96,17 @@ export const Narrator = Object.freeze({
       throw new TypeError('campaign must be an object.');
     }
     if (campaign.premise !== undefined) {
-      requireString(campaign.premise, 'campaign.premise');
+      Narrator.#requireString(campaign.premise, 'campaign.premise');
     }
     if (campaign.styleNotes !== undefined) {
-      requireString(campaign.styleNotes, 'campaign.styleNotes');
+      Narrator.#requireString(campaign.styleNotes, 'campaign.styleNotes');
     }
 
-    const trimmedStoryState = requireString(storyState, 'storyState').trim();
-    const trimmedHistory = requireString(history, 'history').trim();
-    const trimmedThisTurn = requireString(thisTurn, 'thisTurn').trim();
-    const trimmedStyleText = requireString(styleText, 'styleText').trim();
-    const trimmedDirection = requireString(direction, 'direction').trim();
+    const trimmedStoryState = Narrator.#requireString(storyState, 'storyState').trim();
+    const trimmedHistory = Narrator.#requireString(history, 'history').trim();
+    const trimmedThisTurn = Narrator.#requireString(thisTurn, 'thisTurn').trim();
+    const trimmedStyleText = Narrator.#requireString(styleText, 'styleText').trim();
+    const trimmedDirection = Narrator.#requireString(direction, 'direction').trim();
 
     const systemSections = [
       'You are the Narrator in an ongoing adult fiction roleplay. You open the turn by grounding the scene in concrete prose.',
@@ -122,7 +122,7 @@ export const Narrator = Object.freeze({
       campaignLines.push(`${settings.Label.Style}${settings.ColonSeparator}${styleNotesText}`);
     }
     if (campaignLines.length > 0) {
-      systemSections.push(wrapTagBlock(settings.Tag.Campaign, campaignLines));
+      systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Campaign, campaignLines));
     }
 
     const rulesLines = [
@@ -134,7 +134,7 @@ export const Narrator = Object.freeze({
       'Answer in exactly this shape and nothing else:',
       `<${settings.Tag.Narration}>the scene narration</${settings.Tag.Narration}>`,
     ];
-    systemSections.push(wrapTagBlock(settings.Tag.Rules, rulesLines));
+    systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
     if (trimmedStoryState.length > 0) {
@@ -142,17 +142,17 @@ export const Narrator = Object.freeze({
         TagReader.read(trimmedStoryState, settings.Tag.StoryState).length === 1 &&
         TagReader.outside(trimmedStoryState, [settings.Tag.StoryState]).length === 0;
       userSections.push(
-        isAlreadyWrapped ? trimmedStoryState : wrapTagBlock(settings.Tag.StoryState, [trimmedStoryState]),
+        isAlreadyWrapped ? trimmedStoryState : Narrator.#wrapTagBlock(settings.Tag.StoryState, [trimmedStoryState]),
       );
     }
     if (trimmedHistory.length > 0) {
-      userSections.push(wrapTagBlock(settings.Tag.History, [trimmedHistory]));
+      userSections.push(Narrator.#wrapTagBlock(settings.Tag.History, [trimmedHistory]));
     }
     if (trimmedThisTurn.length > 0) {
-      userSections.push(wrapTagBlock(settings.Tag.ThisTurn, [trimmedThisTurn]));
+      userSections.push(Narrator.#wrapTagBlock(settings.Tag.ThisTurn, [trimmedThisTurn]));
     }
     if (trimmedStyleText.length > 0) {
-      userSections.push(wrapTagBlock(settings.Tag.Style, [trimmedStyleText]));
+      userSections.push(Narrator.#wrapTagBlock(settings.Tag.Style, [trimmedStyleText]));
     }
     userSections.push(`<${settings.Tag.Direction}>${trimmedDirection}</${settings.Tag.Direction}>`);
 
@@ -160,14 +160,14 @@ export const Narrator = Object.freeze({
       Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
       Object.freeze({ role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) }),
     ]);
-  },
+  }
 
   /**
    * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
-  async narrate(options = {}) {
+  static async narrate(options = {}) {
     if (
       options === null ||
       typeof options !== 'object' ||
@@ -195,7 +195,7 @@ export const Narrator = Object.freeze({
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
-    const campaignId = requireNonEmptyString(campaign.id, 'campaign.id');
+    const campaignId = Narrator.#requireNonEmptyString(campaign.id, 'campaign.id');
     const messages = Narrator.buildMessages({
       campaign,
       storyState,
@@ -205,7 +205,7 @@ export const Narrator = Object.freeze({
       direction,
     });
 
-    const trimmedModel = requireNonEmptyString(model, 'model');
+    const trimmedModel = Narrator.#requireNonEmptyString(model, 'model');
 
     if (typeof replyReserve !== 'number') {
       throw new TypeError('replyReserve must be a positive integer.');
@@ -287,5 +287,9 @@ export const Narrator = Object.freeze({
       truncated: Boolean(streamResult.truncated),
       spendId: typeof streamResult.spendId === 'string' && streamResult.spendId.length > 0 ? streamResult.spendId : null,
     });
-  },
-});
+  }
+
+  static {
+    Object.freeze(this);
+  }
+}

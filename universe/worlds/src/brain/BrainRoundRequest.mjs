@@ -3,45 +3,35 @@ import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
 
-const TAG = Object.freeze({
-  Campaign: CharacterBrain.Settings.Tag.Campaign,
-  Identity: CharacterBrain.Settings.Tag.Identity,
-  AuthorIntent: 'author_intent',
-  Lorebook: CharacterBrain.Settings.Tag.Lorebook,
-  Rules: CharacterBrain.Settings.Tag.Rules,
-  StoryState: CharacterBrain.Settings.Tag.StoryState,
-  Earlier: 'earlier',
-  Witnessed: 'witnessed',
-});
+export class BrainRoundRequest {
+  static #Tag = Object.freeze({
+    Campaign: CharacterBrain.Settings.Tag.Campaign,
+    Identity: CharacterBrain.Settings.Tag.Identity,
+    AuthorIntent: 'author_intent',
+    Lorebook: CharacterBrain.Settings.Tag.Lorebook,
+    Rules: CharacterBrain.Settings.Tag.Rules,
+    StoryState: CharacterBrain.Settings.Tag.StoryState,
+    Earlier: 'earlier',
+    Witnessed: 'witnessed',
+  });
 
-const ANSWER_TAG = Object.freeze({ Add: 'add', Replace: 'replace', Retire: 'retire', None: 'none', Field: 'field' });
+  static #AnswerTag = Object.freeze({ Add: 'add', Replace: 'replace', Retire: 'retire', None: 'none', Field: 'field' });
 
-const ATTR = Object.freeze({ Kind: 'kind', About: 'about', Id: 'id', Name: 'name' });
+  static #Attr = Object.freeze({ Kind: 'kind', About: 'about', Id: 'id', Name: 'name' });
 
-const DRAFT_FIELDS = Object.freeze([
-  'personalitySummary', 'traits', 'habits', 'behavior', 'likes', 'dislikes', 'sexualityOrientation',
-  'sexualityKinks', 'sexualityLikes', 'sexualityDislikes', 'speakingStyle', 'speakingQuirks', 'scenario',
-]);
+  static #DraftFields = Object.freeze([
+    'personalitySummary', 'traits', 'habits', 'behavior', 'likes', 'dislikes', 'sexualityOrientation',
+    'sexualityKinks', 'sexualityLikes', 'sexualityDislikes', 'speakingStyle', 'speakingQuirks', 'scenario',
+  ]);
 
-const CHOICE_SEPARATOR = '|';
+  static #ChoiceSeparator = '|';
 
-/**
- * @param {string} tagName
- * @param {ReadonlyArray<string>} lines
- * @returns {string}
- */
-function wrapTagBlock(tagName, lines) {
-  const settings = BrainRoundRequest.Settings;
-  return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
-}
-
-export const BrainRoundRequest = Object.freeze({
-  Settings: Object.freeze({
-    Tag: TAG,
-    AnswerTag: ANSWER_TAG,
-    Attr: ATTR,
-    DraftFields: DRAFT_FIELDS,
-    ChoiceSeparator: CHOICE_SEPARATOR,
+  static Settings = Object.freeze({
+    Tag: BrainRoundRequest.#Tag,
+    AnswerTag: BrainRoundRequest.#AnswerTag,
+    Attr: BrainRoundRequest.#Attr,
+    DraftFields: BrainRoundRequest.#DraftFields,
+    ChoiceSeparator: BrainRoundRequest.#ChoiceSeparator,
     AliasPrefix: 'e',
     RoleSystem: 'system',
     RoleUser: 'user',
@@ -51,15 +41,15 @@ export const BrainRoundRequest = Object.freeze({
     BlockList: new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }),
     Rule: Object.freeze({
       OnlyChanges: 'Propose only what changed. Most rounds change a few entries. No change is a valid answer.',
-      NoRestate: `Never restate <${TAG.Identity}>.`,
+      NoRestate: `Never restate <${BrainRoundRequest.#Tag.Identity}>.`,
       NoCoreChange: 'Never propose a change to name, appearance or way of speaking.',
       NoCoreChangeDraft: 'Never propose a change to name or appearance.',
       AnswerShape: 'Answer only with these tags, attribute values in double quotes:',
-      AddShape: `<${ANSWER_TAG.Add} ${ATTR.Kind}="${CardEntryRules.Settings.RoundKinds.join(CHOICE_SEPARATOR)}" ${ATTR.About}="{person, for a relationship}">text</${ANSWER_TAG.Add}>`,
-      ReplaceShape: `<${ANSWER_TAG.Replace} ${ATTR.Id}="e2">new text</${ANSWER_TAG.Replace}>`,
-      RetireShape: `<${ANSWER_TAG.Retire} ${ATTR.Id}="e3"/>`,
-      NoneShape: `<${ANSWER_TAG.None}/>`,
-      FieldShape: `<${ANSWER_TAG.Field} ${ATTR.Name}="${DRAFT_FIELDS.join(CHOICE_SEPARATOR)}">text</${ANSWER_TAG.Field}>`,
+      AddShape: `<${BrainRoundRequest.#AnswerTag.Add} ${BrainRoundRequest.#Attr.Kind}="${CardEntryRules.Settings.RoundKinds.join(BrainRoundRequest.#ChoiceSeparator)}" ${BrainRoundRequest.#Attr.About}="{person, for a relationship}">text</${BrainRoundRequest.#AnswerTag.Add}>`,
+      ReplaceShape: `<${BrainRoundRequest.#AnswerTag.Replace} ${BrainRoundRequest.#Attr.Id}="e2">new text</${BrainRoundRequest.#AnswerTag.Replace}>`,
+      RetireShape: `<${BrainRoundRequest.#AnswerTag.Retire} ${BrainRoundRequest.#Attr.Id}="e3"/>`,
+      NoneShape: `<${BrainRoundRequest.#AnswerTag.None}/>`,
+      FieldShape: `<${BrainRoundRequest.#AnswerTag.Field} ${BrainRoundRequest.#Attr.Name}="${BrainRoundRequest.#DraftFields.join(BrainRoundRequest.#ChoiceSeparator)}">text</${BrainRoundRequest.#AnswerTag.Field}>`,
       /**
        * @param {string} blocks
        * @returns {string}
@@ -79,14 +69,14 @@ export const BrainRoundRequest = Object.freeze({
        * @returns {string}
        */
       authorIntent(name) {
-        return `<${TAG.AuthorIntent}> is the author's plan for ${name}. Move toward it only as far as the witnessed events carry, and never propose anything it rules out. ${name} does not know it: never copy or restate it in anything you write.`;
+        return `<${BrainRoundRequest.#Tag.AuthorIntent}> is the author's plan for ${name}. Move toward it only as far as the witnessed events carry, and never propose anything it rules out. ${name} does not know it: never copy or restate it in anything you write.`;
       },
       /**
        * @param {string} name
        * @returns {string}
        */
       smallSteps(name) {
-        return `Change in small steps from where ${name} stands in <${TAG.Lorebook}>. A feeling deepens, cools or shifts by one step; it never reverses unless the witnessed events plainly force it.`;
+        return `Change in small steps from where ${name} stands in <${BrainRoundRequest.#Tag.Lorebook}>. A feeling deepens, cools or shifts by one step; it never reverses unless the witnessed events plainly force it.`;
       },
       /**
        * @param {string} name
@@ -134,14 +124,24 @@ export const BrainRoundRequest = Object.freeze({
     aliasLine(alias, line) {
       return `[${alias}] ${line}`;
     },
-  }),
+  });
+
+  /**
+   * @param {string} tagName
+   * @param {ReadonlyArray<string>} lines
+   * @returns {string}
+   */
+  static #wrapTagBlock(tagName, lines) {
+    const settings = BrainRoundRequest.Settings;
+    return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
+  }
 
   /**
    * @param {{campaign: {premise: string, styleNotes: string}, character: {name: string}, card: import('../store/CharacterCard.mjs').CharacterCard, entries: ReadonlyArray<{id: string, kind: string, aboutName: string | null, text: string, state: string}>, draft: boolean, storyState: string, earlier: ReadonlyArray<{fromSeq: number, toSeq: number, text: string, revised: boolean}>, witnessed: string}} options
    * @returns {Readonly<{messages: readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>], aliases: Map<string, string>}>}
    * @throws {RangeError}
    */
-  buildMessages({ campaign, character, card, entries, draft, storyState, earlier, witnessed }) {
+  static buildMessages({ campaign, character, card, entries, draft, storyState, earlier, witnessed }) {
     const settings = BrainRoundRequest.Settings;
     const rule = settings.Rule;
     const name = character.name;
@@ -183,11 +183,11 @@ export const BrainRoundRequest = Object.freeze({
       sourceTags.push(settings.Tag.StoryState);
     }
     if (earlier.length > 0) {
-      userSections.push(wrapTagBlock(settings.Tag.Earlier, [earlierParts.join(settings.SectionSeparator)]));
+      userSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Earlier, [earlierParts.join(settings.SectionSeparator)]));
       sourceTags.push(settings.Tag.Earlier);
     }
     if (witnessed.length > 0) {
-      userSections.push(wrapTagBlock(settings.Tag.Witnessed, [witnessed]));
+      userSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Witnessed, [witnessed]));
       sourceTags.push(settings.Tag.Witnessed);
     }
     const blocks = settings.BlockList.format(sourceTags.map((tag) => `<${tag}>`));
@@ -211,18 +211,18 @@ export const BrainRoundRequest = Object.freeze({
 
     const systemSections = [settings.intro(name)];
     if (campaignLines.length > 0) {
-      systemSections.push(wrapTagBlock(settings.Tag.Campaign, campaignLines));
+      systemSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Campaign, campaignLines));
     }
     if (identityBlock !== null) {
       systemSections.push(identityBlock);
     }
     if (intentLines.length > 0) {
-      systemSections.push(wrapTagBlock(settings.Tag.AuthorIntent, intentLines));
+      systemSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.AuthorIntent, intentLines));
     }
     if (lorebookLines.length > 0) {
-      systemSections.push(wrapTagBlock(settings.Tag.Lorebook, lorebookLines));
+      systemSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Lorebook, lorebookLines));
     }
-    systemSections.push(wrapTagBlock(settings.Tag.Rules, rulesLines));
+    systemSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Rules, rulesLines));
 
     return Object.freeze({
       messages: Object.freeze([
@@ -231,5 +231,9 @@ export const BrainRoundRequest = Object.freeze({
       ]),
       aliases,
     });
-  },
-});
+  }
+
+  static {
+    Object.freeze(this);
+  }
+}

@@ -213,6 +213,27 @@ export class BrainRoundService {
   }
 
   /**
+   * @param {string} campaignId
+   * @returns {Readonly<{covered: number, pending: number, needsReview: number, running: boolean, modelConfigured: boolean, lastRound: object | null}>}
+   * @throws {Error}
+   */
+  status(campaignId) {
+    const settings = BrainRoundService.Settings;
+    if (this.#store.getCampaign(campaignId) === null) {
+      throw notFoundError();
+    }
+    const { pending, needsReview } = this.#store.countBrainWaiting(campaignId);
+    return Object.freeze({
+      covered: this.#store.loadBrainCoverage(campaignId).filter((item) => item.covered).length,
+      pending,
+      needsReview,
+      running: this.#store.getRunningBrainRound(campaignId) !== null,
+      modelConfigured: this.#store.getSettings().models[settings.Slot.BrainRound].trim().length > settings.Count.None,
+      lastRound: this.#store.getLastBrainRound(campaignId),
+    });
+  }
+
+  /**
    * @param {{campaignId: string, characterIds?: ReadonlyArray<string> | null, signal?: AbortSignal | null, emit?: ((eventName: string, payload: object) => void | Promise<void>) | null}} options
    * @returns {Promise<Readonly<{roundId: string, state: string, pending: number, needsReview: number}>>}
    * @throws {Error}

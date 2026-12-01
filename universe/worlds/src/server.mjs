@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BrainRoundService } from './brain/BrainRoundService.mjs';
 import { WorldsConfig } from './config.mjs';
 import { RateLimiter } from './http/RateLimiter.mjs';
 import { Router } from './http/Router.mjs';
@@ -125,6 +126,7 @@ export class WorldsServer {
 
     const activeStore = ownsStore ? new SqliteStore(resolvedConfig.dbPath) : store;
     try {
+      activeStore.interruptOpenBrainRounds();
       /**
        * @returns {string[]}
        */
@@ -166,6 +168,13 @@ export class WorldsServer {
         client: activeClient,
         scribeService,
       });
+      const brainRoundService = new BrainRoundService({
+        store: activeStore,
+        client: activeClient,
+        scribeService,
+        modelCatalog: activeModelCatalog,
+        modelAvailability,
+      });
       const turnEngine = new TurnEngine({
         store: activeStore,
         client: activeClient,
@@ -188,6 +197,7 @@ export class WorldsServer {
         scribeService,
         pedantService,
         museService,
+        brainRoundService,
         turnEngine,
         syncService,
         publicDir,

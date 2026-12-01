@@ -3,31 +3,31 @@ import { ScribeText } from '../scribe/ScribeText.mjs';
 import { EntryKind } from './enums/EntryKind.mjs';
 import { EntryState } from './enums/EntryState.mjs';
 
-const ROUND_KINDS = Object.freeze([
-  EntryKind.Status,
-  EntryKind.Relationship,
-  EntryKind.Want,
-  EntryKind.Belief,
-  EntryKind.Like,
-  EntryKind.Dislike,
-  EntryKind.SexualPreference,
-  EntryKind.Trait,
-  EntryKind.Habit,
-  EntryKind.Ability,
-  EntryKind.Other,
-]);
+export class CardEntryRules {
+  static #RoundKinds = Object.freeze([
+    EntryKind.Status,
+    EntryKind.Relationship,
+    EntryKind.Want,
+    EntryKind.Belief,
+    EntryKind.Like,
+    EntryKind.Dislike,
+    EntryKind.SexualPreference,
+    EntryKind.Trait,
+    EntryKind.Habit,
+    EntryKind.Ability,
+    EntryKind.Other,
+  ]);
 
-export const CardEntryRules = Object.freeze({
-  Settings: Object.freeze({
+  static Settings = Object.freeze({
     MaxTextLength: 500,
     MaxAboutLength: ScribeAnswer.Settings.MaxLabel,
     MinLength: 1,
     SingleLineViolationPattern: /[\p{Cc}\p{Zl}\p{Zp}]/u,
     TagCharPattern: /[<>]/u,
     VisibleCharPattern: /[\p{L}\p{N}\p{P}\p{S}]/u,
-    RequestOrder: ROUND_KINDS,
+    RequestOrder: CardEntryRules.#RoundKinds,
     SingleSlotKinds: Object.freeze([EntryKind.Status, EntryKind.Relationship]),
-    RoundKinds: ROUND_KINDS,
+    RoundKinds: CardEntryRules.#RoundKinds,
     TextField: 'text',
     AboutField: 'about',
     LineSeparator: ': ',
@@ -81,7 +81,7 @@ export const CardEntryRules = Object.freeze({
         return `${fieldName} must hold visible characters.`;
       },
     }),
-  }),
+  });
 
   /**
    * @param {string} value
@@ -89,7 +89,7 @@ export const CardEntryRules = Object.freeze({
    * @param {number} maxLength
    * @returns {string | null}
    */
-  findLineProblem(value, fieldName, maxLength) {
+  static findLineProblem(value, fieldName, maxLength) {
     const settings = CardEntryRules.Settings;
     if (!value.isWellFormed()) {
       return settings.Messages.notWellFormed(fieldName);
@@ -109,7 +109,7 @@ export const CardEntryRules = Object.freeze({
       return settings.Messages.notVisible(fieldName);
     }
     return null;
-  },
+  }
 
   /**
    * @param {unknown} value
@@ -118,7 +118,7 @@ export const CardEntryRules = Object.freeze({
    * @returns {string}
    * @throws {TypeError|RangeError}
    */
-  checkLine(value, fieldName, maxLength) {
+  static checkLine(value, fieldName, maxLength) {
     if (typeof value !== 'string') {
       throw new TypeError(CardEntryRules.Settings.Messages.notString(fieldName));
     }
@@ -127,34 +127,34 @@ export const CardEntryRules = Object.freeze({
       throw new RangeError(problem);
     }
     return value.trim();
-  },
+  }
 
   /**
    * @param {unknown} text
    * @returns {string}
    * @throws {TypeError|RangeError}
    */
-  checkText(text) {
+  static checkText(text) {
     return CardEntryRules.checkLine(
       text,
       CardEntryRules.Settings.TextField,
       CardEntryRules.Settings.MaxTextLength,
     );
-  },
+  }
 
   /**
    * @param {string} about
    * @returns {string | null}
    * @throws {TypeError}
    */
-  findAboutProblem(about) {
+  static findAboutProblem(about) {
     const settings = CardEntryRules.Settings;
     const lineProblem = CardEntryRules.findLineProblem(about, settings.AboutField, settings.MaxAboutLength);
     if (lineProblem !== null) {
       return lineProblem;
     }
     return ScribeText.normaliseName(about.trim()).length === 0 ? settings.Messages.AboutNeedsName : null;
-  },
+  }
 
   /**
    * @param {string} kind
@@ -162,7 +162,7 @@ export const CardEntryRules = Object.freeze({
    * @returns {string | null}
    * @throws {TypeError|RangeError}
    */
-  checkAbout(kind, about) {
+  static checkAbout(kind, about) {
     const settings = CardEntryRules.Settings;
     const isMissing = about === undefined || about === null;
     if (kind !== EntryKind.Relationship) {
@@ -182,7 +182,7 @@ export const CardEntryRules = Object.freeze({
       throw new RangeError(problem);
     }
     return about.trim();
-  },
+  }
 
   /**
    * @param {{aboutName: string, aboutCharacterId: string | null, linked: {name: string, slug: string, aliases: ReadonlyArray<string>} | null}} first
@@ -190,7 +190,7 @@ export const CardEntryRules = Object.freeze({
    * @returns {boolean}
    * @throws {TypeError}
    */
-  samePerson(first, second) {
+  static samePerson(first, second) {
     const firstName = ScribeText.normaliseName(first.aboutName);
     const secondName = ScribeText.normaliseName(second.aboutName);
     if (firstName === secondName) {
@@ -203,18 +203,18 @@ export const CardEntryRules = Object.freeze({
       return true;
     }
     return second.linked !== null && CardEntryRules.linkedNames(second.linked).includes(firstName);
-  },
+  }
 
   /**
    * @param {{name: string, slug: string, aliases: ReadonlyArray<string>}} linked
    * @returns {string[]}
    * @throws {TypeError}
    */
-  linkedNames(linked) {
+  static linkedNames(linked) {
     return [linked.name, linked.slug, ...linked.aliases].map(
       (candidate) => ScribeText.normaliseName(candidate),
     );
-  },
+  }
 
   /**
    * @param {ReadonlyArray<{id: string, name: string, slug: string, aliases: ReadonlyArray<string>}>} cast
@@ -222,40 +222,44 @@ export const CardEntryRules = Object.freeze({
    * @returns {{id: string, name: string, slug: string, aliases: ReadonlyArray<string>} | null}
    * @throws {TypeError}
    */
-  findLinked(cast, aboutName) {
+  static findLinked(cast, aboutName) {
     const normalisedAbout = ScribeText.normaliseName(aboutName);
     const matches = cast.filter((member) => CardEntryRules.linkedNames(member).includes(normalisedAbout));
     return matches.length === 1 ? matches[0] : null;
-  },
+  }
 
   /**
    * @param {ReadonlyArray<{kind: string, aboutName: string | null, text: string, state: string}>} entries
    * @returns {Array<{kind: string, aboutName: string | null, text: string, state: string}>}
    */
-  requestEntries(entries) {
+  static requestEntries(entries) {
     return CardEntryRules.Settings.RequestOrder.flatMap((kind) => entries
       .filter((entry) => entry.kind === kind && entry.state === EntryState.Current));
-  },
+  }
 
   /**
    * @param {{kind: string, aboutName: string | null, text: string}} entry
    * @returns {string}
    * @throws {RangeError}
    */
-  requestLine(entry) {
+  static requestLine(entry) {
     const settings = CardEntryRules.Settings;
     const label = entry.kind === EntryKind.Relationship
       ? `${settings.RelationshipPrefix}${entry.aboutName}`
       : EntryKind.label(entry.kind);
     return `${label}${settings.LineSeparator}${entry.text}`;
-  },
+  }
 
   /**
    * @param {ReadonlyArray<{kind: string, aboutName: string | null, text: string, state: string}>} entries
    * @returns {string[]}
    * @throws {RangeError}
    */
-  requestLines(entries) {
+  static requestLines(entries) {
     return CardEntryRules.requestEntries(entries).map((entry) => CardEntryRules.requestLine(entry));
-  },
-});
+  }
+
+  static {
+    Object.freeze(this);
+  }
+}

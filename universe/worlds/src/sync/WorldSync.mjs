@@ -3,15 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SqliteStore } from '../store/SqliteStore.mjs';
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const BUCKET_NAME_REGEX = /^[a-z0-9][a-z0-9-]*$/;
-const SQLITE_HEADER_MAGIC = Buffer.from('SQLite format 3\0', 'utf8');
-const STRONG_ETAG_REGEX = /^"[\x21\x23-\x7e\x80-\xff]*"$/;
-const DEFAULT_PULL_TIMEOUT_MS = 15_000;
-const DEFAULT_MAX_SNAPSHOTS = 30;
-const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-
 export class WorldSync {
+  static #UuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  static #BucketNameRegex = /^[a-z0-9][a-z0-9-]*$/;
+  static #SqliteHeaderMagic = Buffer.from('SQLite format 3\0', 'utf8');
+  static #StrongEtagRegex = /^"[\x21\x23-\x7e\x80-\xff]*"$/;
+  static #DefaultPullTimeoutMs = 15_000;
+  static #DefaultMaxSnapshots = 30;
+  static #DefaultMaxAgeMs = 24 * 60 * 60 * 1000;
+
   #transport;
   #bucket;
   #prefix;
@@ -33,9 +33,9 @@ export class WorldSync {
     transport,
     bucket,
     prefix = '_worlds/v1',
-    pullTimeoutMs = DEFAULT_PULL_TIMEOUT_MS,
-    maxSnapshots = DEFAULT_MAX_SNAPSHOTS,
-    maxAgeMs = DEFAULT_MAX_AGE_MS,
+    pullTimeoutMs = WorldSync.#DefaultPullTimeoutMs,
+    maxSnapshots = WorldSync.#DefaultMaxSnapshots,
+    maxAgeMs = WorldSync.#DefaultMaxAgeMs,
     clock = () => Date.now(),
     uuidGenerator = () => randomUUID(),
     storeFactory = (filePath) => new SqliteStore(filePath),
@@ -52,7 +52,7 @@ export class WorldSync {
       throw new Error('WorldSync requires a transport implementing R2Transport methods.');
     }
     const resolvedBucket = bucket ?? transport.bucket;
-    if (typeof resolvedBucket !== 'string' || !BUCKET_NAME_REGEX.test(resolvedBucket)) {
+    if (typeof resolvedBucket !== 'string' || !WorldSync.#BucketNameRegex.test(resolvedBucket)) {
       throw new Error('WorldSync requires a valid bucket name.');
     }
     if (typeof prefix !== 'string' || prefix.length === 0 || prefix.startsWith('/') || prefix.endsWith('/')) {
@@ -327,8 +327,8 @@ export class WorldSync {
     if (!snapshotObject.exists || snapshotObject.body === null) {
       throw this.#domainError(`Remote control head snapshot missing from R2: ${remoteHead}.sqlite`);
     }
-    if (snapshotObject.body.length < SQLITE_HEADER_MAGIC.length
-      || !snapshotObject.body.subarray(0, SQLITE_HEADER_MAGIC.length).equals(SQLITE_HEADER_MAGIC)) {
+    if (snapshotObject.body.length < WorldSync.#SqliteHeaderMagic.length
+      || !snapshotObject.body.subarray(0, WorldSync.#SqliteHeaderMagic.length).equals(WorldSync.#SqliteHeaderMagic)) {
       throw this.#domainError(`Downloaded snapshot ${remoteHead}.sqlite is not a valid SQLite database file.`);
     }
 
@@ -571,7 +571,7 @@ export class WorldSync {
         };
       }
 
-      const finalEtag = controlPut.etag !== null && STRONG_ETAG_REGEX.test(controlPut.etag)
+      const finalEtag = controlPut.etag !== null && WorldSync.#StrongEtagRegex.test(controlPut.etag)
         ? controlPut.etag
         : null;
       this.#writeLocalState(syncStatePath, {
@@ -676,10 +676,10 @@ export class WorldSync {
       || typeof parsed !== 'object'
       || Array.isArray(parsed)
       || parsed.version !== 1
-      || (parsed.bucket !== undefined && (typeof parsed.bucket !== 'string' || !BUCKET_NAME_REGEX.test(parsed.bucket)))
+      || (parsed.bucket !== undefined && (typeof parsed.bucket !== 'string' || !WorldSync.#BucketNameRegex.test(parsed.bucket)))
       || (parsed.bucketToken !== null && parsed.bucketToken !== undefined && (typeof parsed.bucketToken !== 'string' || parsed.bucketToken.trim().length === 0))
-      || (parsed.head !== null && (typeof parsed.head !== 'string' || !UUID_REGEX.test(parsed.head)))
-      || (parsed.pendingHead !== null && parsed.pendingHead !== undefined && (typeof parsed.pendingHead !== 'string' || !UUID_REGEX.test(parsed.pendingHead)))
+      || (parsed.head !== null && (typeof parsed.head !== 'string' || !WorldSync.#UuidRegex.test(parsed.head)))
+      || (parsed.pendingHead !== null && parsed.pendingHead !== undefined && (typeof parsed.pendingHead !== 'string' || !WorldSync.#UuidRegex.test(parsed.pendingHead)))
       || !Number.isSafeInteger(parsed.syncedChangeSeq)
       || parsed.syncedChangeSeq < 0
       || (parsed.pendingSeq !== null && parsed.pendingSeq !== undefined && (!Number.isSafeInteger(parsed.pendingSeq) || parsed.pendingSeq < 0))
@@ -736,7 +736,7 @@ export class WorldSync {
         serverNowMs,
       };
     }
-    if (response.etag === null || !STRONG_ETAG_REGEX.test(response.etag)) {
+    if (response.etag === null || !WorldSync.#StrongEtagRegex.test(response.etag)) {
       throw this.#domainError('R2 control.json requires a strong ETag validator.');
     }
     let parsed;
@@ -753,8 +753,8 @@ export class WorldSync {
       || typeof parsed.bucketToken !== 'string'
       || parsed.bucketToken.trim().length === 0
       || typeof parsed.change !== 'string'
-      || !UUID_REGEX.test(parsed.change)
-      || (parsed.head !== null && (typeof parsed.head !== 'string' || !UUID_REGEX.test(parsed.head)))
+      || !WorldSync.#UuidRegex.test(parsed.change)
+      || (parsed.head !== null && (typeof parsed.head !== 'string' || !WorldSync.#UuidRegex.test(parsed.head)))
     ) {
       throw this.#domainError('Invalid R2 control.json payload schema.');
     }

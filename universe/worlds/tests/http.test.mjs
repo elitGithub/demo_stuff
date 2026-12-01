@@ -6,15 +6,20 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
+import { BrainRoundEvent } from '../src/brain/BrainRoundEvent.mjs';
+import { BrainRoundRequest } from '../src/brain/BrainRoundRequest.mjs';
+import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { WorldsConfig } from '../src/config.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { RateLimiter } from '../src/http/RateLimiter.mjs';
+import { Router } from '../src/http/Router.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { SseStream } from '../src/http/SseStream.mjs';
 import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
+import { ModelAvailabilityService } from '../src/openrouter/ModelAvailabilityService.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
@@ -24,11 +29,15 @@ import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
+import { ProposalState } from '../src/store/enums/ProposalState.mjs';
+import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
+import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
+import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
@@ -5513,6 +5522,1751 @@ describe('Card entry routes and WorldsApi entry methods', () => {
       api.restoreCardEntry(campaignId, lize.id, edited.id),
       (error) => error.statusCode === ENTRY_HTTP.Status.Conflict && error.message === ENTRY_HTTP.Messages.NotRetired,
     );
+  });
+});
+
+const BRAIN_ROUTES = Object.freeze({
+  Titles: Object.freeze({
+    Shapes: 'status, characters, summaries, proposals and review answer with their shapes',
+    Paging: 'read routes page and refuse bad paging',
+    NotFound: 'read routes answer 404 for an unknown campaign and summaries for an unknown character',
+    Decide: 'accept, drop and accept all decide proposals',
+    Refusals: 'review mutations refuse what the store refuses',
+    Busy: 'review mutations are refused while a turn is running',
+    Plain: 'the round route refuses before the stream opens',
+    Events: 'the round streams its events in order for two characters',
+    TurnDuring: 'a turn runs to its end while a round is held open',
+    DeleteDuring: 'a campaign cannot be deleted during a round',
+    SecondRound: 'a second round is refused while one is open',
+    Closing: 'closing the stream stops the round and marks it interrupted',
+    Bucket: 'the round counts once against the Llm bucket',
+    Slots: 'an unserved turn slot does not refuse a round and an unserved Brain round model does not refuse a turn',
+    Restart: 'a running round left by an earlier process is interrupted when the server is created',
+    Clean: 'a server created on a clean store changes nothing',
+    Client: 'runBrainRound streams events through WorldsApi',
+    ListClient: 'the brain list client methods send limit and after',
+    RoundIds: 'runBrainRound sends the listed character ids',
+    EncodedIds: 'brain client methods encode ids in the path',
+    OwnedStore: 'an owned store is cleared of running rounds when the server is created',
+    ReviewBucket: 'review actions stay in the Api bucket',
+    RouterService: 'the router refuses a missing or incomplete brain service',
+    EmptyIds: 'empty ids in brain paths answer 404',
+  }),
+  ApiMethods: Object.freeze({
+    Status: 'getBrainStatus',
+    Characters: 'listBrainCharacters',
+    Summaries: 'listBrainSummaries',
+    Proposals: 'listBrainProposals',
+    Review: 'listBrainReview',
+  }),
+  DefaultLimit: 25,
+  AfterParam: 'after',
+  TypeErrorName: 'TypeError',
+  RawId: 'a/b?c d',
+  EncodedId: 'a%2Fb%3Fc%20d',
+  RoundsQuery: 'SELECT state FROM brain_rounds ORDER BY rowid',
+  RoundCharacterIdsQuery: 'SELECT character_id FROM brain_round_characters ORDER BY rowid',
+  RouterText: 'router-test',
+  BadServiceMessage: 'brainRoundService must provide plan(), run() and status().',
+  TypeofString: 'string',
+  TurnDoneEvent: 'done',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPut: 'PUT',
+  MethodPatch: 'PATCH',
+  MethodDelete: 'DELETE',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  EventStreamMime: 'text/event-stream',
+  ApiKey: 'sk-brain-routes-key',
+  CampaignsPath: '/api/campaigns',
+  PathSeparator: '/',
+  QuerySeparator: '?',
+  BrainSegment: 'brain',
+  CharactersSegment: 'characters',
+  SummariesSegment: 'summaries',
+  ProposalsSegment: 'proposals',
+  AcceptSegment: 'accept',
+  DropSegment: 'drop',
+  AcceptAllSegment: 'accept-all',
+  ReviewSegment: 'review',
+  RoundsSegment: 'rounds',
+  EntriesSegment: 'entries',
+  TurnsSegment: 'turns',
+  FullPage: '?limit=50',
+  FullLimit: 50,
+  PagedQuery: '?limit=1&after=',
+  LimitQuery: '?limit=',
+  AfterQuery: '?after=',
+  LimitParam: 'limit',
+  PageSize: 1,
+  None: 0,
+  Unit: 1,
+  First: 0,
+  Last: -1,
+  CampaignTitle: 'Brain Routes Chronicle',
+  SceneLocation: 'Harbor Inn',
+  SceneDay: 1,
+  SceneNumber: 1,
+  SceneTimeLabel: 'Evening',
+  TurnCount: 4,
+  TurnText: 'The lantern burned low.',
+  PlayerTurnText: 'I look at her.',
+  UnknownId: 'unknown-id',
+  ExtraKey: 'x',
+  ExtraValue: 1,
+  GarbageCursor: 'garbage',
+  OkBrain: 'ok/brain',
+  DeadBrain: 'dead/brain',
+  DeadMain: 'dead/main',
+  DeadPrefix: 'dead/',
+  BlankModel: '',
+  EmptyText: '',
+  Models: Object.freeze({
+    [BrainSlotName.Director]: 'openrouter/dir',
+    [BrainSlotName.Composer]: 'openrouter/comp',
+    [BrainSlotName.Main]: 'openrouter/main',
+    [BrainSlotName.Recurring]: 'openrouter/rec',
+    [BrainSlotName.Scribe]: 'openrouter/scribe',
+    [BrainSlotName.BrainRound]: 'ok/brain',
+  }),
+  Frost: Object.freeze({ slug: 'frost', name: 'Frost', subject: 'S1' }),
+  Lize: Object.freeze({ slug: 'lize', name: 'Lize', subject: 'S2' }),
+  Gamel: Object.freeze({ slug: 'gamel', name: 'Gamel', subject: 'S3' }),
+  Mira: Object.freeze({ slug: 'mira', name: 'Mira', subject: 'S4' }),
+  Old: Object.freeze({ slug: 'old', name: 'Old', subject: 'S5' }),
+  GamelAdds: Object.freeze([
+    Object.freeze({ kind: EntryKind.Want, text: 'Wants the harbor.' }),
+    Object.freeze({ kind: EntryKind.Like, text: 'Likes quiet rain.' }),
+    Object.freeze({ kind: EntryKind.Status, text: 'Stands the night watch.' }),
+  ]),
+  LizeAdds: Object.freeze([
+    Object.freeze({ kind: EntryKind.Trait, text: 'Keeps a steady hand.' }),
+    Object.freeze({ kind: EntryKind.Dislike, text: 'Dislikes loud crowds.' }),
+    Object.freeze({ kind: EntryKind.Ability, text: 'Reads tide tables.' }),
+  ]),
+  ProposalTotal: 6,
+  EditedText: 'Likes the rain.',
+  TagText: 'a < b',
+  TagTextMessage: 'text must not contain < or >.',
+  StatusText: 'Is on leave.',
+  ReviewText: 'Believes in the tide.',
+  OtherReviewText: 'Believes in the moon.',
+  SummaryText: 'A summary line.',
+  MarkReview: 'UPDATE card_entries SET needs_review = 1 WHERE campaign_id = ?',
+  RoundRows: 'SELECT state, message FROM brain_round_characters ORDER BY rowid',
+  FinishReason: 'stop',
+  Usage: Object.freeze({ prompt_tokens: 50, completion_tokens: 25, cost: 0.0005 }),
+  EmptyResult: Object.freeze({
+    readFromSeq: null,
+    readToSeq: null,
+    readTurns: 0,
+    summarisedTurns: 0,
+    skippedTurns: 0,
+    droppedTags: 0,
+    truncated: false,
+    spendId: null,
+  }),
+  DirectorPresent: Object.freeze(['frost', 'lize']),
+  DirectorGoal: 'Answer.',
+  NarratorDirective: 'Keep it quiet.',
+  NarratorText: 'Lanterns swing.',
+  LizeReply: '*Lize nods.*\nYes.',
+  LizeThoughts: 'x',
+  StoppedMessage: 'stopped',
+  BadLimits: Object.freeze(['0', '51', 'abc', '-1', '1.5', '']),
+  BadCharacterIds: Object.freeze([[], [''], [5], null, 'abc', {}]),
+  StatusKeys: Object.freeze(['covered', 'lastRound', 'modelConfigured', 'needsReview', 'pending', 'running']),
+  LastRoundKeys: Object.freeze([
+    'characters', 'costUsd', 'finishedAt', 'id', 'proposals', 'startedAt', 'state',
+  ]),
+  PageKeys: Object.freeze(['items', 'nextCursor', 'total']),
+  CharacterKeys: Object.freeze([
+    'characterId', 'covered', 'draft', 'firstRound', 'lastRow', 'name', 'newTurns', 'pendingProposals', 'readSeq',
+    'reason', 'slug', 'staleSummaries', 'storedSummaries',
+  ]),
+  ProposalKeys: Object.freeze([
+    'aboutName', 'action', 'basedOnChangedTurn', 'characterId', 'characterName', 'currentText', 'entryId', 'field',
+    'id', 'kind', 'text',
+  ]),
+  ReviewKeys: Object.freeze([
+    'aboutCharacterId', 'aboutName', 'author', 'campaignId', 'characterId', 'characterName', 'createdAt',
+    'hasHistory', 'id', 'kind', 'needsReview', 'replacesEntryId', 'retiredByRoundCharacterId', 'roundCharacterId',
+    'state', 'text', 'updatedAt',
+  ]),
+  ProposalResultKeys: Object.freeze(['entry', 'proposal']),
+  Status: Object.freeze({
+    Ok: 200,
+    Created: 201,
+    BadRequest: 400,
+    NotFound: 404,
+    MethodNotAllowed: 405,
+    Conflict: 409,
+    TooManyRequests: 429,
+  }),
+  Messages: Object.freeze({
+    NotFound: 'Not found.',
+    CampaignNotFoundPrefix: 'Campaign not found: ',
+    CharacterNotFoundPrefix: 'Character not found: ',
+    LimitRange: 'limit must be an integer between 1 and 50.',
+    EmptyCursor: 'after cursor must not be empty.',
+    BadCursor: 'Invalid pagination cursor.',
+    MethodNotAllowed: 'Method not allowed.',
+    UnsupportedAccept: 'Unsupported acceptProposal field: x',
+    UnsupportedDrop: 'Unsupported dropProposal field: x',
+    UnsupportedAcceptAll: 'Unsupported acceptAllProposals field: x',
+    UnsupportedRound: 'Unsupported brainRound field: x',
+    TextType: 'text must be a string.',
+    CharacterIdType: 'characterId must be a non-empty string.',
+    CharacterIdsShape: 'characterIds must be a non-empty array of distinct character ids.',
+    InFlight: /A campaign operation is already in flight/,
+    LlmActivePrefix: 'An LLM operation is currently active for campaign ',
+    RateLimit: 'Rate limit exceeded. Try again shortly.',
+    UnservedBrainPrefix: 'Refused: the brainRound slot uses dead/brain, which no OpenRouter provider serves (checked ',
+  }),
+});
+
+/**
+ * @param {ReadonlyArray<{kind: string, text: string}>} adds
+ * @returns {string}
+ */
+function buildBrainAddAnswer(adds) {
+  const addTag = BrainRoundRequest.Settings.AnswerTag.Add;
+  const kindAttribute = BrainRoundRequest.Settings.Attr.Kind;
+  return adds.map(({ kind, text }) => `<${addTag} ${kindAttribute}="${kind}">${text}</${addTag}>`).join('');
+}
+
+/**
+ * @param {string} text
+ * @returns {Response}
+ */
+function buildBrainAnswerResponse(text) {
+  return new Response(
+    JSON.stringify({
+      choices: [{ message: { content: text }, finish_reason: BRAIN_ROUTES.FinishReason }],
+      usage: BRAIN_ROUTES.Usage,
+    }),
+    { status: BRAIN_ROUTES.Status.Ok, headers: { [BRAIN_ROUTES.ContentTypeHeader]: BRAIN_ROUTES.JsonMime } },
+  );
+}
+
+/**
+ * @returns {Array<{text: string}>}
+ */
+function buildBrainRoundAnswers() {
+  return [
+    { text: buildBrainAddAnswer(BRAIN_ROUTES.GamelAdds) },
+    { text: buildBrainAddAnswer(BRAIN_ROUTES.LizeAdds) },
+  ];
+}
+
+/**
+ * @returns {Array<object>}
+ */
+function buildBrainTurnHandlers() {
+  const routes = BRAIN_ROUTES;
+  return [
+    {
+      text: buildTaggedDirectorReply({
+        location: routes.SceneLocation,
+        day: routes.SceneDay,
+        timeLabel: routes.SceneTimeLabel,
+        sceneType: SceneType.Private,
+        presentSlugs: routes.DirectorPresent,
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: routes.Lize.slug, beatGoal: routes.DirectorGoal, length: Director.Settings.Length.Short }],
+        narratorDirective: routes.NarratorDirective,
+      }),
+    },
+    { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText(routes.NarratorText) },
+    {
+      type: STREAM_HANDLER_TYPE,
+      text: buildBrainTaggedText({
+        thoughts: routes.LizeThoughts,
+        reply: routes.LizeReply,
+        next: CharacterBrain.Settings.NextNone,
+      }),
+    },
+  ];
+}
+
+/**
+ * @param {{promise: Promise<void>, open: () => void}} started
+ * @param {{promise: Promise<void>, open: () => void}} gate
+ * @param {string} text
+ * @returns {() => Promise<Response>}
+ */
+function createHeldBrainAnswer(started, gate, text) {
+  /**
+   * @returns {Promise<Response>}
+   * @throws {Error}
+   */
+  const heldAnswer = async () => {
+    started.open();
+    await gate.promise;
+    return buildBrainAnswerResponse(text);
+  };
+  return heldAnswer;
+}
+
+describe('Brain routes and WorldsApi brain methods', () => {
+  const suite = BRAIN_ROUTES;
+  const cleanups = [];
+
+  const titles = suite.Titles;
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @param {SqliteStore} store
+   * @param {number} [turnCount]
+   * @returns {{campaign: object, frost: object, lize: object, gamel: object, mira: object, old: object}}
+   * @throws {Error}
+   */
+  function seedBrainStore(store, turnCount = suite.TurnCount) {
+    store.updateSettings({
+      models: { ...suite.Models },
+      scribeInterval: suite.None,
+      pedantEnabled: false,
+    });
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      sceneState: {
+        sceneNumber: suite.SceneNumber,
+        day: suite.SceneDay,
+        timeLabel: suite.SceneTimeLabel,
+        location: suite.SceneLocation,
+        sceneType: SceneType.Private,
+        presentIds: [],
+        remoteIds: [],
+        offscreenNotes: {},
+        activeWalkOns: [],
+      },
+    });
+    /**
+     * @param {{slug: string, name: string, subject: string}} person
+     * @param {{isPlayer: boolean, tier: string, avatarToken: string}} traits
+     * @returns {object}
+     * @throws {Error}
+     */
+    const createPerson = (person, { isPlayer, tier, avatarToken }) => store.createCharacter(campaign.id, {
+      slug: person.slug,
+      scribeSubjectId: person.subject,
+      name: person.name,
+      isPlayer,
+      tier,
+      avatarToken,
+    });
+    const frost = createPerson(suite.Frost, { isPlayer: true, tier: CharacterTier.Main, avatarToken: AvatarToken.Slate });
+    const lize = createPerson(suite.Lize, { isPlayer: false, tier: CharacterTier.Main, avatarToken: AvatarToken.Rose });
+    const gamel = createPerson(suite.Gamel, { isPlayer: false, tier: CharacterTier.Main, avatarToken: AvatarToken.Amber });
+    const mira = createPerson(suite.Mira, { isPlayer: false, tier: CharacterTier.Recurring, avatarToken: AvatarToken.Teal });
+    const old = createPerson(suite.Old, { isPlayer: false, tier: CharacterTier.Main, avatarToken: AvatarToken.Plum });
+    store.updateCharacter(campaign.id, old.id, { archived: true });
+    store.updateCampaign(campaign.id, {
+      playerCharacterId: frost.id,
+      sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
+    });
+    const world = { campaign, frost, lize, gamel, mira, old };
+    addBrainTurns(store, world, turnCount);
+    return world;
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {{campaign: object, frost: object, lize: object, gamel: object}} world
+   * @param {number} count
+   * @returns {void}
+   * @throws {Error}
+   */
+  function addBrainTurns(store, world, count) {
+    store.importTurns(world.campaign.id, Array.from({ length: count }, () => ({
+      role: TurnRole.Assistant,
+      rawText: suite.TurnText,
+      sceneNumber: suite.SceneNumber,
+      beats: [{
+        speakerType: SpeakerType.Character,
+        characterId: world.frost.id,
+        speakerName: world.frost.name,
+        text: suite.TurnText,
+        witnessIds: [world.lize.id, world.gamel.id],
+      }],
+    })));
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @returns {number}
+   * @throws {Error}
+   */
+  function newestBrainSeq(store, campaignId) {
+    return store.listTurns(campaignId, { limit: suite.PageSize }).items[suite.First].seq;
+  }
+
+  /**
+   * @param {{clientHandlers?: Array<unknown>, rateLimiter?: RateLimiter | null, catalogOptions?: object, prepare?: ((store: SqliteStore) => object) | null, afterCreate?: ((store: SqliteStore) => void) | null}} [options]
+   * @returns {Promise<{env: object, store: SqliteStore, fake: ReturnType<typeof createFakeModelCatalog>, server: WorldsServer, started: {url: string, port: number, csrfToken: string}, headers: Record<string, string>, world: any, calls: Array<{payload: object}>}>}
+   * @throws {Error}
+   */
+  async function startBrainServer({
+    clientHandlers = [],
+    rateLimiter = null,
+    catalogOptions = {},
+    prepare = null,
+    afterCreate = null,
+  } = {}) {
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const world = prepare === null ? seedBrainStore(store) : prepare(store);
+    const { client, calls } = createScriptedOpenRouterClient(clientHandlers, { store });
+    const fake = createFakeModelCatalog(catalogOptions);
+    const createOptions = {
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    };
+    if (rateLimiter !== null) {
+      createOptions.rateLimiter = rateLimiter;
+    }
+    const server = await WorldsServer.create(createOptions);
+    if (afterCreate !== null) {
+      afterCreate(store);
+    }
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+    return { env, store, fake, server, started, headers, world, calls };
+  }
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} method
+   * @param {string} pathName
+   * @param {unknown} [body]
+   * @returns {Promise<{status: number, json: any}>}
+   * @throws {Error}
+   * @throws {TypeError}
+   * @throws {SyntaxError}
+   */
+  async function requestBrainJson(context, method, pathName, body = undefined) {
+    const response = await fetch(`${context.started.url}${pathName}`, {
+      method,
+      headers: context.headers,
+      body: typeof body === suite.TypeofString || body === undefined ? body : JSON.stringify(body),
+    });
+    const text = await response.text();
+    const contentType = response.headers.get(suite.ContentTypeHeader);
+    const json = contentType.startsWith(suite.JsonMime) ? JSON.parse(text) : null;
+    return { status: response.status, json };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {...string} tail
+   * @returns {string}
+   */
+  function brainPath(campaignId, ...tail) {
+    return [suite.CampaignsPath, campaignId, suite.BrainSegment, ...tail].join(suite.PathSeparator);
+  }
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} campaignId
+   * @param {unknown} [body]
+   * @returns {Promise<Response>}
+   * @throws {Error}
+   */
+  function postRound(context, campaignId, body = {}) {
+    return fetch(`${context.started.url}${brainPath(campaignId, suite.RoundsSegment)}`, {
+      method: suite.MethodPost,
+      headers: context.headers,
+      body: JSON.stringify(body),
+    });
+  }
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} campaignId
+   * @param {unknown} [body]
+   * @returns {Promise<Array<{event: string, data: any}>>}
+   * @throws {Error}
+   */
+  async function runRoundEvents(context, campaignId, body = {}) {
+    const response = await postRound(context, campaignId, body);
+    assert.equal(response.status, suite.Status.Ok);
+    assert.ok(response.headers.get(suite.ContentTypeHeader).startsWith(suite.EventStreamMime));
+    return await readAllSseEvents(response);
+  }
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} campaignId
+   * @returns {Promise<Response>}
+   * @throws {Error}
+   */
+  function postTurn(context, campaignId) {
+    return fetch(`${context.started.url}${[suite.CampaignsPath, campaignId, suite.TurnsSegment].join(suite.PathSeparator)}`, {
+      method: suite.MethodPost,
+      headers: context.headers,
+      body: JSON.stringify({ text: suite.PlayerTurnText, mode: TurnMode.Normal }),
+    });
+  }
+
+  /**
+   * @param {object} context
+   * @param {string} campaignId
+   * @returns {Promise<Array<any>>}
+   * @throws {Error}
+   */
+  async function listProposals(context, campaignId) {
+    const page = await requestBrainJson(
+      context,
+      suite.MethodGet,
+      `${brainPath(campaignId, suite.ProposalsSegment)}${suite.FullPage}`,
+    );
+    assert.equal(page.status, suite.Status.Ok);
+    return page.json.items;
+  }
+
+  /**
+   * @param {ReadonlyArray<{characterId: string, kind: string}>} proposals
+   * @param {string} characterId
+   * @param {string} kind
+   * @returns {object}
+   * @throws {Error}
+   */
+  function findProposal(proposals, characterId, kind) {
+    const found = proposals.find((proposal) => proposal.characterId === characterId && proposal.kind === kind);
+    assert.notEqual(found, undefined);
+    return found;
+  }
+
+  /**
+   * @param {object} context
+   * @param {string} campaignId
+   * @returns {Promise<{covered: number, pending: number, needsReview: number, running: boolean, modelConfigured: boolean, lastRound: any}>}
+   * @throws {Error}
+   */
+  async function readStatus(context, campaignId) {
+    const status = await requestBrainJson(context, suite.MethodGet, brainPath(campaignId));
+    assert.equal(status.status, suite.Status.Ok);
+    return status.json;
+  }
+
+  /**
+   * @param {{env: {config: {dbPath: string}}}} context
+   * @param {string} statement
+   * @param {...unknown} parameters
+   * @returns {Array<Record<string, unknown>>}
+   * @throws {Error}
+   */
+  function readBrainRows(context, statement, ...parameters) {
+    const rawDb = new DatabaseSync(context.env.config.dbPath);
+    try {
+      return rawDb.prepare(statement).all(...parameters).map((row) => ({ ...row }));
+    } finally {
+      rawDb.close();
+    }
+  }
+
+  /**
+   * @param {{env: {config: {dbPath: string}}}} context
+   * @param {string} statement
+   * @param {...unknown} parameters
+   * @returns {void}
+   * @throws {Error}
+   */
+  function writeBrainRows(context, statement, ...parameters) {
+    const rawDb = new DatabaseSync(context.env.config.dbPath);
+    try {
+      rawDb.prepare(statement).run(...parameters);
+    } finally {
+      rawDb.close();
+    }
+  }
+
+  /**
+   * @param {{started: {url: string, csrfToken: string}}} context
+   * @returns {{api: WorldsApi, recorded: Array<{url: URL, method: string}>}}
+   * @throws {TypeError}
+   */
+  function createBrainApi(context) {
+    const recorded = [];
+    const api = new WorldsApi({
+      baseUrl: context.started.url,
+      csrfToken: context.started.csrfToken,
+      /**
+       * @param {string | URL | Request} requestUrl
+       * @param {RequestInit} [requestInit]
+       * @returns {Promise<Response>}
+       * @throws {Error}
+       */
+      fetchImpl: async (requestUrl, requestInit) => {
+        recorded.push({ url: new URL(String(requestUrl)), method: requestInit.method });
+        return await globalThis.fetch(requestUrl, {
+          ...requestInit,
+          headers: { ...requestInit.headers, [suite.OriginHeader]: context.started.url },
+        });
+      },
+    });
+    return { api, recorded };
+  }
+
+  /**
+   * @param {object} brainRoundService
+   * @returns {object}
+   * @throws {Error}
+   */
+  function buildRouterOptions(brainRoundService) {
+    return {
+      config: {},
+      store: {},
+      scribeService: {},
+      pedantService: {},
+      museService: {},
+      brainRoundService,
+      turnEngine: { isInFlight: TurnEngine.prototype.isInFlight },
+      publicDir: suite.RouterText,
+      csrfToken: suite.RouterText,
+      port: suite.None,
+      modelCatalog: createFakeModelCatalog().catalog,
+      modelAvailability: {
+        checkSlotChanges: ModelAvailabilityService.prototype.checkSlotChanges,
+        checkOverrideChange: ModelAvailabilityService.prototype.checkOverrideChange,
+        blockingMessage: ModelAvailabilityService.prototype.blockingMessage,
+      },
+    };
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {{campaign: object, lize: object}} world
+   * @param {number} count
+   * @returns {void}
+   * @throws {Error}
+   */
+  function storeBrainSummaries(store, world, count) {
+    const opened = store.createBrainRound(world.campaign.id, {
+      model: suite.OkBrain,
+      toSeq: newestBrainSeq(store, world.campaign.id),
+      characters: [{ characterId: world.lize.id, fromSeq: suite.None, draft: false }],
+    });
+    const [row] = opened.rows;
+    store.startBrainRoundCharacter(row.id);
+    for (let index = suite.None; index < count; index += suite.Unit) {
+      store.saveBrainSummary(row.id, {
+        fromSeq: index + suite.Unit,
+        toSeq: index + suite.Unit,
+        turnCount: suite.Unit,
+        text: `${suite.SummaryText} ${index}`,
+        spendId: null,
+      });
+    }
+    store.finishBrainRoundCharacter(row.id, { ...suite.EmptyResult, proposals: [] });
+    store.endBrainRound(opened.round.id, RoundState.Done);
+  }
+
+  /**
+   * @param {object} context
+   * @param {string} pathName
+   * @returns {Promise<Array<object>>}
+   * @throws {Error}
+   */
+  async function collectPages(context, pathName) {
+    const items = [];
+    let cursor = null;
+    do {
+      const query = cursor === null
+        ? `${suite.LimitQuery}${suite.PageSize}`
+        : `${suite.PagedQuery}${encodeURIComponent(cursor)}`;
+      const page = await requestBrainJson(context, suite.MethodGet, `${pathName}${query}`);
+      assert.equal(page.status, suite.Status.Ok);
+      assert.ok(page.json.items.length <= suite.PageSize);
+      items.push(...page.json.items);
+      cursor = page.json.nextCursor;
+    } while (cursor !== null);
+    return items;
+  }
+
+  /**
+   * @param {string} modelId
+   * @returns {Response | undefined}
+   * @throws {Error}
+   */
+  function answerBrainProvider(modelId) {
+    return modelId.startsWith(suite.DeadPrefix) ? emptyEndpointsResponse() : undefined;
+  }
+
+  /**
+   * @param {object} value
+   * @returns {string[]}
+   */
+  function sortedKeys(value) {
+    return Object.keys(value).toSorted();
+  }
+
+  /**
+   * @param {{status: number, json: any}} response
+   * @param {number} status
+   * @param {string} message
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertBrainError(response, status, message) {
+    assert.equal(response.status, status);
+    assert.equal(response.json.error, message);
+  }
+
+  /**
+   * @param {Array<{event: string, data: any}>} events
+   * @param {{lize: object, gamel: object}} world
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertTwoCharacterRound(events, world) {
+    assert.deepEqual(events.map((item) => item.event), [
+      BrainRoundEvent.RoundStarted,
+      BrainRoundEvent.CharacterStarted,
+      BrainRoundEvent.CharacterDone,
+      BrainRoundEvent.CharacterStarted,
+      BrainRoundEvent.CharacterDone,
+      BrainRoundEvent.Done,
+    ]);
+    const roundId = events[suite.First].data.roundId;
+    assert.deepEqual(events[suite.First].data, {
+      roundId,
+      characters: [
+        { characterId: world.gamel.id, name: world.gamel.name, newTurns: suite.TurnCount },
+        { characterId: world.lize.id, name: world.lize.name, newTurns: suite.TurnCount },
+      ],
+    });
+    assert.deepEqual(events[suite.Unit].data, { characterId: world.gamel.id });
+    const expectedDone = {
+      proposals: suite.GamelAdds.length,
+      readTurns: suite.TurnCount,
+      summarisedTurns: suite.None,
+      skippedTurns: suite.None,
+      droppedTags: suite.None,
+      truncated: false,
+    };
+    assert.deepEqual(events[suite.Unit + suite.Unit].data, { characterId: world.gamel.id, ...expectedDone });
+    assert.deepEqual(events[suite.Unit + suite.Unit + suite.Unit].data, { characterId: world.lize.id });
+    assert.deepEqual(events.at(suite.Last - suite.Unit).data, { characterId: world.lize.id, ...expectedDone });
+    assert.deepEqual(events.at(suite.Last).data, {
+      roundId,
+      state: RoundState.Done,
+      pending: suite.ProposalTotal,
+      needsReview: suite.None,
+    });
+  }
+
+  it(titles.Shapes, async () => {
+    const context = await startBrainServer({ clientHandlers: buildBrainRoundAnswers() });
+    const { campaign, lize, gamel } = context.world;
+    await runRoundEvents(context, campaign.id);
+    context.store.createCardEntry(campaign.id, lize.id, { kind: EntryKind.Belief, text: suite.ReviewText });
+    writeBrainRows(context, suite.MarkReview, campaign.id);
+    const { api, recorded } = createBrainApi(context);
+
+    const status = await requestBrainJson(context, suite.MethodGet, brainPath(campaign.id));
+    assert.equal(status.status, suite.Status.Ok);
+    assert.deepEqual(sortedKeys(status.json), [...suite.StatusKeys]);
+    assert.deepEqual(sortedKeys(status.json.lastRound), [...suite.LastRoundKeys]);
+    assert.deepEqual(
+      { ...status.json, lastRound: null },
+      { covered: suite.None, pending: suite.ProposalTotal, needsReview: suite.Unit, running: false, modelConfigured: true, lastRound: null },
+    );
+    assert.deepEqual(await api.getBrainStatus(campaign.id), status.json);
+
+    const characters = await requestBrainJson(
+      context,
+      suite.MethodGet,
+      `${brainPath(campaign.id, suite.CharactersSegment)}${suite.FullPage}`,
+    );
+    assert.equal(characters.status, suite.Status.Ok);
+    assert.deepEqual(sortedKeys(characters.json), [...suite.PageKeys]);
+    assert.deepEqual(characters.json.items.map((item) => item.name), [gamel.name, lize.name]);
+    assert.equal(characters.json.total, characters.json.items.length);
+    assert.deepEqual(sortedKeys(characters.json.items[suite.First]), [...suite.CharacterKeys]);
+    assert.deepEqual(await api.listBrainCharacters(campaign.id, { limit: suite.FullLimit }), characters.json);
+
+    const summaries = await requestBrainJson(
+      context,
+      suite.MethodGet,
+      `${brainPath(campaign.id, suite.CharactersSegment, lize.id, suite.SummariesSegment)}${suite.FullPage}`,
+    );
+    assert.equal(summaries.status, suite.Status.Ok);
+    assert.deepEqual(summaries.json, { items: [], total: suite.None, nextCursor: null });
+    assert.deepEqual(await api.listBrainSummaries(campaign.id, lize.id, { limit: suite.FullLimit }), summaries.json);
+
+    const proposals = await requestBrainJson(
+      context,
+      suite.MethodGet,
+      `${brainPath(campaign.id, suite.ProposalsSegment)}${suite.FullPage}`,
+    );
+    assert.equal(proposals.status, suite.Status.Ok);
+    assert.deepEqual(sortedKeys(proposals.json), [...suite.PageKeys]);
+    assert.equal(proposals.json.total, suite.ProposalTotal);
+    assert.equal(proposals.json.items.length, suite.ProposalTotal);
+    assert.deepEqual(sortedKeys(proposals.json.items[suite.First]), [...suite.ProposalKeys]);
+    assert.deepEqual(await api.listBrainProposals(campaign.id, { limit: suite.FullLimit }), proposals.json);
+
+    const review = await requestBrainJson(
+      context,
+      suite.MethodGet,
+      `${brainPath(campaign.id, suite.ReviewSegment)}${suite.FullPage}`,
+    );
+    assert.equal(review.status, suite.Status.Ok);
+    assert.deepEqual(sortedKeys(review.json), [...suite.PageKeys]);
+    assert.equal(review.json.total, suite.Unit);
+    assert.deepEqual(sortedKeys(review.json.items[suite.First]), [...suite.ReviewKeys]);
+    assert.equal(review.json.items[suite.First].characterName, lize.name);
+    assert.equal(review.json.items[suite.First].text, suite.ReviewText);
+    assert.deepEqual(await api.listBrainReview(campaign.id, { limit: suite.FullLimit }), review.json);
+
+    assert.deepEqual(
+      recorded.map((call) => `${call.method}${call.url.pathname}`),
+      [
+        `${suite.MethodGet}${brainPath(campaign.id)}`,
+        `${suite.MethodGet}${brainPath(campaign.id, suite.CharactersSegment)}`,
+        `${suite.MethodGet}${brainPath(campaign.id, suite.CharactersSegment, lize.id, suite.SummariesSegment)}`,
+        `${suite.MethodGet}${brainPath(campaign.id, suite.ProposalsSegment)}`,
+        `${suite.MethodGet}${brainPath(campaign.id, suite.ReviewSegment)}`,
+      ],
+    );
+    assert.equal(recorded[suite.Unit].url.searchParams.get(suite.LimitParam), String(suite.FullLimit));
+    assert.equal(recorded[suite.First].url.search, suite.EmptyText);
+
+    const readOnly = [
+      [suite.CharactersSegment],
+      [suite.CharactersSegment, lize.id, suite.SummariesSegment],
+      [suite.ProposalsSegment],
+      [suite.ReviewSegment],
+      [],
+    ];
+    for (const tail of readOnly) {
+      for (const method of [suite.MethodPost, suite.MethodPut, suite.MethodPatch, suite.MethodDelete]) {
+        assertBrainError(
+          await requestBrainJson(context, method, brainPath(campaign.id, ...tail)),
+          suite.Status.MethodNotAllowed,
+          suite.Messages.MethodNotAllowed,
+        );
+      }
+    }
+    const writeOnly = [
+      [suite.ProposalsSegment, suite.AcceptAllSegment],
+      [suite.ProposalsSegment, suite.UnknownId, suite.AcceptSegment],
+      [suite.ProposalsSegment, suite.UnknownId, suite.DropSegment],
+      [suite.RoundsSegment],
+    ];
+    for (const tail of writeOnly) {
+      for (const method of [suite.MethodGet, suite.MethodPut, suite.MethodPatch, suite.MethodDelete]) {
+        assertBrainError(
+          await requestBrainJson(context, method, brainPath(campaign.id, ...tail)),
+          suite.Status.MethodNotAllowed,
+          suite.Messages.MethodNotAllowed,
+        );
+      }
+    }
+  });
+
+  it(titles.Paging, async () => {
+    const context = await startBrainServer({ clientHandlers: buildBrainRoundAnswers() });
+    const { campaign, lize, gamel } = context.world;
+    await runRoundEvents(context, campaign.id);
+    context.store.createCardEntry(campaign.id, lize.id, { kind: EntryKind.Belief, text: suite.ReviewText });
+    context.store.createCardEntry(campaign.id, gamel.id, { kind: EntryKind.Belief, text: suite.OtherReviewText });
+    writeBrainRows(context, suite.MarkReview, campaign.id);
+    storeBrainSummaries(context.store, context.world, suite.GamelAdds.length);
+
+    const pagedPaths = [
+      brainPath(campaign.id, suite.CharactersSegment),
+      brainPath(campaign.id, suite.CharactersSegment, lize.id, suite.SummariesSegment),
+      brainPath(campaign.id, suite.ProposalsSegment),
+      brainPath(campaign.id, suite.ReviewSegment),
+    ];
+    for (const pathName of pagedPaths) {
+      for (const badLimit of suite.BadLimits) {
+        assertBrainError(
+          await requestBrainJson(context, suite.MethodGet, `${pathName}${suite.LimitQuery}${badLimit}`),
+          suite.Status.BadRequest,
+          suite.Messages.LimitRange,
+        );
+      }
+      assertBrainError(
+        await requestBrainJson(context, suite.MethodGet, `${pathName}${suite.AfterQuery}`),
+        suite.Status.BadRequest,
+        suite.Messages.EmptyCursor,
+      );
+      assertBrainError(
+        await requestBrainJson(context, suite.MethodGet, `${pathName}${suite.AfterQuery}${suite.GarbageCursor}`),
+        suite.Status.BadRequest,
+        suite.Messages.BadCursor,
+      );
+      const full = await requestBrainJson(context, suite.MethodGet, `${pathName}${suite.FullPage}`);
+      assert.equal(full.status, suite.Status.Ok);
+      assert.ok(full.json.items.length > suite.Unit);
+      assert.equal(full.json.nextCursor, null);
+      const firstPage = await requestBrainJson(context, suite.MethodGet, `${pathName}${suite.LimitQuery}${suite.PageSize}`);
+      assert.equal(firstPage.json.items.length, suite.PageSize);
+      assert.equal(typeof firstPage.json.nextCursor, suite.TypeofString);
+      assert.equal(firstPage.json.total, full.json.total);
+      assert.deepEqual(await collectPages(context, pathName), full.json.items);
+    }
+  });
+
+  it(titles.NotFound, async () => {
+    const context = await startBrainServer();
+    const { campaign, lize } = context.world;
+    const missing = `${suite.Messages.CampaignNotFoundPrefix}${suite.UnknownId}`;
+    const readTails = [
+      [],
+      [suite.CharactersSegment],
+      [suite.CharactersSegment, lize.id, suite.SummariesSegment],
+      [suite.ProposalsSegment],
+      [suite.ReviewSegment],
+    ];
+    for (const tail of readTails) {
+      assertBrainError(
+        await requestBrainJson(context, suite.MethodGet, brainPath(suite.UnknownId, ...tail)),
+        suite.Status.NotFound,
+        missing,
+      );
+    }
+    const writeTails = [
+      [suite.ProposalsSegment, suite.AcceptAllSegment],
+      [suite.ProposalsSegment, suite.UnknownId, suite.AcceptSegment],
+      [suite.ProposalsSegment, suite.UnknownId, suite.DropSegment],
+      [suite.RoundsSegment],
+    ];
+    for (const tail of writeTails) {
+      assertBrainError(
+        await requestBrainJson(context, suite.MethodPost, brainPath(suite.UnknownId, ...tail)),
+        suite.Status.NotFound,
+        missing,
+      );
+    }
+    assertBrainError(
+      await requestBrainJson(
+        context,
+        suite.MethodGet,
+        brainPath(campaign.id, suite.CharactersSegment, suite.UnknownId, suite.SummariesSegment),
+      ),
+      suite.Status.NotFound,
+      suite.Messages.NotFound,
+    );
+  });
+
+  it(titles.Decide, async () => {
+    const context = await startBrainServer({ clientHandlers: buildBrainRoundAnswers() });
+    const { campaign, lize, gamel } = context.world;
+    await runRoundEvents(context, campaign.id);
+    const proposals = await listProposals(context, campaign.id);
+    assert.equal(proposals.length, suite.ProposalTotal);
+    const [wantAdd, likeAdd, statusAdd] = suite.GamelAdds;
+    const [traitAdd, dislikeAdd, abilityAdd] = suite.LizeAdds;
+    /**
+     * @param {string} kind
+     * @param {string} characterId
+     * @param {string} action
+     * @returns {string}
+     * @throws {Error}
+     */
+    const proposalPath = (kind, characterId, action) => brainPath(
+      campaign.id,
+      suite.ProposalsSegment,
+      findProposal(proposals, characterId, kind).id,
+      action,
+    );
+
+    const plainAccept = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      proposalPath(wantAdd.kind, gamel.id, suite.AcceptSegment),
+    );
+    assert.equal(plainAccept.status, suite.Status.Ok);
+    assert.deepEqual(sortedKeys(plainAccept.json), [...suite.ProposalResultKeys]);
+    assert.equal(plainAccept.json.proposal.state, ProposalState.Accepted);
+    assert.equal(plainAccept.json.entry.text, wantAdd.text);
+    assert.equal(plainAccept.json.entry.kind, wantAdd.kind);
+    assert.equal(plainAccept.json.entry.characterId, gamel.id);
+    assert.equal((await readStatus(context, campaign.id)).pending, suite.ProposalTotal - suite.Unit);
+
+    const editedAccept = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      proposalPath(likeAdd.kind, gamel.id, suite.AcceptSegment),
+      { text: suite.EditedText },
+    );
+    assert.equal(editedAccept.status, suite.Status.Ok);
+    assert.equal(editedAccept.json.entry.text, suite.EditedText);
+    assert.equal(editedAccept.json.proposal.state, ProposalState.Accepted);
+    assert.equal((await readStatus(context, campaign.id)).pending, suite.ProposalTotal - suite.Unit - suite.Unit);
+
+    const dropped = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      proposalPath(traitAdd.kind, lize.id, suite.DropSegment),
+    );
+    assert.equal(dropped.status, suite.Status.Ok);
+    assert.equal(dropped.json.state, ProposalState.Dropped);
+    assert.equal(
+      (await readStatus(context, campaign.id)).pending,
+      suite.ProposalTotal - suite.Unit - suite.Unit - suite.Unit,
+    );
+
+    const acceptGamel = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+      { characterId: gamel.id },
+    );
+    assert.equal(acceptGamel.status, suite.Status.Ok);
+    assert.deepEqual(acceptGamel.json, { accepted: suite.Unit, skipped: suite.None });
+    assert.equal((await readStatus(context, campaign.id)).pending, suite.Unit + suite.Unit);
+
+    const acceptEveryone = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+    );
+    assert.equal(acceptEveryone.status, suite.Status.Ok);
+    assert.deepEqual(acceptEveryone.json, { accepted: suite.Unit + suite.Unit, skipped: suite.None });
+    assert.equal((await readStatus(context, campaign.id)).pending, suite.None);
+    assert.deepEqual(await listProposals(context, campaign.id), []);
+
+    const gamelTexts = context.store.listCardEntries(campaign.id, gamel.id, { limit: suite.FullLimit })
+      .items.map((entry) => entry.text).toSorted();
+    assert.deepEqual(gamelTexts, [wantAdd.text, suite.EditedText, statusAdd.text].toSorted());
+    const lizeTexts = context.store.listCardEntries(campaign.id, lize.id, { limit: suite.FullLimit })
+      .items.map((entry) => entry.text).toSorted();
+    assert.deepEqual(lizeTexts, [dislikeAdd.text, abilityAdd.text].toSorted());
+  });
+
+  it(titles.Refusals, async () => {
+    const context = await startBrainServer({ clientHandlers: buildBrainRoundAnswers() });
+    const { campaign, lize, gamel } = context.world;
+    await runRoundEvents(context, campaign.id);
+    const proposals = await listProposals(context, campaign.id);
+    const [wantAdd, likeAdd, statusAdd] = suite.GamelAdds;
+    const wantProposal = findProposal(proposals, gamel.id, wantAdd.kind);
+    const likeProposal = findProposal(proposals, gamel.id, likeAdd.kind);
+    const statusProposal = findProposal(proposals, gamel.id, statusAdd.kind);
+    /**
+     * @param {string} proposalId
+     * @returns {string}
+     */
+    const acceptPath = (proposalId) => brainPath(campaign.id, suite.ProposalsSegment, proposalId, suite.AcceptSegment);
+    /**
+     * @param {string} proposalId
+     * @returns {string}
+     */
+    const dropPath = (proposalId) => brainPath(campaign.id, suite.ProposalsSegment, proposalId, suite.DropSegment);
+    const acceptAllPath = brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment);
+    const decidedMessage = SqliteStore.Settings.BrainMessages.AlreadyDecided;
+
+    assert.equal((await requestBrainJson(context, suite.MethodPost, acceptPath(wantProposal.id))).status, suite.Status.Ok);
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, acceptPath(wantProposal.id)),
+      suite.Status.Conflict,
+      decidedMessage,
+    );
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, dropPath(wantProposal.id)),
+      suite.Status.Conflict,
+      decidedMessage,
+    );
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, acceptPath(suite.UnknownId)),
+      suite.Status.NotFound,
+      suite.Messages.NotFound,
+    );
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, dropPath(suite.UnknownId)),
+      suite.Status.NotFound,
+      suite.Messages.NotFound,
+    );
+
+    const extraBody = { [suite.ExtraKey]: suite.ExtraValue };
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, acceptPath(likeProposal.id), extraBody),
+      suite.Status.BadRequest,
+      suite.Messages.UnsupportedAccept,
+    );
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, dropPath(likeProposal.id), extraBody),
+      suite.Status.BadRequest,
+      suite.Messages.UnsupportedDrop,
+    );
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, acceptAllPath, extraBody),
+      suite.Status.BadRequest,
+      suite.Messages.UnsupportedAcceptAll,
+    );
+    for (const badText of [suite.ExtraValue, null, [], {}]) {
+      assertBrainError(
+        await requestBrainJson(context, suite.MethodPost, acceptPath(likeProposal.id), { text: badText }),
+        suite.Status.BadRequest,
+        suite.Messages.TextType,
+      );
+    }
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, acceptPath(likeProposal.id), { text: suite.TagText }),
+      suite.Status.BadRequest,
+      suite.TagTextMessage,
+    );
+    for (const badCharacterId of [suite.EmptyText, suite.ExtraValue, null, [], {}]) {
+      assertBrainError(
+        await requestBrainJson(context, suite.MethodPost, acceptAllPath, { characterId: badCharacterId }),
+        suite.Status.BadRequest,
+        suite.Messages.CharacterIdType,
+      );
+    }
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, acceptAllPath, { characterId: suite.UnknownId }),
+      suite.Status.NotFound,
+      `${suite.Messages.CharacterNotFoundPrefix}${suite.UnknownId}`,
+    );
+    assert.equal((await readStatus(context, campaign.id)).pending, suite.ProposalTotal - suite.Unit);
+
+    const created = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      [suite.CampaignsPath, campaign.id, suite.CharactersSegment, gamel.id, suite.EntriesSegment].join(suite.PathSeparator),
+      { kind: statusAdd.kind, text: suite.StatusText },
+    );
+    assert.equal(created.status, suite.Status.Created);
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, acceptPath(statusProposal.id)),
+      suite.Status.Conflict,
+      SqliteStore.Settings.BrainMessages.EntryChanged,
+    );
+    assert.equal(findProposal(await listProposals(context, campaign.id), gamel.id, statusAdd.kind).id, statusProposal.id);
+    const mixed = await requestBrainJson(context, suite.MethodPost, acceptAllPath, { characterId: gamel.id });
+    assert.deepEqual(mixed.json, { accepted: suite.Unit, skipped: suite.Unit });
+    const remaining = await listProposals(context, campaign.id);
+    assert.equal(remaining.filter((proposal) => proposal.characterId === lize.id).length, suite.LizeAdds.length);
+    assert.equal(remaining.length, suite.LizeAdds.length + suite.Unit);
+  });
+
+  it(titles.Busy, async () => {
+    const gate = createGate();
+    const directorStarted = createGate();
+    /**
+     * @returns {Promise<Response>}
+     * @throws {Error}
+     */
+    const heldDirector = async () => {
+      directorStarted.open();
+      await gate.promise;
+      return new Response(JSON.stringify({ error: { message: suite.StoppedMessage } }), {
+        status: suite.Status.BadRequest,
+      });
+    };
+    const context = await startBrainServer({ clientHandlers: [...buildBrainRoundAnswers(), heldDirector] });
+    const { campaign, gamel } = context.world;
+    await runRoundEvents(context, campaign.id);
+    const proposals = await listProposals(context, campaign.id);
+    const proposalId = findProposal(proposals, gamel.id, suite.GamelAdds[suite.First].kind).id;
+
+    const turnPending = postTurn(context, campaign.id);
+    await directorStarted.promise;
+    const busyRequests = [
+      brainPath(campaign.id, suite.ProposalsSegment, proposalId, suite.AcceptSegment),
+      brainPath(campaign.id, suite.ProposalsSegment, proposalId, suite.DropSegment),
+      brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+    ];
+    for (const pathName of busyRequests) {
+      const busy = await requestBrainJson(context, suite.MethodPost, pathName);
+      assert.equal(busy.status, suite.Status.Conflict);
+      assert.match(busy.json.error, suite.Messages.InFlight);
+    }
+    assert.equal((await listProposals(context, campaign.id)).length, suite.ProposalTotal);
+    assert.equal((await readStatus(context, campaign.id)).pending, suite.ProposalTotal);
+
+    gate.open();
+    const turnResponse = await turnPending;
+    await turnResponse.text();
+  });
+
+  it(titles.Plain, async () => {
+    const context = await startBrainServer({
+      clientHandlers: [buildBrainRoundAnswers()[suite.Unit]],
+      catalogOptions: { modelIds: [suite.OkBrain, suite.DeadBrain], answerProvider: answerBrainProvider },
+      prepare: (store) => seedBrainStore(store, suite.None),
+    });
+    await context.fake.catalog.listModels();
+    const { campaign, frost, lize, mira, old } = context.world;
+    const messages = BrainRoundService.Settings.Messages;
+    /**
+     * @param {string} campaignId
+     * @param {unknown} [body]
+     * @returns {Promise<{status: number, json: any}>}
+     * @throws {Error}
+     */
+    const roundPost = (campaignId, body = {}) => requestBrainJson(
+      context,
+      suite.MethodPost,
+      brainPath(campaignId, suite.RoundsSegment),
+      body,
+    );
+
+    assertBrainError(
+      await roundPost(suite.UnknownId),
+      suite.Status.NotFound,
+      `${suite.Messages.CampaignNotFoundPrefix}${suite.UnknownId}`,
+    );
+    for (const badIds of suite.BadCharacterIds) {
+      assertBrainError(
+        await roundPost(campaign.id, { characterIds: badIds }),
+        suite.Status.BadRequest,
+        suite.Messages.CharacterIdsShape,
+      );
+    }
+    assertBrainError(
+      await roundPost(campaign.id, { characterIds: [lize.id, lize.id] }),
+      suite.Status.BadRequest,
+      suite.Messages.CharacterIdsShape,
+    );
+    assertBrainError(
+      await roundPost(campaign.id, { [suite.ExtraKey]: suite.ExtraValue }),
+      suite.Status.BadRequest,
+      suite.Messages.UnsupportedRound,
+    );
+    assertBrainError(
+      await roundPost(campaign.id, { characterIds: [lize.id, suite.UnknownId] }),
+      suite.Status.NotFound,
+      suite.Messages.NotFound,
+    );
+    for (const person of [mira, old, frost]) {
+      assertBrainError(
+        await roundPost(campaign.id, { characterIds: [person.id] }),
+        suite.Status.Conflict,
+        messages.notMain(person.name),
+      );
+    }
+    assertBrainError(
+      await roundPost(campaign.id, { characterIds: [lize.id] }),
+      suite.Status.Conflict,
+      messages.nothingNew(lize.name),
+    );
+    assertBrainError(await roundPost(campaign.id), suite.Status.Conflict, messages.NobodyCovered);
+
+    addBrainTurns(context.store, context.world, suite.TurnCount);
+    context.store.updateSettings({ models: { [BrainSlotName.BrainRound]: suite.BlankModel } });
+    assertBrainError(await roundPost(campaign.id), suite.Status.Conflict, messages.BrainModelMissing);
+    context.store.updateSettings({ models: { [BrainSlotName.BrainRound]: suite.DeadBrain } });
+    const unserved = await roundPost(campaign.id);
+    assert.equal(unserved.status, suite.Status.Conflict);
+    assert.equal(unserved.json.error.startsWith(suite.Messages.UnservedBrainPrefix), true);
+    context.store.updateSettings({ models: { [BrainSlotName.BrainRound]: suite.OkBrain } });
+
+    const lizeEvents = await runRoundEvents(context, campaign.id, { characterIds: [lize.id] });
+    assert.equal(lizeEvents.at(suite.Last).event, BrainRoundEvent.Done);
+    assertBrainError(
+      await roundPost(campaign.id, { characterIds: [lize.id] }),
+      suite.Status.Conflict,
+      messages.proposalsWaiting(lize.name),
+    );
+    const acceptedAll = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+    );
+    assert.equal(acceptedAll.status, suite.Status.Ok);
+
+    addBrainTurns(context.store, context.world, suite.TurnCount);
+    context.store.updateSettings({ models: { [BrainSlotName.Scribe]: suite.BlankModel } });
+    assertBrainError(
+      await roundPost(campaign.id, { characterIds: [lize.id] }),
+      suite.Status.Conflict,
+      messages.ScribeModelMissing,
+    );
+    assertBrainError(await roundPost(campaign.id), suite.Status.Conflict, messages.ScribeModelMissing);
+    context.store.updateSettings({ models: { [BrainSlotName.Scribe]: suite.Models[BrainSlotName.Scribe] } });
+
+    const opened = context.store.createBrainRound(campaign.id, {
+      model: suite.OkBrain,
+      toSeq: newestBrainSeq(context.store, campaign.id),
+      characters: [{ characterId: lize.id, fromSeq: suite.None, draft: false }],
+    });
+    assertBrainError(
+      await roundPost(campaign.id),
+      suite.Status.Conflict,
+      SqliteStore.Settings.BrainMessages.RoundRunning,
+    );
+    context.store.endBrainRound(opened.round.id, RoundState.Interrupted);
+  });
+
+  it(titles.Events, async () => {
+    const context = await startBrainServer({ clientHandlers: buildBrainRoundAnswers() });
+    const { campaign } = context.world;
+    assertTwoCharacterRound(await runRoundEvents(context, campaign.id), context.world);
+    const status = await readStatus(context, campaign.id);
+    assert.equal(status.running, false);
+    assert.equal(status.pending, suite.ProposalTotal);
+    assert.equal(status.covered, suite.None);
+    assert.equal(status.lastRound.state, RoundState.Done);
+    assert.equal(status.lastRound.characters, suite.Unit + suite.Unit);
+    assert.equal(status.lastRound.proposals, suite.ProposalTotal);
+  });
+
+  it(titles.TurnDuring, async () => {
+    const gate = createGate();
+    const mindStarted = createGate();
+    const [gamelAnswer, lizeAnswer] = buildBrainRoundAnswers();
+    const context = await startBrainServer({
+      clientHandlers: [
+        createHeldBrainAnswer(mindStarted, gate, gamelAnswer.text),
+        ...buildBrainTurnHandlers(),
+        lizeAnswer,
+      ],
+    });
+    const { campaign } = context.world;
+    const roundPending = postRound(context, campaign.id);
+    await mindStarted.promise;
+
+    const turnResponse = await postTurn(context, campaign.id);
+    assert.equal(turnResponse.status, suite.Status.Ok);
+    const turnEvents = await readAllSseEvents(turnResponse);
+    assert.equal(turnEvents.at(suite.Last).event, suite.TurnDoneEvent);
+    assert.equal(typeof turnEvents.at(suite.Last).data.assistantTurn.id, suite.TypeofString);
+    assert.equal((await readStatus(context, campaign.id)).running, true);
+
+    gate.open();
+    const roundEvents = await readAllSseEvents(await roundPending);
+    assert.equal(roundEvents.at(suite.Last).event, BrainRoundEvent.Done);
+    assert.equal(roundEvents.at(suite.Last).data.state, RoundState.Done);
+    assert.equal((await readStatus(context, campaign.id)).running, false);
+  });
+
+  it(titles.DeleteDuring, async () => {
+    const gate = createGate();
+    const mindStarted = createGate();
+    const [gamelAnswer, lizeAnswer] = buildBrainRoundAnswers();
+    const context = await startBrainServer({
+      clientHandlers: [createHeldBrainAnswer(mindStarted, gate, gamelAnswer.text), lizeAnswer],
+    });
+    const { campaign } = context.world;
+    const campaignPath = [suite.CampaignsPath, campaign.id].join(suite.PathSeparator);
+    const roundPending = postRound(context, campaign.id);
+    await mindStarted.promise;
+
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodDelete, campaignPath),
+      suite.Status.Conflict,
+      `${suite.Messages.LlmActivePrefix}${campaign.id}.`,
+    );
+    assert.notEqual(context.store.getCampaign(campaign.id), null);
+
+    gate.open();
+    const roundEvents = await readAllSseEvents(await roundPending);
+    assert.equal(roundEvents.at(suite.Last).event, BrainRoundEvent.Done);
+    const deleted = await requestBrainJson(context, suite.MethodDelete, campaignPath);
+    assert.equal(deleted.status, suite.Status.Ok);
+    assert.deepEqual(deleted.json, { deleted: true });
+    assert.equal(context.store.getCampaign(campaign.id), null);
+  });
+
+  it(titles.SecondRound, async () => {
+    const gate = createGate();
+    const mindStarted = createGate();
+    const [gamelAnswer, lizeAnswer] = buildBrainRoundAnswers();
+    const context = await startBrainServer({
+      clientHandlers: [createHeldBrainAnswer(mindStarted, gate, gamelAnswer.text), lizeAnswer],
+    });
+    const { campaign } = context.world;
+    const roundPending = postRound(context, campaign.id);
+    await mindStarted.promise;
+
+    assert.equal((await readStatus(context, campaign.id)).running, true);
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, brainPath(campaign.id, suite.RoundsSegment), {}),
+      suite.Status.Conflict,
+      SqliteStore.Settings.BrainMessages.RoundRunning,
+    );
+
+    gate.open();
+    const roundEvents = await readAllSseEvents(await roundPending);
+    assert.equal(roundEvents.at(suite.Last).event, BrainRoundEvent.Done);
+  });
+
+  it(titles.Closing, async () => {
+    const mindStarted = createGate();
+    /**
+     * @param {{init: {signal: AbortSignal}}} call
+     * @returns {Promise<never>}
+     * @throws {Error}
+     */
+    const heldUntilAbort = async ({ init }) => {
+      mindStarted.open();
+      return await waitForAbortSignal(init.signal);
+    };
+    const context = await startBrainServer({ clientHandlers: [heldUntilAbort] });
+    const { campaign } = context.world;
+    const controller = new AbortController();
+    const roundPending = fetch(`${context.started.url}${brainPath(campaign.id, suite.RoundsSegment)}`, {
+      method: suite.MethodPost,
+      headers: context.headers,
+      body: JSON.stringify({}),
+      signal: controller.signal,
+    });
+    await mindStarted.promise;
+    controller.abort();
+    await assert.rejects(async () => {
+      const response = await roundPending;
+      await response.text();
+    });
+
+    await waitUntil(() => context.store.getRunningBrainRound(campaign.id) === null);
+    const status = await readStatus(context, campaign.id);
+    assert.equal(status.running, false);
+    assert.equal(context.store.getLastBrainRound(campaign.id).state, RoundState.Interrupted);
+    assert.equal(status.lastRound.state, RoundState.Interrupted);
+    const rows = readBrainRows(context, suite.RoundRows);
+    assert.equal(rows.length, suite.Unit + suite.Unit);
+    assert.deepEqual(rows.map((row) => row.state), [RoundCharacterState.Interrupted, RoundCharacterState.Interrupted]);
+    assert.equal(status.pending, suite.None);
+  });
+
+  it(titles.Bucket, async () => {
+    const context = await startBrainServer({
+      clientHandlers: buildBrainRoundAnswers(),
+      rateLimiter: new RateLimiter({ llmLimit: suite.Unit }),
+    });
+    const { campaign } = context.world;
+    const roundEvents = await runRoundEvents(context, campaign.id);
+    assert.equal(roundEvents.at(suite.Last).event, BrainRoundEvent.Done);
+
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, brainPath(campaign.id, suite.RoundsSegment), {}),
+      suite.Status.TooManyRequests,
+      suite.Messages.RateLimit,
+    );
+    assert.equal((await readStatus(context, campaign.id)).pending, suite.ProposalTotal);
+    assert.equal((await listProposals(context, campaign.id)).length, suite.ProposalTotal);
+  });
+
+  it(titles.Slots, async () => {
+    const context = await startBrainServer({
+      clientHandlers: [...buildBrainRoundAnswers(), ...buildBrainTurnHandlers()],
+      catalogOptions: {
+        modelIds: [suite.OkBrain, suite.DeadBrain, suite.DeadMain],
+        answerProvider: answerBrainProvider,
+      },
+    });
+    await context.fake.catalog.listModels();
+    const { campaign } = context.world;
+    context.store.updateSettings({ models: { [BrainSlotName.Main]: suite.DeadMain } });
+    assert.equal(context.fake.catalog.modelStatus(suite.DeadMain), ModelAvailability.Unserved);
+    const roundEvents = await runRoundEvents(context, campaign.id);
+    assert.equal(roundEvents.at(suite.Last).event, BrainRoundEvent.Done);
+
+    context.store.updateSettings({
+      models: {
+        [BrainSlotName.Main]: suite.Models[BrainSlotName.Main],
+        [BrainSlotName.BrainRound]: suite.DeadBrain,
+      },
+    });
+    assert.equal(context.fake.catalog.modelStatus(suite.DeadBrain), ModelAvailability.Unserved);
+    const turnResponse = await postTurn(context, campaign.id);
+    assert.equal(turnResponse.status, suite.Status.Ok);
+    const turnEvents = await readAllSseEvents(turnResponse);
+    assert.equal(turnEvents.at(suite.Last).event, suite.TurnDoneEvent);
+  });
+
+  it(titles.Restart, async () => {
+    const context = await startBrainServer({
+      prepare: (store) => {
+        const world = seedBrainStore(store);
+        const opened = store.createBrainRound(world.campaign.id, {
+          model: suite.OkBrain,
+          toSeq: newestBrainSeq(store, world.campaign.id),
+          characters: [
+            { characterId: world.gamel.id, fromSeq: suite.None, draft: false },
+            { characterId: world.lize.id, fromSeq: suite.None, draft: false },
+          ],
+        });
+        assert.equal(store.startBrainRoundCharacter(opened.rows[suite.First].id), true);
+        assert.notEqual(store.getRunningBrainRound(world.campaign.id), null);
+        return world;
+      },
+    });
+    const { campaign } = context.world;
+    assert.equal(context.store.getRunningBrainRound(campaign.id), null);
+    assert.equal(context.store.getLastBrainRound(campaign.id).state, RoundState.Interrupted);
+    const rows = readBrainRows(context, suite.RoundRows);
+    assert.deepEqual(rows.map((row) => row.state), [RoundCharacterState.Interrupted, RoundCharacterState.Interrupted]);
+    assert.deepEqual(
+      rows.map((row) => row.message),
+      [SqliteStore.Settings.BrainMessages.AppStopped, SqliteStore.Settings.BrainMessages.AppStopped],
+    );
+    assert.equal((await readStatus(context, campaign.id)).running, false);
+  });
+
+  it(titles.Clean, async () => {
+    let sequenceBefore = null;
+    let sequenceAfter = null;
+    const context = await startBrainServer({
+      prepare: (store) => {
+        const world = seedBrainStore(store);
+        const finished = store.createBrainRound(world.campaign.id, {
+          model: suite.OkBrain,
+          toSeq: newestBrainSeq(store, world.campaign.id),
+          characters: [{ characterId: world.lize.id, fromSeq: suite.None, draft: false }],
+        });
+        store.startBrainRoundCharacter(finished.rows[suite.First].id);
+        store.finishBrainRoundCharacter(finished.rows[suite.First].id, { ...suite.EmptyResult, proposals: [] });
+        store.endBrainRound(finished.round.id, RoundState.Done);
+        sequenceBefore = store.getLocalChangeSeq();
+        return world;
+      },
+      afterCreate: (store) => {
+        sequenceAfter = store.getLocalChangeSeq();
+      },
+    });
+    assert.notEqual(sequenceBefore, null);
+    assert.equal(sequenceAfter, sequenceBefore);
+    assert.equal(context.store.getLocalChangeSeq(), sequenceBefore);
+    assert.equal(context.store.getLastBrainRound(context.world.campaign.id).state, RoundState.Done);
+  });
+
+  it(titles.Client, async () => {
+    const context = await startBrainServer({ clientHandlers: buildBrainRoundAnswers() });
+    const { campaign, lize, gamel } = context.world;
+    const { api, recorded } = createBrainApi(context);
+    const received = [];
+    await api.runBrainRound(campaign.id, {}, {
+      onEvent: (item) => {
+        received.push(item);
+      },
+    });
+    assertTwoCharacterRound(received, context.world);
+    assert.equal(recorded[suite.First].method, suite.MethodPost);
+    assert.equal(recorded[suite.First].url.pathname, brainPath(campaign.id, suite.RoundsSegment));
+
+    const proposals = (await api.listBrainProposals(campaign.id, { limit: suite.FullLimit })).items;
+    const wantProposal = findProposal(proposals, gamel.id, suite.GamelAdds[suite.First].kind);
+    const dropProposal = findProposal(proposals, lize.id, suite.LizeAdds[suite.First].kind);
+    const accepted = await api.acceptBrainProposal(campaign.id, wantProposal.id, { text: suite.EditedText });
+    assert.equal(accepted.entry.text, suite.EditedText);
+    assert.equal(accepted.proposal.state, ProposalState.Accepted);
+    assert.equal((await api.dropBrainProposal(campaign.id, dropProposal.id)).state, ProposalState.Dropped);
+    const acceptedAll = await api.acceptAllBrainProposals(campaign.id, { characterId: gamel.id });
+    assert.deepEqual(acceptedAll, { accepted: suite.GamelAdds.length - suite.Unit, skipped: suite.None });
+    assert.deepEqual(await api.acceptAllBrainProposals(campaign.id, {}), {
+      accepted: suite.LizeAdds.length - suite.Unit,
+      skipped: suite.None,
+    });
+    await assert.rejects(
+      api.acceptBrainProposal(campaign.id, wantProposal.id, {}),
+      (error) => error.statusCode === suite.Status.Conflict
+        && error.message === SqliteStore.Settings.BrainMessages.AlreadyDecided,
+    );
+    await assert.rejects(
+      api.dropBrainProposal(campaign.id, suite.UnknownId),
+      (error) => error.statusCode === suite.Status.NotFound && error.message === suite.Messages.NotFound,
+    );
+    assert.deepEqual(
+      recorded.slice(suite.Unit + suite.Unit).map((call) => `${call.method}${call.url.pathname}`),
+      [
+        `${suite.MethodPost}${brainPath(campaign.id, suite.ProposalsSegment, wantProposal.id, suite.AcceptSegment)}`,
+        `${suite.MethodPost}${brainPath(campaign.id, suite.ProposalsSegment, dropProposal.id, suite.DropSegment)}`,
+        `${suite.MethodPost}${brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment)}`,
+        `${suite.MethodPost}${brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment)}`,
+        `${suite.MethodPost}${brainPath(campaign.id, suite.ProposalsSegment, wantProposal.id, suite.AcceptSegment)}`,
+        `${suite.MethodPost}${brainPath(campaign.id, suite.ProposalsSegment, suite.UnknownId, suite.DropSegment)}`,
+      ],
+    );
+  });
+
+  it(titles.ListClient, async () => {
+    const context = await startBrainServer({ clientHandlers: buildBrainRoundAnswers() });
+    const { campaign, lize, gamel } = context.world;
+    await runRoundEvents(context, campaign.id);
+    context.store.createCardEntry(campaign.id, lize.id, { kind: EntryKind.Belief, text: suite.ReviewText });
+    context.store.createCardEntry(campaign.id, gamel.id, { kind: EntryKind.Belief, text: suite.OtherReviewText });
+    writeBrainRows(context, suite.MarkReview, campaign.id);
+    storeBrainSummaries(context.store, context.world, suite.GamelAdds.length);
+    const lists = [
+      [suite.ApiMethods.Characters, [campaign.id]],
+      [suite.ApiMethods.Summaries, [campaign.id, lize.id]],
+      [suite.ApiMethods.Proposals, [campaign.id]],
+      [suite.ApiMethods.Review, [campaign.id]],
+    ];
+    for (const [methodName, prefix] of lists) {
+      const { api, recorded } = createBrainApi(context);
+      const full = await api[methodName](...prefix, { limit: suite.FullLimit });
+      const firstPage = await api[methodName](...prefix, { limit: suite.PageSize });
+      assert.equal(firstPage.items.length, suite.PageSize);
+      assert.deepEqual(firstPage.items, [full.items[suite.First]]);
+      assert.equal(typeof firstPage.nextCursor, suite.TypeofString);
+      const secondPage = await api[methodName](...prefix, { limit: suite.PageSize, after: firstPage.nextCursor });
+      assert.deepEqual(secondPage.items, [full.items[suite.Unit]]);
+      await api[methodName](...prefix);
+
+      assert.equal(recorded[suite.Unit].url.searchParams.get(suite.LimitParam), String(suite.PageSize));
+      assert.equal(recorded[suite.Unit].url.searchParams.has(suite.AfterParam), false);
+      const secondUrl = recorded[suite.Unit + suite.Unit].url;
+      assert.equal(secondUrl.searchParams.get(suite.LimitParam), String(suite.PageSize));
+      assert.equal(secondUrl.searchParams.get(suite.AfterParam), firstPage.nextCursor);
+      const defaultUrl = recorded.at(suite.Last).url;
+      assert.equal(defaultUrl.searchParams.get(suite.LimitParam), String(suite.DefaultLimit));
+      assert.equal(defaultUrl.searchParams.has(suite.AfterParam), false);
+    }
+  });
+
+  it(titles.RoundIds, async () => {
+    const context = await startBrainServer({ clientHandlers: [buildBrainRoundAnswers()[suite.Unit]] });
+    const { campaign, lize } = context.world;
+    const { api } = createBrainApi(context);
+    const received = [];
+    await api.runBrainRound(campaign.id, { characterIds: [lize.id] }, {
+      onEvent: (item) => {
+        received.push(item);
+      },
+    });
+    assert.deepEqual(received.map((item) => item.event), [
+      BrainRoundEvent.RoundStarted,
+      BrainRoundEvent.CharacterStarted,
+      BrainRoundEvent.CharacterDone,
+      BrainRoundEvent.Done,
+    ]);
+    assert.deepEqual(received[suite.First].data.characters.map((item) => item.characterId), [lize.id]);
+    assert.equal(received[suite.Unit].data.characterId, lize.id);
+    assert.equal(received[suite.Unit + suite.Unit].data.characterId, lize.id);
+    assert.deepEqual(
+      readBrainRows(context, suite.RoundCharacterIdsQuery).map((row) => row.character_id),
+      [lize.id],
+    );
+  });
+
+  it(titles.EncodedIds, async () => {
+    const context = await startBrainServer();
+    const { api, recorded } = createBrainApi(context);
+    await assert.rejects(api.getBrainStatus(suite.RawId));
+    await assert.rejects(api.listBrainSummaries(suite.RawId, suite.RawId));
+    assert.deepEqual(recorded.map((call) => call.url.pathname), [
+      brainPath(suite.EncodedId),
+      brainPath(suite.EncodedId, suite.CharactersSegment, suite.EncodedId, suite.SummariesSegment),
+    ]);
+  });
+
+  it(titles.OwnedStore, async () => {
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const seedStore = new SqliteStore(env.config.dbPath);
+    const world = seedBrainStore(seedStore);
+    const opened = seedStore.createBrainRound(world.campaign.id, {
+      model: suite.OkBrain,
+      toSeq: newestBrainSeq(seedStore, world.campaign.id),
+      characters: [
+        { characterId: world.gamel.id, fromSeq: suite.None, draft: false },
+        { characterId: world.lize.id, fromSeq: suite.None, draft: false },
+      ],
+    });
+    assert.equal(seedStore.startBrainRoundCharacter(opened.rows[suite.First].id), true);
+    const { client } = createScriptedOpenRouterClient([], { store: seedStore });
+    seedStore.close();
+    const server = await WorldsServer.create({
+      config: env.config,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: createFakeModelCatalog().catalog,
+    });
+    cleanups.push(async () => {
+      await server.stop();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const context = { env };
+    assert.deepEqual(readBrainRows(context, suite.RoundsQuery).map((row) => row.state), [RoundState.Interrupted]);
+    const rows = readBrainRows(context, suite.RoundRows);
+    assert.deepEqual(rows.map((row) => row.state), [RoundCharacterState.Interrupted, RoundCharacterState.Interrupted]);
+    assert.deepEqual(
+      rows.map((row) => row.message),
+      [SqliteStore.Settings.BrainMessages.AppStopped, SqliteStore.Settings.BrainMessages.AppStopped],
+    );
+  });
+
+  it(titles.ReviewBucket, async () => {
+    const context = await startBrainServer({
+      clientHandlers: buildBrainRoundAnswers(),
+      rateLimiter: new RateLimiter({ llmLimit: suite.Unit }),
+    });
+    const { campaign, gamel } = context.world;
+    await runRoundEvents(context, campaign.id);
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, brainPath(campaign.id, suite.RoundsSegment), {}),
+      suite.Status.TooManyRequests,
+      suite.Messages.RateLimit,
+    );
+    const proposals = await listProposals(context, campaign.id);
+    const [wantAdd, likeAdd] = suite.GamelAdds;
+    const wantId = findProposal(proposals, gamel.id, wantAdd.kind).id;
+    const likeId = findProposal(proposals, gamel.id, likeAdd.kind).id;
+    const accepted = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      brainPath(campaign.id, suite.ProposalsSegment, wantId, suite.AcceptSegment),
+    );
+    assert.equal(accepted.status, suite.Status.Ok);
+    const dropped = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      brainPath(campaign.id, suite.ProposalsSegment, likeId, suite.DropSegment),
+    );
+    assert.equal(dropped.status, suite.Status.Ok);
+    const acceptedAll = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+    );
+    assert.equal(acceptedAll.status, suite.Status.Ok);
+  });
+
+  it(titles.RouterService, () => {
+    const complete = {
+      plan: BrainRoundService.prototype.plan,
+      run: BrainRoundService.prototype.run,
+      status: BrainRoundService.prototype.status,
+    };
+    assert.doesNotThrow(() => new Router(buildRouterOptions(complete)));
+    const expected = { name: suite.TypeErrorName, message: suite.BadServiceMessage };
+    assert.throws(() => new Router(buildRouterOptions(null)), expected);
+    assert.throws(() => new Router(buildRouterOptions({ plan: complete.plan, run: complete.run })), expected);
+  });
+
+  it(titles.EmptyIds, async () => {
+    const context = await startBrainServer();
+    const { campaign } = context.world;
+    const cases = [
+      [suite.MethodGet, [suite.CharactersSegment, suite.EmptyText, suite.SummariesSegment]],
+      [suite.MethodPost, [suite.ProposalsSegment, suite.EmptyText, suite.AcceptSegment]],
+      [suite.MethodPost, [suite.ProposalsSegment, suite.EmptyText, suite.DropSegment]],
+    ];
+    for (const [method, tail] of cases) {
+      assertBrainError(
+        await requestBrainJson(context, method, brainPath(campaign.id, ...tail)),
+        suite.Status.NotFound,
+        suite.Messages.NotFound,
+      );
+    }
   });
 });
 

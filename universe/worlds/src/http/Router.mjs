@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+  import fs from 'node:fs';
 import { WorldsConfig } from '../config.mjs';
 import { NarrationParts } from '../engine/NarrationParts.mjs';
 import { CardFiling } from '../scribe/CardFiling.mjs';
@@ -44,12 +44,47 @@ export class Router {
     LimitRule: Object.freeze({ name: 'limit', min: 1, max: 50, defaultValue: 25 }),
     NotFound: 'Not found.',
   });
+  static #Brain = Object.freeze({
+    Segment: 'brain',
+    Characters: 'characters',
+    Summaries: 'summaries',
+    Proposals: 'proposals',
+    Accept: 'accept',
+    Drop: 'drop',
+    AcceptAll: 'accept-all',
+    Review: 'review',
+    Rounds: 'rounds',
+    AcceptKeys: Object.freeze(['text']),
+    AcceptAllKeys: Object.freeze(['characterId']),
+    RoundKeys: Object.freeze(['characterIds']),
+    NoKeys: Object.freeze([]),
+    AcceptLabel: 'acceptProposal',
+    AcceptAllLabel: 'acceptAllProposals',
+    DropLabel: 'dropProposal',
+    RoundLabel: 'brainRound',
+    Status: Object.freeze({ Ok: 200, BadRequest: 400, NotFound: 404, MethodNotAllowed: 405 }),
+    Messages: Object.freeze({
+      BadService: 'brainRoundService must provide plan(), run() and status().',
+      MethodNotAllowed: 'Method not allowed.',
+      CharacterIdType: 'characterId must be a non-empty string.',
+      TextType: 'text must be a string.',
+      CharacterIdsShape: 'characterIds must be a non-empty array of distinct character ids.',
+      /**
+       * @param {string} characterId
+       * @returns {string}
+       */
+      characterNotFound(characterId) {
+        return `Character not found: ${characterId}`;
+      },
+    }),
+  });
 
   #config;
   #store;
   #scribeService;
   #pedantService;
   #museService;
+  #brainRoundService;
   #turnEngine;
   #syncService;
   #publicDir;
@@ -64,7 +99,7 @@ export class Router {
   #activeCampaignLlmCounts = new Map();
 
   /**
-   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, turnEngine: object, syncService?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object}} options
+   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, brainRoundService: object, turnEngine: object, syncService?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object}} options
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -78,6 +113,7 @@ export class Router {
       scribeService,
       pedantService,
       museService,
+      brainRoundService,
       turnEngine,
       syncService = null,
       publicDir,
@@ -104,6 +140,15 @@ export class Router {
     }
     if (museService === null || typeof museService !== 'object') {
       throw new TypeError('museService must be a MuseService instance.');
+    }
+    if (
+      brainRoundService === null ||
+      typeof brainRoundService !== 'object' ||
+      typeof brainRoundService.plan !== 'function' ||
+      typeof brainRoundService.run !== 'function' ||
+      typeof brainRoundService.status !== 'function'
+    ) {
+      throw new TypeError(Router.#Brain.Messages.BadService);
     }
     if (turnEngine === null || typeof turnEngine !== 'object' || typeof turnEngine.isInFlight !== 'function') {
       throw new TypeError('turnEngine must be a TurnEngine instance.');
@@ -149,6 +194,7 @@ export class Router {
     this.#scribeService = scribeService;
     this.#pedantService = pedantService;
     this.#museService = museService;
+    this.#brainRoundService = brainRoundService;
     this.#turnEngine = turnEngine;
     this.#syncService = syncService;
     this.#publicDir = publicDir;
@@ -303,7 +349,10 @@ export class Router {
           (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') ||
           (segments.length === 5 &&
             segments[3] === 'memory' &&
-            (segments[4] === 'update' || segments[4] === 'tell' || segments[4] === 'muse'))
+            (segments[4] === 'update' || segments[4] === 'tell' || segments[4] === 'muse')) ||
+          (segments.length === 5 &&
+            segments[3] === Router.#Brain.Segment &&
+            segments[4] === Router.#Brain.Rounds)
         );
 
       const clientKey = typeof request.socket?.remoteAddress === 'string' && request.socket.remoteAddress.length > 0
@@ -892,6 +941,210 @@ export class Router {
           return;
         }
 
+        if (segments.length === 4 && segments[3] === Router.#Brain.Segment) {
+          if (method !== 'GET') {
+            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          this.#sendJson(response, Router.#Brain.Status.Ok, this.#brainRoundService.status(campaignId));
+          return;
+        }
+
+        if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Characters) {
+          if (method !== 'GET') {
+            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+          const after = this.#parseCursorParam(searchParams);
+          this.#sendJson(
+            response,
+            Router.#Brain.Status.Ok,
+            this.#store.listBrainCharacters(campaignId, { limit, after }),
+          );
+          return;
+        }
+
+        if (
+          segments.length === 7 &&
+          segments[3] === Router.#Brain.Segment &&
+          segments[4] === Router.#Brain.Characters &&
+          segments[5].length > 0 &&
+          segments[6] === Router.#Brain.Summaries
+        ) {
+          if (method !== 'GET') {
+            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+          const after = this.#parseCursorParam(searchParams);
+          this.#sendJson(
+            response,
+            Router.#Brain.Status.Ok,
+            this.#requireFound(this.#store.listBrainSummaries(campaignId, segments[5], { limit, after })),
+          );
+          return;
+        }
+
+        if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Proposals) {
+          if (method !== 'GET') {
+            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+          const after = this.#parseCursorParam(searchParams);
+          this.#sendJson(
+            response,
+            Router.#Brain.Status.Ok,
+            this.#store.listPendingBrainProposals(campaignId, { limit, after }),
+          );
+          return;
+        }
+
+        if (
+          segments.length === 6 &&
+          segments[3] === Router.#Brain.Segment &&
+          segments[4] === Router.#Brain.Proposals &&
+          segments[5] === Router.#Brain.AcceptAll
+        ) {
+          if (method !== 'POST') {
+            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, Router.#Brain.AcceptAllKeys, Router.#Brain.AcceptAllLabel);
+          const hasCharacterId = body.characterId !== undefined;
+          if (hasCharacterId && (typeof body.characterId !== 'string' || body.characterId.length === 0)) {
+            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.CharacterIdType);
+          }
+          const characterId = hasCharacterId ? body.characterId : null;
+          if (hasCharacterId && this.#store.getCharacter(campaignId, characterId) === null) {
+            throw this.#createHttpError(
+              Router.#Brain.Status.NotFound,
+              Router.#Brain.Messages.characterNotFound(characterId),
+            );
+          }
+          this.#requireIdleCampaign(campaignId);
+          this.#sendJson(
+            response,
+            Router.#Brain.Status.Ok,
+            this.#store.acceptAllBrainProposals(campaignId, { characterId }),
+          );
+          return;
+        }
+
+        if (
+          segments.length === 7 &&
+          segments[3] === Router.#Brain.Segment &&
+          segments[4] === Router.#Brain.Proposals &&
+          segments[5].length > 0 &&
+          segments[6] === Router.#Brain.Accept
+        ) {
+          if (method !== 'POST') {
+            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, Router.#Brain.AcceptKeys, Router.#Brain.AcceptLabel);
+          if (body.text !== undefined && typeof body.text !== 'string') {
+            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.TextType);
+          }
+          this.#requireIdleCampaign(campaignId);
+          this.#sendJson(
+            response,
+            Router.#Brain.Status.Ok,
+            this.#requireFound(this.#store.acceptBrainProposal(
+              campaignId,
+              segments[5],
+              { text: body.text === undefined ? null : body.text },
+            )),
+          );
+          return;
+        }
+
+        if (
+          segments.length === 7 &&
+          segments[3] === Router.#Brain.Segment &&
+          segments[4] === Router.#Brain.Proposals &&
+          segments[5].length > 0 &&
+          segments[6] === Router.#Brain.Drop
+        ) {
+          if (method !== 'POST') {
+            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, Router.#Brain.NoKeys, Router.#Brain.DropLabel);
+          this.#requireIdleCampaign(campaignId);
+          this.#sendJson(
+            response,
+            Router.#Brain.Status.Ok,
+            this.#requireFound(this.#store.dropBrainProposal(campaignId, segments[5])),
+          );
+          return;
+        }
+
+        if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Review) {
+          if (method !== 'GET') {
+            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
+          const after = this.#parseCursorParam(searchParams);
+          this.#sendJson(
+            response,
+            Router.#Brain.Status.Ok,
+            this.#store.listEntriesNeedingReview(campaignId, { limit, after }),
+          );
+          return;
+        }
+
+        if (segments.length === 5 && segments[3] === Router.#Brain.Segment && segments[4] === Router.#Brain.Rounds) {
+          if (method !== 'POST') {
+            this.#sendJson(response, Router.#Brain.Status.MethodNotAllowed, { error: Router.#Brain.Messages.MethodNotAllowed });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, Router.#Brain.RoundKeys, Router.#Brain.RoundLabel);
+          const hasCharacterIds = body.characterIds !== undefined;
+          if (
+            hasCharacterIds &&
+            (
+              !Array.isArray(body.characterIds) ||
+              body.characterIds.length === 0 ||
+              body.characterIds.some((listedId) => typeof listedId !== 'string' || listedId.length === 0) ||
+              new Set(body.characterIds).size !== body.characterIds.length
+            )
+          ) {
+            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.CharacterIdsShape);
+          }
+          const characterIds = hasCharacterIds ? body.characterIds : null;
+          this.#brainRoundService.plan({ campaignId, characterIds });
+
+          await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+            await this.#runSseStream(request, response, async (signal, emit) => {
+              return await this.#brainRoundService.run({
+                campaignId,
+                characterIds,
+                signal,
+                emit: async (eventName, payload) => {
+                  await emit({ event: eventName, data: payload });
+                },
+              });
+            }, { sendTurnDone: false });
+          });
+          return;
+        }
+
         if (segments.length === 5 && segments[3] === 'characters' && segments[4].length > 0) {
           const characterId = segments[4];
           if (method === 'GET') {
@@ -1067,7 +1320,7 @@ export class Router {
             this.#requireIdleCampaign(campaignId);
 
             await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-              await this.#runSseTurnPipeline(request, response, async (signal, emit) => {
+              await this.#runSseStream(request, response, async (signal, emit) => {
                 return await this.#turnEngine.runTurn({
                   campaignId,
                   text: rawText,
@@ -1077,7 +1330,7 @@ export class Router {
                   signal,
                   emit,
                 });
-              });
+              }, { sendTurnDone: true });
             });
             return;
           }
@@ -1100,13 +1353,13 @@ export class Router {
           this.#requireIdleCampaign(campaignId);
 
           await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
-            await this.#runSseTurnPipeline(request, response, async (signal, emit) => {
+            await this.#runSseStream(request, response, async (signal, emit) => {
               return await this.#turnEngine.regenerateLastTurn({
                 campaignId,
                 signal,
                 emit,
               });
-            });
+            }, { sendTurnDone: true });
           });
           return;
         }
@@ -1818,9 +2071,11 @@ export class Router {
    * @param {import('node:http').IncomingMessage} request
    * @param {import('node:http').ServerResponse} response
    * @param {(signal: AbortSignal, emit: (payload: {event: string, data: unknown}) => Promise<void>) => Promise<object>} executor
+   * @param {{sendTurnDone: boolean}} options
    * @returns {Promise<void>}
+   * @throws {TypeError}
    */
-  async #runSseTurnPipeline(request, response, executor) {
+  async #runSseStream(request, response, executor, { sendTurnDone }) {
     const sse = new SseStream({ request, response });
     const requestController = new AbortController();
     this.#activeControllers.add(requestController);
@@ -1864,13 +2119,15 @@ export class Router {
         sse.send(event, data);
       });
 
-      sse.send('done', {
-        userTurn: result.userTurn,
-        assistantTurn: result.assistantTurn,
-        sceneState: result.sceneState,
-        findings,
-        memoryUpdated,
-      });
+      if (sendTurnDone) {
+        sse.send('done', {
+          userTurn: result.userTurn,
+          assistantTurn: result.assistantTurn,
+          sceneState: result.sceneState,
+          findings,
+          memoryUpdated,
+        });
+      }
     } catch (turnError) {
       if (!sse.signal.aborted && !requestController.signal.aborted) {
         const statusCode = this.#mapErrorStatusCode(turnError, 500);

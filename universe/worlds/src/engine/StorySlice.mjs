@@ -6,202 +6,8 @@ import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 
-/**
- * @param {unknown} value
- * @returns {boolean}
- */
-function isPlainObject(value) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
-  }
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-/**
- * @param {object} state
- * @param {{omniscient: boolean, subjectId: string | null}} viewer
- * @param {object} fact
- * @returns {boolean}
- */
-function isFactVisible(state, viewer, fact) {
-  if (viewer.omniscient) {
-    return !fact.hidden;
-  }
-  return ScribeKnowledge.knows(state, viewer.subjectId, fact);
-}
-
-/**
- * @param {object} turn
- * @param {string} characterId
- * @returns {boolean}
- */
-function turnWitnessedBy(turn, characterId) {
-  if (Array.isArray(turn.witnessIds) && turn.witnessIds.includes(characterId)) {
-    return true;
-  }
-  return (
-    Array.isArray(turn.beats) &&
-    turn.beats.some(
-      (beat) =>
-        beat !== null &&
-        typeof beat === 'object' &&
-        Array.isArray(beat.witnessIds) &&
-        beat.witnessIds.includes(characterId),
-    )
-  );
-}
-
-/**
- * @param {string} text
- * @returns {readonly string[]}
- * @throws {TypeError}
- */
-function tokenizePhrase(text) {
-  return ScribeText.words(
-    ScribeText.normaliseName(text.replace(ScribeText.Settings.StrippedMarks, ScribeText.Settings.Space)),
-  );
-}
-
-/**
- * @param {readonly string[]} haystackTokens
- * @param {readonly string[]} needleTokens
- * @returns {boolean}
- */
-function containsTokenPhrase(haystackTokens, needleTokens) {
-  if (needleTokens.length === 0 || haystackTokens.length < needleTokens.length) {
-    return false;
-  }
-  const maxStart = haystackTokens.length - needleTokens.length;
-  for (let startIndex = 0; startIndex <= maxStart; startIndex += 1) {
-    let matched = true;
-    for (let offset = 0; offset < needleTokens.length; offset += 1) {
-      if (haystackTokens[startIndex + offset] !== needleTokens[offset]) {
-        matched = false;
-        break;
-      }
-    }
-    if (matched) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * @param {string} label
- * @param {ReadonlyArray<object>} facts
- * @param {ReadonlyMap<object, string>} formattedTexts
- * @returns {string}
- */
-function formatSubjectLine(label, facts, formattedTexts) {
-  const settings = StorySlice.Settings;
-  const attributeParts = [];
-  const itemParts = [];
-  for (const fact of facts) {
-    const valueText = formattedTexts.get(fact);
-    if (fact.category === settings.BelongingCategory) {
-      itemParts.push(valueText);
-    } else {
-      attributeParts.push(`${fact.category}${settings.ColonSeparator}${valueText}`);
-    }
-  }
-  const prefix = `${settings.BulletPrefix}${label}${settings.ColonSeparator}`;
-  if (attributeParts.length === 0) {
-    const itemsLabel = settings.ItemsPrefix.slice(settings.PipeSeparator.length);
-    return `${prefix}${itemsLabel}${itemParts.join(settings.CommaSeparator)}`;
-  }
-  const attributesJoined = attributeParts.join(settings.SemicolonSeparator);
-  if (itemParts.length === 0) {
-    return `${prefix}${attributesJoined}`;
-  }
-  return `${prefix}${attributesJoined}${settings.ItemsPrefix}${itemParts.join(settings.CommaSeparator)}`;
-}
-
-/**
- * @param {ReadonlyArray<string>} lines
- * @returns {string}
- */
-function wrapLines(lines) {
-  const settings = StorySlice.Settings;
-  if (lines.length === 0) {
-    return settings.EmptyText;
-  }
-  return `${settings.OpenTag}${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}${settings.CloseTag}`;
-}
-
-/**
- * @param {{subjects: ReadonlyArray<object>, factsBySubject: ReadonlyMap<string, ReadonlyArray<object>>, formattedTexts: ReadonlyMap<object, string>, budget: {fits: (usedTokens: number, text: string) => boolean}, usedTokens: number, acceptedLines: string[], heading?: string | null}} options
- * @returns {boolean}
- * @throws {TypeError | RangeError | Error}
- */
-function appendSubjectLines({
-  subjects,
-  factsBySubject,
-  formattedTexts,
-  budget,
-  usedTokens,
-  acceptedLines,
-  heading = null,
-}) {
-  let headingEmitted = heading === null;
-  for (const subject of subjects) {
-    const subjectFacts = factsBySubject.get(subject.id);
-    if (subjectFacts === undefined || subjectFacts.length === 0) {
-      continue;
-    }
-    const pendingHeading = headingEmitted ? [] : [heading];
-    const fullLine = formatSubjectLine(subject.label, subjectFacts, formattedTexts);
-    if (budget.fits(usedTokens, wrapLines([...acceptedLines, ...pendingHeading, fullLine]))) {
-      if (!headingEmitted) {
-        acceptedLines.push(heading);
-        headingEmitted = true;
-      }
-      acceptedLines.push(fullLine);
-      continue;
-    }
-
-    const chosenFacts = [];
-    for (const fact of subjectFacts) {
-      const nextChosen = [...chosenFacts, fact];
-      const candidateLine = formatSubjectLine(subject.label, nextChosen, formattedTexts);
-      if (!budget.fits(usedTokens, wrapLines([...acceptedLines, ...pendingHeading, candidateLine]))) {
-        break;
-      }
-      chosenFacts.push(fact);
-    }
-    if (chosenFacts.length > 0) {
-      if (!headingEmitted) {
-        acceptedLines.push(heading);
-      }
-      acceptedLines.push(formatSubjectLine(subject.label, chosenFacts, formattedTexts));
-    }
-    return true;
-  }
-  return false;
-}
-
-/**
- * @param {{heading: string, lines: ReadonlyArray<string>, budget: {fits: (usedTokens: number, text: string) => boolean}, usedTokens: number, acceptedLines: string[]}} options
- * @returns {boolean}
- * @throws {TypeError | RangeError | Error}
- */
-function appendHeadedLines({ heading, lines, budget, usedTokens, acceptedLines }) {
-  if (lines.length === 0) {
-    return false;
-  }
-  for (let index = 0; index < lines.length; index += 1) {
-    const pending = index === 0 ? [heading, lines[index]] : [lines[index]];
-    if (!budget.fits(usedTokens, wrapLines([...acceptedLines, ...pending]))) {
-      return true;
-    }
-    acceptedLines.push(...pending);
-  }
-  return false;
-}
-
-export const StorySlice = Object.freeze({
-  Settings: Object.freeze({
+export class StorySlice {
+  static Settings = Object.freeze({
     OpenTag: '<story_state>',
     CloseTag: '</story_state>',
     LocationPrefix: 'Location: ',
@@ -224,15 +30,209 @@ export const StorySlice = Object.freeze({
     LineSeparator: '\n',
     EmptyText: '',
     BelongingCategory: 'belonging',
-  }),
+  });
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  static #isPlainObject(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      return false;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  }
+
+  /**
+   * @param {object} state
+   * @param {{omniscient: boolean, subjectId: string | null}} viewer
+   * @param {object} fact
+   * @returns {boolean}
+   */
+  static #isFactVisible(state, viewer, fact) {
+    if (viewer.omniscient) {
+      return !fact.hidden;
+    }
+    return ScribeKnowledge.knows(state, viewer.subjectId, fact);
+  }
+
+  /**
+   * @param {object} turn
+   * @param {string} characterId
+   * @returns {boolean}
+   */
+  static #turnWitnessedBy(turn, characterId) {
+    if (Array.isArray(turn.witnessIds) && turn.witnessIds.includes(characterId)) {
+      return true;
+    }
+    return (
+      Array.isArray(turn.beats) &&
+      turn.beats.some(
+        (beat) =>
+          beat !== null &&
+          typeof beat === 'object' &&
+          Array.isArray(beat.witnessIds) &&
+          beat.witnessIds.includes(characterId),
+      )
+    );
+  }
+
+  /**
+   * @param {string} text
+   * @returns {readonly string[]}
+   * @throws {TypeError}
+   */
+  static #tokenizePhrase(text) {
+    return ScribeText.words(
+      ScribeText.normaliseName(text.replace(ScribeText.Settings.StrippedMarks, ScribeText.Settings.Space)),
+    );
+  }
+
+  /**
+   * @param {readonly string[]} haystackTokens
+   * @param {readonly string[]} needleTokens
+   * @returns {boolean}
+   */
+  static #containsTokenPhrase(haystackTokens, needleTokens) {
+    if (needleTokens.length === 0 || haystackTokens.length < needleTokens.length) {
+      return false;
+    }
+    const maxStart = haystackTokens.length - needleTokens.length;
+    for (let startIndex = 0; startIndex <= maxStart; startIndex += 1) {
+      let matched = true;
+      for (let offset = 0; offset < needleTokens.length; offset += 1) {
+        if (haystackTokens[startIndex + offset] !== needleTokens[offset]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * @param {string} label
+   * @param {ReadonlyArray<object>} facts
+   * @param {ReadonlyMap<object, string>} formattedTexts
+   * @returns {string}
+   */
+  static #formatSubjectLine(label, facts, formattedTexts) {
+    const settings = StorySlice.Settings;
+    const attributeParts = [];
+    const itemParts = [];
+    for (const fact of facts) {
+      const valueText = formattedTexts.get(fact);
+      if (fact.category === settings.BelongingCategory) {
+        itemParts.push(valueText);
+      } else {
+        attributeParts.push(`${fact.category}${settings.ColonSeparator}${valueText}`);
+      }
+    }
+    const prefix = `${settings.BulletPrefix}${label}${settings.ColonSeparator}`;
+    if (attributeParts.length === 0) {
+      const itemsLabel = settings.ItemsPrefix.slice(settings.PipeSeparator.length);
+      return `${prefix}${itemsLabel}${itemParts.join(settings.CommaSeparator)}`;
+    }
+    const attributesJoined = attributeParts.join(settings.SemicolonSeparator);
+    if (itemParts.length === 0) {
+      return `${prefix}${attributesJoined}`;
+    }
+    return `${prefix}${attributesJoined}${settings.ItemsPrefix}${itemParts.join(settings.CommaSeparator)}`;
+  }
+
+  /**
+   * @param {ReadonlyArray<string>} lines
+   * @returns {string}
+   */
+  static #wrapLines(lines) {
+    const settings = StorySlice.Settings;
+    if (lines.length === 0) {
+      return settings.EmptyText;
+    }
+    return `${settings.OpenTag}${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}${settings.CloseTag}`;
+  }
+
+  /**
+   * @param {{subjects: ReadonlyArray<object>, factsBySubject: ReadonlyMap<string, ReadonlyArray<object>>, formattedTexts: ReadonlyMap<object, string>, budget: {fits: (usedTokens: number, text: string) => boolean}, usedTokens: number, acceptedLines: string[], heading?: string | null}} options
+   * @returns {boolean}
+   * @throws {TypeError | RangeError | Error}
+   */
+  static #appendSubjectLines({
+    subjects,
+    factsBySubject,
+    formattedTexts,
+    budget,
+    usedTokens,
+    acceptedLines,
+    heading = null,
+  }) {
+    let headingEmitted = heading === null;
+    for (const subject of subjects) {
+      const subjectFacts = factsBySubject.get(subject.id);
+      if (subjectFacts === undefined || subjectFacts.length === 0) {
+        continue;
+      }
+      const pendingHeading = headingEmitted ? [] : [heading];
+      const fullLine = StorySlice.#formatSubjectLine(subject.label, subjectFacts, formattedTexts);
+      if (budget.fits(usedTokens, StorySlice.#wrapLines([...acceptedLines, ...pendingHeading, fullLine]))) {
+        if (!headingEmitted) {
+          acceptedLines.push(heading);
+          headingEmitted = true;
+        }
+        acceptedLines.push(fullLine);
+        continue;
+      }
+
+      const chosenFacts = [];
+      for (const fact of subjectFacts) {
+        const nextChosen = [...chosenFacts, fact];
+        const candidateLine = StorySlice.#formatSubjectLine(subject.label, nextChosen, formattedTexts);
+        if (!budget.fits(usedTokens, StorySlice.#wrapLines([...acceptedLines, ...pendingHeading, candidateLine]))) {
+          break;
+        }
+        chosenFacts.push(fact);
+      }
+      if (chosenFacts.length > 0) {
+        if (!headingEmitted) {
+          acceptedLines.push(heading);
+        }
+        acceptedLines.push(StorySlice.#formatSubjectLine(subject.label, chosenFacts, formattedTexts));
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * @param {{heading: string, lines: ReadonlyArray<string>, budget: {fits: (usedTokens: number, text: string) => boolean}, usedTokens: number, acceptedLines: string[]}} options
+   * @returns {boolean}
+   * @throws {TypeError | RangeError | Error}
+   */
+  static #appendHeadedLines({ heading, lines, budget, usedTokens, acceptedLines }) {
+    if (lines.length === 0) {
+      return false;
+    }
+    for (let index = 0; index < lines.length; index += 1) {
+      const pending = index === 0 ? [heading, lines[index]] : [lines[index]];
+      if (!budget.fits(usedTokens, StorySlice.#wrapLines([...acceptedLines, ...pending]))) {
+        return true;
+      }
+      acceptedLines.push(...pending);
+    }
+    return false;
+  }
 
   /**
    * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null}} [options]
    * @returns {Readonly<{text: string, tokens: number}>}
    * @throws {TypeError | RangeError | Error}
    */
-  build(options = {}) {
-    if (!isPlainObject(options)) {
+  static build(options = {}) {
+    if (!StorySlice.#isPlainObject(options)) {
       throw new TypeError('StorySlice options must be a plain object.');
     }
 
@@ -251,7 +251,7 @@ export const StorySlice = Object.freeze({
     } = options;
 
     if (
-      !isPlainObject(state) ||
+      !StorySlice.#isPlainObject(state) ||
       !Array.isArray(state.subjects) ||
       !Array.isArray(state.facts) ||
       !Array.isArray(state.threads) ||
@@ -259,7 +259,7 @@ export const StorySlice = Object.freeze({
     ) {
       throw new TypeError('state must be a plain object with subjects, facts, threads, and scenes arrays.');
     }
-    if (!isPlainObject(viewer)) {
+    if (!StorySlice.#isPlainObject(viewer)) {
       throw new TypeError('viewer must be a plain object.');
     }
     if (typeof viewer.omniscient !== 'boolean') {
@@ -286,7 +286,7 @@ export const StorySlice = Object.freeze({
       }
     }
     if (scene !== null) {
-      if (!isPlainObject(scene)) {
+      if (!StorySlice.#isPlainObject(scene)) {
         throw new TypeError('scene must be a plain object.');
       }
       if (typeof scene.location !== 'string') {
@@ -345,7 +345,7 @@ export const StorySlice = Object.freeze({
     if (turnsById !== null) {
       if (turnsById instanceof Map) {
         turnsMap = turnsById;
-      } else if (isPlainObject(turnsById)) {
+      } else if (StorySlice.#isPlainObject(turnsById)) {
         turnsMap = new Map(Object.entries(turnsById));
       } else {
         throw new TypeError('turnsById must be null, a Map, or a plain object.');
@@ -428,8 +428,8 @@ export const StorySlice = Object.freeze({
 
     const acceptedLines = [];
     for (const headerLine of section1Lines) {
-      if (!budget.fits(usedTokens, wrapLines([...acceptedLines, headerLine]))) {
-        const stoppedText = wrapLines(acceptedLines);
+      if (!budget.fits(usedTokens, StorySlice.#wrapLines([...acceptedLines, headerLine]))) {
+        const stoppedText = StorySlice.#wrapLines(acceptedLines);
         return Object.freeze({ text: stoppedText, tokens: budget.estimate(stoppedText) });
       }
       acceptedLines.push(headerLine);
@@ -438,7 +438,7 @@ export const StorySlice = Object.freeze({
     const activeIndexed = [];
     for (let index = 0; index < state.facts.length; index += 1) {
       const fact = state.facts[index];
-      if (fact.status === ScribeReplay.Status.InForce && isFactVisible(state, effectiveViewer, fact)) {
+      if (fact.status === ScribeReplay.Status.InForce && StorySlice.#isFactVisible(state, effectiveViewer, fact)) {
         const isRuling =
           fact.pinned === true ||
           fact.made === true ||
@@ -505,7 +505,7 @@ export const StorySlice = Object.freeze({
           const candidateSlot = fact.pinned === true
             ? ScribeReplay.decisionBase(state, normalizedCandidate)
             : ScribeReplay.decisionField(state, normalizedCandidate);
-          if (candidateSlot !== currentSlot || !isFactVisible(state, effectiveViewer, candidate)) {
+          if (candidateSlot !== currentSlot || !StorySlice.#isFactVisible(state, effectiveViewer, candidate)) {
             continue;
           }
           const candidateText = CharacterCard.requestValue(ScribeCategory.displayValue(candidate));
@@ -546,7 +546,7 @@ export const StorySlice = Object.freeze({
         if (viewerFacts !== undefined && viewerFacts.length > 0) {
           renderedViewerInSection2 = true;
           if (
-            appendSubjectLines({
+            StorySlice.#appendSubjectLines({
               subjects: [viewerSubject],
               factsBySubject,
               formattedTexts,
@@ -555,7 +555,7 @@ export const StorySlice = Object.freeze({
               acceptedLines,
             })
           ) {
-            const stoppedText = wrapLines(acceptedLines);
+            const stoppedText = StorySlice.#wrapLines(acceptedLines);
             return Object.freeze({ text: stoppedText, tokens: budget.estimate(stoppedText) });
           }
         }
@@ -566,7 +566,7 @@ export const StorySlice = Object.freeze({
       return !(renderedViewerInSection2 && subject.id === viewerSurvivor);
     });
     if (
-      appendSubjectLines({
+      StorySlice.#appendSubjectLines({
         subjects: section3Subjects,
         factsBySubject,
         formattedTexts,
@@ -575,7 +575,7 @@ export const StorySlice = Object.freeze({
         acceptedLines,
       })
     ) {
-      const stoppedText = wrapLines(acceptedLines);
+      const stoppedText = StorySlice.#wrapLines(acceptedLines);
       return Object.freeze({ text: stoppedText, tokens: budget.estimate(stoppedText) });
     }
 
@@ -602,7 +602,7 @@ export const StorySlice = Object.freeze({
               aliasTurn !== undefined &&
               aliasTurn !== null &&
               typeof aliasTurn === 'object' &&
-              !turnWitnessedBy(aliasTurn, trimmedCharacterId)
+              !StorySlice.#turnWitnessedBy(aliasTurn, trimmedCharacterId)
             ) {
               aliasVisible = false;
             }
@@ -676,7 +676,7 @@ export const StorySlice = Object.freeze({
       const subjectAkaFacts = akaFactsBySurvivor.get(subject.id);
       if (subjectAkaFacts !== undefined) {
         for (const akaFact of subjectAkaFacts) {
-          const visible = isFactVisible(state, effectiveViewer, akaFact);
+          const visible = StorySlice.#isFactVisible(state, effectiveViewer, akaFact);
           const normalized = typeof akaFact.text === 'string'
             ? ScribeText.normaliseName(akaFact.text)
             : settings.EmptyText;
@@ -807,7 +807,7 @@ export const StorySlice = Object.freeze({
     }
 
     if (
-      appendHeadedLines({
+      StorySlice.#appendHeadedLines({
         heading: settings.RelationsHeading,
         lines: relationLines,
         budget,
@@ -815,7 +815,7 @@ export const StorySlice = Object.freeze({
         acceptedLines,
       })
     ) {
-      const stoppedText = wrapLines(acceptedLines);
+      const stoppedText = StorySlice.#wrapLines(acceptedLines);
       return Object.freeze({ text: stoppedText, tokens: budget.estimate(stoppedText) });
     }
 
@@ -828,7 +828,7 @@ export const StorySlice = Object.freeze({
       const visibleNames = visibleNamesBySubject.get(subjectId);
       if (visibleNames !== undefined) {
         for (const rawName of visibleNames) {
-          const phraseTokens = tokenizePhrase(rawName);
+          const phraseTokens = StorySlice.#tokenizePhrase(rawName);
           if (phraseTokens.length > 0) {
             touchedTokenPhrases.push(phraseTokens);
           }
@@ -857,7 +857,7 @@ export const StorySlice = Object.freeze({
         const openingTurn = turnsMap.get(thread.cite);
         if (openingTurn !== undefined && openingTurn !== null && typeof openingTurn === 'object') {
           resolvedByTurn = true;
-          if (turnWitnessedBy(openingTurn, trimmedCharacterId)) {
+          if (StorySlice.#turnWitnessedBy(openingTurn, trimmedCharacterId)) {
             isVisible = true;
           }
         }
@@ -887,8 +887,8 @@ export const StorySlice = Object.freeze({
         typeof thread.subject === 'string' &&
         touchedSubjectIds.has(ScribeKnowledge.survivor(state, thread.subject));
       if (!touches && typeof thread.text === 'string') {
-        const threadTokens = tokenizePhrase(thread.text);
-        touches = touchedTokenPhrases.some((phraseTokens) => containsTokenPhrase(threadTokens, phraseTokens));
+        const threadTokens = StorySlice.#tokenizePhrase(thread.text);
+        touches = touchedTokenPhrases.some((phraseTokens) => StorySlice.#containsTokenPhrase(threadTokens, phraseTokens));
       }
       if (touches) {
         const isPriority =
@@ -913,7 +913,7 @@ export const StorySlice = Object.freeze({
       ({ thread }) => `${settings.BulletPrefix}${CharacterCard.requestValue(thread.text)}`,
     );
     if (
-      appendHeadedLines({
+      StorySlice.#appendHeadedLines({
         heading: settings.OpenThreadsHeading,
         lines: threadLines,
         budget,
@@ -921,7 +921,7 @@ export const StorySlice = Object.freeze({
         acceptedLines,
       })
     ) {
-      const stoppedText = wrapLines(acceptedLines);
+      const stoppedText = StorySlice.#wrapLines(acceptedLines);
       return Object.freeze({ text: stoppedText, tokens: budget.estimate(stoppedText) });
     }
 
@@ -929,7 +929,7 @@ export const StorySlice = Object.freeze({
     if (!effectiveViewer.omniscient && viewerSurvivor !== null) {
       coveredIds.add(viewerSurvivor);
     }
-    const namedTokens = tokenizePhrase(namedText);
+    const namedTokens = StorySlice.#tokenizePhrase(namedText);
     const namedMatchedSubjects = [];
     if (namedTokens.length > 0) {
       for (const subject of survivingSubjects) {
@@ -941,8 +941,8 @@ export const StorySlice = Object.freeze({
           continue;
         }
         const matchesName = visibleNamesBySubject.get(subject.id).some((rawName) => {
-          const phraseTokens = tokenizePhrase(rawName);
-          return phraseTokens.length > 0 && containsTokenPhrase(namedTokens, phraseTokens);
+          const phraseTokens = StorySlice.#tokenizePhrase(rawName);
+          return phraseTokens.length > 0 && StorySlice.#containsTokenPhrase(namedTokens, phraseTokens);
         });
         if (matchesName) {
           namedMatchedSubjects.push(subject);
@@ -950,7 +950,7 @@ export const StorySlice = Object.freeze({
       }
     }
 
-    appendSubjectLines({
+    StorySlice.#appendSubjectLines({
       subjects: namedMatchedSubjects,
       factsBySubject,
       formattedTexts,
@@ -960,7 +960,11 @@ export const StorySlice = Object.freeze({
       heading: settings.KnownFactsHeading,
     });
 
-    const finalText = wrapLines(acceptedLines);
+    const finalText = StorySlice.#wrapLines(acceptedLines);
     return Object.freeze({ text: finalText, tokens: budget.estimate(finalText) });
-  },
-});
+  }
+
+  static {
+    Object.freeze(this);
+  }
+}

@@ -1,16 +1,7 @@
-const AUTHOR_VALUES = Object.freeze({
+export const EntryAuthor = Object.freeze({
   Operator: 'operator',
   Round: 'round',
-});
-
-const AUTHOR_LABELS = Object.freeze({
-  [AUTHOR_VALUES.Operator]: 'You',
-  [AUTHOR_VALUES.Round]: 'Brain',
-});
-
-export const EntryAuthor = Object.freeze({
-  ...AUTHOR_VALUES,
-  AllValues: Object.freeze(Object.values(AUTHOR_VALUES)),
+  AllValues: Object.freeze(['operator', 'round']),
 
   /**
    * @param {string} value
@@ -18,9 +9,16 @@ export const EntryAuthor = Object.freeze({
    * @throws {RangeError}
    */
   label(value) {
-    if (typeof value !== 'string' || !Object.hasOwn(AUTHOR_LABELS, value)) {
-      throw new RangeError(`Unknown EntryAuthor: ${String(value)}`);
+    switch (value) {
+      case 'operator': {
+        return 'You';
+      }
+      case 'round': {
+        return 'Brain';
+      }
+      default: {
+        throw new RangeError(`Unknown EntryAuthor: ${String(value)}`);
+      }
     }
-    return AUTHOR_LABELS[value];
   },
 });

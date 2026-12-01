@@ -18,10 +18,10 @@ import { RequestBudget } from './RequestBudget.mjs';
 import { StorySlice } from './StorySlice.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
 
-const FAILED_INFIX = ' failed: ';
-const EMPTY_NARRATION_SUFFIX = ' returned an empty narration.';
-
 export class TurnEngine {
+  static #FailedInfix = ' failed: ';
+  static #EmptyNarrationSuffix = ' returned an empty narration.';
+
   static Settings = Object.freeze({
     Phase: Object.freeze({
       Directing: 'directing',
@@ -49,9 +49,9 @@ export class TurnEngine {
     ZeroBoxesMessage: 'Turn produced zero non-empty boxes.',
     ZeroBoxesSeparator: ' ',
     ReasonSeparator: ' | ',
-    NarratorFailedPrefix: `${SpeakerType.label(SpeakerType.Narrator)}${FAILED_INFIX}`,
-    NarratorEmptyText: `${SpeakerType.label(SpeakerType.Narrator)}${EMPTY_NARRATION_SUFFIX}`,
-    FailedInfix: FAILED_INFIX,
+    NarratorFailedPrefix: `${SpeakerType.label(SpeakerType.Narrator)}${TurnEngine.#FailedInfix}`,
+    NarratorEmptyText: `${SpeakerType.label(SpeakerType.Narrator)}${TurnEngine.#EmptyNarrationSuffix}`,
+    FailedInfix: TurnEngine.#FailedInfix,
     EmptyReplySuffix: ' returned an empty reply.',
     AbortName: 'AbortError',
     AbortMessage: 'Turn aborted',

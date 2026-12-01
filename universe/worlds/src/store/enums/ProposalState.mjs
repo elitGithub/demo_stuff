@@ -1,18 +1,8 @@
-const STATE_VALUES = Object.freeze({
+export const ProposalState = Object.freeze({
   Pending: 'pending',
   Accepted: 'accepted',
   Dropped: 'dropped',
-});
-
-const STATE_LABELS = Object.freeze({
-  [STATE_VALUES.Pending]: 'Pending',
-  [STATE_VALUES.Accepted]: 'Accepted',
-  [STATE_VALUES.Dropped]: 'Dropped',
-});
-
-export const ProposalState = Object.freeze({
-  ...STATE_VALUES,
-  AllValues: Object.freeze(Object.values(STATE_VALUES)),
+  AllValues: Object.freeze(['pending', 'accepted', 'dropped']),
 
   /**
    * @param {string} value
@@ -20,9 +10,19 @@ export const ProposalState = Object.freeze({
    * @throws {RangeError}
    */
   label(value) {
-    if (typeof value !== 'string' || !Object.hasOwn(STATE_LABELS, value)) {
-      throw new RangeError(`Unknown ProposalState: ${String(value)}`);
+    switch (value) {
+      case 'pending': {
+        return 'Pending';
+      }
+      case 'accepted': {
+        return 'Accepted';
+      }
+      case 'dropped': {
+        return 'Dropped';
+      }
+      default: {
+        throw new RangeError(`Unknown ProposalState: ${String(value)}`);
+      }
     }
-    return STATE_LABELS[value];
   },
 });

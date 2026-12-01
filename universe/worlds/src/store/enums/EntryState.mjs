@@ -1,18 +1,8 @@
-const STATE_VALUES = Object.freeze({
+export const EntryState = Object.freeze({
   Current: 'current',
   Replaced: 'replaced',
   Retired: 'retired',
-});
-
-const STATE_LABELS = Object.freeze({
-  [STATE_VALUES.Current]: 'Current',
-  [STATE_VALUES.Replaced]: 'Replaced',
-  [STATE_VALUES.Retired]: 'Retired',
-});
-
-export const EntryState = Object.freeze({
-  ...STATE_VALUES,
-  AllValues: Object.freeze(Object.values(STATE_VALUES)),
+  AllValues: Object.freeze(['current', 'replaced', 'retired']),
 
   /**
    * @param {string} value
@@ -20,9 +10,19 @@ export const EntryState = Object.freeze({
    * @throws {RangeError}
    */
   label(value) {
-    if (typeof value !== 'string' || !Object.hasOwn(STATE_LABELS, value)) {
-      throw new RangeError(`Unknown EntryState: ${String(value)}`);
+    switch (value) {
+      case 'current': {
+        return 'Current';
+      }
+      case 'replaced': {
+        return 'Replaced';
+      }
+      case 'retired': {
+        return 'Retired';
+      }
+      default: {
+        throw new RangeError(`Unknown EntryState: ${String(value)}`);
+      }
     }
-    return STATE_LABELS[value];
   },
 });

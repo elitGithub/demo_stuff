@@ -12,6 +12,21 @@ export class WorldsApi {
     History: 'history',
   });
 
+  static Brain = Object.freeze({
+    Segment: 'brain',
+    Characters: 'characters',
+    Summaries: 'summaries',
+    Proposals: 'proposals',
+    Accept: 'accept',
+    Drop: 'drop',
+    AcceptAll: 'accept-all',
+    Review: 'review',
+    Rounds: 'rounds',
+    DefaultLimit: 25,
+    LimitParam: 'limit',
+    AfterParam: 'after',
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -587,6 +602,171 @@ export class WorldsApi {
    */
   #entriesPath(campaignId, characterId) {
     return `/api/campaigns/${encodeURIComponent(campaignId)}/characters/${encodeURIComponent(characterId)}/${WorldsApi.Entries.Segment}`;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{covered: number, pending: number, needsReview: number, running: boolean, modelConfigured: boolean, lastRound: object | null}>}
+   * @throws {Error}
+   */
+  async getBrainStatus(campaignId, { signal = null } = {}) {
+    return await this.#requestJson('GET', this.#brainPath(campaignId), { signal });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listBrainCharacters(
+    campaignId,
+    { limit = WorldsApi.Brain.DefaultLimit, after = null, signal = null } = {},
+  ) {
+    const params = new URLSearchParams({ [WorldsApi.Brain.LimitParam]: String(limit) });
+    if (typeof after === 'string' && after.length > 0) {
+      params.set(WorldsApi.Brain.AfterParam, after);
+    }
+    return await this.#requestJson(
+      'GET',
+      `${this.#brainPath(campaignId)}/${WorldsApi.Brain.Characters}?${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listBrainSummaries(
+    campaignId,
+    characterId,
+    { limit = WorldsApi.Brain.DefaultLimit, after = null, signal = null } = {},
+  ) {
+    const params = new URLSearchParams({ [WorldsApi.Brain.LimitParam]: String(limit) });
+    if (typeof after === 'string' && after.length > 0) {
+      params.set(WorldsApi.Brain.AfterParam, after);
+    }
+    return await this.#requestJson(
+      'GET',
+      `${this.#brainPath(campaignId)}/${WorldsApi.Brain.Characters}/${encodeURIComponent(characterId)}/${WorldsApi.Brain.Summaries}?${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listBrainProposals(
+    campaignId,
+    { limit = WorldsApi.Brain.DefaultLimit, after = null, signal = null } = {},
+  ) {
+    const params = new URLSearchParams({ [WorldsApi.Brain.LimitParam]: String(limit) });
+    if (typeof after === 'string' && after.length > 0) {
+      params.set(WorldsApi.Brain.AfterParam, after);
+    }
+    return await this.#requestJson(
+      'GET',
+      `${this.#brainPath(campaignId)}/${WorldsApi.Brain.Proposals}?${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} proposalId
+   * @param {{text?: string}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{proposal: object, entry: object | null}>}
+   * @throws {Error}
+   */
+  async acceptBrainProposal(campaignId, proposalId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      `${this.#brainPath(campaignId)}/${WorldsApi.Brain.Proposals}/${encodeURIComponent(proposalId)}/${WorldsApi.Brain.Accept}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} proposalId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async dropBrainProposal(campaignId, proposalId, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      `${this.#brainPath(campaignId)}/${WorldsApi.Brain.Proposals}/${encodeURIComponent(proposalId)}/${WorldsApi.Brain.Drop}`,
+      { body: {}, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{characterId?: string}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{accepted: number, skipped: number}>}
+   * @throws {Error}
+   */
+  async acceptAllBrainProposals(campaignId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      `${this.#brainPath(campaignId)}/${WorldsApi.Brain.Proposals}/${WorldsApi.Brain.AcceptAll}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   * @throws {Error}
+   */
+  async listBrainReview(
+    campaignId,
+    { limit = WorldsApi.Brain.DefaultLimit, after = null, signal = null } = {},
+  ) {
+    const params = new URLSearchParams({ [WorldsApi.Brain.LimitParam]: String(limit) });
+    if (typeof after === 'string' && after.length > 0) {
+      params.set(WorldsApi.Brain.AfterParam, after);
+    }
+    return await this.#requestJson(
+      'GET',
+      `${this.#brainPath(campaignId)}/${WorldsApi.Brain.Review}?${params.toString()}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{characterIds?: Array<string>}} payload
+   * @param {{onEvent: (payload: {event: string, data: unknown}) => void | Promise<void>, signal?: AbortSignal | null}} options
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async runBrainRound(campaignId, payload, { onEvent, signal = null } = {}) {
+    await this.#openSse('POST', `${this.#brainPath(campaignId)}/${WorldsApi.Brain.Rounds}`, {
+      body: payload,
+      onEvent,
+      signal,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {string}
+   */
+  #brainPath(campaignId) {
+    return `/api/campaigns/${encodeURIComponent(campaignId)}/${WorldsApi.Brain.Segment}`;
   }
 
   /**

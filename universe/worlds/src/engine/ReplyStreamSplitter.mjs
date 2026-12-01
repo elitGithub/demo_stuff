@@ -1,95 +1,13 @@
-const TAG_SCAN_KIND = Object.freeze({
-  None: 'none',
-  OutsideOpen: 'outside_open',
-  HiddenOpen: 'hidden_open',
-  HiddenClose: 'hidden_close',
-  VisibleHiddenOpen: 'visible_hidden_open',
-  VisibleClose: 'visible_close',
-});
-
-/**
- * @param {string} boundaryChar
- * @returns {boolean}
- */
-function isTagBoundaryChar(boundaryChar) {
-  const settings = ReplyStreamSplitter.Settings;
-  return (
-    settings.WhitespacePattern.test(boundaryChar) ||
-    boundaryChar === settings.Slash ||
-    boundaryChar === settings.CloseBracket
-  );
-}
-
-/**
- * @param {unknown} rawTagName
- * @param {string} fieldName
- * @returns {string}
- * @throws {TypeError | RangeError}
- */
-function validateTagName(rawTagName, fieldName) {
-  if (typeof rawTagName !== 'string') {
-    throw new TypeError(`${fieldName} must be a string.`);
-  }
-  if (!ReplyStreamSplitter.Settings.TagNamePattern.test(rawTagName)) {
-    throw new RangeError(`Invalid ${fieldName}: ${rawTagName}`);
-  }
-  return rawTagName.toLowerCase();
-}
-
-/**
- * @param {string} text
- * @param {number} startIndex
- * @returns {number}
- */
-function readTagNameEnd(text, startIndex) {
-  const charPattern = ReplyStreamSplitter.Settings.TagNameCharPattern;
-  let index = startIndex;
-  while (index < text.length && charPattern.test(text[index])) {
-    index += 1;
-  }
-  return index;
-}
-
-/**
- * @param {string} buffer
- * @param {number} nameEnd
- * @param {number} startIndex
- * @param {string | null} activeQuote
- * @returns {{found: true, tagEnd: number, selfClosing: boolean} | {found: false, scanIndex: number, quote: string | null}}
- */
-function scanOpeningTagEnd(buffer, nameEnd, startIndex, activeQuote) {
-  const settings = ReplyStreamSplitter.Settings;
-  let index = startIndex;
-  let quote = activeQuote;
-
-  while (index < buffer.length) {
-    if (quote !== null) {
-      const closeQuote = buffer.indexOf(quote, index);
-      if (closeQuote === -1) {
-        return { found: false, scanIndex: buffer.length, quote };
-      }
-      quote = null;
-      index = closeQuote + 1;
-      continue;
-    }
-
-    const currentChar = buffer[index];
-    if (currentChar === settings.DoubleQuote || currentChar === settings.SingleQuote) {
-      quote = currentChar;
-      index += 1;
-      continue;
-    }
-    if (currentChar === settings.CloseBracket) {
-      const selfClosing = index - 1 >= nameEnd && buffer[index - 1] === settings.Slash;
-      return { found: true, tagEnd: index + 1, selfClosing };
-    }
-    index += 1;
-  }
-
-  return { found: false, scanIndex: buffer.length, quote };
-}
-
 export class ReplyStreamSplitter {
+  static #TagScanKind = Object.freeze({
+    None: 'none',
+    OutsideOpen: 'outside_open',
+    HiddenOpen: 'hidden_open',
+    HiddenClose: 'hidden_close',
+    VisibleHiddenOpen: 'visible_hidden_open',
+    VisibleClose: 'visible_close',
+  });
+
   static Settings = Object.freeze({
     TagNamePattern: /^[A-Za-z][A-Za-z0-9_-]*$/,
     WhitespacePattern: /^\s$/,
@@ -108,7 +26,89 @@ export class ReplyStreamSplitter {
     EmptyText: '',
   });
 
-  #raw = ReplyStreamSplitter.Settings.EmptyText;
+  /**
+   * @param {string} boundaryChar
+   * @returns {boolean}
+   */
+  static #isTagBoundaryChar(boundaryChar) {
+    const settings = ReplyStreamSplitter.Settings;
+    return (
+      settings.WhitespacePattern.test(boundaryChar) ||
+      boundaryChar === settings.Slash ||
+      boundaryChar === settings.CloseBracket
+    );
+  }
+
+  /**
+   * @param {unknown} rawTagName
+   * @param {string} fieldName
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static #validateTagName(rawTagName, fieldName) {
+    if (typeof rawTagName !== 'string') {
+      throw new TypeError(`${fieldName} must be a string.`);
+    }
+    if (!ReplyStreamSplitter.Settings.TagNamePattern.test(rawTagName)) {
+      throw new RangeError(`Invalid ${fieldName}: ${rawTagName}`);
+    }
+    return rawTagName.toLowerCase();
+  }
+
+  /**
+   * @param {string} text
+   * @param {number} startIndex
+   * @returns {number}
+   */
+  static #readTagNameEnd(text, startIndex) {
+    const charPattern = ReplyStreamSplitter.Settings.TagNameCharPattern;
+    let index = startIndex;
+    while (index < text.length && charPattern.test(text[index])) {
+      index += 1;
+    }
+    return index;
+  }
+
+  /**
+   * @param {string} buffer
+   * @param {number} nameEnd
+   * @param {number} startIndex
+   * @param {string | null} activeQuote
+   * @returns {{found: true, tagEnd: number, selfClosing: boolean} | {found: false, scanIndex: number, quote: string | null}}
+   */
+  static #scanOpeningTagEnd(buffer, nameEnd, startIndex, activeQuote) {
+    const settings = ReplyStreamSplitter.Settings;
+    let index = startIndex;
+    let quote = activeQuote;
+
+    while (index < buffer.length) {
+      if (quote !== null) {
+        const closeQuote = buffer.indexOf(quote, index);
+        if (closeQuote === -1) {
+          return { found: false, scanIndex: buffer.length, quote };
+        }
+        quote = null;
+        index = closeQuote + 1;
+        continue;
+      }
+
+      const currentChar = buffer[index];
+      if (currentChar === settings.DoubleQuote || currentChar === settings.SingleQuote) {
+        quote = currentChar;
+        index += 1;
+        continue;
+      }
+      if (currentChar === settings.CloseBracket) {
+        const selfClosing = index - 1 >= nameEnd && buffer[index - 1] === settings.Slash;
+        return { found: true, tagEnd: index + 1, selfClosing };
+      }
+      index += 1;
+    }
+
+    return { found: false, scanIndex: buffer.length, quote };
+  }
+
+  #raw =ReplyStreamSplitter.Settings.EmptyText;
   #visible = ReplyStreamSplitter.Settings.EmptyText;
   #buffer = ReplyStreamSplitter.Settings.EmptyText;
   #state = ReplyStreamSplitter.Settings.State.Outside;
@@ -119,7 +119,7 @@ export class ReplyStreamSplitter {
   #allTargetTags;
   #activeHiddenTag = null;
   #hiddenDepth = 0;
-  #tagScanKind = TAG_SCAN_KIND.None;
+  #tagScanKind = ReplyStreamSplitter.#TagScanKind.None;
   #tagScanIndex = 0;
   #tagNameEnd = 0;
   #tagMatchedName = null;
@@ -140,7 +140,7 @@ export class ReplyStreamSplitter {
     }
 
     const { visibleTag, hiddenTags = [] } = options;
-    this.#visibleTagLower = validateTagName(visibleTag, 'visibleTag');
+    this.#visibleTagLower = ReplyStreamSplitter.#validateTagName(visibleTag, 'visibleTag');
 
     if (!Array.isArray(hiddenTags)) {
       throw new TypeError('hiddenTags must be an array.');
@@ -148,7 +148,7 @@ export class ReplyStreamSplitter {
 
     const hiddenSet = new Set();
     for (const rawHiddenTag of hiddenTags) {
-      const lowerHidden = validateTagName(rawHiddenTag, 'hiddenTags entry');
+      const lowerHidden = ReplyStreamSplitter.#validateTagName(rawHiddenTag, 'hiddenTags entry');
       if (lowerHidden !== this.#visibleTagLower) {
         hiddenSet.add(lowerHidden);
       }
@@ -181,8 +181,8 @@ export class ReplyStreamSplitter {
 
     while (cursor < this.#buffer.length) {
       if (this.#state === settings.State.Outside) {
-        if (this.#tagScanKind === TAG_SCAN_KIND.OutsideOpen) {
-          const scanResult = scanOpeningTagEnd(this.#buffer, this.#tagNameEnd, this.#tagScanIndex, this.#tagQuote);
+        if (this.#tagScanKind === ReplyStreamSplitter.#TagScanKind.OutsideOpen) {
+          const scanResult = ReplyStreamSplitter.#scanOpeningTagEnd(this.#buffer, this.#tagNameEnd, this.#tagScanIndex, this.#tagQuote);
           if (!scanResult.found) {
             this.#tagScanIndex = scanResult.scanIndex;
             this.#tagQuote = scanResult.quote;
@@ -216,7 +216,7 @@ export class ReplyStreamSplitter {
           break;
         }
 
-        const nameEnd = readTagNameEnd(this.#buffer, afterOpen);
+        const nameEnd = ReplyStreamSplitter.#readTagNameEnd(this.#buffer, afterOpen);
         if (nameEnd === afterOpen) {
           cursor = afterOpen;
           continue;
@@ -238,7 +238,7 @@ export class ReplyStreamSplitter {
           continue;
         }
 
-        if (!isTagBoundaryChar(this.#buffer[nameEnd])) {
+        if (!ReplyStreamSplitter.#isTagBoundaryChar(this.#buffer[nameEnd])) {
           cursor = nameEnd;
           continue;
         }
@@ -248,7 +248,7 @@ export class ReplyStreamSplitter {
           this.#buffer = this.#buffer.slice(cursor);
           cursor = 0;
         }
-        this.#tagScanKind = TAG_SCAN_KIND.OutsideOpen;
+        this.#tagScanKind = ReplyStreamSplitter.#TagScanKind.OutsideOpen;
         this.#tagScanIndex = relativeNameEnd;
         this.#tagNameEnd = relativeNameEnd;
         this.#tagMatchedName = candidateLower;
@@ -257,8 +257,8 @@ export class ReplyStreamSplitter {
       }
 
       if (this.#state === settings.State.Hidden) {
-        if (this.#tagScanKind === TAG_SCAN_KIND.HiddenOpen) {
-          const scanResult = scanOpeningTagEnd(this.#buffer, this.#tagNameEnd, this.#tagScanIndex, this.#tagQuote);
+        if (this.#tagScanKind === ReplyStreamSplitter.#TagScanKind.HiddenOpen) {
+          const scanResult = ReplyStreamSplitter.#scanOpeningTagEnd(this.#buffer, this.#tagNameEnd, this.#tagScanIndex, this.#tagQuote);
           if (!scanResult.found) {
             this.#tagScanIndex = scanResult.scanIndex;
             this.#tagQuote = scanResult.quote;
@@ -272,7 +272,7 @@ export class ReplyStreamSplitter {
           continue;
         }
 
-        if (this.#tagScanKind === TAG_SCAN_KIND.HiddenClose) {
+        if (this.#tagScanKind === ReplyStreamSplitter.#TagScanKind.HiddenClose) {
           let closePos = this.#tagScanIndex;
           while (closePos < this.#buffer.length && settings.WhitespacePattern.test(this.#buffer[closePos])) {
             closePos += 1;
@@ -314,7 +314,7 @@ export class ReplyStreamSplitter {
           if (nameStart >= this.#buffer.length) {
             break;
           }
-          const nameEnd = readTagNameEnd(this.#buffer, nameStart);
+          const nameEnd = ReplyStreamSplitter.#readTagNameEnd(this.#buffer, nameStart);
           if (nameEnd === nameStart) {
             cursor = nameStart;
             continue;
@@ -336,13 +336,13 @@ export class ReplyStreamSplitter {
             this.#buffer = this.#buffer.slice(cursor);
             cursor = 0;
           }
-          this.#tagScanKind = TAG_SCAN_KIND.HiddenClose;
+          this.#tagScanKind = ReplyStreamSplitter.#TagScanKind.HiddenClose;
           this.#tagScanIndex = relativeNameEnd;
           this.#tagNameEnd = relativeNameEnd;
           continue;
         }
 
-        const nameEnd = readTagNameEnd(this.#buffer, afterOpen);
+        const nameEnd = ReplyStreamSplitter.#readTagNameEnd(this.#buffer, afterOpen);
         if (nameEnd === afterOpen) {
           cursor = afterOpen;
           continue;
@@ -359,7 +359,7 @@ export class ReplyStreamSplitter {
           cursor = nameEnd;
           continue;
         }
-        if (!isTagBoundaryChar(this.#buffer[nameEnd])) {
+        if (!ReplyStreamSplitter.#isTagBoundaryChar(this.#buffer[nameEnd])) {
           cursor = nameEnd;
           continue;
         }
@@ -368,15 +368,15 @@ export class ReplyStreamSplitter {
           this.#buffer = this.#buffer.slice(cursor);
           cursor = 0;
         }
-        this.#tagScanKind = TAG_SCAN_KIND.HiddenOpen;
+        this.#tagScanKind = ReplyStreamSplitter.#TagScanKind.HiddenOpen;
         this.#tagScanIndex = relativeNameEnd;
         this.#tagNameEnd = relativeNameEnd;
         this.#tagQuote = null;
         continue;
       }
 
-      if (this.#tagScanKind === TAG_SCAN_KIND.VisibleHiddenOpen) {
-        const scanResult = scanOpeningTagEnd(this.#buffer, this.#tagNameEnd, this.#tagScanIndex, this.#tagQuote);
+      if (this.#tagScanKind === ReplyStreamSplitter.#TagScanKind.VisibleHiddenOpen) {
+        const scanResult = ReplyStreamSplitter.#scanOpeningTagEnd(this.#buffer, this.#tagNameEnd, this.#tagScanIndex, this.#tagQuote);
         if (!scanResult.found) {
           this.#tagScanIndex = scanResult.scanIndex;
           this.#tagQuote = scanResult.quote;
@@ -394,7 +394,7 @@ export class ReplyStreamSplitter {
         continue;
       }
 
-      if (this.#tagScanKind === TAG_SCAN_KIND.VisibleClose) {
+      if (this.#tagScanKind === ReplyStreamSplitter.#TagScanKind.VisibleClose) {
         let closePos = this.#tagScanIndex;
         while (closePos < this.#buffer.length && settings.WhitespacePattern.test(this.#buffer[closePos])) {
           closePos += 1;
@@ -437,7 +437,7 @@ export class ReplyStreamSplitter {
       }
       if (this.#buffer[afterOpen] !== settings.Slash) {
         if (this.#hiddenTagList.length > 0) {
-          const nameEnd = readTagNameEnd(this.#buffer, afterOpen);
+          const nameEnd = ReplyStreamSplitter.#readTagNameEnd(this.#buffer, afterOpen);
           if (nameEnd > afterOpen) {
             const candidateLower = this.#buffer.slice(afterOpen, nameEnd).toLowerCase();
             if (nameEnd === this.#buffer.length) {
@@ -446,14 +446,14 @@ export class ReplyStreamSplitter {
               }
             } else if (
               this.#hiddenTags.has(candidateLower) &&
-              isTagBoundaryChar(this.#buffer[nameEnd])
+              ReplyStreamSplitter.#isTagBoundaryChar(this.#buffer[nameEnd])
             ) {
               const relativeNameEnd = nameEnd - cursor;
               if (cursor > 0) {
                 this.#buffer = this.#buffer.slice(cursor);
                 cursor = 0;
               }
-              this.#tagScanKind = TAG_SCAN_KIND.VisibleHiddenOpen;
+              this.#tagScanKind = ReplyStreamSplitter.#TagScanKind.VisibleHiddenOpen;
               this.#tagScanIndex = relativeNameEnd;
               this.#tagNameEnd = relativeNameEnd;
               this.#tagMatchedName = candidateLower;
@@ -472,7 +472,7 @@ export class ReplyStreamSplitter {
       if (nameStart >= this.#buffer.length) {
         break;
       }
-      const nameEnd = readTagNameEnd(this.#buffer, nameStart);
+      const nameEnd = ReplyStreamSplitter.#readTagNameEnd(this.#buffer, nameStart);
       if (nameEnd === nameStart) {
         emitted += settings.OpenBracket;
         this.#visible += settings.OpenBracket;
@@ -503,7 +503,7 @@ export class ReplyStreamSplitter {
         this.#buffer = this.#buffer.slice(cursor);
         cursor = 0;
       }
-      this.#tagScanKind = TAG_SCAN_KIND.VisibleClose;
+      this.#tagScanKind = ReplyStreamSplitter.#TagScanKind.VisibleClose;
       this.#tagScanIndex = relativeNameEnd;
       this.#tagNameEnd = relativeNameEnd;
     }
@@ -535,7 +535,7 @@ export class ReplyStreamSplitter {
           ? lowerBuffer.slice(1)
           : settings.EmptyText;
       const isTruncatedHiddenPrefix =
-        this.#tagScanKind === TAG_SCAN_KIND.VisibleHiddenOpen ||
+        this.#tagScanKind === ReplyStreamSplitter.#TagScanKind.VisibleHiddenOpen ||
         (candidateHiddenPrefix.length > 0 &&
           this.#hiddenTagList.some((hiddenTag) => hiddenTag.startsWith(candidateHiddenPrefix)));
       if (!isTruncatedCloseFragment && !isTruncatedHiddenPrefix) {
@@ -559,7 +559,7 @@ export class ReplyStreamSplitter {
    * @returns {void}
    */
   #clearPendingScan() {
-    this.#tagScanKind = TAG_SCAN_KIND.None;
+    this.#tagScanKind = ReplyStreamSplitter.#TagScanKind.None;
     this.#tagScanIndex = 0;
     this.#tagNameEnd = 0;
     this.#tagMatchedName = null;

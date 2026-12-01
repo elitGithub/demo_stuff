@@ -4,89 +4,8 @@ import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
 import { TagReader } from './TagReader.mjs';
 
-/**
- * @param {unknown} value
- * @returns {boolean}
- */
-function isPlainObject(value) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return false;
-  }
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-/**
- * @param {unknown} value
- * @param {string} fieldName
- * @returns {string}
- * @throws {TypeError}
- */
-function requireString(value, fieldName) {
-  if (typeof value !== 'string') {
-    throw new TypeError(`${fieldName} must be a string.`);
-  }
-  return value;
-}
-
-/**
- * @param {unknown} value
- * @param {string} fieldName
- * @returns {string}
- * @throws {TypeError | RangeError}
- */
-function requireNonEmptyString(value, fieldName) {
-  const stringValue = requireString(value, fieldName);
-  const trimmed = stringValue.trim();
-  if (trimmed.length === 0) {
-    throw new RangeError(`${fieldName} must be a non-empty string.`);
-  }
-  return trimmed;
-}
-
-/**
- * @param {string} tagName
- * @param {ReadonlyArray<string>} lines
- * @returns {string}
- */
-function wrapTagBlock(tagName, lines) {
-  const settings = CharacterBrain.Settings;
-  return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
-}
-
-/**
- * @param {ReadonlyArray<readonly [string, string]>} pairs
- * @returns {string | null}
- */
-function formatIdentityLine(pairs) {
-  const settings = CharacterBrain.Settings;
-  const parts = [];
-  for (const [label, value] of pairs) {
-    if (value.length > 0) {
-      parts.push(`${label}${settings.ColonSeparator}${value}`);
-    }
-  }
-  return parts.length > 0 ? parts.join(settings.PipeSeparator) : null;
-}
-
-/**
- * @param {string} text
- * @param {ReadonlyArray<RegExp>} patterns
- * @returns {string}
- */
-function stripAtEarliestMatch(text, patterns) {
-  let earliestIndex = -1;
-  for (const pattern of patterns) {
-    const match = pattern.exec(text);
-    if (match !== null && (earliestIndex === -1 || match.index < earliestIndex)) {
-      earliestIndex = match.index;
-    }
-  }
-  return earliestIndex === -1 ? text : text.slice(0, earliestIndex);
-}
-
-export const CharacterBrain = Object.freeze({
-  Settings: Object.freeze({
+export class CharacterBrain {
+  static Settings = Object.freeze({
     Tag: Object.freeze({
       Thoughts: 'thoughts',
       Reply: 'reply',
@@ -137,20 +56,101 @@ export const CharacterBrain = Object.freeze({
     UnclosedThoughtsPattern: /<thoughts(?=\s|\/|>|$)/i,
     UnclosedReplyPattern: /<reply(?=\s|\/|>|$)/i,
     UnclosedNextPattern: /<next(?=\s|\/|>|$)/i,
-  }),
+  });
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  static #isPlainObject(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      return false;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static #requireString(value, fieldName) {
+    if (typeof value !== 'string') {
+      throw new TypeError(`${fieldName} must be a string.`);
+    }
+    return value;
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static #requireNonEmptyString(value, fieldName) {
+    const stringValue = CharacterBrain.#requireString(value, fieldName);
+    const trimmed = stringValue.trim();
+    if (trimmed.length === 0) {
+      throw new RangeError(`${fieldName} must be a non-empty string.`);
+    }
+    return trimmed;
+  }
+
+  /**
+   * @param {string} tagName
+   * @param {ReadonlyArray<string>} lines
+   * @returns {string}
+   */
+  static #wrapTagBlock(tagName, lines) {
+    const settings = CharacterBrain.Settings;
+    return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
+  }
+
+  /**
+   * @param {ReadonlyArray<readonly [string, string]>} pairs
+   * @returns {string | null}
+   */
+  static #formatIdentityLine(pairs) {
+    const settings = CharacterBrain.Settings;
+    const parts = [];
+    for (const [label, value] of pairs) {
+      if (value.length > 0) {
+        parts.push(`${label}${settings.ColonSeparator}${value}`);
+      }
+    }
+    return parts.length > 0 ? parts.join(settings.PipeSeparator) : null;
+  }
+
+  /**
+   * @param {string} text
+   * @param {ReadonlyArray<RegExp>} patterns
+   * @returns {string}
+   */
+  static #stripAtEarliestMatch(text, patterns) {
+    let earliestIndex = -1;
+    for (const pattern of patterns) {
+      const match = pattern.exec(text);
+      if (match !== null && (earliestIndex === -1 || match.index < earliestIndex)) {
+        earliestIndex = match.index;
+      }
+    }
+    return earliestIndex === -1 ? text : text.slice(0, earliestIndex);
+  }
 
   /**
    * @param {CharacterCard} card
    * @returns {string | null}
    */
-  identityBlock(card) {
+  static identityBlock(card) {
     const settings = CharacterBrain.Settings;
     const identityLines = [];
     const personalityValue = CharacterCard.requestValue(card.personalitySummary).trim();
     if (personalityValue.length > 0) {
       identityLines.push(`${settings.Label.Personality}${settings.ColonSeparator}${personalityValue}`);
     }
-    const temperamentLine = formatIdentityLine([
+    const temperamentLine = CharacterBrain.#formatIdentityLine([
       [settings.Label.Traits, CharacterCard.requestValue(card.traits).trim()],
       [settings.Label.Habits, CharacterCard.requestValue(card.habits).trim()],
       [settings.Label.Behaviour, CharacterCard.requestValue(card.behavior).trim()],
@@ -158,14 +158,14 @@ export const CharacterBrain = Object.freeze({
     if (temperamentLine !== null) {
       identityLines.push(temperamentLine);
     }
-    const preferenceLine = formatIdentityLine([
+    const preferenceLine = CharacterBrain.#formatIdentityLine([
       [settings.Label.Likes, CharacterCard.requestValue(card.likes).trim()],
       [settings.Label.Dislikes, CharacterCard.requestValue(card.dislikes).trim()],
     ]);
     if (preferenceLine !== null) {
       identityLines.push(preferenceLine);
     }
-    const intimacyLine = formatIdentityLine([
+    const intimacyLine = CharacterBrain.#formatIdentityLine([
       [settings.Label.Sexuality, CharacterCard.requestValue(card.sexualityOrientation).trim()],
       [settings.Label.Kinks, CharacterCard.requestValue(card.sexualityKinks).trim()],
       [settings.Label.Likes, CharacterCard.requestValue(card.sexualityLikes).trim()],
@@ -174,7 +174,7 @@ export const CharacterBrain = Object.freeze({
     if (intimacyLine !== null) {
       identityLines.push(intimacyLine);
     }
-    const voiceLine = formatIdentityLine([
+    const voiceLine = CharacterBrain.#formatIdentityLine([
       [settings.Label.SpeakingStyle, CharacterCard.requestValue(card.speakingStyle).trim()],
       [settings.Label.Quirks, CharacterCard.requestValue(card.speakingQuirks).trim()],
     ]);
@@ -185,16 +185,16 @@ export const CharacterBrain = Object.freeze({
     if (scenarioValue.length > 0) {
       identityLines.push(`${settings.Label.RoleInStory}${settings.ColonSeparator}${scenarioValue}`);
     }
-    return identityLines.length > 0 ? wrapTagBlock(settings.Tag.Identity, identityLines) : null;
-  },
+    return identityLines.length > 0 ? CharacterBrain.#wrapTagBlock(settings.Tag.Identity, identityLines) : null;
+  }
 
   /**
    * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction: {reacting: string, length: string, beatGoal: string}}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
    */
-  buildMessages(options = {}) {
-    if (!isPlainObject(options)) {
+  static buildMessages(options = {}) {
+    if (!CharacterBrain.#isPlainObject(options)) {
       throw new TypeError('CharacterBrain options must be a plain object.');
     }
 
@@ -219,33 +219,33 @@ export const CharacterBrain = Object.freeze({
       throw new TypeError('campaign must be an object.');
     }
     if (campaign.premise !== undefined) {
-      requireString(campaign.premise, 'campaign.premise');
+      CharacterBrain.#requireString(campaign.premise, 'campaign.premise');
     }
     if (campaign.styleNotes !== undefined) {
-      requireString(campaign.styleNotes, 'campaign.styleNotes');
+      CharacterBrain.#requireString(campaign.styleNotes, 'campaign.styleNotes');
     }
 
     if (character === null || typeof character !== 'object' || Array.isArray(character)) {
       throw new TypeError('character must be an object.');
     }
-    const characterName = requireNonEmptyString(character.name, 'character.name');
+    const characterName = CharacterBrain.#requireNonEmptyString(character.name, 'character.name');
 
     const parsedCard = CharacterCard.fromObject(card);
 
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError('playerName must be null or a string.');
     }
-    const trimmedStoryState = requireString(storyState, 'storyState').trim();
-    const trimmedHistory = requireString(history, 'history').trim();
-    const trimmedThisTurn = requireString(thisTurn, 'thisTurn').trim();
-    const trimmedStyleText = requireString(styleText, 'styleText').trim();
+    const trimmedStoryState = CharacterBrain.#requireString(storyState, 'storyState').trim();
+    const trimmedHistory = CharacterBrain.#requireString(history, 'history').trim();
+    const trimmedThisTurn = CharacterBrain.#requireString(thisTurn, 'thisTurn').trim();
+    const trimmedStyleText = CharacterBrain.#requireString(styleText, 'styleText').trim();
 
-    if (!isPlainObject(direction)) {
+    if (!CharacterBrain.#isPlainObject(direction)) {
       throw new TypeError('direction must be a plain object.');
     }
-    const trimmedReacting = requireNonEmptyString(direction.reacting, 'direction.reacting');
-    const trimmedLength = requireNonEmptyString(direction.length, 'direction.length');
-    const trimmedBeatGoal = requireString(direction.beatGoal, 'direction.beatGoal').trim();
+    const trimmedReacting = CharacterBrain.#requireNonEmptyString(direction.reacting, 'direction.reacting');
+    const trimmedLength = CharacterBrain.#requireNonEmptyString(direction.length, 'direction.length');
+    const trimmedBeatGoal = CharacterBrain.#requireString(direction.beatGoal, 'direction.beatGoal').trim();
 
     const systemSections = [
       `You are ${characterName} in an ongoing adult fiction roleplay. You write only ${characterName}'s own reply.`,
@@ -261,7 +261,7 @@ export const CharacterBrain = Object.freeze({
       campaignLines.push(`${settings.Label.Style}${settings.ColonSeparator}${styleNotesText}`);
     }
     if (campaignLines.length > 0) {
-      systemSections.push(wrapTagBlock(settings.Tag.Campaign, campaignLines));
+      systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Campaign, campaignLines));
     }
 
     const identityBlock = CharacterBrain.identityBlock(parsedCard);
@@ -271,14 +271,14 @@ export const CharacterBrain = Object.freeze({
 
     const lorebookLines = CardEntryRules.requestLines(entries);
     if (lorebookLines.length > 0) {
-      systemSections.push(wrapTagBlock(settings.Tag.Lorebook, lorebookLines));
+      systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Lorebook, lorebookLines));
     }
 
     const voiceExamples = parsedCard.speechExamples
       .map((example) => example.trim())
       .filter((example) => example.length > 0);
     if (voiceExamples.length > 0) {
-      systemSections.push(wrapTagBlock(settings.Tag.VoiceExamples, voiceExamples));
+      systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.VoiceExamples, voiceExamples));
     }
 
     const trimmedPlayerName = playerName === null ? settings.EmptyText : playerName.trim();
@@ -299,7 +299,7 @@ export const CharacterBrain = Object.freeze({
       `<${settings.Tag.Reply}>the visible reply</${settings.Tag.Reply}>`,
       nextShapeLine,
     ];
-    systemSections.push(wrapTagBlock(settings.Tag.Rules, rulesLines));
+    systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
     if (trimmedStoryState.length > 0) {
@@ -307,21 +307,21 @@ export const CharacterBrain = Object.freeze({
         TagReader.read(trimmedStoryState, settings.Tag.StoryState).length === 1 &&
         TagReader.outside(trimmedStoryState, [settings.Tag.StoryState]).length === 0;
       userSections.push(
-        isAlreadyWrapped ? trimmedStoryState : wrapTagBlock(settings.Tag.StoryState, [trimmedStoryState]),
+        isAlreadyWrapped ? trimmedStoryState : CharacterBrain.#wrapTagBlock(settings.Tag.StoryState, [trimmedStoryState]),
       );
     }
     if (trimmedHistory.length > 0) {
-      userSections.push(wrapTagBlock(settings.Tag.History, [trimmedHistory]));
+      userSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.History, [trimmedHistory]));
     }
     if (trimmedThisTurn.length > 0) {
-      userSections.push(wrapTagBlock(settings.Tag.ThisTurn, [trimmedThisTurn]));
+      userSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.ThisTurn, [trimmedThisTurn]));
     }
     const portrayalValue = CharacterCard.requestValue(parsedCard.characterNote).trim();
     if (portrayalValue.length > 0) {
-      userSections.push(wrapTagBlock(settings.Tag.Portrayal, [portrayalValue]));
+      userSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Portrayal, [portrayalValue]));
     }
     if (trimmedStyleText.length > 0) {
-      userSections.push(wrapTagBlock(settings.Tag.Style, [trimmedStyleText]));
+      userSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Style, [trimmedStyleText]));
     }
     userSections.push(
       `<${settings.Tag.Direction} ${settings.Attr.Reacting}="${trimmedReacting}" ${settings.Attr.Length}="${trimmedLength}">${trimmedBeatGoal}</${settings.Tag.Direction}>`,
@@ -331,15 +331,15 @@ export const CharacterBrain = Object.freeze({
       Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
       Object.freeze({ role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) }),
     ]);
-  },
+  }
 
   /**
    * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
-  async reply(options = {}) {
-    if (!isPlainObject(options)) {
+  static async reply(options = {}) {
+    if (!CharacterBrain.#isPlainObject(options)) {
       throw new TypeError('CharacterBrain options must be a plain object.');
     }
 
@@ -365,7 +365,7 @@ export const CharacterBrain = Object.freeze({
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
-    const campaignId = requireNonEmptyString(campaign.id, 'campaign.id');
+    const campaignId = CharacterBrain.#requireNonEmptyString(campaign.id, 'campaign.id');
     const messages = CharacterBrain.buildMessages({
       campaign,
       character,
@@ -379,7 +379,7 @@ export const CharacterBrain = Object.freeze({
       direction,
     });
 
-    const trimmedModel = requireNonEmptyString(model, 'model');
+    const trimmedModel = CharacterBrain.#requireNonEmptyString(model, 'model');
 
     if (typeof replyReserve !== 'number') {
       throw new TypeError('replyReserve must be a positive integer.');
@@ -468,7 +468,7 @@ export const CharacterBrain = Object.freeze({
       reply = replyBodies.join(settings.SectionSeparator);
     } else if (resolvedVisible.trim().length > 0) {
       const cleanedVisible = TagReader.outside(resolvedVisible, [settings.Tag.Thoughts, settings.Tag.Next]);
-      reply = stripAtEarliestMatch(cleanedVisible, [
+      reply = CharacterBrain.#stripAtEarliestMatch(cleanedVisible, [
         settings.UnclosedThoughtsPattern,
         settings.UnclosedNextPattern,
       ]).trim();
@@ -477,7 +477,7 @@ export const CharacterBrain = Object.freeze({
         settings.Tag.Reply,
         settings.Tag.Next,
       ]);
-      reply = stripAtEarliestMatch(outsideText, [
+      reply = CharacterBrain.#stripAtEarliestMatch(outsideText, [
         settings.UnclosedReplyPattern,
         settings.UnclosedNextPattern,
       ]).trim();
@@ -499,5 +499,9 @@ export const CharacterBrain = Object.freeze({
       truncated: Boolean(streamResult.truncated),
       spendId: typeof streamResult.spendId === 'string' && streamResult.spendId.length > 0 ? streamResult.spendId : null,
     });
-  },
-});
+  }
+
+  static {
+    Object.freeze(this);
+  }
+}

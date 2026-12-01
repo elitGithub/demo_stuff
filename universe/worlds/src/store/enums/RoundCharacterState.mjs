@@ -1,22 +1,10 @@
-const STATE_VALUES = Object.freeze({
+export const RoundCharacterState = Object.freeze({
   Queued: 'queued',
   Running: 'running',
   Done: 'done',
   Failed: 'failed',
   Interrupted: 'interrupted',
-});
-
-const STATE_LABELS = Object.freeze({
-  [STATE_VALUES.Queued]: 'Queued',
-  [STATE_VALUES.Running]: 'Running',
-  [STATE_VALUES.Done]: 'Done',
-  [STATE_VALUES.Failed]: 'Failed',
-  [STATE_VALUES.Interrupted]: 'Interrupted',
-});
-
-export const RoundCharacterState = Object.freeze({
-  ...STATE_VALUES,
-  AllValues: Object.freeze(Object.values(STATE_VALUES)),
+  AllValues: Object.freeze(['queued', 'running', 'done', 'failed', 'interrupted']),
 
   /**
    * @param {string} value
@@ -24,9 +12,25 @@ export const RoundCharacterState = Object.freeze({
    * @throws {RangeError}
    */
   label(value) {
-    if (typeof value !== 'string' || !Object.hasOwn(STATE_LABELS, value)) {
-      throw new RangeError(`Unknown RoundCharacterState: ${String(value)}`);
+    switch (value) {
+      case 'queued': {
+        return 'Queued';
+      }
+      case 'running': {
+        return 'Running';
+      }
+      case 'done': {
+        return 'Done';
+      }
+      case 'failed': {
+        return 'Failed';
+      }
+      case 'interrupted': {
+        return 'Interrupted';
+      }
+      default: {
+        throw new RangeError(`Unknown RoundCharacterState: ${String(value)}`);
+      }
     }
-    return STATE_LABELS[value];
   },
 });

@@ -3,29 +3,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 
-const LOG_REPLIES_ON = '1';
-const LOG_REPLIES_OFF = '0';
+export class WorldsConfig {
+  static #LogRepliesOn = '1';
+  static #LogRepliesOff = '0';
 
-export const WorldsConfig = Object.freeze({
   /**
    * @param {string} content
    * @returns {Record<string, string>}
    * @throws {TypeError}
    */
-  parseEnvFile(content) {
+  static parseEnvFile(content) {
     if (typeof content !== 'string') {
       throw new TypeError('Env file content must be a string.');
     }
     const normalizedContent = content.startsWith('\uFEFF') ? content.slice(1) : content;
     return dotenv.parse(normalizedContent);
-  },
+  }
 
   /**
    * @param {{rootDir?: string, env?: Record<string, string | undefined>}} options
    * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: Readonly<{account: string, accessKey: string, secret: string, bucket: string}> | null, logReplies: boolean, replyLogPath: string, modelCachePath: string}>}
    * @throws {Error}
    */
-  load({ rootDir = path.resolve(import.meta.dirname, '..'), env = process.env } = {}) {
+  static load({ rootDir = path.resolve(import.meta.dirname, '..'), env = process.env } = {}) {
     const resolvedRootDir = path.resolve(rootDir);
     const envFilePath = path.join(resolvedRootDir, '.env');
     let fileValues = {};
@@ -61,9 +61,9 @@ export const WorldsConfig = Object.freeze({
     let logReplies = true;
     const rawLogReplies = merged.WORLDS_LOG_REPLIES;
     if (rawLogReplies !== undefined && rawLogReplies !== '') {
-      if (rawLogReplies === LOG_REPLIES_OFF) {
+      if (rawLogReplies === WorldsConfig.#LogRepliesOff) {
         logReplies = false;
-      } else if (rawLogReplies !== LOG_REPLIES_ON) {
+      } else if (rawLogReplies !== WorldsConfig.#LogRepliesOn) {
         throw new RangeError(`Invalid WORLDS_LOG_REPLIES: ${String(rawLogReplies)}`);
       }
     }
@@ -125,14 +125,14 @@ export const WorldsConfig = Object.freeze({
       replyLogPath: path.join(localDir, 'model-replies.log'),
       modelCachePath: path.join(localDir, 'openrouter-models-cache.json'),
     });
-  },
+  }
 
   /**
    * @param {string} secretsPath
    * @returns {{openRouterApiKey: string | null}}
    * @throws {Error}
    */
-  readSecrets(secretsPath) {
+  static readSecrets(secretsPath) {
     let fileDescriptor;
     try {
       fileDescriptor = fs.openSync(secretsPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -164,7 +164,7 @@ export const WorldsConfig = Object.freeze({
     }
     const trimmedKey = rawKey.trim();
     return { openRouterApiKey: trimmedKey.length > 0 ? trimmedKey : null };
-  },
+  }
 
   /**
    * @param {string} secretsPath
@@ -172,7 +172,7 @@ export const WorldsConfig = Object.freeze({
    * @returns {{openRouterApiKey: string | null}}
    * @throws {Error}
    */
-  writeSecrets(secretsPath, { openRouterApiKey }) {
+  static writeSecrets(secretsPath, { openRouterApiKey }) {
     if (openRouterApiKey !== null && openRouterApiKey !== undefined && typeof openRouterApiKey !== 'string') {
       throw new TypeError('openRouterApiKey must be a string, null, or undefined.');
     }
@@ -207,14 +207,14 @@ export const WorldsConfig = Object.freeze({
       throw error;
     }
     return { openRouterApiKey: normalizedKey };
-  },
+  }
 
   /**
    * @param {{secretsPath: string, envApiKey: string | null}} config
    * @returns {{key: string | null, source: 'secrets' | 'env' | 'none'}}
    * @throws {Error}
    */
-  resolveApiKey(config) {
+  static resolveApiKey(config) {
     const secrets = WorldsConfig.readSecrets(config.secretsPath);
     if (secrets.openRouterApiKey !== null) {
       return { key: secrets.openRouterApiKey, source: 'secrets' };
@@ -223,5 +223,9 @@ export const WorldsConfig = Object.freeze({
       return { key: config.envApiKey.trim(), source: 'env' };
     }
     return { key: null, source: 'none' };
-  },
-});
+  }
+
+  static {
+    Object.freeze(this);
+  }
+}

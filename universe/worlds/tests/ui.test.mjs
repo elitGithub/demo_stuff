@@ -1325,6 +1325,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.beat-action',
       '.beat-thoughts-toggle',
       '.beat-thoughts',
+      '.composer-bar',
       '.composer-suggestions',
       '.composer-suggestion-chip',
       '.composer-preview',
@@ -1370,6 +1371,13 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
     ]) {
       assert.ok(stylesCss.includes(requiredClass), `Missing CSS rule ${requiredClass}`);
     }
+    const parsedCssRules = parseCssRules(stylesCss);
+    const composerBarCss = parsedCssRules.find((rule) => rule.selector === '.composer-bar');
+    const composerSuggestionsCss = parsedCssRules.find((rule) => rule.selector === '.composer-suggestions');
+    assert.notEqual(composerBarCss, undefined);
+    assert.notEqual(composerSuggestionsCss, undefined);
+    assert.ok(composerBarCss.body.includes('position: relative'));
+    assert.ok(composerSuggestionsCss.body.includes('position: absolute'));
   });
 });
 
@@ -1543,7 +1551,9 @@ const ComposerUiSuite = Object.freeze({
     NarrationToggle: '#composer-narration-toggle',
     NarrationInput: '#composer-narration-input',
     TextInput: '#composer-text-input',
+    PreviewToggle: '#composer-preview-toggle',
     Preview: '#composer-preview',
+    InlineAlert: '.inline-alert',
     PreviewItem: '.composer-preview-item',
     PreviewSpeaker: '.composer-preview-speaker',
     TurnStreaming: '.turn-streaming',
@@ -1561,7 +1571,15 @@ const ComposerUiSuite = Object.freeze({
   Class: Object.freeze({
     IsHidden: 'is-hidden',
     IsLoading: 'is-loading',
+    IsWarning: 'is-warning',
     IsDanger: 'is-danger',
+  }),
+  Attr: Object.freeze({
+    AriaExpanded: 'aria-expanded',
+    AriaControls: 'aria-controls',
+    True: 'true',
+    False: 'false',
+    PreviewId: 'composer-preview',
   }),
   Event: Object.freeze({
     Click: 'click',
@@ -1578,6 +1596,8 @@ const ComposerUiSuite = Object.freeze({
     Send: 'Send',
     Stop: 'Stop',
     Encounter: 'Encounter',
+    PreviewToggle: 'Preview',
+    EmptyPreviewAlert: 'Write a message before previewing.',
     Narrator: 'Narrator',
     NarrationPreview: 'Narration',
     Frost: 'Frost',
@@ -1639,7 +1659,7 @@ const ComposerUiSuite = Object.freeze({
     Three: 3,
     Four: 4,
     Five: 5,
-    DebounceShortMs: 25,
+    Six: 6,
     SettleWaitMs: 40,
     ShortWaitMs: 20,
     AbortPollMs: 10,
@@ -2016,8 +2036,7 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     assert.equal(documentRef.getDocumentListenerCount('keydown'), 0);
   });
 
-  it('omits legacy narration UI, debounces preview, drops stale responses, renders beat labels safely, and sends immediately without narration', async () => {
-    assert.equal(ComposerBar.PreviewDebounceMs, 500);
+  it('omits legacy narration UI, runs manual Preview toggle without typing requests, drops stale responses, renders beat labels safely, and sends immediately', async () => {
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
     const container = shell.querySelector(ComposerUiSuite.Selector.ComposerBar);
@@ -2028,7 +2047,6 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     const composer = new ComposerBar({
       container,
       documentRef: /** @type {Document} */ (documentRef),
-      previewDebounceMs: ComposerUiSuite.Fixture.DebounceShortMs,
       onSend: (payload) => {
         calls.push(payload);
       },
@@ -2037,7 +2055,7 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
         const entry = { text, signal, deferred: createDeferred() };
         previewRequests.push(entry);
         if (previewBehavior === ComposerUiSuite.Fixture.PreviewBehaviorDeferred) {
-          return await entry.deferred.promise;
+          return await awaitUnlessAborted(entry.deferred.promise, signal);
         }
         if (previewBehavior === ComposerUiSuite.Fixture.PreviewBehaviorError) {
           throw new Error(ComposerUiSuite.Fixture.AmbiguousError);
@@ -2086,13 +2104,27 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     assert.equal(container.textContent.includes(ComposerUiSuite.Label.NarratorModeBadge), false);
 
     const textInput = container.querySelector(ComposerUiSuite.Selector.TextInput);
+    const previewToggleBtn = container.querySelector(ComposerUiSuite.Selector.PreviewToggle);
     const previewEl = container.querySelector(ComposerUiSuite.Selector.Preview);
+    const alertBox = container.querySelector(ComposerUiSuite.Selector.InlineAlert);
     const sendBtn = container
       .querySelectorAll(ComposerUiSuite.Selector.Button)
       .find((button) => button.textContent === ComposerUiSuite.Label.Send);
+    assert.notEqual(previewToggleBtn, null);
+    assert.equal(previewToggleBtn.textContent, ComposerUiSuite.Label.PreviewToggle);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.False);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaControls), ComposerUiSuite.Attr.PreviewId);
+    assert.equal(previewToggleBtn.disabled, false);
     assert.ok(textInput.placeholder.includes(ComposerUiSuite.Label.PlaceholderAtColon));
     assert.ok(textInput.placeholder.includes(ComposerUiSuite.Label.PlaceholderAtName));
     assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+
+    await previewToggleBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Zero);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.False);
+    assert.equal(alertBox.classList.contains(ComposerUiSuite.Class.IsWarning), true);
+    assert.equal(alertBox.textContent, ComposerUiSuite.Label.EmptyPreviewAlert);
 
     textInput.value = ComposerUiSuite.Fixture.DraftOne;
     await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
@@ -2100,16 +2132,17 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
     textInput.value = ComposerUiSuite.Fixture.PreviewInputFive;
     await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.SettleWaitMs));
     assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Zero);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
 
-    await waitUntil(() => previewRequests.length === ComposerUiSuite.Fixture.One);
+    await previewToggleBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.One);
     assert.equal(previewRequests[ComposerUiSuite.Fixture.Zero].text, textInput.value);
-    await waitUntil(
-      () => (
-        !previewEl.classList.contains(ComposerUiSuite.Class.IsLoading) &&
-        previewEl.querySelectorAll(ComposerUiSuite.Selector.PreviewItem).length === ComposerUiSuite.Fixture.Five
-      ),
-    );
+    assert.equal(alertBox.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsLoading), false);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.True);
+    assert.equal(previewEl.querySelectorAll(ComposerUiSuite.Selector.PreviewItem).length, ComposerUiSuite.Fixture.Five);
 
     assert.deepEqual(
       previewEl.querySelectorAll(ComposerUiSuite.Selector.PreviewSpeaker).map((node) => node.textContent),
@@ -2126,17 +2159,31 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     assert.equal(composer.getPreviewForText(textInput.value).length, ComposerUiSuite.Fixture.Five);
     assert.equal(composer.getPreviewForText(ComposerUiSuite.Fixture.DifferentText), null);
 
+    await previewToggleBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.One);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.False);
+    assert.equal(composer.getPreviewForText(textInput.value), null);
+
     previewBehavior = ComposerUiSuite.Fixture.PreviewBehaviorDeferred;
     textInput.value = ComposerUiSuite.Fixture.FirstDraft;
     await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
-    await waitUntil(() => previewRequests.length === ComposerUiSuite.Fixture.Two);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.One);
+    const firstPreviewPromise = previewToggleBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Two);
     assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsLoading), true);
     assert.equal(previewEl.textContent, ComposerUiSuite.Label.PreviewLoading);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.True);
 
     textInput.value = ComposerUiSuite.Fixture.SecondDraft;
     await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
     assert.equal(previewRequests[ComposerUiSuite.Fixture.One].signal.aborted, true);
-    await waitUntil(() => previewRequests.length === ComposerUiSuite.Fixture.Three);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.False);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Two);
+
+    const secondPreviewPromise = previewToggleBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Three);
 
     previewRequests[ComposerUiSuite.Fixture.Two].deferred.resolve({
       mode: ComposerUiSuite.Mode.Normal,
@@ -2147,7 +2194,9 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
         text: ComposerUiSuite.Fixture.SecondBeatText,
       }],
     });
-    await waitUntil(() => previewEl.textContent.includes(ComposerUiSuite.Fixture.SecondBeatText));
+    await secondPreviewPromise;
+    assert.equal(previewEl.textContent.includes(ComposerUiSuite.Fixture.SecondBeatText), true);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.True);
 
     previewRequests[ComposerUiSuite.Fixture.One].deferred.resolve({
       mode: ComposerUiSuite.Mode.Normal,
@@ -2158,7 +2207,7 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
         text: ComposerUiSuite.Fixture.StaleFirstBeatText,
       }],
     });
-    await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.ShortWaitMs));
+    await firstPreviewPromise;
     assert.equal(previewEl.textContent.includes(ComposerUiSuite.Fixture.StaleFirstBeatText), false);
     assert.equal(previewEl.textContent.includes(ComposerUiSuite.Fixture.SecondBeatText), true);
 
@@ -2166,6 +2215,7 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
     assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
     assert.equal(previewEl.textContent, ComposerUiSuite.Fixture.EmptyText);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.False);
     assert.equal(composer.getPreviewForText(ComposerUiSuite.Fixture.SecondDraft), null);
     assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Three);
     await sendBtn.dispatchEvent(ComposerUiSuite.Event.Click);
@@ -2181,29 +2231,44 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     previewBehavior = ComposerUiSuite.Fixture.PreviewBehaviorError;
     textInput.value = ComposerUiSuite.Fixture.AmbiguousInput;
     await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
-    await waitUntil(() => previewEl.classList.contains(ComposerUiSuite.Class.IsDanger));
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Three);
+    await previewToggleBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Four);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsDanger), true);
     assert.ok(previewEl.textContent.includes(ComposerUiSuite.Fixture.AmbiguousPrefix));
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.True);
     assert.equal(composer.getPreviewForText(ComposerUiSuite.Fixture.AmbiguousInput), null);
 
     composer.clearDraft();
     assert.equal(textInput.value, ComposerUiSuite.Fixture.EmptyText);
     assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.False);
 
-    previewBehavior = ComposerUiSuite.Fixture.PreviewBehaviorNormal;
+    previewBehavior = ComposerUiSuite.Fixture.PreviewBehaviorDeferred;
     textInput.value = ComposerUiSuite.Fixture.RegenGuardText;
     await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    const streamingPreviewPromise = previewToggleBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Five);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsLoading), true);
     composer.setStreaming(true);
-    await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.SettleWaitMs));
-    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Four);
+    assert.equal(previewRequests[ComposerUiSuite.Fixture.Four].signal.aborted, true);
+    assert.equal(previewToggleBtn.disabled, true);
     assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.False);
+    await streamingPreviewPromise;
     composer.setStreaming(false);
+    assert.equal(previewToggleBtn.disabled, false);
 
     textInput.value = ComposerUiSuite.Fixture.PendingCancelText;
     await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    const inactivePreviewPromise = previewToggleBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Six);
     composer.setCampaignActive(false);
-    await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.SettleWaitMs));
-    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Four);
+    assert.equal(previewRequests[ComposerUiSuite.Fixture.Five].signal.aborted, true);
+    assert.equal(previewToggleBtn.disabled, true);
     assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    assert.equal(previewToggleBtn.getAttribute(ComposerUiSuite.Attr.AriaExpanded), ComposerUiSuite.Attr.False);
+    await inactivePreviewPromise;
   });
 
   it('enforces ComposerBar modes without Narrator prefix regex, CharacterModal slug rules without scribeSubjectId, and ConfirmModal error recovery', async () => {
@@ -2221,6 +2286,10 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
       },
     });
     composer.setCampaignActive(true);
+    assert.equal(
+      shell.querySelector(ComposerUiSuite.Selector.ComposerBar).querySelector(ComposerUiSuite.Selector.PreviewToggle).disabled,
+      true,
+    );
     composer.setDraftText(ComposerUiSuite.Fixture.LegacyPrefixDraft);
     assert.equal(shell.querySelector(ComposerUiSuite.Selector.ComposerBar).querySelector(ComposerUiSuite.Selector.TagPill), null);
     assert.equal(composerCalls.length, ComposerUiSuite.Fixture.Zero);
@@ -16885,6 +16954,8 @@ describe('CampaignBuilderModal 5-Step Wizard & WorldsApp Wiring', () => {
   });
 });
 
+const AtLinesNewline = '\n';
+
 const AtLinesUiSuite = Object.freeze({
   TempPrefix: 'worlds-ui-at-lines-',
   LocalDirName: 'local',
@@ -16906,6 +16977,7 @@ const AtLinesUiSuite = Object.freeze({
     Suggestions: '#composer-suggestions',
     SuggestionChip: '.composer-suggestion-chip',
     ComposerInput: '#composer-text-input',
+    PreviewToggle: '#composer-preview-toggle',
     ComposerPreview: '#composer-preview',
     InlineAlert: '.inline-alert',
     PreviewItem: '.composer-preview-item',
@@ -16927,6 +16999,7 @@ const AtLinesUiSuite = Object.freeze({
   Event: Object.freeze({
     Click: 'click',
     Input: 'input',
+    Keyup: 'keyup',
     Change: 'change',
   }),
   Method: Object.freeze({
@@ -16935,6 +17008,7 @@ const AtLinesUiSuite = Object.freeze({
     Delete: 'DELETE',
   }),
   Route: Object.freeze({
+    Slash: '/',
     Campaigns: '/api/campaigns',
     TurnsSuffix: '/turns',
     TurnsLastSuffix: '/turns/last',
@@ -16971,6 +17045,8 @@ const AtLinesUiSuite = Object.freeze({
     FrostPrefix: '@Frost: ',
     LizeChip: '@Lize',
     LizePrefix: '@Lize: ',
+    StaffChip: '@Staff',
+    StaffPrefix: '@Staff: ',
     ViolaChip: '@Viola',
     MarenChip: '@Maren',
     AriaChip: '@Aria',
@@ -17049,7 +17125,7 @@ const AtLinesUiSuite = Object.freeze({
       '@Lize: Careful on the planks.',
       '@Viola: Checking the warehouse.',
       '@Bartender: Last call.',
-    ].join('\n'),
+    ].join(AtLinesNewline),
     FiveLineSegments: Object.freeze([
       'I adjust my coat.',
       'Rain falls on the pier.',
@@ -17060,11 +17136,54 @@ const AtLinesUiSuite = Object.freeze({
     EmptyBeatInput: '@:',
     EmptyBeatError: 'Turn text must not be empty.',
     EmptyText: '',
-    SeedLine: 'Looking around',
-    Newline: '\n',
+    AtTrigger: '@',
+    AtFrQuery: '@fr',
+    AtFrUpperQuery: '@FR',
+    AtStaffQuery: '@staff',
+    AtNarQuery: '@nar',
+    AtNoMatchQuery: '@zzz',
+    AtColonText: '@:',
+    AtFrostColonText: '@Frost:',
+    AtFrostMessageText: '@Frost: hi',
+    ProseHello: 'Hello',
+    MidLineEmail: 'user@example.com',
+    FirstLineAt: 'First line\n@',
+    FirstLineAtFr: 'First line\n@fr',
+    FirstLineFrostPrefix: 'First line\n@Frost: ',
+    FirstLineAtFrost: 'First line\n@Frost',
+    PlainDraft: 'Plain draft',
+    CaretBeforeColon: 3,
+    CaretOnFirstLine: 5,
+    AtFrostWord: '@frost',
+    MidFrostCaret: 3,
+    SelectionOne: 1,
+    SelectionTwo: 2,
+    SelectionThree: 3,
+    SelectionSix: 6,
+    LeadingSpacesAtFr: '  @fr',
+    LeadingSpacesFrostPrefix: '  @Frost: ',
+    LeadingTabAtFr: '\t@fr',
+    LeadingTabFrostPrefix: '\t@Frost: ',
+    MultiLineTrailingInput: 'Line 1\n@fr\nLine 3',
+    MultiLineTrailingOutput: 'Line 1\n@Frost: \nLine 3',
+    MultiLineTrailingCaretBefore: 10,
+    MultiLineTrailingCaretAfter: 15,
+    CrlfTrailingInput: 'Line 1\r\n@fr\r\nLine 3',
+    CrlfTrailingOutput: 'Line 1\r\n@Frost: \r\nLine 3',
+    CrlfTrailingCaretBefore: 11,
+    CrlfTrailingCaretAfter: 16,
+    DoubleAt: '@@',
+    DoubleAtFr: '@@fr',
+    AtColonSpaceText: '@: text',
+    DirMode: 0o700,
+    UnexpectedOpenRouterPrefix: 'Unexpected OpenRouter call to ',
     NarrationReply: '<narration>Lanterns swayed in the wind.</narration>',
     NarrationReplyText: 'Lanterns swayed in the wind.',
-    LizeReply: '<thoughts>Keep quiet.</thoughts>\n<reply>Careful near the edge.</reply>\n<next>none</next>',
+    LizeReply: [
+      '<thoughts>Keep quiet.</thoughts>',
+      '<reply>Careful near the edge.</reply>',
+      '<next>none</next>',
+    ].join(AtLinesNewline),
     LizeReplyText: 'Careful near the edge.',
     DirectorResponse: [
       '<scene changed="no">Harbor Pier | day 1 | Dusk | public</scene>',
@@ -17078,7 +17197,7 @@ const AtLinesUiSuite = Object.freeze({
       '<narrator>Brief reply.</narrator>',
       '<direction to="lize" reacting="player" length="short">Respond to Frost.</direction>',
       '<style>none</style>',
-    ].join('\n'),
+    ].join(AtLinesNewline),
     ModelIds: Object.freeze([
       'openrouter/dir',
       'openrouter/comp',
@@ -17092,7 +17211,7 @@ const AtLinesUiSuite = Object.freeze({
     Three: 3,
     Five: 5,
     ExpectedSoloChipCount: 27,
-    DebounceShortMs: 15,
+    ShortWaitMs: 25,
     WaitTimeoutMs: 4000,
     NarrationKey: 'narration',
     NormalMode: 'normal',
@@ -17169,6 +17288,34 @@ function buildAppTurnSseResponse(events) {
   });
 }
 
+/**
+ * @param {object} inputElement
+ * @param {string} nextValue
+ * @param {{caretOffset?: number, selectionEnd?: number, eventName?: string}} [options]
+ * @returns {Promise<void>}
+ */
+async function setComposerInputValue(
+  inputElement,
+  nextValue,
+  { caretOffset = nextValue.length, selectionEnd = caretOffset, eventName = AtLinesUiSuite.Event.Input } = {},
+) {
+  inputElement.value = nextValue;
+  inputElement.selectionStart = caretOffset;
+  inputElement.selectionEnd = selectionEnd;
+  await inputElement.dispatchEvent(eventName);
+}
+
+/**
+ * @param {object} rootElement
+ * @returns {Array<string>}
+ */
+function readVisibleSuggestionLabels(rootElement) {
+  return rootElement
+    .querySelector(AtLinesUiSuite.Selector.Suggestions)
+    .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
+    .map((chip) => chip.textContent);
+}
+
 describe('@ lines suggestion strip, debounced preview, and live WorldsServer integration', () => {
   const cleanups = [];
 
@@ -17178,7 +17325,7 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     }
   });
 
-  it('renders clickable @ suggestion strip for Ensemble and Solo cast/NPCs, updates on refresh/pagination/SSE/delete, inserts lines cleanly, and disables while streaming', async () => {
+  it('reveals and filters @ suggestion strip by line context, updates on refresh/pagination/SSE/delete, inserts lines cleanly, and hides on streaming/inactive/clear', async () => {
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
     const container = shell.querySelector(AtLinesUiSuite.Selector.AppComposerBar);
@@ -17187,7 +17334,6 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     const composer = new ComposerBar({
       container,
       documentRef: /** @type {Document} */ (documentRef),
-      previewDebounceMs: AtLinesUiSuite.Fixture.DebounceShortMs,
       onSend: () => {},
       onStop: () => {},
       onPreview: async (text) => {
@@ -17205,6 +17351,8 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     });
 
     const suggestionsEl = container.querySelector(AtLinesUiSuite.Selector.Suggestions);
+    const previewToggleBtn = container.querySelector(AtLinesUiSuite.Selector.PreviewToggle);
+    const previewEl = container.querySelector(AtLinesUiSuite.Selector.ComposerPreview);
     const textInput = container.querySelector(AtLinesUiSuite.Selector.ComposerInput);
     assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
 
@@ -17213,57 +17361,250 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
       { label: AtLinesUiSuite.Label.NarratorChip, prefix: AtLinesUiSuite.Label.NarratorPrefix },
       { label: AtLinesUiSuite.Label.FrostChip, prefix: AtLinesUiSuite.Label.FrostPrefix },
       { label: AtLinesUiSuite.Label.LizeChip, prefix: AtLinesUiSuite.Label.LizePrefix },
+      { label: AtLinesUiSuite.Label.StaffChip, prefix: AtLinesUiSuite.Label.StaffPrefix },
     ]);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    assert.equal(readVisibleSuggestionLabels(container).length, AtLinesUiSuite.Fixture.Zero);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.ProseHello);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.MidLineEmail);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtTrigger);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), false);
+    const fullChips = suggestionsEl.querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip);
+    assert.deepEqual(
+      fullChips.map((chip) => chip.textContent),
+      [
+        AtLinesUiSuite.Label.NarratorChip,
+        AtLinesUiSuite.Label.FrostChip,
+        AtLinesUiSuite.Label.LizeChip,
+        AtLinesUiSuite.Label.StaffChip,
+      ],
+    );
+    assert.deepEqual(
+      fullChips.map((chip) => chip.getAttribute(AtLinesUiSuite.Attr.DataPrefix)),
+      [
+        AtLinesUiSuite.Label.NarratorPrefix,
+        AtLinesUiSuite.Label.FrostPrefix,
+        AtLinesUiSuite.Label.LizePrefix,
+        AtLinesUiSuite.Label.StaffPrefix,
+      ],
+    );
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.FirstLineAt);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), false);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [
+      AtLinesUiSuite.Label.NarratorChip,
+      AtLinesUiSuite.Label.FrostChip,
+      AtLinesUiSuite.Label.LizeChip,
+      AtLinesUiSuite.Label.StaffChip,
+    ]);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.FirstLineAtFrost, {
+      caretOffset: AtLinesUiSuite.Fixture.CaretOnFirstLine,
+      eventName: AtLinesUiSuite.Event.Keyup,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.FirstLineAtFrost, {
+      caretOffset: AtLinesUiSuite.Fixture.FirstLineAtFrost.length,
+      eventName: AtLinesUiSuite.Event.Click,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), false);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrQuery);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrUpperQuery);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtStaffQuery);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.StaffChip]);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtNarQuery);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.NarratorChip]);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtNoMatchQuery);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    assert.equal(readVisibleSuggestionLabels(container).length, AtLinesUiSuite.Fixture.Zero);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtColonText);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrostColonText);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrostMessageText);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrostMessageText, {
+      caretOffset: AtLinesUiSuite.Fixture.CaretBeforeColon,
+      eventName: AtLinesUiSuite.Event.Click,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrostMessageText, {
+      caretOffset: AtLinesUiSuite.Fixture.CaretBeforeColon,
+      eventName: AtLinesUiSuite.Event.Keyup,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrQuery);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+    await suggestionsEl
+      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)[AtLinesUiSuite.Fixture.Zero]
+      .dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(textInput.value, AtLinesUiSuite.Label.FrostPrefix);
+    assert.equal(textInput.selectionStart, AtLinesUiSuite.Label.FrostPrefix.length);
+    assert.equal(textInput.selectionEnd, AtLinesUiSuite.Label.FrostPrefix.length);
+    assert.equal(documentRef.activeElement, textInput);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    await new Promise((resolve) => setTimeout(resolve, AtLinesUiSuite.Fixture.ShortWaitMs));
+    assert.equal(previewCalls.length, AtLinesUiSuite.Fixture.Zero);
+    assert.equal(previewEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.FirstLineAtFr);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+    await suggestionsEl
+      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)[AtLinesUiSuite.Fixture.Zero]
+      .dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(textInput.value, AtLinesUiSuite.Fixture.FirstLineFrostPrefix);
+    assert.equal(textInput.selectionStart, AtLinesUiSuite.Fixture.FirstLineFrostPrefix.length);
+    assert.equal(textInput.selectionEnd, AtLinesUiSuite.Fixture.FirstLineFrostPrefix.length);
+    assert.equal(documentRef.activeElement, textInput);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    assert.equal(previewCalls.length, AtLinesUiSuite.Fixture.Zero);
+    await previewToggleBtn.dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(previewCalls.length, AtLinesUiSuite.Fixture.One);
+    assert.equal(previewCalls[AtLinesUiSuite.Fixture.Zero], AtLinesUiSuite.Fixture.FirstLineFrostPrefix);
+    assert.equal(previewEl.classList.contains(AtLinesUiSuite.Class.IsHidden), false);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrostWord, {
+      caretOffset: AtLinesUiSuite.Fixture.MidFrostCaret,
+    });
+    assert.equal(previewEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+    await suggestionsEl
+      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)[AtLinesUiSuite.Fixture.Zero]
+      .dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(textInput.value, AtLinesUiSuite.Label.FrostPrefix);
+    assert.equal(textInput.selectionStart, AtLinesUiSuite.Label.FrostPrefix.length);
+    assert.equal(textInput.selectionEnd, AtLinesUiSuite.Label.FrostPrefix.length);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrostWord, {
+      caretOffset: AtLinesUiSuite.Fixture.SelectionOne,
+      selectionEnd: AtLinesUiSuite.Fixture.SelectionSix,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtFrQuery, {
+      caretOffset: AtLinesUiSuite.Fixture.SelectionOne,
+      selectionEnd: AtLinesUiSuite.Fixture.SelectionThree,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.FirstLineAtFr, {
+      caretOffset: AtLinesUiSuite.Fixture.SelectionTwo,
+      selectionEnd: AtLinesUiSuite.Fixture.FirstLineAtFr.length,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.LeadingSpacesAtFr);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+    await suggestionsEl
+      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)[AtLinesUiSuite.Fixture.Zero]
+      .dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(textInput.value, AtLinesUiSuite.Fixture.LeadingSpacesFrostPrefix);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.LeadingTabAtFr);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+    await suggestionsEl
+      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)[AtLinesUiSuite.Fixture.Zero]
+      .dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(textInput.value, AtLinesUiSuite.Fixture.LeadingTabFrostPrefix);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.MultiLineTrailingInput, {
+      caretOffset: AtLinesUiSuite.Fixture.MultiLineTrailingCaretBefore,
+    });
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+    await suggestionsEl
+      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)[AtLinesUiSuite.Fixture.Zero]
+      .dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(textInput.value, AtLinesUiSuite.Fixture.MultiLineTrailingOutput);
+    assert.equal(textInput.selectionStart, AtLinesUiSuite.Fixture.MultiLineTrailingCaretAfter);
+    assert.equal(textInput.selectionEnd, AtLinesUiSuite.Fixture.MultiLineTrailingCaretAfter);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.CrlfTrailingInput, {
+      caretOffset: AtLinesUiSuite.Fixture.CrlfTrailingCaretBefore,
+    });
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+    await suggestionsEl
+      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)[AtLinesUiSuite.Fixture.Zero]
+      .dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(textInput.value, AtLinesUiSuite.Fixture.CrlfTrailingOutput);
+    assert.equal(textInput.selectionStart, AtLinesUiSuite.Fixture.CrlfTrailingCaretAfter);
+    assert.equal(textInput.selectionEnd, AtLinesUiSuite.Fixture.CrlfTrailingCaretAfter);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.DoubleAt);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.DoubleAtFr);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtColonSpaceText, {
+      caretOffset: AtLinesUiSuite.Fixture.One,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtColonSpaceText, {
+      caretOffset: AtLinesUiSuite.Fixture.One,
+      eventName: AtLinesUiSuite.Event.Click,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtColonSpaceText, {
+      caretOffset: AtLinesUiSuite.Fixture.One,
+      eventName: AtLinesUiSuite.Event.Keyup,
+    });
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    assert.equal(previewCalls.length, AtLinesUiSuite.Fixture.One);
+
+    composer.setDraftText(AtLinesUiSuite.Fixture.FirstLineAtFr);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), false);
+    assert.deepEqual(readVisibleSuggestionLabels(container), [AtLinesUiSuite.Label.FrostChip]);
+
+    composer.setDraftText(AtLinesUiSuite.Fixture.PlainDraft);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(textInput, AtLinesUiSuite.Fixture.AtTrigger);
     assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), false);
 
-    const chips = suggestionsEl.querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip);
-    assert.deepEqual(
-      chips.map((chip) => chip.textContent),
-      [AtLinesUiSuite.Label.NarratorChip, AtLinesUiSuite.Label.FrostChip, AtLinesUiSuite.Label.LizeChip],
-    );
-    assert.deepEqual(
-      chips.map((chip) => chip.getAttribute(AtLinesUiSuite.Attr.DataPrefix)),
-      [AtLinesUiSuite.Label.NarratorPrefix, AtLinesUiSuite.Label.FrostPrefix, AtLinesUiSuite.Label.LizePrefix],
-    );
-
-    await chips[AtLinesUiSuite.Fixture.Zero].dispatchEvent(AtLinesUiSuite.Event.Click);
-    assert.equal(textInput.value, AtLinesUiSuite.Label.NarratorPrefix);
-    assert.equal(textInput.selectionStart, textInput.value.length);
-    assert.equal(textInput.selectionEnd, textInput.value.length);
-    assert.equal(documentRef.activeElement, textInput);
-    await waitUntil(() => previewCalls.length === AtLinesUiSuite.Fixture.One);
-    assert.equal(previewCalls[AtLinesUiSuite.Fixture.Zero], AtLinesUiSuite.Label.NarratorPrefix);
-
-    textInput.value = AtLinesUiSuite.Fixture.SeedLine;
-    await chips[AtLinesUiSuite.Fixture.Two].dispatchEvent(AtLinesUiSuite.Event.Click);
-    assert.equal(
-      textInput.value,
-      `${AtLinesUiSuite.Fixture.SeedLine}${AtLinesUiSuite.Fixture.Newline}${AtLinesUiSuite.Label.LizePrefix}`,
-    );
-
-    textInput.value = `${AtLinesUiSuite.Fixture.SeedLine}${AtLinesUiSuite.Fixture.Newline}`;
-    await chips[AtLinesUiSuite.Fixture.One].dispatchEvent(AtLinesUiSuite.Event.Click);
-    assert.equal(
-      textInput.value,
-      `${AtLinesUiSuite.Fixture.SeedLine}${AtLinesUiSuite.Fixture.Newline}${AtLinesUiSuite.Label.FrostPrefix}`,
-    );
-
     composer.setStreaming(true);
-    for (const chip of chips) {
-      assert.equal(chip.disabled, true);
-    }
-    await chips[AtLinesUiSuite.Fixture.Zero].dispatchEvent(AtLinesUiSuite.Event.Click);
-    assert.equal(
-      textInput.value,
-      `${AtLinesUiSuite.Fixture.SeedLine}${AtLinesUiSuite.Fixture.Newline}${AtLinesUiSuite.Label.FrostPrefix}`,
-    );
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    assert.equal(readVisibleSuggestionLabels(container).length, AtLinesUiSuite.Fixture.Zero);
 
     composer.setStreaming(false);
-    for (const chip of chips) {
-      assert.equal(chip.disabled, false);
-    }
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), false);
+    assert.equal(
+      suggestionsEl.querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip).length,
+      AtLinesUiSuite.Fixture.Three + AtLinesUiSuite.Fixture.One,
+    );
 
     composer.setCampaignActive(false);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    composer.setCampaignActive(true);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), false);
+
+    composer.clearDraft();
+    assert.equal(textInput.value, AtLinesUiSuite.Fixture.EmptyText);
+    assert.equal(textInput.selectionStart, AtLinesUiSuite.Fixture.Zero);
+    assert.equal(textInput.selectionEnd, AtLinesUiSuite.Fixture.Zero);
     assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
 
     const pagedActiveNpcs = [];
@@ -17446,11 +17787,17 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
             },
           };
         }
+        if (record.method === AtLinesUiSuite.Method.Post && record.path.endsWith(AtLinesUiSuite.Route.PreviewSuffix)) {
+          return {
+            status: AtLinesUiSuite.Status.Ok,
+            body: { mode: AtLinesUiSuite.Fixture.NormalMode, beats: [] },
+          };
+        }
         if (
           record.method === AtLinesUiSuite.Method.Get &&
           (
-            record.path.startsWith(`${AtLinesUiSuite.Route.Campaigns}/${AtLinesUiSuite.Fixture.EnsembleId}/`) ||
-            record.path.startsWith(`${AtLinesUiSuite.Route.Campaigns}/${AtLinesUiSuite.Fixture.SoloId}/`)
+            record.path.startsWith(`${AtLinesUiSuite.Route.Campaigns}${AtLinesUiSuite.Route.Slash}${AtLinesUiSuite.Fixture.EnsembleId}${AtLinesUiSuite.Route.Slash}`) ||
+            record.path.startsWith(`${AtLinesUiSuite.Route.Campaigns}${AtLinesUiSuite.Route.Slash}${AtLinesUiSuite.Fixture.SoloId}${AtLinesUiSuite.Route.Slash}`)
           )
         ) {
           return { status: AtLinesUiSuite.Status.Ok, body: buildPage([]) };
@@ -17460,13 +17807,15 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     });
 
     await harness.app.init();
-    const readSuggestionLabels = () => {
-      return harness.shell
-        .querySelector(AtLinesUiSuite.Selector.Suggestions)
-        .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
-        .map((chip) => chip.textContent);
-    };
-    assert.deepEqual(readSuggestionLabels(), [
+    const appSuggestionsEl = harness.shell.querySelector(AtLinesUiSuite.Selector.Suggestions);
+    const appComposerInput = harness.shell.querySelector(AtLinesUiSuite.Selector.ComposerInput);
+    assert.equal(appSuggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    assert.equal(readVisibleSuggestionLabels(harness.shell).length, AtLinesUiSuite.Fixture.Zero);
+
+    await setComposerInputValue(appComposerInput, AtLinesUiSuite.Fixture.AtTrigger, {
+      caretOffset: AtLinesUiSuite.Fixture.One,
+    });
+    assert.deepEqual(readVisibleSuggestionLabels(harness.shell), [
       AtLinesUiSuite.Label.NarratorChip,
       AtLinesUiSuite.Label.FrostChip,
       AtLinesUiSuite.Label.LizeChip,
@@ -17479,8 +17828,8 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
       .querySelectorAll(AtLinesUiSuite.Selector.ButtonTag)
       .find((button) => button.textContent === AtLinesUiSuite.Label.CastTab);
     await castTabButton.dispatchEvent(AtLinesUiSuite.Event.Click);
-    await waitUntil(() => readSuggestionLabels().includes(AtLinesUiSuite.Label.MarenChip));
-    assert.deepEqual(readSuggestionLabels(), [
+    await waitUntil(() => readVisibleSuggestionLabels(harness.shell).includes(AtLinesUiSuite.Label.MarenChip));
+    assert.deepEqual(readVisibleSuggestionLabels(harness.shell), [
       AtLinesUiSuite.Label.NarratorChip,
       AtLinesUiSuite.Label.FrostChip,
       AtLinesUiSuite.Label.LizeChip,
@@ -17490,8 +17839,8 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     const campaignSelect = harness.shell.querySelector(AtLinesUiSuite.Selector.CampaignSelect);
     campaignSelect.value = AtLinesUiSuite.Fixture.SoloId;
     await campaignSelect.dispatchEvent(AtLinesUiSuite.Event.Change);
-    await waitUntil(() => readSuggestionLabels().includes(AtLinesUiSuite.Label.MsWilliamsChip));
-    const soloChips = readSuggestionLabels();
+    await waitUntil(() => readVisibleSuggestionLabels(harness.shell).includes(AtLinesUiSuite.Label.MsWilliamsChip));
+    const soloChips = readVisibleSuggestionLabels(harness.shell);
     assert.equal(soloChips.length, AtLinesUiSuite.Fixture.ExpectedSoloChipCount);
     assert.equal(
       soloChips.filter((label) => label === AtLinesUiSuite.Label.NarratorChip).length,
@@ -17501,15 +17850,24 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     assert.equal(soloChips.includes(AtLinesUiSuite.Label.NpcOneChip), true);
     assert.equal(soloChips.includes(AtLinesUiSuite.Label.MsWilliamsChip), true);
 
-    const soloInput = harness.shell.querySelector(AtLinesUiSuite.Selector.ComposerInput);
     const soloSendBtn = harness.shell
       .querySelector(AtLinesUiSuite.Selector.AppComposerBar)
       .querySelectorAll(AtLinesUiSuite.Selector.ButtonTag)
       .find((button) => button.textContent === AtLinesUiSuite.Label.Send);
-    soloInput.value = AtLinesUiSuite.Fixture.SoloTurnText;
+    await setComposerInputValue(appComposerInput, AtLinesUiSuite.Fixture.SoloTurnText);
+    assert.equal(appSuggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
     await soloSendBtn.dispatchEvent(AtLinesUiSuite.Event.Click);
-    await waitUntil(() => readSuggestionLabels().includes(AtLinesUiSuite.Label.HarborPilotChip));
-    assert.equal(readSuggestionLabels().includes(AtLinesUiSuite.Label.NpcOneChip), false);
+    await waitUntil(() => (
+      soloSendBtn.textContent === AtLinesUiSuite.Label.Send &&
+      harness.shell.querySelector(AtLinesUiSuite.Selector.AppChatView).querySelectorAll(AtLinesUiSuite.Selector.TurnCard).length === AtLinesUiSuite.Fixture.Two
+    ));
+    assert.equal(appSuggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(appComposerInput, AtLinesUiSuite.Fixture.AtTrigger, {
+      caretOffset: AtLinesUiSuite.Fixture.One,
+    });
+    assert.equal(readVisibleSuggestionLabels(harness.shell).includes(AtLinesUiSuite.Label.HarborPilotChip), true);
+    assert.equal(readVisibleSuggestionLabels(harness.shell).includes(AtLinesUiSuite.Label.NpcOneChip), false);
 
     const deleteTurnBtn = harness.shell
       .querySelector(AtLinesUiSuite.Selector.AppChatView)
@@ -17521,14 +17879,19 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
       .querySelectorAll(AtLinesUiSuite.Selector.ButtonTag)
       .find((button) => button.textContent === AtLinesUiSuite.Label.DeleteTurn);
     await confirmDeleteBtn.dispatchEvent(AtLinesUiSuite.Event.Click);
-    await waitUntil(() => readSuggestionLabels().includes(AtLinesUiSuite.Label.NpcOneChip));
-    assert.equal(readSuggestionLabels().includes(AtLinesUiSuite.Label.HarborPilotChip), false);
+    await waitUntil(() => readVisibleSuggestionLabels(harness.shell).includes(AtLinesUiSuite.Label.NpcOneChip));
+    assert.equal(readVisibleSuggestionLabels(harness.shell).includes(AtLinesUiSuite.Label.HarborPilotChip), false);
+
+    await setComposerInputValue(appComposerInput, AtLinesUiSuite.Fixture.EmptyText, {
+      caretOffset: AtLinesUiSuite.Fixture.Zero,
+    });
+    assert.equal(appSuggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
   });
 
   it('previews multi-beat @ lines, renders pending preview beats while streaming, commits multi-beat turn, refuses invalid @ syntax with 400, and clears preview on campaign switch', async () => {
     const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), AtLinesUiSuite.TempPrefix));
     const localDir = path.join(tempRoot, AtLinesUiSuite.LocalDirName);
-    fs.mkdirSync(localDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(localDir, { recursive: true, mode: AtLinesUiSuite.Fixture.DirMode });
     const config = Object.freeze({
       port: AtLinesUiSuite.Fixture.Zero,
       rootDir: tempRoot,
@@ -17574,7 +17937,7 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
       fetchImpl: async (url, init) => {
         const nextHandler = scriptedResponses.shift();
         if (nextHandler === undefined) {
-          throw new Error(`Unexpected OpenRouter call to ${String(url)}`);
+          throw new Error(`${AtLinesUiSuite.Fixture.UnexpectedOpenRouterPrefix}${String(url)}`);
         }
         return await nextHandler(init);
       },
@@ -17705,22 +18068,24 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     await app.init();
 
     const campaignSelect = shell.querySelector(AtLinesUiSuite.Selector.CampaignSelect);
+    const suggestionsBox = shell.querySelector(AtLinesUiSuite.Selector.Suggestions);
+    const composerBar = shell.querySelector(AtLinesUiSuite.Selector.AppComposerBar);
+    const composerInput = shell.querySelector(AtLinesUiSuite.Selector.ComposerInput);
+    assert.equal(suggestionsBox.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(composerInput, AtLinesUiSuite.Fixture.AtTrigger, {
+      caretOffset: AtLinesUiSuite.Fixture.One,
+    });
     if (campaignSelect.value !== ensembleCampaign.id) {
       campaignSelect.value = ensembleCampaign.id;
       await campaignSelect.dispatchEvent(AtLinesUiSuite.Event.Change);
-      await waitUntil(() => {
-        const labels = shell
-          .querySelector(AtLinesUiSuite.Selector.Suggestions)
-          .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
-          .map((chip) => chip.textContent);
-        return labels.includes(AtLinesUiSuite.Label.ViolaChip);
-      }, AtLinesUiSuite.Fixture.WaitTimeoutMs);
+      await waitUntil(
+        () => readVisibleSuggestionLabels(shell).includes(AtLinesUiSuite.Label.ViolaChip),
+        AtLinesUiSuite.Fixture.WaitTimeoutMs,
+      );
     }
 
-    const initialChips = shell
-      .querySelector(AtLinesUiSuite.Selector.Suggestions)
-      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
-      .map((chip) => chip.textContent);
+    const initialChips = readVisibleSuggestionLabels(shell);
     assert.deepEqual(initialChips, [
       AtLinesUiSuite.Label.NarratorChip,
       AtLinesUiSuite.Label.FrostChip,
@@ -17728,9 +18093,8 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
       AtLinesUiSuite.Label.ViolaChip,
     ]);
 
-    const composerBar = shell.querySelector(AtLinesUiSuite.Selector.AppComposerBar);
-    const composerInput = shell.querySelector(AtLinesUiSuite.Selector.ComposerInput);
     const previewBox = shell.querySelector(AtLinesUiSuite.Selector.ComposerPreview);
+    const previewToggleBtn = composerBar.querySelector(AtLinesUiSuite.Selector.PreviewToggle);
     const alertBox = composerBar.querySelector(AtLinesUiSuite.Selector.InlineAlert);
     const chatContainer = shell.querySelector(AtLinesUiSuite.Selector.AppChatView);
     const sendButton = composerBar
@@ -17739,7 +18103,15 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
 
     composerInput.value = AtLinesUiSuite.Fixture.FiveLineMessage;
     await composerInput.dispatchEvent(AtLinesUiSuite.Event.Input);
+    assert.equal(previewBox.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    assert.equal(
+      recordedRequests.filter(
+        (request) => request.method === AtLinesUiSuite.Method.Post && request.path.endsWith(AtLinesUiSuite.Route.PreviewSuffix),
+      ).length,
+      AtLinesUiSuite.Fixture.Zero,
+    );
 
+    await previewToggleBtn.dispatchEvent(AtLinesUiSuite.Event.Click);
     await waitUntil(
       () => previewBox.querySelectorAll(AtLinesUiSuite.Selector.PreviewItem).length === AtLinesUiSuite.Fixture.Five,
       AtLinesUiSuite.Fixture.WaitTimeoutMs,
@@ -17822,6 +18194,8 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
 
     composerInput.value = AtLinesUiSuite.Fixture.EmptyBeatInput;
     await composerInput.dispatchEvent(AtLinesUiSuite.Event.Input);
+    assert.equal(previewBox.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    await previewToggleBtn.dispatchEvent(AtLinesUiSuite.Event.Click);
     await waitUntil(
       () => previewBox.classList.contains(AtLinesUiSuite.Class.IsDanger),
       AtLinesUiSuite.Fixture.WaitTimeoutMs,
@@ -17831,21 +18205,25 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     campaignSelect.value = soloCampaign.id;
     await campaignSelect.dispatchEvent(AtLinesUiSuite.Event.Change);
     assert.equal(previewBox.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
-    await waitUntil(() => {
-      const soloChipLabels = shell
-        .querySelector(AtLinesUiSuite.Selector.Suggestions)
-        .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
-        .map((chip) => chip.textContent);
-      return soloChipLabels.includes(AtLinesUiSuite.Label.MsWilliamsChip);
-    }, AtLinesUiSuite.Fixture.WaitTimeoutMs);
-    const soloChipLabels = shell
-      .querySelector(AtLinesUiSuite.Selector.Suggestions)
-      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
-      .map((chip) => chip.textContent);
+    assert.equal(suggestionsBox.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    await setComposerInputValue(composerInput, AtLinesUiSuite.Fixture.AtTrigger, {
+      caretOffset: AtLinesUiSuite.Fixture.One,
+    });
+    await waitUntil(
+      () => readVisibleSuggestionLabels(shell).includes(AtLinesUiSuite.Label.MsWilliamsChip),
+      AtLinesUiSuite.Fixture.WaitTimeoutMs,
+    );
+    const soloChipLabels = readVisibleSuggestionLabels(shell);
     assert.deepEqual(soloChipLabels, [
       AtLinesUiSuite.Label.NarratorChip,
       AtLinesUiSuite.Label.AriaChip,
       AtLinesUiSuite.Label.MsWilliamsChip,
     ]);
+
+    await setComposerInputValue(composerInput, AtLinesUiSuite.Fixture.EmptyText, {
+      caretOffset: AtLinesUiSuite.Fixture.Zero,
+    });
+    assert.equal(suggestionsBox.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
   });
 });

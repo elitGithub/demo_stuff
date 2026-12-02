@@ -8310,6 +8310,8 @@ const GeneratorHttp = Object.freeze({
     BadModelId: 'not-a-valid-model',
     DeadModelId: 'dead/generator-model',
     UnsupportedKeyPayload: Object.freeze({ plotIdea: 'Test', extraBogusField: true }),
+    BadRolledSlotsStringPayload: Object.freeze({ rolledSlots: 'bad' }),
+    BadRolledSlotsNullItemPayload: Object.freeze({ rolledSlots: Object.freeze([null]) }),
     ScenarioTitle: 'Ash Harbor',
     PlayerName: 'Corin',
     CharacterName: 'Vespera',
@@ -8593,6 +8595,23 @@ describe('Generator HTTP API and WorldsApi client', () => {
       { plotIdea: GeneratorHttp.Values.PlotIdea, modelOverride: GeneratorHttp.Values.DeadModelId },
     );
     assert.equal(unservedOverrideRes.status, GeneratorHttp.Status.Conflict);
+
+    const npcGeneratorPath = `${GeneratorHttp.Path.CampaignsBase}/${solo.id}/${GeneratorHttp.Path.GeneratorSegment}/${GeneratorHttp.Path.EncounterNpcs}`;
+    const badSlotsStringRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      npcGeneratorPath,
+      GeneratorHttp.Values.BadRolledSlotsStringPayload,
+    );
+    assert.equal(badSlotsStringRes.status, GeneratorHttp.Status.BadRequest);
+
+    const badSlotsNullItemRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      npcGeneratorPath,
+      GeneratorHttp.Values.BadRolledSlotsNullItemPayload,
+    );
+    assert.equal(badSlotsNullItemRes.status, GeneratorHttp.Status.BadRequest);
 
     context.store.updateSettings({
       models: {

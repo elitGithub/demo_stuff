@@ -46,6 +46,7 @@ Every subagent, implementer and reviewer alike, uses the smallest model that kee
 - Logic lives in services and actions; controllers validate, call and respond. FormRequests validate shape only.
 - Docblocks on every method, tag-only (`@param`, `@return`, `@throws`), no prose in comments anywhere. Braces always. No single-letter variables. Named arguments on DTO construction. Carbon for dates. `?type` for nullables, never implicit nulls. No `declare(strict_types=1)` in Laravel code.
 - No single-use wrappers, no private method with one caller, no defensive null-coalescing on guaranteed values, no swallowed errors, no magic strings or inline mode/phase literals (use booleans, enums, or frozen constants), no sorting in PHP that the query can do, no hardcoded data that belongs in config or the database. Code laws apply to test files and test helpers too (including no magic strings, no single-letter or `_` throwaway names, and tag-only docblocks with `@throws`).
+- Reuse code wherever possible: when code appears verbatim more than once in the same class, extract a small helper and reuse it; when code appears verbatim across multiple classes, extract a helper class and call it.
 - Security: validate every input, derive identity from the authenticated principal, escape output, CSRF on every mutation, rate-limit entry points, serve private files through authorized routes, fail loudly on missing credentials.
 - Pint output is canonical; run it on touched files only (`vendor/bin/pint <files>`). A `pint.json` in a demo keeps bare docblock tags alive.
 

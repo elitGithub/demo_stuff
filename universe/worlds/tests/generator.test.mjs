@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { CampaignGeneratorService } from '../src/generator/CampaignGeneratorService.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
+import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { CardEntryRules } from '../src/store/CardEntryRules.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
@@ -23,12 +24,33 @@ const GeneratorFixture = Object.freeze({
   Three: 3,
   Four: 4,
   Five: 5,
+  IsoDateLength: 10,
+  WeightTen: 10,
+  WeightTwenty: 20,
+  WeightEighty: 80,
+  WeightHundred: 100,
+  MaxCharacterNameLength: ScribeAnswer.Settings.MaxLabel,
   DefaultRoll: 0.1,
   RoleUser: 'user',
   FiledFactIdsKey: 'filedFactIds',
   SpeechExampleField: 'speechExample',
   UnknownField: 'nonExistentField',
-  DirectorStageSpendSql: 'SELECT campaign_id, stage, model FROM spend_log ORDER BY rowid ASC',
+  PlayerTraitDiver: 'Amphibious diver',
+  PlayerHairCurls: 'Salt-damp dark curls',
+  FallbackPlayerNameExpected: CampaignGeneratorService.Settings.FallbackPlayerName,
+  NarratorNameLower: ScribeAnswer.Settings.NarratorName,
+  NarratorHint: 'Narrator',
+  TaggedNarratorHint: '  <<<Narrator>>>  ',
+  TagsOnlyHint: '  <<<>>>  ',
+  OverlengthHintChar: 'A',
+  OverlengthHintCount: 75,
+  OverlengthHintSuffix: '<tag>',
+  BadRolledSlotsString: 'bad',
+  BadRolledSlotsNullItem: Object.freeze([null]),
+  BadRolledSlotsObject: Object.freeze({ slots: [] }),
+  ValidRolledSlots: Object.freeze([
+    Object.freeze({ index: 1, species: 'Merfolk', gender: 'Female', ageBracket: 'Adult' }),
+  ]),
   PlotIdea: 'Smugglers trade star-iron beneath a flooded clockwork city.',
   NameHint: 'Corin',
   PlayerConcept: 'Diving bell salvager with debt to the guild.',
@@ -41,8 +63,10 @@ const GeneratorFixture = Object.freeze({
   ExistingTerm: 'Star-Iron',
   ExistingDef: 'Buoyant meteoric ore.',
   TitleExpected: 'Sunken Clockwork',
+  PremiseExpected: 'Below the brass dikes, salvagers dredge star-iron from drowned districts.',
   PlayerNameExpected: 'Corin Vale',
   PlayerSlugExpected: 'corin-vale',
+  PlayerAliasesExpected: Object.freeze(['Bell-Runner', 'The Diver']),
   CastNameExpected: 'Vespera Reed',
   CastSlugSecond: 'corin-vale-2',
   FieldHair: 'hair',
@@ -74,6 +98,8 @@ const GeneratorFixture = Object.freeze({
   ExpectedNpcStatus: 'Treading water beside the piling.',
   CustomNpcHandleOne: 'tax-clerk',
   CustomNpcHandleTwo: 'tax-clerk-2',
+  AngleOpen: '<',
+  AngleClose: '>',
   ScenarioXml: [
     '<title>Sunken Clockwork</title>',
     '<premise>Below the brass dikes, salvagers dredge star-iron from drowned districts.</premise>',
@@ -91,6 +117,11 @@ const GeneratorFixture = Object.freeze({
     '<personalitySummary>Cautious optimist who reads water currents.</personalitySummary>',
     '<speech_example>Hold the winch steady until the bubbles clear.</speech_example>',
   ].join('\n'),
+  PlayerMissingNameXml: [
+    '<name></name>',
+    '<slug>fallback-hero</slug>',
+    '<hair>Black</hair>',
+  ].join('\n'),
   CharacterXml: [
     '<name>Vespera Reed</name>',
     '<slug>corin-vale</slug>',
@@ -105,6 +136,15 @@ const GeneratorFixture = Object.freeze({
     '<lorebook kind="want">Wants the master key to Vault Four.</lorebook>',
     '<lorebook kind="trait">Multi-line\ntrait <script>cleaned</script> neatly.</lorebook>',
     '<lorebook kind="invalid_kind">Should be dropped.</lorebook>',
+  ].join('\n'),
+  CharacterAliasRelXml: [
+    '<name>Kestrel Vance</name>',
+    '<slug>kestrel-vance</slug>',
+    '<age>29</age>',
+    '<lorebook kind="relationship" about="Corin Vale">Trusts Corin with the tide charts.</lorebook>',
+    '<lorebook kind="relationship" about="The Diver">Same person under alias must be dropped.</lorebook>',
+    '<lorebook kind="relationship" about="The Archivist">Links Vespera via alias.</lorebook>',
+    '<lorebook kind="relationship" about="Vespera Reed">Same person under canonical name must be dropped.</lorebook>',
   ].join('\n'),
   FieldXml: '<value>Salt-crusted auburn braid</value>',
   SpeechFieldXml: '<value>Check the pressure gauge before you talk.</value>',
@@ -133,6 +173,10 @@ const GeneratorFixture = Object.freeze({
     '<scene location="Pier Nine" day="3" time_label="Dusk" scene_type="private"/>',
     '<opening>Lantern light shimmers across the oil-dark canal as the tide bell tolls.</opening>',
     '<npc_add handle="Merfolk Guard" name="Sera" species="Merfolk" gender="Female" age="Adult" role="Harbor Sentry" demeanor="Wary" status="Treading water beside the piling.">Iridescent teal scales and a bronze harpoon.</npc_add>',
+  ].join('\n'),
+  NegativeDayOpeningXml: [
+    '<scene location="Pier Nine" day="-3" time_label="Dusk" scene_type="public"/>',
+    '<opening>Tidewater rises against the mossy iron pilings.</opening>',
   ].join('\n'),
   RolledNpcsXml: [
     '<npc_add handle="Merfolk Guard" name="Sera" species="Merfolk" gender="Female" age="Adult" role="Harbor Sentry" demeanor="Wary" status="Treading water beside the piling.">Iridescent teal scales and a bronze harpoon.</npc_add>',
@@ -165,10 +209,19 @@ function createScriptedGeneratorClient(replies, store) {
   const spendDtos = [];
   const client = new OpenRouterClient({
     apiKeyProvider: () => GeneratorFixture.ApiKey,
+    /**
+     * @param {object} spendDto
+     * @returns {object}
+     */
     onSpend: (spendDto) => {
       spendDtos.push(spendDto);
       return store.recordSpend(spendDto);
     },
+    /**
+     * @param {string | URL | Request} url
+     * @param {RequestInit} init
+     * @returns {Promise<Response>}
+     */
     fetchImpl: async (url, init) => {
       const payload = JSON.parse(init.body);
       calls.push({ url, payload });
@@ -359,7 +412,10 @@ describe('CampaignGeneratorService', () => {
     const player = {
       name: GeneratorFixture.PlayerNameExpected,
       aliases: [],
-      card: { traits: 'Amphibious diver', hair: 'Salt-damp dark curls' },
+      card: {
+        traits: GeneratorFixture.PlayerTraitDiver,
+        hair: GeneratorFixture.PlayerHairCurls,
+      },
     };
 
     const config = await service.generateEncounterConfig({
@@ -375,15 +431,15 @@ describe('CampaignGeneratorService', () => {
     assert.equal(config.groupSizeMax, GeneratorFixture.Four);
     assert.equal(config.regionNotes, GeneratorFixture.ExpectedRegionNotes);
     assert.deepEqual(config.species, [
-      { label: GeneratorFixture.SpeciesElf, weight: 80 },
-      { label: GeneratorFixture.SpeciesHuman, weight: 20 },
+      { label: GeneratorFixture.SpeciesElf, weight: GeneratorFixture.WeightEighty },
+      { label: GeneratorFixture.SpeciesHuman, weight: GeneratorFixture.WeightTwenty },
     ]);
     assert.doesNotThrow(() => EncounterConfig.fromObject(config));
 
     const userPrompt = calls[GeneratorFixture.Zero].payload.messages.find(
       (msg) => msg.role === GeneratorFixture.RoleUser,
     ).content;
-    assert.equal(userPrompt.includes('Amphibious diver'), true);
+    assert.equal(userPrompt.includes(GeneratorFixture.PlayerTraitDiver), true);
     assert.equal(userPrompt.includes(GeneratorFixture.RegionPrompt), true);
     assert.equal(store.listCampaigns().total, GeneratorFixture.Zero);
   });
@@ -413,6 +469,7 @@ describe('CampaignGeneratorService', () => {
     const { calls, service } = createHarness([
       GeneratorFixture.OpeningXml,
       GeneratorFixture.OpeningXml,
+      GeneratorFixture.NegativeDayOpeningXml,
     ]);
 
     const soloOpening = await service.generateOpening({
@@ -443,13 +500,20 @@ describe('CampaignGeneratorService', () => {
       scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PlotIdea },
     });
     assert.deepEqual(ensembleOpening.openingEncounterNpcs, []);
+
+    const negativeDayOpening = await service.generateOpening({
+      campaignType: CampaignType.Solo,
+      scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PlotIdea },
+    });
+    assert.equal(negativeDayOpening.day, GeneratorFixture.One);
   });
 
-  it('rolls encounter slots when customPrompt is blank, honors customPrompt, and logs SpendStage.Director spend', async () => {
+  it('rolls encounter slots when customPrompt is blank, validates rolledSlots, honors customPrompt, and logs spend', async () => {
     const { store, calls, spendDtos, service } = createHarness([
       GeneratorFixture.ScenarioXml,
       GeneratorFixture.RolledNpcsXml,
       GeneratorFixture.CustomNpcsXml,
+      GeneratorFixture.RolledNpcsXml,
     ]);
 
     await service.generateScenario({ plotIdea: GeneratorFixture.PlotIdea });
@@ -458,15 +522,37 @@ describe('CampaignGeneratorService', () => {
       title: GeneratorFixture.TitleExpected,
       premise: GeneratorFixture.PlotIdea,
       encounterConfig: {
-        species: [{ label: GeneratorFixture.SpeciesElf, weight: 100 }],
-        genders: [{ label: GeneratorFixture.GenderFemale, weight: 100 }],
-        ageBrackets: [{ label: GeneratorFixture.AgeAdult, weight: 100 }],
-        stances: [{ label: GeneratorFixture.StanceWary, weight: 100 }],
+        species: [{ label: GeneratorFixture.SpeciesElf, weight: GeneratorFixture.WeightHundred }],
+        genders: [{ label: GeneratorFixture.GenderFemale, weight: GeneratorFixture.WeightHundred }],
+        ageBrackets: [{ label: GeneratorFixture.AgeAdult, weight: GeneratorFixture.WeightHundred }],
+        stances: [{ label: GeneratorFixture.StanceWary, weight: GeneratorFixture.WeightHundred }],
         forcedRelation: GeneratorFixture.ForcedRelationText,
         groupSizeMin: GeneratorFixture.One,
         groupSizeMax: GeneratorFixture.One,
       },
     });
+
+    await assert.rejects(
+      () => service.generateEncounterNpcs({
+        campaign,
+        rolledSlots: GeneratorFixture.BadRolledSlotsString,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => service.generateEncounterNpcs({
+        campaign,
+        rolledSlots: GeneratorFixture.BadRolledSlotsNullItem,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => service.generateEncounterNpcs({
+        campaign,
+        rolledSlots: GeneratorFixture.BadRolledSlotsObject,
+      }),
+      TypeError,
+    );
 
     const rolledNpcs = await service.generateEncounterNpcs({
       campaign,
@@ -501,16 +587,118 @@ describe('CampaignGeneratorService', () => {
     ).content;
     assert.equal(customPromptText.includes(GeneratorFixture.CustomNpcPrompt), true);
 
+    const providedSlotNpcs = await service.generateEncounterNpcs({
+      campaign,
+      encounterConfig: campaign.encounterConfig,
+      rolledSlots: GeneratorFixture.ValidRolledSlots,
+      activeNpcs: [],
+    });
+    assert.equal(providedSlotNpcs.length, GeneratorFixture.One);
+    const providedPrompt = calls[GeneratorFixture.Three].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(
+      providedPrompt.includes(
+        `species=${GeneratorFixture.SpeciesElf}, gender=${GeneratorFixture.GenderFemale}, ageBracket=${GeneratorFixture.AgeAdult}`,
+      ),
+      true,
+    );
+
     assert.equal(store.listAllEncounterNpcs(campaign.id).length, GeneratorFixture.Zero);
 
-    assert.equal(spendDtos.length, GeneratorFixture.Three);
+    assert.equal(spendDtos.length, GeneratorFixture.Four);
     assert.equal(spendDtos[GeneratorFixture.Zero].campaignId, null);
     assert.equal(spendDtos[GeneratorFixture.Zero].stage, SpendStage.Director);
     assert.equal(spendDtos[GeneratorFixture.One].campaignId, campaign.id);
     assert.equal(spendDtos[GeneratorFixture.One].stage, SpendStage.Director);
     assert.equal(spendDtos[GeneratorFixture.Two].campaignId, campaign.id);
     assert.equal(spendDtos[GeneratorFixture.Two].stage, SpendStage.Director);
-    const todayUtc = new Date().toISOString().slice(0, 10);
-    assert.equal(store.getDailySpend(todayUtc).callCount, GeneratorFixture.Three);
+    assert.equal(spendDtos[GeneratorFixture.Three].campaignId, campaign.id);
+    assert.equal(spendDtos[GeneratorFixture.Three].stage, SpendStage.Director);
+    const todayUtc = new Date().toISOString().slice(GeneratorFixture.Zero, GeneratorFixture.IsoDateLength);
+    assert.equal(store.getDailySpend(todayUtc).callCount, GeneratorFixture.Four);
+  });
+
+  it('sanitizes reserved or over-length player nameHint values and keeps createCampaignFromWizard valid', async () => {
+    const { store, service } = createHarness([
+      GeneratorFixture.PlayerMissingNameXml,
+      GeneratorFixture.PlayerMissingNameXml,
+      GeneratorFixture.PlayerMissingNameXml,
+      GeneratorFixture.PlayerMissingNameXml,
+    ]);
+    const scenario = { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PremiseExpected };
+
+    const narratorHintPlayer = await service.generatePlayer({
+      scenario,
+      nameHint: GeneratorFixture.NarratorHint,
+    });
+    assert.equal(narratorHintPlayer.name, GeneratorFixture.FallbackPlayerNameExpected);
+
+    const taggedNarratorPlayer = await service.generatePlayer({
+      scenario,
+      nameHint: GeneratorFixture.TaggedNarratorHint,
+    });
+    assert.equal(taggedNarratorPlayer.name, GeneratorFixture.FallbackPlayerNameExpected);
+
+    const tagsOnlyPlayer = await service.generatePlayer({
+      scenario,
+      nameHint: GeneratorFixture.TagsOnlyHint,
+    });
+    assert.equal(tagsOnlyPlayer.name, GeneratorFixture.FallbackPlayerNameExpected);
+
+    const longHint = `${GeneratorFixture.OverlengthHintChar.repeat(GeneratorFixture.OverlengthHintCount)}${GeneratorFixture.OverlengthHintSuffix}`;
+    const longHintPlayer = await service.generatePlayer({
+      scenario,
+      nameHint: longHint,
+    });
+    assert.equal(Array.from(longHintPlayer.name).length, GeneratorFixture.MaxCharacterNameLength);
+    assert.equal(longHintPlayer.name.includes(GeneratorFixture.AngleOpen), false);
+    assert.equal(longHintPlayer.name.includes(GeneratorFixture.AngleClose), false);
+    assert.notEqual(longHintPlayer.name.toLowerCase(), GeneratorFixture.NarratorNameLower);
+
+    const created = store.createCampaignFromWizard({
+      campaignType: CampaignType.Solo,
+      title: GeneratorFixture.TitleExpected,
+      premise: GeneratorFixture.PremiseExpected,
+      player: longHintPlayer,
+    });
+    assert.equal(created.characters.length, GeneratorFixture.One);
+  });
+
+  it('deduplicates character relationship lorebook entries across player and cast aliases for createCampaignFromWizard', async () => {
+    const { store, service } = createHarness([
+      GeneratorFixture.PlayerXml,
+      GeneratorFixture.CharacterXml,
+      GeneratorFixture.CharacterAliasRelXml,
+    ]);
+    const scenario = { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PremiseExpected };
+
+    const player = await service.generatePlayer({ scenario });
+    const firstCast = await service.generateCharacter({
+      scenario,
+      player,
+      existingCast: [],
+      tier: CharacterTier.Main,
+    });
+    const secondCast = await service.generateCharacter({
+      scenario,
+      player,
+      existingCast: [firstCast],
+      tier: CharacterTier.Recurring,
+    });
+
+    const aliasRelEntries = secondCast.lorebookEntries.filter(
+      (entry) => entry.kind === EntryKind.Relationship,
+    );
+    assert.equal(aliasRelEntries.length, GeneratorFixture.Two);
+
+    const created = store.createCampaignFromWizard({
+      campaignType: CampaignType.Ensemble,
+      title: GeneratorFixture.TitleExpected,
+      premise: GeneratorFixture.PremiseExpected,
+      player,
+      cast: [firstCast, secondCast],
+    });
+    assert.equal(created.characters.length, GeneratorFixture.Three);
   });
 });

@@ -1,6 +1,7 @@
 export class EncountersTab {
   static #Empty = '';
   static #Separator = ' | ';
+  static #CommaSpace = ', ';
   static #MaxWeightedEntries = 30;
   static #MaxLabelLength = 80;
   static #MinWeight = 1;
@@ -708,7 +709,7 @@ export class EncountersTab {
         for (const group of EncountersTab.#WeightedGroups) {
           const rows = Array.isArray(this.#derivedPreview[group.key]) ? this.#derivedPreview[group.key] : [];
           const formatted = rows.length > 0
-            ? rows.map((row) => `${row.label} (${row.weight})`).join(', ')
+            ? rows.map((row) => `${row.label} (${row.weight})`).join(EncountersTab.#CommaSpace)
             : EncountersTab.#Text.NoneLabel;
           previewCard.append(this.#buildMeta(`${group.label}: ${formatted}`));
         }
@@ -742,16 +743,14 @@ export class EncountersTab {
               if (isBusy || this.#derivedPreview === null) {
                 return;
               }
-              const publicOddsText = this.#configDraft.publicOdds.trim();
-              const parsedPublic = Number.parseInt(publicOddsText, 10);
-              const publicOdds = EncountersTab.#DigitsPattern.test(publicOddsText) && Number.isSafeInteger(parsedPublic) && parsedPublic >= 0
-                ? parsedPublic
-                : (this.#campaign?.encounterPublicOdds ?? EncountersTab.#DefaultPublicOdds);
-              const privateOddsText = this.#configDraft.privateOdds.trim();
-              const parsedPrivate = Number.parseInt(privateOddsText, 10);
-              const privateOdds = EncountersTab.#DigitsPattern.test(privateOddsText) && Number.isSafeInteger(parsedPrivate) && parsedPrivate >= 0
-                ? parsedPrivate
-                : (this.#campaign?.encounterPrivateOdds ?? EncountersTab.#DefaultPrivateOdds);
+              const publicOdds = this.#parseValidOdds(
+                this.#configDraft.publicOdds,
+                this.#campaign?.encounterPublicOdds ?? EncountersTab.#DefaultPublicOdds,
+              );
+              const privateOdds = this.#parseValidOdds(
+                this.#configDraft.privateOdds,
+                this.#campaign?.encounterPrivateOdds ?? EncountersTab.#DefaultPrivateOdds,
+              );
 
               const appliedConfig = this.#derivedPreview;
               const version = this.#campaignVersion;
@@ -1368,66 +1367,12 @@ export class EncountersTab {
           card.append(cardHead);
 
           const fieldPrefix = `${EncountersTab.#Ids.PreviewNpcFieldPrefix}${npcIndex}-`;
-          const fieldsGrid = this.#documentRef.createElement('div');
-          fieldsGrid.className = EncountersTab.#Css.GridTwo;
-          fieldsGrid.append(
-            this.#buildField(
-              EncountersTab.#Text.NameLabel,
-              this.#buildTextInput({
-                id: `${fieldPrefix}${EncountersTab.#FieldKey.Name}`,
-                value: draft.name,
-                maxLength: EncountersTab.#MaxNpcNameLength,
-                disabled: isBusy,
-                onInput: (nextValue) => {
-                  draft.name = nextValue;
-                },
-              }),
-            ),
-          );
-          for (const [key, label] of EncountersTab.#OptionalNpcFormFields) {
-            fieldsGrid.append(
-              this.#buildField(
-                label,
-                this.#buildTextInput({
-                  id: `${fieldPrefix}${key}`,
-                  value: draft[key],
-                  maxLength: EncountersTab.#MaxNpcFieldLength,
-                  disabled: isBusy,
-                  onInput: (nextValue) => {
-                    draft[key] = nextValue;
-                  },
-                }),
-              ),
-            );
-          }
-          card.append(fieldsGrid);
-
-          const appearanceArea = this.#documentRef.createElement('textarea');
-          appearanceArea.id = `${fieldPrefix}${EncountersTab.#FieldKey.Appearance}`;
-          appearanceArea.className = EncountersTab.#Css.FieldControl;
-          appearanceArea.rows = EncountersTab.#AppearanceRows;
-          appearanceArea.maxLength = EncountersTab.#MaxNpcAppearanceLength;
-          appearanceArea.value = draft.appearance;
-          appearanceArea.disabled = isBusy;
-          appearanceArea.addEventListener(EncountersTab.#Event.Input, () => {
-            draft.appearance = appearanceArea.value;
+          this.#appendNpcDraftFields(card, {
+            fieldPrefix,
+            includeHandle: false,
+            draft,
+            busy: isBusy,
           });
-          card.append(this.#buildField(EncountersTab.#Text.AppearanceLabel, appearanceArea));
-
-          card.append(
-            this.#buildField(
-              EncountersTab.#Text.StatusLabel,
-              this.#buildTextInput({
-                id: `${fieldPrefix}${EncountersTab.#FieldKey.Status}`,
-                value: draft.status,
-                maxLength: EncountersTab.#MaxNpcStatusLength,
-                disabled: isBusy,
-                onInput: (nextValue) => {
-                  draft.status = nextValue;
-                },
-              }),
-            ),
-          );
 
           previewList.append(card);
         }
@@ -1871,86 +1816,12 @@ export class EncountersTab {
     hint.textContent = EncountersTab.#Text.NpcIdentityHint;
     form.append(hint);
 
-    const fieldsGrid = this.#documentRef.createElement('div');
-    fieldsGrid.className = EncountersTab.#Css.GridTwo;
-
-    fieldsGrid.append(
-      this.#buildField(
-        EncountersTab.#Text.NameLabel,
-        this.#buildTextInput({
-          id: `${fieldPrefix}${EncountersTab.#FieldKey.Name}`,
-          value: draft.name,
-          maxLength: EncountersTab.#MaxNpcNameLength,
-          disabled: busy,
-          onInput: (nextValue) => {
-            draft.name = nextValue;
-          },
-        }),
-      ),
-    );
-
-    if (includeHandle) {
-      fieldsGrid.append(
-        this.#buildField(
-          EncountersTab.#Text.HandleLabel,
-          this.#buildTextInput({
-            id: `${fieldPrefix}${EncountersTab.#FieldKey.Handle}`,
-            value: draft.handle,
-            maxLength: EncountersTab.#MaxNpcFieldLength,
-            placeholder: EncountersTab.#Text.HandlePlaceholder,
-            disabled: busy,
-            onInput: (nextValue) => {
-              draft.handle = nextValue;
-            },
-          }),
-        ),
-      );
-    }
-
-    for (const [key, label] of EncountersTab.#OptionalNpcFormFields) {
-      fieldsGrid.append(
-        this.#buildField(
-          label,
-          this.#buildTextInput({
-            id: `${fieldPrefix}${key}`,
-            value: draft[key],
-            maxLength: EncountersTab.#MaxNpcFieldLength,
-            disabled: busy,
-            onInput: (nextValue) => {
-              draft[key] = nextValue;
-            },
-          }),
-        ),
-      );
-    }
-    form.append(fieldsGrid);
-
-    const appearanceArea = this.#documentRef.createElement('textarea');
-    appearanceArea.id = `${fieldPrefix}${EncountersTab.#FieldKey.Appearance}`;
-    appearanceArea.className = EncountersTab.#Css.FieldControl;
-    appearanceArea.rows = EncountersTab.#AppearanceRows;
-    appearanceArea.maxLength = EncountersTab.#MaxNpcAppearanceLength;
-    appearanceArea.value = draft.appearance;
-    appearanceArea.disabled = busy;
-    appearanceArea.addEventListener(EncountersTab.#Event.Input, () => {
-      draft.appearance = appearanceArea.value;
+    this.#appendNpcDraftFields(form, {
+      fieldPrefix,
+      includeHandle,
+      draft,
+      busy,
     });
-    form.append(this.#buildField(EncountersTab.#Text.AppearanceLabel, appearanceArea));
-
-    form.append(
-      this.#buildField(
-        EncountersTab.#Text.StatusLabel,
-        this.#buildTextInput({
-          id: `${fieldPrefix}${EncountersTab.#FieldKey.Status}`,
-          value: draft.status,
-          maxLength: EncountersTab.#MaxNpcStatusLength,
-          disabled: busy,
-          onInput: (nextValue) => {
-            draft.status = nextValue;
-          },
-        }),
-      ),
-    );
 
     if (error.length > 0) {
       form.append(this.#buildAlert(error, EncountersTab.#Css.AlertDanger, true));
@@ -2068,6 +1939,108 @@ export class EncountersTab {
       return { payload: null, error: EncountersTab.#Errors.NpcIdentityRequired };
     }
     return { payload, error: null };
+  }
+
+  /**
+   * @param {string} rawText
+   * @param {number} fallbackValue
+   * @returns {number}
+   */
+  #parseValidOdds(rawText, fallbackValue) {
+    const trimmed = rawText.trim();
+    const parsed = Number.parseInt(trimmed, 10);
+    if (EncountersTab.#DigitsPattern.test(trimmed) && Number.isSafeInteger(parsed) && parsed >= 0) {
+      return parsed;
+    }
+    return fallbackValue;
+  }
+
+  /**
+   * @param {HTMLElement} container
+   * @param {{fieldPrefix: string, includeHandle: boolean, draft: Record<string, string>, busy: boolean}} options
+   * @returns {void}
+   */
+  #appendNpcDraftFields(container, { fieldPrefix, includeHandle, draft, busy }) {
+    const fieldsGrid = this.#documentRef.createElement('div');
+    fieldsGrid.className = EncountersTab.#Css.GridTwo;
+
+    fieldsGrid.append(
+      this.#buildField(
+        EncountersTab.#Text.NameLabel,
+        this.#buildTextInput({
+          id: `${fieldPrefix}${EncountersTab.#FieldKey.Name}`,
+          value: draft.name,
+          maxLength: EncountersTab.#MaxNpcNameLength,
+          disabled: busy,
+          onInput: (nextValue) => {
+            draft.name = nextValue;
+          },
+        }),
+      ),
+    );
+
+    if (includeHandle) {
+      fieldsGrid.append(
+        this.#buildField(
+          EncountersTab.#Text.HandleLabel,
+          this.#buildTextInput({
+            id: `${fieldPrefix}${EncountersTab.#FieldKey.Handle}`,
+            value: draft.handle,
+            maxLength: EncountersTab.#MaxNpcFieldLength,
+            placeholder: EncountersTab.#Text.HandlePlaceholder,
+            disabled: busy,
+            onInput: (nextValue) => {
+              draft.handle = nextValue;
+            },
+          }),
+        ),
+      );
+    }
+
+    for (const [key, label] of EncountersTab.#OptionalNpcFormFields) {
+      fieldsGrid.append(
+        this.#buildField(
+          label,
+          this.#buildTextInput({
+            id: `${fieldPrefix}${key}`,
+            value: draft[key],
+            maxLength: EncountersTab.#MaxNpcFieldLength,
+            disabled: busy,
+            onInput: (nextValue) => {
+              draft[key] = nextValue;
+            },
+          }),
+        ),
+      );
+    }
+    container.append(fieldsGrid);
+
+    const appearanceArea = this.#documentRef.createElement('textarea');
+    appearanceArea.id = `${fieldPrefix}${EncountersTab.#FieldKey.Appearance}`;
+    appearanceArea.className = EncountersTab.#Css.FieldControl;
+    appearanceArea.rows = EncountersTab.#AppearanceRows;
+    appearanceArea.maxLength = EncountersTab.#MaxNpcAppearanceLength;
+    appearanceArea.value = draft.appearance;
+    appearanceArea.disabled = busy;
+    appearanceArea.addEventListener(EncountersTab.#Event.Input, () => {
+      draft.appearance = appearanceArea.value;
+    });
+    container.append(this.#buildField(EncountersTab.#Text.AppearanceLabel, appearanceArea));
+
+    container.append(
+      this.#buildField(
+        EncountersTab.#Text.StatusLabel,
+        this.#buildTextInput({
+          id: `${fieldPrefix}${EncountersTab.#FieldKey.Status}`,
+          value: draft.status,
+          maxLength: EncountersTab.#MaxNpcStatusLength,
+          disabled: busy,
+          onInput: (nextValue) => {
+            draft.status = nextValue;
+          },
+        }),
+      ),
+    );
   }
 
   /**

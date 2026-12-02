@@ -642,30 +642,7 @@ export class GlossaryTab {
           const card = this.#documentRef.createElement('div');
           card.id = `${GlossaryTab.#Ids.PreviewCardPrefix}${previewIndex}`;
           card.className = GlossaryTab.#Css.PreviewCard;
-
-          const headRow = this.#documentRef.createElement('div');
-          headRow.className = GlossaryTab.#Css.CardRow;
-          const termEl = this.#documentRef.createElement('span');
-          termEl.className = GlossaryTab.#Css.CardTitle;
-          termEl.textContent = entry.term;
-          const badge = this.#documentRef.createElement('span');
-          badge.className = entry.alwaysActive ? GlossaryTab.#Css.PillSuccess : GlossaryTab.#Css.PillDefault;
-          badge.textContent = entry.alwaysActive
-            ? GlossaryTab.#Text.AlwaysBadge
-            : GlossaryTab.#Text.OnMentionBadge;
-          headRow.append(termEl, badge);
-          card.append(headRow);
-
-          if (Array.isArray(entry.aliases) && entry.aliases.length > 0) {
-            card.append(
-              this.#buildMeta(`${GlossaryTab.#Text.AliasesPrefix}${entry.aliases.join(GlossaryTab.#JoinSeparator)}`),
-            );
-          }
-
-          const defEl = this.#documentRef.createElement('p');
-          defEl.className = GlossaryTab.#Css.Copy;
-          defEl.textContent = entry.definition;
-          card.append(defEl);
+          this.#populateEntryCardContent(card, entry);
 
           const rowBusy = this.#previewBusyIndex === previewIndex;
           const cardActions = this.#documentRef.createElement('div');
@@ -698,12 +675,7 @@ export class GlossaryTab {
                 this.#generateError = GlossaryTab.#Empty;
                 this.#requestRender();
                 try {
-                  await this.#callbacks[GlossaryTab.#Callback.Create]({
-                    term: entry.term,
-                    aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
-                    definition: entry.definition,
-                    alwaysActive: Boolean(entry.alwaysActive),
-                  });
+                  await this.#callbacks[GlossaryTab.#Callback.Create](this.#buildEntryPayload(entry));
                   if (version !== this.#campaignVersion) {
                     return;
                   }
@@ -760,12 +732,7 @@ export class GlossaryTab {
               try {
                 while (this.#generatePreview.length > 0) {
                   const nextEntry = this.#generatePreview[0];
-                  await this.#callbacks[GlossaryTab.#Callback.Create]({
-                    term: nextEntry.term,
-                    aliases: Array.isArray(nextEntry.aliases) ? nextEntry.aliases : [],
-                    definition: nextEntry.definition,
-                    alwaysActive: Boolean(nextEntry.alwaysActive),
-                  });
+                  await this.#callbacks[GlossaryTab.#Callback.Create](this.#buildEntryPayload(nextEntry));
                   if (version !== this.#campaignVersion) {
                     return;
                   }
@@ -926,27 +893,7 @@ export class GlossaryTab {
             }),
           );
         } else {
-          const headRow = this.#documentRef.createElement('div');
-          headRow.className = GlossaryTab.#Css.CardRow;
-          const termTitle = this.#documentRef.createElement('span');
-          termTitle.className = GlossaryTab.#Css.CardTitle;
-          termTitle.textContent = entry.term;
-          const badge = this.#documentRef.createElement('span');
-          badge.className = entry.alwaysActive ? GlossaryTab.#Css.PillSuccess : GlossaryTab.#Css.PillDefault;
-          badge.textContent = entry.alwaysActive
-            ? GlossaryTab.#Text.AlwaysBadge
-            : GlossaryTab.#Text.OnMentionBadge;
-          headRow.append(termTitle, badge);
-          card.append(headRow);
-
-          if (Array.isArray(entry.aliases) && entry.aliases.length > 0) {
-            card.append(this.#buildMeta(`${GlossaryTab.#Text.AliasesPrefix}${entry.aliases.join(GlossaryTab.#JoinSeparator)}`));
-          }
-
-          const definitionCopy = this.#documentRef.createElement('p');
-          definitionCopy.className = GlossaryTab.#Css.Copy;
-          definitionCopy.textContent = entry.definition;
-          card.append(definitionCopy);
+          this.#populateEntryCardContent(card, entry);
 
           const actions = this.#documentRef.createElement('div');
           actions.className = GlossaryTab.#Css.Actions;
@@ -1066,6 +1013,48 @@ export class GlossaryTab {
         this.#requestRender(GlossaryTab.#Ids.SearchInput);
       }
     }
+  }
+
+  /**
+   * @param {{term: string, aliases?: ReadonlyArray<string>, definition: string, alwaysActive?: boolean}} entry
+   * @returns {{term: string, aliases: Array<string>, definition: string, alwaysActive: boolean}}
+   */
+  #buildEntryPayload(entry) {
+    return {
+      term: entry.term,
+      aliases: Array.isArray(entry.aliases) ? entry.aliases : [],
+      definition: entry.definition,
+      alwaysActive: Boolean(entry.alwaysActive),
+    };
+  }
+
+  /**
+   * @param {HTMLElement} card
+   * @param {{term: string, aliases?: ReadonlyArray<string>, definition: string, alwaysActive?: boolean}} entry
+   * @returns {void}
+   */
+  #populateEntryCardContent(card, entry) {
+    const headRow = this.#documentRef.createElement('div');
+    headRow.className = GlossaryTab.#Css.CardRow;
+    const termEl = this.#documentRef.createElement('span');
+    termEl.className = GlossaryTab.#Css.CardTitle;
+    termEl.textContent = entry.term;
+    const badge = this.#documentRef.createElement('span');
+    badge.className = entry.alwaysActive ? GlossaryTab.#Css.PillSuccess : GlossaryTab.#Css.PillDefault;
+    badge.textContent = entry.alwaysActive
+      ? GlossaryTab.#Text.AlwaysBadge
+      : GlossaryTab.#Text.OnMentionBadge;
+    headRow.append(termEl, badge);
+    card.append(headRow);
+
+    if (Array.isArray(entry.aliases) && entry.aliases.length > 0) {
+      card.append(this.#buildMeta(`${GlossaryTab.#Text.AliasesPrefix}${entry.aliases.join(GlossaryTab.#JoinSeparator)}`));
+    }
+
+    const defEl = this.#documentRef.createElement('p');
+    defEl.className = GlossaryTab.#Css.Copy;
+    defEl.textContent = entry.definition;
+    card.append(defEl);
   }
 
   /**

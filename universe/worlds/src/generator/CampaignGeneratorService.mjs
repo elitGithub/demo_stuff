@@ -45,10 +45,11 @@ export class CampaignGeneratorService {
     SlugTrimPattern: /^-+|-+$/g,
     ControlCharPattern: /[\p{Cc}\p{Zl}\p{Zp}]+/gu,
     AngleBracketPattern: /[<>]/g,
-    AngleOrControlPattern: /[\p{Cc}<>]/u,
     WhitespaceCollapsePattern: /\s+/g,
     TagWhitespacePattern: /[\r\n\t]+/g,
-    DayExtractPattern: /(\d+)/,
+    DayExtractPattern: /^(?:day\s+)?(\d+)$/i,
+    AnySlotValue: 'any',
+    KnownCastIdPrefix: 'known-',
     BoolYes: 'yes',
     BoolTrue: 'true',
     Tag: Object.freeze({
@@ -141,6 +142,8 @@ export class CampaignGeneratorService {
       InvalidSignal: 'signal must be null or an AbortSignal.',
       InvalidStringArg: 'Optional string generator argument must be a string.',
       InvalidCampaignId: 'campaignId must be null or a non-empty string.',
+      InvalidRolledSlots: 'rolledSlots must be null or an array of plain objects.',
+      InvalidRolledSlotItem: 'Each rolledSlots entry must be a plain object.',
       MissingScenarioTags: 'Generator reply did not include required <title> and <premise> tags.',
       MissingPlayerTags: 'Generator reply did not include player character details.',
       MissingCharacterTags: 'Generator reply did not include character details.',
@@ -150,8 +153,19 @@ export class CampaignGeneratorService {
       NoValidGlossaryEntries: 'Generator reply contained no valid new glossary entries.',
       MissingOpeningText: 'Generator reply did not include a non-empty <opening> tag.',
       MissingEncounterNpcs: 'Generator reply did not include any valid <npc_add> entries.',
+      /**
+       * @param {unknown} fieldName
+       * @returns {string}
+       */
+      unsupportedField(fieldName) {
+        return `Unsupported character field: ${String(fieldName)}`;
+      },
     }),
   });
+
+  static #CardTagGuide = CharacterCard.TextFields.map((fieldName) => `<${fieldName}>...</${fieldName}>`).join(
+    CampaignGeneratorService.Settings.Newline,
+  );
 
   #store;
   #client;
@@ -197,9 +211,7 @@ export class CampaignGeneratorService {
    */
   async generateScenario(options = {}) {
     const settings = CampaignGeneratorService.Settings;
-    if (!this.#isPlainObject(options)) {
-      throw new TypeError(settings.Messages.InvalidOptionsObject);
-    }
+    this.#assertPlainOptions(options);
     const {
       campaignType = CampaignType.Solo,
       plotIdea,
@@ -225,17 +237,15 @@ export class CampaignGeneratorService {
       `Emit ${hooksCount} <hook>...</hook> tags with distinct plot hooks.`,
     ].join(settings.Newline);
 
-    const userPrompt = [
+    const userSections = [
       `CAMPAIGN TYPE: ${CampaignType.label(campaignType)} (${campaignType})`,
       `HOOKS COUNT: ${hooksCount}`,
       `PLOT IDEA:\n${plotIdea.trim()}`,
-    ].join(settings.SectionSeparator);
+    ];
 
     const rawReply = await this.#callModel({
-      messages: [
-        { role: settings.RoleSystem, content: systemPrompt },
-        { role: settings.RoleUser, content: userPrompt },
-      ],
+      systemPrompt,
+      userSections,
       campaignId: null,
       modelOverride,
       signal,
@@ -278,9 +288,7 @@ export class CampaignGeneratorService {
    */
   async generatePlayer(options = {}) {
     const settings = CampaignGeneratorService.Settings;
-    if (!this.#isPlainObject(options)) {
-      throw new TypeError(settings.Messages.InvalidOptionsObject);
-    }
+    this.#assertPlainOptions(options);
     const {
       scenario,
       nameHint = settings.EmptyText,
@@ -295,9 +303,12 @@ export class CampaignGeneratorService {
     this.#assertOptionalString(nameHint);
     this.#assertOptionalString(concept);
 
-    const cardTagGuide = CharacterCard.TextFields.map((fieldName) => `<${fieldName}>...</${fieldName}>`).join(
-      settings.Newline,
-    );
+    const cleanHint = this.#sanitizeText(nameHint, ScribeAnswer.Settings.MaxLabel);
+    const usableHint =
+      cleanHint.length > 0 && ScribeText.normaliseName(cleanHint) !== ScribeAnswer.Settings.NarratorName
+        ? cleanHint
+        : settings.EmptyText;
+
     const systemPrompt = [
       'You are creating the player character profile for a roleplay campaign.',
       'Return ONLY structured XML tags:',
@@ -305,22 +316,20 @@ export class CampaignGeneratorService {
       '<slug>lowercase-ascii-slug</slug>',
       '<aliases>comma-separated optional aliases</aliases>',
       '<speech_example>Optional example line of dialogue</speech_example>',
-      cardTagGuide,
+      CampaignGeneratorService.#CardTagGuide,
     ].join(settings.Newline);
 
-    const userSections = [this.#formatScenarioContext(scenario)];
-    if (nameHint.trim().length > 0) {
-      userSections.push(`NAME HINT: ${nameHint.trim()}`);
+    const userSections = this.#buildContextSections({ scenario });
+    if (usableHint.length > 0) {
+      userSections.push(`NAME HINT: ${usableHint}`);
     }
     if (concept.trim().length > 0) {
       userSections.push(`PLAYER CONCEPT: ${concept.trim()}`);
     }
 
     const rawReply = await this.#callModel({
-      messages: [
-        { role: settings.RoleSystem, content: systemPrompt },
-        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
-      ],
+      systemPrompt,
+      userSections,
       campaignId: null,
       modelOverride,
       signal,
@@ -328,10 +337,12 @@ export class CampaignGeneratorService {
 
     const parsed = this.#parseCharacterProfile({
       rawReply,
-      fallbackName: nameHint.trim().length > 0 ? nameHint.trim() : settings.FallbackPlayerName,
+      fallbackName: usableHint.length > 0 ? usableHint : settings.FallbackPlayerName,
+      defaultName: settings.FallbackPlayerName,
       fallbackSlug: settings.FallbackPlayerSlug,
       takenSlugs: new Set([ScribeAnswer.Settings.NarratorName]),
       allowLorebook: false,
+      knownCast: [],
     });
     if (parsed === null) {
       throw new Error(settings.Messages.MissingPlayerTags);
@@ -352,9 +363,7 @@ export class CampaignGeneratorService {
    */
   async generateCharacter(options = {}) {
     const settings = CampaignGeneratorService.Settings;
-    if (!this.#isPlainObject(options)) {
-      throw new TypeError(settings.Messages.InvalidOptionsObject);
-    }
+    this.#assertPlainOptions(options);
     const {
       scenario,
       player = null,
@@ -375,9 +384,6 @@ export class CampaignGeneratorService {
     CharacterTier.label(tier);
 
     const allowedLoreKinds = CardEntryRules.Settings.RoundKinds.join(settings.CommaSpace);
-    const cardTagGuide = CharacterCard.TextFields.map((fieldName) => `<${fieldName}>...</${fieldName}>`).join(
-      settings.Newline,
-    );
     const systemPrompt = [
       'You are creating an NPC cast member for a roleplay campaign.',
       'Return ONLY structured XML tags:',
@@ -385,54 +391,58 @@ export class CampaignGeneratorService {
       '<slug>lowercase-ascii-slug</slug>',
       '<aliases>comma-separated optional aliases</aliases>',
       '<speech_example>Optional example line of dialogue</speech_example>',
-      cardTagGuide,
+      CampaignGeneratorService.#CardTagGuide,
       `Emit optional <lorebook kind="..." about="...">single-line fact <= 500 chars</lorebook> tags. Valid kinds: ${allowedLoreKinds}. Include about="..." ONLY when kind="relationship".`,
     ].join(settings.Newline);
 
-    const userSections = [
-      this.#formatScenarioContext(scenario),
-      `CHARACTER TIER: ${CharacterTier.label(tier)} (${tier})`,
-    ];
-    if (player !== null && player !== undefined) {
-      const playerSummary = Director.formatPlayerSummary(player);
-      if (playerSummary.length > 0) {
-        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
-      }
-    }
-    const castContext = this.#formatCastContext(existingCast);
-    if (castContext.length > 0) {
-      userSections.push(castContext);
-    }
+    const userSections = this.#buildContextSections({ scenario, player, cast: existingCast });
+    userSections.push(`CHARACTER TIER: ${CharacterTier.label(tier)} (${tier})`);
     if (concept.trim().length > 0) {
       userSections.push(`CHARACTER CONCEPT: ${concept.trim()}`);
     }
 
     const rawReply = await this.#callModel({
-      messages: [
-        { role: settings.RoleSystem, content: systemPrompt },
-        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
-      ],
+      systemPrompt,
+      userSections,
       campaignId: null,
       modelOverride,
       signal,
     });
 
     const takenSlugs = new Set([ScribeAnswer.Settings.NarratorName]);
-    if (player !== null && player !== undefined && typeof player.slug === 'string' && player.slug.trim().length > 0) {
-      takenSlugs.add(this.#normalizeSlug(player.slug, settings.FallbackPlayerSlug, settings.FallbackPlayerSlug));
-    }
-    for (const member of existingCast) {
-      if (member !== null && typeof member === 'object' && typeof member.slug === 'string' && member.slug.trim().length > 0) {
-        takenSlugs.add(this.#normalizeSlug(member.slug, settings.FallbackCharacterSlug, settings.FallbackCharacterSlug));
+    const knownCast = [];
+    for (const member of [player, ...existingCast]) {
+      if (member === null || typeof member !== 'object') {
+        continue;
+      }
+      if (typeof member.slug === 'string' && member.slug.trim().length > 0) {
+        const defaultSlug = member === player ? settings.FallbackPlayerSlug : settings.FallbackCharacterSlug;
+        takenSlugs.add(this.#normalizeSlug(member.slug, defaultSlug, defaultSlug));
+      }
+      if (typeof member.name === 'string' && member.name.trim().length > 0) {
+        const memberSlug = typeof member.slug === 'string' && member.slug.trim().length > 0
+          ? member.slug.trim()
+          : this.#normalizeSlug(settings.EmptyText, member.name, settings.FallbackCharacterSlug);
+        const memberAliases = Array.isArray(member.aliases)
+          ? member.aliases.filter((aliasItem) => typeof aliasItem === 'string')
+          : [];
+        knownCast.push({
+          id: `${settings.KnownCastIdPrefix}${knownCast.length}`,
+          name: member.name,
+          slug: memberSlug,
+          aliases: memberAliases,
+        });
       }
     }
 
     const parsed = this.#parseCharacterProfile({
       rawReply,
       fallbackName: settings.FallbackCharacterName,
+      defaultName: settings.FallbackCharacterName,
       fallbackSlug: settings.FallbackCharacterSlug,
       takenSlugs,
       allowLorebook: true,
+      knownCast,
     });
     if (parsed === null) {
       throw new Error(settings.Messages.MissingCharacterTags);
@@ -455,9 +465,7 @@ export class CampaignGeneratorService {
    */
   async regenerateCharacterField(options = {}) {
     const settings = CampaignGeneratorService.Settings;
-    if (!this.#isPlainObject(options)) {
-      throw new TypeError(settings.Messages.InvalidOptionsObject);
-    }
+    this.#assertPlainOptions(options);
     const {
       scenario,
       player = null,
@@ -476,7 +484,7 @@ export class CampaignGeneratorService {
     }
     const validFields = new Set([...CharacterCard.TextFields, settings.SpeechExampleField]);
     if (typeof fieldName !== 'string' || !validFields.has(fieldName)) {
-      throw new RangeError(`Unsupported character field: ${String(fieldName)}`);
+      throw new RangeError(settings.Messages.unsupportedField(fieldName));
     }
     this.#assertOptionalString(guidance);
 
@@ -498,16 +506,8 @@ export class CampaignGeneratorService {
       }
     }
 
-    const userSections = [
-      this.#formatScenarioContext(scenario),
-      `TARGET FIELD: ${fieldName}`,
-    ];
-    if (player !== null && player !== undefined) {
-      const playerSummary = Director.formatPlayerSummary(player);
-      if (playerSummary.length > 0) {
-        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
-      }
-    }
+    const userSections = this.#buildContextSections({ scenario, player });
+    userSections.push(`TARGET FIELD: ${fieldName}`);
     if (draftLines.length > 0) {
       userSections.push(`CHARACTER DRAFT:\n${draftLines.join(settings.Newline)}`);
     }
@@ -516,10 +516,8 @@ export class CampaignGeneratorService {
     }
 
     const rawReply = await this.#callModel({
-      messages: [
-        { role: settings.RoleSystem, content: systemPrompt },
-        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
-      ],
+      systemPrompt,
+      userSections,
       campaignId: null,
       modelOverride,
       signal,
@@ -543,9 +541,7 @@ export class CampaignGeneratorService {
    */
   async generateEncounterConfig(options = {}) {
     const settings = CampaignGeneratorService.Settings;
-    if (!this.#isPlainObject(options)) {
-      throw new TypeError(settings.Messages.InvalidOptionsObject);
-    }
+    this.#assertPlainOptions(options);
     const {
       scenario = null,
       player = null,
@@ -579,20 +575,7 @@ export class CampaignGeneratorService {
       '<stance label="friendly" weight="50"/>',
     ].join(settings.Newline);
 
-    const userSections = [];
-    if (scenario !== null) {
-      userSections.push(this.#formatScenarioContext(scenario));
-    }
-    if (player !== null && player !== undefined) {
-      const playerSummary = Director.formatPlayerSummary(player);
-      if (playerSummary.length > 0) {
-        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
-      }
-    }
-    const castContext = this.#formatCastContext(cast);
-    if (castContext.length > 0) {
-      userSections.push(castContext);
-    }
+    const userSections = this.#buildContextSections({ scenario, player, cast });
     if (regionPrompt.trim().length > 0) {
       userSections.push(`REGION PROMPT:\n${regionPrompt.trim()}`);
     }
@@ -601,10 +584,8 @@ export class CampaignGeneratorService {
     }
 
     const rawReply = await this.#callModel({
-      messages: [
-        { role: settings.RoleSystem, content: systemPrompt },
-        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
-      ],
+      systemPrompt,
+      userSections,
       campaignId,
       modelOverride,
       signal,
@@ -707,9 +688,7 @@ export class CampaignGeneratorService {
    */
   async generateGlossary(options = {}) {
     const settings = CampaignGeneratorService.Settings;
-    if (!this.#isPlainObject(options)) {
-      throw new TypeError(settings.Messages.InvalidOptionsObject);
-    }
+    this.#assertPlainOptions(options);
     const {
       scenario = null,
       player = null,
@@ -743,20 +722,7 @@ export class CampaignGeneratorService {
       'Do NOT repeat any existing glossary terms. Do NOT include < or > inside term, aliases, or definition.',
     ].join(settings.Newline);
 
-    const userSections = [];
-    if (scenario !== null) {
-      userSections.push(this.#formatScenarioContext(scenario));
-    }
-    if (player !== null && player !== undefined) {
-      const playerSummary = Director.formatPlayerSummary(player);
-      if (playerSummary.length > 0) {
-        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
-      }
-    }
-    const castContext = this.#formatCastContext(cast);
-    if (castContext.length > 0) {
-      userSections.push(castContext);
-    }
+    const userSections = this.#buildContextSections({ scenario, player, cast });
     const existingContext = this.#formatGlossaryContext(existingEntries);
     if (existingContext.length > 0) {
       userSections.push(`EXISTING GLOSSARY TERMS (DO NOT DUPLICATE):\n${existingContext}`);
@@ -766,10 +732,8 @@ export class CampaignGeneratorService {
     }
 
     const rawReply = await this.#callModel({
-      messages: [
-        { role: settings.RoleSystem, content: systemPrompt },
-        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
-      ],
+      systemPrompt,
+      userSections,
       campaignId,
       modelOverride,
       signal,
@@ -885,9 +849,7 @@ export class CampaignGeneratorService {
    */
   async generateOpening(options = {}) {
     const settings = CampaignGeneratorService.Settings;
-    if (!this.#isPlainObject(options)) {
-      throw new TypeError(settings.Messages.InvalidOptionsObject);
-    }
+    this.#assertPlainOptions(options);
     const {
       campaignType = CampaignType.Solo,
       scenario,
@@ -931,18 +893,8 @@ export class CampaignGeneratorService {
 
     const userSections = [
       `CAMPAIGN TYPE: ${CampaignType.label(campaignType)} (${campaignType})`,
-      this.#formatScenarioContext(scenario),
+      ...this.#buildContextSections({ scenario, player, cast }),
     ];
-    if (player !== null && player !== undefined) {
-      const playerSummary = Director.formatPlayerSummary(player);
-      if (playerSummary.length > 0) {
-        userSections.push(`PLAYER CHARACTER:\n${playerSummary}`);
-      }
-    }
-    const castContext = this.#formatCastContext(cast);
-    if (castContext.length > 0) {
-      userSections.push(castContext);
-    }
     if (normalizedConfig !== null) {
       userSections.push(`ENCOUNTER CONFIG:\n${normalizedConfig.toJson()}`);
     }
@@ -958,10 +910,8 @@ export class CampaignGeneratorService {
     }
 
     const rawReply = await this.#callModel({
-      messages: [
-        { role: settings.RoleSystem, content: systemLines.join(settings.Newline) },
-        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
-      ],
+      systemPrompt: systemLines.join(settings.Newline),
+      userSections,
       campaignId: null,
       modelOverride,
       signal,
@@ -969,26 +919,18 @@ export class CampaignGeneratorService {
 
     const sceneTags = TagReader.read(rawReply, settings.Tag.Scene);
     const sceneAttrs = sceneTags.length > 0 ? sceneTags[0].attributes : {};
-    const rawLocation = typeof sceneAttrs[settings.Attr.Location] === 'string'
-      ? sceneAttrs[settings.Attr.Location]
-      : this.#readFirstTagBody(rawReply, settings.Tag.Location);
+    const rawLocation = this.#readSceneAttributeOrTag(sceneAttrs, rawReply, settings.Tag.Location);
     const location = this.#sanitizeText(rawLocation, EncounterNpcRoster.Settings.MaxFieldLength);
 
-    const rawDayText = typeof sceneAttrs[settings.Attr.Day] === 'string'
-      ? sceneAttrs[settings.Attr.Day]
-      : this.#readFirstTagBody(rawReply, settings.Tag.Day);
-    const dayMatch = settings.DayExtractPattern.exec(rawDayText);
+    const rawDayText = this.#readSceneAttributeOrTag(sceneAttrs, rawReply, settings.Tag.Day);
+    const dayMatch = settings.DayExtractPattern.exec(rawDayText.trim());
     const parsedDay = dayMatch !== null ? Number.parseInt(dayMatch[1], 10) : settings.DefaultDay;
     const day = Number.isSafeInteger(parsedDay) && parsedDay >= 1 ? parsedDay : settings.DefaultDay;
 
-    const rawTimeLabel = typeof sceneAttrs[settings.Attr.TimeLabel] === 'string'
-      ? sceneAttrs[settings.Attr.TimeLabel]
-      : this.#readFirstTagBody(rawReply, settings.Tag.TimeLabel);
+    const rawTimeLabel = this.#readSceneAttributeOrTag(sceneAttrs, rawReply, settings.Tag.TimeLabel);
     const timeLabel = this.#sanitizeText(rawTimeLabel, EncounterNpcRoster.Settings.MaxFieldLength);
 
-    const rawSceneType = typeof sceneAttrs[settings.Attr.SceneType] === 'string'
-      ? sceneAttrs[settings.Attr.SceneType]
-      : this.#readFirstTagBody(rawReply, settings.Tag.SceneType);
+    const rawSceneType = this.#readSceneAttributeOrTag(sceneAttrs, rawReply, settings.Tag.SceneType);
     const sceneType = rawSceneType.trim().toLowerCase() === SceneType.Private
       ? SceneType.Private
       : SceneType.Public;
@@ -1013,15 +955,13 @@ export class CampaignGeneratorService {
   }
 
   /**
-   * @param {{campaign: object, encounterConfig?: EncounterConfig | Record<string, unknown> | null, rolledSlots?: Readonly<{stance?: string | null, slots: ReadonlyArray<object>}> | ReadonlyArray<object> | null, customPrompt?: string, activeNpcs?: ReadonlyArray<object>, glossary?: ReadonlyArray<object>, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @param {{campaign: object, encounterConfig?: EncounterConfig | Record<string, unknown> | null, rolledSlots?: ReadonlyArray<object> | null, customPrompt?: string, activeNpcs?: ReadonlyArray<object>, glossary?: ReadonlyArray<object>, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
    * @returns {Promise<ReadonlyArray<Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string}>>>}
    * @throws {TypeError | RangeError | Error}
    */
   async generateEncounterNpcs(options = {}) {
     const settings = CampaignGeneratorService.Settings;
-    if (!this.#isPlainObject(options)) {
-      throw new TypeError(settings.Messages.InvalidOptionsObject);
-    }
+    this.#assertPlainOptions(options);
     const {
       campaign,
       encounterConfig = null,
@@ -1035,6 +975,16 @@ export class CampaignGeneratorService {
 
     if (!this.#isPlainObject(campaign) || typeof campaign.id !== 'string' || campaign.id.trim().length === 0) {
       throw new TypeError(settings.Messages.InvalidCampaign);
+    }
+    if (rolledSlots !== null && rolledSlots !== undefined) {
+      if (!Array.isArray(rolledSlots)) {
+        throw new TypeError(settings.Messages.InvalidRolledSlots);
+      }
+      for (const slot of rolledSlots) {
+        if (!this.#isPlainObject(slot)) {
+          throw new TypeError(settings.Messages.InvalidRolledSlotItem);
+        }
+      }
     }
     if (!Array.isArray(activeNpcs)) {
       throw new TypeError(settings.Messages.InvalidActiveNpcs);
@@ -1051,17 +1001,10 @@ export class CampaignGeneratorService {
 
     let effectiveRoll = null;
     if (trimmedCustomPrompt.length === 0) {
-      if (Array.isArray(rolledSlots)) {
+      if (rolledSlots !== null && rolledSlots !== undefined) {
         effectiveRoll = {
           stance: normalizedConfig.forcedRelation.length > 0 ? normalizedConfig.forcedRelation : null,
           slots: rolledSlots,
-        };
-      } else if (this.#isPlainObject(rolledSlots) && Array.isArray(rolledSlots.slots)) {
-        effectiveRoll = {
-          stance: typeof rolledSlots.stance === 'string' && rolledSlots.stance.trim().length > 0
-            ? rolledSlots.stance.trim()
-            : (normalizedConfig.forcedRelation.length > 0 ? normalizedConfig.forcedRelation : null),
-          slots: rolledSlots.slots,
         };
       } else {
         effectiveRoll = EncounterRoller.rollSoloEncounter({
@@ -1081,13 +1024,13 @@ export class CampaignGeneratorService {
       'Every NPC MUST have at least one of name, species, or appearance non-empty.',
     ].join(settings.Newline);
 
-    const userSections = [
-      this.#formatScenarioContext({
+    const userSections = this.#buildContextSections({
+      scenario: {
         title: campaign.title,
         premise: campaign.premise,
         styleNotes: campaign.styleNotes,
-      }),
-    ];
+      },
+    });
     if (this.#isPlainObject(campaign.sceneState)) {
       const sceneParts = [];
       if (typeof campaign.sceneState.location === 'string' && campaign.sceneState.location.trim().length > 0) {
@@ -1111,9 +1054,15 @@ export class CampaignGeneratorService {
     if (effectiveRoll !== null) {
       const slotLines = effectiveRoll.slots.map((slot, slotIndex) => {
         const slotNumber = Number.isInteger(slot.index) ? slot.index : slotIndex + 1;
-        const speciesText = typeof slot.species === 'string' && slot.species.length > 0 ? slot.species : 'any';
-        const genderText = typeof slot.gender === 'string' && slot.gender.length > 0 ? slot.gender : 'any';
-        const ageText = typeof slot.ageBracket === 'string' && slot.ageBracket.length > 0 ? slot.ageBracket : 'any';
+        const speciesText = typeof slot.species === 'string' && slot.species.length > 0
+          ? slot.species
+          : settings.AnySlotValue;
+        const genderText = typeof slot.gender === 'string' && slot.gender.length > 0
+          ? slot.gender
+          : settings.AnySlotValue;
+        const ageText = typeof slot.ageBracket === 'string' && slot.ageBracket.length > 0
+          ? slot.ageBracket
+          : settings.AnySlotValue;
         return `Slot ${slotNumber}: species=${speciesText}, gender=${genderText}, ageBracket=${ageText}`;
       });
       const rollHeader = effectiveRoll.stance !== null && effectiveRoll.stance !== undefined
@@ -1142,10 +1091,8 @@ export class CampaignGeneratorService {
     }
 
     const rawReply = await this.#callModel({
-      messages: [
-        { role: settings.RoleSystem, content: systemPrompt },
-        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
-      ],
+      systemPrompt,
+      userSections,
       campaignId: campaign.id,
       modelOverride,
       signal,
@@ -1158,6 +1105,17 @@ export class CampaignGeneratorService {
     }
 
     return parsedNpcs;
+  }
+
+  /**
+   * @param {unknown} options
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  #assertPlainOptions(options) {
+    if (!this.#isPlainObject(options)) {
+      throw new TypeError(CampaignGeneratorService.Settings.Messages.InvalidOptionsObject);
+    }
   }
 
   /**
@@ -1195,11 +1153,11 @@ export class CampaignGeneratorService {
   }
 
   /**
-   * @param {{messages: Array<{role: string, content: string}>, campaignId: string | null, modelOverride: string | null, signal: AbortSignal | null}} options
+   * @param {{systemPrompt: string, userSections: ReadonlyArray<string>, campaignId: string | null, modelOverride: string | null, signal: AbortSignal | null}} options
    * @returns {Promise<string>}
    * @throws {TypeError | Error}
    */
-  async #callModel({ messages, campaignId, modelOverride, signal }) {
+  async #callModel({ systemPrompt, userSections, campaignId, modelOverride, signal }) {
     const settings = CampaignGeneratorService.Settings;
     if (modelOverride !== null && modelOverride !== undefined && typeof modelOverride !== 'string') {
       throw new TypeError(settings.Messages.InvalidModelOverride);
@@ -1221,7 +1179,10 @@ export class CampaignGeneratorService {
     this.#modelCatalog.contextLength(resolvedModel);
     const completion = await this.#client.complete({
       model: resolvedModel,
-      messages,
+      messages: [
+        { role: settings.RoleSystem, content: systemPrompt },
+        { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
+      ],
       maxTokens: storeSettings.replyReserve,
       stage: SpendStage.Director,
       campaignId,
@@ -1271,6 +1232,19 @@ export class CampaignGeneratorService {
   }
 
   /**
+   * @param {Record<string, string>} sceneAttrs
+   * @param {string} rawReply
+   * @param {string} key
+   * @returns {string}
+   */
+  #readSceneAttributeOrTag(sceneAttrs, rawReply, key) {
+    if (typeof sceneAttrs[key] === 'string') {
+      return sceneAttrs[key];
+    }
+    return this.#readFirstTagBody(rawReply, key);
+  }
+
+  /**
    * @param {string} rawSlug
    * @param {string} fallbackText
    * @param {string} defaultSlug
@@ -1289,10 +1263,18 @@ export class CampaignGeneratorService {
   }
 
   /**
-   * @param {{rawReply: string, fallbackName: string, fallbackSlug: string, takenSlugs: Set<string>, allowLorebook: boolean}} options
+   * @param {{rawReply: string, fallbackName: string, defaultName: string, fallbackSlug: string, takenSlugs: Set<string>, allowLorebook: boolean, knownCast: ReadonlyArray<{id: string, name: string, slug: string, aliases: ReadonlyArray<string>}>}} options
    * @returns {Readonly<{name: string, slug: string, aliases: ReadonlyArray<string>, card: Readonly<object>, lorebookEntries: ReadonlyArray<Readonly<{kind: string, about: string | null, text: string}>>}> | null}
    */
-  #parseCharacterProfile({ rawReply, fallbackName, fallbackSlug, takenSlugs, allowLorebook }) {
+  #parseCharacterProfile({
+    rawReply,
+    fallbackName,
+    defaultName,
+    fallbackSlug,
+    takenSlugs,
+    allowLorebook,
+    knownCast,
+  }) {
     const settings = CampaignGeneratorService.Settings;
     const rawName = this.#sanitizeText(
       this.#readFirstTagBody(rawReply, settings.Tag.Name),
@@ -1328,9 +1310,14 @@ export class CampaignGeneratorService {
       return null;
     }
 
-    const baseName = rawName.length > 0 ? rawName : fallbackName;
+    const cleanFallback = this.#sanitizeText(fallbackName, ScribeAnswer.Settings.MaxLabel);
+    const safeFallback =
+      cleanFallback.length > 0 && ScribeText.normaliseName(cleanFallback) !== ScribeAnswer.Settings.NarratorName
+        ? cleanFallback
+        : defaultName;
+    const baseName = rawName.length > 0 ? rawName : safeFallback;
     const safeName = ScribeText.normaliseName(baseName) === ScribeAnswer.Settings.NarratorName
-      ? fallbackName
+      ? safeFallback
       : baseName;
 
     let candidateSlug = this.#normalizeSlug(rawSlug, safeName, fallbackSlug);
@@ -1373,11 +1360,12 @@ export class CampaignGeneratorService {
       }
     }
 
-    const normalizedCardObj = CharacterCard.fromObject(cardInput).toObject();
-    const { filedFactIds, ...cardWithoutFiled } = normalizedCardObj;
-    if (filedFactIds !== undefined) {
-      cardWithoutFiled.speechExamples = Object.freeze([...normalizedCardObj.speechExamples]);
+    const normalizedCard = CharacterCard.fromObject(cardInput);
+    const cardWithoutFiled = {};
+    for (const fieldName of CharacterCard.TextFields) {
+      cardWithoutFiled[fieldName] = normalizedCard[fieldName];
     }
+    cardWithoutFiled.speechExamples = normalizedCard.speechExamples;
     Object.freeze(cardWithoutFiled);
 
     const lorebookEntries = [];
@@ -1385,7 +1373,7 @@ export class CampaignGeneratorService {
       const ruleSettings = CardEntryRules.Settings;
       const validKinds = new Set(ruleSettings.RoundKinds);
       let hasStatus = false;
-      const seenRelTargets = new Set();
+      const seenRelEntries = [];
       const seenEntryKeys = new Set();
 
       for (const loreTag of TagReader.read(rawReply, settings.Tag.Lorebook)) {
@@ -1412,11 +1400,16 @@ export class CampaignGeneratorService {
           if (cleanAbout.length === 0 || CardEntryRules.findAboutProblem(cleanAbout) !== null) {
             continue;
           }
-          const foldedAbout = ScribeText.normaliseName(cleanAbout);
-          if (seenRelTargets.has(foldedAbout)) {
+          const linked = CardEntryRules.findLinked(knownCast, cleanAbout);
+          const candidate = {
+            aboutName: cleanAbout,
+            aboutCharacterId: linked !== null ? linked.id : null,
+            linked,
+          };
+          if (seenRelEntries.some((existing) => CardEntryRules.samePerson(candidate, existing))) {
             continue;
           }
-          seenRelTargets.add(foldedAbout);
+          seenRelEntries.push(candidate);
         } else if (rawKind === EntryKind.Status) {
           if (hasStatus) {
             continue;
@@ -1501,34 +1494,37 @@ export class CampaignGeneratorService {
   }
 
   /**
-   * @param {object} scenario
-   * @returns {string}
+   * @param {{scenario?: object | null, player?: object | null, cast?: ReadonlyArray<object>}} [options]
+   * @returns {Array<string>}
    */
-  #formatScenarioContext(scenario) {
+  #buildContextSections({ scenario = null, player = null, cast = [] } = {}) {
     const settings = CampaignGeneratorService.Settings;
-    const lines = [];
-    if (typeof scenario.title === 'string' && scenario.title.trim().length > 0) {
-      lines.push(`Title: ${scenario.title.trim()}`);
-    }
-    if (typeof scenario.premise === 'string' && scenario.premise.trim().length > 0) {
-      lines.push(`Premise: ${scenario.premise.trim()}`);
-    }
-    if (typeof scenario.styleNotes === 'string' && scenario.styleNotes.trim().length > 0) {
-      lines.push(`Style notes: ${scenario.styleNotes.trim()}`);
-    }
-    if (lines.length === 0) {
-      return settings.EmptyText;
-    }
-    return `SCENARIO:\n${lines.join(settings.Newline)}`;
-  }
+    const sections = [];
 
-  /**
-   * @param {ReadonlyArray<object>} cast
-   * @returns {string}
-   */
-  #formatCastContext(cast) {
-    const settings = CampaignGeneratorService.Settings;
-    const lines = [];
+    if (scenario !== null && scenario !== undefined) {
+      const scenarioLines = [];
+      if (typeof scenario.title === 'string' && scenario.title.trim().length > 0) {
+        scenarioLines.push(`Title: ${scenario.title.trim()}`);
+      }
+      if (typeof scenario.premise === 'string' && scenario.premise.trim().length > 0) {
+        scenarioLines.push(`Premise: ${scenario.premise.trim()}`);
+      }
+      if (typeof scenario.styleNotes === 'string' && scenario.styleNotes.trim().length > 0) {
+        scenarioLines.push(`Style notes: ${scenario.styleNotes.trim()}`);
+      }
+      if (scenarioLines.length > 0) {
+        sections.push(`SCENARIO:\n${scenarioLines.join(settings.Newline)}`);
+      }
+    }
+
+    if (player !== null && player !== undefined) {
+      const playerSummary = Director.formatPlayerSummary(player);
+      if (playerSummary.length > 0) {
+        sections.push(`PLAYER CHARACTER:\n${playerSummary}`);
+      }
+    }
+
+    const castLines = [];
     for (const member of cast) {
       if (member === null || typeof member !== 'object') {
         continue;
@@ -1543,12 +1539,13 @@ export class CampaignGeneratorService {
       }
       const slugPart = slugText.length > 0 ? ` (${slugText})` : settings.EmptyText;
       const summaryPart = summaryText.length > 0 ? `: ${summaryText}` : settings.EmptyText;
-      lines.push(`- ${nameText}${slugPart}${summaryPart}`);
+      castLines.push(`- ${nameText}${slugPart}${summaryPart}`);
     }
-    if (lines.length === 0) {
-      return settings.EmptyText;
+    if (castLines.length > 0) {
+      sections.push(`EXISTING CAST:\n${castLines.join(settings.Newline)}`);
     }
-    return `EXISTING CAST:\n${lines.join(settings.Newline)}`;
+
+    return sections;
   }
 
   /**

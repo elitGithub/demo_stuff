@@ -3525,10 +3525,14 @@ describe('PlayerMessageReader solo active encounter NPCs', () => {
     NpcOrcHandle: 'orc-1',
     NpcDepartedHandle: 'old-guard',
     NpcDepartedName: 'Old Guard',
+    NpcDuplicateOneHandle: 'guard-1',
+    NpcDuplicateTwoHandle: 'guard-2',
+    NpcDuplicateName: 'Bridge Guard',
     LineExact: 'Good morning, Frost.',
     LineCaseInsensitive: 'Mind the wet steps.',
     LineHandle: 'Stand back!',
     LineDeparted: 'I already left.',
+    LineAmbiguous: 'Who goes there?',
   });
 
   it('matches active encounter NPCs by exact name, case-insensitive name, and handle while treating departed NPCs as walkOn', () => {
@@ -3585,5 +3589,32 @@ describe('PlayerMessageReader solo active encounter NPCs', () => {
     assert.equal(parsed.beats[3].characterId, null);
     assert.equal(parsed.beats[3].speakerName, SOLO_READER_SUITE.NpcDepartedName);
     assert.equal(parsed.beats[3].text, SOLO_READER_SUITE.LineDeparted);
+  });
+
+  it('rejects two active encounter NPCs with identical names and names both in RangeError', () => {
+    const duplicateNpcs = [
+      {
+        handle: SOLO_READER_SUITE.NpcDuplicateOneHandle,
+        name: SOLO_READER_SUITE.NpcDuplicateName,
+        active: true,
+      },
+      {
+        handle: SOLO_READER_SUITE.NpcDuplicateTwoHandle,
+        name: SOLO_READER_SUITE.NpcDuplicateName,
+        active: true,
+      },
+    ];
+    assert.throws(
+      () => PlayerMessageReader.read({
+        text: `@${SOLO_READER_SUITE.NpcDuplicateName}: ${SOLO_READER_SUITE.LineAmbiguous}`,
+        player: { id: SOLO_READER_SUITE.PlayerId, name: SOLO_READER_SUITE.PlayerName },
+        presentIds: [SOLO_READER_SUITE.PlayerId],
+        activeEncounterNpcs: duplicateNpcs,
+      }),
+      (error) => {
+        const expectedPair = `${SOLO_READER_SUITE.NpcDuplicateName}, ${SOLO_READER_SUITE.NpcDuplicateName}`;
+        return error instanceof RangeError && error.message.includes(expectedPair);
+      },
+    );
   });
 });

@@ -8659,3 +8659,186 @@ describe('Generator HTTP API and WorldsApi client', () => {
     assert.equal(throttledRes.status, GeneratorHttp.Status.TooManyRequests);
   });
 });
+
+describe('Duplicate character name HTTP guards', () => {
+  const NameHttp = Object.freeze({
+    MemoryDb: ':memory:',
+    ApiKey: 'sk-test-name-guard-key',
+    CampaignAlpha: 'Alpha Keep',
+    CampaignBeta: 'Beta Harbor',
+    LyraSlug: 'lyra',
+    LyraName: 'Lyra Vance',
+    LyraPaddedName: '  Lyra Vance  ',
+    LyraLowerName: 'lyra vance',
+    LyraDupSlug: 'lyra_dup',
+    LyraLowerSlug: 'lyra_lower',
+    LyraBetaSlug: 'lyra_beta',
+    BramSlug: 'bram',
+    BramName: 'Bram',
+    BramLowerName: 'bram',
+    ArchivedSlug: 'tessa',
+    ArchivedName: 'Tessa',
+    DuplicateLyraMessage: 'A character named Lyra Vance already exists in Alpha Keep.',
+    DuplicateTessaMessage: 'A character named Tessa already exists in Alpha Keep.',
+    MethodPost: 'POST',
+    MethodPatch: 'PATCH',
+    OriginHeader: 'origin',
+    CsrfHeader: 'x-worlds-csrf',
+    ContentTypeHeader: 'content-type',
+    JsonMime: 'application/json',
+    StatusOk: 200,
+    StatusCreated: 201,
+    StatusConflict: 409,
+    CampaignsPath: '/api/campaigns',
+    CharactersSegment: 'characters',
+  });
+
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @returns {Promise<{store: SqliteStore, started: {url: string, csrfToken: string}, headers: Record<string, string>}>}
+   * @throws {Error}
+   */
+  async function startNameGuardServer() {
+    const env = createTempEnvironment({ envApiKey: NameHttp.ApiKey });
+    const store = new SqliteStore(NameHttp.MemoryDb);
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const fake = createFakeModelCatalog();
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const headers = {
+      [NameHttp.OriginHeader]: started.url,
+      [NameHttp.CsrfHeader]: started.csrfToken,
+      [NameHttp.ContentTypeHeader]: NameHttp.JsonMime,
+    };
+    return { store, started, headers };
+  }
+
+  it('returns 409 with exact message on POST and PATCH when matching active or archived character name', async () => {
+    const { store, started, headers } = await startNameGuardServer();
+    const alpha = store.createCampaign({ title: NameHttp.CampaignAlpha });
+    const beta = store.createCampaign({ title: NameHttp.CampaignBeta });
+
+    const lyra = store.createCharacter(alpha.id, {
+      slug: NameHttp.LyraSlug,
+      name: NameHttp.LyraName,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Plum,
+    });
+    const bram = store.createCharacter(alpha.id, {
+      slug: NameHttp.BramSlug,
+      name: NameHttp.BramName,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Sage,
+    });
+    store.createCharacter(alpha.id, {
+      slug: NameHttp.ArchivedSlug,
+      name: NameHttp.ArchivedName,
+      archived: true,
+      tier: CharacterTier.Recurring,
+      avatarToken: AvatarToken.Slate,
+    });
+
+    const baseCharsUrl = `${started.url}${NameHttp.CampaignsPath}/${alpha.id}/${NameHttp.CharactersSegment}`;
+
+    const postActiveDup = await fetch(baseCharsUrl, {
+      method: NameHttp.MethodPost,
+      headers,
+      body: JSON.stringify({
+        slug: NameHttp.LyraDupSlug,
+        name: NameHttp.LyraPaddedName,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Teal,
+      }),
+    });
+    assert.equal(postActiveDup.status, NameHttp.StatusConflict);
+    assert.equal((await postActiveDup.json()).error, NameHttp.DuplicateLyraMessage);
+
+    const postArchivedDup = await fetch(baseCharsUrl, {
+      method: NameHttp.MethodPost,
+      headers,
+      body: JSON.stringify({
+        slug: NameHttp.LyraDupSlug,
+        name: NameHttp.ArchivedName,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Teal,
+      }),
+    });
+    assert.equal(postArchivedDup.status, NameHttp.StatusConflict);
+    assert.equal((await postArchivedDup.json()).error, NameHttp.DuplicateTessaMessage);
+
+    const patchActiveDup = await fetch(`${baseCharsUrl}/${bram.id}`, {
+      method: NameHttp.MethodPatch,
+      headers,
+      body: JSON.stringify({ name: NameHttp.LyraPaddedName }),
+    });
+    assert.equal(patchActiveDup.status, NameHttp.StatusConflict);
+    assert.equal((await patchActiveDup.json()).error, NameHttp.DuplicateLyraMessage);
+
+    const patchArchivedDup = await fetch(`${baseCharsUrl}/${bram.id}`, {
+      method: NameHttp.MethodPatch,
+      headers,
+      body: JSON.stringify({ name: NameHttp.ArchivedName }),
+    });
+    assert.equal(patchArchivedDup.status, NameHttp.StatusConflict);
+    assert.equal((await patchArchivedDup.json()).error, NameHttp.DuplicateTessaMessage);
+
+    const selfPatch = await fetch(`${baseCharsUrl}/${lyra.id}`, {
+      method: NameHttp.MethodPatch,
+      headers,
+      body: JSON.stringify({ name: NameHttp.LyraPaddedName }),
+    });
+    assert.equal(selfPatch.status, NameHttp.StatusOk);
+
+    const postDifferentCase = await fetch(baseCharsUrl, {
+      method: NameHttp.MethodPost,
+      headers,
+      body: JSON.stringify({
+        slug: NameHttp.LyraLowerSlug,
+        name: NameHttp.LyraLowerName,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      }),
+    });
+    assert.equal(postDifferentCase.status, NameHttp.StatusCreated);
+
+    const patchDifferentCase = await fetch(`${baseCharsUrl}/${bram.id}`, {
+      method: NameHttp.MethodPatch,
+      headers,
+      body: JSON.stringify({ name: NameHttp.BramLowerName }),
+    });
+    assert.equal(patchDifferentCase.status, NameHttp.StatusOk);
+
+    const postOtherCampaign = await fetch(
+      `${started.url}${NameHttp.CampaignsPath}/${beta.id}/${NameHttp.CharactersSegment}`,
+      {
+        method: NameHttp.MethodPost,
+        headers,
+        body: JSON.stringify({
+          slug: NameHttp.LyraBetaSlug,
+          name: NameHttp.LyraName,
+          tier: CharacterTier.Main,
+          avatarToken: AvatarToken.Plum,
+        }),
+      },
+    );
+    assert.equal(postOtherCampaign.status, NameHttp.StatusCreated);
+  });
+});

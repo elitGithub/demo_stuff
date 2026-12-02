@@ -547,16 +547,17 @@ describe('SqliteStore characters and deletion guards', () => {
     }
   });
 
-  it('refuses identical trimmed character names per campaign on create and rename including archived characters', () => {
+  it('enforces unique trimmed character names via assertUniqueCharacterName, updateCharacter, and createCampaignFromWizard while allowing createCharacter homonyms', () => {
     const NameGuardSuite = Object.freeze({
       MemoryDb: ':memory:',
       AlphaTitle: 'Alpha Keep',
       BetaTitle: 'Beta Harbor',
+      WizardTitle: 'Wizard Keep',
       LyraSlug: 'lyra',
       LyraName: 'Lyra Vance',
       LyraPaddedName: '  Lyra Vance  ',
       LyraLowerName: 'lyra vance',
-      LyraCloneSlug: 'lyra_clone',
+      LyraHomonymSlug: 'lyra_homonym',
       LyraLowerSlug: 'lyra_lower',
       BramSlug: 'bram',
       BramName: 'Bram',
@@ -564,8 +565,17 @@ describe('SqliteStore characters and deletion guards', () => {
       ArchivedSlug: 'tessa',
       ArchivedName: 'Tessa',
       OtherCampaignSlug: 'lyra_beta',
+      WizardPlayerSlug: 'frost',
+      WizardPlayerName: 'Frost',
+      WizardCastOneSlug: 'viola',
+      WizardCastOneName: 'Viola',
+      WizardCastTwoSlug: 'viola_twin',
+      WizardCastFrostSlug: 'frost_twin',
+      EmptyString: '   ',
       DuplicateLyraMessage: 'A character named Lyra Vance already exists in Alpha Keep.',
       DuplicateTessaMessage: 'A character named Tessa already exists in Alpha Keep.',
+      DuplicateWizardFrostMessage: 'A character named Frost already exists in Wizard Keep.',
+      DuplicateWizardViolaMessage: 'A character named Viola already exists in Wizard Keep.',
     });
     const store = new SqliteStore(NameGuardSuite.MemoryDb);
     try {
@@ -593,30 +603,28 @@ describe('SqliteStore characters and deletion guards', () => {
       });
 
       assert.throws(
-        () => store.createCharacter(alpha.id, {
-          slug: NameGuardSuite.LyraCloneSlug,
-          name: NameGuardSuite.LyraPaddedName,
-          tier: CharacterTier.Recurring,
-          avatarToken: AvatarToken.Teal,
-        }),
+        () => store.assertUniqueCharacterName(alpha.id, NameGuardSuite.LyraPaddedName),
         (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateLyraMessage,
       );
-
       assert.throws(
-        () => store.createCharacter(alpha.id, {
-          slug: NameGuardSuite.LyraCloneSlug,
-          name: NameGuardSuite.ArchivedName,
-          tier: CharacterTier.Recurring,
-          avatarToken: AvatarToken.Teal,
-        }),
+        () => store.assertUniqueCharacterName(alpha.id, NameGuardSuite.ArchivedName),
         (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateTessaMessage,
+      );
+      store.assertUniqueCharacterName(alpha.id, NameGuardSuite.LyraPaddedName, lyra.id);
+      store.assertUniqueCharacterName(alpha.id, NameGuardSuite.LyraLowerName);
+      store.assertUniqueCharacterName(beta.id, NameGuardSuite.LyraName);
+
+      assert.throws(() => store.assertUniqueCharacterName(NameGuardSuite.EmptyString, NameGuardSuite.LyraName), RangeError);
+      assert.throws(() => store.assertUniqueCharacterName(alpha.id, NameGuardSuite.EmptyString), RangeError);
+      assert.throws(
+        () => store.assertUniqueCharacterName(alpha.id, NameGuardSuite.LyraName, NameGuardSuite.EmptyString),
+        RangeError,
       );
 
       assert.throws(
         () => store.updateCharacter(alpha.id, bram.id, { name: NameGuardSuite.LyraPaddedName }),
         (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateLyraMessage,
       );
-
       assert.throws(
         () => store.updateCharacter(alpha.id, bram.id, { name: NameGuardSuite.ArchivedName }),
         (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateTessaMessage,
@@ -625,16 +633,40 @@ describe('SqliteStore characters and deletion guards', () => {
       const selfUpdated = store.updateCharacter(alpha.id, lyra.id, { name: NameGuardSuite.LyraPaddedName });
       assert.equal(selfUpdated.name, NameGuardSuite.LyraName);
 
-      const lowerCreated = store.createCharacter(alpha.id, {
-        slug: NameGuardSuite.LyraLowerSlug,
-        name: NameGuardSuite.LyraLowerName,
-        tier: CharacterTier.Recurring,
-        avatarToken: AvatarToken.Amber,
-      });
-      assert.equal(lowerCreated.name, NameGuardSuite.LyraLowerName);
-
       const bramLower = store.updateCharacter(alpha.id, bram.id, { name: NameGuardSuite.BramLowerName });
       assert.equal(bramLower.name, NameGuardSuite.BramLowerName);
+
+      const homonym = store.createCharacter(alpha.id, {
+        slug: NameGuardSuite.LyraHomonymSlug,
+        name: NameGuardSuite.LyraName,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Teal,
+      });
+      assert.equal(homonym.name, NameGuardSuite.LyraName);
+
+      const campaignsBeforeWizard = store.listCampaigns().total;
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          title: NameGuardSuite.WizardTitle,
+          player: { slug: NameGuardSuite.WizardPlayerSlug, name: NameGuardSuite.WizardPlayerName },
+          cast: [{ slug: NameGuardSuite.WizardCastFrostSlug, name: NameGuardSuite.WizardPlayerName }],
+        }),
+        (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateWizardFrostMessage,
+      );
+      assert.equal(store.listCampaigns().total, campaignsBeforeWizard);
+
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          title: NameGuardSuite.WizardTitle,
+          player: { slug: NameGuardSuite.WizardPlayerSlug, name: NameGuardSuite.WizardPlayerName },
+          cast: [
+            { slug: NameGuardSuite.WizardCastOneSlug, name: NameGuardSuite.WizardCastOneName },
+            { slug: NameGuardSuite.WizardCastTwoSlug, name: NameGuardSuite.WizardCastOneName },
+          ],
+        }),
+        (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateWizardViolaMessage,
+      );
+      assert.equal(store.listCampaigns().total, campaignsBeforeWizard);
 
       const betaLyra = store.createCharacter(beta.id, {
         slug: NameGuardSuite.OtherCampaignSlug,

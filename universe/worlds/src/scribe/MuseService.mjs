@@ -6,6 +6,7 @@ import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
 
 export class MuseService {
   static Settings = Object.freeze({
+    EmptyText: '',
     NarratorLinePrefix: '@: ',
     /**
      * @returns {RegExp}
@@ -233,7 +234,7 @@ export class MuseService {
     if (parsedLine === null) {
       throw new Error('Muse returned an empty suggestion.');
     }
-    const body = parsedLine.replace(MuseService.Settings.StripPrefixPattern, '').trim();
+    const body = parsedLine.replace(MuseService.Settings.StripPrefixPattern, MuseService.Settings.EmptyText).trim();
     if (body.length === 0) {
       throw new Error('Muse returned an empty suggestion.');
     }

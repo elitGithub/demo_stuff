@@ -1197,6 +1197,9 @@ export class Router {
             this.#requireIdleCampaign(campaignId);
 
             const created = this.#store.runTransaction(() => {
+              if (typeof body.name === 'string' && body.name.trim().length > 0) {
+                this.#store.assertUniqueCharacterName(campaignId, body.name);
+              }
               let character = this.#store.createCharacter(campaignId, body);
               const latestCampaign = this.#store.getCampaign(campaignId);
               if (character.isPlayer && latestCampaign !== null) {

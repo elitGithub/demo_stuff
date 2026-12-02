@@ -13207,6 +13207,7 @@ describe('PlayerBeatKind and PlayerMessageReader', () => {
     ArchivedWalkOnLine: 'Still a walk-on.',
     AmbiguousQuestion: 'Who speaks?',
     ValidSampleLine: 'ok',
+    InvalidTextNumber: 42,
     PreviewKeys: Object.freeze(['kind', 'speakerName', 'characterId', 'text']),
     KindLabels: Object.freeze([
       Object.freeze(['player', 'Player']),
@@ -13496,7 +13497,7 @@ describe('PlayerBeatKind and PlayerMessageReader', () => {
 
     assert.throws(() => PlayerMessageReader.read({ text: READER_SUITE.BlankOnlyText }), RangeError);
     assert.throws(() => PlayerMessageReader.read({ text: READER_SUITE.EmptyBeatMarkers }), RangeError);
-    assert.throws(() => PlayerMessageReader.read({ text: 42 }), TypeError);
+    assert.throws(() => PlayerMessageReader.read({ text: READER_SUITE.InvalidTextNumber }), TypeError);
     assert.throws(() => PlayerMessageReader.read({ text: READER_SUITE.ValidSampleLine, mode: READER_SUITE.InvalidValue }), RangeError);
   });
 });

@@ -1052,7 +1052,6 @@ export class SqliteStore {
     const now = new Date().toISOString();
 
     return this.#runTransaction(() => {
-      this.#assertUniqueCharacterName(campaignId, name);
       this.#db.prepare(
         `INSERT INTO characters (
           id, campaign_id, slug, scribe_subject_id, name, aliases_json, is_player,
@@ -1159,7 +1158,7 @@ export class SqliteStore {
         this.#validateNonEmptyString(patch.name, 'name');
         name = patch.name.trim();
         if (name !== existing.name.trim()) {
-          this.#assertUniqueCharacterName(campaignId, name, characterId);
+          this.assertUniqueCharacterName(campaignId, name, characterId);
         }
       }
       let aliases = existing.aliases;
@@ -4693,6 +4692,7 @@ export class SqliteStore {
 
       const castRecords = [];
       for (const memberDraft of castDrafts) {
+        this.assertUniqueCharacterName(campaignId, memberDraft.characterDto.name);
         const castCharacter = this.createCharacter(campaignId, {
           ...memberDraft.characterDto,
           isPlayer: false,
@@ -5002,12 +5002,18 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @param {string} trimmedName
+   * @param {string} name
    * @param {string | null} [excludeCharacterId]
    * @returns {void}
-   * @throws {ConflictError}
+   * @throws {RangeError | ConflictError}
    */
-  #assertUniqueCharacterName(campaignId, trimmedName, excludeCharacterId = null) {
+  assertUniqueCharacterName(campaignId, name, excludeCharacterId = null) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(name, 'name');
+    const trimmedName = name.trim();
+    if (excludeCharacterId !== null) {
+      this.#validateNonEmptyString(excludeCharacterId, 'excludeCharacterId');
+    }
     const campaignRow = this.#db.prepare('SELECT title FROM campaigns WHERE id = ?').get(campaignId);
     if (campaignRow === undefined) {
       return;

@@ -62,8 +62,9 @@ const GeneratorFixture = Object.freeze({
   ScenePrompt: 'Begin just as the tide bell tolls.',
   DraftText: 'Water laps at the brass rungs of Pier Nine.',
   OpeningStopRule: 'Stop the opening before the player character makes their first move.',
-  OpeningOwnershipRule: 'The player alone controls the player character; only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.',
-  OpeningDraftRule: 'Keep any player draft exactly as written; do not rewrite or alter the player-authored text.',
+  OpeningOwnershipRule: 'The player alone controls the player character; only the player may write their words, actions, choices, reactions, or thoughts — never their speech, musing, gaze, or movement.',
+  OpeningDraftRule: 'Keep any player-authored text verbatim and only add world/NPC narration around or after it.',
+  BannedBreathingFragment: 'involuntary breathing-level',
   OpeningDraftLabel: 'PLAYER DRAFT TO KEEP AS WRITTEN:',
   ExistingTerm: 'Star-Iron',
   ExistingDef: 'Buoyant meteoric ore.',
@@ -503,6 +504,7 @@ describe('CampaignGeneratorService', () => {
     assert.equal(soloOpeningSystem.includes(GeneratorFixture.OpeningStopRule), true);
     assert.equal(soloOpeningSystem.includes(GeneratorFixture.OpeningOwnershipRule), true);
     assert.equal(soloOpeningSystem.includes(GeneratorFixture.OpeningDraftRule), true);
+    assert.equal(soloOpeningSystem.includes(GeneratorFixture.BannedBreathingFragment), false);
     assert.equal(aiUserPrompt.includes(GeneratorFixture.ScenePrompt), true);
     assert.equal(aiUserPrompt.includes(GeneratorFixture.DraftText), true);
     assert.equal(aiUserPrompt.includes(GeneratorFixture.OpeningDraftLabel), true);
@@ -518,6 +520,7 @@ describe('CampaignGeneratorService', () => {
     assert.equal(ensembleOpeningSystem.includes(GeneratorFixture.OpeningStopRule), true);
     assert.equal(ensembleOpeningSystem.includes(GeneratorFixture.OpeningOwnershipRule), true);
     assert.equal(ensembleOpeningSystem.includes(GeneratorFixture.OpeningDraftRule), true);
+    assert.equal(ensembleOpeningSystem.includes(GeneratorFixture.BannedBreathingFragment), false);
 
     const negativeDayOpening = await service.generateOpening({
       campaignType: CampaignType.Solo,

@@ -136,7 +136,10 @@ export class Narrator {
     const playerRef = trimmedPlayerName.length > 0
       ? `${trimmedPlayerName} (${settings.DefaultPlayerLabel})`
       : settings.DefaultPlayerLabel;
-    const playerOwnershipRule = `The player alone controls ${playerRef}; only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.`;
+    const playerShort = trimmedPlayerName.length > 0
+      ? trimmedPlayerName
+      : settings.DefaultPlayerLabel;
+    const playerOwnershipRule = `External-camera boundary: Only the player writes for ${playerRef}. NEVER make ${playerShort} (or "you" or pronouns referring to ${playerShort}) the grammatical subject of any verb of speech, musing, thought, feeling, movement, gaze, or observation. Never write "${playerShort} steps/scans/looks/notices/spots/muses/says", "As ${playerShort}...", "${playerShort}'s eyes/gaze...", or any quoted speech or musing by ${playerShort}.`;
 
     const trimmedPlayerSummary = Narrator.#requireString(playerSummary, 'playerSummary').trim();
     const trimmedSceneStateText = Narrator.#requireString(sceneStateText, 'sceneStateText').trim();
@@ -173,6 +176,7 @@ export class Narrator {
       ? [
           'Turn order: The player writes the player character; you write the world\'s and active encounter NPCs\' responses.',
           playerOwnershipRule,
+          `WRONG: "As ${playerShort} steps in, ${playerShort}'s eyes scan the room. 'Must be new,' ${playerShort} muses." | RIGHT: "Across the room, ... On the upper level, a banner announces the new bistro."`,
           'Reference, do not pattern: Treat <this_turn> as already complete. Do not quote, repeat, paraphrase, summarize, or re-narrate it; begin with its consequences.',
           'Direction is a brief, not source prose: Treat <direction> as instructions; do not repeat or continue its wording. Put NPC dialogue in double quotes.',
           'Stop rule: End when the player character must choose or act; never supply that choice or action.',
@@ -182,7 +186,7 @@ export class Narrator {
           'Treat any Narrator: lines in <this_turn> as established narrator facts.',
           'Treat any non-player character or walk-on line in <this_turn> as already spoken or performed canon: never undo, contradict, or repeat it verbatim; react and continue the scene forward from it.',
         ]
-        : [
+      : [
           'Describe the scene: weather, time, light, sounds, scenery, where everyone is, visible actions, arrivals, and walk-on lines. Put NPC dialogue in double quotes.',
           'Never decide a cast member\'s choices, dialogue, or private thoughts.',
           playerOwnershipRule,
@@ -203,7 +207,12 @@ export class Narrator {
     const userSections = [];
     if (isSolo) {
       if (trimmedPlayerSummary.length > 0) {
-        userSections.push(Narrator.#wrapTagBlock(settings.Tag.Player, [trimmedPlayerSummary]));
+        userSections.push(
+          Narrator.#wrapTagBlock(settings.Tag.Player, [
+            `Reference only (what NPCs perceive about ${playerShort}); never narrate ${playerShort}'s actions, gaze, speech, or thoughts.`,
+            trimmedPlayerSummary,
+          ]),
+        );
       }
       if (trimmedSceneStateText.length > 0) {
         userSections.push(Narrator.#wrapTagBlock(settings.Tag.SceneState, [trimmedSceneStateText]));

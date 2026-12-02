@@ -525,6 +525,7 @@ export class Director {
       playerChar !== null && typeof playerChar.name === 'string' && playerChar.name.trim().length > 0
         ? `${playerChar.name.trim()} (${settings.DefaultPlayerLabel})`
         : settings.DefaultPlayerLabel;
+    const playerAgencyRule = `Player agency boundary: Never direct the Narrator to write ${playerLabel}'s words, actions, choices, reactions, or thoughts, and never frame <situation>, <encounter>, or <narrator> through ${playerLabel}'s gaze or perception (never write "${playerLabel} notices/observes/spots" or "caught ${playerLabel}'s eye"). Describe only what exists in the environment and what NPCs do or say; treat the player's contribution as established canon without repeating or rephrasing it, and leave the next player choice open.`;
 
     if (isSolo) {
       const rawSoloConfig = encounterConfig !== null ? encounterConfig : campaign.encounterConfig;
@@ -539,7 +540,7 @@ export class Director {
         '6. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
         '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive. The <narrator> tag contains a brief instruction to the Narrator, never finished prose. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
         '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
-        `9. Player agency boundary: Never direct the Narrator to write ${playerLabel}'s words, actions, choices, reactions, or thoughts in <situation>, <encounter>, or <narrator>. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice. Treat the player's contribution as established canon, do not repeat or rephrase it, and leave the next player choice open.`,
+        `9. ${playerAgencyRule}`,
       ];
       if (forcedRelation.length > 0) {
         soloStrictRules.push(
@@ -559,11 +560,11 @@ export class Director {
         '',
         'Required tagged output format:',
         '<scene changed="yes|no">{place} | day {n} | {time label} | public|private</scene>',
-        '<situation>{concise current situation; do not narrate the player character}</situation>',
+        '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
         '<input>player|narrator</input>',
         '<encounter accepted="yes|no">{brief}</encounter>',
         '<pacing>narrator_only</pacing>',
-        '<narrator>{brief instructions for the Narrator; not finished prose}</narrator>',
+        '<narrator>{brief instructions for the Narrator about environment and NPCs only; not finished prose}</narrator>',
         '<style>{name}</style>',
         '<npc_add handle="{slug}" name="{optional}" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}">{appearance}</npc_add>',
         '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}"/>',
@@ -767,9 +768,7 @@ export class Director {
         '9. When <scene changed="yes">, reset walk-ons unless explicitly carried over in <walkons enter="..."/>.',
         '10. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
       ];
-      ensembleStrictRules.push(
-        `11. Player agency boundary: Never direct the Narrator to write ${playerLabel}'s words, actions, choices, reactions, or thoughts in <situation>, <encounter>, or <narrator>. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice. Treat the player's contribution as established canon, do not repeat or rephrase it, and leave the next player choice open.`,
-      );
+      ensembleStrictRules.push(`11. ${playerAgencyRule}`);
       if (forcedRelation.length > 0) {
         ensembleStrictRules.push(
           `${ensembleStrictRules.length + 1}. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
@@ -788,7 +787,7 @@ export class Director {
         '',
         'Required tagged output format:',
         '<scene changed="yes|no">{place} | day {n} | {time label} | public|private</scene>',
-        '<situation>{one line}</situation>',
+        '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
         '<input>player|narrator</input>',
         '<present>{slug}, {slug}</present>',
         '<remote>{slug}</remote>',
@@ -796,7 +795,7 @@ export class Director {
         '<walkons enter="{name}, {name}" leave="{name}"/>',
         '<encounter accepted="yes|no">{brief}</encounter>',
         '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
-        '<narrator>{what the narration should cover}</narrator>',
+        '<narrator>{brief instructions for the Narrator about environment and NPCs only; not finished prose}</narrator>',
         '<direction to="{slug}" reacting="{slug or player}" length="short|medium|long">{beat goal, data that matters}</direction>',
         '<style>{name}</style>',
       ].join(settings.LineSeparator);

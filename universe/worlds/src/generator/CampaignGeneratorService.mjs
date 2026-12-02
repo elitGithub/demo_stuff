@@ -882,8 +882,8 @@ export class CampaignGeneratorService {
     const systemLines = [
       'You are writing the opening scene narration for a roleplay campaign.',
       'Stop the opening before the player character makes their first move.',
-      'The player alone controls the player character; only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.',
-      'Keep any player draft exactly as written; do not rewrite or alter the player-authored text.',
+      'The player alone controls the player character; only the player may write their words, actions, choices, reactions, or thoughts — never their speech, musing, gaze, or movement.',
+      'Keep any player-authored text verbatim and only add world/NPC narration around or after it.',
       'Return structured XML tags:',
       '<scene location="..." day="1" time_label="Morning" scene_type="public"/>',
       '<opening>Evocative opening scene narration establishing place, mood, and immediate hook.</opening>',

@@ -341,7 +341,7 @@ const Fixture = Object.freeze({
   ForcedRulePrefix: 'Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it:',
   SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
   SoloNarratorCanonRule: 'Treat any non-player character or walk-on line in <this_turn> as already spoken or performed canon: never undo, contradict, or repeat it verbatim; react and continue the scene forward from it.',
-  SoloNarratorAgencyRule: 'Never write the player\'s speech, actions, choices or thoughts. Only restate what the player wrote for them this turn.',
+  SoloNarratorAgencyRule: 'HARD BOUNDARY — Player agency: NEVER write the player\'s dialogue, speech, actions, physical reactions, gestures, decisions, or internal thoughts. Do NOT echo, paraphrase, summarize, or re-narrate what the player wrote in <this_turn> — treat it as already done, begin immediately with the world\'s and NPCs\' reaction, and stop cleanly as soon as it is the player\'s turn to act.',
   LongForcedRelationChar: 'F',
   HistorySamplePrefix: 'History turn marker #',
   NarratorMixedCase: 'nArRaToR',
@@ -3428,6 +3428,7 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
       const mandatoryOnlyMessages = Narrator.buildMessages({
         campaign: soloWorld.store.getCampaign(soloWorld.campaign.id),
         campaignType: CampaignType.Solo,
+        playerName: soloWorld.player.name,
         playerSummary: Director.formatPlayerSummary(soloWorld.player),
         sceneStateText: `${Fixture.LocationNorthGate} | Time: Day 1, ${Fixture.TimeMorning} | ${SceneType.Public}\nSituation: ${Fixture.SituationBridgeFour}`,
         thisTurn: `${soloWorld.player.name}: ${Fixture.PlayerActionMiss}`,
@@ -3437,6 +3438,7 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
       const mandatoryWithoutForced = Narrator.buildMessages({
         campaign: soloWorld.store.getCampaign(soloWorld.campaign.id),
         campaignType: CampaignType.Solo,
+        playerName: soloWorld.player.name,
         playerSummary: Director.formatPlayerSummary(soloWorld.player),
         sceneStateText: `${Fixture.LocationNorthGate} | Time: Day 1, ${Fixture.TimeMorning} | ${SceneType.Public}\nSituation: ${Fixture.SituationBridgeFour}`,
         thisTurn: `${soloWorld.player.name}: ${Fixture.PlayerActionMiss}`,
@@ -3616,5 +3618,385 @@ describe('PlayerMessageReader solo active encounter NPCs', () => {
         return error instanceof RangeError && error.message.includes(expectedPair);
       },
     );
+  });
+});
+
+describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', () => {
+  const AGENCY_SUITE = Object.freeze({
+    PlayerNameFrost: 'Frost',
+    PlayerNamePaddedFrost: '  Frost  ',
+    WhitespaceOnly: '   ',
+    PlayerNameLong: 'Archduke Maximilian of Frosthold',
+    PlayerRefFrost: 'Frost (the player)',
+    DirectorPlayerLabelFrost: 'Frost (the player character)',
+    DirectorPlayerLabelRowan: 'Rowan (the player character)',
+    DirectorPlayerLabelFallback: 'the player character',
+    NarratorPlayerLabelFallback: 'the player',
+    DirectorRuleNinePrefix: '9. Player agency boundary:',
+    DirectorRuleTenPrefix: '10. Forced encounter disposition:',
+    DirectorRuleTenPrefixAny: '\n10. ',
+    DirectorNarratorTemplate: '<narrator>{environment, world consequences, and NPC reactions/dialogue only — never player actions, speech, or thoughts}</narrator>',
+    HardBoundaryPrefix: 'HARD BOUNDARY',
+    DirectionBoundaryPrefix: 'BOUNDARY:',
+    OldRestateFragment: 'Only restate',
+    OldCompleteTurnFragment: 'complete turn response',
+    InvalidPlayerNames: Object.freeze([42, Object.freeze({}), true]),
+    InvalidPlayerNameNumber: 1,
+    InvalidPlayerNamePattern: /playerName must be null or a string/,
+    UnnamedPlayerAction: 'I step onto the flagstones and wait.',
+    UnnamedPlayerLabel: 'Player',
+    TimeLabelFallback: 'Time: Day 1, ',
+    SituationPrefix: 'Situation: ',
+    PipeTimeSeparator: ' | ',
+    ColonSeparator: ': ',
+    ValidReplyReserve: 100,
+    CallCountOne: 1,
+    CallCountTwo: 2,
+  });
+
+  it('includes player agency boundary and consecutive rule numbering in solo Director.planTurn', async () => {
+    const soloWorld = createSoloWorld({
+      encounterConfig: {
+        ...Fixture.SoloEncounterConfig,
+        forcedRelation: Fixture.EmptyText,
+      },
+    });
+    const unforcedReply = [
+      `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+      `<situation>${Fixture.SituationBridgeFour}</situation>`,
+      Fixture.InputPlayerTag,
+      Fixture.EncounterNoTag,
+      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+      `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+      `<style>${SceneStyle.None}</style>`,
+    ].join(Fixture.LineSeparator);
+    try {
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: unforcedReply }, { text: unforcedReply }, { text: unforcedReply }],
+        soloWorld.store,
+      );
+
+      await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: soloWorld.campaign,
+        player: soloWorld.player,
+        client,
+      }));
+      const namedNoForcedSystem = calls[0].payload.messages[0].content;
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleNinePrefix), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorPlayerLabelRowan), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorNarratorTemplate), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleTenPrefixAny), false);
+
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        {
+          campaign: soloWorld.campaign,
+          player: soloWorld.player,
+          client,
+        },
+        {
+          encounterConfig: {
+            ...Fixture.SoloEncounterConfig,
+            forcedRelation: Fixture.ForcedRelationAttracted,
+          },
+        },
+      ));
+      const namedWithForcedSystem = calls[1].payload.messages[0].content;
+      assert.equal(namedWithForcedSystem.includes(AGENCY_SUITE.DirectorRuleNinePrefix), true);
+      assert.equal(namedWithForcedSystem.includes(AGENCY_SUITE.DirectorRuleTenPrefix), true);
+      assert.equal(namedWithForcedSystem.includes(Fixture.ForcedRelationAttracted), true);
+
+      const noPlayerCampaign = {
+        ...soloWorld.campaign,
+        playerCharacterId: null,
+      };
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        {
+          campaign: noPlayerCampaign,
+          player: soloWorld.player,
+          client,
+        },
+        {
+          characters: [],
+        },
+      ));
+      const unnamedSystem = calls[2].payload.messages[0].content;
+      assert.equal(unnamedSystem.includes(AGENCY_SUITE.DirectorRuleNinePrefix), true);
+      assert.equal(unnamedSystem.includes(AGENCY_SUITE.DirectorPlayerLabelFallback), true);
+      assert.equal(unnamedSystem.includes(AGENCY_SUITE.DirectorPlayerLabelRowan), false);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
+  it('enforces player-agency rules and direction recency boundary in solo Narrator while keeping ensemble unchanged', async () => {
+    const soloWorld = createSoloWorld();
+    const ensembleWorld = createEnsembleWorld();
+    try {
+      const namedWithDir = Narrator.buildMessages({
+        campaign: soloWorld.campaign,
+        campaignType: CampaignType.Solo,
+        playerName: AGENCY_SUITE.PlayerNameFrost,
+        thisTurn: `${AGENCY_SUITE.PlayerNameFrost}${AGENCY_SUITE.ColonSeparator}${Fixture.PlayerActionMiss}`,
+        direction: Fixture.NarratorDirFour,
+      });
+      const namedRules = TagReader.read(namedWithDir[0].content, Narrator.Settings.Tag.Rules)[0].body;
+      const namedDirection = TagReader.read(namedWithDir[1].content, Narrator.Settings.Tag.Direction)[0].body;
+      assert.equal(namedWithDir[0].content.includes(AGENCY_SUITE.OldRestateFragment), false);
+      assert.equal(namedWithDir[0].content.includes(AGENCY_SUITE.OldCompleteTurnFragment), false);
+      assert.equal(namedRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(namedRules.includes(AGENCY_SUITE.PlayerRefFrost), true);
+      assert.equal(namedDirection.includes(Fixture.NarratorDirFour), true);
+      assert.equal(namedDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(namedDirection.includes(AGENCY_SUITE.PlayerNameFrost), true);
+
+      const namedEmptyDir = Narrator.buildMessages({
+        campaign: soloWorld.campaign,
+        campaignType: CampaignType.Solo,
+        playerName: AGENCY_SUITE.PlayerNamePaddedFrost,
+        direction: Fixture.BlankSpaces,
+      });
+      const emptyDirBody = TagReader.read(namedEmptyDir[1].content, Narrator.Settings.Tag.Direction)[0].body;
+      assert.equal(emptyDirBody.startsWith(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(emptyDirBody.includes(AGENCY_SUITE.PlayerNameFrost), true);
+
+      const nullPlayerMessages = Narrator.buildMessages({
+        campaign: soloWorld.campaign,
+        campaignType: CampaignType.Solo,
+        playerName: null,
+        direction: Fixture.NarratorDirFour,
+      });
+      const nullRules = TagReader.read(nullPlayerMessages[0].content, Narrator.Settings.Tag.Rules)[0].body;
+      const nullDirection = TagReader.read(nullPlayerMessages[1].content, Narrator.Settings.Tag.Direction)[0].body;
+      assert.equal(nullRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(nullRules.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
+      assert.equal(nullDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(nullDirection.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
+
+      const blankPlayerMessages = Narrator.buildMessages({
+        campaign: soloWorld.campaign,
+        campaignType: CampaignType.Solo,
+        playerName: AGENCY_SUITE.WhitespaceOnly,
+        direction: Fixture.NarratorDirFour,
+      });
+      const blankRules = TagReader.read(blankPlayerMessages[0].content, Narrator.Settings.Tag.Rules)[0].body;
+      const blankDirection = TagReader.read(blankPlayerMessages[1].content, Narrator.Settings.Tag.Direction)[0].body;
+      assert.equal(blankRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(blankRules.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
+      assert.equal(blankDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(blankDirection.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
+
+      for (const badPlayerName of AGENCY_SUITE.InvalidPlayerNames) {
+        assert.throws(
+          () => Narrator.buildMessages({
+            campaign: soloWorld.campaign,
+            campaignType: CampaignType.Solo,
+            playerName: badPlayerName,
+          }),
+          (error) => error instanceof TypeError && AGENCY_SUITE.InvalidPlayerNamePattern.test(error.message),
+        );
+      }
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [buildNarrationStream(Fixture.NarrationMissed)],
+        soloWorld.store,
+      );
+      await assert.rejects(
+        () => Narrator.narrate({
+          campaign: soloWorld.campaign,
+          campaignType: CampaignType.Solo,
+          playerName: AGENCY_SUITE.InvalidPlayerNameNumber,
+          model: Fixture.ModelComposer,
+          replyReserve: AGENCY_SUITE.ValidReplyReserve,
+          client,
+        }),
+        TypeError,
+      );
+      await Narrator.narrate({
+        campaign: soloWorld.campaign,
+        campaignType: CampaignType.Solo,
+        playerName: AGENCY_SUITE.PlayerNameFrost,
+        direction: Fixture.NarratorDirFour,
+        model: Fixture.ModelComposer,
+        replyReserve: AGENCY_SUITE.ValidReplyReserve,
+        client,
+      });
+      assert.equal(calls[0].payload.messages[0].content.includes(AGENCY_SUITE.PlayerRefFrost), true);
+      assert.equal(calls[0].payload.messages[1].content.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(calls[0].payload.messages[1].content.includes(AGENCY_SUITE.PlayerNameFrost), true);
+
+      const ensembleMessages = Narrator.buildMessages({
+        campaign: ensembleWorld.campaign,
+        campaignType: CampaignType.Ensemble,
+        playerName: AGENCY_SUITE.PlayerNameFrost,
+        direction: Fixture.NarratorDirEnsemble,
+      });
+      const ensembleDirection = TagReader.read(ensembleMessages[1].content, Narrator.Settings.Tag.Direction)[0].body;
+      assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.HardBoundaryPrefix), false);
+      assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.OldRestateFragment), true);
+      assert.equal(ensembleMessages[1].content.includes(AGENCY_SUITE.DirectionBoundaryPrefix), false);
+      assert.equal(ensembleDirection, Fixture.NarratorDirEnsemble);
+    } finally {
+      soloWorld.store.close();
+      ensembleWorld.store.close();
+    }
+  });
+
+  it('passes playerName through TurnEngine.runTurn into solo Narrator prompts and RequestBudget with null fallback', async () => {
+    const namedWorld = createSoloWorld();
+    const unnamedWorld = createSoloWorld({ withPlayer: false });
+    try {
+      namedWorld.store.updateCharacter(namedWorld.campaign.id, namedWorld.player.id, {
+        name: AGENCY_SUITE.PlayerNameLong,
+      });
+      const updatedPlayer = namedWorld.store.getCharacter(namedWorld.campaign.id, namedWorld.player.id);
+      const namedCampaign = namedWorld.store.getCampaign(namedWorld.campaign.id);
+
+      const soloDirectorReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client: namedClient, calls: namedCalls } = createScriptedOpenRouterClient(
+        [{ text: soloDirectorReply }, buildNarrationStream(Fixture.NarrationMissed)],
+        namedWorld.store,
+      );
+      const namedEngine = new TurnEngine({
+        store: namedWorld.store,
+        client: namedClient,
+        scribeService: namedWorld.throwingScribe,
+        pedantService: namedWorld.throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+      await namedEngine.runTurn({
+        campaignId: namedCampaign.id,
+        text: Fixture.PlayerActionMiss,
+      });
+
+      assert.equal(namedCalls.length, AGENCY_SUITE.CallCountTwo);
+      const namedDirectorSystem = namedCalls[0].payload.messages[0].content;
+      assert.equal(namedDirectorSystem.includes(AGENCY_SUITE.PlayerNameLong), true);
+
+      const namedNarratorRules = TagReader.read(
+        namedCalls[1].payload.messages[0].content,
+        Narrator.Settings.Tag.Rules,
+      )[0].body;
+      const namedNarratorDirection = TagReader.read(
+        namedCalls[1].payload.messages[1].content,
+        Narrator.Settings.Tag.Direction,
+      )[0].body;
+      assert.equal(namedNarratorRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(namedNarratorRules.includes(AGENCY_SUITE.PlayerNameLong), true);
+      assert.equal(namedNarratorDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(namedNarratorDirection.includes(AGENCY_SUITE.PlayerNameLong), true);
+
+      const sceneStateText = [
+        `${Fixture.LocationNorthGate}${AGENCY_SUITE.PipeTimeSeparator}${AGENCY_SUITE.TimeLabelFallback}${Fixture.TimeMorning}${AGENCY_SUITE.PipeTimeSeparator}${SceneType.Public}`,
+        `${AGENCY_SUITE.SituationPrefix}${Fixture.SituationBridgeFour}`,
+      ].join(Fixture.LineSeparator);
+      const playerSummary = Director.formatPlayerSummary(updatedPlayer);
+      const thisTurnText = `${AGENCY_SUITE.PlayerNameLong}${AGENCY_SUITE.ColonSeparator}${Fixture.PlayerActionMiss}`;
+      const withPlayerNameMessages = Narrator.buildMessages({
+        campaign: namedCampaign,
+        campaignType: CampaignType.Solo,
+        playerName: AGENCY_SUITE.PlayerNameLong,
+        playerSummary,
+        sceneStateText,
+        thisTurn: thisTurnText,
+        direction: Fixture.NarratorDirFour,
+      });
+      const withoutPlayerNameMessages = Narrator.buildMessages({
+        campaign: namedCampaign,
+        campaignType: CampaignType.Solo,
+        playerName: null,
+        playerSummary,
+        sceneStateText,
+        thisTurn: thisTurnText,
+        direction: Fixture.NarratorDirFour,
+      });
+      const composerCharsPerToken = RequestBudget.charsPerToken({
+        store: namedWorld.store,
+        model: Fixture.ModelComposer,
+      });
+      const measureBudget = RequestBudget.create({
+        contextLength: null,
+        replyReserve: AGENCY_SUITE.ValidReplyReserve,
+        charsPerToken: composerCharsPerToken,
+      });
+      const withNameTokens =
+        measureBudget.estimate(withPlayerNameMessages[0].content) +
+        measureBudget.estimate(withPlayerNameMessages[1].content);
+      const withoutNameTokens =
+        measureBudget.estimate(withoutPlayerNameMessages[0].content) +
+        measureBudget.estimate(withoutPlayerNameMessages[1].content);
+      assert.equal(withNameTokens > withoutNameTokens, true);
+
+      const tightReplyReserve = namedWorld.store.getSettings().replyReserve;
+      const midpointContextLength = tightReplyReserve + Math.floor((withNameTokens + withoutNameTokens) / 2);
+      const { client: overflowClient, calls: overflowCalls } = createScriptedOpenRouterClient(
+        [{ text: soloDirectorReply }],
+        namedWorld.store,
+      );
+      const tightEngine = new TurnEngine({
+        store: namedWorld.store,
+        client: overflowClient,
+        scribeService: namedWorld.throwingScribe,
+        pedantService: namedWorld.throwingPedant,
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: null,
+          [Fixture.ModelComposer]: midpointContextLength,
+        }),
+      });
+      await assert.rejects(
+        () => tightEngine.runTurn({
+          campaignId: namedCampaign.id,
+          text: Fixture.PlayerActionMiss,
+        }),
+        Fixture.MandatoryOverflowPattern,
+      );
+      assert.equal(overflowCalls.length, AGENCY_SUITE.CallCountOne);
+
+      const { client: unnamedClient, calls: unnamedCalls } = createScriptedOpenRouterClient(
+        [{ text: soloDirectorReply }, buildNarrationStream(Fixture.NarrationZeroChars)],
+        unnamedWorld.store,
+      );
+      const unnamedEngine = new TurnEngine({
+        store: unnamedWorld.store,
+        client: unnamedClient,
+        scribeService: unnamedWorld.throwingScribe,
+        pedantService: unnamedWorld.throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+      await unnamedEngine.runTurn({
+        campaignId: unnamedWorld.campaign.id,
+        text: AGENCY_SUITE.UnnamedPlayerAction,
+      });
+
+      assert.equal(unnamedCalls.length, AGENCY_SUITE.CallCountTwo);
+      assert.equal(
+        unnamedCalls[0].payload.messages[0].content.includes(AGENCY_SUITE.DirectorPlayerLabelFallback),
+        true,
+      );
+      const unnamedNarratorRules = TagReader.read(
+        unnamedCalls[1].payload.messages[0].content,
+        Narrator.Settings.Tag.Rules,
+      )[0].body;
+      const unnamedNarratorDirection = TagReader.read(
+        unnamedCalls[1].payload.messages[1].content,
+        Narrator.Settings.Tag.Direction,
+      )[0].body;
+      assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
+      assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
+      assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.UnnamedPlayerLabel), false);
+    } finally {
+      namedWorld.store.close();
+      unnamedWorld.store.close();
+    }
   });
 });

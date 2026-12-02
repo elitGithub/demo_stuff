@@ -29,6 +29,8 @@ export class Narrator {
     SectionSeparator: '\n\n',
     ColonSeparator: ': ',
     EmptyText: '',
+    DefaultPlayerLabel: 'the player',
+    PlayerNameTypeError: 'playerName must be null or a string.',
     AbortName: 'AbortError',
     AbortMessage: 'Turn aborted',
     UnclosedNarrationPattern: /<narration(?=\s|\/|>|$)/i,
@@ -85,7 +87,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
    */
@@ -103,6 +105,7 @@ export class Narrator {
     const {
       campaign,
       campaignType = CampaignType.Ensemble,
+      playerName = null,
       playerSummary = settings.EmptyText,
       sceneStateText = settings.EmptyText,
       glossaryText = settings.EmptyText,
@@ -119,12 +122,21 @@ export class Narrator {
       throw new TypeError('campaign must be an object.');
     }
     CampaignType.label(campaignType);
+    if (playerName !== null && typeof playerName !== 'string') {
+      throw new TypeError(settings.PlayerNameTypeError);
+    }
     if (campaign.premise !== undefined) {
       Narrator.#requireString(campaign.premise, 'campaign.premise');
     }
     if (campaign.styleNotes !== undefined) {
       Narrator.#requireString(campaign.styleNotes, 'campaign.styleNotes');
     }
+
+    const trimmedPlayerName = playerName === null ? settings.EmptyText : playerName.trim();
+    const playerRef = trimmedPlayerName.length > 0
+      ? `${trimmedPlayerName} (${settings.DefaultPlayerLabel})`
+      : settings.DefaultPlayerLabel;
+    const playerShort = trimmedPlayerName.length > 0 ? trimmedPlayerName : settings.DefaultPlayerLabel;
 
     const trimmedPlayerSummary = Narrator.#requireString(playerSummary, 'playerSummary').trim();
     const trimmedSceneStateText = Narrator.#requireString(sceneStateText, 'sceneStateText').trim();
@@ -140,7 +152,7 @@ export class Narrator {
     const isSolo = campaignType === CampaignType.Solo;
     const systemSections = [
       isSolo
-        ? 'You are the Narrator and Game Master for an ongoing solo adult fiction RPG campaign. Write the complete turn response: environment, world consequences, sensory grounding, and all actions and dialogue for every active encounter NPC.'
+        ? 'You are the Narrator and Game Master for an ongoing solo adult fiction RPG campaign. Write ONLY the environment, world consequences, sensory grounding, and active encounter NPCs\' actions and dialogue — never the player character.'
         : 'You are the Narrator in an ongoing adult fiction roleplay. You open the turn by grounding the scene in concrete prose.',
     ];
 
@@ -159,10 +171,10 @@ export class Narrator {
 
     const rulesLines = isSolo
       ? [
-          'Write the complete turn response in third-person narrative prose: environment, world consequences, sensory grounding, and all actions and dialogue for every active encounter NPC.',
+          'Write ONLY the world\'s and active encounter NPCs\' response in third-person narrative prose: environment, world consequences, sensory grounding, and NPC actions and dialogue.',
           'Complete compliance: follow the player\'s stated actions, player-introduced characters, player narration, and OOC direction faithfully without contradicting or railroading away from what the player established.',
           'Locked NPC consistency: every NPC in <active_encounters> has locked species, gender, age, and appearance. Never alter or contradict those traits. Give each active NPC a distinct voice and physical continuity across turns.',
-          'Never write the player\'s speech, actions, choices or thoughts. Only restate what the player wrote for them this turn.',
+          `HARD BOUNDARY — Player agency: NEVER write ${playerRef}'s dialogue, speech, actions, physical reactions, gestures, decisions, or internal thoughts. Do NOT echo, paraphrase, summarize, or re-narrate what ${playerShort} wrote in <this_turn> — treat it as already done, begin immediately with the world's and NPCs' reaction, and stop cleanly as soon as it is ${playerShort}'s turn to act.`,
           'Glossary canon: treat every entry in <glossary> as binding world canon.',
           'Treat any Narrator: lines in <this_turn> as established narrator facts.',
           'Treat any non-player character or walk-on line in <this_turn> as already spoken or performed canon: never undo, contradict, or repeat it verbatim; react and continue the scene forward from it.',
@@ -216,7 +228,14 @@ export class Narrator {
     if (trimmedStyleText.length > 0) {
       userSections.push(Narrator.#wrapTagBlock(settings.Tag.Style, [trimmedStyleText]));
     }
-    userSections.push(`<${settings.Tag.Direction}>${trimmedDirection}</${settings.Tag.Direction}>`);
+    let directionBody = trimmedDirection;
+    if (isSolo) {
+      const recencyLine = `BOUNDARY: Do NOT write, echo, or paraphrase ${playerShort}'s words, actions, reactions, or thoughts. Write only the world and NPCs' response, then stop.`;
+      directionBody = trimmedDirection.length > 0
+        ? [trimmedDirection, recencyLine].join(settings.LineSeparator)
+        : recencyLine;
+    }
+    userSections.push(`<${settings.Tag.Direction}>${directionBody}</${settings.Tag.Direction}>`);
 
     return Object.freeze([
       Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
@@ -225,7 +244,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -243,6 +262,7 @@ export class Narrator {
     const {
       campaign,
       campaignType = CampaignType.Ensemble,
+      playerName = null,
       playerSummary = settings.EmptyText,
       sceneStateText = settings.EmptyText,
       glossaryText = settings.EmptyText,
@@ -267,6 +287,7 @@ export class Narrator {
     const messages = Narrator.buildMessages({
       campaign,
       campaignType,
+      playerName,
       playerSummary,
       sceneStateText,
       glossaryText,

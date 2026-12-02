@@ -150,6 +150,7 @@ export class Director {
     RecentTurnsHeader: 'RECENT TURNS:\n',
     DefaultStance: 'unplanned',
     DefaultTargetKind: 'stranger',
+    DefaultPlayerLabel: 'the player character',
     AbortName: 'AbortError',
     AbortMessage: 'Turn aborted',
     PlayerSummaryFields: Object.freeze([
@@ -525,6 +526,10 @@ export class Director {
       const rawSoloConfig = encounterConfig !== null ? encounterConfig : campaign.encounterConfig;
       const normalizedEncounterConfig = EncounterConfig.fromObject(rawSoloConfig).toObject();
       const forcedRelation = normalizedEncounterConfig.forcedRelation;
+      const playerLabel =
+        playerChar !== null && typeof playerChar.name === 'string' && playerChar.name.trim().length > 0
+          ? `${playerChar.name.trim()} (${settings.DefaultPlayerLabel})`
+          : settings.DefaultPlayerLabel;
       const soloStrictRules = [
         '1. Complete compliance: the player\'s stated actions, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
         '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, ageBracket, and group stance. If neither applies, do not invent unprompted NPCs.',
@@ -534,10 +539,11 @@ export class Director {
         '6. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
         '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
         '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
+        `9. Player agency boundary: NEVER direct the Narrator to write ${playerLabel}'s speech, actions, physical reactions, decisions, or internal thoughts. In <narrator>, direct ONLY the environment, world consequences, and NPC reactions or dialogue, ending on a hook for ${playerLabel}. Do NOT instruct the Narrator to re-narrate or paraphrase what ${playerLabel} already did or said.`,
       ];
       if (forcedRelation.length > 0) {
         soloStrictRules.push(
-          `9. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
+          `${soloStrictRules.length + 1}. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
         );
       }
 
@@ -557,7 +563,7 @@ export class Director {
         '<input>player|narrator</input>',
         '<encounter accepted="yes|no">{brief}</encounter>',
         '<pacing>narrator_only</pacing>',
-        '<narrator>{what the narration should cover}</narrator>',
+        '<narrator>{environment, world consequences, and NPC reactions/dialogue only — never player actions, speech, or thoughts}</narrator>',
         '<style>{name}</style>',
         '<npc_add handle="{slug}" name="{optional}" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}">{appearance}</npc_add>',
         '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}"/>',

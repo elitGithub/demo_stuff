@@ -1194,6 +1194,7 @@ export class TurnEngine {
         const soloMandatoryMessages = Narrator.buildMessages({
           campaign,
           campaignType: profile.type,
+          playerName,
           playerSummary,
           sceneStateText,
           activeEncountersText: engineSettings.EmptyText,
@@ -1266,6 +1267,7 @@ export class TurnEngine {
             ? Narrator.buildMessages({
                 campaign,
                 campaignType: profile.type,
+                playerName,
                 playerSummary,
                 sceneStateText,
                 activeEncountersText,
@@ -1291,6 +1293,7 @@ export class TurnEngine {
         const withGlossaryMessages = Narrator.buildMessages({
           campaign,
           campaignType: profile.type,
+          playerName,
           playerSummary,
           sceneStateText,
           activeEncountersText,
@@ -1317,6 +1320,7 @@ export class TurnEngine {
         narratorPayload = {
           campaign,
           campaignType: profile.type,
+          playerName,
           playerSummary,
           sceneStateText,
           activeEncountersText,

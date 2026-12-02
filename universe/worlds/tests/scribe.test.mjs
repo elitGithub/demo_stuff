@@ -29,6 +29,20 @@ import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 
 const FinishReason = Object.freeze({ Stop: 'stop', Length: 'length' });
+const MuseFixtures = Object.freeze({
+  MemoryDb: ':memory:',
+  ExpectedPrefix: '@: ',
+  ThreadId: 'T1',
+  ThreadText: 'Signal fire on the headland',
+  AtPrefixReply: 'LINE: @: Lanterns flicker along the quay.',
+  AtPrefixExpected: '@: Lanterns flicker along the quay.',
+  AtNarratorReply: 'LINE: @Narrator: A distant bell tolls twice.',
+  AtNarratorExpected: '@: A distant bell tolls twice.',
+  PlainReply: 'LINE: Footsteps echo outside the gate.',
+  PlainExpected: '@: Footsteps echo outside the gate.',
+  EmptyAtReply: 'LINE: @:   ',
+  EmptySuggestionPattern: /empty suggestion/i,
+});
 
 /**
  * @param {Array<string | {text: string, finishReason: string} | ((payload: object) => string | {text: string, finishReason: string})>} responses
@@ -1230,7 +1244,7 @@ describe('MuseService thread revival and static codebase invariants', () => {
       const suggestion = await museService.suggestDevelopment({ campaignId: campaign.id });
       assert.equal(suggestion.threadId, 'T2');
       assert.equal(suggestion.threadTitle, 'Mara promised to return the silver seal');
-      assert.equal(suggestion.text, 'Narrator: A courier slips a sealed envelope beneath the bedroom door.');
+      assert.equal(suggestion.text, '@: A courier slips a sealed envelope beneath the bedroom door.');
       assert.equal(store.listTurns(campaign.id).total, 0);
 
       const emptySuggestion = await museService.suggestDevelopment({
@@ -1238,6 +1252,64 @@ describe('MuseService thread revival and static codebase invariants', () => {
         excludeThreadIds: ['T1', 'T2'],
       });
       assert.equal(emptySuggestion, null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('strips @: and @Narrator: without double-prefixing and rejects bare @: replies', async () => {
+    const { store, campaign, rowan, mara } = createSeededCampaign();
+    try {
+      const log = ScribeLogCore.create();
+      let state = ScribeReplay.run(log, []);
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: rowan.scribeSubjectId,
+        name: rowan.name,
+        aliases: rowan.aliases,
+      });
+      state = ScribeReplay.run(log, []);
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: mara.scribeSubjectId,
+        name: mara.name,
+        aliases: mara.aliases,
+      });
+      log.entries.push({
+        sequence: log.nextSequence,
+        kind: ScribeLogCore.Kind.Operator,
+        origin: ScribeLogCore.Origin.Operator,
+        messageIds: [],
+        operations: [
+          { type: ScribeAnswer.Type.ThreadOpen, thread: MuseFixtures.ThreadId, text: MuseFixtures.ThreadText, cite: null, position: 0 },
+        ],
+        withdrawn: false,
+      });
+      log.nextThread = 2;
+      log.nextSequence += 1;
+      log.revision += 1;
+      store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: 0, dirty: false });
+
+      const { client } = createFakeClient([
+        MuseFixtures.AtPrefixReply,
+        MuseFixtures.AtNarratorReply,
+        MuseFixtures.PlainReply,
+        MuseFixtures.EmptyAtReply,
+      ], { store });
+      const scribeService = new ScribeService({ store, client });
+      const museService = new MuseService({ store, client, scribeService });
+
+      const fromAt = await museService.suggestDevelopment({ campaignId: campaign.id });
+      assert.equal(fromAt.text, MuseFixtures.AtPrefixExpected);
+
+      const fromAtNarrator = await museService.suggestDevelopment({ campaignId: campaign.id });
+      assert.equal(fromAtNarrator.text, MuseFixtures.AtNarratorExpected);
+
+      const fromPlain = await museService.suggestDevelopment({ campaignId: campaign.id });
+      assert.equal(fromPlain.text, MuseFixtures.PlainExpected);
+
+      await assert.rejects(
+        () => museService.suggestDevelopment({ campaignId: campaign.id }),
+        MuseFixtures.EmptySuggestionPattern,
+      );
     } finally {
       store.close();
     }

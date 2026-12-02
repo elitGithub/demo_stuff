@@ -4,10 +4,12 @@ import { CampaignTypeProfile } from '../src/engine/CampaignTypeProfile.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { EncounterNpcRoster } from '../src/engine/EncounterNpcRoster.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
+import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { OpeningTurnParser } from '../src/engine/OpeningTurnParser.mjs';
+import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
@@ -3511,5 +3513,77 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
       soloWorld.store.close();
       ensembleWorld.store.close();
     }
+  });
+});
+
+describe('PlayerMessageReader solo active encounter NPCs', () => {
+  const SOLO_READER_SUITE = Object.freeze({
+    PlayerId: 'solo-player-1',
+    PlayerName: 'Frost',
+    NpcMsWilliamsHandle: 'ms-williams',
+    NpcMsWilliamsName: 'Ms Williams',
+    NpcOrcHandle: 'orc-1',
+    NpcDepartedHandle: 'old-guard',
+    NpcDepartedName: 'Old Guard',
+    LineExact: 'Good morning, Frost.',
+    LineCaseInsensitive: 'Mind the wet steps.',
+    LineHandle: 'Stand back!',
+    LineDeparted: 'I already left.',
+  });
+
+  it('matches active encounter NPCs by exact name, case-insensitive name, and handle while treating departed NPCs as walkOn', () => {
+    const activeEncounterNpcs = [
+      {
+        handle: SOLO_READER_SUITE.NpcMsWilliamsHandle,
+        name: SOLO_READER_SUITE.NpcMsWilliamsName,
+        active: true,
+      },
+      {
+        handle: SOLO_READER_SUITE.NpcOrcHandle,
+        name: Fixture.EmptyText,
+        active: true,
+      },
+      {
+        handle: SOLO_READER_SUITE.NpcDepartedHandle,
+        name: SOLO_READER_SUITE.NpcDepartedName,
+        active: false,
+      },
+    ];
+    const parsed = PlayerMessageReader.read({
+      text: [
+        `@${SOLO_READER_SUITE.NpcMsWilliamsName}: ${SOLO_READER_SUITE.LineExact}`,
+        `@${SOLO_READER_SUITE.NpcMsWilliamsName.toLowerCase()}: ${SOLO_READER_SUITE.LineCaseInsensitive}`,
+        `@${SOLO_READER_SUITE.NpcOrcHandle}: ${SOLO_READER_SUITE.LineHandle}`,
+        `@${SOLO_READER_SUITE.NpcDepartedName}: ${SOLO_READER_SUITE.LineDeparted}`,
+      ].join(Fixture.LineSeparator),
+      player: { id: SOLO_READER_SUITE.PlayerId, name: SOLO_READER_SUITE.PlayerName },
+      presentIds: [SOLO_READER_SUITE.PlayerId],
+      activeEncounterNpcs,
+    });
+
+    assert.equal(parsed.mode, TurnMode.Normal);
+    assert.equal(parsed.beats.length, 4);
+
+    assert.equal(parsed.beats[0].kind, PlayerBeatKind.Character);
+    assert.equal(parsed.beats[0].speakerType, SpeakerType.Character);
+    assert.equal(parsed.beats[0].characterId, null);
+    assert.equal(parsed.beats[0].speakerName, SOLO_READER_SUITE.NpcMsWilliamsName);
+    assert.equal(parsed.beats[0].text, SOLO_READER_SUITE.LineExact);
+
+    assert.equal(parsed.beats[1].kind, PlayerBeatKind.Character);
+    assert.equal(parsed.beats[1].characterId, null);
+    assert.equal(parsed.beats[1].speakerName, SOLO_READER_SUITE.NpcMsWilliamsName);
+    assert.equal(parsed.beats[1].text, SOLO_READER_SUITE.LineCaseInsensitive);
+
+    assert.equal(parsed.beats[2].kind, PlayerBeatKind.Character);
+    assert.equal(parsed.beats[2].characterId, null);
+    assert.equal(parsed.beats[2].speakerName, SOLO_READER_SUITE.NpcOrcHandle);
+    assert.equal(parsed.beats[2].text, SOLO_READER_SUITE.LineHandle);
+
+    assert.equal(parsed.beats[3].kind, PlayerBeatKind.WalkOn);
+    assert.equal(parsed.beats[3].speakerType, SpeakerType.Character);
+    assert.equal(parsed.beats[3].characterId, null);
+    assert.equal(parsed.beats[3].speakerName, SOLO_READER_SUITE.NpcDepartedName);
+    assert.equal(parsed.beats[3].text, SOLO_READER_SUITE.LineDeparted);
   });
 });

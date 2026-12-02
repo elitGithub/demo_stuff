@@ -546,6 +546,107 @@ describe('SqliteStore characters and deletion guards', () => {
       store.close();
     }
   });
+
+  it('refuses identical trimmed character names per campaign on create and rename including archived characters', () => {
+    const NameGuardSuite = Object.freeze({
+      MemoryDb: ':memory:',
+      AlphaTitle: 'Alpha Keep',
+      BetaTitle: 'Beta Harbor',
+      LyraSlug: 'lyra',
+      LyraName: 'Lyra Vance',
+      LyraPaddedName: '  Lyra Vance  ',
+      LyraLowerName: 'lyra vance',
+      LyraCloneSlug: 'lyra_clone',
+      LyraLowerSlug: 'lyra_lower',
+      BramSlug: 'bram',
+      BramName: 'Bram',
+      BramLowerName: 'bram',
+      ArchivedSlug: 'tessa',
+      ArchivedName: 'Tessa',
+      OtherCampaignSlug: 'lyra_beta',
+      DuplicateLyraMessage: 'A character named Lyra Vance already exists in Alpha Keep.',
+      DuplicateTessaMessage: 'A character named Tessa already exists in Alpha Keep.',
+    });
+    const store = new SqliteStore(NameGuardSuite.MemoryDb);
+    try {
+      const alpha = store.createCampaign({ title: NameGuardSuite.AlphaTitle });
+      const beta = store.createCampaign({ title: NameGuardSuite.BetaTitle });
+
+      const lyra = store.createCharacter(alpha.id, {
+        slug: NameGuardSuite.LyraSlug,
+        name: NameGuardSuite.LyraName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Plum,
+      });
+      const bram = store.createCharacter(alpha.id, {
+        slug: NameGuardSuite.BramSlug,
+        name: NameGuardSuite.BramName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Sage,
+      });
+      store.createCharacter(alpha.id, {
+        slug: NameGuardSuite.ArchivedSlug,
+        name: NameGuardSuite.ArchivedName,
+        archived: true,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Slate,
+      });
+
+      assert.throws(
+        () => store.createCharacter(alpha.id, {
+          slug: NameGuardSuite.LyraCloneSlug,
+          name: NameGuardSuite.LyraPaddedName,
+          tier: CharacterTier.Recurring,
+          avatarToken: AvatarToken.Teal,
+        }),
+        (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateLyraMessage,
+      );
+
+      assert.throws(
+        () => store.createCharacter(alpha.id, {
+          slug: NameGuardSuite.LyraCloneSlug,
+          name: NameGuardSuite.ArchivedName,
+          tier: CharacterTier.Recurring,
+          avatarToken: AvatarToken.Teal,
+        }),
+        (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateTessaMessage,
+      );
+
+      assert.throws(
+        () => store.updateCharacter(alpha.id, bram.id, { name: NameGuardSuite.LyraPaddedName }),
+        (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateLyraMessage,
+      );
+
+      assert.throws(
+        () => store.updateCharacter(alpha.id, bram.id, { name: NameGuardSuite.ArchivedName }),
+        (error) => error instanceof ConflictError && error.message === NameGuardSuite.DuplicateTessaMessage,
+      );
+
+      const selfUpdated = store.updateCharacter(alpha.id, lyra.id, { name: NameGuardSuite.LyraPaddedName });
+      assert.equal(selfUpdated.name, NameGuardSuite.LyraName);
+
+      const lowerCreated = store.createCharacter(alpha.id, {
+        slug: NameGuardSuite.LyraLowerSlug,
+        name: NameGuardSuite.LyraLowerName,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      });
+      assert.equal(lowerCreated.name, NameGuardSuite.LyraLowerName);
+
+      const bramLower = store.updateCharacter(alpha.id, bram.id, { name: NameGuardSuite.BramLowerName });
+      assert.equal(bramLower.name, NameGuardSuite.BramLowerName);
+
+      const betaLyra = store.createCharacter(beta.id, {
+        slug: NameGuardSuite.OtherCampaignSlug,
+        name: NameGuardSuite.LyraName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Plum,
+      });
+      assert.equal(betaLyra.name, NameGuardSuite.LyraName);
+    } finally {
+      store.close();
+    }
+  });
 });
 
 describe('SqliteStore.listModelOverrides', () => {

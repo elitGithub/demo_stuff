@@ -1281,7 +1281,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
     });
     assert.equal(museRes.status, 200);
     const museJson = await museRes.json();
-    assert.ok(museJson.suggestion.text.startsWith('Narrator: '));
+    assert.ok(museJson.suggestion.text.startsWith('@: '));
 
     const insertedFindings = store.insertFindings(campaign1.id, regenDone.data.assistantTurn.id, [
       {
@@ -2220,7 +2220,7 @@ describe('Task 6 adversarial review regressions', () => {
       headers,
       body: JSON.stringify({
         slug: 'rowan_two',
-        name: 'Rowan',
+        name: 'rowan',
         tier: CharacterTier.Recurring,
         avatarToken: AvatarToken.Teal,
       }),

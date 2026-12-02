@@ -13,9 +13,11 @@ import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
+import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
 import { NarrationParts } from '../src/engine/NarrationParts.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
+import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { ReplyStreamSplitter } from '../src/engine/ReplyStreamSplitter.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
@@ -13154,5 +13156,347 @@ describe('Changed turns from the turn engine', () => {
       assert.equal(brainContent.includes(RUN_SUITE.Summary.Rewritten), true);
       assert.equal(latestRow(context, viola.id).state, RoundCharacterState.Done);
     });
+  });
+});
+
+describe('PlayerBeatKind and PlayerMessageReader', () => {
+  const READER_SUITE = Object.freeze({
+    LineSeparator: '\n',
+    TabSpacePrefix: '  \t',
+    FrostId: 'char-frost',
+    FrostName: 'Frost',
+    FrostAlias: 'Wolf',
+    ViolaId: 'char-viola',
+    ViolaName: 'Viola',
+    ViolaAlias: 'Vee',
+    LizeId: 'char-lize',
+    LizeName: 'Lize',
+    LizeAlias: 'Ice',
+    ArchivedId: 'char-ghost',
+    ArchivedName: 'Ghost',
+    ArchivedAlias: 'Shade',
+    LowerLyraId: 'char-lyra-lower',
+    LowerLyraName: 'lyra',
+    UpperLyraId: 'char-lyra-upper',
+    UpperLyraName: 'Lyra',
+    SharedAlias: 'Shadow',
+    NarratorSpeaker: 'Narrator',
+    NarratorMixedCase: 'NaRrAtOr',
+    WalkOnSword: 'Bad Guy With Big Sword',
+    WalkOnFoo: 'Foo',
+    InvalidValue: 'unknown_kind',
+    UnknownKindPattern: /Unknown PlayerBeatKind/,
+    SpecBeatOne: '*They fought for hours, with no one gaining the upper hand*',
+    SpecBeatTwo: "Damn, I thought you'd give up by now, bro... *panting*",
+    SpecBeatThree: 'Heh, you wish, you dolt! *swinging*',
+    SpecBeatFour: '*The sun is setting slowly*',
+    SpecBeatFive: '*she wiped the sweat from her brow, looking at the horizon* Where are you, Frost...?',
+    PlainOpening: 'I raise my shield.',
+    InlineAtLine: 'Tell @Viola: wait outside.',
+    NoColonAtLine: 'Wave to @Lize across the yard.',
+    PlainNarratorPrefix: 'Narrator: I still say this out loud.',
+    LiteralNarrationTag: '<narration>Rain falls outside.</narration>',
+    MultiColonBody: 'bar: baz',
+    ContinuedLineOne: 'First line under marker.',
+    ContinuedLineTwo: 'Second line continues beat.',
+    RemoteLine: 'Listening from the ridge.',
+    AliasLine: 'Behind the pillars.',
+    BlankOnlyText: '   \n\t  ',
+    EmptyBeatMarkers: '@:\n@Frost:   \n@Narrator: ',
+    ExactWinsLine: 'Exact wins.',
+    ArchivedWalkOnLine: 'Still a walk-on.',
+    AmbiguousQuestion: 'Who speaks?',
+    ValidSampleLine: 'ok',
+    PreviewKeys: Object.freeze(['kind', 'speakerName', 'characterId', 'text']),
+    KindLabels: Object.freeze([
+      Object.freeze(['player', 'Player']),
+      Object.freeze(['narration', 'Narration']),
+      Object.freeze(['character', 'Character']),
+      Object.freeze(['walkOn', 'Walk-on']),
+      Object.freeze(['absent', 'Absent']),
+    ]),
+  });
+
+  it('freezes PlayerBeatKind, labels all five kinds, and rejects unknown values', () => {
+    assert.equal(Object.isFrozen(PlayerBeatKind), true);
+    assert.equal(Object.isFrozen(PlayerBeatKind.AllValues), true);
+    assert.deepEqual(
+      PlayerBeatKind.AllValues,
+      READER_SUITE.KindLabels.map((pair) => pair[0]),
+    );
+    for (const [kindValue, kindLabel] of READER_SUITE.KindLabels) {
+      assert.equal(PlayerBeatKind.label(kindValue), kindLabel);
+    }
+    assert.throws(
+      () => PlayerBeatKind.label(READER_SUITE.InvalidValue),
+      (error) => error instanceof RangeError && READER_SUITE.UnknownKindPattern.test(error.message),
+    );
+  });
+
+  it('parses the spec five-line example in exact order with frozen beats and away detection', () => {
+    const frost = {
+      id: READER_SUITE.FrostId,
+      name: READER_SUITE.FrostName,
+      aliases: [READER_SUITE.FrostAlias],
+    };
+    const viola = {
+      id: READER_SUITE.ViolaId,
+      name: READER_SUITE.ViolaName,
+      aliases: [READER_SUITE.ViolaAlias],
+    };
+    const lize = {
+      id: READER_SUITE.LizeId,
+      name: READER_SUITE.LizeName,
+      aliases: [READER_SUITE.LizeAlias],
+    };
+    const text = [
+      `@: ${READER_SUITE.SpecBeatOne}`,
+      `@${READER_SUITE.FrostName}: ${READER_SUITE.SpecBeatTwo}`,
+      `@${READER_SUITE.WalkOnSword}: ${READER_SUITE.SpecBeatThree}`,
+      `@${READER_SUITE.NarratorSpeaker}: ${READER_SUITE.SpecBeatFour}`,
+      `@${READER_SUITE.ViolaName}: ${READER_SUITE.SpecBeatFive}`,
+    ].join(READER_SUITE.LineSeparator);
+
+    const parsed = PlayerMessageReader.read({
+      text,
+      player: frost,
+      cast: [frost, lize, viola],
+      presentIds: [frost.id, lize.id],
+      remoteIds: [],
+      mode: TurnMode.Normal,
+    });
+
+    assert.equal(Object.isFrozen(parsed), true);
+    assert.equal(Object.isFrozen(parsed.beats), true);
+    assert.equal(parsed.mode, TurnMode.Normal);
+    assert.equal(parsed.beats.length, 5);
+    for (const beat of parsed.beats) {
+      assert.equal(Object.isFrozen(beat), true);
+      assert.equal(beat.explicit, true);
+    }
+
+    assert.deepEqual(
+      parsed.beats.map((beat) => ({
+        kind: beat.kind,
+        speakerType: beat.speakerType,
+        characterId: beat.characterId,
+        speakerName: beat.speakerName,
+        text: beat.text,
+      })),
+      [
+        {
+          kind: PlayerBeatKind.Narration,
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: READER_SUITE.NarratorSpeaker,
+          text: READER_SUITE.SpecBeatOne,
+        },
+        {
+          kind: PlayerBeatKind.Player,
+          speakerType: SpeakerType.Player,
+          characterId: READER_SUITE.FrostId,
+          speakerName: READER_SUITE.FrostName,
+          text: READER_SUITE.SpecBeatTwo,
+        },
+        {
+          kind: PlayerBeatKind.WalkOn,
+          speakerType: SpeakerType.Character,
+          characterId: null,
+          speakerName: READER_SUITE.WalkOnSword,
+          text: READER_SUITE.SpecBeatThree,
+        },
+        {
+          kind: PlayerBeatKind.Narration,
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: READER_SUITE.NarratorSpeaker,
+          text: READER_SUITE.SpecBeatFour,
+        },
+        {
+          kind: PlayerBeatKind.Absent,
+          speakerType: SpeakerType.Character,
+          characterId: READER_SUITE.ViolaId,
+          speakerName: READER_SUITE.ViolaName,
+          text: READER_SUITE.SpecBeatFive,
+        },
+      ],
+    );
+
+    const preview = PlayerMessageReader.formatPreview(parsed);
+    assert.equal(Object.isFrozen(preview), true);
+    assert.equal(Object.isFrozen(preview.beats), true);
+    assert.equal(preview.mode, TurnMode.Normal);
+    assert.equal(preview.beats.length, 5);
+    assert.deepEqual(Object.keys(preview.beats[0]), READER_SUITE.PreviewKeys);
+    assert.equal(Object.isFrozen(preview.beats[0]), true);
+  });
+
+  it('handles unmarked text, leading whitespace, inline/colonless @, first-colon split, continuations, and plain Narrator/tags', () => {
+    const frost = {
+      id: READER_SUITE.FrostId,
+      name: READER_SUITE.FrostName,
+      aliases: [],
+    };
+    const lize = {
+      id: READER_SUITE.LizeId,
+      name: READER_SUITE.LizeName,
+      aliases: [READER_SUITE.LizeAlias],
+    };
+    const text = [
+      READER_SUITE.PlainOpening,
+      READER_SUITE.PlainNarratorPrefix,
+      READER_SUITE.LiteralNarrationTag,
+      READER_SUITE.InlineAtLine,
+      READER_SUITE.NoColonAtLine,
+      `${READER_SUITE.TabSpacePrefix}@${READER_SUITE.NarratorMixedCase}: ${READER_SUITE.ContinuedLineOne}`,
+      READER_SUITE.ContinuedLineTwo,
+      `@${READER_SUITE.WalkOnFoo}: ${READER_SUITE.MultiColonBody}`,
+      `@${READER_SUITE.LizeAlias.toLowerCase()}: ${READER_SUITE.RemoteLine}`,
+    ].join(READER_SUITE.LineSeparator);
+
+    const parsed = PlayerMessageReader.read({
+      text,
+      player: frost,
+      cast: [lize],
+      presentIds: [frost.id],
+      remoteIds: [lize.id],
+    });
+
+    assert.equal(parsed.mode, TurnMode.Normal);
+    assert.equal(parsed.beats.length, 4);
+
+    assert.equal(parsed.beats[0].kind, PlayerBeatKind.Player);
+    assert.equal(parsed.beats[0].speakerType, SpeakerType.Player);
+    assert.equal(parsed.beats[0].characterId, READER_SUITE.FrostId);
+    assert.equal(parsed.beats[0].explicit, false);
+    assert.equal(
+      parsed.beats[0].text,
+      [
+        READER_SUITE.PlainOpening,
+        READER_SUITE.PlainNarratorPrefix,
+        READER_SUITE.LiteralNarrationTag,
+        READER_SUITE.InlineAtLine,
+        READER_SUITE.NoColonAtLine,
+      ].join(READER_SUITE.LineSeparator),
+    );
+
+    assert.equal(parsed.beats[1].kind, PlayerBeatKind.Narration);
+    assert.equal(parsed.beats[1].explicit, true);
+    assert.equal(
+      parsed.beats[1].text,
+      [READER_SUITE.ContinuedLineOne, READER_SUITE.ContinuedLineTwo].join(READER_SUITE.LineSeparator),
+    );
+
+    assert.equal(parsed.beats[2].kind, PlayerBeatKind.WalkOn);
+    assert.equal(parsed.beats[2].speakerName, READER_SUITE.WalkOnFoo);
+    assert.equal(parsed.beats[2].text, READER_SUITE.MultiColonBody);
+
+    assert.equal(parsed.beats[3].kind, PlayerBeatKind.Character);
+    assert.equal(parsed.beats[3].characterId, READER_SUITE.LizeId);
+    assert.equal(parsed.beats[3].speakerName, READER_SUITE.LizeName);
+    assert.equal(parsed.beats[3].text, READER_SUITE.RemoteLine);
+  });
+
+  it('enforces tier precedence, skips archived cast and duplicate player, and rejects ambiguous speakers', () => {
+    const frost = {
+      id: READER_SUITE.FrostId,
+      name: READER_SUITE.FrostName,
+      aliases: [READER_SUITE.FrostAlias],
+    };
+    const exactOverCase = PlayerMessageReader.read({
+      text: `@${READER_SUITE.LowerLyraName}: ${READER_SUITE.ExactWinsLine}`,
+      player: frost,
+      cast: [
+        { id: READER_SUITE.LowerLyraId, name: READER_SUITE.LowerLyraName, aliases: [] },
+        { id: READER_SUITE.UpperLyraId, name: READER_SUITE.UpperLyraName, aliases: [] },
+      ],
+      presentIds: [frost.id, READER_SUITE.LowerLyraId, READER_SUITE.UpperLyraId],
+    });
+    assert.equal(exactOverCase.beats[0].kind, PlayerBeatKind.Character);
+    assert.equal(exactOverCase.beats[0].characterId, READER_SUITE.LowerLyraId);
+
+    const archivedExcluded = PlayerMessageReader.read({
+      text: `@${READER_SUITE.ArchivedName}: ${READER_SUITE.ArchivedWalkOnLine}`,
+      player: frost,
+      cast: [
+        frost,
+        { id: READER_SUITE.ArchivedId, name: READER_SUITE.ArchivedName, aliases: [READER_SUITE.ArchivedAlias], archived: true },
+      ],
+      presentIds: [frost.id, READER_SUITE.ArchivedId],
+    });
+    assert.equal(archivedExcluded.beats[0].kind, PlayerBeatKind.WalkOn);
+    assert.equal(archivedExcluded.beats[0].characterId, null);
+    assert.equal(archivedExcluded.beats[0].speakerName, READER_SUITE.ArchivedName);
+
+    const selfInCast = PlayerMessageReader.read({
+      text: `@${READER_SUITE.FrostName}: ${READER_SUITE.PlainOpening}`,
+      player: frost,
+      cast: [frost],
+      presentIds: [frost.id],
+    });
+    assert.equal(selfInCast.beats[0].kind, PlayerBeatKind.Player);
+    assert.equal(selfInCast.beats[0].characterId, READER_SUITE.FrostId);
+
+    assert.throws(
+      () => PlayerMessageReader.read({
+        text: `@${READER_SUITE.SharedAlias}: ${READER_SUITE.AmbiguousQuestion}`,
+        player: { id: READER_SUITE.FrostId, name: READER_SUITE.FrostName, aliases: [READER_SUITE.SharedAlias] },
+        cast: [
+          { id: READER_SUITE.ViolaId, name: READER_SUITE.ViolaName, aliases: [READER_SUITE.SharedAlias] },
+        ],
+      }),
+      (error) => (
+        error instanceof RangeError &&
+        error.message.includes(READER_SUITE.FrostName) &&
+        error.message.includes(READER_SUITE.ViolaName)
+      ),
+    );
+  });
+
+  it('drops empty beats, refuses all-empty input, handles null player, and derives mode cleanly', () => {
+    const droppedEmpty = PlayerMessageReader.read({
+      text: `@:\n@${READER_SUITE.FrostName}: ${READER_SUITE.PlainOpening}`,
+      player: { id: READER_SUITE.FrostId, name: READER_SUITE.FrostName },
+    });
+    assert.equal(droppedEmpty.beats.length, 1);
+    assert.equal(droppedEmpty.beats[0].kind, PlayerBeatKind.Player);
+    assert.equal(droppedEmpty.mode, TurnMode.Normal);
+
+    const allNarration = PlayerMessageReader.read({
+      text: `@: ${READER_SUITE.SpecBeatOne}\n@${READER_SUITE.NarratorSpeaker}: ${READER_SUITE.SpecBeatFour}`,
+      player: { id: READER_SUITE.FrostId, name: READER_SUITE.FrostName },
+      mode: TurnMode.Normal,
+    });
+    assert.equal(allNarration.mode, TurnMode.Narrator);
+
+    const encounterAllNarration = PlayerMessageReader.read({
+      text: `@: ${READER_SUITE.SpecBeatOne}`,
+      player: { id: READER_SUITE.FrostId, name: READER_SUITE.FrostName },
+      mode: TurnMode.Encounter,
+    });
+    assert.equal(encounterAllNarration.mode, TurnMode.Encounter);
+
+    const noPlayerMixed = PlayerMessageReader.read({
+      text: [
+        READER_SUITE.SpecBeatOne,
+        `@${READER_SUITE.ViolaName}: ${READER_SUITE.AliasLine}`,
+        `@${READER_SUITE.WalkOnFoo}: ${READER_SUITE.MultiColonBody}`,
+      ].join(READER_SUITE.LineSeparator),
+      player: null,
+      cast: [{ id: READER_SUITE.ViolaId, name: READER_SUITE.ViolaName }],
+      presentIds: [READER_SUITE.ViolaId],
+    });
+    assert.equal(noPlayerMixed.mode, TurnMode.Normal);
+    assert.equal(noPlayerMixed.beats[0].kind, PlayerBeatKind.Narration);
+    assert.equal(noPlayerMixed.beats[0].explicit, false);
+    assert.equal(noPlayerMixed.beats[1].kind, PlayerBeatKind.Character);
+    assert.equal(noPlayerMixed.beats[1].explicit, true);
+    assert.equal(noPlayerMixed.beats[2].kind, PlayerBeatKind.WalkOn);
+    assert.equal(noPlayerMixed.beats[2].explicit, true);
+
+    assert.throws(() => PlayerMessageReader.read({ text: READER_SUITE.BlankOnlyText }), RangeError);
+    assert.throws(() => PlayerMessageReader.read({ text: READER_SUITE.EmptyBeatMarkers }), RangeError);
+    assert.throws(() => PlayerMessageReader.read({ text: 42 }), TypeError);
+    assert.throws(() => PlayerMessageReader.read({ text: READER_SUITE.ValidSampleLine, mode: READER_SUITE.InvalidValue }), RangeError);
   });
 });

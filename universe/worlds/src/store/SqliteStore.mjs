@@ -1052,6 +1052,7 @@ export class SqliteStore {
     const now = new Date().toISOString();
 
     return this.#runTransaction(() => {
+      this.#assertUniqueCharacterName(campaignId, name);
       this.#db.prepare(
         `INSERT INTO characters (
           id, campaign_id, slug, scribe_subject_id, name, aliases_json, is_player,
@@ -1157,6 +1158,9 @@ export class SqliteStore {
       if (patch.name !== undefined) {
         this.#validateNonEmptyString(patch.name, 'name');
         name = patch.name.trim();
+        if (name !== existing.name.trim()) {
+          this.#assertUniqueCharacterName(campaignId, name, characterId);
+        }
       }
       let aliases = existing.aliases;
       if (patch.aliases !== undefined) {
@@ -4993,6 +4997,30 @@ export class SqliteStore {
   #validateNonNegativeInt(value, fieldName) {
     if (!Number.isInteger(value) || value < 0) {
       throw new RangeError(`${fieldName} must be a non-negative integer.`);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} trimmedName
+   * @param {string | null} [excludeCharacterId]
+   * @returns {void}
+   * @throws {ConflictError}
+   */
+  #assertUniqueCharacterName(campaignId, trimmedName, excludeCharacterId = null) {
+    const campaignRow = this.#db.prepare('SELECT title FROM campaigns WHERE id = ?').get(campaignId);
+    if (campaignRow === undefined) {
+      return;
+    }
+    const existingRow = excludeCharacterId === null
+      ? this.#db.prepare(
+          'SELECT 1 FROM characters WHERE campaign_id = ? AND trim(name) = ? LIMIT 1',
+        ).get(campaignId, trimmedName)
+      : this.#db.prepare(
+          'SELECT 1 FROM characters WHERE campaign_id = ? AND id != ? AND trim(name) = ? LIMIT 1',
+        ).get(campaignId, excludeCharacterId, trimmedName);
+    if (existingRow !== undefined) {
+      throw new ConflictError(`A character named ${trimmedName} already exists in ${campaignRow.title}.`);
     }
   }
 

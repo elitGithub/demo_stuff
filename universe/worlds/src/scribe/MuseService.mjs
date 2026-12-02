@@ -5,6 +5,16 @@ import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
 
 export class MuseService {
+  static Settings = Object.freeze({
+    NarratorLinePrefix: '@: ',
+    /**
+     * @returns {RegExp}
+     */
+    get StripPrefixPattern() {
+      return /^(?:@(?:\s*narrator)?|narrator):\s*/i;
+    },
+  });
+
   static SuggestPrompt = Object.freeze([
     'You help a storyteller keep an ongoing adult fiction roleplay moving. You do not continue the story yourself.',
     'You receive the SCENE as it stands, one open THREAD the story left hanging, and the RECENT MESSAGES.',
@@ -223,7 +233,7 @@ export class MuseService {
     if (parsedLine === null) {
       throw new Error('Muse returned an empty suggestion.');
     }
-    const body = parsedLine.replace(/^narrator:\s*/i, '').trim();
+    const body = parsedLine.replace(MuseService.Settings.StripPrefixPattern, '').trim();
     if (body.length === 0) {
       throw new Error('Muse returned an empty suggestion.');
     }
@@ -231,7 +241,7 @@ export class MuseService {
     return Object.freeze({
       threadId: chosen.id,
       threadTitle: chosen.text,
-      text: `Narrator: ${body}`,
+      text: `${MuseService.Settings.NarratorLinePrefix}${body}`,
     });
   }
 }

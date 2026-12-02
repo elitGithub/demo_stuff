@@ -15,6 +15,7 @@ import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
 import { EncountersTab } from '../public/components/EncountersTab.mjs';
 import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
 import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
+import { LorebookSection } from '../public/components/LorebookSection.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
@@ -11891,6 +11892,151 @@ describe('Brain tab Round block', () => {
       Done: 'done',
       Error: 'error',
     }),
+    Lists: Object.freeze({
+      Id: Object.freeze({
+        ProposalsHeading: 'brain-proposals-heading',
+        ReviewHeading: 'brain-review-heading',
+        ProposalsMore: 'brain-proposals-more',
+        ReviewMore: 'brain-review-more',
+        ProposalPrefix: 'brain-proposal-',
+        ReviewPrefix: 'brain-review-',
+        AcceptAllPrefix: 'brain-accept-all-',
+        EditPrefix: 'brain-edit-',
+        EditTextPrefix: 'brain-edit-text-',
+        DropPrefix: 'brain-drop-',
+        AcceptPrefix: 'brain-accept-',
+        RemovePrefix: 'brain-remove-',
+        RestorePrefix: 'brain-restore-',
+        KeepPrefix: 'brain-keep-',
+      }),
+      Selector: Object.freeze({
+        ListLine: '.brain-list-line',
+        RowText: '.brain-proposal-text',
+        Marker: '.required-marker',
+        GroupHead: '.item-card-row',
+        Label: 'label',
+        Textarea: 'textarea',
+      }),
+      Tag: Object.freeze({ Input: 'INPUT', Textarea: 'TEXTAREA' }),
+      Attribute: Object.freeze({ Required: 'aria-required', For: 'for', TabIndex: 'tabindex', Minus: '-1' }),
+      Action: Object.freeze({ Add: 'add', Replace: 'replace', Retire: 'retire', Field: 'field' }),
+      Kind: Object.freeze({
+        Like: 'like',
+        Relationship: 'relationship',
+        Habit: 'habit',
+        Belief: 'belief',
+        Want: 'want',
+      }),
+      FieldName: Object.freeze({ Hair: 'hair' }),
+      State: Object.freeze({ Current: 'current', Retired: 'retired' }),
+      ProposalId: Object.freeze({
+        Add: 'prop-add',
+        Replace: 'prop-replace',
+        Retire: 'prop-retire',
+        Field: 'prop-field',
+        Refused: 'prop-refused',
+        First: 'prop-1',
+        Second: 'prop-2',
+        Third: 'prop-3',
+        Fourth: 'prop-4',
+      }),
+      EntryId: Object.freeze({ Current: 'entry-1', Retired: 'entry-2', Third: 'entry-3' }),
+      Cursor: Object.freeze({ Proposals: 'cursor-proposals', Review: 'cursor-review' }),
+      Label: Object.freeze({
+        Edit: 'Edit',
+        Cancel: 'Cancel',
+        Drop: 'Drop',
+        Accept: 'Accept',
+        AcceptAll: 'Accept all',
+        Remove: 'Remove',
+        Restore: 'Restore',
+        Keep: 'Keep',
+      }),
+      Text: Object.freeze({
+        WaitingTitle: 'Waiting for your approval',
+        ReviewTitle: 'Needs review',
+        Loading: 'Loading...',
+        ProposalsEmpty: 'Nothing waits for your approval.',
+        ReviewEmpty: 'Nothing needs review.',
+        ChangedTurn: 'Based on a turn that has since changed.',
+        FinishEdit: 'Finish or cancel the open edit first.',
+        RequiredMarker: '*',
+        HeadNew: 'New: Like',
+        HeadChange: 'Change: Relationship with Frost',
+        HeadRetire: 'Retire: Habit',
+        HeadCard: 'Card: Hair',
+        AddText: 'Likes strong tea.',
+        CurrentText: 'Trusts Frost.',
+        ReplaceText: 'Trusts Frost with her life.',
+        Was: 'was: Trusts Frost.',
+        Now: 'now: Trusts Frost with her life.',
+        RetireText: 'Bites her nails.',
+        FieldText: 'Silver, cropped short.',
+        Refusal: 'The entry changed since this proposal was made.',
+        Typed: 'Likes weak tea.',
+        TypedField: 'Silver and long.',
+        TypedOther: 'Likes no tea.',
+        ReviewCurrentText: 'Fears deep water.',
+        ReviewRetiredText: 'Used to fear fire.',
+        ReviewCurrentLine: 'Lize, Belief: Fears deep water.',
+        ReviewRetiredLine: 'Lize, Want: Used to fear fire.',
+        ReviewRelationshipLine: 'Frost, Relationship with Lize: Owes her a debt.',
+        ReviewRelationshipText: 'Owes her a debt.',
+        Message: 'That proposal was already settled.',
+        AcceptAllError: 'The proposals changed. Reload and try again.',
+        Report: '2 accepted, 1 could not be applied.',
+        ReportAnswer: Object.freeze({ accepted: 2, skipped: 1 }),
+        ShowingOneOfOne: 'Showing 1 of 1',
+        ShowingTwoOfTwo: 'Showing 2 of 2',
+        ShowingOneOfTwo: 'Showing 1 of 2',
+        ShowingTwoOfThree: 'Showing 2 of 3',
+        ShowingThreeOfThree: 'Showing 3 of 3',
+        ShowingZeroOfOne: 'Showing 0 of 1',
+        PillTwo: '2',
+        PillOne: '1',
+        Plain: 'Plain proposal text.',
+      }),
+      PagerCases: Object.freeze([
+        Object.freeze({
+          isProposals: true,
+          heading: 'brain-proposals-heading',
+          more: 'brain-proposals-more',
+          cursor: 'cursor-proposals',
+          called: 'moreProposals',
+          set: 'setBrainProposalsPage',
+        }),
+        Object.freeze({
+          isProposals: false,
+          heading: 'brain-review-heading',
+          more: 'brain-review-more',
+          cursor: 'cursor-review',
+          called: 'moreReview',
+          set: 'setBrainReviewPage',
+        }),
+      ]),
+      KindCases: Object.freeze([
+        Object.freeze({ kind: 'direction', aboutName: null, expected: 'Direction' }),
+        Object.freeze({ kind: 'status', aboutName: null, expected: 'Status' }),
+        Object.freeze({ kind: 'relationship', aboutName: 'Frost', expected: 'Relationship with Frost' }),
+        Object.freeze({ kind: 'want', aboutName: null, expected: 'Want' }),
+        Object.freeze({ kind: 'belief', aboutName: null, expected: 'Belief' }),
+        Object.freeze({ kind: 'like', aboutName: null, expected: 'Like' }),
+        Object.freeze({ kind: 'dislike', aboutName: null, expected: 'Dislike' }),
+        Object.freeze({ kind: 'sexual_preference', aboutName: null, expected: 'Sexual preference' }),
+        Object.freeze({ kind: 'trait', aboutName: null, expected: 'Trait' }),
+        Object.freeze({ kind: 'habit', aboutName: null, expected: 'Habit' }),
+        Object.freeze({ kind: 'ability', aboutName: null, expected: 'Ability' }),
+        Object.freeze({ kind: 'other', aboutName: null, expected: 'Other' }),
+      ]),
+      FieldCases: Object.freeze([
+        Object.freeze({ name: 'age', expected: 'Age' }),
+        Object.freeze({ name: 'features', expected: 'Distinguishing features' }),
+        Object.freeze({ name: 'personalitySummary', expected: 'Personality summary' }),
+        Object.freeze({ name: 'sexualityOrientation', expected: 'Orientation' }),
+        Object.freeze({ name: 'speakingQuirks', expected: 'Speech quirks' }),
+        Object.freeze({ name: 'characterNote', expected: 'Character note' }),
+      ]),
+    }),
   });
 
   /**
@@ -12107,7 +12253,44 @@ describe('Brain tab Round block', () => {
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
     const drawerEl = shell.querySelector(BRAIN_SUITE.Selector.Drawer);
-    const calls = { load: [], moreCharacters: [], run: [], stop: [], summaries: [] };
+    const calls = {
+      load: [],
+      moreCharacters: [],
+      run: [],
+      stop: [],
+      summaries: [],
+      moreProposals: [],
+      moreReview: [],
+      accept: [],
+      drop: [],
+      acceptAll: [],
+      keep: [],
+      remove: [],
+      restore: [],
+      gates: [],
+    };
+
+    /**
+     * @param {Array<Array<unknown>>} record
+     * @returns {(...args: Array<unknown>) => Promise<unknown>}
+     */
+    const holdCallback = (record) => {
+      /**
+       * @param {...unknown} args
+       * @returns {Promise<unknown>}
+       * @throws {Error}
+       */
+      return async (...args) => {
+        record.push(args);
+        const gate = createDeferred();
+        calls.gates.push(gate);
+        const answer = await gate.promise;
+        if (answer instanceof Error) {
+          throw answer;
+        }
+        return answer;
+      };
+    };
     const drawer = new InspectorDrawer({
       drawerElement: drawerEl,
       backdropElement: shell.querySelector(BRAIN_SUITE.Selector.Backdrop),
@@ -12150,6 +12333,26 @@ describe('Brain tab Round block', () => {
         onLoadBrainSummaries: async (...args) => {
           calls.summaries.push(args);
         },
+        /**
+         * @param {...unknown} args
+         * @returns {Promise<void>}
+         */
+        onLoadMoreBrainProposals: async (...args) => {
+          calls.moreProposals.push(args);
+        },
+        /**
+         * @param {...unknown} args
+         * @returns {Promise<void>}
+         */
+        onLoadMoreBrainReview: async (...args) => {
+          calls.moreReview.push(args);
+        },
+        onAcceptBrainProposal: holdCallback(calls.accept),
+        onDropBrainProposal: holdCallback(calls.drop),
+        onAcceptAllBrainProposals: holdCallback(calls.acceptAll),
+        onKeepEntry: holdCallback(calls.keep),
+        onRemoveEntry: holdCallback(calls.remove),
+        onRestoreEntry: holdCallback(calls.restore),
       },
     });
     if (turnsInFull !== null) {
@@ -12176,6 +12379,172 @@ describe('Brain tab Round block', () => {
     harness.drawer.setBrainStatus(status);
     harness.drawer.setBrainCharactersPage(buildCastPage(rows, { total, nextCursor }));
     return harness;
+  }
+
+  /**
+   * @param {string} title
+   * @param {number} count
+   * @returns {string}
+   */
+  function formatHeading(title, count) {
+    return `${title} (${count})`;
+  }
+
+  /**
+   * @param {object} overrides
+   * @returns {object}
+   */
+  function buildProposal(overrides = {}) {
+    const { Lize } = BRAIN_SUITE.Person;
+    const { ProposalId, Action, Kind, Text } = BRAIN_SUITE.Lists;
+    return {
+      id: ProposalId.First,
+      characterId: Lize.characterId,
+      characterName: Lize.name,
+      action: Action.Add,
+      kind: Kind.Like,
+      aboutName: null,
+      field: null,
+      text: Text.AddText,
+      entryId: null,
+      currentText: null,
+      basedOnChangedTurn: false,
+      refusal: null,
+      ...overrides,
+    };
+  }
+
+  /**
+   * @param {object} overrides
+   * @returns {object}
+   */
+  function buildEntry(overrides = {}) {
+    const { Lize } = BRAIN_SUITE.Person;
+    const { EntryId, Kind, Text, State } = BRAIN_SUITE.Lists;
+    return {
+      id: EntryId.Current,
+      characterId: Lize.characterId,
+      characterName: Lize.name,
+      kind: Kind.Belief,
+      aboutName: null,
+      text: Text.ReviewCurrentText,
+      state: State.Current,
+      ...overrides,
+    };
+  }
+
+  /**
+   * @param {{proposals?: Array<object>, review?: Array<object>, pending?: number, needsReview?: number, proposalsCursor?: string | null, reviewCursor?: string | null}} [options]
+   * @returns {ReturnType<typeof createBrainHarness>}
+   * @throws {TypeError}
+   */
+  function createListsBrain({
+    proposals = [],
+    review = [],
+    pending = proposals.length,
+    needsReview = review.length,
+    proposalsCursor = null,
+    reviewCursor = null,
+  } = {}) {
+    const harness = createBrainHarness();
+    harness.drawer.setBrainStatus(buildStatus({ pending, needsReview }));
+    harness.drawer.setBrainCharactersPage(buildCastPage([buildRow()]));
+    harness.drawer.setBrainProposalsPage(
+      buildCastPage(proposals, { total: pending, nextCursor: proposalsCursor }),
+      { append: false },
+    );
+    harness.drawer.setBrainReviewPage(
+      buildCastPage(review, { total: needsReview, nextCursor: reviewCursor }),
+      { append: false },
+    );
+    return harness;
+  }
+
+  /**
+   * @param {object} root
+   * @returns {Array<string>}
+   */
+  function readLabels(root) {
+    return root.querySelectorAll(BRAIN_SUITE.Selector.Button).map((button) => button.textContent);
+  }
+
+  /**
+   * @param {object} root
+   * @param {string} selector
+   * @returns {Array<string>}
+   */
+  function readTexts(root, selector) {
+    return root.querySelectorAll(selector).map((node) => node.textContent);
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @param {string} headingId
+   * @returns {Array<string>}
+   */
+  function readBlockLines(drawerEl, headingId) {
+    return readTexts(readById(drawerEl, headingId).parentNode, BRAIN_SUITE.Lists.Selector.ListLine);
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @param {string} headingId
+   * @returns {Array<string>}
+   */
+  function readBlockShowing(drawerEl, headingId) {
+    return readShowing(readById(drawerEl, headingId).parentNode);
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @param {string} elementId
+   * @returns {Promise<void>}
+   * @throws {TypeError}
+   */
+  async function press(drawerEl, elementId) {
+    await readById(drawerEl, elementId).dispatchEvent(BRAIN_SUITE.Event.Click);
+  }
+
+  /**
+   * @param {{gates: Array<{resolve: (value: unknown) => void}>}} calls
+   * @param {number} gateIndex
+   * @param {unknown} answer
+   * @returns {Promise<void>}
+   */
+  async function answerHeld(calls, gateIndex, answer) {
+    calls.gates[gateIndex].resolve(answer);
+    await settleApp();
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @param {string} proposalId
+   * @returns {object | null}
+   */
+  function proposalCard(drawerEl, proposalId) {
+    return readById(drawerEl, `${BRAIN_SUITE.Lists.Id.ProposalPrefix}${proposalId}`);
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @param {string} entryId
+   * @returns {object | null}
+   */
+  function reviewCard(drawerEl, entryId) {
+    return readById(drawerEl, `${BRAIN_SUITE.Lists.Id.ReviewPrefix}${entryId}`);
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @param {string} elementId
+   * @param {string} typedText
+   * @returns {Promise<void>}
+   * @throws {TypeError}
+   */
+  async function typeInto(drawerEl, elementId, typedText) {
+    const box = readById(drawerEl, elementId);
+    box.value = typedText;
+    await box.dispatchEvent(BRAIN_SUITE.Event.Input);
   }
 
   describe('in the drawer, with recorded callbacks', () => {
@@ -12881,9 +13250,668 @@ describe('Brain tab Round block', () => {
     });
   });
 
+  describe('in the drawer, with the two review lists', () => {
+    const { Id, Text, Label, Action, Kind, ProposalId, EntryId, State, Selector, Cursor, Tag, Attribute, FieldName } =
+      BRAIN_SUITE.Lists;
+    const { Lize, Frost, Gamel } = BRAIN_SUITE.Person;
+    const { Count } = BRAIN_SUITE;
+
+    /**
+     * @param {number} count
+     * @returns {Array<object>}
+     */
+    function buildAddRows(count) {
+      const ids = [ProposalId.First, ProposalId.Second, ProposalId.Third, ProposalId.Fourth];
+      return ids.slice(Count.None, count).map((proposalId) => buildProposal({ id: proposalId }));
+    }
+
+    it('draws each kind of proposal with its head, body lines, changed-turn line and buttons in order', () => {
+      const proposals = [
+        buildProposal({ id: ProposalId.Add }),
+        buildProposal({
+          id: ProposalId.Replace,
+          action: Action.Replace,
+          kind: Kind.Relationship,
+          aboutName: Frost.name,
+          entryId: EntryId.Current,
+          currentText: Text.CurrentText,
+          text: Text.ReplaceText,
+          basedOnChangedTurn: true,
+        }),
+        buildProposal({
+          id: ProposalId.Retire,
+          action: Action.Retire,
+          kind: Kind.Habit,
+          entryId: EntryId.Retired,
+          currentText: Text.RetireText,
+          text: null,
+        }),
+        buildProposal({
+          id: ProposalId.Field,
+          action: Action.Field,
+          kind: null,
+          field: FieldName.Hair,
+          text: Text.FieldText,
+        }),
+      ];
+      const { drawerEl } = createListsBrain({ proposals });
+      const heading = readById(drawerEl, Id.ProposalsHeading);
+      assert.equal(heading.textContent, formatHeading(Text.WaitingTitle, proposals.length));
+      assert.equal(heading.getAttribute(Attribute.TabIndex), Attribute.Minus);
+      const expectations = [
+        { id: ProposalId.Add, head: Text.HeadNew, body: [Text.AddText], lines: [], labels: [Label.Edit, Label.Drop, Label.Accept] },
+        {
+          id: ProposalId.Replace,
+          head: Text.HeadChange,
+          body: [Text.Was, Text.Now],
+          lines: [Text.ChangedTurn],
+          labels: [Label.Edit, Label.Drop, Label.Accept],
+        },
+        { id: ProposalId.Retire, head: Text.HeadRetire, body: [Text.RetireText], lines: [], labels: [Label.Drop, Label.Accept] },
+        { id: ProposalId.Field, head: Text.HeadCard, body: [Text.FieldText], lines: [], labels: [Label.Edit, Label.Drop, Label.Accept] },
+      ];
+      for (const expected of expectations) {
+        const card = proposalCard(drawerEl, expected.id);
+        assert.equal(card.querySelector(BRAIN_SUITE.Selector.Title).textContent, expected.head, expected.id);
+        assert.deepEqual(readTexts(card, Selector.RowText), expected.body, expected.id);
+        assert.deepEqual(readTexts(card, Selector.ListLine), expected.lines, expected.id);
+        assert.deepEqual(readLabels(card), expected.labels, expected.id);
+      }
+      const accept = readById(drawerEl, `${Id.AcceptPrefix}${ProposalId.Add}`);
+      assert.equal(accept.classList.contains(BRAIN_SUITE.Class.Primary), true);
+      assert.equal(accept.parentNode.classList.contains(BRAIN_SUITE.Class.Actions), true);
+      assert.equal(accept.parentNode.children.at(-Count.One), accept);
+      assert.equal(readById(drawerEl, `${Id.EditPrefix}${ProposalId.Retire}`), null);
+    });
+
+    it('shows the refusal text of a proposal that no longer fits and leaves it Drop alone', () => {
+      const { drawerEl } = createListsBrain({
+        proposals: [buildProposal({ id: ProposalId.Refused, refusal: Text.Refusal })],
+      });
+      const card = proposalCard(drawerEl, ProposalId.Refused);
+      assert.deepEqual(readTexts(card, Selector.ListLine), [Text.Refusal]);
+      assert.deepEqual(readLabels(card), [Label.Drop]);
+      assert.equal(readById(drawerEl, `${Id.AcceptPrefix}${ProposalId.Refused}`), null);
+      assert.equal(readById(drawerEl, `${Id.EditPrefix}${ProposalId.Refused}`), null);
+      assert.equal(readById(drawerEl, `${Id.AcceptAllPrefix}${Lize.characterId}`), null);
+    });
+
+    it('draws a current and a retired needs-review row with their buttons in order, and a relationship with its person', () => {
+      const review = [
+        buildEntry(),
+        buildEntry({ id: EntryId.Retired, kind: Kind.Want, text: Text.ReviewRetiredText, state: State.Retired }),
+        buildEntry({
+          id: EntryId.Third,
+          characterId: Frost.characterId,
+          characterName: Frost.name,
+          kind: Kind.Relationship,
+          aboutName: Lize.name,
+          text: Text.ReviewRelationshipText,
+        }),
+      ];
+      const { drawerEl } = createListsBrain({ review });
+      assert.equal(readById(drawerEl, Id.ReviewHeading).textContent, formatHeading(Text.ReviewTitle, review.length));
+      const expectations = [
+        { id: EntryId.Current, line: Text.ReviewCurrentLine, labels: [Label.Remove, Label.Keep] },
+        { id: EntryId.Retired, line: Text.ReviewRetiredLine, labels: [Label.Restore, Label.Keep] },
+        { id: EntryId.Third, line: Text.ReviewRelationshipLine, labels: [Label.Remove, Label.Keep] },
+      ];
+      for (const expected of expectations) {
+        const card = reviewCard(drawerEl, expected.id);
+        assert.deepEqual(readTexts(card, Selector.RowText), [expected.line], expected.id);
+        assert.deepEqual(readTexts(card, Selector.ListLine), [Text.ChangedTurn], expected.id);
+        assert.deepEqual(readLabels(card), expected.labels, expected.id);
+      }
+      const keep = readById(drawerEl, `${Id.KeepPrefix}${EntryId.Current}`);
+      assert.equal(keep.classList.contains(BRAIN_SUITE.Class.Primary), true);
+      assert.equal(keep.parentNode.children.at(-Count.One), keep);
+    });
+
+    it('groups consecutive rows of one character with one Accept all each, none above the groups, none for refused rows only', () => {
+      const proposals = [
+        buildProposal({ id: ProposalId.First }),
+        buildProposal({ id: ProposalId.Second, refusal: Text.Refusal }),
+        buildProposal({
+          id: ProposalId.Third,
+          characterId: Frost.characterId,
+          characterName: Frost.name,
+          refusal: Text.Refusal,
+        }),
+        buildProposal({ id: ProposalId.Fourth, characterId: Gamel.characterId, characterName: Gamel.name }),
+      ];
+      const { drawerEl } = createListsBrain({ proposals });
+      const heading = readById(drawerEl, Id.ProposalsHeading);
+      const heads = heading.parentNode.querySelectorAll(Selector.GroupHead);
+      assert.deepEqual(
+        heads.map((head) => head.querySelector(BRAIN_SUITE.Selector.Title).textContent),
+        [Lize.name, Frost.name, Gamel.name],
+      );
+      assert.deepEqual(heads.map((head) => readLabels(head)), [[Label.AcceptAll], [], [Label.AcceptAll]]);
+      assert.deepEqual(
+        listButtons(drawerEl, Id.AcceptAllPrefix).map((button) => button.id),
+        [`${Id.AcceptAllPrefix}${Lize.characterId}`, `${Id.AcceptAllPrefix}${Gamel.characterId}`],
+      );
+      assert.equal(heading.parentNode.children[Count.None], heading);
+      assert.equal(heading.parentNode.children[Count.One].children[Count.None], heads[Count.None]);
+    });
+
+    it('shows Loading... in both lists until the first page has arrived, and the empty lines after an empty first page', () => {
+      const { drawer, drawerEl } = createBrainHarness();
+      assert.deepEqual(readBlockLines(drawerEl, Id.ProposalsHeading), [Text.Loading]);
+      assert.deepEqual(readBlockLines(drawerEl, Id.ReviewHeading), [Text.Loading]);
+      assert.equal(readById(drawerEl, Id.ProposalsHeading).textContent, formatHeading(Text.WaitingTitle, Count.None));
+      assert.equal(readById(drawerEl, Id.ReviewHeading).textContent, formatHeading(Text.ReviewTitle, Count.None));
+
+      drawer.setBrainStatus(buildStatus());
+      drawer.setBrainProposalsPage(buildCastPage([]), { append: false });
+      assert.deepEqual(readBlockLines(drawerEl, Id.ProposalsHeading), [Text.ProposalsEmpty]);
+      assert.deepEqual(readBlockLines(drawerEl, Id.ReviewHeading), [Text.Loading]);
+      drawer.setBrainReviewPage(buildCastPage([]), { append: false });
+      assert.deepEqual(readBlockLines(drawerEl, Id.ReviewHeading), [Text.ReviewEmpty]);
+      assert.deepEqual(readBlockShowing(drawerEl, Id.ProposalsHeading), []);
+      assert.deepEqual(readBlockShowing(drawerEl, Id.ReviewHeading), []);
+    });
+
+    it('opens an edit box with the round text, required, focused, and Cancel throws the typed text away', async () => {
+      const proposals = [
+        buildProposal({ id: ProposalId.Add }),
+        buildProposal({ id: ProposalId.Field, action: Action.Field, kind: null, field: FieldName.Hair, text: Text.FieldText }),
+      ];
+      const { drawerEl, documentRef } = createListsBrain({ proposals });
+      const cases = [
+        { id: ProposalId.Add, tag: Tag.Input, text: Text.AddText, typed: Text.Typed },
+        { id: ProposalId.Field, tag: Tag.Textarea, text: Text.FieldText, typed: Text.TypedField },
+      ];
+      for (const expected of cases) {
+        const boxId = `${Id.EditTextPrefix}${expected.id}`;
+        const editId = `${Id.EditPrefix}${expected.id}`;
+        assert.equal(readById(drawerEl, boxId), null, expected.id);
+        await press(drawerEl, editId);
+        const box = readById(drawerEl, boxId);
+        assert.equal(box.tagName, expected.tag, expected.id);
+        assert.equal(box.value, expected.text, expected.id);
+        assert.equal(box.getAttribute(Attribute.Required), BRAIN_SUITE.Attribute.True, expected.id);
+        assert.equal(documentRef.activeElement, box, expected.id);
+        assert.equal(readById(drawerEl, editId).textContent, Label.Cancel, expected.id);
+        const label = box.parentNode.querySelector(Selector.Label);
+        assert.equal(label.getAttribute(Attribute.For), boxId, expected.id);
+        assert.equal(label.querySelector(Selector.Marker).textContent, Text.RequiredMarker, expected.id);
+        assert.equal(readTexts(proposalCard(drawerEl, expected.id), Selector.RowText).length, Count.None, expected.id);
+
+        await typeInto(drawerEl, boxId, expected.typed);
+        await press(drawerEl, editId);
+        assert.equal(readById(drawerEl, boxId), null, expected.id);
+        assert.equal(readById(drawerEl, editId).textContent, Label.Edit, expected.id);
+        await press(drawerEl, editId);
+        assert.equal(readById(drawerEl, boxId).value, expected.text, expected.id);
+        await press(drawerEl, editId);
+      }
+    });
+
+    it('keeps two edit boxes open at once, and their typed text across a redraw and a change of drawer tab', async () => {
+      const { drawer, drawerEl } = createListsBrain({ proposals: buildAddRows(Count.Two) });
+      const firstBox = `${Id.EditTextPrefix}${ProposalId.First}`;
+      const secondBox = `${Id.EditTextPrefix}${ProposalId.Second}`;
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.First}`);
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.Second}`);
+      assert.notEqual(readById(drawerEl, firstBox), null);
+      assert.notEqual(readById(drawerEl, secondBox), null);
+      await typeInto(drawerEl, firstBox, Text.Typed);
+      await typeInto(drawerEl, secondBox, Text.TypedOther);
+
+      drawer.setBrainStatus(buildStatus({ pending: Count.Two }));
+      assert.equal(readById(drawerEl, firstBox).value, Text.Typed);
+      assert.equal(readById(drawerEl, secondBox).value, Text.TypedOther);
+      drawer.setTab(BRAIN_SUITE.Tab.Other);
+      assert.equal(readById(drawerEl, firstBox), null);
+      drawer.setTab(BRAIN_SUITE.Tab.Id);
+      assert.equal(readById(drawerEl, firstBox).value, Text.Typed);
+      assert.equal(readById(drawerEl, secondBox).value, Text.TypedOther);
+    });
+
+    it('sends the typed text with Accept when the box is open, else null, and shows the busy state at once', async () => {
+      const { drawerEl, calls } = createListsBrain({ proposals: buildAddRows(Count.Two) });
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.First}`);
+      await typeInto(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`, Text.Typed);
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      assert.deepEqual(calls.accept, [[ProposalId.First, Text.Typed]]);
+      const card = proposalCard(drawerEl, ProposalId.First);
+      const accept = readById(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      assert.equal(accept.textContent, BRAIN_SUITE.Text.Working);
+      assert.equal(accept.classList.contains(BRAIN_SUITE.Class.Loading), true);
+      assert.deepEqual(card.querySelectorAll(BRAIN_SUITE.Selector.Button).map((button) => button.disabled), [true, true, true]);
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      await press(drawerEl, `${Id.DropPrefix}${ProposalId.First}`);
+      assert.equal(calls.accept.length, Count.One);
+      assert.equal(calls.drop.length, Count.None);
+
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.Second}`);
+      assert.deepEqual(calls.accept[Count.One], [ProposalId.Second, null]);
+    });
+
+    it('removes a row whose action succeeded, and keeps its box, typed text and a message when it is refused', async () => {
+      const { drawerEl, calls } = createListsBrain({ proposals: buildAddRows(Count.Two) });
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.First}`);
+      await typeInto(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`, Text.Typed);
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      await answerHeld(calls, Count.None, new Error(Text.Message));
+      const card = proposalCard(drawerEl, ProposalId.First);
+      const alertBox = card.querySelector(BRAIN_SUITE.Selector.Alert);
+      assert.equal(alertBox.textContent, Text.Message);
+      assert.equal(alertBox.classList.contains(BRAIN_SUITE.Class.Danger), true);
+      assert.equal(readById(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`).value, Text.Typed);
+      assert.deepEqual(card.querySelectorAll(BRAIN_SUITE.Selector.Button).map((button) => button.disabled), [false, false, false]);
+      assert.equal(readById(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`).textContent, Label.Accept);
+
+      await press(drawerEl, `${Id.DropPrefix}${ProposalId.First}`);
+      assert.deepEqual(calls.drop, [[ProposalId.First]]);
+      assert.equal(proposalCard(drawerEl, ProposalId.First).querySelector(BRAIN_SUITE.Selector.Alert), null);
+      await answerHeld(calls, Count.One, {});
+      assert.equal(proposalCard(drawerEl, ProposalId.First), null);
+      assert.equal(readById(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`), null);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
+      assert.equal(calls.moreProposals.length, Count.None);
+      assert.equal(calls.moreReview.length, Count.None);
+    });
+
+    it('sends the right arguments for Keep, Remove and Restore, and removes the review row on success', async () => {
+      const review = [
+        buildEntry(),
+        buildEntry({ id: EntryId.Retired, state: State.Retired }),
+        buildEntry({ id: EntryId.Third }),
+      ];
+      const { drawerEl, calls } = createListsBrain({ review });
+      await press(drawerEl, `${Id.KeepPrefix}${EntryId.Current}`);
+      await press(drawerEl, `${Id.RestorePrefix}${EntryId.Retired}`);
+      await press(drawerEl, `${Id.RemovePrefix}${EntryId.Third}`);
+      assert.deepEqual(calls.keep, [[Lize.characterId, EntryId.Current]]);
+      assert.deepEqual(calls.restore, [[Lize.characterId, EntryId.Retired]]);
+      assert.deepEqual(calls.remove, [[Lize.characterId, EntryId.Third]]);
+      for (const gateIndex of [Count.None, Count.One, Count.Two]) {
+        await answerHeld(calls, gateIndex, {});
+      }
+      assert.equal(reviewCard(drawerEl, EntryId.Current), null);
+      assert.equal(reviewCard(drawerEl, EntryId.Retired), null);
+      assert.equal(reviewCard(drawerEl, EntryId.Third), null);
+      assert.deepEqual(readBlockLines(drawerEl, Id.ReviewHeading), [Text.ReviewEmpty]);
+    });
+
+    it('accepts all of one character: her on-screen ids without refused rows, in order, with the report line until the next click', async () => {
+      const proposals = [
+        buildProposal({ id: ProposalId.First }),
+        buildProposal({ id: ProposalId.Second, refusal: Text.Refusal }),
+        buildProposal({ id: ProposalId.Third }),
+        buildProposal({ id: ProposalId.Fourth, characterId: Frost.characterId, characterName: Frost.name }),
+      ];
+      const { drawerEl, calls } = createListsBrain({ proposals });
+      const lizeAll = `${Id.AcceptAllPrefix}${Lize.characterId}`;
+      await press(drawerEl, lizeAll);
+      assert.deepEqual(calls.acceptAll, [[[ProposalId.First, ProposalId.Third]]]);
+      assert.equal(readById(drawerEl, lizeAll).textContent, BRAIN_SUITE.Text.Working);
+      assert.equal(readById(drawerEl, lizeAll).disabled, true);
+      assert.equal(readById(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`).disabled, true);
+      assert.equal(readById(drawerEl, `${Id.DropPrefix}${ProposalId.Second}`).disabled, false);
+      assert.equal(readById(drawerEl, `${Id.AcceptAllPrefix}${Frost.characterId}`).disabled, false);
+      await press(drawerEl, lizeAll);
+      assert.equal(calls.acceptAll.length, Count.One);
+
+      await answerHeld(calls, Count.None, Text.ReportAnswer);
+      assert.deepEqual(readBlockLines(drawerEl, Id.ProposalsHeading).slice(Count.None, Count.One), [Text.Report]);
+      assert.equal(readById(drawerEl, lizeAll).disabled, false);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
+
+      await press(drawerEl, `${Id.DropPrefix}${ProposalId.Fourth}`);
+      assert.equal(readBlockLines(drawerEl, Id.ProposalsHeading).includes(Text.Report), false);
+    });
+
+    it('shows an accept all refusal as a danger alert under the proposals heading, not at the top of the tab, and releases the rows', async () => {
+      const { drawerEl, calls } = createListsBrain({ proposals: buildAddRows(Count.Two) });
+      const lizeAll = `${Id.AcceptAllPrefix}${Lize.characterId}`;
+      await press(drawerEl, lizeAll);
+      await answerHeld(calls, Count.None, new Error(Text.AcceptAllError));
+      const alertBoxes = drawerEl.querySelectorAll(BRAIN_SUITE.Selector.Alert);
+      assert.equal(alertBoxes.length, Count.One);
+      const listAlert = readById(drawerEl, Id.ProposalsHeading).parentNode.querySelector(BRAIN_SUITE.Selector.Alert);
+      assert.equal(listAlert, alertBoxes[Count.None]);
+      assert.equal(listAlert.textContent, Text.AcceptAllError);
+      assert.equal(listAlert.getAttribute(BRAIN_SUITE.Attribute.Role), BRAIN_SUITE.Attribute.Alert);
+      assert.equal(listAlert.classList.contains(BRAIN_SUITE.Class.Danger), true);
+      assert.equal(readById(drawerEl, lizeAll).disabled, false);
+      assert.equal(readById(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`).disabled, false);
+      assert.equal(readBlockLines(drawerEl, Id.ProposalsHeading).includes(Text.Report), false);
+
+      await press(drawerEl, `${Id.DropPrefix}${ProposalId.First}`);
+      assert.equal(drawerEl.querySelector(BRAIN_SUITE.Selector.Alert), null);
+    });
+
+    it('drops the open edit of a row whose new page carries a refusal, shows its message and Drop alone, and keeps Accept all enabled', async () => {
+      const { drawer, drawerEl } = createListsBrain({ proposals: buildAddRows(Count.Two) });
+      const lizeAll = `${Id.AcceptAllPrefix}${Lize.characterId}`;
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.First}`);
+      await typeInto(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`, Text.Typed);
+      assert.equal(readById(drawerEl, lizeAll).disabled, true);
+
+      const refusedPage = [
+        buildProposal({ id: ProposalId.First, refusal: Text.Refusal }),
+        buildProposal({ id: ProposalId.Second }),
+      ];
+      drawer.setBrainProposalsPage(buildCastPage(refusedPage, { total: Count.Two }), { append: false });
+      const card = proposalCard(drawerEl, ProposalId.First);
+      assert.equal(readById(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`), null);
+      assert.deepEqual(readTexts(card, Selector.ListLine), [Text.Refusal]);
+      assert.deepEqual(readLabels(card), [Label.Drop]);
+      assert.equal(readById(drawerEl, lizeAll).disabled, false);
+      assert.equal(readBlockLines(drawerEl, Id.ProposalsHeading).includes(Text.FinishEdit), false);
+    });
+
+    it('removes the needs-review row of an accepted change or retire, and keeps it after a Drop', async () => {
+      const proposals = [
+        buildProposal({
+          id: ProposalId.First,
+          action: Action.Replace,
+          entryId: EntryId.Current,
+          currentText: Text.CurrentText,
+          text: Text.ReplaceText,
+        }),
+        buildProposal({
+          id: ProposalId.Second,
+          action: Action.Retire,
+          entryId: EntryId.Retired,
+          currentText: Text.RetireText,
+          text: null,
+        }),
+        buildProposal({
+          id: ProposalId.Third,
+          action: Action.Replace,
+          entryId: EntryId.Third,
+          currentText: Text.CurrentText,
+          text: Text.ReplaceText,
+        }),
+      ];
+      const review = [
+        buildEntry(),
+        buildEntry({ id: EntryId.Retired, state: State.Retired }),
+        buildEntry({ id: EntryId.Third }),
+      ];
+      const { drawerEl, calls } = createListsBrain({ proposals, review });
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      await answerHeld(calls, Count.None, {});
+      assert.equal(proposalCard(drawerEl, ProposalId.First), null);
+      assert.equal(reviewCard(drawerEl, EntryId.Current), null);
+      assert.notEqual(reviewCard(drawerEl, EntryId.Retired), null);
+
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.Second}`);
+      await answerHeld(calls, Count.One, {});
+      assert.equal(proposalCard(drawerEl, ProposalId.Second), null);
+      assert.equal(reviewCard(drawerEl, EntryId.Retired), null);
+      assert.notEqual(reviewCard(drawerEl, EntryId.Third), null);
+
+      await press(drawerEl, `${Id.DropPrefix}${ProposalId.Third}`);
+      await answerHeld(calls, Count.Two, {});
+      assert.equal(proposalCard(drawerEl, ProposalId.Third), null);
+      assert.notEqual(reviewCard(drawerEl, EntryId.Third), null);
+    });
+
+    it('disables Accept all with its line while an edit is open in her group only, and enables it again on Cancel', async () => {
+      const proposals = [
+        buildProposal({ id: ProposalId.First }),
+        buildProposal({ id: ProposalId.Second, characterId: Frost.characterId, characterName: Frost.name }),
+      ];
+      const { drawerEl } = createListsBrain({ proposals });
+      const lizeAll = `${Id.AcceptAllPrefix}${Lize.characterId}`;
+      const frostAll = `${Id.AcceptAllPrefix}${Frost.characterId}`;
+      assert.equal(readById(drawerEl, lizeAll).disabled, false);
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.First}`);
+      assert.equal(readById(drawerEl, lizeAll).disabled, true);
+      assert.equal(readById(drawerEl, frostAll).disabled, false);
+      const heads = readById(drawerEl, Id.ProposalsHeading).parentNode.querySelectorAll(Selector.GroupHead);
+      assert.deepEqual(readTexts(heads[Count.None], Selector.ListLine), [Text.FinishEdit]);
+      assert.deepEqual(readTexts(heads[Count.One], Selector.ListLine), []);
+
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.First}`);
+      assert.equal(readById(drawerEl, lizeAll).disabled, false);
+      assert.deepEqual(readTexts(readById(drawerEl, Id.ProposalsHeading).parentNode, Selector.ListLine), []);
+    });
+
+    it('moves focus to the next row Accept, else the previous row, else the heading, after a row leaves', async () => {
+      const cases = [
+        { leaving: ProposalId.Second, focused: `${Id.AcceptPrefix}${ProposalId.Third}` },
+        { leaving: ProposalId.Third, focused: `${Id.AcceptPrefix}${ProposalId.Second}` },
+        { leaving: ProposalId.First, focused: `${Id.AcceptPrefix}${ProposalId.Second}` },
+      ];
+      for (const expected of cases) {
+        const { drawerEl, documentRef, calls } = createListsBrain({ proposals: buildAddRows(Count.Three) });
+        await press(drawerEl, `${Id.AcceptPrefix}${expected.leaving}`);
+        await answerHeld(calls, Count.None, {});
+        assert.equal(documentRef.activeElement.id, expected.focused, expected.leaving);
+      }
+
+      const only = createListsBrain({ proposals: buildAddRows(Count.One) });
+      await press(only.drawerEl, `${Id.DropPrefix}${ProposalId.First}`);
+      await answerHeld(only.calls, Count.None, {});
+      assert.equal(only.documentRef.activeElement.id, Id.ProposalsHeading);
+    });
+
+    it('moves focus to Drop of a next row that has a refusal, and to Keep in the review list', async () => {
+      const refused = createListsBrain({
+        proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second, refusal: Text.Refusal })],
+      });
+      await press(refused.drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      await answerHeld(refused.calls, Count.None, {});
+      assert.equal(refused.documentRef.activeElement.id, `${Id.DropPrefix}${ProposalId.Second}`);
+
+      const review = createListsBrain({ review: [buildEntry(), buildEntry({ id: EntryId.Retired, state: State.Retired })] });
+      await press(review.drawerEl, `${Id.RemovePrefix}${EntryId.Current}`);
+      await answerHeld(review.calls, Count.None, {});
+      assert.equal(review.documentRef.activeElement.id, `${Id.KeepPrefix}${EntryId.Retired}`);
+      await press(review.drawerEl, `${Id.KeepPrefix}${EntryId.Retired}`);
+      await answerHeld(review.calls, Count.One, {});
+      assert.equal(review.documentRef.activeElement.id, Id.ReviewHeading);
+    });
+
+    it('leaves focus where the operator put it in another row edit box while a row leaves', async () => {
+      const { drawerEl, documentRef, calls } = createListsBrain({ proposals: buildAddRows(Count.Three) });
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.Third}`);
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      readById(drawerEl, `${Id.EditTextPrefix}${ProposalId.Third}`).focus();
+      await answerHeld(calls, Count.None, {});
+      assert.equal(proposalCard(drawerEl, ProposalId.First), null);
+      assert.equal(documentRef.activeElement.id, `${Id.EditTextPrefix}${ProposalId.Third}`);
+    });
+
+    it('asks for the next page by itself when the last row on screen leaves and a cursor remains, else shows the empty line', async () => {
+      const paged = createListsBrain({
+        proposals: buildAddRows(Count.One),
+        pending: Count.Three,
+        proposalsCursor: Cursor.Proposals,
+      });
+      await press(paged.drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      await answerHeld(paged.calls, Count.None, {});
+      assert.deepEqual(paged.calls.moreProposals, [[Cursor.Proposals]]);
+      const busy = readById(paged.drawerEl, Id.ProposalsMore);
+      assert.equal(busy.textContent, BRAIN_SUITE.Text.Working);
+      assert.equal(busy.disabled, true);
+      assert.equal(readBlockLines(paged.drawerEl, Id.ProposalsHeading).includes(Text.ProposalsEmpty), false);
+      assert.equal(paged.documentRef.activeElement.id, Id.ProposalsHeading);
+
+      paged.drawer.setBrainProposalsPage(buildCastPage(buildAddRows(Count.Three).slice(Count.One), { total: Count.Three }), {
+        append: true,
+      });
+      assert.notEqual(proposalCard(paged.drawerEl, ProposalId.Second), null);
+      assert.equal(readById(paged.drawerEl, Id.ProposalsMore), null);
+
+      const finished = createListsBrain({ review: [buildEntry()] });
+      await press(finished.drawerEl, `${Id.KeepPrefix}${EntryId.Current}`);
+      await answerHeld(finished.calls, Count.None, {});
+      assert.deepEqual(finished.calls.moreReview, []);
+      assert.deepEqual(readBlockLines(finished.drawerEl, Id.ReviewHeading), [Text.ReviewEmpty]);
+      assert.equal(readById(finished.drawerEl, Id.ReviewMore), null);
+    });
+
+    it('pages both lists: Load more is busy at once, one call per press, the page is added, and Showing follows', async () => {
+      for (const expected of BRAIN_SUITE.Lists.PagerCases) {
+        const { isProposals } = expected;
+        const { drawer, drawerEl, calls } = createListsBrain({
+          proposals: isProposals ? buildAddRows(Count.Two) : [],
+          review: isProposals ? [] : [buildEntry(), buildEntry({ id: EntryId.Retired })],
+          pending: isProposals ? Count.Three : Count.None,
+          needsReview: isProposals ? Count.None : Count.Three,
+          proposalsCursor: isProposals ? expected.cursor : null,
+          reviewCursor: isProposals ? null : expected.cursor,
+        });
+        assert.deepEqual(readBlockShowing(drawerEl, expected.heading), [BRAIN_SUITE.Text.ShowingTwoOfThree], expected.heading);
+        await press(drawerEl, expected.more);
+        const busy = readById(drawerEl, expected.more);
+        assert.equal(busy.textContent, BRAIN_SUITE.Text.Working, expected.heading);
+        assert.equal(busy.disabled, true, expected.heading);
+        assert.equal(busy.classList.contains(BRAIN_SUITE.Class.Loading), true, expected.heading);
+        await press(drawerEl, expected.more);
+        assert.deepEqual(calls[expected.called], [[expected.cursor]], expected.heading);
+
+        const nextItems = isProposals ? [buildProposal({ id: ProposalId.Third })] : [buildEntry({ id: EntryId.Third })];
+        drawer[expected.set](buildCastPage(nextItems, { total: Count.Three }), { append: true });
+        assert.deepEqual(readBlockShowing(drawerEl, expected.heading), [BRAIN_SUITE.Text.ShowingThreeOfThree], expected.heading);
+        assert.equal(readById(drawerEl, expected.more), null, expected.heading);
+      }
+    });
+
+    it('releases a busy Load more of both lists when the tab shows an error', async () => {
+      const { drawer, drawerEl } = createListsBrain({
+        proposals: buildAddRows(Count.One),
+        review: [buildEntry()],
+        pending: Count.Two,
+        needsReview: Count.Two,
+        proposalsCursor: Cursor.Proposals,
+        reviewCursor: Cursor.Review,
+      });
+      await press(drawerEl, Id.ProposalsMore);
+      await press(drawerEl, Id.ReviewMore);
+      drawer.setBrainError(BRAIN_SUITE.Text.Down);
+      assert.equal(readById(drawerEl, Id.ProposalsMore).disabled, false);
+      assert.equal(readById(drawerEl, Id.ReviewMore).disabled, false);
+    });
+
+    it('keeps both lists and their counts on screen while a round runs, while the Round block loads, and when it shows its error', () => {
+      const { drawer, drawerEl } = createListsBrain({
+        proposals: buildAddRows(Count.Two),
+        review: [buildEntry()],
+      });
+      /**
+       * @returns {void}
+       * @throws {assert.AssertionError}
+       */
+      const expectLists = () => {
+        assert.equal(readById(drawerEl, Id.ProposalsHeading).textContent, formatHeading(Text.WaitingTitle, Count.Two));
+        assert.equal(readById(drawerEl, Id.ReviewHeading).textContent, formatHeading(Text.ReviewTitle, Count.One));
+        assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
+        assert.notEqual(reviewCard(drawerEl, EntryId.Current), null);
+        assert.deepEqual(readBlockShowing(drawerEl, Id.ProposalsHeading), [Text.ShowingTwoOfTwo]);
+        assert.deepEqual(readBlockShowing(drawerEl, Id.ReviewHeading), [Text.ShowingOneOfOne]);
+      };
+      expectLists();
+      drawer.setBrainRunning({ stopping: false });
+      assert.notEqual(readById(drawerEl, BRAIN_SUITE.Id.Stop), null);
+      expectLists();
+      drawer.setBrainRunning(null);
+      assert.equal(listMetaTexts(drawerEl).includes(BRAIN_SUITE.Text.Loading), true);
+      expectLists();
+      drawer.setBrainError(BRAIN_SUITE.Text.Down);
+      assert.notEqual(readById(drawerEl, BRAIN_SUITE.Id.Retry), null);
+      expectLists();
+    });
+
+    it('clears both lists, their counts and the typed text with a campaign switch', async () => {
+      const { drawer, drawerEl } = createListsBrain({ proposals: buildAddRows(Count.Two), review: [buildEntry()] });
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.First}`);
+      await typeInto(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`, Text.Typed);
+      drawer.setCampaign(buildPolishCampaign({ id: BRAIN_SUITE.CampaignId.Second }));
+      assert.equal(readById(drawerEl, Id.ProposalsHeading).textContent, formatHeading(Text.WaitingTitle, Count.None));
+      assert.equal(readById(drawerEl, Id.ReviewHeading).textContent, formatHeading(Text.ReviewTitle, Count.None));
+      assert.equal(proposalCard(drawerEl, ProposalId.First), null);
+      assert.equal(reviewCard(drawerEl, EntryId.Current), null);
+      assert.deepEqual(readBlockLines(drawerEl, Id.ProposalsHeading), [Text.Loading]);
+      assert.deepEqual(readBlockLines(drawerEl, Id.ReviewHeading), [Text.Loading]);
+
+      drawer.setCampaign(buildPolishCampaign({ id: BRAIN_SUITE.CampaignId.First }));
+      drawer.setBrainProposalsPage(buildCastPage(buildAddRows(Count.Two)), { append: false });
+      assert.equal(readById(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`), null);
+      assert.equal(readById(drawerEl, `${Id.EditPrefix}${ProposalId.First}`).textContent, Label.Edit);
+    });
+
+    it('gives the kind label a lorebook row shows, and the field label a card shows', () => {
+      for (const kindCase of BRAIN_SUITE.Lists.KindCases) {
+        assert.equal(LorebookSection.kindLabel(kindCase.kind, kindCase.aboutName), kindCase.expected, kindCase.kind);
+      }
+      for (const fieldCase of BRAIN_SUITE.Lists.FieldCases) {
+        assert.equal(CharacterModal.fieldLabel(fieldCase.name), fieldCase.expected, fieldCase.name);
+      }
+    });
+  });
+
   describe('in the app, with a fake network', () => {
+    const ListRoute = Object.freeze({
+      Proposals: /^\/api\/campaigns\/(camp-[12])\/brain\/proposals$/,
+      Review: /^\/api\/campaigns\/(camp-[12])\/brain\/review$/,
+      Accept: /^\/api\/campaigns\/(camp-[12])\/brain\/proposals\/([^/]+)\/accept$/,
+      Drop: /^\/api\/campaigns\/(camp-[12])\/brain\/proposals\/([^/]+)\/drop$/,
+      AcceptAll: /^\/api\/campaigns\/(camp-[12])\/brain\/proposals\/accept-all$/,
+      Entry: /^\/api\/campaigns\/(camp-[12])\/characters\/([^/]+)\/entries\/([^/]+)\/(retire|restore|keep)$/,
+    });
+    const ActionCases = Object.freeze([
+      Object.freeze({
+        name: 'accept',
+        pathEnd: '/prop-1/accept',
+        buttonPrefix: BRAIN_SUITE.Lists.Id.AcceptPrefix,
+        rowId: BRAIN_SUITE.Lists.ProposalId.First,
+        route: ListRoute.Accept,
+        body: Object.freeze({}),
+        pending: 1,
+        needsReview: 2,
+      }),
+      Object.freeze({
+        name: 'drop',
+        pathEnd: '/prop-1/drop',
+        buttonPrefix: BRAIN_SUITE.Lists.Id.DropPrefix,
+        rowId: BRAIN_SUITE.Lists.ProposalId.First,
+        route: ListRoute.Drop,
+        body: Object.freeze({}),
+        pending: 1,
+        needsReview: 2,
+      }),
+      Object.freeze({
+        name: 'keep',
+        pathEnd: '/entry-1/keep',
+        buttonPrefix: BRAIN_SUITE.Lists.Id.KeepPrefix,
+        rowId: BRAIN_SUITE.Lists.EntryId.Current,
+        route: ListRoute.Entry,
+        body: null,
+        pending: 2,
+        needsReview: 1,
+      }),
+      Object.freeze({
+        name: 'remove',
+        pathEnd: '/entry-1/retire',
+        buttonPrefix: BRAIN_SUITE.Lists.Id.RemovePrefix,
+        rowId: BRAIN_SUITE.Lists.EntryId.Current,
+        route: ListRoute.Entry,
+        body: null,
+        pending: 2,
+        needsReview: 1,
+      }),
+      Object.freeze({
+        name: 'restore',
+        pathEnd: '/entry-2/restore',
+        buttonPrefix: BRAIN_SUITE.Lists.Id.RestorePrefix,
+        rowId: BRAIN_SUITE.Lists.EntryId.Retired,
+        route: ListRoute.Entry,
+        body: null,
+        pending: 2,
+        needsReview: 1,
+      }),
+    ]);
     const APP_SUITE = Object.freeze({
       Route: Object.freeze({
+        ...ListRoute,
         Any: /\/brain(\/|$)/,
         Status: /^\/api\/campaigns\/(camp-[12])\/brain$/,
         Characters: /^\/api\/campaigns\/(camp-[12])\/brain\/characters$/,
@@ -12959,6 +13987,20 @@ describe('Brain tab Round block', () => {
       ]),
       Group: Object.freeze({ Campaign: 1, Character: 2 }),
       Limit: '25',
+      Lists: Object.freeze({
+        ActionAnswer: Object.freeze({ id: 'answer-1' }),
+        AcceptAllAnswer: Object.freeze({ accepted: 2, skipped: 0 }),
+        EmptyAcceptAllAnswer: Object.freeze({ accepted: 0, skipped: 0 }),
+        Refusal: Object.freeze({
+          status: 409,
+          body: Object.freeze({ error: BRAIN_SUITE.Lists.Text.Message }),
+        }),
+        AcceptAllRefusal: Object.freeze({
+          status: 409,
+          body: Object.freeze({ error: BRAIN_SUITE.Lists.Text.AcceptAllError }),
+        }),
+        ReportText: '2 accepted, 0 could not be applied.',
+      }),
       StreamHead: Object.freeze({ ok: true, status: 200 }),
       CharacterIdsKey: 'characterIds',
       CampaignPathPrefix: '/api/campaigns/',
@@ -13035,7 +14077,7 @@ describe('Brain tab Round block', () => {
     });
 
     /**
-     * @returns {{status: Record<string, object>, pages: Record<string, Record<string, object>>, summaries: Record<string, Record<string, Record<string, object>>>, refusal: object | null, failure: Error | null, streams: Array<object>, hold: (matches: (record: object) => boolean) => {promise: Promise<any>, resolve: Function}, route: (record: object) => Promise<object | null>}}
+     * @returns {{status: Record<string, object>, pages: Record<string, Record<string, object>>, summaries: Record<string, Record<string, Record<string, object>>>, proposals: Record<string, Record<string, object>>, review: Record<string, Record<string, object>>, acceptAllAnswer: object, actionRefusal: object | null, refusal: object | null, failure: Error | null, streams: Array<object>, hold: (matches: (record: object) => boolean) => {promise: Promise<any>, resolve: Function}, route: (record: object) => Promise<object | null>}}
      * @throws {Error}
      */
     function createBrainServer() {
@@ -13059,6 +14101,16 @@ describe('Brain tab Round block', () => {
             },
           },
         },
+        proposals: {
+          [First]: { [firstKey]: buildCastPage([]) },
+          [Second]: { [firstKey]: buildCastPage([]) },
+        },
+        review: {
+          [First]: { [firstKey]: buildCastPage([]) },
+          [Second]: { [firstKey]: buildCastPage([]) },
+        },
+        acceptAllAnswer: APP_SUITE.Lists.EmptyAcceptAllAnswer,
+        actionRefusal: null,
         refusal: null,
         failure: null,
         streams: [],
@@ -13153,6 +14205,12 @@ describe('Brain tab Round block', () => {
           const statusMatch = APP_SUITE.Route.Status.exec(record.path);
           const charactersMatch = APP_SUITE.Route.Characters.exec(record.path);
           const summariesMatch = APP_SUITE.Route.Summaries.exec(record.path);
+          const proposalsMatch = APP_SUITE.Route.Proposals.exec(record.path);
+          const reviewMatch = APP_SUITE.Route.Review.exec(record.path);
+          const isAcceptAll = APP_SUITE.Route.AcceptAll.test(record.path);
+          const isRowAction = APP_SUITE.Route.Accept.test(record.path)
+            || APP_SUITE.Route.Drop.test(record.path)
+            || APP_SUITE.Route.Entry.test(record.path);
           const pageKey = record.search.get(BRAIN_SUITE.Query.After) ?? firstKey;
           let answer = null;
           if (record.method === BRAIN_SUITE.Http.Patch && APP_SUITE.Route.TurnEdit.test(record.path)) {
@@ -13166,6 +14224,16 @@ describe('Brain tab Round block', () => {
           } else if (summariesMatch !== null) {
             const byCharacter = server.summaries[summariesMatch[APP_SUITE.Group.Campaign]];
             answer = jsonAnswer(byCharacter[summariesMatch[APP_SUITE.Group.Character]][pageKey]);
+          } else if (proposalsMatch !== null) {
+            answer = jsonAnswer(server.proposals[proposalsMatch[APP_SUITE.Group.Campaign]][pageKey]);
+          } else if (reviewMatch !== null) {
+            answer = jsonAnswer(server.review[reviewMatch[APP_SUITE.Group.Campaign]][pageKey]);
+          } else if (record.method === BRAIN_SUITE.Http.Post && (isAcceptAll || isRowAction)) {
+            if (server.actionRefusal !== null) {
+              answer = server.actionRefusal;
+            } else {
+              answer = jsonAnswer(isAcceptAll ? server.acceptAllAnswer : APP_SUITE.Lists.ActionAnswer);
+            }
           } else {
             return null;
           }
@@ -13989,6 +15057,478 @@ describe('Brain tab Round block', () => {
       assert.deepEqual(readSummaryTexts(), []);
       assert.deepEqual(harness.unexpected, []);
     });
+
+    const { Id: ListId, Text: ListText, ProposalId, EntryId, State, Cursor, Label: ListLabel } = BRAIN_SUITE.Lists;
+    const { First, Second } = BRAIN_SUITE.CampaignId;
+    const firstKey = BRAIN_SUITE.Cursor.FirstKey;
+    const { Count } = BRAIN_SUITE;
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @returns {boolean}
+     */
+    function listsAreLoaded(harness) {
+      const drawerEl = drawerOf(harness);
+      return [ListId.ProposalsHeading, ListId.ReviewHeading].every((headingId) => {
+        return readById(drawerEl, headingId) !== null && !readBlockLines(drawerEl, headingId).includes(ListText.Loading);
+      });
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function showBrainLists(harness) {
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Id);
+      await waitUntil(() => listsAreLoaded(harness));
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @param {string} headingId
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function waitForHeading(harness, headingId) {
+      await waitUntil(() => readById(drawerOf(harness), headingId) !== null);
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @returns {string | null}
+     * @throws {TypeError}
+     */
+    function readPillText(harness) {
+      const pill = readById(drawerOf(harness), BRAIN_SUITE.Id.BrainTab).querySelector(BRAIN_SUITE.Selector.Pill);
+      return pill === null ? null : pill.textContent;
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrainServer>} server
+     * @param {{proposals: Array<object>, review: Array<object>, pending: number, needsReview: number, campaignId?: string}} options
+     * @returns {void}
+     */
+    function serveLists(server, { proposals, review, pending, needsReview, campaignId = First }) {
+      server.proposals[campaignId] = { [firstKey]: buildCastPage(proposals, { total: pending }) };
+      server.review[campaignId] = { [firstKey]: buildCastPage(review, { total: needsReview }) };
+      server.status[campaignId] = buildStatus({ covered: Count.Two, pending, needsReview });
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @param {RegExp} route
+     * @returns {Array<object>}
+     */
+    function listPosts(harness, route) {
+      return listRequests(harness, route, BRAIN_SUITE.Http.Post);
+    }
+
+    it('reads the first page of both lists with the tab, 25 a page, and draws them with their counts and the tab pill', async () => {
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+        review: [buildEntry()],
+        pending: Count.Two,
+        needsReview: Count.One,
+      });
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      for (const route of [APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]) {
+        const requests = listRequests(harness, route);
+        assert.equal(requests.length, Count.One);
+        assert.equal(requests[Count.None].search.get(BRAIN_SUITE.Query.Limit), APP_SUITE.Limit);
+        assert.equal(requests[Count.None].search.has(BRAIN_SUITE.Query.After), false);
+      }
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.One);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, Count.One);
+      const drawerEl = drawerOf(harness);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.Two));
+      assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, Count.One));
+      assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
+      assert.notEqual(reviewCard(drawerEl, EntryId.Current), null);
+      assert.equal(readPillText(harness), BRAIN_SUITE.Text.PillThree);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('sends each row action once, lowers the matching count and the tab pill, reads the Round block again and no list', async () => {
+      for (const actionCase of ActionCases) {
+        const server = createBrainServer();
+        serveLists(server, {
+          proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+          review: [buildEntry(), buildEntry({ id: EntryId.Retired, state: State.Retired })],
+          pending: Count.Two,
+          needsReview: Count.Two,
+        });
+        const harness = await openBrainApp({ server });
+        await showBrainLists(harness);
+        server.status[First] = buildStatus({
+          covered: Count.Two,
+          pending: actionCase.pending,
+          needsReview: actionCase.needsReview,
+        });
+        const drawerEl = drawerOf(harness);
+        const buttonId = `${actionCase.buttonPrefix}${actionCase.rowId}`;
+        await press(drawerEl, buttonId);
+        await waitUntil(() => readById(drawerEl, buttonId) === null);
+        assert.equal(
+          readById(drawerEl, ListId.ProposalsHeading).textContent,
+          formatHeading(ListText.WaitingTitle, actionCase.pending),
+          actionCase.name,
+        );
+        assert.equal(
+          readById(drawerEl, ListId.ReviewHeading).textContent,
+          formatHeading(ListText.ReviewTitle, actionCase.needsReview),
+          actionCase.name,
+        );
+        assert.equal(readPillText(harness), BRAIN_SUITE.Text.PillThree, actionCase.name);
+        await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Two);
+        await settleApp();
+        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Two, actionCase.name);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, Count.Two, actionCase.name);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, Count.One, actionCase.name);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, Count.One, actionCase.name);
+        const posts = listPosts(harness, actionCase.route);
+        assert.equal(posts.length, Count.One, actionCase.name);
+        assert.equal(posts[Count.None].path.endsWith(actionCase.pathEnd), true, actionCase.name);
+        assert.deepEqual(posts[Count.None].body, actionCase.body, actionCase.name);
+        assert.deepEqual(harness.unexpected, [], actionCase.name);
+      }
+    });
+
+    it('sends the typed text with Accept, and on a refusal keeps the row, its box and typed text with the server message, with one request for a double click', async () => {
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+        review: [],
+        pending: Count.Two,
+        needsReview: Count.None,
+      });
+      server.actionRefusal = APP_SUITE.Lists.Refusal;
+      const gate = server.hold((record) => {
+        return record.method === BRAIN_SUITE.Http.Post && APP_SUITE.Route.Accept.test(record.path);
+      });
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      await press(drawerEl, `${ListId.EditPrefix}${ProposalId.First}`);
+      await typeInto(drawerEl, `${ListId.EditTextPrefix}${ProposalId.First}`, ListText.Typed);
+      await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
+      await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
+      await waitUntil(() => listPosts(harness, APP_SUITE.Route.Accept).length === Count.One);
+      assert.equal(readById(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`).textContent, BRAIN_SUITE.Text.Working);
+
+      gate.resolve();
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.First).querySelector(BRAIN_SUITE.Selector.Alert) !== null);
+      const card = proposalCard(drawerEl, ProposalId.First);
+      assert.equal(card.querySelector(BRAIN_SUITE.Selector.Alert).textContent, ListText.Message);
+      assert.equal(readById(drawerEl, `${ListId.EditTextPrefix}${ProposalId.First}`).value, ListText.Typed);
+      assert.equal(readById(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`).textContent, ListLabel.Accept);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.Two));
+      assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
+      await settleApp();
+      const posts = listPosts(harness, APP_SUITE.Route.Accept);
+      assert.equal(posts.length, Count.One);
+      assert.deepEqual(posts[Count.None].body, { text: ListText.Typed });
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.One);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, Count.One);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('accepts all of one character with her on-screen ids, shows the report, reads all four things again, and clears the report on the next click', async () => {
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      const server = createBrainServer();
+      const frostRow = buildProposal({
+        id: ProposalId.Fourth,
+        characterId: Frost.characterId,
+        characterName: Frost.name,
+      });
+      const refusedRow = buildProposal({ id: ProposalId.Second, refusal: ListText.Refusal });
+      serveLists(server, {
+        proposals: [
+          buildProposal({ id: ProposalId.First }),
+          refusedRow,
+          buildProposal({ id: ProposalId.Third }),
+          frostRow,
+        ],
+        review: [buildEntry()],
+        pending: Count.Four,
+        needsReview: Count.One,
+      });
+      server.acceptAllAnswer = APP_SUITE.Lists.AcceptAllAnswer;
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      server.proposals[First] = { [firstKey]: buildCastPage([refusedRow, frostRow], { total: Count.Two }) };
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Two, needsReview: Count.One });
+      const drawerEl = drawerOf(harness);
+
+      await press(drawerEl, `${ListId.AcceptAllPrefix}${Lize.characterId}`);
+      await waitUntil(() => readBlockLines(drawerEl, ListId.ProposalsHeading).includes(APP_SUITE.Lists.ReportText));
+      const posts = listPosts(harness, APP_SUITE.Route.AcceptAll);
+      assert.equal(posts.length, Count.One);
+      assert.deepEqual(posts[Count.None].body, { proposalIds: [ProposalId.First, ProposalId.Third] });
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Proposals).length === Count.Two);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.First) === null);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Two);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, Count.Two);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, Count.Two);
+      assert.equal(proposalCard(drawerEl, ProposalId.Third), null);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.Two));
+      assert.equal(readBlockLines(drawerEl, ListId.ProposalsHeading).includes(APP_SUITE.Lists.ReportText), true);
+
+      await press(drawerEl, `${ListId.DropPrefix}${ProposalId.Fourth}`);
+      assert.equal(readBlockLines(drawerEl, ListId.ProposalsHeading).includes(APP_SUITE.Lists.ReportText), false);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('shows an accept all refusal as the tab error and leaves her rows on screen', async () => {
+      const { Lize } = BRAIN_SUITE.Person;
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+        review: [],
+        pending: Count.Two,
+        needsReview: Count.None,
+      });
+      server.actionRefusal = APP_SUITE.Lists.AcceptAllRefusal;
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      await press(drawerEl, `${ListId.AcceptAllPrefix}${Lize.characterId}`);
+      await waitUntil(() => drawerEl.querySelector(BRAIN_SUITE.Selector.Alert) !== null);
+      assert.equal(drawerEl.querySelector(BRAIN_SUITE.Selector.Alert).textContent, ListText.AcceptAllError);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
+      assert.equal(readById(drawerEl, `${ListId.AcceptAllPrefix}${Lize.characterId}`).disabled, false);
+      await settleApp();
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.One);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('adds the next page of each list on Load more, with the cursor, and Showing follows', async () => {
+      const server = createBrainServer();
+      server.proposals[First] = {
+        [firstKey]: buildCastPage(
+          [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+          { total: Count.Three, nextCursor: Cursor.Proposals },
+        ),
+        [Cursor.Proposals]: buildCastPage([buildProposal({ id: ProposalId.Third })], { total: Count.Three }),
+      };
+      server.review[First] = {
+        [firstKey]: buildCastPage(
+          [buildEntry(), buildEntry({ id: EntryId.Retired })],
+          { total: Count.Three, nextCursor: Cursor.Review },
+        ),
+        [Cursor.Review]: buildCastPage([buildEntry({ id: EntryId.Third })], { total: Count.Three }),
+      };
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Three, needsReview: Count.Three });
+      const gate = server.hold((record) => {
+        return APP_SUITE.Route.Proposals.test(record.path)
+          && record.search.get(BRAIN_SUITE.Query.After) === Cursor.Proposals;
+      });
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      assert.deepEqual(readBlockShowing(drawerEl, ListId.ProposalsHeading), [BRAIN_SUITE.Text.ShowingTwoOfThree]);
+
+      await press(drawerEl, ListId.ProposalsMore);
+      assert.equal(readById(drawerEl, ListId.ProposalsMore).textContent, BRAIN_SUITE.Text.Working);
+      gate.resolve();
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.Third) !== null);
+      await press(drawerEl, ListId.ReviewMore);
+      await waitUntil(() => reviewCard(drawerEl, EntryId.Third) !== null);
+      assert.deepEqual(readBlockShowing(drawerEl, ListId.ProposalsHeading), [BRAIN_SUITE.Text.ShowingThreeOfThree]);
+      assert.deepEqual(readBlockShowing(drawerEl, ListId.ReviewHeading), [BRAIN_SUITE.Text.ShowingThreeOfThree]);
+      assert.equal(readById(drawerEl, ListId.ProposalsMore), null);
+      assert.equal(readById(drawerEl, ListId.ReviewMore), null);
+      const proposalRequests = listRequests(harness, APP_SUITE.Route.Proposals);
+      const reviewRequests = listRequests(harness, APP_SUITE.Route.Review);
+      assert.equal(proposalRequests.length, Count.Two);
+      assert.equal(reviewRequests.length, Count.Two);
+      assert.equal(proposalRequests[Count.One].search.get(BRAIN_SUITE.Query.After), Cursor.Proposals);
+      assert.equal(reviewRequests[Count.One].search.get(BRAIN_SUITE.Query.After), Cursor.Review);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('asks for the next page by itself when the last row on screen leaves, and shows no empty line meanwhile', async () => {
+      const server = createBrainServer();
+      server.proposals[First] = {
+        [firstKey]: buildCastPage(
+          [buildProposal({ id: ProposalId.First })],
+          { total: Count.Two, nextCursor: Cursor.Proposals },
+        ),
+        [Cursor.Proposals]: buildCastPage([buildProposal({ id: ProposalId.Second })], { total: Count.One }),
+      };
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.One });
+      const gate = server.hold((record) => {
+        return APP_SUITE.Route.Proposals.test(record.path)
+          && record.search.get(BRAIN_SUITE.Query.After) === Cursor.Proposals;
+      });
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Proposals).length === Count.Two);
+      assert.equal(proposalCard(drawerEl, ProposalId.First), null);
+      assert.equal(readBlockLines(drawerEl, ListId.ProposalsHeading).includes(ListText.ProposalsEmpty), false);
+      assert.equal(readById(drawerEl, ListId.ProposalsMore).textContent, BRAIN_SUITE.Text.Working);
+
+      gate.resolve();
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.Second) !== null);
+      assert.equal(readById(drawerEl, ListId.ProposalsMore), null);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('shows Loading... in both lists, at zero, until the first answer lands', async () => {
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First })],
+        review: [buildEntry()],
+        pending: Count.One,
+        needsReview: Count.One,
+      });
+      const gate = server.hold((record) => APP_SUITE.Route.Proposals.test(record.path));
+      const harness = await openBrainApp({ server });
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Id);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Proposals).length === Count.One);
+      const drawerEl = drawerOf(harness);
+      assert.deepEqual(readBlockLines(drawerEl, ListId.ProposalsHeading), [ListText.Loading]);
+      assert.deepEqual(readBlockLines(drawerEl, ListId.ReviewHeading), [ListText.Loading]);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.None));
+      assert.equal(listMetaTexts(drawerEl).includes(BRAIN_SUITE.Text.Loading), true);
+
+      gate.resolve();
+      await waitUntil(() => listsAreLoaded(harness));
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.One));
+      assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
+    });
+
+    it('keeps both lists on screen while a round runs and while the Round block loads after it, and reads them again at its end', async () => {
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First })],
+        review: [buildEntry()],
+        pending: Count.One,
+        needsReview: Count.One,
+      });
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      const stream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+      stream.emit(BRAIN_SUITE.SseEvent.Started, APP_SUITE.Data.Started);
+      await waitUntil(() => listMetaTexts(drawerEl).includes(APP_SUITE.Step.Waiting));
+      assert.notEqual(readById(drawerEl, BRAIN_SUITE.Id.Stop), null);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
+      assert.notEqual(reviewCard(drawerEl, EntryId.Current), null);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.One));
+
+      const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
+      stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
+      stream.end();
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Two);
+      assert.equal(listMetaTexts(drawerEl).includes(BRAIN_SUITE.Text.Loading), true);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
+      assert.notEqual(reviewCard(drawerEl, EntryId.Current), null);
+      assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, Count.One));
+
+      gate.resolve();
+      await waitUntil(() => readById(drawerEl, BRAIN_SUITE.Id.RunAll) !== null);
+      await settleApp();
+      assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, Count.Two);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, Count.Two);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('clears both lists and the typed text with a campaign switch, and drops a list answer that lands after it', async () => {
+      const { Vera } = BRAIN_SUITE.Person;
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First })],
+        review: [],
+        pending: Count.One,
+        needsReview: Count.None,
+      });
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.Second, characterId: Vera.characterId, characterName: Vera.name })],
+        review: [buildEntry({ id: EntryId.Third })],
+        pending: Count.One,
+        needsReview: Count.One,
+        campaignId: Second,
+      });
+      const gate = server.hold((record) => {
+        return APP_SUITE.Route.Proposals.test(record.path) && record.path.includes(First);
+      });
+      const harness = await openBrainApp({ server, secondCampaign: true });
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Id);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Proposals).length === Count.One);
+      await harness.app.selectCampaign(Second);
+      await waitUntil(() => listsAreLoaded(harness));
+      const drawerEl = drawerOf(harness);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.Second) !== null);
+
+      gate.resolve();
+      await settleApp();
+      await settleApp();
+      assert.equal(proposalCard(drawerEl, ProposalId.First), null);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.One));
+      assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, Count.One));
+
+      await press(drawerEl, `${ListId.EditPrefix}${ProposalId.Second}`);
+      await typeInto(drawerEl, `${ListId.EditTextPrefix}${ProposalId.Second}`, ListText.Typed);
+      await harness.app.selectCampaign(First);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.First) !== null);
+      assert.equal(proposalCard(drawerEl, ProposalId.Second), null);
+      await harness.app.selectCampaign(Second);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.Second) !== null);
+      assert.equal(readById(drawerEl, `${ListId.EditTextPrefix}${ProposalId.Second}`), null);
+      assert.equal(readById(drawerEl, `${ListId.EditPrefix}${ProposalId.Second}`).textContent, ListLabel.Edit);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('changes nothing on screen when a row action is answered after a campaign switch', async () => {
+      const { Vera } = BRAIN_SUITE.Person;
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First })],
+        review: [],
+        pending: Count.One,
+        needsReview: Count.None,
+      });
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.Second, characterId: Vera.characterId, characterName: Vera.name })],
+        review: [],
+        pending: Count.One,
+        needsReview: Count.None,
+        campaignId: Second,
+      });
+      const gate = server.hold((record) => {
+        return record.method === BRAIN_SUITE.Http.Post && APP_SUITE.Route.Accept.test(record.path);
+      });
+      const harness = await openBrainApp({ server, secondCampaign: true });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
+      await waitUntil(() => listPosts(harness, APP_SUITE.Route.Accept).length === Count.One);
+      await harness.app.selectCampaign(Second);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.Second) !== null);
+      await waitUntil(() => listsAreLoaded(harness));
+      await settleApp();
+      const requestsBefore = harness.requests.length;
+      const pillBefore = readPillText(harness);
+
+      gate.resolve();
+      await settleApp();
+      await settleApp();
+      assert.equal(harness.requests.length, requestsBefore);
+      assert.equal(readPillText(harness), pillBefore);
+      assert.equal(readPillText(harness), BRAIN_SUITE.Lists.Text.PillOne);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.One));
+      assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
+      assert.equal(proposalCard(drawerEl, ProposalId.First), null);
+      assert.deepEqual(harness.unexpected, []);
+    });
   });
 });
 
@@ -14161,6 +15701,8 @@ const SoloUiSuite = Object.freeze({
     MemorySuffix: '/memory',
     BrainSuffix: '/brain',
     BrainCharactersSuffix: '/brain/characters',
+    BrainProposalsSuffix: '/brain/proposals',
+    BrainReviewSuffix: '/brain/review',
   }),
   RoutePattern: Object.freeze({
     EnsembleOnly: /\/api\/campaigns\/[^/]+\/(?:memory|findings|brain)/,
@@ -14940,6 +16482,18 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         if (
           record.method === SoloUiSuite.Method.Get &&
           record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.BrainCharactersSuffix}`
+        ) {
+          return { status: SoloUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.BrainProposalsSuffix}`
+        ) {
+          return { status: SoloUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        if (
+          record.method === SoloUiSuite.Method.Get &&
+          record.path === `${SoloUiSuite.Route.CampaignsBase}/${SoloUiSuite.CampaignId.Ensemble}${SoloUiSuite.Route.BrainReviewSuffix}`
         ) {
           return { status: SoloUiSuite.Status.Ok, body: buildPage([]) };
         }

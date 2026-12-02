@@ -715,6 +715,7 @@ export class InspectorDrawer {
   setBrainStatus(status) {
     const waitingBefore = this.#brainWaiting;
     this.#brainWaiting = status.pending + status.needsReview;
+    this.#brainTab.setWaitingCounts({ pending: status.pending, needsReview: status.needsReview });
     this.#brainTab.setStatus(status);
     if (this.#activeTab !== InspectorDrawer.#BrainTabId && waitingBefore !== this.#brainWaiting) {
       this.#renderKeepingFocus();
@@ -728,6 +729,24 @@ export class InspectorDrawer {
    */
   setBrainCharactersPage(page, options) {
     this.#brainTab.setCharactersPage(page, options);
+  }
+
+  /**
+   * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
+   * @param {{append: boolean}} options
+   * @returns {void}
+   */
+  setBrainProposalsPage(page, options) {
+    this.#brainTab.setProposalsPage(page, options);
+  }
+
+  /**
+   * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
+   * @param {{append: boolean}} options
+   * @returns {void}
+   */
+  setBrainReviewPage(page, options) {
+    this.#brainTab.setReviewPage(page, options);
   }
 
   /**

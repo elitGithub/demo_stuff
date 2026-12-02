@@ -990,6 +990,18 @@ export class LorebookSection {
   }
 
   /**
+   * @param {string} kind
+   * @param {string | null} aboutName
+   * @returns {string}
+   */
+  static kindLabel(kind, aboutName) {
+    const { Text, Kinds, KindValue } = LorebookSection.#Parts;
+    return kind === KindValue.Relationship
+      ? `${Text.RelationshipPrefix}${aboutName}`
+      : Kinds.find((candidate) => candidate.value === kind).label;
+  }
+
+  /**
    * @param {number} value
    * @returns {string}
    */
@@ -1097,7 +1109,7 @@ export class LorebookSection {
    * @returns {HTMLElement}
    */
   #buildRow(entry, { isRetired }) {
-    const { Text, Css, Ids, Kinds, KindValue, Variant, ListKey, RowAction } = LorebookSection.#Parts;
+    const { Text, Css, Ids, KindValue, Variant, ListKey, RowAction } = LorebookSection.#Parts;
     const row = this.#documentRef.createElement('div');
     row.className = Css.Entry;
 
@@ -1105,9 +1117,7 @@ export class LorebookSection {
     head.className = Css.EntryHead;
     const title = this.#documentRef.createElement('span');
     title.className = Css.EntryTitle;
-    title.textContent = entry.kind === KindValue.Relationship
-      ? `${Text.RelationshipPrefix}${entry.aboutName}`
-      : Kinds.find((kind) => kind.value === entry.kind).label;
+    title.textContent = LorebookSection.kindLabel(entry.kind, entry.aboutName);
     const pills = this.#documentRef.createElement('div');
     pills.className = Css.Pills;
     const authorPill = this.#documentRef.createElement('span');

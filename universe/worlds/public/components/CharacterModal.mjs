@@ -132,6 +132,16 @@ export class CharacterModal {
   }
 
   /**
+   * @param {string} name
+   * @returns {string}
+   */
+  static fieldLabel(name) {
+    return CharacterModal.#CardSections
+      .flatMap((section) => section.fields)
+      .find((field) => field.name === name).label;
+  }
+
+  /**
    * @param {{character?: object | null, campaignId?: string | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string, onRefreshModels?: (() => Promise<void>) | null}} [options]
    * @returns {void}
    */

@@ -1,3 +1,6 @@
+import { CharacterModal } from './CharacterModal.mjs';
+import { LorebookSection } from './LorebookSection.mjs';
+
 export class BrainTab {
   static #Count = Object.freeze({ None: 0, One: 1 });
   static #Empty = '';
@@ -13,6 +16,14 @@ export class BrainTab {
   static #ClickEvent = 'click';
   static #ButtonType = 'button';
   static #ClassSeparator = ' ';
+  static #Tag = Object.freeze({ Input: 'input', Textarea: 'textarea' });
+  static #InputEvent = 'input';
+  static #TextType = 'text';
+  static #ForAttribute = 'for';
+  static #TabIndexAttribute = 'tabindex';
+  static #TabIndexProgrammatic = '-1';
+  static #AriaRequired = 'aria-required';
+  static #AriaHidden = 'aria-hidden';
   static #EmptyPage = Object.freeze({ items: Object.freeze([]), total: 0, nextCursor: null });
 
   static #Months = Object.freeze([
@@ -39,6 +50,20 @@ export class BrainTab {
     RunPrefix: 'brain-run-',
     SummariesPrefix: 'brain-summaries-',
     SummariesMorePrefix: 'brain-summaries-more-',
+    ProposalsHeading: 'brain-proposals-heading',
+    ReviewHeading: 'brain-review-heading',
+    ProposalsMore: 'brain-proposals-more',
+    ReviewMore: 'brain-review-more',
+    ProposalPrefix: 'brain-proposal-',
+    ReviewPrefix: 'brain-review-',
+    AcceptAllPrefix: 'brain-accept-all-',
+    EditPrefix: 'brain-edit-',
+    EditTextPrefix: 'brain-edit-text-',
+    DropPrefix: 'brain-drop-',
+    AcceptPrefix: 'brain-accept-',
+    RemovePrefix: 'brain-remove-',
+    RestorePrefix: 'brain-restore-',
+    KeepPrefix: 'brain-keep-',
   });
 
   static #Css = Object.freeze({
@@ -59,6 +84,13 @@ export class BrainTab {
     Button: 'btn',
     Compact: 'btn-compact',
     Loading: 'is-loading',
+    ListBlock: 'brain-list',
+    RowText: 'brain-proposal-text',
+    ListLine: 'brain-list-line',
+    EditBox: 'brain-edit-box',
+    FieldLabel: 'field-label',
+    FieldControl: 'field-control',
+    RequiredMarker: 'required-marker',
   });
 
   static #Variant = Object.freeze({
@@ -89,7 +121,41 @@ export class BrainTab {
     Summarised: 'summarised',
     LeftOut: 'left out',
     CutOff: 'answer cut off',
+    WaitingTitle: 'Waiting for your approval',
+    ReviewTitle: 'Needs review',
+    ProposalsEmpty: 'Nothing waits for your approval.',
+    ReviewEmpty: 'Nothing needs review.',
+    ChangedTurn: 'Based on a turn that has since changed.',
+    AcceptAll: 'Accept all',
+    FinishEdit: 'Finish or cancel the open edit first.',
+    Edit: 'Edit',
+    Cancel: 'Cancel',
+    Drop: 'Drop',
+    Accept: 'Accept',
+    Remove: 'Remove',
+    Restore: 'Restore',
+    Keep: 'Keep',
+    EditLabel: 'Text',
+    RequiredMarker: '*',
   });
+
+  static #Action = Object.freeze({
+    Add: 'add',
+    Replace: 'replace',
+    Retire: 'retire',
+    Field: 'field',
+  });
+
+  static #HeadPrefix = Object.freeze({
+    [BrainTab.#Action.Add]: 'New: ',
+    [BrainTab.#Action.Replace]: 'Change: ',
+    [BrainTab.#Action.Retire]: 'Retire: ',
+    [BrainTab.#Action.Field]: 'Card: ',
+  });
+
+  static #EntryState = Object.freeze({ Current: 'current', Retired: 'retired' });
+
+  static #ListKey = Object.freeze({ Proposals: 'proposals', Review: 'review' });
 
   static #Noun = Object.freeze({
     NewTurn: Object.freeze({ one: 'new turn', many: 'new turns' }),
@@ -125,6 +191,47 @@ export class BrainTab {
     Run: 'onRunBrainRound',
     Stop: 'onStopBrainRound',
     LoadSummaries: 'onLoadBrainSummaries',
+    LoadMoreProposals: 'onLoadMoreBrainProposals',
+    LoadMoreReview: 'onLoadMoreBrainReview',
+    AcceptProposal: 'onAcceptBrainProposal',
+    DropProposal: 'onDropBrainProposal',
+    AcceptAllProposals: 'onAcceptAllBrainProposals',
+    Keep: 'onKeepEntry',
+    Remove: 'onRemoveEntry',
+    Restore: 'onRestoreEntry',
+  });
+
+  static #Lists = Object.freeze({
+    [BrainTab.#ListKey.Proposals]: Object.freeze({
+      title: BrainTab.#Text.WaitingTitle,
+      headingId: BrainTab.#Ids.ProposalsHeading,
+      moreId: BrainTab.#Ids.ProposalsMore,
+      rowPrefix: BrainTab.#Ids.ProposalPrefix,
+      emptyText: BrainTab.#Text.ProposalsEmpty,
+      loadMoreCallback: BrainTab.#Callback.LoadMoreProposals,
+      /**
+       * @param {{id: string, refusal: string | null}} item
+       * @returns {string}
+       */
+      mainButtonId: (item) => {
+        return item.refusal === null
+          ? `${BrainTab.#Ids.AcceptPrefix}${item.id}`
+          : `${BrainTab.#Ids.DropPrefix}${item.id}`;
+      },
+    }),
+    [BrainTab.#ListKey.Review]: Object.freeze({
+      title: BrainTab.#Text.ReviewTitle,
+      headingId: BrainTab.#Ids.ReviewHeading,
+      moreId: BrainTab.#Ids.ReviewMore,
+      rowPrefix: BrainTab.#Ids.ReviewPrefix,
+      emptyText: BrainTab.#Text.ReviewEmpty,
+      loadMoreCallback: BrainTab.#Callback.LoadMoreReview,
+      /**
+       * @param {{id: string}} item
+       * @returns {string}
+       */
+      mainButtonId: (item) => `${BrainTab.#Ids.KeepPrefix}${item.id}`,
+    }),
   });
 
   static #Errors = Object.freeze({
@@ -205,6 +312,37 @@ export class BrainTab {
      */
     lastRoundLine: (text) => `Last round: ${text}`,
     /**
+     * @param {string} title
+     * @param {number} count
+     * @returns {string}
+     */
+    heading: (title, count) => `${title} (${BrainTab.#Format.number(count)})`,
+    /**
+     * @param {string} text
+     * @returns {string}
+     */
+    was: (text) => `was: ${text}`,
+    /**
+     * @param {string} text
+     * @returns {string}
+     */
+    now: (text) => `now: ${text}`,
+    /**
+     * @param {number} accepted
+     * @param {number} skipped
+     * @returns {string}
+     */
+    acceptAllReport: (accepted, skipped) => {
+      return `${BrainTab.#Format.number(accepted)} accepted, ${BrainTab.#Format.number(skipped)} could not be applied.`;
+    },
+    /**
+     * @param {string} characterName
+     * @param {string} kindText
+     * @param {string} text
+     * @returns {string}
+     */
+    reviewLine: (characterName, kindText, text) => `${characterName}, ${kindText}: ${text}`,
+    /**
      * @param {string} date
      * @param {string} characters
      * @param {string} proposals
@@ -283,6 +421,11 @@ export class BrainTab {
     Callback: BrainTab.#Callback,
     Errors: BrainTab.#Errors,
     Separator: BrainTab.#Separator,
+    Action: BrainTab.#Action,
+    HeadPrefix: BrainTab.#HeadPrefix,
+    EntryState: BrainTab.#EntryState,
+    ListKey: BrainTab.#ListKey,
+    Lists: BrainTab.#Lists,
   });
 
   #documentRef;
@@ -299,6 +442,10 @@ export class BrainTab {
   #error = BrainTab.#Empty;
   #loadPending = false;
   #element = null;
+  #lists = BrainTab.#blankLists();
+  #edits = new Map();
+  #report = null;
+  #reportError = BrainTab.#Empty;
 
   /**
    * @param {{documentRef: Document | null, callbacks: Record<string, Function>, requestRender: (focusId?: string) => void}} options
@@ -341,7 +488,45 @@ export class BrainTab {
     this.#lines = [];
     this.#error = BrainTab.#Empty;
     this.#loadPending = false;
+    this.#lists = BrainTab.#blankLists();
+    this.#edits = new Map();
+    this.#report = null;
+    this.#reportError = BrainTab.#Empty;
     this.#requestRender();
+  }
+
+  /**
+   * @param {{pending: number, needsReview: number}} counts
+   * @returns {void}
+   */
+  setWaitingCounts({ pending, needsReview }) {
+    const { ListKey } = BrainTab.#Parts;
+    this.#lists[ListKey.Proposals].waiting = pending;
+    this.#lists[ListKey.Review].waiting = needsReview;
+    this.#requestRender();
+  }
+
+  /**
+   * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
+   * @param {{append: boolean}} options
+   * @returns {void}
+   */
+  setProposalsPage(page, { append }) {
+    for (const item of page.items) {
+      if (item.refusal !== null) {
+        this.#edits.delete(item.id);
+      }
+    }
+    this.#setPage(BrainTab.#ListKey.Proposals, page, append);
+  }
+
+  /**
+   * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
+   * @param {{append: boolean}} options
+   * @returns {void}
+   */
+  setReviewPage(page, { append }) {
+    this.#setPage(BrainTab.#ListKey.Review, page, append);
   }
 
   /**
@@ -489,6 +674,9 @@ export class BrainTab {
     for (const entry of this.#summaries.values()) {
       entry.busy = false;
     }
+    for (const list of Object.values(this.#lists)) {
+      list.moreBusy = false;
+    }
     this.#requestRender();
   }
 
@@ -534,6 +722,7 @@ export class BrainTab {
         }),
       );
       section.append(stopRow);
+      this.#appendLists(section);
       return section;
     }
 
@@ -553,6 +742,7 @@ export class BrainTab {
       } else {
         section.append(this.#buildMeta(Text.Loading));
       }
+      this.#appendLists(section);
       return section;
     }
 
@@ -794,18 +984,457 @@ export class BrainTab {
       }
       section.append(this.#buildMeta(BrainTab.#Format.lastRoundLine(roundText)));
     }
+    this.#appendLists(section);
     return section;
+  }
+
+  /**
+   * @returns {Record<string, {items: Array<object>, nextCursor: string | null, loaded: boolean, moreBusy: boolean, waiting: number, rows: Map<string, {busyId: string | null, message: string}>}>}
+   */
+  static #blankLists() {
+    return Object.fromEntries(
+      Object.values(BrainTab.#ListKey).map((key) => [
+        key,
+        {
+          items: [],
+          nextCursor: null,
+          loaded: false,
+          moreBusy: false,
+          waiting: BrainTab.#Count.None,
+          rows: new Map(),
+        },
+      ]),
+    );
+  }
+
+  /**
+   * @param {string} key
+   * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
+   * @param {boolean} append
+   * @returns {void}
+   */
+  #setPage(key, page, append) {
+    const list = this.#lists[key];
+    list.items = append ? [...list.items, ...page.items] : [...page.items];
+    list.nextCursor = page.nextCursor;
+    list.loaded = true;
+    list.moreBusy = false;
+    for (const item of page.items) {
+      if (!list.rows.has(item.id)) {
+        list.rows.set(item.id, { busyId: null, message: BrainTab.#Empty });
+      }
+    }
+    this.#requestRender();
   }
 
   /**
    * @param {string} callbackName
    * @param {...unknown} callbackArgs
-   * @returns {void}
+   * @returns {unknown}
    */
   #invoke(callbackName, ...callbackArgs) {
     if (typeof this.#callbacks[callbackName] === 'function') {
-      void this.#callbacks[callbackName](...callbackArgs);
+      return this.#callbacks[callbackName](...callbackArgs);
     }
+    return undefined;
+  }
+
+  /**
+   * @returns {void}
+   */
+  #clearNotices() {
+    this.#report = null;
+    this.#reportError = BrainTab.#Empty;
+    this.#error = BrainTab.#Empty;
+  }
+
+  /**
+   * @param {HTMLElement} section
+   * @returns {void}
+   */
+  #appendLists(section) {
+    const { ListKey } = BrainTab.#Parts;
+    section.append(this.#buildList(ListKey.Proposals), this.#buildList(ListKey.Review));
+  }
+
+  /**
+   * @param {string} key
+   * @param {string} focusId
+   * @returns {void}
+   */
+  #loadMore(key, focusId) {
+    const list = this.#lists[key];
+    list.moreBusy = true;
+    this.#requestRender(focusId);
+    this.#invoke(BrainTab.#Lists[key].loadMoreCallback, list.nextCursor);
+  }
+
+  /**
+   * @param {string} key
+   * @param {Array<string>} rowIds
+   * @param {string} buttonId
+   * @param {string} callbackName
+   * @param {...unknown} callbackArgs
+   * @returns {Promise<{failure: string | null, result: unknown} | null>}
+   */
+  async #runRowAction(key, rowIds, buttonId, callbackName, ...callbackArgs) {
+    const list = this.#lists[key];
+    if (rowIds.some((rowId) => list.rows.get(rowId).busyId !== null)) {
+      return null;
+    }
+    this.#clearNotices();
+    for (const rowId of rowIds) {
+      const row = list.rows.get(rowId);
+      row.busyId = buttonId;
+      row.message = BrainTab.#Empty;
+    }
+    this.#requestRender(BrainTab.#Empty);
+    let failure = null;
+    let result = null;
+    try {
+      result = await this.#invoke(callbackName, ...callbackArgs);
+    } catch (rejection) {
+      failure = rejection.message;
+    }
+    if (this.#lists[key] !== list) {
+      return null;
+    }
+    for (const rowId of rowIds) {
+      list.rows.get(rowId).busyId = null;
+    }
+    return { failure, result };
+  }
+
+  /**
+   * @param {string} key
+   * @param {string} itemId
+   * @param {string} buttonId
+   * @param {string} callbackName
+   * @param {...unknown} callbackArgs
+   * @returns {Promise<void>}
+   */
+  async #actOnRow(key, itemId, buttonId, callbackName, ...callbackArgs) {
+    const { Count, Callback, Action, ListKey } = BrainTab.#Parts;
+    const config = BrainTab.#Lists[key];
+    const list = this.#lists[key];
+    const outcome = await this.#runRowAction(key, [itemId], buttonId, callbackName, ...callbackArgs);
+    if (outcome === null) {
+      return;
+    }
+    if (outcome.failure !== null) {
+      list.rows.get(itemId).message = outcome.failure;
+      this.#requestRender(BrainTab.#Empty);
+      return;
+    }
+    const index = list.items.findIndex((item) => item.id === itemId);
+    const rowElement = this.#element.querySelector(`#${config.rowPrefix}${itemId}`);
+    const focused = this.#documentRef.activeElement;
+    const focusFollows = focused === null
+      || focused === this.#documentRef.body
+      || (rowElement !== null && rowElement.contains(focused));
+    const actedItem = list.items[index];
+    if (
+      callbackName === Callback.AcceptProposal
+      && (actedItem.action === Action.Replace || actedItem.action === Action.Retire)
+    ) {
+      const reviewList = this.#lists[ListKey.Review];
+      reviewList.items = reviewList.items.filter((item) => item.id !== actedItem.entryId);
+      reviewList.rows.delete(actedItem.entryId);
+    }
+    list.items = list.items.filter((item) => item.id !== itemId);
+    list.rows.delete(itemId);
+    this.#edits.delete(itemId);
+    const target = list.items[index] ?? list.items[index - Count.One];
+    let focusId = BrainTab.#Empty;
+    if (focusFollows) {
+      focusId = target === undefined ? config.headingId : config.mainButtonId(target);
+    }
+    const needsNextPage = list.items.length === Count.None && list.nextCursor !== null && !list.moreBusy;
+    if (needsNextPage) {
+      this.#loadMore(key, focusId);
+    } else {
+      this.#requestRender(focusId);
+    }
+  }
+
+  /**
+   * @param {string} key
+   * @returns {HTMLElement}
+   */
+  #buildList(key) {
+    const { Text, Css, Ids, Variant, Count, Callback, Action, HeadPrefix, EntryState, ListKey, Lists } = BrainTab.#Parts;
+    const config = Lists[key];
+    const list = this.#lists[key];
+    const isProposals = key === ListKey.Proposals;
+    const block = this.#documentRef.createElement('div');
+    block.className = Css.ListBlock;
+    const heading = this.#documentRef.createElement('h3');
+    heading.id = config.headingId;
+    heading.className = Css.Title;
+    heading.setAttribute(BrainTab.#TabIndexAttribute, BrainTab.#TabIndexProgrammatic);
+    heading.textContent = BrainTab.#Format.heading(config.title, list.waiting);
+    block.append(heading);
+    if (isProposals && this.#report !== null) {
+      block.append(
+        this.#buildText(
+          BrainTab.#Format.acceptAllReport(this.#report.accepted, this.#report.skipped),
+          Css.ListLine,
+        ),
+      );
+    }
+    if (isProposals && this.#reportError.length > Count.None) {
+      block.append(this.#buildAlert(this.#reportError, Css.AlertDanger, true));
+    }
+    if (!list.loaded) {
+      block.append(this.#buildText(Text.Working, Css.ListLine));
+      return block;
+    }
+
+    const groups = [];
+    for (const item of list.items) {
+      const lastGroup = groups.at(-Count.One);
+      if (isProposals && lastGroup !== undefined && lastGroup.characterId === item.characterId) {
+        lastGroup.items.push(item);
+      } else {
+        groups.push({ characterId: item.characterId, items: [item] });
+      }
+    }
+
+    const cards = this.#documentRef.createElement('div');
+    cards.className = Css.List;
+    for (const group of groups) {
+      if (isProposals) {
+        const acceptAllId = `${Ids.AcceptAllPrefix}${group.characterId}`;
+        const busyIds = group.items.map((item) => list.rows.get(item.id).busyId);
+        const hasOpenEdit = group.items.some((item) => this.#edits.has(item.id));
+        const groupHead = this.#documentRef.createElement('div');
+        groupHead.className = Css.CardRow;
+        const groupName = this.#documentRef.createElement('span');
+        groupName.className = Css.CardTitle;
+        groupName.textContent = group.items[Count.None].characterName;
+        groupHead.append(groupName);
+        if (group.items.some((item) => item.refusal === null)) {
+          if (hasOpenEdit) {
+            groupHead.append(this.#buildText(Text.FinishEdit, Css.ListLine));
+          }
+          groupHead.append(
+            this.#buildButton(Text.AcceptAll, {
+              id: acceptAllId,
+              compact: true,
+              busy: busyIds.includes(acceptAllId),
+              disabled: hasOpenEdit || busyIds.some((busyId) => busyId !== null),
+              onClick: async () => {
+                const rowIds = group.items.filter((item) => item.refusal === null).map((item) => item.id);
+                const outcome = await this.#runRowAction(
+                  key,
+                  rowIds,
+                  acceptAllId,
+                  Callback.AcceptAllProposals,
+                  rowIds,
+                );
+                if (outcome === null) {
+                  return;
+                }
+                if (outcome.failure === null) {
+                  this.#report = outcome.result;
+                } else {
+                  this.#reportError = outcome.failure;
+                }
+                this.#requestRender(BrainTab.#Empty);
+              },
+            }),
+          );
+        }
+        cards.append(groupHead);
+      }
+      for (const item of group.items) {
+        const row = list.rows.get(item.id);
+        const isRowBusy = row.busyId !== null;
+        const card = this.#documentRef.createElement('div');
+        card.id = `${config.rowPrefix}${item.id}`;
+        card.className = Css.Card;
+        const actions = this.#documentRef.createElement('div');
+        actions.className = Css.Actions;
+        if (isProposals) {
+          const kindText = item.action === Action.Field
+            ? CharacterModal.fieldLabel(item.field)
+            : LorebookSection.kindLabel(item.kind, item.aboutName);
+          const head = this.#documentRef.createElement('div');
+          head.className = Css.CardTitle;
+          head.textContent = `${HeadPrefix[item.action]}${kindText}`;
+          card.append(head);
+          const isEditing = this.#edits.has(item.id);
+          const isReplace = item.action === Action.Replace;
+          const boxId = `${Ids.EditTextPrefix}${item.id}`;
+          if (isReplace) {
+            card.append(this.#buildText(BrainTab.#Format.was(item.currentText), Css.RowText));
+          }
+          if (isEditing) {
+            const field = this.#documentRef.createElement('div');
+            field.className = Css.EditBox;
+            const label = this.#documentRef.createElement('label');
+            label.className = Css.FieldLabel;
+            label.setAttribute(BrainTab.#ForAttribute, boxId);
+            label.append(this.#documentRef.createTextNode(Text.EditLabel));
+            const marker = this.#documentRef.createElement('span');
+            marker.className = Css.RequiredMarker;
+            marker.setAttribute(BrainTab.#AriaHidden, BrainTab.#AriaTrue);
+            marker.textContent = Text.RequiredMarker;
+            label.append(marker);
+            const box = this.#documentRef.createElement(item.action === Action.Field ? BrainTab.#Tag.Textarea : BrainTab.#Tag.Input);
+            box.id = boxId;
+            box.className = Css.FieldControl;
+            if (item.action !== Action.Field) {
+              box.type = BrainTab.#TextType;
+            }
+            box.value = this.#edits.get(item.id);
+            box.disabled = isRowBusy;
+            box.setAttribute(BrainTab.#AriaRequired, BrainTab.#AriaTrue);
+            box.addEventListener(BrainTab.#InputEvent, () => {
+              this.#edits.set(item.id, box.value);
+            });
+            field.append(label, box);
+            card.append(field);
+          } else if (isReplace) {
+            card.append(this.#buildText(BrainTab.#Format.now(item.text), Css.RowText));
+          } else {
+            card.append(
+              this.#buildText(item.action === Action.Retire ? item.currentText : item.text, Css.RowText),
+            );
+          }
+          if (item.basedOnChangedTurn) {
+            card.append(this.#buildText(Text.ChangedTurn, Css.ListLine));
+          }
+          if (item.refusal !== null) {
+            card.append(this.#buildText(item.refusal, Css.ListLine));
+          } else if (item.action !== Action.Retire) {
+            const editId = `${Ids.EditPrefix}${item.id}`;
+            actions.append(
+              this.#buildButton(isEditing ? Text.Cancel : Text.Edit, {
+                id: editId,
+                compact: true,
+                disabled: isRowBusy,
+                onClick: () => {
+                  this.#clearNotices();
+                  if (isEditing) {
+                    this.#edits.delete(item.id);
+                    this.#requestRender(editId);
+                  } else {
+                    this.#edits.set(item.id, item.text);
+                    this.#requestRender(BrainTab.#Empty);
+                    this.#element.querySelector(`#${boxId}`).focus();
+                  }
+                },
+              }),
+            );
+          }
+          const dropId = `${Ids.DropPrefix}${item.id}`;
+          actions.append(
+            this.#buildButton(Text.Drop, {
+              id: dropId,
+              compact: true,
+              busy: row.busyId === dropId,
+              disabled: isRowBusy,
+              onClick: () => {
+                this.#actOnRow(key, item.id, dropId, Callback.DropProposal, item.id);
+              },
+            }),
+          );
+          if (item.refusal === null) {
+            const acceptId = `${Ids.AcceptPrefix}${item.id}`;
+            actions.append(
+              this.#buildButton(Text.Accept, {
+                id: acceptId,
+                variant: Variant.Primary,
+                compact: true,
+                busy: row.busyId === acceptId,
+                disabled: isRowBusy,
+                onClick: () => {
+                  this.#actOnRow(key, item.id, acceptId, Callback.AcceptProposal, item.id, this.#edits.get(item.id) ?? null);
+                },
+              }),
+            );
+          }
+        } else {
+          const kindText = LorebookSection.kindLabel(item.kind, item.aboutName);
+          card.append(
+            this.#buildText(BrainTab.#Format.reviewLine(item.characterName, kindText, item.text), Css.RowText),
+          );
+          card.append(this.#buildText(Text.ChangedTurn, Css.ListLine));
+          const isCurrent = item.state === EntryState.Current;
+          const secondId = `${isCurrent ? Ids.RemovePrefix : Ids.RestorePrefix}${item.id}`;
+          const keepId = `${Ids.KeepPrefix}${item.id}`;
+          actions.append(
+            this.#buildButton(isCurrent ? Text.Remove : Text.Restore, {
+              id: secondId,
+              compact: true,
+              busy: row.busyId === secondId,
+              disabled: isRowBusy,
+              onClick: () => {
+                this.#actOnRow(
+                  key,
+                  item.id,
+                  secondId,
+                  isCurrent ? Callback.Remove : Callback.Restore,
+                  item.characterId,
+                  item.id,
+                );
+              },
+            }),
+            this.#buildButton(Text.Keep, {
+              id: keepId,
+              variant: Variant.Primary,
+              compact: true,
+              busy: row.busyId === keepId,
+              disabled: isRowBusy,
+              onClick: () => {
+                this.#actOnRow(key, item.id, keepId, Callback.Keep, item.characterId, item.id);
+              },
+            }),
+          );
+        }
+        card.append(actions);
+        if (row.message.length > Count.None) {
+          card.append(this.#buildAlert(row.message, Css.AlertDanger, true));
+        }
+        cards.append(card);
+      }
+    }
+    block.append(cards);
+
+    if (list.items.length === Count.None && list.nextCursor === null) {
+      block.append(this.#buildText(config.emptyText, Css.ListLine));
+    } else {
+      block.append(
+        this.#buildPager({
+          shown: list.items.length,
+          total: list.waiting,
+          hasMore: list.nextCursor !== null,
+          busy: list.moreBusy,
+          buttonId: config.moreId,
+          onLoadMore: () => {
+            if (list.moreBusy) {
+              return;
+            }
+            this.#clearNotices();
+            this.#loadMore(key, BrainTab.#Empty);
+          },
+        }),
+      );
+    }
+    return block;
+  }
+
+  /**
+   * @param {string} text
+   * @param {string} cssClass
+   * @returns {HTMLElement}
+   */
+  #buildText(text, cssClass) {
+    const line = this.#documentRef.createElement('div');
+    line.className = cssClass;
+    line.textContent = text;
+    return line;
   }
 
   /**

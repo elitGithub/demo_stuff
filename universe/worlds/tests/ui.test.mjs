@@ -1325,6 +1325,16 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.beat-action',
       '.beat-thoughts-toggle',
       '.beat-thoughts',
+      '.composer-suggestions',
+      '.composer-suggestion-chip',
+      '.composer-preview',
+      '.composer-preview.is-loading',
+      '.composer-preview.is-danger',
+      '.composer-preview-status',
+      '.composer-preview-list',
+      '.composer-preview-item',
+      '.composer-preview-speaker',
+      '.composer-preview-text',
       '.scene-style-meta',
       '.scene-style-status',
       '.settings-styles-section',
@@ -1526,11 +1536,125 @@ describe('WorldsApi SSE stream parser and CSRF enforcement', () => {
   });
 });
 
+const ComposerUiSuite = Object.freeze({
+  Selector: Object.freeze({
+    ChatView: '#chat-view',
+    ComposerBar: '#composer-bar',
+    NarrationToggle: '#composer-narration-toggle',
+    NarrationInput: '#composer-narration-input',
+    TextInput: '#composer-text-input',
+    Preview: '#composer-preview',
+    PreviewItem: '.composer-preview-item',
+    PreviewSpeaker: '.composer-preview-speaker',
+    TurnStreaming: '.turn-streaming',
+    TurnCard: '.turn-card',
+    BeatSpeaker: '.beat-speaker',
+    BeatText: '.beat-text',
+    BeatAction: '.beat-action',
+    BeatNarration: '.beat-narration',
+    TagPill: '.tag-pill',
+    Script: 'script',
+    Underline: 'u',
+    Bold: 'b',
+    Button: 'button',
+  }),
+  Class: Object.freeze({
+    IsHidden: 'is-hidden',
+    IsLoading: 'is-loading',
+    IsDanger: 'is-danger',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+  }),
+  Mode: Object.freeze({
+    Normal: 'normal',
+    Encounter: 'encounter',
+  }),
+  SpeakerType: Object.freeze({
+    Player: 'player',
+  }),
+  Label: Object.freeze({
+    Send: 'Send',
+    Stop: 'Stop',
+    Encounter: 'Encounter',
+    Narrator: 'Narrator',
+    NarrationPreview: 'Narration',
+    Frost: 'Frost',
+    Lize: 'Lize',
+    Viola: 'Viola',
+    Bartender: 'Bartender',
+    WalkOnBartender: 'Walk-on: Bartender',
+    AwayViola: 'Viola (away)',
+    NarratorModeBadge: 'Narrator mode',
+    PreviewLoading: 'Previewing beats...',
+    TurnStoppedNotice: 'Turn stopped. No changes were committed.',
+    PlaceholderAtColon: '@:',
+    PlaceholderAtName: '@Name:',
+  }),
+  Fixture: Object.freeze({
+    FrostId: 'char-frost',
+    LizeId: 'char-lize',
+    ViolaId: 'char-viola',
+    MultiBeatInput: '@: Rain falls.\nHello.\n@Lize: Careful.\n@Viola: Far away.\n@Bartender: Pouring.',
+    BeatNarrationText: 'Rain falls.',
+    BeatPlayerAsterisks: 'I *wave* hello.',
+    BeatLizeText: 'Careful.',
+    BeatViolaText: 'Far away.',
+    BeatBartenderText: 'Pouring.',
+    LiteralTagText: 'I look at her. <narration>Her hair is dyed black.</narration>',
+    EncounterLiteralText: '*(Encounter)*',
+    XssBoldName: '<b>Bartender</b>',
+    XssUnderlineScript: '<u data-probe="1">underlined</u> <script>alert(1)</script>',
+    XssBoldText: '<b>bold</b>',
+    XssScript: '<script>alert(1)</script>',
+    PreviewInputFive: '@: Rain.\nHi.\n@Lize: Hey.\n@Bartender: <script>alert(1)</script>\n@Viola: Away.',
+    PreviewShortRain: 'Rain.',
+    PreviewShortHi: 'Hi.',
+    PreviewShortHey: 'Hey.',
+    PreviewShortAway: 'Away.',
+    DifferentText: 'Different text',
+    FirstDraft: 'First draft',
+    SecondDraft: 'Second draft',
+    SecondBeatText: 'Second beat',
+    StaleFirstBeatText: 'Stale first beat',
+    SendImmediateText: 'Send immediately before preview',
+    AmbiguousInput: '@Vi: Hello',
+    AmbiguousPrefix: 'Ambiguous speaker "Vi"',
+    AmbiguousError: 'Ambiguous speaker "Vi" matches multiple entities: Viola, Vivian.',
+    PendingCancelText: 'Pending cancel',
+    RegenGuardText: 'Regenerate guard',
+    LegacyPrefixDraft: '  *Narrator: Rain begins.*',
+    AbortPrompt: '@: Abort this narration please.',
+    LiteralEyesPrompt: 'I look at her. <narration>Her eyes are green.</narration>',
+    AtHerHairPrompt: '@: Her hair is dyed black.',
+    PlainNarratorColonPrompt: 'Narrator: It is raining.',
+    DraftOne: 'H',
+    DraftTwo: 'He',
+    EmptyText: '',
+    NarrationKey: 'narration',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    DebounceShortMs: 25,
+    SettleWaitMs: 40,
+    ShortWaitMs: 20,
+    AbortPollMs: 10,
+    AbortTimeoutMs: 3000,
+    PreviewBehaviorNormal: 'normal',
+    PreviewBehaviorDeferred: 'deferred',
+    PreviewBehaviorError: 'error',
+  }),
+});
+
 describe('DOM XSS escaping, Screen-Law button order, and interactive workflows', () => {
-  it('renders narration in the pending card as narration-styled text without tags and without HTML injection', () => {
+  it('renders previewBeats and literal text in the pending card without narration tags and without HTML injection', () => {
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const chatContainer = shell.querySelector('#chat-view');
+    const chatContainer = shell.querySelector(ComposerUiSuite.Selector.ChatView);
     const chatView = new ChatView({
       container: chatContainer,
       documentRef: /** @type {Document} */ (documentRef),
@@ -1541,73 +1665,113 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     });
     chatView.setCampaignActive(true);
 
-    /**
-     * @param {Record<string, unknown>} options
-     * @returns {{lines: string[], narration: string[], whole: string, speaker: string}}
-     * @throws {Error}
-     */
-    const preview = (options) => {
-      chatView.startStreaming({ userSpeakerType: 'player', userSpeakerName: 'Frost', ...options });
-      const card = chatContainer.querySelector('.turn-streaming');
-      const textElement = card.querySelector('.beat-text');
-      const result = {
-        speaker: card.querySelector('.beat-speaker').textContent,
-        lines: textElement.querySelectorAll('span').map((span) => span.textContent),
-        narration: textElement.querySelectorAll('.beat-narration').map((span) => span.textContent),
-        whole: card.textContent,
-      };
-      chatView.clearStreaming();
-      return result;
-    };
-
-    const boxed = preview({ userText: 'I look at her.', narrationText: 'Her hair is dyed black.' });
-    assert.deepEqual(boxed.lines, ['I look at her.', 'Her hair is dyed black.']);
-    assert.deepEqual(boxed.narration, ['Her hair is dyed black.']);
-
-    const typed = preview({ userText: 'I look at her. <narration>Her hair is dyed black.</narration> Then she waits.' });
-    assert.deepEqual(typed.lines, ['I look at her.', 'Her hair is dyed black.', 'Then she waits.']);
-    assert.deepEqual(typed.narration, ['Her hair is dyed black.']);
-    assert.equal(typed.whole.includes('<narration>'), false);
-    assert.equal(typed.whole.includes('</narration>'), false);
-
-    const both = preview({ userText: 'Hi <narration>One.</narration>', narrationText: 'Two.' });
-    assert.deepEqual(both.narration, ['One.', 'Two.']);
-    assert.equal(both.speaker, 'Frost');
-
-    const encounterBox = preview({ mode: 'encounter', userText: '', narrationText: 'Her hair is dyed black.' });
-    assert.equal(encounterBox.speaker, 'Frost');
-    assert.deepEqual(encounterBox.lines, ['*(Encounter)*', 'Her hair is dyed black.']);
-    assert.deepEqual(encounterBox.narration, ['Her hair is dyed black.']);
-
-    const encounterTag = preview({ mode: 'encounter', userText: '<narration>Her hair is dyed black.</narration>' });
-    assert.equal(encounterTag.speaker, 'Frost');
-    assert.deepEqual(encounterTag.lines, ['*(Encounter)*', 'Her hair is dyed black.']);
-    assert.equal(encounterTag.whole.includes('<narration>'), false);
-
-    const encounterPlain = preview({ mode: 'encounter', userText: 'Someone knocks.', narrationText: 'Rain.' });
-    assert.deepEqual(encounterPlain.lines, ['Someone knocks.', 'Rain.']);
-    assert.deepEqual(preview({ mode: 'encounter', userText: '' }).lines, ['*(Encounter)*']);
-
-    const tagOnly = preview({ userText: '<narration>Her hair is dyed black.</narration>' });
-    assert.equal(tagOnly.speaker, 'Narrator');
-    assert.deepEqual(tagOnly.narration, ['Her hair is dyed black.']);
-    assert.equal(tagOnly.whole.includes('<narration>'), false);
-    assert.equal(preview({ userText: '<narration>One.</narration>', narrationText: 'Two.' }).speaker, 'Narrator');
-
-    const plain = preview({ userText: 'Just talking.' });
-    assert.deepEqual(plain.narration, []);
-    assert.deepEqual(plain.lines, ['Just talking.']);
+    chatView.startStreaming({
+      userSpeakerType: ComposerUiSuite.SpeakerType.Player,
+      userCharacterId: ComposerUiSuite.Fixture.FrostId,
+      userSpeakerName: ComposerUiSuite.Label.Frost,
+      userText: ComposerUiSuite.Fixture.MultiBeatInput,
+      previewBeats: [
+        {
+          kind: ComposerBar.BeatKind.Narration,
+          speakerName: ComposerUiSuite.Label.Narrator,
+          characterId: null,
+          text: ComposerUiSuite.Fixture.BeatNarrationText,
+        },
+        {
+          kind: ComposerBar.BeatKind.Player,
+          speakerName: ComposerUiSuite.Label.Frost,
+          characterId: ComposerUiSuite.Fixture.FrostId,
+          text: ComposerUiSuite.Fixture.BeatPlayerAsterisks,
+        },
+        {
+          kind: ComposerBar.BeatKind.Character,
+          speakerName: ComposerUiSuite.Label.Lize,
+          characterId: ComposerUiSuite.Fixture.LizeId,
+          text: ComposerUiSuite.Fixture.BeatLizeText,
+        },
+        {
+          kind: ComposerBar.BeatKind.Absent,
+          speakerName: ComposerUiSuite.Label.Viola,
+          characterId: ComposerUiSuite.Fixture.ViolaId,
+          text: ComposerUiSuite.Fixture.BeatViolaText,
+        },
+        {
+          kind: ComposerBar.BeatKind.WalkOn,
+          speakerName: ComposerUiSuite.Label.Bartender,
+          characterId: null,
+          text: ComposerUiSuite.Fixture.BeatBartenderText,
+        },
+      ],
+    });
+    const multiCard = chatContainer.querySelector(ComposerUiSuite.Selector.TurnStreaming);
+    assert.deepEqual(
+      multiCard.querySelectorAll(ComposerUiSuite.Selector.BeatSpeaker).map((node) => node.textContent),
+      [
+        ComposerUiSuite.Label.Narrator,
+        ComposerUiSuite.Label.Frost,
+        ComposerUiSuite.Label.Lize,
+        ComposerUiSuite.Label.Viola,
+        ComposerUiSuite.Label.Bartender,
+      ],
+    );
+    assert.deepEqual(
+      multiCard.querySelectorAll(ComposerUiSuite.Selector.BeatText).map((node) => node.textContent),
+      [
+        ComposerUiSuite.Fixture.BeatNarrationText,
+        ComposerUiSuite.Fixture.BeatPlayerAsterisks,
+        ComposerUiSuite.Fixture.BeatLizeText,
+        ComposerUiSuite.Fixture.BeatViolaText,
+        ComposerUiSuite.Fixture.BeatBartenderText,
+      ],
+    );
+    assert.equal(multiCard.querySelectorAll(ComposerUiSuite.Selector.BeatAction).length, ComposerUiSuite.Fixture.Zero);
+    assert.equal(multiCard.querySelectorAll(ComposerUiSuite.Selector.BeatNarration).length, ComposerUiSuite.Fixture.Zero);
+    chatView.clearStreaming();
 
     chatView.startStreaming({
-      userText: '<u data-probe="1">underlined</u> <narration><script>alert(1)</script></narration>',
-      narrationText: '<b>bold</b>',
+      userSpeakerType: ComposerUiSuite.SpeakerType.Player,
+      userSpeakerName: ComposerUiSuite.Label.Frost,
+      userText: ComposerUiSuite.Fixture.LiteralTagText,
     });
-    assert.equal(chatContainer.querySelectorAll('u').length, 0);
-    assert.equal(chatContainer.querySelectorAll('script').length, 0);
-    assert.equal(chatContainer.querySelectorAll('b').length, 0);
-    assert.ok(chatContainer.textContent.includes('<u data-probe="1">underlined</u>'));
-    assert.ok(chatContainer.textContent.includes('<script>alert(1)</script>'));
-    assert.ok(chatContainer.textContent.includes('<b>bold</b>'));
+    const fallbackCard = chatContainer.querySelector(ComposerUiSuite.Selector.TurnStreaming);
+    assert.equal(fallbackCard.querySelector(ComposerUiSuite.Selector.BeatSpeaker).textContent, ComposerUiSuite.Label.Frost);
+    assert.equal(
+      fallbackCard.querySelector(ComposerUiSuite.Selector.BeatText).textContent,
+      ComposerUiSuite.Fixture.LiteralTagText,
+    );
+    assert.equal(fallbackCard.querySelectorAll(ComposerUiSuite.Selector.BeatNarration).length, ComposerUiSuite.Fixture.Zero);
+    chatView.clearStreaming();
+
+    chatView.startStreaming({
+      mode: ComposerUiSuite.Mode.Encounter,
+      userSpeakerType: ComposerUiSuite.SpeakerType.Player,
+      userSpeakerName: ComposerUiSuite.Label.Frost,
+      userText: ComposerUiSuite.Fixture.EmptyText,
+    });
+    const encounterCard = chatContainer.querySelector(ComposerUiSuite.Selector.TurnStreaming);
+    assert.equal(encounterCard.querySelector(ComposerUiSuite.Selector.BeatSpeaker).textContent, ComposerUiSuite.Label.Frost);
+    assert.equal(encounterCard.querySelector(ComposerUiSuite.Selector.BeatText).textContent, ComposerUiSuite.Fixture.EncounterLiteralText);
+    chatView.clearStreaming();
+
+    chatView.startStreaming({
+      userSpeakerType: ComposerUiSuite.SpeakerType.Player,
+      userSpeakerName: ComposerUiSuite.Label.Frost,
+      userText: `${ComposerUiSuite.Fixture.XssUnderlineScript} ${ComposerUiSuite.Fixture.XssBoldText}`,
+      previewBeats: [
+        {
+          kind: ComposerBar.BeatKind.WalkOn,
+          speakerName: ComposerUiSuite.Fixture.XssBoldName,
+          characterId: null,
+          text: ComposerUiSuite.Fixture.XssUnderlineScript,
+        },
+      ],
+    });
+    assert.equal(chatContainer.querySelectorAll(ComposerUiSuite.Selector.Underline).length, ComposerUiSuite.Fixture.Zero);
+    assert.equal(chatContainer.querySelectorAll(ComposerUiSuite.Selector.Script).length, ComposerUiSuite.Fixture.Zero);
+    assert.equal(chatContainer.querySelectorAll(ComposerUiSuite.Selector.Bold).length, ComposerUiSuite.Fixture.Zero);
+    assert.ok(chatContainer.textContent.includes(ComposerUiSuite.Fixture.XssUnderlineScript));
+    assert.ok(chatContainer.textContent.includes(ComposerUiSuite.Fixture.XssScript));
+    assert.ok(chatContainer.textContent.includes(ComposerUiSuite.Fixture.XssBoldName));
     chatView.clearStreaming();
   });
 
@@ -1852,98 +2016,233 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     assert.equal(documentRef.getDocumentListenerCount('keydown'), 0);
   });
 
-  it('sends the typed narration facts with the message and sends nothing the player did not type', async () => {
+  it('omits legacy narration UI, debounces preview, drops stale responses, renders beat labels safely, and sends immediately without narration', async () => {
+    assert.equal(ComposerBar.PreviewDebounceMs, 500);
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const container = shell.querySelector('#composer-bar');
+    const container = shell.querySelector(ComposerUiSuite.Selector.ComposerBar);
     const calls = [];
+    const previewRequests = [];
+    let previewBehavior = ComposerUiSuite.Fixture.PreviewBehaviorNormal;
+
     const composer = new ComposerBar({
       container,
       documentRef: /** @type {Document} */ (documentRef),
+      previewDebounceMs: ComposerUiSuite.Fixture.DebounceShortMs,
       onSend: (payload) => {
         calls.push(payload);
       },
       onStop: () => {},
-    });
-    composer.setCampaignActive(true);
-    const toggle = container.querySelector('#composer-narration-toggle');
-    const narrationInput = container.querySelector('#composer-narration-input');
-    const textInput = container.querySelector('#composer-text-input');
-    const sendBtn = container.querySelectorAll('button').find((button) => button.textContent === 'Send');
-
-    assert.equal(toggle.textContent, 'Add narration facts');
-    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-    assert.equal(narrationInput.parentNode.classList.contains('is-hidden'), true);
-    await toggle.dispatchEvent('click');
-    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-    assert.equal(narrationInput.parentNode.classList.contains('is-hidden'), false);
-
-    composer.setDraftText('I look at her.');
-    await sendBtn.dispatchEvent('click');
-    assert.equal(calls[0].narration, null);
-
-    narrationInput.value = '  Her hair is dyed black.  ';
-    await sendBtn.dispatchEvent('click');
-    assert.equal(calls[1].text, 'I look at her.');
-    assert.equal(calls[1].narration, 'Her hair is dyed black.');
-
-    textInput.value = '';
-    await sendBtn.dispatchEvent('click');
-    assert.equal(calls.length, 3);
-    assert.equal(calls[2].text, '');
-    assert.equal(calls[2].narration, 'Her hair is dyed black.');
-
-    composer.clearDraft();
-    assert.equal(narrationInput.value, '');
-    await sendBtn.dispatchEvent('click');
-    assert.equal(calls.length, 3);
-
-    textInput.value = 'Hi <narration>Rain.</narration>';
-    await sendBtn.dispatchEvent('click');
-    assert.equal(calls[3].text, 'Hi <narration>Rain.</narration>');
-    assert.equal(calls[3].narration, null);
-
-    composer.setStreaming(true);
-    assert.equal(narrationInput.disabled, true);
-    composer.setStreaming(false);
-    assert.equal(narrationInput.disabled, false);
-  });
-
-  it('enforces ComposerBar modes, CharacterModal slug rules without scribeSubjectId, and ConfirmModal error recovery', async () => {
-    const { documentRef, createRootShell } = createFakeDomEnvironment();
-    const shell = createRootShell();
-    const composerCalls = [];
-    let stopCount = 0;
-
-    const composer = new ComposerBar({
-      container: shell.querySelector('#composer-bar'),
-      documentRef,
-      onSend: (payload) => composerCalls.push(payload),
-      onStop: () => {
-        stopCount += 1;
+      onPreview: async (text, { signal }) => {
+        const entry = { text, signal, deferred: createDeferred() };
+        previewRequests.push(entry);
+        if (previewBehavior === ComposerUiSuite.Fixture.PreviewBehaviorDeferred) {
+          return await entry.deferred.promise;
+        }
+        if (previewBehavior === ComposerUiSuite.Fixture.PreviewBehaviorError) {
+          throw new Error(ComposerUiSuite.Fixture.AmbiguousError);
+        }
+        return {
+          mode: ComposerUiSuite.Mode.Normal,
+          beats: [
+            {
+              kind: ComposerBar.BeatKind.Narration,
+              speakerName: ComposerUiSuite.Label.Narrator,
+              characterId: null,
+              text: ComposerUiSuite.Fixture.PreviewShortRain,
+            },
+            {
+              kind: ComposerBar.BeatKind.Player,
+              speakerName: ComposerUiSuite.Label.Frost,
+              characterId: ComposerUiSuite.Fixture.FrostId,
+              text: ComposerUiSuite.Fixture.PreviewShortHi,
+            },
+            {
+              kind: ComposerBar.BeatKind.Character,
+              speakerName: ComposerUiSuite.Label.Lize,
+              characterId: ComposerUiSuite.Fixture.LizeId,
+              text: ComposerUiSuite.Fixture.PreviewShortHey,
+            },
+            {
+              kind: ComposerBar.BeatKind.WalkOn,
+              speakerName: ComposerUiSuite.Label.Bartender,
+              characterId: null,
+              text: ComposerUiSuite.Fixture.XssScript,
+            },
+            {
+              kind: ComposerBar.BeatKind.Absent,
+              speakerName: ComposerUiSuite.Label.Viola,
+              characterId: ComposerUiSuite.Fixture.ViolaId,
+              text: ComposerUiSuite.Fixture.PreviewShortAway,
+            },
+          ],
+        };
       },
     });
     composer.setCampaignActive(true);
-    composer.setDraftText('  *Narrator: Rain begins.*');
-    const narratorBadge = shell.querySelector('#composer-bar').querySelector('.tag-pill');
-    assert.equal(narratorBadge.classList.contains('is-hidden'), false);
-    assert.equal(composerCalls.length, 0);
 
-    const buttons = shell.querySelector('#composer-bar').querySelectorAll('button');
-    const encounterBtn = buttons.find((btn) => btn.textContent === 'Encounter');
-    const sendBtn = buttons.find((btn) => btn.textContent === 'Send');
+    assert.equal(container.querySelector(ComposerUiSuite.Selector.NarrationToggle), null);
+    assert.equal(container.querySelector(ComposerUiSuite.Selector.NarrationInput), null);
+    assert.equal(container.textContent.includes(ComposerUiSuite.Label.NarratorModeBadge), false);
 
-    await sendBtn.dispatchEvent('click');
-    assert.equal(composerCalls[0].mode, 'narrator');
+    const textInput = container.querySelector(ComposerUiSuite.Selector.TextInput);
+    const previewEl = container.querySelector(ComposerUiSuite.Selector.Preview);
+    const sendBtn = container
+      .querySelectorAll(ComposerUiSuite.Selector.Button)
+      .find((button) => button.textContent === ComposerUiSuite.Label.Send);
+    assert.ok(textInput.placeholder.includes(ComposerUiSuite.Label.PlaceholderAtColon));
+    assert.ok(textInput.placeholder.includes(ComposerUiSuite.Label.PlaceholderAtName));
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+
+    textInput.value = ComposerUiSuite.Fixture.DraftOne;
+    await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    textInput.value = ComposerUiSuite.Fixture.DraftTwo;
+    await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    textInput.value = ComposerUiSuite.Fixture.PreviewInputFive;
+    await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Zero);
+
+    await waitUntil(() => previewRequests.length === ComposerUiSuite.Fixture.One);
+    assert.equal(previewRequests[ComposerUiSuite.Fixture.Zero].text, textInput.value);
+    await waitUntil(
+      () => (
+        !previewEl.classList.contains(ComposerUiSuite.Class.IsLoading) &&
+        previewEl.querySelectorAll(ComposerUiSuite.Selector.PreviewItem).length === ComposerUiSuite.Fixture.Five
+      ),
+    );
+
+    assert.deepEqual(
+      previewEl.querySelectorAll(ComposerUiSuite.Selector.PreviewSpeaker).map((node) => node.textContent),
+      [
+        ComposerUiSuite.Label.NarrationPreview,
+        ComposerUiSuite.Label.Frost,
+        ComposerUiSuite.Label.Lize,
+        ComposerUiSuite.Label.WalkOnBartender,
+        ComposerUiSuite.Label.AwayViola,
+      ],
+    );
+    assert.equal(previewEl.querySelectorAll(ComposerUiSuite.Selector.Script).length, ComposerUiSuite.Fixture.Zero);
+    assert.ok(previewEl.textContent.includes(ComposerUiSuite.Fixture.XssScript));
+    assert.equal(composer.getPreviewForText(textInput.value).length, ComposerUiSuite.Fixture.Five);
+    assert.equal(composer.getPreviewForText(ComposerUiSuite.Fixture.DifferentText), null);
+
+    previewBehavior = ComposerUiSuite.Fixture.PreviewBehaviorDeferred;
+    textInput.value = ComposerUiSuite.Fixture.FirstDraft;
+    await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    await waitUntil(() => previewRequests.length === ComposerUiSuite.Fixture.Two);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsLoading), true);
+    assert.equal(previewEl.textContent, ComposerUiSuite.Label.PreviewLoading);
+
+    textInput.value = ComposerUiSuite.Fixture.SecondDraft;
+    await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    assert.equal(previewRequests[ComposerUiSuite.Fixture.One].signal.aborted, true);
+    await waitUntil(() => previewRequests.length === ComposerUiSuite.Fixture.Three);
+
+    previewRequests[ComposerUiSuite.Fixture.Two].deferred.resolve({
+      mode: ComposerUiSuite.Mode.Normal,
+      beats: [{
+        kind: ComposerBar.BeatKind.Player,
+        speakerName: ComposerUiSuite.Label.Frost,
+        characterId: ComposerUiSuite.Fixture.FrostId,
+        text: ComposerUiSuite.Fixture.SecondBeatText,
+      }],
+    });
+    await waitUntil(() => previewEl.textContent.includes(ComposerUiSuite.Fixture.SecondBeatText));
+
+    previewRequests[ComposerUiSuite.Fixture.One].deferred.resolve({
+      mode: ComposerUiSuite.Mode.Normal,
+      beats: [{
+        kind: ComposerBar.BeatKind.Player,
+        speakerName: ComposerUiSuite.Label.Frost,
+        characterId: ComposerUiSuite.Fixture.FrostId,
+        text: ComposerUiSuite.Fixture.StaleFirstBeatText,
+      }],
+    });
+    await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.ShortWaitMs));
+    assert.equal(previewEl.textContent.includes(ComposerUiSuite.Fixture.StaleFirstBeatText), false);
+    assert.equal(previewEl.textContent.includes(ComposerUiSuite.Fixture.SecondBeatText), true);
+
+    textInput.value = ComposerUiSuite.Fixture.SendImmediateText;
+    await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    assert.equal(previewEl.textContent, ComposerUiSuite.Fixture.EmptyText);
+    assert.equal(composer.getPreviewForText(ComposerUiSuite.Fixture.SecondDraft), null);
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Three);
+    await sendBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(calls.length, ComposerUiSuite.Fixture.One);
+    assert.equal(calls[ComposerUiSuite.Fixture.Zero].text, ComposerUiSuite.Fixture.SendImmediateText);
+    assert.equal(calls[ComposerUiSuite.Fixture.Zero].mode, ComposerUiSuite.Mode.Normal);
+    assert.equal(calls[ComposerUiSuite.Fixture.Zero].oocNudge, null);
+    assert.equal(Object.hasOwn(calls[ComposerUiSuite.Fixture.Zero], ComposerUiSuite.Fixture.NarrationKey), false);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.SettleWaitMs));
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Three);
+
+    previewBehavior = ComposerUiSuite.Fixture.PreviewBehaviorError;
+    textInput.value = ComposerUiSuite.Fixture.AmbiguousInput;
+    await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    await waitUntil(() => previewEl.classList.contains(ComposerUiSuite.Class.IsDanger));
+    assert.ok(previewEl.textContent.includes(ComposerUiSuite.Fixture.AmbiguousPrefix));
+    assert.equal(composer.getPreviewForText(ComposerUiSuite.Fixture.AmbiguousInput), null);
 
     composer.clearDraft();
-    await encounterBtn.dispatchEvent('click');
-    assert.equal(composerCalls[1].mode, 'encounter');
+    assert.equal(textInput.value, ComposerUiSuite.Fixture.EmptyText);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+
+    previewBehavior = ComposerUiSuite.Fixture.PreviewBehaviorNormal;
+    textInput.value = ComposerUiSuite.Fixture.RegenGuardText;
+    await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    composer.setStreaming(true);
+    await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.SettleWaitMs));
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Four);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+    composer.setStreaming(false);
+
+    textInput.value = ComposerUiSuite.Fixture.PendingCancelText;
+    await textInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    composer.setCampaignActive(false);
+    await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.SettleWaitMs));
+    assert.equal(previewRequests.length, ComposerUiSuite.Fixture.Four);
+    assert.equal(previewEl.classList.contains(ComposerUiSuite.Class.IsHidden), true);
+  });
+
+  it('enforces ComposerBar modes without Narrator prefix regex, CharacterModal slug rules without scribeSubjectId, and ConfirmModal error recovery', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const composerCalls = [];
+    let stopCount = ComposerUiSuite.Fixture.Zero;
+
+    const composer = new ComposerBar({
+      container: shell.querySelector(ComposerUiSuite.Selector.ComposerBar),
+      documentRef,
+      onSend: (payload) => composerCalls.push(payload),
+      onStop: () => {
+        stopCount += ComposerUiSuite.Fixture.One;
+      },
+    });
+    composer.setCampaignActive(true);
+    composer.setDraftText(ComposerUiSuite.Fixture.LegacyPrefixDraft);
+    assert.equal(shell.querySelector(ComposerUiSuite.Selector.ComposerBar).querySelector(ComposerUiSuite.Selector.TagPill), null);
+    assert.equal(composerCalls.length, ComposerUiSuite.Fixture.Zero);
+
+    const buttons = shell.querySelector(ComposerUiSuite.Selector.ComposerBar).querySelectorAll(ComposerUiSuite.Selector.Button);
+    const encounterBtn = buttons.find((btn) => btn.textContent === ComposerUiSuite.Label.Encounter);
+    const sendBtn = buttons.find((btn) => btn.textContent === ComposerUiSuite.Label.Send);
+
+    await sendBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(composerCalls[ComposerUiSuite.Fixture.Zero].mode, ComposerUiSuite.Mode.Normal);
+    assert.equal(composerCalls[ComposerUiSuite.Fixture.Zero].text, ComposerUiSuite.Fixture.LegacyPrefixDraft);
+    assert.equal(Object.hasOwn(composerCalls[ComposerUiSuite.Fixture.Zero], ComposerUiSuite.Fixture.NarrationKey), false);
+
+    composer.clearDraft();
+    await encounterBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(composerCalls[ComposerUiSuite.Fixture.One].mode, ComposerUiSuite.Mode.Encounter);
+    assert.equal(Object.hasOwn(composerCalls[ComposerUiSuite.Fixture.One], ComposerUiSuite.Fixture.NarrationKey), false);
 
     composer.setStreaming(true);
-    assert.equal(sendBtn.textContent, 'Stop');
-    await sendBtn.dispatchEvent('click');
-    assert.equal(stopCount, 1);
+    assert.equal(sendBtn.textContent, ComposerUiSuite.Label.Stop);
+    await sendBtn.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(stopCount, ComposerUiSuite.Fixture.One);
 
     const modalRoot = shell.querySelector('#modal-root');
     const savedChars = [];
@@ -2245,83 +2544,83 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
     assert.notEqual(shell.querySelector('#spend-badge').textContent, '$0.00');
     assert.equal(shell.querySelector('#spend-warning-banner').classList.contains('is-hidden'), false);
 
-    composerInput.value = '';
-    await composerInput.dispatchEvent('input');
-    composerBar.querySelector('#composer-narration-input').value = 'Abort this narration please.';
-    await sendButton.dispatchEvent('click');
+    composerInput.value = ComposerUiSuite.Fixture.AbortPrompt;
+    await composerInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    await sendButton.dispatchEvent(ComposerUiSuite.Event.Click);
     await abortDirectorStartedPromise;
-    assert.equal(sendButton.textContent, 'Stop');
-    const pendingCard = shell.querySelector('#chat-view').querySelector('.turn-streaming');
-    assert.equal(pendingCard.querySelector('.beat-speaker').textContent, 'Narrator');
-    assert.equal(pendingCard.querySelector('.beat-text').textContent, 'Abort this narration please.');
-    await sendButton.dispatchEvent('click');
+    assert.equal(sendButton.textContent, ComposerUiSuite.Label.Stop);
+    const pendingCard = shell.querySelector(ComposerUiSuite.Selector.ChatView).querySelector(ComposerUiSuite.Selector.TurnStreaming);
+    assert.equal(pendingCard.querySelector(ComposerUiSuite.Selector.BeatSpeaker).textContent, ComposerUiSuite.Label.Frost);
+    assert.equal(pendingCard.querySelector(ComposerUiSuite.Selector.BeatText).textContent, ComposerUiSuite.Fixture.AbortPrompt);
+    await sendButton.dispatchEvent(ComposerUiSuite.Event.Click);
 
-    const abortDeadlineMs = Date.now() + 3000;
-    while (Date.now() < abortDeadlineMs && sendButton.textContent !== 'Send') {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    const abortDeadlineMs = Date.now() + ComposerUiSuite.Fixture.AbortTimeoutMs;
+    while (Date.now() < abortDeadlineMs && sendButton.textContent !== ComposerUiSuite.Label.Send) {
+      await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.AbortPollMs));
     }
-    assert.equal(sendButton.textContent, 'Send');
-    assert.equal(shell.querySelector('#chat-view').querySelectorAll('.turn-card').length, 2);
-    assert.ok(composerBar.textContent.includes('Turn stopped. No changes were committed.'));
-
-    composerInput.value = 'I look at her. <narration>Her eyes are green.</narration>';
-    await composerInput.dispatchEvent('input');
-    composerBar.querySelector('#composer-narration-input').value = 'Her hair is dyed black.';
-    await sendButton.dispatchEvent('click');
-    assert.equal(sendButton.textContent, 'Stop');
-    const pendingText = shell.querySelector('#chat-view').querySelector('.turn-streaming').querySelector('.beat-text');
-    assert.deepEqual(
-      pendingText.querySelectorAll('.beat-narration').map((span) => span.textContent),
-      ['Her eyes are green.', 'Her hair is dyed black.'],
+    assert.equal(sendButton.textContent, ComposerUiSuite.Label.Send);
+    assert.equal(
+      shell.querySelector(ComposerUiSuite.Selector.ChatView).querySelectorAll(ComposerUiSuite.Selector.TurnCard).length,
+      ComposerUiSuite.Fixture.Two,
     );
-    assert.equal(pendingText.textContent.includes('<narration>'), false);
-    await sendButton.dispatchEvent('click');
-    const secondDeadlineMs = Date.now() + 3000;
-    while (Date.now() < secondDeadlineMs && sendButton.textContent !== 'Send') {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    assert.equal(sendButton.textContent, 'Send');
+    assert.ok(composerBar.textContent.includes(ComposerUiSuite.Label.TurnStoppedNotice));
 
-    const encounterButton = composerBar.querySelectorAll('button').find((button) => button.textContent === 'Encounter');
-    for (const typed of ['', '<narration>Her hair is dyed black.</narration>']) {
+    composerInput.value = ComposerUiSuite.Fixture.LiteralEyesPrompt;
+    await composerInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    await sendButton.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(sendButton.textContent, ComposerUiSuite.Label.Stop);
+    const pendingText = shell
+      .querySelector(ComposerUiSuite.Selector.ChatView)
+      .querySelector(ComposerUiSuite.Selector.TurnStreaming)
+      .querySelector(ComposerUiSuite.Selector.BeatText);
+    assert.equal(pendingText.querySelectorAll(ComposerUiSuite.Selector.BeatNarration).length, ComposerUiSuite.Fixture.Zero);
+    assert.equal(pendingText.textContent, ComposerUiSuite.Fixture.LiteralEyesPrompt);
+    await sendButton.dispatchEvent(ComposerUiSuite.Event.Click);
+    const secondDeadlineMs = Date.now() + ComposerUiSuite.Fixture.AbortTimeoutMs;
+    while (Date.now() < secondDeadlineMs && sendButton.textContent !== ComposerUiSuite.Label.Send) {
+      await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.AbortPollMs));
+    }
+    assert.equal(sendButton.textContent, ComposerUiSuite.Label.Send);
+
+    const encounterButton = composerBar
+      .querySelectorAll(ComposerUiSuite.Selector.Button)
+      .find((button) => button.textContent === ComposerUiSuite.Label.Encounter);
+    for (const typed of [ComposerUiSuite.Fixture.EmptyText, ComposerUiSuite.Fixture.AtHerHairPrompt]) {
       composerInput.value = typed;
-      await composerInput.dispatchEvent('input');
-      composerBar.querySelector('#composer-narration-input').value = typed === '' ? 'Her hair is dyed black.' : '';
-      await encounterButton.dispatchEvent('click');
-      assert.equal(sendButton.textContent, 'Stop');
-      const pendingCard = shell.querySelector('#chat-view').querySelector('.turn-streaming');
-      assert.equal(pendingCard.querySelector('.beat-speaker').textContent, 'Frost');
-      assert.deepEqual(
-        pendingCard.querySelector('.beat-text').querySelectorAll('span').map((span) => span.textContent),
-        ['*(Encounter)*', 'Her hair is dyed black.'],
+      await composerInput.dispatchEvent(ComposerUiSuite.Event.Input);
+      await encounterButton.dispatchEvent(ComposerUiSuite.Event.Click);
+      assert.equal(sendButton.textContent, ComposerUiSuite.Label.Stop);
+      const encounterPendingCard = shell
+        .querySelector(ComposerUiSuite.Selector.ChatView)
+        .querySelector(ComposerUiSuite.Selector.TurnStreaming);
+      assert.equal(encounterPendingCard.querySelector(ComposerUiSuite.Selector.BeatSpeaker).textContent, ComposerUiSuite.Label.Frost);
+      assert.equal(
+        encounterPendingCard.querySelector(ComposerUiSuite.Selector.BeatText).textContent,
+        typed === ComposerUiSuite.Fixture.EmptyText
+          ? ComposerUiSuite.Fixture.EncounterLiteralText
+          : ComposerUiSuite.Fixture.AtHerHairPrompt,
       );
-      assert.equal(pendingCard.textContent.includes('<narration>'), false);
-      await sendButton.dispatchEvent('click');
-      const encounterDeadlineMs = Date.now() + 3000;
-      while (Date.now() < encounterDeadlineMs && sendButton.textContent !== 'Send') {
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      await sendButton.dispatchEvent(ComposerUiSuite.Event.Click);
+      const encounterDeadlineMs = Date.now() + ComposerUiSuite.Fixture.AbortTimeoutMs;
+      while (Date.now() < encounterDeadlineMs && sendButton.textContent !== ComposerUiSuite.Label.Send) {
+        await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.AbortPollMs));
       }
-      assert.equal(sendButton.textContent, 'Send');
+      assert.equal(sendButton.textContent, ComposerUiSuite.Label.Send);
     }
 
-    composerInput.value = 'Narrator:';
-    await composerInput.dispatchEvent('input');
-    composerBar.querySelector('#composer-narration-input').value = 'It is raining.';
-    await encounterButton.dispatchEvent('click');
-    assert.equal(sendButton.textContent, 'Stop');
-    const prefixedCard = shell.querySelector('#chat-view').querySelector('.turn-streaming');
-    assert.equal(prefixedCard.querySelector('.beat-speaker').textContent, 'Narrator');
-    assert.deepEqual(
-      prefixedCard.querySelector('.beat-text').querySelectorAll('span').map((span) => span.textContent),
-      ['It is raining.'],
-    );
-    assert.equal(prefixedCard.textContent.includes('Encounter'), false);
-    await sendButton.dispatchEvent('click');
-    const prefixedDeadlineMs = Date.now() + 3000;
-    while (Date.now() < prefixedDeadlineMs && sendButton.textContent !== 'Send') {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    composerInput.value = ComposerUiSuite.Fixture.PlainNarratorColonPrompt;
+    await composerInput.dispatchEvent(ComposerUiSuite.Event.Input);
+    await sendButton.dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(sendButton.textContent, ComposerUiSuite.Label.Stop);
+    const prefixedCard = shell.querySelector(ComposerUiSuite.Selector.ChatView).querySelector(ComposerUiSuite.Selector.TurnStreaming);
+    assert.equal(prefixedCard.querySelector(ComposerUiSuite.Selector.BeatSpeaker).textContent, ComposerUiSuite.Label.Frost);
+    assert.equal(prefixedCard.querySelector(ComposerUiSuite.Selector.BeatText).textContent, ComposerUiSuite.Fixture.PlainNarratorColonPrompt);
+    await sendButton.dispatchEvent(ComposerUiSuite.Event.Click);
+    const prefixedDeadlineMs = Date.now() + ComposerUiSuite.Fixture.AbortTimeoutMs;
+    while (Date.now() < prefixedDeadlineMs && sendButton.textContent !== ComposerUiSuite.Label.Send) {
+      await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.AbortPollMs));
     }
-    assert.equal(sendButton.textContent, 'Send');
+    assert.equal(sendButton.textContent, ComposerUiSuite.Label.Send);
   });
 });
 
@@ -16583,5 +16882,970 @@ describe('CampaignBuilderModal 5-Step Wizard & WorldsApp Wiring', () => {
     assert.equal(calls.generateGlossary.length, BuilderUiSuite.One);
     assert.equal(calls.generateGlossary[BuilderUiSuite.Zero].player.slug, BuilderUiSuite.Fixture.FallbackPlayerSlug);
     fallbackModal.close();
+  });
+});
+
+const AtLinesUiSuite = Object.freeze({
+  TempPrefix: 'worlds-ui-at-lines-',
+  LocalDirName: 'local',
+  DbName: 'worlds.sqlite',
+  SecretsName: 'secrets.json',
+  SyncStateName: 'sync-state.json',
+  ConflictsDirName: 'conflicts',
+  CampaignType: Object.freeze({
+    Ensemble: 'ensemble',
+    Solo: 'solo',
+  }),
+  Selector: Object.freeze({
+    AppChatView: '#chat-view',
+    AppComposerBar: '#composer-bar',
+    CampaignSelect: '#campaign-select',
+    InspectorToggle: '#inspector-toggle-btn',
+    InspectorDrawer: '#inspector-drawer',
+    ModalRoot: '#modal-root',
+    Suggestions: '#composer-suggestions',
+    SuggestionChip: '.composer-suggestion-chip',
+    ComposerInput: '#composer-text-input',
+    ComposerPreview: '#composer-preview',
+    InlineAlert: '.inline-alert',
+    PreviewItem: '.composer-preview-item',
+    PreviewSpeaker: '.composer-preview-speaker',
+    TurnCard: '.turn-card',
+    TurnUser: '.turn-role-user',
+    TurnStreaming: '.turn-streaming',
+    BeatSpeaker: '.beat-speaker',
+    BeatText: '.beat-text',
+    ButtonTag: 'button',
+  }),
+  Class: Object.freeze({
+    IsHidden: 'is-hidden',
+    IsDanger: 'is-danger',
+  }),
+  Attr: Object.freeze({
+    DataPrefix: 'data-prefix',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Post: 'POST',
+    Delete: 'DELETE',
+  }),
+  Route: Object.freeze({
+    Campaigns: '/api/campaigns',
+    TurnsSuffix: '/turns',
+    TurnsLastSuffix: '/turns/last',
+    PreviewSuffix: '/turns/preview',
+    CharactersSuffix: '/characters',
+    EncounterNpcsSuffix: '/encounter-npcs',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+  }),
+  Header: Object.freeze({
+    Origin: 'Origin',
+    ContentType: 'content-type',
+    Json: 'application/json',
+    Sse: 'text/event-stream',
+  }),
+  Sse: Object.freeze({
+    DataPrefix: 'data: ',
+    EventPrefix: 'event: ',
+    FrameEnd: '\n\n',
+    LineEnd: '\n',
+    DoneFrame: 'data: [DONE]\n\n',
+    CommittedEvent: 'committed',
+    DoneEvent: 'done',
+  }),
+  Label: Object.freeze({
+    Send: 'Send',
+    CastTab: 'Cast',
+    Delete: 'Delete',
+    DeleteTurn: 'Delete Turn',
+    NarratorChip: '@: Narrator',
+    NarratorPrefix: '@: ',
+    FrostChip: '@Frost',
+    FrostPrefix: '@Frost: ',
+    LizeChip: '@Lize',
+    LizePrefix: '@Lize: ',
+    ViolaChip: '@Viola',
+    MarenChip: '@Maren',
+    AriaChip: '@Aria',
+    MsWilliamsChip: '@Ms Williams',
+    HarborPilotChip: '@Harbor Pilot',
+    NpcOneChip: '@Npc 01',
+    NarratorSpeaker: 'Narrator',
+    NarrationPreviewLabel: 'Narration',
+    WalkOnBartender: 'Walk-on: Bartender',
+    AwayViola: 'Viola (away)',
+  }),
+  Fixture: Object.freeze({
+    ApiKey: 'sk-ui-at-lines-key',
+    EnsembleId: 'camp-ensemble',
+    EnsembleTitle: 'Harbor Nights',
+    EnsemblePremise: 'Testing live @ lines UI integration.',
+    SoloId: 'camp-solo',
+    SoloTitle: 'Solo Harbor',
+    SoloPremise: 'Solo campaign for NPC suggestions.',
+    SoloLocation: 'Dockside',
+    HarborLocation: 'Harbor Pier',
+    FrostId: 'char-frost',
+    FrostSlug: 'frost',
+    FrostName: 'Frost',
+    LizeId: 'char-lize',
+    LizeSlug: 'lize',
+    LizeName: 'Lize',
+    ViolaId: 'char-viola',
+    ViolaSlug: 'viola',
+    ViolaName: 'Viola',
+    MarenId: 'char-maren',
+    MarenSlug: 'maren',
+    MarenName: 'Maren',
+    ArchivedName: 'Ghost',
+    ArchivedSlug: 'ghost',
+    ArchivedId: 'char-ghost',
+    AriaId: 'char-aria',
+    AriaSlug: 'aria',
+    AriaName: 'Aria',
+    NpcActiveId: 'npc-active',
+    NpcActiveHandle: 'ms-williams',
+    NpcActiveName: 'Ms Williams',
+    NpcActiveSpecies: 'Human',
+    NpcActiveAppearance: 'Tall dockmaster in a wool coat.',
+    NpcInactiveId: 'npc-inactive',
+    NpcInactiveHandle: 'old-watchman',
+    NpcInactiveName: 'Old Watchman',
+    NpcInactiveSpecies: 'Human',
+    NpcInactiveAppearance: 'Retired watchman.',
+    NpcNarratorId: 'npc-narrator',
+    NpcNarratorHandle: 'narrator',
+    NpcPilotId: 'npc-pilot',
+    NpcPilotHandle: 'harbor-pilot',
+    NpcPilotName: 'Harbor Pilot',
+    NpcPagePrefix: 'Npc ',
+    NpcIdPrefix: 'npc-page-',
+    NpcHandlePrefix: 'npc-',
+    PadWidth: 2,
+    PadChar: '0',
+    NpcPageCount: 24,
+    SecondNpcCursor: 'cursor-page-2',
+    AfterQueryParam: 'after',
+    SoloTurnText: 'Hello harbor',
+    SoloReplyText: 'Harbor Pilot waves from the dock.',
+    SoloUserTurnId: 'turn-solo-1',
+    SoloAssistantTurnId: 'turn-solo-2',
+    SoloUserBeatId: 'beat-solo-1',
+    SoloAssistantBeatId: 'beat-solo-2',
+    PlayerSpeakerType: 'player',
+    AssistantRole: 'assistant',
+    UserRole: 'user',
+    BartenderSpeaker: 'Bartender',
+    FiveLineMessage: [
+      'I adjust my coat.',
+      '@: Rain falls on the pier.',
+      '@Lize: Careful on the planks.',
+      '@Viola: Checking the warehouse.',
+      '@Bartender: Last call.',
+    ].join('\n'),
+    FiveLineSegments: Object.freeze([
+      'I adjust my coat.',
+      'Rain falls on the pier.',
+      'Careful on the planks.',
+      'Checking the warehouse.',
+      'Last call.',
+    ]),
+    EmptyBeatInput: '@:',
+    EmptyBeatError: 'Turn text must not be empty.',
+    EmptyText: '',
+    SeedLine: 'Looking around',
+    Newline: '\n',
+    NarrationReply: '<narration>Lanterns swayed in the wind.</narration>',
+    NarrationReplyText: 'Lanterns swayed in the wind.',
+    LizeReply: '<thoughts>Keep quiet.</thoughts>\n<reply>Careful near the edge.</reply>\n<next>none</next>',
+    LizeReplyText: 'Careful near the edge.',
+    DirectorResponse: [
+      '<scene changed="no">Harbor Pier | day 1 | Dusk | public</scene>',
+      '<situation>Frost meets Lize at Harbor Pier.</situation>',
+      '<input>player</input>',
+      '<present>frost, lize</present>',
+      '<remote></remote>',
+      '<walkons enter="" leave=""/>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator>Brief reply.</narrator>',
+      '<direction to="lize" reacting="player" length="short">Respond to Frost.</direction>',
+      '<style>none</style>',
+    ].join('\n'),
+    ModelIds: Object.freeze([
+      'openrouter/dir',
+      'openrouter/comp',
+      'openrouter/main',
+      'openrouter/rec',
+      'openrouter/scribe',
+    ]),
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Five: 5,
+    ExpectedSoloChipCount: 27,
+    DebounceShortMs: 15,
+    WaitTimeoutMs: 4000,
+    NarrationKey: 'narration',
+    NormalMode: 'normal',
+    FinishReasonStop: 'stop',
+    PromptTokens: 40,
+    CompletionTokens: 20,
+    CostUsd: 0.002,
+    ActiveQueryParam: 'active',
+    InactiveQueryValue: '0',
+    BaseSceneState: Object.freeze({
+      sceneNumber: 1,
+      day: 1,
+      timeLabel: 'Dusk',
+      location: 'Harbor Pier',
+      sceneType: 'public',
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      activeWalkOns: [],
+    }),
+  }),
+});
+
+/**
+ * @param {string} deltaContent
+ * @returns {Response}
+ */
+function buildOpenRouterSseResponse(deltaContent) {
+  const encoder = new TextEncoder();
+  const bodyStream = new ReadableStream({
+    start(controller) {
+      const contentFrame = JSON.stringify({ choices: [{ delta: { content: deltaContent } }] });
+      const usageFrame = JSON.stringify({
+        choices: [{ delta: {}, finish_reason: AtLinesUiSuite.Fixture.FinishReasonStop }],
+        usage: {
+          prompt_tokens: AtLinesUiSuite.Fixture.PromptTokens,
+          completion_tokens: AtLinesUiSuite.Fixture.CompletionTokens,
+          cost: AtLinesUiSuite.Fixture.CostUsd,
+        },
+      });
+      controller.enqueue(encoder.encode(`${AtLinesUiSuite.Sse.DataPrefix}${contentFrame}${AtLinesUiSuite.Sse.FrameEnd}`));
+      controller.enqueue(encoder.encode(`${AtLinesUiSuite.Sse.DataPrefix}${usageFrame}${AtLinesUiSuite.Sse.FrameEnd}`));
+      controller.enqueue(encoder.encode(AtLinesUiSuite.Sse.DoneFrame));
+      controller.close();
+    },
+  });
+  return new Response(bodyStream, {
+    status: AtLinesUiSuite.Status.Ok,
+    headers: { [AtLinesUiSuite.Header.ContentType]: AtLinesUiSuite.Header.Sse },
+  });
+}
+
+/**
+ * @param {Array<{event: string, data: object}>} events
+ * @returns {Response}
+ */
+function buildAppTurnSseResponse(events) {
+  const encoder = new TextEncoder();
+  const bodyStream = new ReadableStream({
+    start(controller) {
+      for (const item of events) {
+        const frame = [
+          `${AtLinesUiSuite.Sse.EventPrefix}${item.event}`,
+          `${AtLinesUiSuite.Sse.DataPrefix}${JSON.stringify(item.data)}`,
+        ].join(AtLinesUiSuite.Sse.LineEnd);
+        controller.enqueue(encoder.encode(`${frame}${AtLinesUiSuite.Sse.FrameEnd}`));
+      }
+      controller.close();
+    },
+  });
+  return new Response(bodyStream, {
+    status: AtLinesUiSuite.Status.Ok,
+    headers: { [AtLinesUiSuite.Header.ContentType]: AtLinesUiSuite.Header.Sse },
+  });
+}
+
+describe('@ lines suggestion strip, debounced preview, and live WorldsServer integration', () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  it('renders clickable @ suggestion strip for Ensemble and Solo cast/NPCs, updates on refresh/pagination/SSE/delete, inserts lines cleanly, and disables while streaming', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const container = shell.querySelector(AtLinesUiSuite.Selector.AppComposerBar);
+    const previewCalls = [];
+
+    const composer = new ComposerBar({
+      container,
+      documentRef: /** @type {Document} */ (documentRef),
+      previewDebounceMs: AtLinesUiSuite.Fixture.DebounceShortMs,
+      onSend: () => {},
+      onStop: () => {},
+      onPreview: async (text) => {
+        previewCalls.push(text);
+        return {
+          mode: AtLinesUiSuite.Fixture.NormalMode,
+          beats: [{
+            kind: ComposerBar.BeatKind.Narration,
+            speakerName: AtLinesUiSuite.Label.NarratorSpeaker,
+            characterId: null,
+            text,
+          }],
+        };
+      },
+    });
+
+    const suggestionsEl = container.querySelector(AtLinesUiSuite.Selector.Suggestions);
+    const textInput = container.querySelector(AtLinesUiSuite.Selector.ComposerInput);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    composer.setCampaignActive(true);
+    composer.setCastSuggestions([
+      { label: AtLinesUiSuite.Label.NarratorChip, prefix: AtLinesUiSuite.Label.NarratorPrefix },
+      { label: AtLinesUiSuite.Label.FrostChip, prefix: AtLinesUiSuite.Label.FrostPrefix },
+      { label: AtLinesUiSuite.Label.LizeChip, prefix: AtLinesUiSuite.Label.LizePrefix },
+    ]);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), false);
+
+    const chips = suggestionsEl.querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip);
+    assert.deepEqual(
+      chips.map((chip) => chip.textContent),
+      [AtLinesUiSuite.Label.NarratorChip, AtLinesUiSuite.Label.FrostChip, AtLinesUiSuite.Label.LizeChip],
+    );
+    assert.deepEqual(
+      chips.map((chip) => chip.getAttribute(AtLinesUiSuite.Attr.DataPrefix)),
+      [AtLinesUiSuite.Label.NarratorPrefix, AtLinesUiSuite.Label.FrostPrefix, AtLinesUiSuite.Label.LizePrefix],
+    );
+
+    await chips[AtLinesUiSuite.Fixture.Zero].dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(textInput.value, AtLinesUiSuite.Label.NarratorPrefix);
+    assert.equal(textInput.selectionStart, textInput.value.length);
+    assert.equal(textInput.selectionEnd, textInput.value.length);
+    assert.equal(documentRef.activeElement, textInput);
+    await waitUntil(() => previewCalls.length === AtLinesUiSuite.Fixture.One);
+    assert.equal(previewCalls[AtLinesUiSuite.Fixture.Zero], AtLinesUiSuite.Label.NarratorPrefix);
+
+    textInput.value = AtLinesUiSuite.Fixture.SeedLine;
+    await chips[AtLinesUiSuite.Fixture.Two].dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(
+      textInput.value,
+      `${AtLinesUiSuite.Fixture.SeedLine}${AtLinesUiSuite.Fixture.Newline}${AtLinesUiSuite.Label.LizePrefix}`,
+    );
+
+    textInput.value = `${AtLinesUiSuite.Fixture.SeedLine}${AtLinesUiSuite.Fixture.Newline}`;
+    await chips[AtLinesUiSuite.Fixture.One].dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(
+      textInput.value,
+      `${AtLinesUiSuite.Fixture.SeedLine}${AtLinesUiSuite.Fixture.Newline}${AtLinesUiSuite.Label.FrostPrefix}`,
+    );
+
+    composer.setStreaming(true);
+    for (const chip of chips) {
+      assert.equal(chip.disabled, true);
+    }
+    await chips[AtLinesUiSuite.Fixture.Zero].dispatchEvent(AtLinesUiSuite.Event.Click);
+    assert.equal(
+      textInput.value,
+      `${AtLinesUiSuite.Fixture.SeedLine}${AtLinesUiSuite.Fixture.Newline}${AtLinesUiSuite.Label.FrostPrefix}`,
+    );
+
+    composer.setStreaming(false);
+    for (const chip of chips) {
+      assert.equal(chip.disabled, false);
+    }
+
+    composer.setCampaignActive(false);
+    assert.equal(suggestionsEl.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+
+    const pagedActiveNpcs = [];
+    for (let npcIndex = AtLinesUiSuite.Fixture.One; npcIndex <= AtLinesUiSuite.Fixture.NpcPageCount; npcIndex += AtLinesUiSuite.Fixture.One) {
+      const padded = String(npcIndex).padStart(AtLinesUiSuite.Fixture.PadWidth, AtLinesUiSuite.Fixture.PadChar);
+      pagedActiveNpcs.push({
+        id: `${AtLinesUiSuite.Fixture.NpcIdPrefix}${padded}`,
+        handle: `${AtLinesUiSuite.Fixture.NpcHandlePrefix}${padded}`,
+        name: `${AtLinesUiSuite.Fixture.NpcPagePrefix}${padded}`,
+        active: true,
+      });
+    }
+    const narratorNpc = {
+      id: AtLinesUiSuite.Fixture.NpcNarratorId,
+      handle: AtLinesUiSuite.Fixture.NpcNarratorHandle,
+      name: AtLinesUiSuite.Label.NarratorSpeaker,
+      active: true,
+    };
+    const msWilliamsNpc = {
+      id: AtLinesUiSuite.Fixture.NpcActiveId,
+      handle: AtLinesUiSuite.Fixture.NpcActiveHandle,
+      name: AtLinesUiSuite.Fixture.NpcActiveName,
+      active: true,
+    };
+    const pilotNpc = {
+      id: AtLinesUiSuite.Fixture.NpcPilotId,
+      handle: AtLinesUiSuite.Fixture.NpcPilotHandle,
+      name: AtLinesUiSuite.Fixture.NpcPilotName,
+      active: true,
+    };
+    const deactivatedFirstNpc = {
+      ...pagedActiveNpcs[AtLinesUiSuite.Fixture.Zero],
+      active: false,
+    };
+
+    let includeMarenInEnsemble = false;
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} record
+       * @returns {{status: number, body: object} | Response | null}
+       */
+      routeOverride: (record) => {
+        if (record.method === AtLinesUiSuite.Method.Get && record.path === AtLinesUiSuite.Route.Campaigns) {
+          return {
+            status: AtLinesUiSuite.Status.Ok,
+            body: buildPage([
+              {
+                id: AtLinesUiSuite.Fixture.EnsembleId,
+                title: AtLinesUiSuite.Fixture.EnsembleTitle,
+                campaignType: AtLinesUiSuite.CampaignType.Ensemble,
+                playerCharacterId: AtLinesUiSuite.Fixture.FrostId,
+                sceneState: { ...AtLinesUiSuite.Fixture.BaseSceneState },
+              },
+              {
+                id: AtLinesUiSuite.Fixture.SoloId,
+                title: AtLinesUiSuite.Fixture.SoloTitle,
+                campaignType: AtLinesUiSuite.CampaignType.Solo,
+                playerCharacterId: AtLinesUiSuite.Fixture.AriaId,
+                sceneState: { ...AtLinesUiSuite.Fixture.BaseSceneState, location: AtLinesUiSuite.Fixture.SoloLocation },
+              },
+            ]),
+          };
+        }
+        if (record.method === AtLinesUiSuite.Method.Get && record.path === `${AtLinesUiSuite.Route.Campaigns}/${AtLinesUiSuite.Fixture.EnsembleId}${AtLinesUiSuite.Route.CharactersSuffix}`) {
+          const baseCast = [
+            buildCharacter({ id: AtLinesUiSuite.Fixture.FrostId, name: AtLinesUiSuite.Fixture.FrostName, slug: AtLinesUiSuite.Fixture.FrostSlug }),
+            buildCharacter({ id: AtLinesUiSuite.Fixture.LizeId, name: AtLinesUiSuite.Fixture.LizeName, slug: AtLinesUiSuite.Fixture.LizeSlug }),
+            {
+              ...buildCharacter({ id: AtLinesUiSuite.Fixture.ArchivedId, name: AtLinesUiSuite.Fixture.ArchivedName, slug: AtLinesUiSuite.Fixture.ArchivedSlug }),
+              archived: true,
+            },
+          ];
+          if (includeMarenInEnsemble) {
+            baseCast.push(
+              buildCharacter({ id: AtLinesUiSuite.Fixture.MarenId, name: AtLinesUiSuite.Fixture.MarenName, slug: AtLinesUiSuite.Fixture.MarenSlug }),
+            );
+          }
+          return {
+            status: AtLinesUiSuite.Status.Ok,
+            body: buildPage(baseCast),
+          };
+        }
+        if (record.method === AtLinesUiSuite.Method.Get && record.path === `${AtLinesUiSuite.Route.Campaigns}/${AtLinesUiSuite.Fixture.SoloId}${AtLinesUiSuite.Route.CharactersSuffix}`) {
+          return {
+            status: AtLinesUiSuite.Status.Ok,
+            body: buildPage([
+              buildCharacter({ id: AtLinesUiSuite.Fixture.AriaId, name: AtLinesUiSuite.Fixture.AriaName, slug: AtLinesUiSuite.Fixture.AriaSlug }),
+            ]),
+          };
+        }
+        if (record.method === AtLinesUiSuite.Method.Get && record.path === `${AtLinesUiSuite.Route.Campaigns}/${AtLinesUiSuite.Fixture.SoloId}${AtLinesUiSuite.Route.EncounterNpcsSuffix}`) {
+          const wantActive = record.search.get(AtLinesUiSuite.Fixture.ActiveQueryParam) !== AtLinesUiSuite.Fixture.InactiveQueryValue;
+          if (!wantActive) {
+            return {
+              status: AtLinesUiSuite.Status.Ok,
+              body: buildPage([{
+                id: AtLinesUiSuite.Fixture.NpcInactiveId,
+                handle: AtLinesUiSuite.Fixture.NpcInactiveHandle,
+                name: AtLinesUiSuite.Fixture.NpcInactiveName,
+                active: false,
+              }]),
+            };
+          }
+          const afterCursor = record.search.get(AtLinesUiSuite.Fixture.AfterQueryParam);
+          if (afterCursor === AtLinesUiSuite.Fixture.SecondNpcCursor) {
+            return {
+              status: AtLinesUiSuite.Status.Ok,
+              body: {
+                items: [msWilliamsNpc],
+                total: AtLinesUiSuite.Fixture.NpcPageCount + AtLinesUiSuite.Fixture.Two,
+                nextCursor: null,
+              },
+            };
+          }
+          return {
+            status: AtLinesUiSuite.Status.Ok,
+            body: {
+              items: [...pagedActiveNpcs, narratorNpc],
+              total: AtLinesUiSuite.Fixture.NpcPageCount + AtLinesUiSuite.Fixture.Two,
+              nextCursor: AtLinesUiSuite.Fixture.SecondNpcCursor,
+            },
+          };
+        }
+        if (record.method === AtLinesUiSuite.Method.Post && record.path === `${AtLinesUiSuite.Route.Campaigns}/${AtLinesUiSuite.Fixture.SoloId}${AtLinesUiSuite.Route.TurnsSuffix}`) {
+          const liveNpcs = [deactivatedFirstNpc, ...pagedActiveNpcs.slice(AtLinesUiSuite.Fixture.One), msWilliamsNpc, pilotNpc];
+          const committedData = {
+            sceneState: { ...AtLinesUiSuite.Fixture.BaseSceneState, location: AtLinesUiSuite.Fixture.SoloLocation },
+            encounterNpcs: liveNpcs,
+            userTurn: {
+              id: AtLinesUiSuite.Fixture.SoloUserTurnId,
+              seq: AtLinesUiSuite.Fixture.One,
+              role: AtLinesUiSuite.Fixture.UserRole,
+              mode: AtLinesUiSuite.Fixture.NormalMode,
+              sceneNumber: AtLinesUiSuite.Fixture.One,
+              rawText: AtLinesUiSuite.Fixture.SoloTurnText,
+              beats: [{
+                id: AtLinesUiSuite.Fixture.SoloUserBeatId,
+                speakerType: AtLinesUiSuite.Fixture.PlayerSpeakerType,
+                characterId: AtLinesUiSuite.Fixture.AriaId,
+                speakerName: AtLinesUiSuite.Fixture.AriaName,
+                text: AtLinesUiSuite.Fixture.SoloTurnText,
+              }],
+            },
+            assistantTurn: {
+              id: AtLinesUiSuite.Fixture.SoloAssistantTurnId,
+              seq: AtLinesUiSuite.Fixture.Two,
+              role: AtLinesUiSuite.Fixture.AssistantRole,
+              mode: AtLinesUiSuite.Fixture.NormalMode,
+              sceneNumber: AtLinesUiSuite.Fixture.One,
+              rawText: AtLinesUiSuite.Fixture.SoloReplyText,
+              beats: [{
+                id: AtLinesUiSuite.Fixture.SoloAssistantBeatId,
+                speakerType: AtLinesUiSuite.Fixture.PlayerSpeakerType,
+                characterId: null,
+                speakerName: AtLinesUiSuite.Fixture.NpcPilotName,
+                text: AtLinesUiSuite.Fixture.SoloReplyText,
+              }],
+            },
+          };
+          return buildAppTurnSseResponse([
+            { event: AtLinesUiSuite.Sse.CommittedEvent, data: committedData },
+            {
+              event: AtLinesUiSuite.Sse.DoneEvent,
+              data: {
+                sceneState: committedData.sceneState,
+                encounterNpcs: liveNpcs,
+              },
+            },
+          ]);
+        }
+        if (record.method === AtLinesUiSuite.Method.Delete && record.path === `${AtLinesUiSuite.Route.Campaigns}/${AtLinesUiSuite.Fixture.SoloId}${AtLinesUiSuite.Route.TurnsLastSuffix}`) {
+          return {
+            status: AtLinesUiSuite.Status.Ok,
+            body: {
+              deletedUserTurnId: AtLinesUiSuite.Fixture.SoloUserTurnId,
+              deletedAssistantTurnId: AtLinesUiSuite.Fixture.SoloAssistantTurnId,
+              deletedSeqs: [AtLinesUiSuite.Fixture.One, AtLinesUiSuite.Fixture.Two],
+              restoredSceneState: { ...AtLinesUiSuite.Fixture.BaseSceneState, location: AtLinesUiSuite.Fixture.SoloLocation },
+              restoredEncounterNpcs: [...pagedActiveNpcs, msWilliamsNpc],
+            },
+          };
+        }
+        if (
+          record.method === AtLinesUiSuite.Method.Get &&
+          (
+            record.path.startsWith(`${AtLinesUiSuite.Route.Campaigns}/${AtLinesUiSuite.Fixture.EnsembleId}/`) ||
+            record.path.startsWith(`${AtLinesUiSuite.Route.Campaigns}/${AtLinesUiSuite.Fixture.SoloId}/`)
+          )
+        ) {
+          return { status: AtLinesUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const readSuggestionLabels = () => {
+      return harness.shell
+        .querySelector(AtLinesUiSuite.Selector.Suggestions)
+        .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
+        .map((chip) => chip.textContent);
+    };
+    assert.deepEqual(readSuggestionLabels(), [
+      AtLinesUiSuite.Label.NarratorChip,
+      AtLinesUiSuite.Label.FrostChip,
+      AtLinesUiSuite.Label.LizeChip,
+    ]);
+
+    includeMarenInEnsemble = true;
+    await harness.shell.querySelector(AtLinesUiSuite.Selector.InspectorToggle).dispatchEvent(AtLinesUiSuite.Event.Click);
+    const castTabButton = harness.shell
+      .querySelector(AtLinesUiSuite.Selector.InspectorDrawer)
+      .querySelectorAll(AtLinesUiSuite.Selector.ButtonTag)
+      .find((button) => button.textContent === AtLinesUiSuite.Label.CastTab);
+    await castTabButton.dispatchEvent(AtLinesUiSuite.Event.Click);
+    await waitUntil(() => readSuggestionLabels().includes(AtLinesUiSuite.Label.MarenChip));
+    assert.deepEqual(readSuggestionLabels(), [
+      AtLinesUiSuite.Label.NarratorChip,
+      AtLinesUiSuite.Label.FrostChip,
+      AtLinesUiSuite.Label.LizeChip,
+      AtLinesUiSuite.Label.MarenChip,
+    ]);
+
+    const campaignSelect = harness.shell.querySelector(AtLinesUiSuite.Selector.CampaignSelect);
+    campaignSelect.value = AtLinesUiSuite.Fixture.SoloId;
+    await campaignSelect.dispatchEvent(AtLinesUiSuite.Event.Change);
+    await waitUntil(() => readSuggestionLabels().includes(AtLinesUiSuite.Label.MsWilliamsChip));
+    const soloChips = readSuggestionLabels();
+    assert.equal(soloChips.length, AtLinesUiSuite.Fixture.ExpectedSoloChipCount);
+    assert.equal(
+      soloChips.filter((label) => label === AtLinesUiSuite.Label.NarratorChip).length,
+      AtLinesUiSuite.Fixture.One,
+    );
+    assert.equal(soloChips.includes(AtLinesUiSuite.Label.AriaChip), true);
+    assert.equal(soloChips.includes(AtLinesUiSuite.Label.NpcOneChip), true);
+    assert.equal(soloChips.includes(AtLinesUiSuite.Label.MsWilliamsChip), true);
+
+    const soloInput = harness.shell.querySelector(AtLinesUiSuite.Selector.ComposerInput);
+    const soloSendBtn = harness.shell
+      .querySelector(AtLinesUiSuite.Selector.AppComposerBar)
+      .querySelectorAll(AtLinesUiSuite.Selector.ButtonTag)
+      .find((button) => button.textContent === AtLinesUiSuite.Label.Send);
+    soloInput.value = AtLinesUiSuite.Fixture.SoloTurnText;
+    await soloSendBtn.dispatchEvent(AtLinesUiSuite.Event.Click);
+    await waitUntil(() => readSuggestionLabels().includes(AtLinesUiSuite.Label.HarborPilotChip));
+    assert.equal(readSuggestionLabels().includes(AtLinesUiSuite.Label.NpcOneChip), false);
+
+    const deleteTurnBtn = harness.shell
+      .querySelector(AtLinesUiSuite.Selector.AppChatView)
+      .querySelectorAll(AtLinesUiSuite.Selector.ButtonTag)
+      .find((button) => button.textContent === AtLinesUiSuite.Label.Delete);
+    await deleteTurnBtn.dispatchEvent(AtLinesUiSuite.Event.Click);
+    const confirmDeleteBtn = harness.shell
+      .querySelector(AtLinesUiSuite.Selector.ModalRoot)
+      .querySelectorAll(AtLinesUiSuite.Selector.ButtonTag)
+      .find((button) => button.textContent === AtLinesUiSuite.Label.DeleteTurn);
+    await confirmDeleteBtn.dispatchEvent(AtLinesUiSuite.Event.Click);
+    await waitUntil(() => readSuggestionLabels().includes(AtLinesUiSuite.Label.NpcOneChip));
+    assert.equal(readSuggestionLabels().includes(AtLinesUiSuite.Label.HarborPilotChip), false);
+  });
+
+  it('previews multi-beat @ lines, renders pending preview beats while streaming, commits multi-beat turn, refuses invalid @ syntax with 400, and clears preview on campaign switch', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), AtLinesUiSuite.TempPrefix));
+    const localDir = path.join(tempRoot, AtLinesUiSuite.LocalDirName);
+    fs.mkdirSync(localDir, { recursive: true, mode: 0o700 });
+    const config = Object.freeze({
+      port: AtLinesUiSuite.Fixture.Zero,
+      rootDir: tempRoot,
+      localDir,
+      dbPath: path.join(localDir, AtLinesUiSuite.DbName),
+      secretsPath: path.join(localDir, AtLinesUiSuite.SecretsName),
+      syncStatePath: path.join(localDir, AtLinesUiSuite.SyncStateName),
+      conflictsDir: path.join(localDir, AtLinesUiSuite.ConflictsDirName),
+      envApiKey: AtLinesUiSuite.Fixture.ApiKey,
+      r2: null,
+    });
+
+    const store = new SqliteStore(config.dbPath);
+    const directorGate = createDeferred();
+    let directorStarted = false;
+
+    const scriptedResponses = [
+      async () => {
+        directorStarted = true;
+        await directorGate.promise;
+        return new Response(
+          JSON.stringify({
+            choices: [{
+              message: { content: AtLinesUiSuite.Fixture.DirectorResponse },
+              finish_reason: AtLinesUiSuite.Fixture.FinishReasonStop,
+            }],
+            usage: {
+              prompt_tokens: AtLinesUiSuite.Fixture.PromptTokens,
+              completion_tokens: AtLinesUiSuite.Fixture.CompletionTokens,
+              cost: AtLinesUiSuite.Fixture.CostUsd,
+            },
+          }),
+          { status: AtLinesUiSuite.Status.Ok, headers: { [AtLinesUiSuite.Header.ContentType]: AtLinesUiSuite.Header.Json } },
+        );
+      },
+      () => buildOpenRouterSseResponse(AtLinesUiSuite.Fixture.NarrationReply),
+      () => buildOpenRouterSseResponse(AtLinesUiSuite.Fixture.LizeReply),
+    ];
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => AtLinesUiSuite.Fixture.ApiKey,
+      retryOptions: { delaysMs: [AtLinesUiSuite.Fixture.Zero], wait: async () => {} },
+      fetchImpl: async (url, init) => {
+        const nextHandler = scriptedResponses.shift();
+        if (nextHandler === undefined) {
+          throw new Error(`Unexpected OpenRouter call to ${String(url)}`);
+        }
+        return await nextHandler(init);
+      },
+      onSpend: (dto) => store.recordSpend(dto),
+    });
+
+    const server = await WorldsServer.create({
+      config,
+      store,
+      client,
+      publicDir: PublicDirPath,
+      modelCatalog: createFakeModelCatalog({ modelIds: [...AtLinesUiSuite.Fixture.ModelIds] }).catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
+    });
+
+    const recordedRequests = [];
+    const liveApi = new WorldsApi({
+      baseUrl: started.url,
+      csrfToken: started.csrfToken,
+      fetchImpl: async (url, init) => {
+        const parsed = new URL(String(url), started.url);
+        recordedRequests.push({
+          method: init?.method ?? AtLinesUiSuite.Method.Get,
+          path: parsed.pathname,
+          body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+        });
+        return await fetch(url, {
+          ...init,
+          headers: {
+            ...(init?.headers ?? {}),
+            [AtLinesUiSuite.Header.Origin]: started.url,
+          },
+        });
+      },
+    });
+
+    await liveApi.updateSettings({
+      models: {
+        director: AtLinesUiSuite.Fixture.ModelIds[AtLinesUiSuite.Fixture.Zero],
+        composer: AtLinesUiSuite.Fixture.ModelIds[AtLinesUiSuite.Fixture.One],
+        main: AtLinesUiSuite.Fixture.ModelIds[AtLinesUiSuite.Fixture.Two],
+        recurring: AtLinesUiSuite.Fixture.ModelIds[AtLinesUiSuite.Fixture.Three],
+        scribe: AtLinesUiSuite.Fixture.ModelIds[AtLinesUiSuite.Fixture.Five - AtLinesUiSuite.Fixture.One],
+      },
+      publicOdds: AtLinesUiSuite.Fixture.Zero,
+      privateOdds: AtLinesUiSuite.Fixture.Zero,
+      scribeInterval: AtLinesUiSuite.Fixture.Zero,
+      pedantEnabled: false,
+    });
+
+    const ensembleCampaign = await liveApi.createCampaign({
+      title: AtLinesUiSuite.Fixture.EnsembleTitle,
+      premise: AtLinesUiSuite.Fixture.EnsemblePremise,
+      campaignType: AtLinesUiSuite.CampaignType.Ensemble,
+    });
+    const frost = await liveApi.createCharacter(ensembleCampaign.id, {
+      slug: AtLinesUiSuite.Fixture.FrostSlug,
+      name: AtLinesUiSuite.Fixture.FrostName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Slate,
+    });
+    const lize = await liveApi.createCharacter(ensembleCampaign.id, {
+      slug: AtLinesUiSuite.Fixture.LizeSlug,
+      name: AtLinesUiSuite.Fixture.LizeName,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Rose,
+    });
+    await liveApi.createCharacter(ensembleCampaign.id, {
+      slug: AtLinesUiSuite.Fixture.ViolaSlug,
+      name: AtLinesUiSuite.Fixture.ViolaName,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Amber,
+    });
+    await liveApi.createCharacter(ensembleCampaign.id, {
+      slug: AtLinesUiSuite.Fixture.ArchivedSlug,
+      name: AtLinesUiSuite.Fixture.ArchivedName,
+      tier: CharacterTier.Recurring,
+      avatarToken: AvatarToken.Plum,
+      archived: true,
+    });
+    await liveApi.updateCampaign(ensembleCampaign.id, {
+      sceneState: {
+        ...ensembleCampaign.sceneState,
+        location: AtLinesUiSuite.Fixture.HarborLocation,
+        presentIds: [frost.id, lize.id],
+      },
+    });
+
+    const soloCampaign = await liveApi.createCampaign({
+      title: AtLinesUiSuite.Fixture.SoloTitle,
+      premise: AtLinesUiSuite.Fixture.SoloPremise,
+      campaignType: AtLinesUiSuite.CampaignType.Solo,
+    });
+    await liveApi.createCharacter(soloCampaign.id, {
+      slug: AtLinesUiSuite.Fixture.AriaSlug,
+      name: AtLinesUiSuite.Fixture.AriaName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Teal,
+    });
+    await liveApi.createEncounterNpc(soloCampaign.id, {
+      handle: AtLinesUiSuite.Fixture.NpcActiveHandle,
+      name: AtLinesUiSuite.Fixture.NpcActiveName,
+      species: AtLinesUiSuite.Fixture.NpcActiveSpecies,
+      appearance: AtLinesUiSuite.Fixture.NpcActiveAppearance,
+    });
+    const inactiveNpc = await liveApi.createEncounterNpc(soloCampaign.id, {
+      handle: AtLinesUiSuite.Fixture.NpcInactiveHandle,
+      name: AtLinesUiSuite.Fixture.NpcInactiveName,
+      species: AtLinesUiSuite.Fixture.NpcInactiveSpecies,
+      appearance: AtLinesUiSuite.Fixture.NpcInactiveAppearance,
+    });
+    await liveApi.updateEncounterNpc(soloCampaign.id, inactiveNpc.id, { active: false });
+
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const app = new WorldsApp({
+      api: liveApi,
+      rootElement: shell,
+      documentRef,
+    });
+    await app.init();
+
+    const campaignSelect = shell.querySelector(AtLinesUiSuite.Selector.CampaignSelect);
+    if (campaignSelect.value !== ensembleCampaign.id) {
+      campaignSelect.value = ensembleCampaign.id;
+      await campaignSelect.dispatchEvent(AtLinesUiSuite.Event.Change);
+      await waitUntil(() => {
+        const labels = shell
+          .querySelector(AtLinesUiSuite.Selector.Suggestions)
+          .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
+          .map((chip) => chip.textContent);
+        return labels.includes(AtLinesUiSuite.Label.ViolaChip);
+      }, AtLinesUiSuite.Fixture.WaitTimeoutMs);
+    }
+
+    const initialChips = shell
+      .querySelector(AtLinesUiSuite.Selector.Suggestions)
+      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
+      .map((chip) => chip.textContent);
+    assert.deepEqual(initialChips, [
+      AtLinesUiSuite.Label.NarratorChip,
+      AtLinesUiSuite.Label.FrostChip,
+      AtLinesUiSuite.Label.LizeChip,
+      AtLinesUiSuite.Label.ViolaChip,
+    ]);
+
+    const composerBar = shell.querySelector(AtLinesUiSuite.Selector.AppComposerBar);
+    const composerInput = shell.querySelector(AtLinesUiSuite.Selector.ComposerInput);
+    const previewBox = shell.querySelector(AtLinesUiSuite.Selector.ComposerPreview);
+    const alertBox = composerBar.querySelector(AtLinesUiSuite.Selector.InlineAlert);
+    const chatContainer = shell.querySelector(AtLinesUiSuite.Selector.AppChatView);
+    const sendButton = composerBar
+      .querySelectorAll(AtLinesUiSuite.Selector.ButtonTag)
+      .find((button) => button.textContent === AtLinesUiSuite.Label.Send);
+
+    composerInput.value = AtLinesUiSuite.Fixture.FiveLineMessage;
+    await composerInput.dispatchEvent(AtLinesUiSuite.Event.Input);
+
+    await waitUntil(
+      () => previewBox.querySelectorAll(AtLinesUiSuite.Selector.PreviewItem).length === AtLinesUiSuite.Fixture.Five,
+      AtLinesUiSuite.Fixture.WaitTimeoutMs,
+    );
+    const previewRequests = recordedRequests.filter(
+      (request) => request.method === AtLinesUiSuite.Method.Post && request.path.endsWith(AtLinesUiSuite.Route.PreviewSuffix),
+    );
+    assert.equal(previewRequests.length, AtLinesUiSuite.Fixture.One);
+    assert.deepEqual(
+      previewBox.querySelectorAll(AtLinesUiSuite.Selector.PreviewSpeaker).map((node) => node.textContent),
+      [
+        AtLinesUiSuite.Fixture.FrostName,
+        AtLinesUiSuite.Label.NarrationPreviewLabel,
+        AtLinesUiSuite.Fixture.LizeName,
+        AtLinesUiSuite.Label.AwayViola,
+        AtLinesUiSuite.Label.WalkOnBartender,
+      ],
+    );
+
+    await sendButton.dispatchEvent(AtLinesUiSuite.Event.Click);
+    await waitUntil(
+      () => directorStarted || alertBox.textContent.length > AtLinesUiSuite.Fixture.Zero,
+      AtLinesUiSuite.Fixture.WaitTimeoutMs,
+    );
+    assert.equal(alertBox.textContent, AtLinesUiSuite.Fixture.EmptyText);
+    assert.equal(directorStarted, true);
+
+    const turnPosts = recordedRequests.filter(
+      (request) => request.method === AtLinesUiSuite.Method.Post && request.path.endsWith(AtLinesUiSuite.Route.TurnsSuffix),
+    );
+    assert.equal(turnPosts.length, AtLinesUiSuite.Fixture.One);
+    assert.equal(turnPosts[AtLinesUiSuite.Fixture.Zero].body.text, AtLinesUiSuite.Fixture.FiveLineMessage);
+    assert.equal(turnPosts[AtLinesUiSuite.Fixture.Zero].body.mode, AtLinesUiSuite.Fixture.NormalMode);
+    assert.equal(turnPosts[AtLinesUiSuite.Fixture.Zero].body.oocNudge, null);
+    assert.equal(Object.hasOwn(turnPosts[AtLinesUiSuite.Fixture.Zero].body, AtLinesUiSuite.Fixture.NarrationKey), false);
+
+    const streamingUserCard = chatContainer.querySelector(AtLinesUiSuite.Selector.TurnStreaming);
+    assert.notEqual(streamingUserCard, null);
+    assert.deepEqual(
+      streamingUserCard.querySelectorAll(AtLinesUiSuite.Selector.BeatSpeaker).map((node) => node.textContent),
+      [
+        AtLinesUiSuite.Fixture.FrostName,
+        AtLinesUiSuite.Label.NarratorSpeaker,
+        AtLinesUiSuite.Fixture.LizeName,
+        AtLinesUiSuite.Fixture.ViolaName,
+        AtLinesUiSuite.Fixture.BartenderSpeaker,
+      ],
+    );
+    assert.deepEqual(
+      streamingUserCard.querySelectorAll(AtLinesUiSuite.Selector.BeatText).map((node) => node.textContent),
+      [...AtLinesUiSuite.Fixture.FiveLineSegments],
+    );
+
+    directorGate.resolve();
+    await waitUntil(
+      () => (
+        sendButton.textContent === AtLinesUiSuite.Label.Send &&
+        chatContainer.querySelectorAll(AtLinesUiSuite.Selector.TurnCard).length === AtLinesUiSuite.Fixture.Two
+      ),
+      AtLinesUiSuite.Fixture.WaitTimeoutMs,
+    );
+
+    const committedUserCard = chatContainer.querySelectorAll(AtLinesUiSuite.Selector.TurnUser)[AtLinesUiSuite.Fixture.Zero];
+    assert.deepEqual(
+      committedUserCard.querySelectorAll(AtLinesUiSuite.Selector.BeatSpeaker).map((node) => node.textContent),
+      [
+        AtLinesUiSuite.Fixture.FrostName,
+        AtLinesUiSuite.Label.NarratorSpeaker,
+        AtLinesUiSuite.Fixture.LizeName,
+        AtLinesUiSuite.Fixture.ViolaName,
+        AtLinesUiSuite.Fixture.BartenderSpeaker,
+      ],
+    );
+    assert.deepEqual(
+      committedUserCard.querySelectorAll(AtLinesUiSuite.Selector.BeatText).map((node) => node.textContent),
+      [...AtLinesUiSuite.Fixture.FiveLineSegments],
+    );
+    assert.ok(chatContainer.textContent.includes(AtLinesUiSuite.Fixture.NarrationReplyText));
+    assert.ok(chatContainer.textContent.includes(AtLinesUiSuite.Fixture.LizeReplyText));
+
+    composerInput.value = AtLinesUiSuite.Fixture.EmptyBeatInput;
+    await composerInput.dispatchEvent(AtLinesUiSuite.Event.Input);
+    await waitUntil(
+      () => previewBox.classList.contains(AtLinesUiSuite.Class.IsDanger),
+      AtLinesUiSuite.Fixture.WaitTimeoutMs,
+    );
+    assert.equal(previewBox.textContent, AtLinesUiSuite.Fixture.EmptyBeatError);
+
+    campaignSelect.value = soloCampaign.id;
+    await campaignSelect.dispatchEvent(AtLinesUiSuite.Event.Change);
+    assert.equal(previewBox.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+    await waitUntil(() => {
+      const soloChipLabels = shell
+        .querySelector(AtLinesUiSuite.Selector.Suggestions)
+        .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
+        .map((chip) => chip.textContent);
+      return soloChipLabels.includes(AtLinesUiSuite.Label.MsWilliamsChip);
+    }, AtLinesUiSuite.Fixture.WaitTimeoutMs);
+    const soloChipLabels = shell
+      .querySelector(AtLinesUiSuite.Selector.Suggestions)
+      .querySelectorAll(AtLinesUiSuite.Selector.SuggestionChip)
+      .map((chip) => chip.textContent);
+    assert.deepEqual(soloChipLabels, [
+      AtLinesUiSuite.Label.NarratorChip,
+      AtLinesUiSuite.Label.AriaChip,
+      AtLinesUiSuite.Label.MsWilliamsChip,
+    ]);
   });
 });

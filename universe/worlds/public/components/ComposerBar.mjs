@@ -1,47 +1,203 @@
 export class ComposerBar {
-  static #NarratorPrefixPattern = /^[\s*_]*narrator:\s*/i;
+  static PreviewDebounceMs = 500;
+
+  static BeatKind = Object.freeze({
+    Player: 'player',
+    Narration: 'narration',
+    Character: 'character',
+    WalkOn: 'walkOn',
+    Absent: 'absent',
+  });
+
+  static #Tag = Object.freeze({
+    Div: 'div',
+    Button: 'button',
+    Label: 'label',
+    Input: 'input',
+    Textarea: 'textarea',
+    OrderedList: 'ol',
+    ListItem: 'li',
+    Span: 'span',
+  });
+
+  static #Id = Object.freeze({
+    Suggestions: 'composer-suggestions',
+    OocInput: 'composer-ooc-input',
+    TextInput: 'composer-text-input',
+    Preview: 'composer-preview',
+  });
+
+  static #Class = Object.freeze({
+    PhaseBanner: 'phase-banner',
+    InlineAlert: 'inline-alert',
+    MetaRow: 'composer-meta-row',
+    BtnGhostCompact: 'btn btn-ghost btn-compact',
+    BtnSecondary: 'btn btn-secondary',
+    BtnPrimary: 'btn btn-primary',
+    BtnDanger: 'btn is-danger',
+    FieldGroup: 'field-group',
+    SrOnly: 'sr-only',
+    FieldControl: 'field-control',
+    ControlsRow: 'composer-controls-row',
+    Textarea: 'field-control composer-textarea',
+    ButtonRow: 'composer-button-row',
+    Suggestions: 'composer-suggestions',
+    SuggestionChip: 'composer-suggestion-chip',
+    Preview: 'composer-preview',
+    PreviewStatus: 'composer-preview-status',
+    PreviewList: 'composer-preview-list',
+    PreviewItem: 'composer-preview-item',
+    PreviewSpeaker: 'composer-preview-speaker',
+    PreviewText: 'composer-preview-text',
+    IsHidden: 'is-hidden',
+    IsLoading: 'is-loading',
+    IsDanger: 'is-danger',
+    IsWarning: 'is-warning',
+    IsSuccess: 'is-success',
+  });
+
+  static #Label = Object.freeze({
+    OocToggle: 'OOC Nudge',
+    Message: 'Message',
+    Encounter: 'Encounter',
+    Send: 'Send',
+    Stop: 'Stop',
+    SuggestionsGroup: 'Insert speaker line',
+    LoadingPreview: 'Previewing beats...',
+    NarrationSpeaker: 'Narration',
+    WalkOnPrefix: 'Walk-on: ',
+    AwaySuffix: ' (away)',
+    Newline: '\n',
+    Empty: '',
+  });
+
+  static #Placeholder = Object.freeze({
+    Ooc: 'Optional OOC direction for Director and Composer',
+    Message: 'Write your message (start a line with @: for narration or @Name: for a character; Enter sends, Shift+Enter newline)',
+  });
+
+  static #Error = Object.freeze({
+    OptionsType: 'ComposerBar options must be a plain object.',
+    ContainerRequired: 'container element is required.',
+    CallbacksRequired: 'onSend and onStop callbacks are required.',
+    PreviewCallbackType: 'onPreview must be null or a function.',
+    PreviewDebounceType: 'previewDebounceMs must be a finite non-negative number.',
+    EmptyMessage: 'Write a message before sending, or click Encounter.',
+    AbortName: 'AbortError',
+  });
+
+  static #Event = Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Keydown: 'keydown',
+  });
+
+  static #Key = Object.freeze({
+    Enter: 'Enter',
+  });
+
+  static #Attr = Object.freeze({
+    Role: 'role',
+    Alert: 'alert',
+    Group: 'group',
+    AriaLive: 'aria-live',
+    Polite: 'polite',
+    AriaExpanded: 'aria-expanded',
+    AriaLabel: 'aria-label',
+    For: 'for',
+    DataPrefix: 'data-prefix',
+    True: 'true',
+    False: 'false',
+  });
+
+  static #ControlType = Object.freeze({
+    Button: 'button',
+    Text: 'text',
+  });
+
+  static #Mode = Object.freeze({
+    Normal: 'normal',
+    Encounter: 'encounter',
+  });
+
+  static #AlertLevel = Object.freeze({
+    Error: 'error',
+    Warning: 'warning',
+    Info: 'info',
+    Success: 'success',
+  });
+
+  static #Numbers = Object.freeze({
+    TextareaRows: 3,
+    Zero: 0,
+    One: 1,
+  });
 
   #container;
   #documentRef;
   #onSend;
   #onStop;
+  #onPreview;
+  #previewDebounceMs;
   #campaignActive = false;
   #streaming = false;
   #oocExpanded = false;
-  #narrationExpanded = false;
+  #suggestions = [];
+  #suggestionButtons = [];
+  #previewTimer = null;
+  #previewAbortController = null;
+  #previewSeq = ComposerBar.#Numbers.Zero;
+  #cachedPreview = null;
 
-  #narrationToggleButton;
-  #narrationWrapper;
-  #narrationInput;
   #phaseBanner;
   #alertBox;
-  #narratorBadge;
   #oocToggleButton;
   #oocWrapper;
   #oocInput;
+  #suggestionsEl;
   #textarea;
   #encounterButton;
   #sendButton;
+  #previewEl;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'narrator' | 'encounter', oocNudge: string | null, narration: string | null}) => Promise<void> | void, onStop: () => void}} options
+   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, previewDebounceMs?: number}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-      throw new TypeError('ComposerBar options must be a plain object.');
+      throw new TypeError(ComposerBar.#Error.OptionsType);
     }
-    const { container, documentRef = null, onSend, onStop } = options;
+    const {
+      container,
+      documentRef = null,
+      onSend,
+      onStop,
+      onPreview = null,
+      previewDebounceMs = ComposerBar.PreviewDebounceMs,
+    } = options;
     if (container === null || typeof container !== 'object') {
-      throw new TypeError('container element is required.');
+      throw new TypeError(ComposerBar.#Error.ContainerRequired);
     }
     if (typeof onSend !== 'function' || typeof onStop !== 'function') {
-      throw new TypeError('onSend and onStop callbacks are required.');
+      throw new TypeError(ComposerBar.#Error.CallbacksRequired);
+    }
+    if (onPreview !== null && typeof onPreview !== 'function') {
+      throw new TypeError(ComposerBar.#Error.PreviewCallbackType);
+    }
+    if (
+      typeof previewDebounceMs !== 'number' ||
+      !Number.isFinite(previewDebounceMs) ||
+      previewDebounceMs < ComposerBar.#Numbers.Zero
+    ) {
+      throw new TypeError(ComposerBar.#Error.PreviewDebounceType);
     }
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSend = onSend;
     this.#onStop = onStop;
+    this.#onPreview = onPreview;
+    this.#previewDebounceMs = previewDebounceMs;
     this.mount();
   }
 
@@ -53,150 +209,130 @@ export class ComposerBar {
       return;
     }
 
-    this.#phaseBanner = this.#documentRef.createElement('div');
-    this.#phaseBanner.className = 'phase-banner is-hidden';
-    this.#phaseBanner.setAttribute('aria-live', 'polite');
+    this.#phaseBanner = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    this.#phaseBanner.className = `${ComposerBar.#Class.PhaseBanner} ${ComposerBar.#Class.IsHidden}`;
+    this.#phaseBanner.setAttribute(ComposerBar.#Attr.AriaLive, ComposerBar.#Attr.Polite);
 
-    this.#alertBox = this.#documentRef.createElement('div');
-    this.#alertBox.className = 'inline-alert is-hidden';
-    this.#alertBox.setAttribute('role', 'alert');
+    this.#alertBox = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    this.#alertBox.className = `${ComposerBar.#Class.InlineAlert} ${ComposerBar.#Class.IsHidden}`;
+    this.#alertBox.setAttribute(ComposerBar.#Attr.Role, ComposerBar.#Attr.Alert);
 
-    const metaRow = this.#documentRef.createElement('div');
-    metaRow.className = 'composer-meta-row';
+    const metaRow = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    metaRow.className = ComposerBar.#Class.MetaRow;
 
-    this.#narratorBadge = this.#documentRef.createElement('span');
-    this.#narratorBadge.className = 'tag-pill is-warning is-hidden';
-    this.#narratorBadge.textContent = 'Narrator mode';
-
-    this.#oocToggleButton = this.#documentRef.createElement('button');
-    this.#oocToggleButton.type = 'button';
-    this.#oocToggleButton.className = 'btn btn-ghost btn-compact';
-    this.#oocToggleButton.setAttribute('aria-expanded', 'false');
-    this.#oocToggleButton.textContent = 'OOC Nudge';
-    this.#oocToggleButton.addEventListener('click', () => {
+    this.#oocToggleButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    this.#oocToggleButton.type = ComposerBar.#ControlType.Button;
+    this.#oocToggleButton.className = ComposerBar.#Class.BtnGhostCompact;
+    this.#oocToggleButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.False);
+    this.#oocToggleButton.textContent = ComposerBar.#Label.OocToggle;
+    this.#oocToggleButton.addEventListener(ComposerBar.#Event.Click, () => {
       this.#oocExpanded = !this.#oocExpanded;
-      this.#oocWrapper.className = this.#oocExpanded ? 'field-group' : 'field-group is-hidden';
-      this.#oocToggleButton.setAttribute('aria-expanded', this.#oocExpanded ? 'true' : 'false');
+      this.#oocWrapper.className = this.#oocExpanded
+        ? ComposerBar.#Class.FieldGroup
+        : `${ComposerBar.#Class.FieldGroup} ${ComposerBar.#Class.IsHidden}`;
+      this.#oocToggleButton.setAttribute(
+        ComposerBar.#Attr.AriaExpanded,
+        this.#oocExpanded ? ComposerBar.#Attr.True : ComposerBar.#Attr.False,
+      );
       if (this.#oocExpanded && typeof this.#oocInput.focus === 'function') {
         this.#oocInput.focus();
       }
     });
 
-    this.#narrationToggleButton = this.#documentRef.createElement('button');
-    this.#narrationToggleButton.id = 'composer-narration-toggle';
-    this.#narrationToggleButton.type = 'button';
-    this.#narrationToggleButton.className = 'btn btn-ghost btn-compact';
-    this.#narrationToggleButton.setAttribute('aria-expanded', 'false');
-    this.#narrationToggleButton.setAttribute('aria-controls', 'composer-narration-input');
-    this.#narrationToggleButton.textContent = 'Add narration facts';
-    this.#narrationToggleButton.addEventListener('click', () => {
-      this.#narrationExpanded = !this.#narrationExpanded;
-      this.#narrationWrapper.className = this.#narrationExpanded ? 'field-group' : 'field-group is-hidden';
-      this.#narrationToggleButton.setAttribute('aria-expanded', this.#narrationExpanded ? 'true' : 'false');
-      if (this.#narrationExpanded) {
-        this.#narrationInput.focus();
-      }
-    });
+    metaRow.append(this.#oocToggleButton);
 
-    metaRow.append(this.#narratorBadge, this.#oocToggleButton, this.#narrationToggleButton);
+    this.#oocWrapper = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    this.#oocWrapper.className = `${ComposerBar.#Class.FieldGroup} ${ComposerBar.#Class.IsHidden}`;
 
-    this.#narrationWrapper = this.#documentRef.createElement('div');
-    this.#narrationWrapper.className = 'field-group is-hidden';
+    const oocLabel = this.#documentRef.createElement(ComposerBar.#Tag.Label);
+    oocLabel.className = ComposerBar.#Class.SrOnly;
+    oocLabel.setAttribute(ComposerBar.#Attr.For, ComposerBar.#Id.OocInput);
+    oocLabel.textContent = ComposerBar.#Label.OocToggle;
 
-    const narrationLabel = this.#documentRef.createElement('label');
-    narrationLabel.className = 'field-label';
-    narrationLabel.setAttribute('for', 'composer-narration-input');
-    narrationLabel.textContent = 'Narration facts (what is true now; added to your message as narration)';
-
-    this.#narrationInput = this.#documentRef.createElement('textarea');
-    this.#narrationInput.id = 'composer-narration-input';
-    this.#narrationInput.rows = 2;
-    this.#narrationInput.className = 'field-control composer-textarea';
-    this.#narrationInput.placeholder = 'For example: Her hair is dyed black.';
-
-    this.#narrationWrapper.append(narrationLabel, this.#narrationInput);
-
-    this.#oocWrapper = this.#documentRef.createElement('div');
-    this.#oocWrapper.className = 'field-group is-hidden';
-
-    const oocLabel = this.#documentRef.createElement('label');
-    oocLabel.className = 'sr-only';
-    oocLabel.setAttribute('for', 'composer-ooc-input');
-    oocLabel.textContent = 'OOC Nudge';
-
-    this.#oocInput = this.#documentRef.createElement('input');
-    this.#oocInput.id = 'composer-ooc-input';
-    this.#oocInput.type = 'text';
-    this.#oocInput.className = 'field-control';
-    this.#oocInput.placeholder = 'Optional OOC direction for Director and Composer';
+    this.#oocInput = this.#documentRef.createElement(ComposerBar.#Tag.Input);
+    this.#oocInput.id = ComposerBar.#Id.OocInput;
+    this.#oocInput.type = ComposerBar.#ControlType.Text;
+    this.#oocInput.className = ComposerBar.#Class.FieldControl;
+    this.#oocInput.placeholder = ComposerBar.#Placeholder.Ooc;
 
     this.#oocWrapper.append(oocLabel, this.#oocInput);
 
-    const controlsRow = this.#documentRef.createElement('div');
-    controlsRow.className = 'composer-controls-row';
+    this.#suggestionsEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    this.#suggestionsEl.id = ComposerBar.#Id.Suggestions;
+    this.#suggestionsEl.className = `${ComposerBar.#Class.Suggestions} ${ComposerBar.#Class.IsHidden}`;
+    this.#suggestionsEl.setAttribute(ComposerBar.#Attr.Role, ComposerBar.#Attr.Group);
+    this.#suggestionsEl.setAttribute(ComposerBar.#Attr.AriaLabel, ComposerBar.#Label.SuggestionsGroup);
 
-    const textareaLabel = this.#documentRef.createElement('label');
-    textareaLabel.className = 'sr-only';
-    textareaLabel.setAttribute('for', 'composer-text-input');
-    textareaLabel.textContent = 'Message';
+    const controlsRow = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    controlsRow.className = ComposerBar.#Class.ControlsRow;
 
-    this.#textarea = this.#documentRef.createElement('textarea');
-    this.#textarea.id = 'composer-text-input';
-    this.#textarea.rows = 3;
-    this.#textarea.className = 'field-control composer-textarea';
-    this.#textarea.placeholder = 'Write your action or dialogue (Enter sends, Shift+Enter newline; prefix with Narrator: for narration)';
-    this.#textarea.addEventListener('input', () => {
-      this.#updateNarratorBadge();
+    const textareaLabel = this.#documentRef.createElement(ComposerBar.#Tag.Label);
+    textareaLabel.className = ComposerBar.#Class.SrOnly;
+    textareaLabel.setAttribute(ComposerBar.#Attr.For, ComposerBar.#Id.TextInput);
+    textareaLabel.textContent = ComposerBar.#Label.Message;
+
+    this.#textarea = this.#documentRef.createElement(ComposerBar.#Tag.Textarea);
+    this.#textarea.id = ComposerBar.#Id.TextInput;
+    this.#textarea.rows = ComposerBar.#Numbers.TextareaRows;
+    this.#textarea.className = ComposerBar.#Class.Textarea;
+    this.#textarea.placeholder = ComposerBar.#Placeholder.Message;
+    this.#textarea.addEventListener(ComposerBar.#Event.Input, () => {
+      this.#schedulePreview();
     });
-    this.#textarea.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' && !event.shiftKey) {
+    this.#textarea.addEventListener(ComposerBar.#Event.Keydown, (event) => {
+      if (event.key === ComposerBar.#Key.Enter && !event.shiftKey) {
         event.preventDefault();
         if (!this.#streaming && this.#campaignActive) {
-          this.#submitTurn('normal');
+          this.#submitTurn(ComposerBar.#Mode.Normal);
         }
       }
     });
 
-    const buttonRow = this.#documentRef.createElement('div');
-    buttonRow.className = 'composer-button-row';
+    const buttonRow = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    buttonRow.className = ComposerBar.#Class.ButtonRow;
 
-    this.#encounterButton = this.#documentRef.createElement('button');
-    this.#encounterButton.type = 'button';
-    this.#encounterButton.className = 'btn btn-secondary';
-    this.#encounterButton.textContent = 'Encounter';
-    this.#encounterButton.addEventListener('click', () => {
+    this.#encounterButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    this.#encounterButton.type = ComposerBar.#ControlType.Button;
+    this.#encounterButton.className = ComposerBar.#Class.BtnSecondary;
+    this.#encounterButton.textContent = ComposerBar.#Label.Encounter;
+    this.#encounterButton.addEventListener(ComposerBar.#Event.Click, () => {
       if (!this.#streaming && this.#campaignActive) {
-        this.#submitTurn('encounter');
+        this.#submitTurn(ComposerBar.#Mode.Encounter);
       }
     });
 
-    this.#sendButton = this.#documentRef.createElement('button');
-    this.#sendButton.type = 'button';
-    this.#sendButton.className = 'btn btn-primary';
-    this.#sendButton.textContent = 'Send';
-    this.#sendButton.addEventListener('click', () => {
+    this.#sendButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    this.#sendButton.type = ComposerBar.#ControlType.Button;
+    this.#sendButton.className = ComposerBar.#Class.BtnPrimary;
+    this.#sendButton.textContent = ComposerBar.#Label.Send;
+    this.#sendButton.addEventListener(ComposerBar.#Event.Click, () => {
       if (this.#streaming) {
         this.#onStop();
         return;
       }
       if (this.#campaignActive) {
-        this.#submitTurn('normal');
+        this.#submitTurn(ComposerBar.#Mode.Normal);
       }
     });
 
     buttonRow.append(this.#encounterButton, this.#sendButton);
     controlsRow.append(textareaLabel, this.#textarea, buttonRow);
 
+    this.#previewEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    this.#previewEl.id = ComposerBar.#Id.Preview;
+    this.#previewEl.className = `${ComposerBar.#Class.Preview} ${ComposerBar.#Class.IsHidden}`;
+    this.#previewEl.setAttribute(ComposerBar.#Attr.AriaLive, ComposerBar.#Attr.Polite);
+
     this.#container.replaceChildren(
       this.#phaseBanner,
       this.#alertBox,
       metaRow,
       this.#oocWrapper,
-      this.#narrationWrapper,
+      this.#suggestionsEl,
       controlsRow,
+      this.#previewEl,
     );
 
-    this.#updateNarratorBadge();
     this.#updateControls();
   }
 
@@ -206,6 +342,9 @@ export class ComposerBar {
    */
   setCampaignActive(active) {
     this.#campaignActive = Boolean(active);
+    if (!this.#campaignActive) {
+      this.clearPreview();
+    }
     this.#updateControls();
   }
 
@@ -215,6 +354,71 @@ export class ComposerBar {
    */
   setStreaming(streaming) {
     this.#streaming = Boolean(streaming);
+    if (this.#streaming) {
+      this.#cancelPendingPreview();
+      if (this.#previewEl !== undefined && this.#previewEl.classList.contains(ComposerBar.#Class.IsLoading)) {
+        this.#hidePreview();
+      }
+    }
+    this.#updateControls();
+  }
+
+  /**
+   * @param {Array<{label: string, prefix: string}>} entries
+   * @returns {void}
+   */
+  setCastSuggestions(entries) {
+    const validEntries = [];
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        if (
+          entry !== null &&
+          typeof entry === 'object' &&
+          typeof entry.label === 'string' &&
+          entry.label.trim().length > ComposerBar.#Numbers.Zero &&
+          typeof entry.prefix === 'string' &&
+          entry.prefix.length > ComposerBar.#Numbers.Zero
+        ) {
+          validEntries.push({ label: entry.label, prefix: entry.prefix });
+        }
+      }
+    }
+    this.#suggestions = validEntries;
+    this.#suggestionButtons = [];
+    if (this.#documentRef === null) {
+      return;
+    }
+
+    for (const entry of validEntries) {
+      const chipButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+      chipButton.type = ComposerBar.#ControlType.Button;
+      chipButton.className = ComposerBar.#Class.SuggestionChip;
+      chipButton.textContent = entry.label;
+      chipButton.setAttribute(ComposerBar.#Attr.DataPrefix, entry.prefix);
+      chipButton.addEventListener(ComposerBar.#Event.Click, () => {
+        if (!this.#campaignActive || this.#streaming) {
+          return;
+        }
+        const currentValue = this.#textarea.value;
+        if (currentValue.trim().length === ComposerBar.#Numbers.Zero) {
+          this.#textarea.value = entry.prefix;
+        } else if (currentValue.endsWith(ComposerBar.#Label.Newline)) {
+          this.#textarea.value = `${currentValue}${entry.prefix}`;
+        } else {
+          this.#textarea.value = `${currentValue}${ComposerBar.#Label.Newline}${entry.prefix}`;
+        }
+        const caretOffset = this.#textarea.value.length;
+        this.#textarea.selectionStart = caretOffset;
+        this.#textarea.selectionEnd = caretOffset;
+        if (typeof this.#textarea.focus === 'function') {
+          this.#textarea.focus();
+        }
+        this.#schedulePreview();
+      });
+      this.#suggestionButtons.push(chipButton);
+    }
+
+    this.#suggestionsEl.replaceChildren(...this.#suggestionButtons);
     this.#updateControls();
   }
 
@@ -223,12 +427,12 @@ export class ComposerBar {
    * @returns {void}
    */
   setPhase(phaseText) {
-    if (typeof phaseText === 'string' && phaseText.trim().length > 0) {
+    if (typeof phaseText === 'string' && phaseText.trim().length > ComposerBar.#Numbers.Zero) {
       this.#phaseBanner.textContent = phaseText;
-      this.#phaseBanner.className = 'phase-banner';
+      this.#phaseBanner.className = ComposerBar.#Class.PhaseBanner;
     } else {
-      this.#phaseBanner.textContent = '';
-      this.#phaseBanner.className = 'phase-banner is-hidden';
+      this.#phaseBanner.textContent = ComposerBar.#Label.Empty;
+      this.#phaseBanner.className = `${ComposerBar.#Class.PhaseBanner} ${ComposerBar.#Class.IsHidden}`;
     }
   }
 
@@ -237,22 +441,24 @@ export class ComposerBar {
    * @param {{level?: 'error' | 'warning' | 'info' | 'success'}} [options]
    * @returns {void}
    */
-  setAlert(message, { level = 'error' } = {}) {
-    if (typeof message !== 'string' || message.trim().length === 0) {
-      this.#alertBox.textContent = '';
-      this.#alertBox.className = 'inline-alert is-hidden';
+  setAlert(message, { level = ComposerBar.#AlertLevel.Error } = {}) {
+    if (typeof message !== 'string' || message.trim().length === ComposerBar.#Numbers.Zero) {
+      this.#alertBox.textContent = ComposerBar.#Label.Empty;
+      this.#alertBox.className = `${ComposerBar.#Class.InlineAlert} ${ComposerBar.#Class.IsHidden}`;
       return;
     }
-    let levelClass = 'is-danger';
-    if (level === 'warning') {
-      levelClass = 'is-warning';
-    } else if (level === 'info') {
-      levelClass = '';
-    } else if (level === 'success') {
-      levelClass = 'is-success';
+    let levelClass = ComposerBar.#Class.IsDanger;
+    if (level === ComposerBar.#AlertLevel.Warning) {
+      levelClass = ComposerBar.#Class.IsWarning;
+    } else if (level === ComposerBar.#AlertLevel.Info) {
+      levelClass = ComposerBar.#Label.Empty;
+    } else if (level === ComposerBar.#AlertLevel.Success) {
+      levelClass = ComposerBar.#Class.IsSuccess;
     }
     this.#alertBox.textContent = message;
-    this.#alertBox.className = levelClass.length > 0 ? `inline-alert ${levelClass}` : 'inline-alert';
+    this.#alertBox.className = levelClass.length > ComposerBar.#Numbers.Zero
+      ? `${ComposerBar.#Class.InlineAlert} ${levelClass}`
+      : ComposerBar.#Class.InlineAlert;
   }
 
   /**
@@ -260,29 +466,183 @@ export class ComposerBar {
    * @returns {void}
    */
   setDraftText(text) {
-    this.#textarea.value = typeof text === 'string' ? text : '';
-    this.#updateNarratorBadge();
+    this.#textarea.value = typeof text === 'string' ? text : ComposerBar.#Label.Empty;
     if (typeof this.#textarea.focus === 'function') {
       this.#textarea.focus();
     }
+    this.#schedulePreview();
+  }
+
+  /**
+   * @param {string} text
+   * @returns {Array<object> | null}
+   */
+  getPreviewForText(text) {
+    if (
+      typeof text !== 'string' ||
+      this.#cachedPreview === null ||
+      this.#cachedPreview.text !== text ||
+      !Array.isArray(this.#cachedPreview.beats) ||
+      this.#cachedPreview.beats.length === ComposerBar.#Numbers.Zero
+    ) {
+      return null;
+    }
+    return [...this.#cachedPreview.beats];
+  }
+
+  /**
+   * @returns {void}
+   */
+  clearPreview() {
+    this.#cancelPendingPreview();
+    this.#cachedPreview = null;
+    this.#hidePreview();
   }
 
   /**
    * @returns {void}
    */
   clearDraft() {
-    this.#textarea.value = '';
-    this.#oocInput.value = '';
-    this.#narrationInput.value = '';
-    this.#updateNarratorBadge();
+    this.#textarea.value = ComposerBar.#Label.Empty;
+    this.#oocInput.value = ComposerBar.#Label.Empty;
+    this.clearPreview();
   }
 
   /**
    * @returns {void}
    */
-  #updateNarratorBadge() {
-    const isNarrator = ComposerBar.#NarratorPrefixPattern.test(this.#textarea.value);
-    this.#narratorBadge.className = isNarrator ? 'tag-pill is-warning' : 'tag-pill is-warning is-hidden';
+  #hidePreview() {
+    if (this.#previewEl !== undefined) {
+      this.#previewEl.replaceChildren();
+      this.#previewEl.className = `${ComposerBar.#Class.Preview} ${ComposerBar.#Class.IsHidden}`;
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #cancelPendingPreview() {
+    if (this.#previewTimer !== null) {
+      clearTimeout(this.#previewTimer);
+      this.#previewTimer = null;
+    }
+    if (this.#previewAbortController !== null) {
+      this.#previewAbortController.abort();
+      this.#previewAbortController = null;
+    }
+    this.#previewSeq += ComposerBar.#Numbers.One;
+  }
+
+  /**
+   * @returns {void}
+   */
+  #schedulePreview() {
+    if (this.#documentRef === null) {
+      return;
+    }
+    this.#cancelPendingPreview();
+    this.#cachedPreview = null;
+    this.#hidePreview();
+
+    if (
+      !this.#campaignActive ||
+      this.#streaming ||
+      this.#onPreview === null ||
+      this.#textarea.value.trim().length === ComposerBar.#Numbers.Zero
+    ) {
+      return;
+    }
+
+    this.#previewTimer = setTimeout(async () => {
+      this.#previewTimer = null;
+      const seq = this.#previewSeq;
+      const snapshotText = this.#textarea.value;
+      if (!this.#campaignActive || this.#streaming || snapshotText.trim().length === ComposerBar.#Numbers.Zero) {
+        this.clearPreview();
+        return;
+      }
+
+      const controller = new AbortController();
+      this.#previewAbortController = controller;
+
+      const loadingStatus = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+      loadingStatus.className = ComposerBar.#Class.PreviewStatus;
+      loadingStatus.textContent = ComposerBar.#Label.LoadingPreview;
+      this.#previewEl.replaceChildren(loadingStatus);
+      this.#previewEl.className = `${ComposerBar.#Class.Preview} ${ComposerBar.#Class.IsLoading}`;
+
+      try {
+        const result = await this.#onPreview(snapshotText, { signal: controller.signal });
+        if (
+          seq !== this.#previewSeq ||
+          controller.signal.aborted ||
+          !this.#campaignActive ||
+          this.#textarea.value !== snapshotText
+        ) {
+          return;
+        }
+        if (result === null || typeof result !== 'object' || !Array.isArray(result.beats) || result.beats.length === ComposerBar.#Numbers.Zero) {
+          this.#cachedPreview = null;
+          this.#hidePreview();
+          return;
+        }
+
+        this.#cachedPreview = {
+          text: snapshotText,
+          mode: result.mode ?? null,
+          beats: result.beats,
+        };
+
+        const listEl = this.#documentRef.createElement(ComposerBar.#Tag.OrderedList);
+        listEl.className = ComposerBar.#Class.PreviewList;
+        for (const beat of result.beats) {
+          const itemEl = this.#documentRef.createElement(ComposerBar.#Tag.ListItem);
+          itemEl.className = ComposerBar.#Class.PreviewItem;
+
+          const speakerEl = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+          speakerEl.className = ComposerBar.#Class.PreviewSpeaker;
+          if (beat.kind === ComposerBar.BeatKind.Narration) {
+            speakerEl.textContent = ComposerBar.#Label.NarrationSpeaker;
+          } else if (beat.kind === ComposerBar.BeatKind.WalkOn) {
+            speakerEl.textContent = `${ComposerBar.#Label.WalkOnPrefix}${beat.speakerName}`;
+          } else if (beat.kind === ComposerBar.BeatKind.Absent) {
+            speakerEl.textContent = `${beat.speakerName}${ComposerBar.#Label.AwaySuffix}`;
+          } else {
+            speakerEl.textContent = `${beat.speakerName}`;
+          }
+
+          const textEl = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+          textEl.className = ComposerBar.#Class.PreviewText;
+          textEl.textContent = beat.text;
+
+          itemEl.append(speakerEl, textEl);
+          listEl.append(itemEl);
+        }
+
+        this.#previewEl.replaceChildren(listEl);
+        this.#previewEl.className = ComposerBar.#Class.Preview;
+      } catch (previewError) {
+        if (
+          seq !== this.#previewSeq ||
+          controller.signal.aborted ||
+          !this.#campaignActive ||
+          this.#textarea.value !== snapshotText ||
+          previewError?.name === ComposerBar.#Error.AbortName
+        ) {
+          return;
+        }
+        this.#cachedPreview = null;
+        const errorStatus = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+        errorStatus.className = ComposerBar.#Class.PreviewStatus;
+        errorStatus.textContent = previewError instanceof Error ? previewError.message : String(previewError);
+        this.#previewEl.replaceChildren(errorStatus);
+        this.#previewEl.className = `${ComposerBar.#Class.Preview} ${ComposerBar.#Class.IsDanger}`;
+      } finally {
+        if (this.#previewAbortController === controller) {
+          this.#previewAbortController = null;
+        }
+      }
+    }, this.#previewDebounceMs);
   }
 
   /**
@@ -293,18 +653,24 @@ export class ComposerBar {
     this.#textarea.disabled = inputDisabled;
     this.#oocInput.disabled = inputDisabled;
     this.#oocToggleButton.disabled = !this.#campaignActive;
-    this.#narrationInput.disabled = inputDisabled;
-    this.#narrationToggleButton.disabled = !this.#campaignActive;
     this.#encounterButton.disabled = inputDisabled;
+
+    const showSuggestions = this.#campaignActive && this.#suggestions.length > ComposerBar.#Numbers.Zero;
+    this.#suggestionsEl.className = showSuggestions
+      ? ComposerBar.#Class.Suggestions
+      : `${ComposerBar.#Class.Suggestions} ${ComposerBar.#Class.IsHidden}`;
+    for (const chipButton of this.#suggestionButtons) {
+      chipButton.disabled = inputDisabled;
+    }
 
     if (this.#streaming) {
       this.#sendButton.disabled = false;
-      this.#sendButton.className = 'btn is-danger';
-      this.#sendButton.textContent = 'Stop';
+      this.#sendButton.className = ComposerBar.#Class.BtnDanger;
+      this.#sendButton.textContent = ComposerBar.#Label.Stop;
     } else {
       this.#sendButton.disabled = !this.#campaignActive;
-      this.#sendButton.className = 'btn btn-primary';
-      this.#sendButton.textContent = 'Send';
+      this.#sendButton.className = ComposerBar.#Class.BtnPrimary;
+      this.#sendButton.textContent = ComposerBar.#Label.Send;
     }
   }
 
@@ -314,28 +680,22 @@ export class ComposerBar {
    */
   #submitTurn(requestedMode) {
     const rawText = this.#textarea.value;
-    const isNarrator = ComposerBar.#NarratorPrefixPattern.test(rawText);
-    const strippedNarrator = rawText.replace(ComposerBar.#NarratorPrefixPattern, '').trim();
-    const effectiveMode = requestedMode === 'encounter'
-      ? 'encounter'
-      : isNarrator
-        ? 'narrator'
-        : 'normal';
-
-    const trimmedNarration = this.#narrationInput.value.trim();
-    const textMissing = isNarrator ? strippedNarrator.length === 0 : rawText.trim().length === 0;
-    if (effectiveMode !== 'encounter' && textMissing && trimmedNarration.length === 0) {
-      this.setAlert('Write a message before sending, or click Encounter.', { level: 'warning' });
+    if (requestedMode !== ComposerBar.#Mode.Encounter && rawText.trim().length === ComposerBar.#Numbers.Zero) {
+      this.setAlert(ComposerBar.#Error.EmptyMessage, { level: ComposerBar.#AlertLevel.Warning });
       return;
+    }
+
+    this.#cancelPendingPreview();
+    if (this.getPreviewForText(rawText) === null) {
+      this.#hidePreview();
     }
 
     this.setAlert(null);
     const trimmedOoc = this.#oocInput.value.trim();
     void this.#onSend({
       text: rawText,
-      mode: effectiveMode,
-      oocNudge: trimmedOoc.length > 0 ? trimmedOoc : null,
-      narration: trimmedNarration.length > 0 ? trimmedNarration : null,
+      mode: requestedMode,
+      oocNudge: trimmedOoc.length > ComposerBar.#Numbers.Zero ? trimmedOoc : null,
     });
   }
 }

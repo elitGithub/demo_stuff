@@ -1,12 +1,24 @@
 import { BeatTextFormatter } from './BeatTextFormatter.mjs';
 
 export class ChatView {
-  static #NarrationTagPattern = /<narration>([\s\S]*?)<\/narration>/gi;
-  static #NarrationClass = 'beat-narration';
   static #NarratorType = 'narrator';
+  static #PlayerType = 'player';
   static #CharacterType = 'character';
+  static #BeatKindNarration = 'narration';
+  static #BeatKindPlayer = 'player';
+  static #NormalMode = 'normal';
+  static #EncounterMode = 'encounter';
   static #NarratorName = 'Narrator';
   static #EncounterText = '*(Encounter)*';
+  static #EmptyText = '';
+  static #PendingHeader = 'Pending turn';
+  static #PendingEncounterHeader = 'Pending turn · Encounter';
+  static #OocPrefix = 'OOC: ';
+  static #OocPillClass = 'turn-ooc-pill';
+  static #TurnHeaderClass = 'turn-header';
+  static #BeatListClass = 'beat-list';
+  static #StreamingUserCardClass = 'turn-card turn-role-user turn-streaming';
+  static #Tag = Object.freeze({ Article: 'article', Div: 'div', Span: 'span' });
   static #ThoughtsToggleClass = 'beat-thoughts-toggle';
   static #ThoughtsPanelClass = 'beat-thoughts';
   static #ThoughtsToggleIdPrefix = 'beat-thoughts-toggle-';
@@ -182,17 +194,17 @@ export class ChatView {
   }
 
   /**
-   * @param {{userText?: string, userSpeakerName?: string, userCharacterId?: string | null, userSpeakerType?: string, oocNudge?: string | null, mode?: string, narrationText?: string, regenerating?: boolean}} options
+   * @param {{userText?: string, userSpeakerName?: string, userCharacterId?: string | null, userSpeakerType?: string, oocNudge?: string | null, mode?: string, previewBeats?: Array<object> | null, regenerating?: boolean}} options
    * @returns {void}
    */
   startStreaming({
-    userText = '',
-    userSpeakerName = 'Narrator',
+    userText = ChatView.#EmptyText,
+    userSpeakerName = ChatView.#NarratorName,
     userCharacterId = null,
-    userSpeakerType = 'narrator',
+    userSpeakerType = ChatView.#NarratorType,
     oocNudge = null,
-    mode = 'normal',
-    narrationText = '',
+    mode = ChatView.#NormalMode,
+    previewBeats = null,
     regenerating = false,
   } = {}) {
     this.#editingTurnId = null;
@@ -205,7 +217,7 @@ export class ChatView {
       userSpeakerType,
       oocNudge,
       mode,
-      narrationText,
+      previewBeats: Array.isArray(previewBeats) ? previewBeats : null,
       beats: [],
     };
     this.render();
@@ -637,63 +649,60 @@ export class ChatView {
     if (this.#streamingState !== null) {
       const streamState = this.#streamingState;
       if (!streamState.regenerating) {
-        const previewUserCard = this.#documentRef.createElement('article');
-        previewUserCard.className = 'turn-card turn-role-user turn-streaming';
+        const previewUserCard = this.#documentRef.createElement(ChatView.#Tag.Article);
+        previewUserCard.className = ChatView.#StreamingUserCardClass;
 
-        const userHeader = this.#documentRef.createElement('div');
-        userHeader.className = 'turn-header';
-        const userMeta = this.#documentRef.createElement('span');
-        userMeta.textContent = streamState.mode === 'encounter' ? 'Pending turn · Encounter' : 'Pending turn';
+        const userHeader = this.#documentRef.createElement(ChatView.#Tag.Div);
+        userHeader.className = ChatView.#TurnHeaderClass;
+        const userMeta = this.#documentRef.createElement(ChatView.#Tag.Span);
+        userMeta.textContent = streamState.mode === ChatView.#EncounterMode
+          ? ChatView.#PendingEncounterHeader
+          : ChatView.#PendingHeader;
         userHeader.append(userMeta);
         previewUserCard.append(userHeader);
 
         if (typeof streamState.oocNudge === 'string' && streamState.oocNudge.trim().length > 0) {
-          const oocPill = this.#documentRef.createElement('div');
-          oocPill.className = 'turn-ooc-pill';
-          oocPill.textContent = `OOC: ${streamState.oocNudge}`;
+          const oocPill = this.#documentRef.createElement(ChatView.#Tag.Div);
+          oocPill.className = ChatView.#OocPillClass;
+          oocPill.textContent = `${ChatView.#OocPrefix}${streamState.oocNudge}`;
           previewUserCard.append(oocPill);
         }
 
-        const userBeatList = this.#documentRef.createElement('div');
-        userBeatList.className = 'beat-list';
-        const segments = [];
-        let cursor = 0;
-        for (const match of streamState.userText.matchAll(ChatView.#NarrationTagPattern)) {
-          segments.push(
-            { text: streamState.userText.slice(cursor, match.index).trim(), narration: false },
-            { text: match[1].trim(), narration: true },
-          );
-          cursor = match.index + match[0].length;
+        const userBeatList = this.#documentRef.createElement(ChatView.#Tag.Div);
+        userBeatList.className = ChatView.#BeatListClass;
+        if (Array.isArray(streamState.previewBeats) && streamState.previewBeats.length > 0) {
+          for (const beat of streamState.previewBeats) {
+            const speakerType = beat.kind === ChatView.#BeatKindNarration
+              ? ChatView.#NarratorType
+              : beat.kind === ChatView.#BeatKindPlayer
+                ? ChatView.#PlayerType
+                : ChatView.#CharacterType;
+            const renderedBeat = this.#createBeatRow({
+              speakerType,
+              characterId: beat.characterId ?? null,
+              slug: null,
+              speakerName: beat.kind === ChatView.#BeatKindNarration ? ChatView.#NarratorName : beat.speakerName,
+              text: beat.text,
+              plainText: true,
+            });
+            userBeatList.append(renderedBeat.rowElement);
+          }
+        } else {
+          const fallbackText = streamState.userText.trim().length > 0
+            ? streamState.userText
+            : streamState.mode === ChatView.#EncounterMode
+              ? ChatView.#EncounterText
+              : ChatView.#EmptyText;
+          const userRendered = this.#createBeatRow({
+            speakerType: streamState.userSpeakerType,
+            characterId: streamState.userCharacterId,
+            slug: null,
+            speakerName: streamState.userSpeakerName,
+            text: fallbackText,
+            plainText: true,
+          });
+          userBeatList.append(userRendered.rowElement);
         }
-        segments.push(
-          { text: streamState.userText.slice(cursor).trim(), narration: false },
-          { text: streamState.narrationText.trim(), narration: true },
-        );
-        const shownSegments = segments.filter((segment) => segment.text.length > 0);
-        const isEncounter = streamState.mode === 'encounter';
-        if (isEncounter && !shownSegments.some((segment) => !segment.narration)) {
-          shownSegments.unshift({ text: ChatView.#EncounterText, narration: false });
-        }
-        const narrationOnly = !isEncounter && shownSegments.length > 0 &&
-          shownSegments.every((segment) => segment.narration);
-        const userRendered = this.#createBeatRow({
-          speakerType: narrationOnly ? ChatView.#NarratorType : streamState.userSpeakerType,
-          characterId: narrationOnly ? null : streamState.userCharacterId,
-          slug: null,
-          speakerName: narrationOnly ? ChatView.#NarratorName : streamState.userSpeakerName,
-          text: '',
-        });
-        userRendered.textElement.replaceChildren(
-          ...shownSegments.map((segment) => {
-            const spanElement = this.#documentRef.createElement('span');
-            if (segment.narration) {
-              spanElement.className = ChatView.#NarrationClass;
-            }
-            spanElement.textContent = segment.text;
-            return spanElement;
-          }),
-        );
-        userBeatList.append(userRendered.rowElement);
         previewUserCard.append(userBeatList);
         nodes.push(previewUserCard);
       }
@@ -737,10 +746,19 @@ export class ChatView {
   }
 
   /**
-   * @param {{speakerType: string, characterId: string | null, slug: string | null, speakerName: string, text: string, beatId?: string | null, thoughtsText?: string}} beatData
+   * @param {{speakerType: string, characterId: string | null, slug: string | null, speakerName: string, text: string, beatId?: string | null, thoughtsText?: string, plainText?: boolean}} beatData
    * @returns {{rowElement: HTMLElement, textElement: HTMLElement}}
    */
-  #createBeatRow({ speakerType, characterId, slug, speakerName, text, beatId = null, thoughtsText = '' }) {
+  #createBeatRow({
+    speakerType,
+    characterId,
+    slug,
+    speakerName,
+    text,
+    beatId = null,
+    thoughtsText = '',
+    plainText = false,
+  }) {
     const rowElement = this.#documentRef.createElement('div');
     rowElement.className = 'beat-row';
 
@@ -794,7 +812,11 @@ export class ChatView {
     const textElement = this.#documentRef.createElement('div');
     textElement.className = 'beat-text';
     const rawText = typeof text === 'string' ? text : '';
-    BeatTextFormatter.renderInto(textElement, rawText, this.#documentRef);
+    if (plainText) {
+      textElement.textContent = rawText;
+    } else {
+      BeatTextFormatter.renderInto(textElement, rawText, this.#documentRef);
+    }
 
     bodyElement.append(speakerElement, textElement);
     if (beatId !== null && thoughtsText.length > 0) {

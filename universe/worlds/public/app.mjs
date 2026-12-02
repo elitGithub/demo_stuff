@@ -40,6 +40,25 @@ export class WorldsApp {
   static #BrainPageSize = 25;
   static #GlossaryPageSize = 25;
   static #EncountersPageSize = 25;
+  static #TurnMode = Object.freeze({ Normal: 'normal' });
+  static #SpeakerType = Object.freeze({
+    Narrator: 'narrator',
+    Player: 'player',
+    NarratorLabel: 'Narrator',
+  });
+  static #Suggestion = Object.freeze({
+    NarratorLabel: '@: Narrator',
+    NarratorPrefix: '@: ',
+    NarratorFolded: 'narrator',
+    AtPrefix: '@',
+    ColonSpace: ': ',
+  });
+  static #TurnPhaseBanner = Object.freeze({
+    Starting: 'Starting...',
+    Regenerating: 'Regenerating...',
+  });
+  static #EmptyText = '';
+  static #Zero = 0;
 
   #api;
   #rootElement;
@@ -81,6 +100,7 @@ export class WorldsApp {
   #activeCampaignId = null;
 
   #activeCharacters = [];
+  #activeEncounterNpcs = [];
   #castIncludeArchived = false;
   #castQuery = '';
   #castRequestSeq = 0;
@@ -203,9 +223,12 @@ export class WorldsApp {
                 this.#activeCampaignId = null;
                 this.#openFindingsTotal = 0;
                 this.#activeCharacters = [];
+                this.#activeEncounterNpcs = [];
                 this.#inspectorDrawer.setSceneCast([]);
                 this.#chatView.setCampaignActive(false);
                 this.#composerBar.setCampaignActive(false);
+                this.#composerBar.clearPreview();
+                this.#syncComposerSuggestions();
                 this.#inspectorDrawer.setCampaign(null);
                 this.#renderTopBar();
               }
@@ -327,7 +350,9 @@ export class WorldsApp {
                 });
               }
               if (Array.isArray(result.restoredEncounterNpcs)) {
+                this.#activeEncounterNpcs = result.restoredEncounterNpcs;
                 this.#inspectorDrawer.applyLiveEncounterNpcs(result.restoredEncounterNpcs);
+                this.#syncComposerSuggestions();
               }
               this.#chatView.removeLastTurnPair();
               if (!this.#isSoloCampaign()) {
@@ -352,13 +377,19 @@ export class WorldsApp {
     this.#composerBar = new ComposerBar({
       container: composerContainer,
       documentRef: this.#documentRef,
-      onSend: async ({ text, mode, oocNudge, narration }) => {
-        await this.#executeSseTurn({ text, mode, oocNudge, narration, regenerating: false });
+      onSend: async ({ text, mode, oocNudge }) => {
+        await this.#executeSseTurn({ text, mode, oocNudge, regenerating: false });
       },
       onStop: () => {
         if (this.#activeTurnController !== null && !this.#activeTurnController.signal.aborted) {
           this.#activeTurnController.abort();
         }
+      },
+      onPreview: async (text, { signal }) => {
+        if (this.#activeCampaignId === null) {
+          return null;
+        }
+        return await this.#api.previewTurn(this.#activeCampaignId, text, { signal });
       },
     });
 
@@ -944,6 +975,14 @@ export class WorldsApp {
             }
             if (active) {
               this.#inspectorDrawer.setEncounterNpcsPages({ activePage: page, appendActive: true });
+              if (Array.isArray(page.items) && page.items.length > WorldsApp.#Zero) {
+                const existingIds = new Set(this.#activeEncounterNpcs.map((npc) => npc.id));
+                const newItems = page.items.filter((npc) => !existingIds.has(npc.id));
+                if (newItems.length > WorldsApp.#Zero) {
+                  this.#activeEncounterNpcs = [...this.#activeEncounterNpcs, ...newItems];
+                  this.#syncComposerSuggestions();
+                }
+              }
             } else {
               this.#inspectorDrawer.setEncounterNpcsPages({ pastPage: page, appendPast: true });
             }
@@ -1159,12 +1198,16 @@ export class WorldsApp {
     this.#cancelCampaignLoads();
     const loadSeq = this.#campaignLoadSeq;
     this.#activeCampaignId = campaignId;
+    this.#activeCharacters = [];
+    this.#activeEncounterNpcs = [];
     this.#memorySection = 'subjects';
     this.#memoryQuery = '';
     const activeCampaign = this.#getActiveCampaign();
     this.#chatView.setCampaignActive(activeCampaign !== null);
     this.#composerBar.setCampaignActive(activeCampaign !== null);
+    this.#composerBar.clearPreview();
     this.#composerBar.setAlert(null);
+    this.#syncComposerSuggestions();
     this.#inspectorDrawer.setCampaign(activeCampaign, { resetDraft: true, skipEncounterLoad: true });
     this.#renderTopBar();
 
@@ -1209,6 +1252,7 @@ export class WorldsApp {
           includeArchived: this.#castIncludeArchived,
           query: this.#castQuery,
         });
+        this.#syncComposerSuggestions();
       }
       this.#chatView.setTurnsPage(turnsPage);
 
@@ -1531,6 +1575,7 @@ export class WorldsApp {
     this.#chatView.setCharacters(allActiveCast);
     this.#inspectorDrawer.setSceneCast(allActiveCast.filter((character) => !character.archived));
     this.#inspectorDrawer.setCastPage(page, { includeArchived, query });
+    this.#syncComposerSuggestions();
   }
 
   /**
@@ -1697,26 +1742,46 @@ export class WorldsApp {
     }
     this.#encountersLoadSeq += 1;
     const encSeq = this.#encountersLoadSeq;
+    /**
+     * @returns {boolean}
+     */
+    const isStaleEncounterLoad = () => {
+      return (
+        this.#activeCampaignId !== campaignId ||
+        encSeq !== this.#encountersLoadSeq ||
+        (loadSeq !== null && loadSeq !== this.#campaignLoadSeq)
+      );
+    };
     this.#inspectorDrawer.setEncountersLoading({ active: true, past: true });
     try {
       const [activePage, pastPage] = await Promise.all([
         this.#api.listEncounterNpcs(campaignId, { active: true, limit: WorldsApp.#EncountersPageSize }),
         this.#api.listEncounterNpcs(campaignId, { active: false, limit: WorldsApp.#EncountersPageSize }),
       ]);
-      if (
-        this.#activeCampaignId !== campaignId ||
-        encSeq !== this.#encountersLoadSeq ||
-        (loadSeq !== null && loadSeq !== this.#campaignLoadSeq)
-      ) {
+      if (isStaleEncounterLoad()) {
         return;
       }
       this.#inspectorDrawer.setEncounterNpcsPages({ activePage, pastPage });
+      const allActiveNpcs = Array.isArray(activePage.items) ? [...activePage.items] : [];
+      let nextActiveCursor = activePage.nextCursor ?? null;
+      while (nextActiveCursor !== null) {
+        const extraPage = await this.#api.listEncounterNpcs(campaignId, {
+          active: true,
+          limit: WorldsApp.#EncountersPageSize,
+          after: nextActiveCursor,
+        });
+        if (isStaleEncounterLoad()) {
+          return;
+        }
+        if (Array.isArray(extraPage.items)) {
+          allActiveNpcs.push(...extraPage.items);
+        }
+        nextActiveCursor = extraPage.nextCursor ?? null;
+      }
+      this.#activeEncounterNpcs = allActiveNpcs;
+      this.#syncComposerSuggestions();
     } catch (loadError) {
-      if (
-        this.#activeCampaignId === campaignId &&
-        encSeq === this.#encountersLoadSeq &&
-        (loadSeq === null || loadSeq === this.#campaignLoadSeq)
-      ) {
+      if (!isStaleEncounterLoad()) {
         this.#inspectorDrawer.setEncountersError(loadError instanceof Error ? loadError.message : String(loadError));
       }
     }
@@ -1745,10 +1810,70 @@ export class WorldsApp {
   }
 
   /**
-   * @param {{text?: string, mode?: 'normal' | 'narrator' | 'encounter', oocNudge?: string | null, narration?: string | null, regenerating?: boolean}} options
+   * @returns {void}
+   */
+  #syncComposerSuggestions() {
+    if (this.#activeCampaignId === null) {
+      this.#composerBar.setCastSuggestions([]);
+      return;
+    }
+
+    const entries = [{
+      label: WorldsApp.#Suggestion.NarratorLabel,
+      prefix: WorldsApp.#Suggestion.NarratorPrefix,
+    }];
+    const seenNames = new Set([WorldsApp.#Suggestion.NarratorFolded]);
+
+    for (const character of this.#activeCharacters) {
+      if (character === null || typeof character !== 'object' || character.archived === true) {
+        continue;
+      }
+      const trimmedName = typeof character.name === 'string' ? character.name.trim() : WorldsApp.#EmptyText;
+      if (trimmedName.length === WorldsApp.#Zero) {
+        continue;
+      }
+      const foldedName = trimmedName.toLowerCase();
+      if (seenNames.has(foldedName)) {
+        continue;
+      }
+      seenNames.add(foldedName);
+      entries.push({
+        label: `${WorldsApp.#Suggestion.AtPrefix}${trimmedName}`,
+        prefix: `${WorldsApp.#Suggestion.AtPrefix}${trimmedName}${WorldsApp.#Suggestion.ColonSpace}`,
+      });
+    }
+
+    if (this.#isSoloCampaign()) {
+      for (const npc of this.#activeEncounterNpcs) {
+        if (npc === null || typeof npc !== 'object' || npc.active !== true) {
+          continue;
+        }
+        const npcName = typeof npc.name === 'string' ? npc.name.trim() : WorldsApp.#EmptyText;
+        const npcHandle = typeof npc.handle === 'string' ? npc.handle.trim() : WorldsApp.#EmptyText;
+        const npcLabel = npcName.length > WorldsApp.#Zero ? npcName : npcHandle;
+        if (npcLabel.length === WorldsApp.#Zero) {
+          continue;
+        }
+        const foldedNpc = npcLabel.toLowerCase();
+        if (seenNames.has(foldedNpc)) {
+          continue;
+        }
+        seenNames.add(foldedNpc);
+        entries.push({
+          label: `${WorldsApp.#Suggestion.AtPrefix}${npcLabel}`,
+          prefix: `${WorldsApp.#Suggestion.AtPrefix}${npcLabel}${WorldsApp.#Suggestion.ColonSpace}`,
+        });
+      }
+    }
+
+    this.#composerBar.setCastSuggestions(entries);
+  }
+
+  /**
+   * @param {{text?: string, mode?: 'normal' | 'narrator' | 'encounter', oocNudge?: string | null, regenerating?: boolean}} options
    * @returns {Promise<void>}
    */
-  async #executeSseTurn({ text = '', mode = 'normal', oocNudge = null, narration = null, regenerating = false }) {
+  async #executeSseTurn({ text = WorldsApp.#EmptyText, mode = WorldsApp.#TurnMode.Normal, oocNudge = null, regenerating = false }) {
     const campaign = this.#getActiveCampaign();
     if (campaign === null || this.#activeTurnController !== null) {
       return;
@@ -1759,27 +1884,25 @@ export class WorldsApp {
     this.#activeTurnController = controller;
     this.#composerBar.setStreaming(true);
     this.#composerBar.setAlert(null);
-    this.#composerBar.setPhase(regenerating ? 'Regenerating...' : 'Starting...');
+    this.#composerBar.setPhase(
+      regenerating ? WorldsApp.#TurnPhaseBanner.Regenerating : WorldsApp.#TurnPhaseBanner.Starting,
+    );
     this.#renderTopBar();
 
     const playerCharacter = campaign.playerCharacterId
       ? this.#activeCharacters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null
       : null;
-    const typedPreviewText = text.replace(/^[\s*_]*narrator:\s*/i, '').trim();
-    const previewMode = /^[\s*_]*narrator:\s*/i.test(text) ? 'narrator' : mode;
-    const boxIsWholeMessage = previewMode !== 'encounter' && typedPreviewText.length === 0 && narration !== null;
-    const isNarratorMode = previewMode === 'narrator' || boxIsWholeMessage;
-    const previewUserText = boxIsWholeMessage ? narration : typedPreviewText;
+    const previewBeats = regenerating ? null : this.#composerBar.getPreviewForText(text);
 
     this.#chatView.startStreaming({
       regenerating,
-      userText: previewUserText,
-      userSpeakerType: isNarratorMode || playerCharacter === null ? 'narrator' : 'player',
-      userCharacterId: isNarratorMode || playerCharacter === null ? null : playerCharacter.id,
-      userSpeakerName: isNarratorMode || playerCharacter === null ? 'Narrator' : playerCharacter.name,
+      userText: text,
+      userSpeakerType: playerCharacter === null ? WorldsApp.#SpeakerType.Narrator : WorldsApp.#SpeakerType.Player,
+      userCharacterId: playerCharacter === null ? null : playerCharacter.id,
+      userSpeakerName: playerCharacter === null ? WorldsApp.#SpeakerType.NarratorLabel : playerCharacter.name,
       oocNudge,
-      mode: previewMode,
-      narrationText: boxIsWholeMessage ? '' : (narration ?? ''),
+      mode,
+      previewBeats,
     });
 
     let turnCommitted = false;
@@ -1803,9 +1926,9 @@ export class WorldsApp {
               } else if (data.phase === WorldsApp.#Phase.Narrating) {
                 this.#composerBar.setPhase(WorldsApp.#PhaseLabel.Narrating);
               } else if (data.phase === WorldsApp.#Phase.Replying) {
-                const speakerName = typeof data.name === 'string' ? data.name.trim() : '';
+                const speakerName = typeof data.name === 'string' ? data.name.trim() : WorldsApp.#EmptyText;
                 this.#composerBar.setPhase(
-                  speakerName.length > 0 ? `${speakerName} is replying...` : WorldsApp.#PhaseLabel.Replying,
+                  speakerName.length > WorldsApp.#Zero ? `${speakerName} is replying...` : WorldsApp.#PhaseLabel.Replying,
                 );
               }
             }
@@ -1825,7 +1948,9 @@ export class WorldsApp {
               });
             }
             if (Array.isArray(data?.encounterNpcs)) {
+              this.#activeEncounterNpcs = data.encounterNpcs;
               this.#inspectorDrawer.applyLiveEncounterNpcs(data.encounterNpcs);
+              this.#syncComposerSuggestions();
             }
             if (data?.userTurn && data?.assistantTurn) {
               this.#chatView.commitStream({
@@ -1854,7 +1979,7 @@ export class WorldsApp {
             break;
           }
           case WorldsApp.#SseEvent.Warning: {
-            const stagePrefix = typeof data?.stage === 'string' && data.stage.length > 0 ? `[${data.stage}] ` : '';
+            const stagePrefix = typeof data?.stage === 'string' && data.stage.length > WorldsApp.#Zero ? `[${data.stage}] ` : WorldsApp.#EmptyText;
             const warnText = `${stagePrefix}${typeof data?.message === 'string' ? data.message : 'Warning'}`;
             this.#composerBar.setAlert(warnText, { level: 'warning' });
             break;
@@ -1868,7 +1993,9 @@ export class WorldsApp {
               });
             }
             if (Array.isArray(data?.encounterNpcs)) {
+              this.#activeEncounterNpcs = data.encounterNpcs;
               this.#inspectorDrawer.applyLiveEncounterNpcs(data.encounterNpcs);
+              this.#syncComposerSuggestions();
             }
             if (!this.#isSoloCampaign()) {
               await Promise.all([
@@ -1889,7 +2016,7 @@ export class WorldsApp {
           signal: controller.signal,
         });
       } else {
-        await this.#api.runTurn(campaignId, { text, mode, oocNudge, narration }, {
+        await this.#api.runTurn(campaignId, { text, mode, oocNudge }, {
           onEvent,
           signal: controller.signal,
         });

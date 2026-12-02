@@ -7568,6 +7568,11 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
   const MODEL_MAIN = 'openai/gpt-4.1';
   const MODEL_RECURRING_TINY = 'openai/gpt-recurring-tiny';
   const EMPTY_TEXT = TurnEngine.Settings.EmptyText;
+  const HERO_GONE_TURN_300 = 'HG_TURN_300';
+  const HERO_GONE_TURN_251 = 'HG_TURN_251';
+  const HERO_GONE_TURN_250 = 'HG_TURN_250';
+  const HERO_GONE_TURN_277 = 'HG_TURN_277';
+  const HERO_GONE_TURN_276 = 'HG_TURN_276';
 
   /**
    * @param {Record<string, number>} contextByModel
@@ -7728,10 +7733,12 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
 
       const lizePrompt = combinedPromptText(largeCalls[2]);
       const collettePrompt = combinedPromptText(largeCalls[3]);
-      assert.equal(lizePrompt.includes('HG_TURN_300'), true);
-      assert.equal(lizePrompt.includes('HG_TURN_275'), false);
-      assert.equal(collettePrompt.includes('HG_TURN_300'), true);
-      assert.equal(collettePrompt.includes('HG_TURN_288'), false);
+      assert.equal(lizePrompt.includes(HERO_GONE_TURN_300), true);
+      assert.equal(lizePrompt.includes(HERO_GONE_TURN_251), true);
+      assert.equal(lizePrompt.includes(HERO_GONE_TURN_250), false);
+      assert.equal(collettePrompt.includes(HERO_GONE_TURN_300), true);
+      assert.equal(collettePrompt.includes(HERO_GONE_TURN_277), true);
+      assert.equal(collettePrompt.includes(HERO_GONE_TURN_276), false);
     } finally {
       largeFixture.store.close();
     }

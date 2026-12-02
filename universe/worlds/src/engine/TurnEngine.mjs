@@ -40,9 +40,9 @@ export class TurnEngine {
       Warning: 'warning',
       MemoryUpdated: 'memory_updated',
     }),
-    MainHistoryMaxTurns: 25,
-    RecurringHistoryMaxTurns: 12,
-    NarratorHistoryMaxTurns: 25,
+    MainHistoryMaxTurns: 50,
+    RecurringHistoryMaxTurns: 24,
+    NarratorHistoryMaxTurns: 50,
     SoloNarratorHistoryMaxTurns: 100,
     NarratorSlug: 'narrator',
     EmptyText: '',
@@ -1356,6 +1356,7 @@ export class TurnEngine {
           buildMessages: (glossaryText, storyStateText, historyText) => {
             return Narrator.buildMessages({
               campaign,
+              playerName,
               glossaryText,
               storyState: storyStateText,
               history: historyText,
@@ -1382,6 +1383,7 @@ export class TurnEngine {
 
         narratorPayload = {
           campaign,
+          playerName,
           glossaryText: narratorContext.glossaryText,
           storyState: narratorContext.storyState,
           history: narratorContext.history,

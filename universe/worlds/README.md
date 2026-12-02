@@ -52,11 +52,11 @@ Each player turn runs sequentially: `Director -> optional Narrator -> sequential
    - Emits live SSE phases `directing` (`Directing...`) and `director_done` (`Scene planned...`).
 2. **Optional Narrator (`src/engine/Narrator.mjs`):**
    - Runs before any character box when the Director outputs a `<narrator>` directive, when any non-player character arrives in the scene, or when pacing is `narrator_only`.
-   - Receives non-hidden in-force facts (`StorySlice`, `omniscient: true`), current-scene history (`HistoryWindow`, up to 25 turns), scene style guidance, and the Narrator direction (covering arrivals, walk-ons, encounter brief, and OOC nudge).
+   - Receives non-hidden in-force facts (`StorySlice`, `omniscient: true`), current-scene history (`HistoryWindow`, up to 50 turns), scene style guidance, and the Narrator direction (covering arrivals, walk-ons, encounter brief, and OOC nudge).
    - Streams `<narration>` into its own beat box under SSE phase `narrating` (`Narrating...`).
 3. **Sequential Character Brains (`src/engine/CharacterBrain.mjs`):**
    - Runs each queued character one after another under SSE phase `replying` (`{name} is replying...`). Later speakers witness earlier boxes emitted in the same turn; arriving characters start `<this_turn>` at the Narrator box and do not see the player's preceding line.
-   - System message carries `<campaign>`, `<identity>`, `<voice_examples>`, and `<rules>`. User message carries `<story_state>` (witness-isolated `ScribeKnowledge.knows` facts), `<history>` (up to 25 witnessed turns for `main`, 12 for `recurring`), `<this_turn>`, `<portrayal>` (`characterNote`), optional `<style>`, and `<direction>`.
+   - System message carries `<campaign>`, `<identity>`, `<voice_examples>`, and `<rules>`. User message carries `<story_state>` (witness-isolated `ScribeKnowledge.knows` facts), `<history>` (up to 50 witnessed turns for `main`, 24 for `recurring`), `<this_turn>`, `<portrayal>` (`characterNote`), optional `<style>`, and `<direction>`.
    - Brain responses use `<thoughts>`, `<reply>`, and `<next>`:
      - `<reply>` streams live into the box via `ReplyStreamSplitter`. If `<reply>` is missing, text outside `<thoughts>`/`<next>` is used.
      - `<thoughts>` are stored privately on the beat (`mind_packet_json`), never sent to any other character or the Narrator, and shown in the transcript behind a collapsed **Thoughts** toggle on committed character boxes.
@@ -83,7 +83,7 @@ Token counts are estimated as `ceil(chars / charsPerToken)`, where `charsPerToke
 On first startup with blank model slots, the server seeds non-frontier unrestricted defaults (`src/openrouter/recommended-models.json`):
 
 - `director`: `nousresearch/hermes-4-405b`
-- `composer` (**Narrator model**): `sao10k/l3.1-euryale-70b`
+- `composer` (**Narrator model**): `thedrummer/cydonia-24b-v4.1`
 - `main`: `thedrummer/cydonia-24b-v4.1`
 - `recurring`: `thedrummer/unslopnemo-12b`
 - `scribe`: `cognitivecomputations/dolphin-mistral-24b-venice-edition`

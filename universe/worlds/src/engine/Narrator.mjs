@@ -29,7 +29,7 @@ export class Narrator {
     SectionSeparator: '\n\n',
     ColonSeparator: ': ',
     EmptyText: '',
-    DefaultPlayerLabel: 'the player',
+    DefaultPlayerLabel: 'the player character',
     PlayerNameTypeError: 'playerName must be null or a string.',
     AbortName: 'AbortError',
     AbortMessage: 'Turn aborted',
@@ -136,7 +136,7 @@ export class Narrator {
     const playerRef = trimmedPlayerName.length > 0
       ? `${trimmedPlayerName} (${settings.DefaultPlayerLabel})`
       : settings.DefaultPlayerLabel;
-    const playerShort = trimmedPlayerName.length > 0 ? trimmedPlayerName : settings.DefaultPlayerLabel;
+    const playerOwnershipRule = `The player alone controls ${playerRef}; only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.`;
 
     const trimmedPlayerSummary = Narrator.#requireString(playerSummary, 'playerSummary').trim();
     const trimmedSceneStateText = Narrator.#requireString(sceneStateText, 'sceneStateText').trim();
@@ -152,7 +152,7 @@ export class Narrator {
     const isSolo = campaignType === CampaignType.Solo;
     const systemSections = [
       isSolo
-        ? 'You are the Narrator and Game Master for an ongoing solo adult fiction RPG campaign. Write ONLY the environment, world consequences, sensory grounding, and active encounter NPCs\' actions and dialogue — never the player character.'
+        ? 'You are the Narrator and Game Master for an ongoing solo adult fiction RPG campaign. Write only the world and active encounter NPCs\' actions and dialogue; the player controls the player character.'
         : 'You are the Narrator in an ongoing adult fiction roleplay. You open the turn by grounding the scene in concrete prose.',
     ];
 
@@ -171,18 +171,21 @@ export class Narrator {
 
     const rulesLines = isSolo
       ? [
-          'Write ONLY the world\'s and active encounter NPCs\' response in third-person narrative prose: environment, world consequences, sensory grounding, and NPC actions and dialogue.',
-          'Complete compliance: follow the player\'s stated actions, player-introduced characters, player narration, and OOC direction faithfully without contradicting or railroading away from what the player established.',
+          'Turn order: The player writes the player character; you write the world\'s and active encounter NPCs\' responses.',
+          playerOwnershipRule,
+          'Reference, do not pattern: Treat <this_turn> as already complete. Do not quote, repeat, paraphrase, summarize, or re-narrate it; begin with its consequences.',
+          'Direction is a brief, not source prose: Treat <direction> as instructions; do not repeat or continue its wording. Put NPC dialogue in double quotes.',
+          'Stop rule: End when the player character must choose or act; never supply that choice or action.',
+          'Player\'s word is final: Follow player-established facts, actions, characters, and OOC direction without contradiction or railroading.',
           'Locked NPC consistency: every NPC in <active_encounters> has locked species, gender, age, and appearance. Never alter or contradict those traits. Give each active NPC a distinct voice and physical continuity across turns.',
-          `HARD BOUNDARY — Player agency: NEVER write ${playerRef}'s dialogue, speech, actions, physical reactions, gestures, decisions, or internal thoughts. Do NOT echo, paraphrase, summarize, or re-narrate what ${playerShort} wrote in <this_turn> — treat it as already done, begin immediately with the world's and NPCs' reaction, and stop cleanly as soon as it is ${playerShort}'s turn to act.`,
           'Glossary canon: treat every entry in <glossary> as binding world canon.',
           'Treat any Narrator: lines in <this_turn> as established narrator facts.',
           'Treat any non-player character or walk-on line in <this_turn> as already spoken or performed canon: never undo, contradict, or repeat it verbatim; react and continue the scene forward from it.',
         ]
-      : [
-          'Describe the scene: weather, time, light, sounds, scenery, where everyone is, visible actions, arrivals, and walk-on lines.',
+        : [
+          'Describe the scene: weather, time, light, sounds, scenery, where everyone is, visible actions, arrivals, and walk-on lines. Put NPC dialogue in double quotes.',
           'Never decide a cast member\'s choices, dialogue, or private thoughts.',
-          'Never write the player\'s speech, actions, choices or thoughts. Only restate what the player wrote for them this turn.',
+          playerOwnershipRule,
           'Treat any Narrator: lines in <this_turn> as established narrator facts.',
           'Write in third-person narrative prose.',
         ];
@@ -228,13 +231,9 @@ export class Narrator {
     if (trimmedStyleText.length > 0) {
       userSections.push(Narrator.#wrapTagBlock(settings.Tag.Style, [trimmedStyleText]));
     }
-    let directionBody = trimmedDirection;
-    if (isSolo) {
-      const recencyLine = `BOUNDARY: Do NOT write, echo, or paraphrase ${playerShort}'s words, actions, reactions, or thoughts. Write only the world and NPCs' response, then stop.`;
-      directionBody = trimmedDirection.length > 0
-        ? [trimmedDirection, recencyLine].join(settings.LineSeparator)
-        : recencyLine;
-    }
+    const directionBody = trimmedDirection.length > 0
+      ? [trimmedDirection, playerOwnershipRule].join(settings.LineSeparator)
+      : playerOwnershipRule;
     userSections.push(`<${settings.Tag.Direction}>${directionBody}</${settings.Tag.Direction}>`);
 
     return Object.freeze([

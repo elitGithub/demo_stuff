@@ -32,6 +32,7 @@ const GeneratorFixture = Object.freeze({
   MaxCharacterNameLength: ScribeAnswer.Settings.MaxLabel,
   DefaultRoll: 0.1,
   RoleUser: 'user',
+  RoleSystem: 'system',
   FiledFactIdsKey: 'filedFactIds',
   SpeechExampleField: 'speechExample',
   UnknownField: 'nonExistentField',
@@ -60,6 +61,10 @@ const GeneratorFixture = Object.freeze({
   CustomNpcPrompt: 'Two dockside tax collectors demanding harbor fees.',
   ScenePrompt: 'Begin just as the tide bell tolls.',
   DraftText: 'Water laps at the brass rungs of Pier Nine.',
+  OpeningStopRule: 'Stop the opening before the player character makes their first move.',
+  OpeningOwnershipRule: 'The player alone controls the player character; only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.',
+  OpeningDraftRule: 'Keep any player draft exactly as written; do not rewrite or alter the player-authored text.',
+  OpeningDraftLabel: 'PLAYER DRAFT TO KEEP AS WRITTEN:',
   ExistingTerm: 'Star-Iron',
   ExistingDef: 'Buoyant meteoric ore.',
   TitleExpected: 'Sunken Clockwork',
@@ -492,14 +497,27 @@ describe('CampaignGeneratorService', () => {
     const aiUserPrompt = calls[GeneratorFixture.Zero].payload.messages.find(
       (msg) => msg.role === GeneratorFixture.RoleUser,
     ).content;
+    const soloOpeningSystem = calls[GeneratorFixture.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    assert.equal(soloOpeningSystem.includes(GeneratorFixture.OpeningStopRule), true);
+    assert.equal(soloOpeningSystem.includes(GeneratorFixture.OpeningOwnershipRule), true);
+    assert.equal(soloOpeningSystem.includes(GeneratorFixture.OpeningDraftRule), true);
     assert.equal(aiUserPrompt.includes(GeneratorFixture.ScenePrompt), true);
     assert.equal(aiUserPrompt.includes(GeneratorFixture.DraftText), true);
+    assert.equal(aiUserPrompt.includes(GeneratorFixture.OpeningDraftLabel), true);
 
     const ensembleOpening = await service.generateOpening({
       campaignType: CampaignType.Ensemble,
       scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PlotIdea },
     });
     assert.deepEqual(ensembleOpening.openingEncounterNpcs, []);
+    const ensembleOpeningSystem = calls[GeneratorFixture.One].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    assert.equal(ensembleOpeningSystem.includes(GeneratorFixture.OpeningStopRule), true);
+    assert.equal(ensembleOpeningSystem.includes(GeneratorFixture.OpeningOwnershipRule), true);
+    assert.equal(ensembleOpeningSystem.includes(GeneratorFixture.OpeningDraftRule), true);
 
     const negativeDayOpening = await service.generateOpening({
       campaignType: CampaignType.Solo,

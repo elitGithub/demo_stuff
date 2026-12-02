@@ -2381,7 +2381,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
 
     assert.equal(fake.listRequests, 0);
     assert.equal(catalog.getDefaults().director, 'nousresearch/hermes-4-405b');
-    assert.equal(catalog.getDefaults().composer, 'sao10k/l3.1-euryale-70b');
+    assert.equal(catalog.getDefaults().composer, 'thedrummer/cydonia-24b-v4.1');
     assert.equal(catalog.getRecommended, undefined);
 
     const loadedFirst = await catalog.listModels();
@@ -2448,7 +2448,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     const seededSecond = WorldsServer.seedDefaultModelsIfEmpty(store, catalog);
     assert.equal(seededSecond, false);
     assert.deepEqual(store.getSettings().models, { ...catalog.getDefaults() });
-    assert.equal(store.getSettings().models.composer, 'sao10k/l3.1-euryale-70b');
+    assert.equal(store.getSettings().models.composer, 'thedrummer/cydonia-24b-v4.1');
 
     const brainUi = UiConstants.BrainUi;
     const fiveFilledStore = new SqliteStore(brainUi.MemoryDb);
@@ -2537,7 +2537,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     await waitUntil(() => drawerEl.textContent.includes('OpenRouter models: 2 · Cached '));
 
     assert.equal(drawerEl.querySelector('#settings-model-director').value, 'nousresearch/hermes-4-405b');
-    assert.equal(drawerEl.querySelector('#settings-model-composer').value, 'sao10k/l3.1-euryale-70b');
+    assert.equal(drawerEl.querySelector('#settings-model-composer').value, 'thedrummer/cydonia-24b-v4.1');
     assert.ok(drawerEl.textContent.includes('Suggested unrestricted defaults are prefilled below'));
 
     assert.equal(
@@ -2568,7 +2568,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     await drawerEl.querySelector('form').dispatchEvent('submit');
     const savedSettings = await liveApi.getSettings();
     assert.equal(savedSettings.models.main, 'vendor/custom-story-model');
-    assert.equal(savedSettings.models.composer, 'sao10k/l3.1-euryale-70b');
+    assert.equal(savedSettings.models.composer, 'thedrummer/cydonia-24b-v4.1');
 
     const modalRoot = shell.querySelector('#modal-root');
     const overrideSaves = [];

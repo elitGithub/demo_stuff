@@ -339,9 +339,12 @@ const Fixture = Object.freeze({
   ForcedRelationAttracted: 'Friendly + attracted to the player',
   ForcedRelationHostile: 'Hostile',
   ForcedRulePrefix: 'Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it:',
+  PlayerAgencyMarker: 'only the player may write their words',
+  EnsemblePlayerAgencyRulePrefix: '11. Player agency boundary:',
+  EnsembleForcedRulePrefix: '12. Forced encounter disposition:',
   SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
   SoloNarratorCanonRule: 'Treat any non-player character or walk-on line in <this_turn> as already spoken or performed canon: never undo, contradict, or repeat it verbatim; react and continue the scene forward from it.',
-  SoloNarratorAgencyRule: 'HARD BOUNDARY — Player agency: NEVER write the player\'s dialogue, speech, actions, physical reactions, gestures, decisions, or internal thoughts. Do NOT echo, paraphrase, summarize, or re-narrate what the player wrote in <this_turn> — treat it as already done, begin immediately with the world\'s and NPCs\' reaction, and stop cleanly as soon as it is the player\'s turn to act.',
+  SoloNarratorAgencyRule: 'The player alone controls the player character; only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.',
   LongForcedRelationChar: 'F',
   HistorySamplePrefix: 'History turn marker #',
   NarratorMixedCase: 'nArRaToR',
@@ -361,6 +364,7 @@ const Fixture = Object.freeze({
   ParserLowerLyraName: 'lyra',
   ParserUpperLyraName: 'Lyra',
   ParserAmbiguousAlias: 'Shadow',
+  EnsembleSeedOverflow: 5,
 });
 
 /**
@@ -3260,6 +3264,8 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
       ));
       const ensembleForcedSystem = ensembleCalls[1].payload.messages[0].content;
       assert.equal(ensembleForcedSystem.includes(Fixture.ForcedRulePrefix), true);
+      assert.equal(ensembleForcedSystem.includes(Fixture.EnsemblePlayerAgencyRulePrefix), true);
+      assert.equal(ensembleForcedSystem.includes(Fixture.EnsembleForcedRulePrefix), true);
       assert.equal(ensembleForcedSystem.includes(Fixture.ForcedRelationHostile), true);
 
       const soloNarratorDefault = Narrator.buildMessages({
@@ -3361,7 +3367,8 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
       soloWorld.store.importTurns(soloWorld.campaign.id, soloSeedTurns);
 
       const ensembleSeedTurns = [];
-      for (let turnIndex = 1; turnIndex <= 30; turnIndex += 1) {
+      const ensembleSeedCount = TurnEngine.Settings.NarratorHistoryMaxTurns + Fixture.EnsembleSeedOverflow;
+      for (let turnIndex = 1; turnIndex <= ensembleSeedCount; turnIndex += 1) {
         const markerText = `${Fixture.HistorySamplePrefix}${turnIndex}`;
         ensembleSeedTurns.push({
           role: turnIndex % 2 === 1 ? TurnRole.User : TurnRole.Assistant,
@@ -3509,6 +3516,7 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
       assert.equal(ensembleCalls[0].payload.messages[0].content.includes(longForcedRelation), true);
       assert.equal(ensembleCalls[1].payload.messages[0].content.includes(longForcedRelation), true);
       const ensembleNarratorUser = ensembleCalls[1].payload.messages[1].content;
+      assert.equal(ensembleNarratorUser.includes(Fixture.PlayerAgencyMarker), true);
       assert.equal(ensembleNarratorUser.includes(`${Fixture.HistorySamplePrefix}6`), true);
       assert.equal(ensembleNarratorUser.includes(`${Fixture.HistorySamplePrefix}5${Fixture.LineSeparator}`), false);
     } finally {
@@ -3621,25 +3629,34 @@ describe('PlayerMessageReader solo active encounter NPCs', () => {
   });
 });
 
-describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', () => {
+describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
   const AGENCY_SUITE = Object.freeze({
     PlayerNameFrost: 'Frost',
     PlayerNamePaddedFrost: '  Frost  ',
     WhitespaceOnly: '   ',
     PlayerNameLong: 'Archduke Maximilian of Frosthold',
-    PlayerRefFrost: 'Frost (the player)',
+    PlayerRefFrost: 'Frost (the player character)',
     DirectorPlayerLabelFrost: 'Frost (the player character)',
     DirectorPlayerLabelRowan: 'Rowan (the player character)',
     DirectorPlayerLabelFallback: 'the player character',
-    NarratorPlayerLabelFallback: 'the player',
+    NarratorPlayerLabelFallback: 'the player character',
     DirectorRuleNinePrefix: '9. Player agency boundary:',
     DirectorRuleTenPrefix: '10. Forced encounter disposition:',
     DirectorRuleTenPrefixAny: '\n10. ',
-    DirectorNarratorTemplate: '<narrator>{environment, world consequences, and NPC reactions/dialogue only — never player actions, speech, or thoughts}</narrator>',
+    DirectorBriefInstruction: 'The <narrator> tag contains a brief instruction to the Narrator, never finished prose.',
+    DirectorSituationTemplate: '<situation>{concise current situation; do not narrate the player character}</situation>',
+    DirectorNarratorTemplate: '<narrator>{brief instructions for the Narrator; not finished prose}</narrator>',
     HardBoundaryPrefix: 'HARD BOUNDARY',
-    DirectionBoundaryPrefix: 'BOUNDARY:',
     OldRestateFragment: 'Only restate',
     OldCompleteTurnFragment: 'complete turn response',
+    PlayerOwnershipRuleFrost: 'The player alone controls Frost (the player character); only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.',
+    PlayerOwnershipRuleRowan: 'The player alone controls Rowan (the player character); only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.',
+    PlayerOwnershipRuleFallback: 'The player alone controls the player character; only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.',
+    TurnOrderInstruction: 'Turn order: The player writes the player character; you write the world\'s and active encounter NPCs\' responses.',
+    ReferenceNotPatternInstruction: 'Reference, do not pattern: Treat <this_turn> as already complete. Do not quote, repeat, paraphrase, summarize, or re-narrate it; begin with its consequences.',
+    DirectionIsBriefInstruction: 'Direction is a brief, not source prose: Treat <direction> as instructions; do not repeat or continue its wording. Put NPC dialogue in double quotes.',
+    StopRuleInstruction: 'Stop rule: End when the player character must choose or act; never supply that choice or action.',
+    PlayerWordFinalInstruction: 'Player\'s word is final: Follow player-established facts, actions, characters, and OOC direction without contradiction or railroading.',
     InvalidPlayerNames: Object.freeze([42, Object.freeze({}), true]),
     InvalidPlayerNameNumber: 1,
     InvalidPlayerNamePattern: /playerName must be null or a string/,
@@ -3684,6 +3701,8 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
       const namedNoForcedSystem = calls[0].payload.messages[0].content;
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleNinePrefix), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorPlayerLabelRowan), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorBriefInstruction), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorNarratorTemplate), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleTenPrefixAny), false);
 
@@ -3728,7 +3747,7 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
     }
   });
 
-  it('enforces player-agency rules and direction recency boundary in solo Narrator while keeping ensemble unchanged', async () => {
+  it('enforces player ownership and direction instructions in solo and ensemble Narrator prompts', async () => {
     const soloWorld = createSoloWorld();
     const ensembleWorld = createEnsembleWorld();
     try {
@@ -3743,11 +3762,16 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
       const namedDirection = TagReader.read(namedWithDir[1].content, Narrator.Settings.Tag.Direction)[0].body;
       assert.equal(namedWithDir[0].content.includes(AGENCY_SUITE.OldRestateFragment), false);
       assert.equal(namedWithDir[0].content.includes(AGENCY_SUITE.OldCompleteTurnFragment), false);
-      assert.equal(namedRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(namedWithDir[0].content.includes(AGENCY_SUITE.HardBoundaryPrefix), false);
+      assert.equal(namedRules.includes(AGENCY_SUITE.PlayerOwnershipRuleFrost), true);
+      assert.equal(namedRules.includes(AGENCY_SUITE.TurnOrderInstruction), true);
+      assert.equal(namedRules.includes(AGENCY_SUITE.ReferenceNotPatternInstruction), true);
+      assert.equal(namedRules.includes(AGENCY_SUITE.DirectionIsBriefInstruction), true);
+      assert.equal(namedRules.includes(AGENCY_SUITE.StopRuleInstruction), true);
+      assert.equal(namedRules.includes(AGENCY_SUITE.PlayerWordFinalInstruction), true);
       assert.equal(namedRules.includes(AGENCY_SUITE.PlayerRefFrost), true);
       assert.equal(namedDirection.includes(Fixture.NarratorDirFour), true);
-      assert.equal(namedDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
-      assert.equal(namedDirection.includes(AGENCY_SUITE.PlayerNameFrost), true);
+      assert.equal(namedDirection.endsWith(AGENCY_SUITE.PlayerOwnershipRuleFrost), true);
 
       const namedEmptyDir = Narrator.buildMessages({
         campaign: soloWorld.campaign,
@@ -3756,8 +3780,7 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
         direction: Fixture.BlankSpaces,
       });
       const emptyDirBody = TagReader.read(namedEmptyDir[1].content, Narrator.Settings.Tag.Direction)[0].body;
-      assert.equal(emptyDirBody.startsWith(AGENCY_SUITE.DirectionBoundaryPrefix), true);
-      assert.equal(emptyDirBody.includes(AGENCY_SUITE.PlayerNameFrost), true);
+      assert.equal(emptyDirBody, AGENCY_SUITE.PlayerOwnershipRuleFrost);
 
       const nullPlayerMessages = Narrator.buildMessages({
         campaign: soloWorld.campaign,
@@ -3767,9 +3790,9 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
       });
       const nullRules = TagReader.read(nullPlayerMessages[0].content, Narrator.Settings.Tag.Rules)[0].body;
       const nullDirection = TagReader.read(nullPlayerMessages[1].content, Narrator.Settings.Tag.Direction)[0].body;
-      assert.equal(nullRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(nullRules.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), true);
       assert.equal(nullRules.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
-      assert.equal(nullDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(nullDirection.endsWith(AGENCY_SUITE.PlayerOwnershipRuleFallback), true);
       assert.equal(nullDirection.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
 
       const blankPlayerMessages = Narrator.buildMessages({
@@ -3780,9 +3803,9 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
       });
       const blankRules = TagReader.read(blankPlayerMessages[0].content, Narrator.Settings.Tag.Rules)[0].body;
       const blankDirection = TagReader.read(blankPlayerMessages[1].content, Narrator.Settings.Tag.Direction)[0].body;
-      assert.equal(blankRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(blankRules.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), true);
       assert.equal(blankRules.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
-      assert.equal(blankDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(blankDirection.endsWith(AGENCY_SUITE.PlayerOwnershipRuleFallback), true);
       assert.equal(blankDirection.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
 
       for (const badPlayerName of AGENCY_SUITE.InvalidPlayerNames) {
@@ -3821,8 +3844,7 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
         client,
       });
       assert.equal(calls[0].payload.messages[0].content.includes(AGENCY_SUITE.PlayerRefFrost), true);
-      assert.equal(calls[0].payload.messages[1].content.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
-      assert.equal(calls[0].payload.messages[1].content.includes(AGENCY_SUITE.PlayerNameFrost), true);
+      assert.equal(calls[0].payload.messages[1].content.includes(AGENCY_SUITE.PlayerOwnershipRuleFrost), true);
 
       const ensembleMessages = Narrator.buildMessages({
         campaign: ensembleWorld.campaign,
@@ -3831,10 +3853,10 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
         direction: Fixture.NarratorDirEnsemble,
       });
       const ensembleDirection = TagReader.read(ensembleMessages[1].content, Narrator.Settings.Tag.Direction)[0].body;
-      assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.HardBoundaryPrefix), false);
-      assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.OldRestateFragment), true);
-      assert.equal(ensembleMessages[1].content.includes(AGENCY_SUITE.DirectionBoundaryPrefix), false);
-      assert.equal(ensembleDirection, Fixture.NarratorDirEnsemble);
+      assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.PlayerOwnershipRuleFrost), true);
+      assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.OldRestateFragment), false);
+      assert.equal(ensembleDirection.endsWith(AGENCY_SUITE.PlayerOwnershipRuleFrost), true);
+      assert.equal(ensembleDirection.includes(Fixture.NarratorDirEnsemble), true);
     } finally {
       soloWorld.store.close();
       ensembleWorld.store.close();
@@ -3889,9 +3911,10 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
         namedCalls[1].payload.messages[1].content,
         Narrator.Settings.Tag.Direction,
       )[0].body;
-      assert.equal(namedNarratorRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(namedNarratorRules.includes(AGENCY_SUITE.HardBoundaryPrefix), false);
+      assert.equal(namedNarratorRules.includes(Fixture.PlayerAgencyMarker), true);
       assert.equal(namedNarratorRules.includes(AGENCY_SUITE.PlayerNameLong), true);
-      assert.equal(namedNarratorDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(namedNarratorDirection.includes(Fixture.PlayerAgencyMarker), true);
       assert.equal(namedNarratorDirection.includes(AGENCY_SUITE.PlayerNameLong), true);
 
       const sceneStateText = [
@@ -3989,14 +4012,70 @@ describe('Solo player-agency boundary in Director, Narrator, and TurnEngine', ()
         unnamedCalls[1].payload.messages[1].content,
         Narrator.Settings.Tag.Direction,
       )[0].body;
-      assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.HardBoundaryPrefix), true);
+      assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), true);
       assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
-      assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.DirectionBoundaryPrefix), true);
+      assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), true);
       assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.NarratorPlayerLabelFallback), true);
       assert.equal(unnamedNarratorDirection.includes(AGENCY_SUITE.UnnamedPlayerLabel), false);
     } finally {
       namedWorld.store.close();
       unnamedWorld.store.close();
+    }
+  });
+
+  it('passes the linked player name through TurnEngine into ensemble Narrator prompts', async () => {
+    const ensembleWorld = createEnsembleWorld();
+    try {
+      ensembleWorld.store.updateCampaign(ensembleWorld.campaign.id, {
+        playerCharacterId: ensembleWorld.player.id,
+      });
+      ensembleWorld.store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: Fixture.ModelDirector,
+          composer: Fixture.ModelComposer,
+          main: Fixture.ModelMain,
+          recurring: Fixture.ModelRecurring,
+          scribe: Fixture.ModelScribe,
+        },
+      });
+      const ensembleDirectorReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        `<present>${Fixture.PlayerSlug}</present>`,
+        Fixture.RemoteEmptyTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirEnsemble}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: ensembleDirectorReply }, buildNarrationStream(Fixture.NarrationEnsemble)],
+        ensembleWorld.store,
+      );
+      const scribeService = new ScribeService({
+        store: ensembleWorld.store,
+        client,
+        modelCatalog: createCatalogStub(),
+      });
+      const engine = new TurnEngine({
+        store: ensembleWorld.store,
+        client,
+        scribeService,
+        modelCatalog: createCatalogStub(),
+      });
+      await engine.runTurn({
+        campaignId: ensembleWorld.campaign.id,
+        text: Fixture.PlayerActionEnsembleGlossary,
+      });
+
+      assert.equal(
+        calls[1].payload.messages[0].content.includes(AGENCY_SUITE.PlayerOwnershipRuleRowan),
+        true,
+      );
+    } finally {
+      ensembleWorld.store.close();
     }
   });
 });

@@ -881,6 +881,9 @@ export class CampaignGeneratorService {
 
     const systemLines = [
       'You are writing the opening scene narration for a roleplay campaign.',
+      'Stop the opening before the player character makes their first move.',
+      'The player alone controls the player character; only the player may write their words, actions, choices, reactions, or thoughts. The sole exception is an involuntary breathing-level fact that implies no emotion, intent, or choice.',
+      'Keep any player draft exactly as written; do not rewrite or alter the player-authored text.',
       'Return structured XML tags:',
       '<scene location="..." day="1" time_label="Morning" scene_type="public"/>',
       '<opening>Evocative opening scene narration establishing place, mood, and immediate hook.</opening>',
@@ -906,7 +909,7 @@ export class CampaignGeneratorService {
       userSections.push(`SCENE PROMPT:\n${scenePrompt.trim()}`);
     }
     if (draftText.trim().length > 0) {
-      userSections.push(`PLAYER DRAFT TO REVISE OR EXPAND:\n${draftText.trim()}`);
+      userSections.push(`PLAYER DRAFT TO KEEP AS WRITTEN:\n${draftText.trim()}`);
     }
 
     const rawReply = await this.#callModel({

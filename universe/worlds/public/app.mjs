@@ -8,6 +8,8 @@ import { ConfirmModal } from './components/ConfirmModal.mjs';
 import { InspectorDrawer } from './components/InspectorDrawer.mjs';
 
 export class WorldsApp {
+  static BrainRefreshDebounceMs = 500;
+
   static #Phase = Object.freeze({
     Directing: 'directing',
     DirectorDone: 'director_done',
@@ -38,6 +40,8 @@ export class WorldsApp {
   static #EncountersTabId = 'encounters';
   static #SoloCampaignType = 'solo';
   static #BrainPageSize = 25;
+  static #BrainRequestLimit = 50;
+  static #BrainRefreshEvents = Object.freeze(['character_done', 'done']);
   static #BrainCount = Object.freeze({ Pending: 'pending', NeedsReview: 'needsReview', Step: 1 });
   static #GlossaryPageSize = 25;
   static #EncountersPageSize = 25;
@@ -116,18 +120,25 @@ export class WorldsApp {
   #brainRounds = new Map();
   #brainListSeq = 0;
   #brainStatus = null;
+  #brainRefreshDebounceMs;
+  #brainRefreshTimer = null;
   #glossaryLoadSeq = 0;
   #encountersLoadSeq = 0;
 
   /**
-   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null}} options
+   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, brainRefreshDebounceMs?: number}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new TypeError('WorldsApp options must be a plain object.');
     }
-    const { api, rootElement, documentRef = null } = options;
+    const {
+      api,
+      rootElement,
+      documentRef = null,
+      brainRefreshDebounceMs = WorldsApp.BrainRefreshDebounceMs,
+    } = options;
     if (api === null || typeof api !== 'object') {
       throw new TypeError('WorldsApi instance is required.');
     }
@@ -136,6 +147,7 @@ export class WorldsApp {
     }
 
     this.#api = api;
+    this.#brainRefreshDebounceMs = brainRefreshDebounceMs;
     this.#rootElement = rootElement;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
 
@@ -323,7 +335,7 @@ export class WorldsApp {
           } catch (refreshError) {
             this.#setGlobalBanner(refreshError instanceof Error ? refreshError.message : String(refreshError), 'warning');
           }
-          await this.#reloadBrainWhenShown(campaignId);
+          this.#requestBrainRefresh(campaignId);
         }
       },
       onRequestDelete: () => {
@@ -362,11 +374,11 @@ export class WorldsApp {
                   await Promise.all([
                     this.#refreshFindings(campaignId),
                     this.#refreshMemory(campaignId),
-                    this.#reloadBrainWhenShown(campaignId),
                   ]);
                 } catch (refreshError) {
                   this.#setGlobalBanner(refreshError instanceof Error ? refreshError.message : String(refreshError), 'warning');
                 }
+                this.#requestBrainRefresh(campaignId);
               }
             } finally {
               this.#chatView.setActionBusy(false);
@@ -422,7 +434,7 @@ export class WorldsApp {
               }
             } else if (tabId === WorldsApp.#BrainTabId) {
               if (!this.#isSoloCampaign()) {
-                await this.#loadBrain(campaignId, { withLists: true });
+                await this.#loadBrain(campaignId);
               }
             } else if (tabId === WorldsApp.#GlossaryTabId) {
               await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
@@ -713,7 +725,7 @@ export class WorldsApp {
           if (campaignId === null) {
             return;
           }
-          await this.#loadBrain(campaignId, { withLists: true });
+          await this.#loadBrain(campaignId);
         },
         /**
          * @param {string | null} afterCursor
@@ -734,6 +746,7 @@ export class WorldsApp {
               return;
             }
             this.#inspectorDrawer.setBrainProposalsPage(page, { append: true });
+            this.#requestBrainRefresh(campaignId);
           } catch (moreError) {
             if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
               this.#inspectorDrawer.setBrainError(moreError instanceof Error ? moreError.message : String(moreError));
@@ -759,6 +772,7 @@ export class WorldsApp {
               return;
             }
             this.#inspectorDrawer.setBrainReviewPage(page, { append: true });
+            this.#requestBrainRefresh(campaignId);
           } catch (moreError) {
             if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
               this.#inspectorDrawer.setBrainError(moreError instanceof Error ? moreError.message : String(moreError));
@@ -768,13 +782,19 @@ export class WorldsApp {
         /**
          * @param {string} proposalId
          * @param {string | null} text
+         * @param {boolean} takesReviewRow
          * @returns {Promise<object>}
          * @throws {Error}
          */
-        onAcceptBrainProposal: async (proposalId, text) => {
+        onAcceptBrainProposal: async (proposalId, text, takesReviewRow) => {
           const campaignId = this.#activeCampaignId;
           const accepted = await this.#api.acceptBrainProposal(campaignId, proposalId, text === null ? {} : { text });
-          this.#lowerBrainStatus(campaignId, WorldsApp.#BrainCount.Pending);
+          this.#lowerBrainStatus(
+            campaignId,
+            takesReviewRow
+              ? [WorldsApp.#BrainCount.Pending, WorldsApp.#BrainCount.NeedsReview]
+              : [WorldsApp.#BrainCount.Pending],
+          );
           return accepted;
         },
         /**
@@ -785,7 +805,7 @@ export class WorldsApp {
         onDropBrainProposal: async (proposalId) => {
           const campaignId = this.#activeCampaignId;
           const dropped = await this.#api.dropBrainProposal(campaignId, proposalId);
-          this.#lowerBrainStatus(campaignId, WorldsApp.#BrainCount.Pending);
+          this.#lowerBrainStatus(campaignId, [WorldsApp.#BrainCount.Pending]);
           return dropped;
         },
         /**
@@ -797,7 +817,7 @@ export class WorldsApp {
           const campaignId = this.#activeCampaignId;
           const report = await this.#api.acceptAllBrainProposals(campaignId, { proposalIds });
           if (this.#activeCampaignId === campaignId) {
-            void this.#loadBrain(campaignId, { withLists: true });
+            void this.#loadBrain(campaignId);
           }
           return report;
         },
@@ -810,7 +830,7 @@ export class WorldsApp {
         onKeepEntry: async (characterId, entryId) => {
           const campaignId = this.#activeCampaignId;
           const entry = await this.#api.keepCardEntry(campaignId, characterId, entryId);
-          this.#lowerBrainStatus(campaignId, WorldsApp.#BrainCount.NeedsReview);
+          this.#lowerBrainStatus(campaignId, [WorldsApp.#BrainCount.NeedsReview]);
           return entry;
         },
         /**
@@ -822,7 +842,7 @@ export class WorldsApp {
         onRemoveEntry: async (characterId, entryId) => {
           const campaignId = this.#activeCampaignId;
           const entry = await this.#api.retireCardEntry(campaignId, characterId, entryId);
-          this.#lowerBrainStatus(campaignId, WorldsApp.#BrainCount.NeedsReview);
+          this.#lowerBrainStatus(campaignId, [WorldsApp.#BrainCount.NeedsReview]);
           return entry;
         },
         /**
@@ -834,7 +854,7 @@ export class WorldsApp {
         onRestoreEntry: async (characterId, entryId) => {
           const campaignId = this.#activeCampaignId;
           const entry = await this.#api.restoreCardEntry(campaignId, characterId, entryId);
-          this.#lowerBrainStatus(campaignId, WorldsApp.#BrainCount.NeedsReview);
+          this.#lowerBrainStatus(campaignId, [WorldsApp.#BrainCount.NeedsReview]);
           return entry;
         },
         /**
@@ -913,6 +933,9 @@ export class WorldsApp {
                 round.events.push(roundEvent);
                 if (this.#activeCampaignId === campaignId) {
                   this.#inspectorDrawer.applyBrainRoundEvent(roundEvent);
+                  if (WorldsApp.#BrainRefreshEvents.includes(roundEvent.event)) {
+                    this.#requestBrainRefresh(campaignId);
+                  }
                 }
               },
               signal: round.controller.signal,
@@ -928,7 +951,11 @@ export class WorldsApp {
             this.#brainRounds.delete(campaignId);
             if (this.#activeCampaignId === campaignId) {
               this.#inspectorDrawer.setBrainRunning(null);
-              await this.#loadBrain(campaignId, { withLists: true });
+              if (this.#inspectorDrawer.getActiveTab() === WorldsApp.#BrainTabId) {
+                this.#requestBrainRefresh(campaignId);
+              } else {
+                await this.#loadBrain(campaignId);
+              }
             }
           }
         },
@@ -1408,6 +1435,10 @@ export class WorldsApp {
     this.#castRequestSeq += 1;
     this.#brainListSeq += 1;
     this.#brainStatus = null;
+    if (this.#brainRefreshTimer !== null) {
+      clearTimeout(this.#brainRefreshTimer);
+      this.#brainRefreshTimer = null;
+    }
     this.#glossaryLoadSeq += 1;
     this.#encountersLoadSeq += 1;
     if (this.#castAbortController !== null) {
@@ -1776,42 +1807,119 @@ export class WorldsApp {
 
   /**
    * @param {string} campaignId
-   * @returns {Promise<void>}
-   */
-  async #reloadBrainWhenShown(campaignId) {
-    const campaign = this.#campaigns.find((entry) => entry.id === campaignId) ?? null;
-    if (this.#isSoloCampaign(campaign)) {
-      return;
-    }
-    if (
-      this.#inspectorDrawer.getActiveTab() === WorldsApp.#BrainTabId
-      && this.#activeCampaignId === campaignId
-    ) {
-      await this.#loadBrain(campaignId, { withLists: true });
-    }
-  }
-
-  /**
-   * @param {string} campaignId
-   * @param {string} countField
    * @returns {void}
    */
-  #lowerBrainStatus(campaignId, countField) {
+  #requestBrainRefresh(campaignId) {
     if (this.#activeCampaignId !== campaignId) {
       return;
     }
-    const lowered = { ...this.#brainStatus, [countField]: this.#brainStatus[countField] - WorldsApp.#BrainCount.Step };
-    this.#brainStatus = lowered;
-    this.#inspectorDrawer.setBrainStatus(lowered);
-    void this.#loadBrain(campaignId, { withLists: false });
+    if (this.#brainRefreshTimer !== null) {
+      clearTimeout(this.#brainRefreshTimer);
+    }
+    this.#brainRefreshTimer = setTimeout(() => {
+      this.#brainRefreshTimer = null;
+      void this.#refreshBrain(campaignId);
+    }, this.#brainRefreshDebounceMs);
+  }
+
+  /**
+   * @param {{rows: number, complete: boolean}} shownList
+   * @returns {number}
+   */
+  static #wantedListRows({ rows, complete }) {
+    return complete ? Math.max(rows, WorldsApp.#BrainPageSize) : rows;
+  }
+
+  /**
+   * @param {number} wanted
+   * @param {(options: {limit: number, after: string | null}) => Promise<{items: Array<object>, total: number, nextCursor: string | null}>} readPage
+   * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
+   */
+  async #readBrainRows(wanted, readPage) {
+    const items = [];
+    let after = null;
+    let page;
+    do {
+      page = await readPage({ limit: Math.min(wanted - items.length, WorldsApp.#BrainRequestLimit), after });
+      items.push(...page.items);
+      after = page.nextCursor;
+    } while (items.length < wanted && after !== null);
+    return { items, total: page.total, nextCursor: page.nextCursor };
   }
 
   /**
    * @param {string} campaignId
-   * @param {{withLists: boolean}} options
    * @returns {Promise<void>}
    */
-  async #loadBrain(campaignId, { withLists }) {
+  async #refreshBrain(campaignId) {
+    if (this.#inspectorDrawer.getActiveTab() !== WorldsApp.#BrainTabId) {
+      return;
+    }
+    this.#brainListSeq += 1;
+    const listSeq = this.#brainListSeq;
+    const shown = this.#inspectorDrawer.getBrainShownRows();
+    const charactersWanted = Math.max(shown.characters, WorldsApp.#BrainPageSize);
+    const proposalsWanted = WorldsApp.#wantedListRows(shown.proposals);
+    const reviewWanted = WorldsApp.#wantedListRows(shown.review);
+    this.#inspectorDrawer.setBrainListsRefreshing(true);
+    try {
+      const [status, charactersPage, proposalsPage, reviewPage] = await Promise.all([
+        this.#api.getBrainStatus(campaignId),
+        this.#readBrainRows(charactersWanted, (options) => this.#api.listBrainCharacters(campaignId, options)),
+        proposalsWanted > WorldsApp.#Zero
+          ? this.#readBrainRows(proposalsWanted, (options) => this.#api.listBrainProposals(campaignId, options))
+          : null,
+        reviewWanted > WorldsApp.#Zero
+          ? this.#readBrainRows(reviewWanted, (options) => this.#api.listBrainReview(campaignId, options))
+          : null,
+      ]);
+      if (this.#activeCampaignId !== campaignId || this.#brainListSeq !== listSeq) {
+        return;
+      }
+      this.#brainStatus = status;
+      this.#inspectorDrawer.setBrainStatus(status);
+      this.#inspectorDrawer.setBrainCharactersPage(charactersPage);
+      if (proposalsPage !== null) {
+        this.#inspectorDrawer.mergeBrainProposalsRefresh(proposalsPage);
+      }
+      if (reviewPage !== null) {
+        this.#inspectorDrawer.mergeBrainReviewRefresh(reviewPage);
+      }
+    } catch (refreshError) {
+      if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
+        this.#inspectorDrawer.setBrainError(
+          refreshError instanceof Error ? refreshError.message : String(refreshError),
+        );
+      }
+    } finally {
+      this.#inspectorDrawer.setBrainListsRefreshing(false);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Array<string>} countFields
+   * @returns {void}
+   */
+  #lowerBrainStatus(campaignId, countFields) {
+    if (this.#activeCampaignId !== campaignId) {
+      return;
+    }
+    const lowered = { ...this.#brainStatus };
+    for (const countField of countFields) {
+      lowered[countField] -= WorldsApp.#BrainCount.Step;
+    }
+    this.#brainStatus = lowered;
+    this.#inspectorDrawer.setBrainWaitingCounts({ pending: lowered.pending, needsReview: lowered.needsReview });
+    this.#brainListSeq += 1;
+    this.#requestBrainRefresh(campaignId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Promise<void>}
+   */
+  async #loadBrain(campaignId) {
     const campaign = this.#campaigns.find((entry) => entry.id === campaignId) ?? null;
     if (this.#isSoloCampaign(campaign)) {
       return;
@@ -1822,8 +1930,8 @@ export class WorldsApp {
       const [status, charactersPage, proposalsPage, reviewPage] = await Promise.all([
         this.#api.getBrainStatus(campaignId),
         this.#api.listBrainCharacters(campaignId, { limit: WorldsApp.#BrainPageSize }),
-        withLists ? this.#api.listBrainProposals(campaignId, { limit: WorldsApp.#BrainPageSize }) : null,
-        withLists ? this.#api.listBrainReview(campaignId, { limit: WorldsApp.#BrainPageSize }) : null,
+        this.#api.listBrainProposals(campaignId, { limit: WorldsApp.#BrainPageSize }),
+        this.#api.listBrainReview(campaignId, { limit: WorldsApp.#BrainPageSize }),
       ]);
       if (this.#activeCampaignId !== campaignId || this.#brainListSeq !== listSeq) {
         return;
@@ -1831,10 +1939,8 @@ export class WorldsApp {
       this.#brainStatus = status;
       this.#inspectorDrawer.setBrainStatus(status);
       this.#inspectorDrawer.setBrainCharactersPage(charactersPage);
-      if (withLists) {
-        this.#inspectorDrawer.setBrainProposalsPage(proposalsPage, { append: false });
-        this.#inspectorDrawer.setBrainReviewPage(reviewPage, { append: false });
-      }
+      this.#inspectorDrawer.setBrainProposalsPage(proposalsPage, { append: false });
+      this.#inspectorDrawer.setBrainReviewPage(reviewPage, { append: false });
     } catch (loadError) {
       if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
         this.#inspectorDrawer.setBrainError(loadError instanceof Error ? loadError.message : String(loadError));
@@ -2150,8 +2256,8 @@ export class WorldsApp {
                 this.#refreshFindings(campaignId),
                 this.#refreshMemory(campaignId),
                 this.#refreshRulings(campaignId),
-                this.#reloadBrainWhenShown(campaignId),
               ]);
+              this.#requestBrainRefresh(campaignId);
             }
             break;
           }

@@ -54,6 +54,8 @@ export class BrainTab {
     ReviewHeading: 'brain-review-heading',
     ProposalsMore: 'brain-proposals-more',
     ReviewMore: 'brain-review-more',
+    ProposalsShow: 'brain-proposals-show',
+    ReviewShow: 'brain-review-show',
     ProposalPrefix: 'brain-proposal-',
     ReviewPrefix: 'brain-review-',
     AcceptAllPrefix: 'brain-accept-all-',
@@ -87,6 +89,7 @@ export class BrainTab {
     ListBlock: 'brain-list',
     RowText: 'brain-proposal-text',
     ListLine: 'brain-list-line',
+    ListRefreshing: 'brain-list-refreshing',
     EditBox: 'brain-edit-box',
     FieldLabel: 'field-label',
     FieldControl: 'field-control',
@@ -135,6 +138,9 @@ export class BrainTab {
     Remove: 'Remove',
     Restore: 'Restore',
     Keep: 'Keep',
+    Refreshing: 'Refreshing...',
+    ListChanged: 'List changed',
+    Show: 'Show',
     EditLabel: 'Text',
     RequiredMarker: '*',
   });
@@ -206,6 +212,7 @@ export class BrainTab {
       title: BrainTab.#Text.WaitingTitle,
       headingId: BrainTab.#Ids.ProposalsHeading,
       moreId: BrainTab.#Ids.ProposalsMore,
+      showId: BrainTab.#Ids.ProposalsShow,
       rowPrefix: BrainTab.#Ids.ProposalPrefix,
       emptyText: BrainTab.#Text.ProposalsEmpty,
       loadMoreCallback: BrainTab.#Callback.LoadMoreProposals,
@@ -223,6 +230,7 @@ export class BrainTab {
       title: BrainTab.#Text.ReviewTitle,
       headingId: BrainTab.#Ids.ReviewHeading,
       moreId: BrainTab.#Ids.ReviewMore,
+      showId: BrainTab.#Ids.ReviewShow,
       rowPrefix: BrainTab.#Ids.ReviewPrefix,
       emptyText: BrainTab.#Text.ReviewEmpty,
       loadMoreCallback: BrainTab.#Callback.LoadMoreReview,
@@ -441,6 +449,7 @@ export class BrainTab {
   #lines = [];
   #error = BrainTab.#Empty;
   #loadPending = false;
+  #refreshing = false;
   #element = null;
   #lists = BrainTab.#blankLists();
   #edits = new Map();
@@ -488,6 +497,7 @@ export class BrainTab {
     this.#lines = [];
     this.#error = BrainTab.#Empty;
     this.#loadPending = false;
+    this.#refreshing = false;
     this.#lists = BrainTab.#blankLists();
     this.#edits = new Map();
     this.#report = null;
@@ -512,12 +522,46 @@ export class BrainTab {
    * @returns {void}
    */
   setProposalsPage(page, { append }) {
-    for (const item of page.items) {
-      if (item.refusal !== null) {
-        this.#edits.delete(item.id);
-      }
-    }
+    this.#dropRefusedEdits(page);
     this.#setPage(BrainTab.#ListKey.Proposals, page, append);
+  }
+
+  /**
+   * @param {{items: Array<object>, nextCursor: string | null}} page
+   * @returns {void}
+   */
+  mergeProposalsRefresh(page) {
+    this.#dropRefusedEdits(page);
+    this.#mergeRefresh(BrainTab.#ListKey.Proposals, page);
+  }
+
+  /**
+   * @param {{items: Array<object>, nextCursor: string | null}} page
+   * @returns {void}
+   */
+  mergeReviewRefresh(page) {
+    this.#mergeRefresh(BrainTab.#ListKey.Review, page);
+  }
+
+  /**
+   * @param {boolean} isRefreshing
+   * @returns {void}
+   */
+  setListsRefreshing(isRefreshing) {
+    this.#refreshing = isRefreshing;
+    this.#requestRender();
+  }
+
+  /**
+   * @returns {{characters: number, proposals: {rows: number, complete: boolean}, review: {rows: number, complete: boolean}}}
+   */
+  getShownRows() {
+    const { ListKey } = BrainTab.#Parts;
+    return {
+      characters: this.#characters.items.length,
+      proposals: this.#shownRowsOf(ListKey.Proposals),
+      review: this.#shownRowsOf(ListKey.Review),
+    };
   }
 
   /**
@@ -563,7 +607,7 @@ export class BrainTab {
       const keptEntries = new Map();
       for (const [characterId, entry] of this.#summaries) {
         if (entry.isOpen && summaryCounts.get(characterId) > Count.None) {
-          keptEntries.set(characterId, { isOpen: true, page: null, busy: true });
+          keptEntries.set(characterId, { isOpen: true, page: entry.page, busy: true });
           reopenedIds.push(characterId);
         }
       }
@@ -826,9 +870,11 @@ export class BrainTab {
           if (hasSummaries) {
             const entry = this.#summaries.get(characterId);
             const isOpen = entry !== undefined && entry.isOpen;
+            const isRefreshingRows = entry !== undefined && entry.busy && entry.page !== null;
             const toggle = this.#buildButton(BrainTab.#Format.summariesToggle(character.summaryCount), {
               id: `${Ids.SummariesPrefix}${characterId}`,
               compact: true,
+              busy: isRefreshingRows,
               onClick: () => {
                 let toggled = this.#summaries.get(characterId);
                 if (toggled === undefined) {
@@ -906,6 +952,7 @@ export class BrainTab {
                   hasMore: openEntry.page.nextCursor !== null,
                   busy: openEntry.busy,
                   buttonId: `${Ids.SummariesMorePrefix}${characterId}`,
+                  held: null,
                   onLoadMore: () => {
                     const liveEntry = this.#summaries.get(characterId);
                     if (liveEntry === undefined || liveEntry.busy) {
@@ -932,6 +979,7 @@ export class BrainTab {
           hasMore: this.#characters.nextCursor !== null,
           busy: this.#charactersBusy,
           buttonId: Ids.CharactersMore,
+          held: null,
           onLoadMore: () => {
             if (this.#charactersBusy) {
               return;
@@ -989,7 +1037,7 @@ export class BrainTab {
   }
 
   /**
-   * @returns {Record<string, {items: Array<object>, nextCursor: string | null, loaded: boolean, moreBusy: boolean, waiting: number, rows: Map<string, {busyId: string | null, message: string}>}>}
+   * @returns {Record<string, {items: Array<object>, nextCursor: string | null, held: {items: Array<object>, nextCursor: string | null} | null, loaded: boolean, moreBusy: boolean, waiting: number, rows: Map<string, {busyId: string | null, message: string}>}>}
    */
   static #blankLists() {
     return Object.fromEntries(
@@ -998,6 +1046,7 @@ export class BrainTab {
         {
           items: [],
           nextCursor: null,
+          held: null,
           loaded: false,
           moreBusy: false,
           waiting: BrainTab.#Count.None,
@@ -1017,14 +1066,93 @@ export class BrainTab {
     const list = this.#lists[key];
     list.items = append ? [...list.items, ...page.items] : [...page.items];
     list.nextCursor = page.nextCursor;
+    list.held = null;
     list.loaded = true;
     list.moreBusy = false;
+    BrainTab.#addMissingRows(list, page);
+    this.#requestRender();
+  }
+
+  /**
+   * @param {{rows: Map<string, {busyId: string | null, message: string}>}} list
+   * @param {{items: Array<object>}} page
+   * @returns {void}
+   */
+  static #addMissingRows(list, page) {
     for (const item of page.items) {
       if (!list.rows.has(item.id)) {
         list.rows.set(item.id, { busyId: null, message: BrainTab.#Empty });
       }
     }
+  }
+
+  /**
+   * @param {{items: Array<object>}} page
+   * @returns {void}
+   */
+  #dropRefusedEdits(page) {
+    for (const item of page.items) {
+      if (item.refusal !== null) {
+        this.#edits.delete(item.id);
+      }
+    }
+  }
+
+  /**
+   * @param {string} key
+   * @param {{items: Array<object>, nextCursor: string | null}} page
+   * @returns {void}
+   */
+  #mergeRefresh(key, page) {
+    const list = this.#lists[key];
+    if (!list.loaded) {
+      this.#setPage(key, page, false);
+      return;
+    }
+    BrainTab.#addMissingRows(list, page);
+    const hasSameRows = page.items.length === list.items.length
+      && page.items.every((item, index) => item.id === list.items[index].id);
+    if (hasSameRows) {
+      list.items = [...page.items];
+      list.nextCursor = page.nextCursor;
+      list.held = null;
+    } else {
+      const pageItems = new Map(page.items.map((item) => [item.id, item]));
+      list.items = list.items.map((item) => pageItems.get(item.id) ?? item);
+      list.held = { items: [...page.items], nextCursor: page.nextCursor };
+    }
+    list.moreBusy = false;
     this.#requestRender();
+  }
+
+  /**
+   * @param {string} key
+   * @returns {{rows: number, complete: boolean}}
+   */
+  #shownRowsOf(key) {
+    const list = this.#lists[key];
+    return { rows: list.items.length, complete: list.nextCursor === null };
+  }
+
+  /**
+   * @param {{items: Array<object>, held: {items: Array<object>} | null, rows: Map<string, object>}} list
+   * @param {string} rowId
+   * @returns {void}
+   */
+  static #removeRow(list, rowId) {
+    list.items = list.items.filter((item) => item.id !== rowId);
+    if (list.held !== null) {
+      list.held.items = list.held.items.filter((item) => item.id !== rowId);
+    }
+    list.rows.delete(rowId);
+  }
+
+  /**
+   * @param {{action: string}} item
+   * @returns {boolean}
+   */
+  static #replacesEntry(item) {
+    return item.action === BrainTab.#Action.Replace || item.action === BrainTab.#Action.Retire;
   }
 
   /**
@@ -1114,7 +1242,7 @@ export class BrainTab {
    * @returns {Promise<void>}
    */
   async #actOnRow(key, itemId, buttonId, callbackName, ...callbackArgs) {
-    const { Count, Callback, Action, ListKey } = BrainTab.#Parts;
+    const { Count, Callback, ListKey } = BrainTab.#Parts;
     const config = BrainTab.#Lists[key];
     const list = this.#lists[key];
     const outcome = await this.#runRowAction(key, [itemId], buttonId, callbackName, ...callbackArgs);
@@ -1133,16 +1261,10 @@ export class BrainTab {
       || focused === this.#documentRef.body
       || (rowElement !== null && rowElement.contains(focused));
     const actedItem = list.items[index];
-    if (
-      callbackName === Callback.AcceptProposal
-      && (actedItem.action === Action.Replace || actedItem.action === Action.Retire)
-    ) {
-      const reviewList = this.#lists[ListKey.Review];
-      reviewList.items = reviewList.items.filter((item) => item.id !== actedItem.entryId);
-      reviewList.rows.delete(actedItem.entryId);
+    if (callbackName === Callback.AcceptProposal && BrainTab.#replacesEntry(actedItem)) {
+      BrainTab.#removeRow(this.#lists[ListKey.Review], actedItem.entryId);
     }
-    list.items = list.items.filter((item) => item.id !== itemId);
-    list.rows.delete(itemId);
+    BrainTab.#removeRow(list, itemId);
     this.#edits.delete(itemId);
     const target = list.items[index] ?? list.items[index - Count.One];
     let focusId = BrainTab.#Empty;
@@ -1172,7 +1294,13 @@ export class BrainTab {
     heading.id = config.headingId;
     heading.className = Css.Title;
     heading.setAttribute(BrainTab.#TabIndexAttribute, BrainTab.#TabIndexProgrammatic);
-    heading.textContent = BrainTab.#Format.heading(config.title, list.waiting);
+    heading.append(this.#documentRef.createTextNode(BrainTab.#Format.heading(config.title, list.waiting)));
+    if (this.#refreshing) {
+      const refreshingNote = this.#documentRef.createElement('span');
+      refreshingNote.className = Css.ListRefreshing;
+      refreshingNote.textContent = Text.Refreshing;
+      heading.append(refreshingNote);
+    }
     block.append(heading);
     if (isProposals && this.#report !== null) {
       block.append(
@@ -1350,7 +1478,17 @@ export class BrainTab {
                 busy: row.busyId === acceptId,
                 disabled: isRowBusy,
                 onClick: () => {
-                  this.#actOnRow(key, item.id, acceptId, Callback.AcceptProposal, item.id, this.#edits.get(item.id) ?? null);
+                  const takesReviewRow = BrainTab.#replacesEntry(item)
+                    && this.#lists[ListKey.Review].items.some((entry) => entry.id === item.entryId);
+                  this.#actOnRow(
+                    key,
+                    item.id,
+                    acceptId,
+                    Callback.AcceptProposal,
+                    item.id,
+                    this.#edits.get(item.id) ?? null,
+                    takesReviewRow,
+                  );
                 },
               }),
             );
@@ -1402,7 +1540,7 @@ export class BrainTab {
     }
     block.append(cards);
 
-    if (list.items.length === Count.None && list.nextCursor === null) {
+    if (list.items.length === Count.None && list.nextCursor === null && list.held === null) {
       block.append(this.#buildText(config.emptyText, Css.ListLine));
     } else {
       block.append(
@@ -1412,6 +1550,16 @@ export class BrainTab {
           hasMore: list.nextCursor !== null,
           busy: list.moreBusy,
           buttonId: config.moreId,
+          held: list.held === null
+            ? null
+            : {
+              showId: config.showId,
+              onShow: () => {
+                this.#clearNotices();
+                this.#setPage(key, list.held, false);
+                this.#requestRender(config.headingId);
+              },
+            },
           onLoadMore: () => {
             if (list.moreBusy) {
               return;
@@ -1465,14 +1613,21 @@ export class BrainTab {
   }
 
   /**
-   * @param {{shown: number, total: number, hasMore: boolean, busy: boolean, buttonId: string, onLoadMore: () => void}} options
+   * @param {{shown: number, total: number, hasMore: boolean, busy: boolean, buttonId: string, held: {showId: string, onShow: () => void} | null, onLoadMore: () => void}} options
    * @returns {HTMLElement}
    */
-  #buildPager({ shown, total, hasMore, busy, buttonId, onLoadMore }) {
+  #buildPager({ shown, total, hasMore, busy, buttonId, held, onLoadMore }) {
     const { Css, Text } = BrainTab.#Parts;
     const footer = this.#documentRef.createElement('div');
     footer.className = Css.Pager;
-    footer.append(this.#buildMeta(BrainTab.#Format.showing(shown, total)));
+    if (held === null) {
+      footer.append(this.#buildMeta(BrainTab.#Format.showing(shown, total)));
+    } else {
+      footer.append(
+        this.#buildMeta(Text.ListChanged),
+        this.#buildButton(Text.Show, { id: held.showId, compact: true, onClick: held.onShow }),
+      );
+    }
     if (hasMore) {
       footer.append(
         this.#buildButton(Text.LoadMore, {

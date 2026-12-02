@@ -713,13 +713,52 @@ export class InspectorDrawer {
    * @returns {void}
    */
   setBrainStatus(status) {
-    const waitingBefore = this.#brainWaiting;
-    this.#brainWaiting = status.pending + status.needsReview;
-    this.#brainTab.setWaitingCounts({ pending: status.pending, needsReview: status.needsReview });
+    this.setBrainWaitingCounts({ pending: status.pending, needsReview: status.needsReview });
     this.#brainTab.setStatus(status);
+  }
+
+  /**
+   * @param {{pending: number, needsReview: number}} counts
+   * @returns {void}
+   */
+  setBrainWaitingCounts({ pending, needsReview }) {
+    const waitingBefore = this.#brainWaiting;
+    this.#brainWaiting = pending + needsReview;
+    this.#brainTab.setWaitingCounts({ pending, needsReview });
     if (this.#activeTab !== InspectorDrawer.#BrainTabId && waitingBefore !== this.#brainWaiting) {
       this.#renderKeepingFocus();
     }
+  }
+
+  /**
+   * @param {{items: Array<object>, nextCursor: string | null}} page
+   * @returns {void}
+   */
+  mergeBrainProposalsRefresh(page) {
+    this.#brainTab.mergeProposalsRefresh(page);
+  }
+
+  /**
+   * @param {{items: Array<object>, nextCursor: string | null}} page
+   * @returns {void}
+   */
+  mergeBrainReviewRefresh(page) {
+    this.#brainTab.mergeReviewRefresh(page);
+  }
+
+  /**
+   * @param {boolean} isRefreshing
+   * @returns {void}
+   */
+  setBrainListsRefreshing(isRefreshing) {
+    this.#brainTab.setListsRefreshing(isRefreshing);
+  }
+
+  /**
+   * @returns {{characters: number, proposals: {rows: number, complete: boolean}, review: {rows: number, complete: boolean}}}
+   */
+  getBrainShownRows() {
+    return this.#brainTab.getShownRows();
   }
 
   /**

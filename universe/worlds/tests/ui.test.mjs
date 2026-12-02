@@ -34,6 +34,8 @@ const PublicDirPath = path.resolve(import.meta.dirname, '..', 'public');
 
 const UnusedApi = Object.freeze({});
 
+const HarnessDefaults = Object.freeze({ BrainRefreshDebounceMs: 0 });
+
 const UiConstants = Object.freeze({
   PhaseLabel: Object.freeze({
     Directing: 'Directing...',
@@ -1025,7 +1027,7 @@ function listAlertTexts(root, levelClass) {
 }
 
 /**
- * @param {{catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean, routeOverride?: ((request: object) => Promise<{status: number, body: object} | null> | {status: number, body: object} | null) | null, ignoreAbortForOverride?: boolean}} [options]
+ * @param {{brainRefreshDebounceMs?: number, catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean, routeOverride?: ((request: object) => Promise<{status: number, body: object} | null> | {status: number, body: object} | null) | null, ignoreAbortForOverride?: boolean}} [options]
  * @returns {{app: WorldsApp, shell: object, documentRef: object, requests: Array<object>, unexpected: Array<string>}}
  * @throws {TypeError}
  */
@@ -1043,6 +1045,7 @@ function createBrowserHarness({
   ignoreAbortForModels = false,
   routeOverride = null,
   ignoreAbortForOverride = false,
+  brainRefreshDebounceMs = HarnessDefaults.BrainRefreshDebounceMs,
 } = {}) {
   const { documentRef, createRootShell } = createFakeDomEnvironment();
   const shell = createRootShell();
@@ -1140,7 +1143,7 @@ function createBrowserHarness({
     },
   });
 
-  const app = new WorldsApp({ api, rootElement: shell, documentRef });
+  const app = new WorldsApp({ api, rootElement: shell, documentRef, brainRefreshDebounceMs });
   return { app, shell, documentRef, requests, unexpected };
 }
 
@@ -11898,6 +11901,8 @@ describe('Brain tab Round block', () => {
         ReviewHeading: 'brain-review-heading',
         ProposalsMore: 'brain-proposals-more',
         ReviewMore: 'brain-review-more',
+        ProposalsShow: 'brain-proposals-show',
+        ReviewShow: 'brain-review-show',
         ProposalPrefix: 'brain-proposal-',
         ReviewPrefix: 'brain-review-',
         AcceptAllPrefix: 'brain-accept-all-',
@@ -11911,6 +11916,7 @@ describe('Brain tab Round block', () => {
       }),
       Selector: Object.freeze({
         ListLine: '.brain-list-line',
+        Refreshing: '.brain-list-refreshing',
         RowText: '.brain-proposal-text',
         Marker: '.required-marker',
         GroupHead: '.item-card-row',
@@ -11951,8 +11957,26 @@ describe('Brain tab Round block', () => {
         Remove: 'Remove',
         Restore: 'Restore',
         Keep: 'Keep',
+        Show: 'Show',
+      }),
+      Count: Object.freeze({ Pending: 'pending', NeedsReview: 'needsReview' }),
+      Refresh: Object.freeze({
+        DebounceMs: 500,
+        RequestLimit: '50',
+        RestLimit: '1',
+        FirstPageLimit: '25',
+        BigCount: 51,
+        MoreCursor: '25',
+        SecondCursor: '50',
+        ProposalIdPrefix: 'prop-n-',
       }),
       Text: Object.freeze({
+        ListChanged: 'List changed',
+        Refreshing: 'Refreshing...',
+        ChangedProposalText: 'Likes strong coffee.',
+        HeldOneMore: 'one more row',
+        HeldOneFewer: 'one row fewer',
+        HeldReordered: 'the same rows in another order',
         WaitingTitle: 'Waiting for your approval',
         ReviewTitle: 'Needs review',
         Loading: 'Loading...',
@@ -12536,6 +12560,48 @@ describe('Brain tab Round block', () => {
 
   /**
    * @param {object} drawerEl
+   * @param {string} headingId
+   * @returns {Array<string>}
+   */
+  function readBlockCardIds(drawerEl, headingId) {
+    return readById(drawerEl, headingId).parentNode.querySelectorAll(BRAIN_SUITE.Selector.Card).map((card) => card.id);
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @param {string} headingId
+   * @returns {Array<string>}
+   */
+  function readBlockMetas(drawerEl, headingId) {
+    return listMetaTexts(readById(drawerEl, headingId).parentNode);
+  }
+
+  /**
+   * @param {object} drawerEl
+   * @returns {Array<string>}
+   */
+  function readRefreshingTexts(drawerEl) {
+    return readTexts(drawerEl, BRAIN_SUITE.Lists.Selector.Refreshing);
+  }
+
+  /**
+   * @param {Array<string>} proposalIds
+   * @returns {Array<object>}
+   */
+  function buildProposalsOf(proposalIds) {
+    return proposalIds.map((proposalId) => buildProposal({ id: proposalId }));
+  }
+
+  /**
+   * @param {Array<string>} proposalIds
+   * @returns {Array<string>}
+   */
+  function toProposalCardIds(proposalIds) {
+    return proposalIds.map((proposalId) => `${BRAIN_SUITE.Lists.Id.ProposalPrefix}${proposalId}`);
+  }
+
+  /**
+   * @param {object} drawerEl
    * @param {string} elementId
    * @param {string} typedText
    * @returns {Promise<void>}
@@ -12572,6 +12638,27 @@ describe('Brain tab Round block', () => {
       drawer.setBrainStatus(buildStatus({ pending: BRAIN_SUITE.Count.One }));
       assert.notEqual(readPill(), null);
       drawer.setCampaign(buildPolishCampaign({ id: BRAIN_SUITE.CampaignId.Second }));
+      assert.equal(readPill(), null);
+    });
+
+    it('sets the waiting counts, the headings and the pill without touching the Round block, also while another tab is selected', () => {
+      const { drawer, drawerEl } = createBrainHarness();
+      const { Id: ListId, Text: ListText } = BRAIN_SUITE.Lists;
+      /**
+       * @returns {object | null}
+       * @throws {TypeError}
+       */
+      const readPill = () => readById(drawerEl, BRAIN_SUITE.Id.BrainTab).querySelector(BRAIN_SUITE.Selector.Pill);
+      drawer.setBrainWaitingCounts({ pending: BRAIN_SUITE.Count.Two, needsReview: BRAIN_SUITE.Count.One });
+      assert.equal(readPill().textContent, BRAIN_SUITE.Text.PillThree);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, BRAIN_SUITE.Count.Two));
+      assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, BRAIN_SUITE.Count.One));
+      assert.deepEqual(listMetaTexts(drawerEl), [BRAIN_SUITE.Text.Loading]);
+
+      drawer.setTab(BRAIN_SUITE.Tab.Other);
+      drawer.setBrainWaitingCounts({ pending: BRAIN_SUITE.Count.One, needsReview: BRAIN_SUITE.Count.None });
+      assert.equal(readPill().textContent, ListText.PillOne);
+      drawer.setBrainWaitingCounts({ pending: BRAIN_SUITE.Count.None, needsReview: BRAIN_SUITE.Count.None });
       assert.equal(readPill(), null);
     });
 
@@ -12843,12 +12930,14 @@ describe('Brain tab Round block', () => {
       drawer.setBrainCharactersPage(buildCastPage([lizeRow]));
       const { Expanded, True } = BRAIN_SUITE.Attribute;
       assert.equal(readById(drawerEl, toggleId).getAttribute(Expanded), True);
-      assert.equal(drawerEl.querySelectorAll(BRAIN_SUITE.Selector.Summary).length, BRAIN_SUITE.Count.None);
-      assert.equal(readCardMetas(drawerEl, lizeId).includes(BRAIN_SUITE.Text.LoadingSummaries), true);
+      assert.equal(drawerEl.querySelectorAll(BRAIN_SUITE.Selector.Summary).length, BRAIN_SUITE.Count.One);
+      assert.equal(readCardMetas(drawerEl, lizeId).includes(BRAIN_SUITE.Text.LoadingSummaries), false);
+      assert.equal(readById(drawerEl, toggleId).classList.contains(BRAIN_SUITE.Class.Loading), true);
+      assert.equal(readById(drawerEl, toggleId).disabled, true);
       assert.deepEqual(calls.summaries, [[lizeId, null], [lizeId, null]]);
     });
 
-    it('reloads an open summaries list on a fresh characters page and drops every other toggle', async () => {
+    it('keeps the rows of an open summaries list on a fresh characters page, with its toggle busy until the page arrives, and drops every other toggle', async () => {
       const { Lize, Frost, Gamel, Vera } = BRAIN_SUITE.Person;
       const { Expanded, True, False } = BRAIN_SUITE.Attribute;
       const { SummariesPrefix, CardPrefix } = BRAIN_SUITE.Id;
@@ -12878,16 +12967,20 @@ describe('Brain tab Round block', () => {
        */
       const lizeCard = () => readById(drawerEl, `${CardPrefix}${Lize.characterId}`);
       assert.equal(readById(drawerEl, `${SummariesPrefix}${Lize.characterId}`).getAttribute(Expanded), True);
-      assert.equal(readCardMetas(drawerEl, Lize.characterId).includes(BRAIN_SUITE.Text.LoadingSummaries), true);
-      assert.equal(lizeCard().querySelectorAll(Summary).length, BRAIN_SUITE.Count.None);
+      assert.equal(readCardMetas(drawerEl, Lize.characterId).includes(BRAIN_SUITE.Text.LoadingSummaries), false);
+      assert.equal(lizeCard().querySelectorAll(Summary).length, BRAIN_SUITE.Count.One);
+      const busyToggle = readById(drawerEl, `${SummariesPrefix}${Lize.characterId}`);
+      assert.equal(busyToggle.classList.contains(BRAIN_SUITE.Class.Loading), true);
+      assert.equal(busyToggle.disabled, true);
       assert.equal(readById(drawerEl, frostToggleId).getAttribute(Expanded), False);
-      assert.equal(drawerEl.querySelectorAll(Summary).length, BRAIN_SUITE.Count.None);
+      assert.equal(drawerEl.querySelectorAll(Summary).length, BRAIN_SUITE.Count.One);
       assert.equal(readById(drawerEl, `${SummariesPrefix}${Vera.characterId}`), null);
       assert.equal(readById(drawerEl, `${CardPrefix}${Gamel.characterId}`), null);
 
       drawer.setBrainSummariesPage(Lize.characterId, summaryPage);
       assert.equal(readCardMetas(drawerEl, Lize.characterId).includes(BRAIN_SUITE.Text.LoadingSummaries), false);
       assert.equal(lizeCard().querySelectorAll(Summary).length, BRAIN_SUITE.Count.One);
+      assert.equal(readById(drawerEl, `${SummariesPrefix}${Lize.characterId}`).classList.contains(BRAIN_SUITE.Class.Loading), false);
       assert.equal(calls.summaries.length, callsBefore + BRAIN_SUITE.Count.One);
 
       await readById(drawerEl, frostToggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
@@ -13474,7 +13567,7 @@ describe('Brain tab Round block', () => {
       await press(drawerEl, `${Id.EditPrefix}${ProposalId.First}`);
       await typeInto(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`, Text.Typed);
       await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
-      assert.deepEqual(calls.accept, [[ProposalId.First, Text.Typed]]);
+      assert.deepEqual(calls.accept, [[ProposalId.First, Text.Typed, false]]);
       const card = proposalCard(drawerEl, ProposalId.First);
       const accept = readById(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
       assert.equal(accept.textContent, BRAIN_SUITE.Text.Working);
@@ -13486,7 +13579,7 @@ describe('Brain tab Round block', () => {
       assert.equal(calls.drop.length, Count.None);
 
       await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.Second}`);
-      assert.deepEqual(calls.accept[Count.One], [ProposalId.Second, null]);
+      assert.deepEqual(calls.accept[Count.One], [ProposalId.Second, null, false]);
     });
 
     it('removes a row whose action succeeded, and keeps its box, typed text and a message when it is refused', async () => {
@@ -13838,6 +13931,310 @@ describe('Brain tab Round block', () => {
       assert.equal(readById(drawerEl, `${Id.EditPrefix}${ProposalId.First}`).textContent, Label.Edit);
     });
 
+    it('merges a refresh in place: a refusal shows its message and Drop alone, no change is held, and another open edit box keeps its text and focus', async () => {
+      const { drawer, drawerEl, documentRef } = createListsBrain({ proposals: buildAddRows(Count.Two) });
+      const secondBoxId = `${Id.EditTextPrefix}${ProposalId.Second}`;
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.First}`);
+      await press(drawerEl, `${Id.EditPrefix}${ProposalId.Second}`);
+      await typeInto(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`, Text.Typed);
+      await typeInto(drawerEl, secondBoxId, Text.TypedOther);
+      readById(drawerEl, secondBoxId).focus();
+
+      drawer.mergeBrainProposalsRefresh(buildCastPage(
+        [buildProposal({ id: ProposalId.First, refusal: Text.Refusal }), buildProposal({ id: ProposalId.Second })],
+        { total: Count.Two },
+      ));
+      const card = proposalCard(drawerEl, ProposalId.First);
+      assert.equal(readById(drawerEl, `${Id.EditTextPrefix}${ProposalId.First}`), null);
+      assert.deepEqual(readTexts(card, Selector.ListLine), [Text.Refusal]);
+      assert.deepEqual(readLabels(card), [Label.Drop]);
+      assert.equal(readById(drawerEl, Id.ProposalsShow), null);
+      assert.deepEqual(readBlockShowing(drawerEl, Id.ProposalsHeading), [Text.ShowingTwoOfTwo]);
+      assert.equal(readById(drawerEl, secondBoxId).value, Text.TypedOther);
+      assert.equal(documentRef.activeElement.id, secondBoxId);
+    });
+
+    it('holds a refresh that adds, removes or reorders a row until Show, which brings the new rows and focuses the heading', async () => {
+      const { First: first, Second: second, Third: third } = ProposalId;
+      const cases = [
+        {
+          name: Text.HeldOneMore,
+          screen: [first, second],
+          refreshed: [first, second, third],
+          pending: Count.Three,
+          showing: Text.ShowingThreeOfThree,
+        },
+        {
+          name: Text.HeldOneFewer,
+          screen: [first, second, third],
+          refreshed: [first, second],
+          pending: Count.Two,
+          showing: Text.ShowingTwoOfTwo,
+        },
+        {
+          name: Text.HeldReordered,
+          screen: [first, second, third],
+          refreshed: [second, first, third],
+          pending: Count.Three,
+          showing: Text.ShowingThreeOfThree,
+        },
+      ];
+      for (const heldCase of cases) {
+        const { drawer, drawerEl, documentRef } = createListsBrain({ proposals: buildProposalsOf(heldCase.screen) });
+        drawer.setBrainStatus(buildStatus({ pending: heldCase.pending }));
+        drawer.mergeBrainProposalsRefresh(
+          buildCastPage(buildProposalsOf(heldCase.refreshed), { total: heldCase.pending }),
+        );
+        assert.deepEqual(readBlockCardIds(drawerEl, Id.ProposalsHeading), toProposalCardIds(heldCase.screen), heldCase.name);
+        assert.equal(
+          readById(drawerEl, Id.ProposalsHeading).textContent,
+          formatHeading(Text.WaitingTitle, heldCase.pending),
+          heldCase.name,
+        );
+        assert.deepEqual(readBlockShowing(drawerEl, Id.ProposalsHeading), [], heldCase.name);
+        assert.deepEqual(readBlockMetas(drawerEl, Id.ProposalsHeading), [Text.ListChanged], heldCase.name);
+        assert.equal(readById(drawerEl, Id.ProposalsShow).textContent, Label.Show, heldCase.name);
+
+        await press(drawerEl, Id.ProposalsShow);
+        assert.deepEqual(readBlockCardIds(drawerEl, Id.ProposalsHeading), toProposalCardIds(heldCase.refreshed), heldCase.name);
+        assert.equal(documentRef.activeElement.id, Id.ProposalsHeading, heldCase.name);
+        assert.equal(readById(drawerEl, Id.ProposalsShow), null, heldCase.name);
+        assert.deepEqual(readBlockShowing(drawerEl, Id.ProposalsHeading), [heldCase.showing], heldCase.name);
+        assert.deepEqual(readBlockMetas(drawerEl, Id.ProposalsHeading), [heldCase.showing], heldCase.name);
+      }
+
+      const reviewBrain = createListsBrain({ review: [buildEntry()] });
+      reviewBrain.drawer.setBrainStatus(buildStatus({ needsReview: Count.Two }));
+      reviewBrain.drawer.mergeBrainReviewRefresh(buildCastPage(
+        [buildEntry(), buildEntry({ id: EntryId.Retired, state: State.Retired })],
+        { total: Count.Two },
+      ));
+      assert.deepEqual(readBlockCardIds(reviewBrain.drawerEl, Id.ReviewHeading), [`${Id.ReviewPrefix}${EntryId.Current}`]);
+      assert.deepEqual(readBlockMetas(reviewBrain.drawerEl, Id.ReviewHeading), [Text.ListChanged]);
+      assert.equal(readById(reviewBrain.drawerEl, Id.ReviewShow).textContent, Label.Show);
+      assert.equal(readById(reviewBrain.drawerEl, Id.ProposalsShow), null);
+      await press(reviewBrain.drawerEl, Id.ReviewShow);
+      assert.deepEqual(
+        readBlockCardIds(reviewBrain.drawerEl, Id.ReviewHeading),
+        [`${Id.ReviewPrefix}${EntryId.Current}`, `${Id.ReviewPrefix}${EntryId.Retired}`],
+      );
+      assert.equal(reviewBrain.documentRef.activeElement.id, Id.ReviewHeading);
+      assert.equal(readById(reviewBrain.drawerEl, Id.ReviewShow), null);
+    });
+
+    it('shows List changed and Show, not the empty line, for a list with no row on screen that gets a row', async () => {
+      const { drawer, drawerEl } = createListsBrain({ proposals: [] });
+      assert.deepEqual(readBlockLines(drawerEl, Id.ProposalsHeading), [Text.ProposalsEmpty]);
+      drawer.setBrainStatus(buildStatus({ pending: Count.One }));
+      drawer.mergeBrainProposalsRefresh(buildCastPage(buildAddRows(Count.One), { total: Count.One }));
+      assert.deepEqual(readBlockLines(drawerEl, Id.ProposalsHeading), []);
+      assert.deepEqual(readBlockCardIds(drawerEl, Id.ProposalsHeading), []);
+      assert.deepEqual(readBlockMetas(drawerEl, Id.ProposalsHeading), [Text.ListChanged]);
+      assert.equal(readById(drawerEl, Id.ProposalsHeading).textContent, formatHeading(Text.WaitingTitle, Count.One));
+
+      await press(drawerEl, Id.ProposalsShow);
+      assert.deepEqual(readBlockCardIds(drawerEl, Id.ProposalsHeading), [`${Id.ProposalPrefix}${ProposalId.First}`]);
+      assert.deepEqual(readBlockLines(drawerEl, Id.ProposalsHeading), []);
+    });
+
+    it('drops a held change when a later refresh equals the screen, and puts the new text of a row in place', () => {
+      const { drawer, drawerEl } = createListsBrain({ proposals: buildAddRows(Count.Two) });
+      drawer.setBrainStatus(buildStatus({ pending: Count.Three }));
+      drawer.mergeBrainProposalsRefresh(buildCastPage(buildAddRows(Count.Three), { total: Count.Three }));
+      assert.notEqual(readById(drawerEl, Id.ProposalsShow), null);
+
+      drawer.setBrainStatus(buildStatus({ pending: Count.Two }));
+      drawer.mergeBrainProposalsRefresh(buildCastPage(
+        [
+          buildProposal({ id: ProposalId.First, text: Text.ChangedProposalText }),
+          buildProposal({ id: ProposalId.Second }),
+        ],
+        { total: Count.Two },
+      ));
+      assert.equal(readById(drawerEl, Id.ProposalsShow), null);
+      assert.deepEqual(readBlockShowing(drawerEl, Id.ProposalsHeading), [Text.ShowingTwoOfTwo]);
+      assert.deepEqual(readTexts(proposalCard(drawerEl, ProposalId.First), Selector.RowText), [Text.ChangedProposalText]);
+    });
+
+    it('takes a decided row out of the held rows too, and the needs-review row that an accepted change takes with it', async () => {
+      const proposals = [
+        buildProposal({
+          id: ProposalId.First,
+          action: Action.Replace,
+          entryId: EntryId.Current,
+          currentText: Text.CurrentText,
+          text: Text.ReplaceText,
+        }),
+        buildProposal({ id: ProposalId.Second }),
+      ];
+      const { drawer, drawerEl, calls } = createListsBrain({ proposals, review: [buildEntry()] });
+      drawer.setBrainStatus(buildStatus({ pending: Count.Three, needsReview: Count.Two }));
+      drawer.mergeBrainProposalsRefresh(
+        buildCastPage([...proposals, buildProposal({ id: ProposalId.Third })], { total: Count.Three }),
+      );
+      drawer.mergeBrainReviewRefresh(
+        buildCastPage([buildEntry(), buildEntry({ id: EntryId.Third })], { total: Count.Two }),
+      );
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      assert.deepEqual(calls.accept, [[ProposalId.First, null, true]]);
+      await answerHeld(calls, Count.None, {});
+      assert.equal(proposalCard(drawerEl, ProposalId.First), null);
+      assert.equal(reviewCard(drawerEl, EntryId.Current), null);
+      assert.deepEqual(readBlockMetas(drawerEl, Id.ReviewHeading), [Text.ListChanged]);
+      assert.deepEqual(readBlockLines(drawerEl, Id.ReviewHeading), []);
+
+      await press(drawerEl, Id.ProposalsShow);
+      assert.deepEqual(
+        readBlockCardIds(drawerEl, Id.ProposalsHeading),
+        toProposalCardIds([ProposalId.Second, ProposalId.Third]),
+      );
+      await press(drawerEl, Id.ReviewShow);
+      assert.deepEqual(readBlockCardIds(drawerEl, Id.ReviewHeading), [`${Id.ReviewPrefix}${EntryId.Third}`]);
+    });
+
+    it('tells the app with Accept whether the change takes a row of the needs-review list off the screen', async () => {
+      const proposals = [
+        buildProposal({
+          id: ProposalId.First,
+          action: Action.Replace,
+          entryId: EntryId.Current,
+          currentText: Text.CurrentText,
+          text: Text.ReplaceText,
+        }),
+        buildProposal({
+          id: ProposalId.Second,
+          action: Action.Retire,
+          entryId: EntryId.Retired,
+          currentText: Text.RetireText,
+          text: null,
+        }),
+        buildProposal({ id: ProposalId.Third }),
+      ];
+      const { drawerEl, calls } = createListsBrain({ proposals, review: [buildEntry()] });
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.First}`);
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.Second}`);
+      await press(drawerEl, `${Id.AcceptPrefix}${ProposalId.Third}`);
+      assert.deepEqual(calls.accept, [
+        [ProposalId.First, null, true],
+        [ProposalId.Second, null, false],
+        [ProposalId.Third, null, false],
+      ]);
+    });
+
+    it('shows Refreshing... inside both list headings after their text while a refresh is read, moves no row, and clears it with the campaign', () => {
+      const { drawer, drawerEl } = createListsBrain({ proposals: buildAddRows(Count.Two), review: [buildEntry()] });
+      const proposalIdsBefore = readBlockCardIds(drawerEl, Id.ProposalsHeading);
+      const reviewIdsBefore = readBlockCardIds(drawerEl, Id.ReviewHeading);
+      assert.deepEqual(readRefreshingTexts(drawerEl), []);
+
+      drawer.setBrainListsRefreshing(true);
+      assert.deepEqual(readRefreshingTexts(drawerEl), [Text.Refreshing, Text.Refreshing]);
+      const proposalsHeading = readById(drawerEl, Id.ProposalsHeading);
+      assert.equal(proposalsHeading.textContent, `${formatHeading(Text.WaitingTitle, Count.Two)}${Text.Refreshing}`);
+      assert.equal(proposalsHeading.querySelectorAll(Selector.Refreshing).length, Count.One);
+      assert.equal(
+        readById(drawerEl, Id.ReviewHeading).textContent,
+        `${formatHeading(Text.ReviewTitle, Count.One)}${Text.Refreshing}`,
+      );
+      assert.deepEqual(readBlockCardIds(drawerEl, Id.ProposalsHeading), proposalIdsBefore);
+      assert.deepEqual(readBlockCardIds(drawerEl, Id.ReviewHeading), reviewIdsBefore);
+
+      drawer.setBrainListsRefreshing(false);
+      assert.deepEqual(readRefreshingTexts(drawerEl), []);
+      assert.equal(readById(drawerEl, Id.ProposalsHeading).textContent, formatHeading(Text.WaitingTitle, Count.Two));
+
+      drawer.setBrainListsRefreshing(true);
+      drawer.setCampaign(buildPolishCampaign({ id: BRAIN_SUITE.CampaignId.Second }));
+      assert.deepEqual(readRefreshingTexts(drawerEl), []);
+    });
+
+    it('counts the rows on screen for the app: characters, and per list its rows and whether it has no next cursor', () => {
+      const unloaded = createBrainHarness();
+      assert.deepEqual(unloaded.drawer.getBrainShownRows(), {
+        characters: Count.None,
+        proposals: { rows: Count.None, complete: true },
+        review: { rows: Count.None, complete: true },
+      });
+
+      const { drawer } = createListsBrain({
+        proposals: buildAddRows(Count.Two),
+        review: [buildEntry()],
+        pending: Count.Three,
+        proposalsCursor: Cursor.Proposals,
+      });
+      assert.deepEqual(drawer.getBrainShownRows(), {
+        characters: Count.One,
+        proposals: { rows: Count.Two, complete: false },
+        review: { rows: Count.One, complete: true },
+      });
+    });
+
+    it('adds a Load more page and drops the held change with it, and a merged refresh releases a busy Load more', async () => {
+      const { drawer, drawerEl, calls } = createListsBrain({
+        proposals: buildAddRows(Count.Two),
+        pending: Count.Three,
+        proposalsCursor: Cursor.Proposals,
+      });
+      drawer.mergeBrainProposalsRefresh(buildCastPage(
+        buildProposalsOf([ProposalId.Second, ProposalId.First]),
+        { total: Count.Three, nextCursor: Cursor.Proposals },
+      ));
+      assert.notEqual(readById(drawerEl, Id.ProposalsShow), null);
+      assert.notEqual(readById(drawerEl, Id.ProposalsMore), null);
+      await press(drawerEl, Id.ProposalsMore);
+      assert.deepEqual(calls.moreProposals, [[Cursor.Proposals]]);
+      assert.equal(readById(drawerEl, Id.ProposalsMore).disabled, true);
+
+      drawer.setBrainProposalsPage(
+        buildCastPage(buildProposalsOf([ProposalId.Third]), { total: Count.Three }),
+        { append: true },
+      );
+      assert.equal(readById(drawerEl, Id.ProposalsShow), null);
+      assert.deepEqual(
+        readBlockCardIds(drawerEl, Id.ProposalsHeading),
+        toProposalCardIds([ProposalId.First, ProposalId.Second, ProposalId.Third]),
+      );
+      assert.deepEqual(readBlockShowing(drawerEl, Id.ProposalsHeading), [Text.ShowingThreeOfThree]);
+
+      const busy = createListsBrain({
+        proposals: buildAddRows(Count.One),
+        pending: Count.Two,
+        proposalsCursor: Cursor.Proposals,
+      });
+      await press(busy.drawerEl, Id.ProposalsMore);
+      assert.equal(readById(busy.drawerEl, Id.ProposalsMore).disabled, true);
+      busy.drawer.mergeBrainProposalsRefresh(buildCastPage(
+        buildAddRows(Count.One),
+        { total: Count.Two, nextCursor: Cursor.Proposals },
+      ));
+      assert.equal(readById(busy.drawerEl, Id.ProposalsMore).disabled, false);
+      assert.equal(readById(busy.drawerEl, Id.ProposalsMore).textContent, BRAIN_SUITE.Text.LoadMore);
+    });
+
+    it('shows the first page of a load and no held change after a change was held, and takes a refresh page as the first page of a list not loaded yet', () => {
+      const { drawer, drawerEl } = createListsBrain({ proposals: buildAddRows(Count.Two) });
+      drawer.setBrainStatus(buildStatus({ pending: Count.Three }));
+      drawer.mergeBrainProposalsRefresh(buildCastPage(buildAddRows(Count.Three), { total: Count.Three }));
+      assert.notEqual(readById(drawerEl, Id.ProposalsShow), null);
+      drawer.setBrainProposalsPage(buildCastPage(buildAddRows(Count.Three), { total: Count.Three }), { append: false });
+      assert.equal(readById(drawerEl, Id.ProposalsShow), null);
+      assert.deepEqual(
+        readBlockCardIds(drawerEl, Id.ProposalsHeading),
+        toProposalCardIds([ProposalId.First, ProposalId.Second, ProposalId.Third]),
+      );
+      assert.deepEqual(readBlockShowing(drawerEl, Id.ProposalsHeading), [Text.ShowingThreeOfThree]);
+
+      const unloaded = createBrainHarness();
+      unloaded.drawer.setBrainStatus(buildStatus({ pending: Count.Two }));
+      unloaded.drawer.mergeBrainProposalsRefresh(buildCastPage(buildAddRows(Count.Two), { total: Count.Two }));
+      assert.deepEqual(
+        readBlockCardIds(unloaded.drawerEl, Id.ProposalsHeading),
+        toProposalCardIds([ProposalId.First, ProposalId.Second]),
+      );
+      assert.equal(readById(unloaded.drawerEl, Id.ProposalsShow), null);
+      assert.deepEqual(readBlockLines(unloaded.drawerEl, Id.ReviewHeading), [Text.Loading]);
+    });
+
     it('gives the kind label a lorebook row shows, and the field label a card shows', () => {
       for (const kindCase of BRAIN_SUITE.Lists.KindCases) {
         assert.equal(LorebookSection.kindLabel(kindCase.kind, kindCase.aboutName), kindCase.expected, kindCase.kind);
@@ -13985,7 +14382,7 @@ describe('Brain tab Round block', () => {
         Object.freeze({ tab: BRAIN_SUITE.Tab.Settings, inputId: BRAIN_SUITE.Id.SettingsTurns, value: '75' }),
         Object.freeze({ tab: BRAIN_SUITE.Tab.Memory, inputId: null, value: 'tide' }),
       ]),
-      Group: Object.freeze({ Campaign: 1, Character: 2 }),
+      Group: Object.freeze({ Campaign: 1, Character: 2, Row: 2, Entry: 3 }),
       Limit: '25',
       Lists: Object.freeze({
         ActionAnswer: Object.freeze({ id: 'answer-1' }),
@@ -14000,6 +14397,10 @@ describe('Brain tab Round block', () => {
           body: Object.freeze({ error: BRAIN_SUITE.Lists.Text.AcceptAllError }),
         }),
         ReportText: '2 accepted, 0 could not be applied.',
+        StatusFailure: Object.freeze({
+          status: 500,
+          body: Object.freeze({ error: BRAIN_SUITE.Text.Down }),
+        }),
       }),
       StreamHead: Object.freeze({ ok: true, status: 200 }),
       CharacterIdsKey: 'characterIds',
@@ -14111,6 +14512,7 @@ describe('Brain tab Round block', () => {
         },
         acceptAllAnswer: APP_SUITE.Lists.EmptyAcceptAllAnswer,
         actionRefusal: null,
+        statusFailure: null,
         refusal: null,
         failure: null,
         streams: [],
@@ -14213,12 +14615,15 @@ describe('Brain tab Round block', () => {
             || APP_SUITE.Route.Entry.test(record.path);
           const pageKey = record.search.get(BRAIN_SUITE.Query.After) ?? firstKey;
           let answer = null;
+          let settleRowAction = null;
           if (record.method === BRAIN_SUITE.Http.Patch && APP_SUITE.Route.TurnEdit.test(record.path)) {
             answer = jsonAnswer(APP_SUITE.Turn);
           } else if (record.method === BRAIN_SUITE.Http.Delete && APP_SUITE.Route.TurnLast.test(record.path)) {
             answer = jsonAnswer(APP_SUITE.DeletedPair);
           } else if (statusMatch !== null) {
-            answer = jsonAnswer(server.status[statusMatch[APP_SUITE.Group.Campaign]]);
+            answer = server.statusFailure === null
+              ? jsonAnswer(server.status[statusMatch[APP_SUITE.Group.Campaign]])
+              : server.statusFailure;
           } else if (charactersMatch !== null) {
             answer = jsonAnswer(server.pages[charactersMatch[APP_SUITE.Group.Campaign]][pageKey]);
           } else if (summariesMatch !== null) {
@@ -14233,6 +14638,9 @@ describe('Brain tab Round block', () => {
               answer = server.actionRefusal;
             } else {
               answer = jsonAnswer(isAcceptAll ? server.acceptAllAnswer : APP_SUITE.Lists.ActionAnswer);
+              if (isRowAction) {
+                settleRowAction = () => server.settleRowAction(record.path);
+              }
             }
           } else {
             return null;
@@ -14243,7 +14651,62 @@ describe('Brain tab Round block', () => {
               await hold.gate.promise;
             }
           }
+          if (settleRowAction !== null) {
+            settleRowAction();
+          }
           return answer;
+        },
+        /**
+         * @param {string} path
+         * @returns {void}
+         */
+        settleRowAction: (path) => {
+          const acceptMatch = APP_SUITE.Route.Accept.exec(path);
+          const dropMatch = APP_SUITE.Route.Drop.exec(path);
+          const entryMatch = APP_SUITE.Route.Entry.exec(path);
+          if (entryMatch !== null) {
+            const entryCampaignId = entryMatch[APP_SUITE.Group.Campaign];
+            server.removeServerRow(server.review, entryCampaignId, entryMatch[APP_SUITE.Group.Entry]);
+            server.lowerServerCount(entryCampaignId, BRAIN_SUITE.Lists.Count.NeedsReview);
+            return;
+          }
+          const proposalMatch = acceptMatch ?? dropMatch;
+          const campaignId = proposalMatch[APP_SUITE.Group.Campaign];
+          const proposalId = proposalMatch[APP_SUITE.Group.Row];
+          const proposal = Object.values(server.proposals[campaignId])
+            .flatMap((page) => page.items)
+            .find((item) => item.id === proposalId);
+          server.removeServerRow(server.proposals, campaignId, proposalId);
+          server.lowerServerCount(campaignId, BRAIN_SUITE.Lists.Count.Pending);
+          const takesEntry = acceptMatch !== null
+            && (proposal.action === BRAIN_SUITE.Lists.Action.Replace || proposal.action === BRAIN_SUITE.Lists.Action.Retire);
+          if (takesEntry) {
+            server.removeServerRow(server.review, campaignId, proposal.entryId);
+            server.lowerServerCount(campaignId, BRAIN_SUITE.Lists.Count.NeedsReview);
+          }
+        },
+        /**
+         * @param {Record<string, Record<string, {items: Array<object>, total: number}>>} lists
+         * @param {string} campaignId
+         * @param {string} rowId
+         * @returns {void}
+         */
+        removeServerRow: (lists, campaignId, rowId) => {
+          for (const [pageKey, page] of Object.entries(lists[campaignId])) {
+            const kept = page.items.filter((item) => item.id !== rowId);
+            if (kept.length !== page.items.length) {
+              lists[campaignId][pageKey] = { ...page, items: kept, total: page.total - BRAIN_SUITE.Count.One };
+            }
+          }
+        },
+        /**
+         * @param {string} campaignId
+         * @param {string} countField
+         * @returns {void}
+         */
+        lowerServerCount: (campaignId, countField) => {
+          const status = server.status[campaignId];
+          server.status[campaignId] = { ...status, [countField]: status[countField] - BRAIN_SUITE.Count.One };
         },
       };
       return server;
@@ -14448,7 +14911,7 @@ describe('Brain tab Round block', () => {
       assert.deepEqual(harness.unexpected, []);
     });
 
-    it('moves each line with the stream events, then loads status and characters again when the round ends, with the Runs back', async () => {
+    it('moves each line with the stream events, reads the brain again after a finished character and when the round ends, with the Runs back', async () => {
       const server = createBrainServer();
       const { Lize, Frost } = BRAIN_SUITE.Person;
       const harness = await openBrainApp({ server });
@@ -14465,6 +14928,7 @@ describe('Brain tab Round block', () => {
       await expectLines(harness, [[Lize.name, APP_SUITE.Step.Summarising], [Frost.name, APP_SUITE.Step.Waiting]]);
       stream.emit(BRAIN_SUITE.SseEvent.CharacterDone, APP_SUITE.Data.LizeDone);
       await expectLines(harness, [[Lize.name, APP_SUITE.Step.LizeDone], [Frost.name, APP_SUITE.Step.Waiting]]);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === BRAIN_SUITE.Count.Two);
       stream.emit(BRAIN_SUITE.SseEvent.CharacterFailed, APP_SUITE.Data.FrostFailed);
       await expectLines(harness, [[Lize.name, APP_SUITE.Step.LizeDone], [Frost.name, APP_SUITE.Step.FrostFailed]]);
 
@@ -14474,8 +14938,8 @@ describe('Brain tab Round block', () => {
       assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.Stop), null);
       assert.notEqual(readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll), null);
       assert.notEqual(readById(drawerOf(harness), `${BRAIN_SUITE.Id.RunPrefix}${Lize.characterId}`), null);
-      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two);
-      assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.Two);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Three);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.Three);
       assert.deepEqual(harness.unexpected, []);
     });
 
@@ -14746,7 +15210,7 @@ describe('Brain tab Round block', () => {
       assert.deepEqual(harness.unexpected, []);
     });
 
-    it('reloads the brain once after each turn change with Brain selected and the drawer open', async () => {
+    it('refreshes the brain once after each turn change with Brain selected and the drawer open: status, characters and both lists', async () => {
       for (const change of Object.values(APP_SUITE.Change)) {
         const { server, harness } = await openForTurnChange({ drawerOpen: true, otherTab: false });
         assert.equal(drawerOf(harness).classList.contains(BRAIN_SUITE.Class.Open), true, change);
@@ -14757,11 +15221,13 @@ describe('Brain tab Round block', () => {
         await settleApp();
         assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two, change);
         assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.Two, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, BRAIN_SUITE.Count.Two, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, BRAIN_SUITE.Count.Two, change);
         assert.deepEqual(harness.unexpected, [], change);
       }
     });
 
-    it('reloads the brain once after each turn change with Brain selected and the drawer closed', async () => {
+    it('refreshes the brain once after each turn change with Brain selected and the drawer closed: status, characters and both lists', async () => {
       for (const change of Object.values(APP_SUITE.Change)) {
         const { server, harness } = await openForTurnChange({ drawerOpen: false, otherTab: false });
         assert.equal(drawerOf(harness).classList.contains(BRAIN_SUITE.Class.Open), false, change);
@@ -14772,6 +15238,8 @@ describe('Brain tab Round block', () => {
         await settleApp();
         assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two, change);
         assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.Two, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, BRAIN_SUITE.Count.Two, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, BRAIN_SUITE.Count.Two, change);
         assert.deepEqual(harness.unexpected, [], change);
       }
     });
@@ -15124,6 +15592,17 @@ describe('Brain tab Round block', () => {
       return listRequests(harness, route, BRAIN_SUITE.Http.Post);
     }
 
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @param {number} statusRequestCount
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function waitForRefresh(harness, statusRequestCount) {
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === statusRequestCount);
+      await waitUntil(() => readRefreshingTexts(drawerOf(harness)).length === Count.None);
+    }
+
     it('reads the first page of both lists with the tab, 25 a page, and draws them with their counts and the tab pill', async () => {
       const server = createBrainServer();
       serveLists(server, {
@@ -15152,7 +15631,7 @@ describe('Brain tab Round block', () => {
       assert.deepEqual(harness.unexpected, []);
     });
 
-    it('sends each row action once, lowers the matching count and the tab pill, reads the Round block again and no list', async () => {
+    it('sends each row action once, lowers the matching count and the tab pill at once, then refreshes status, characters and both lists once', async () => {
       for (const actionCase of ActionCases) {
         const server = createBrainServer();
         serveLists(server, {
@@ -15163,32 +15642,32 @@ describe('Brain tab Round block', () => {
         });
         const harness = await openBrainApp({ server });
         await showBrainLists(harness);
-        server.status[First] = buildStatus({
-          covered: Count.Two,
-          pending: actionCase.pending,
-          needsReview: actionCase.needsReview,
-        });
         const drawerEl = drawerOf(harness);
         const buttonId = `${actionCase.buttonPrefix}${actionCase.rowId}`;
         await press(drawerEl, buttonId);
         await waitUntil(() => readById(drawerEl, buttonId) === null);
         assert.equal(
-          readById(drawerEl, ListId.ProposalsHeading).textContent,
-          formatHeading(ListText.WaitingTitle, actionCase.pending),
+          readById(drawerEl, ListId.ProposalsHeading).textContent.startsWith(formatHeading(ListText.WaitingTitle, actionCase.pending)),
+          true,
           actionCase.name,
         );
         assert.equal(
-          readById(drawerEl, ListId.ReviewHeading).textContent,
-          formatHeading(ListText.ReviewTitle, actionCase.needsReview),
+          readById(drawerEl, ListId.ReviewHeading).textContent.startsWith(formatHeading(ListText.ReviewTitle, actionCase.needsReview)),
+          true,
           actionCase.name,
         );
         assert.equal(readPillText(harness), BRAIN_SUITE.Text.PillThree, actionCase.name);
-        await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Two);
+        await waitForRefresh(harness, Count.Two);
         await settleApp();
         assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Two, actionCase.name);
         assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, Count.Two, actionCase.name);
-        assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, Count.One, actionCase.name);
-        assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, Count.One, actionCase.name);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, Count.Two, actionCase.name);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, Count.Two, actionCase.name);
+        assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, actionCase.pending), actionCase.name);
+        assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, actionCase.needsReview), actionCase.name);
+        assert.equal(readById(drawerEl, ListId.ProposalsShow), null, actionCase.name);
+        assert.equal(readById(drawerEl, ListId.ReviewShow), null, actionCase.name);
+        assert.equal(readPillText(harness), BRAIN_SUITE.Text.PillThree, actionCase.name);
         const posts = listPosts(harness, actionCase.route);
         assert.equal(posts.length, Count.One, actionCase.name);
         assert.equal(posts[Count.None].path.endsWith(actionCase.pathEnd), true, actionCase.name);
@@ -15336,22 +15815,36 @@ describe('Brain tab Round block', () => {
       assert.equal(readById(drawerEl, ListId.ProposalsMore).textContent, BRAIN_SUITE.Text.Working);
       gate.resolve();
       await waitUntil(() => proposalCard(drawerEl, ProposalId.Third) !== null);
+      await waitForRefresh(harness, Count.Two);
       await press(drawerEl, ListId.ReviewMore);
       await waitUntil(() => reviewCard(drawerEl, EntryId.Third) !== null);
+      await waitForRefresh(harness, Count.Three);
       assert.deepEqual(readBlockShowing(drawerEl, ListId.ProposalsHeading), [BRAIN_SUITE.Text.ShowingThreeOfThree]);
       assert.deepEqual(readBlockShowing(drawerEl, ListId.ReviewHeading), [BRAIN_SUITE.Text.ShowingThreeOfThree]);
       assert.equal(readById(drawerEl, ListId.ProposalsMore), null);
       assert.equal(readById(drawerEl, ListId.ReviewMore), null);
-      const proposalRequests = listRequests(harness, APP_SUITE.Route.Proposals);
-      const reviewRequests = listRequests(harness, APP_SUITE.Route.Review);
-      assert.equal(proposalRequests.length, Count.Two);
-      assert.equal(reviewRequests.length, Count.Two);
-      assert.equal(proposalRequests[Count.One].search.get(BRAIN_SUITE.Query.After), Cursor.Proposals);
-      assert.equal(reviewRequests[Count.One].search.get(BRAIN_SUITE.Query.After), Cursor.Review);
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.equal(readById(drawerEl, ListId.ReviewShow), null);
+      /**
+       * @param {RegExp} route
+       * @returns {Array<string | null>}
+       */
+      const readAfters = (route) => {
+        return listRequests(harness, route).map((record) => record.search.get(BRAIN_SUITE.Query.After));
+      };
+      assert.deepEqual(readAfters(APP_SUITE.Route.Proposals), [
+        null,
+        Cursor.Proposals,
+        null,
+        Cursor.Proposals,
+        null,
+        Cursor.Proposals,
+      ]);
+      assert.deepEqual(readAfters(APP_SUITE.Route.Review), [null, null, Cursor.Review, null, Cursor.Review]);
       assert.deepEqual(harness.unexpected, []);
     });
 
-    it('asks for the next page by itself when the last row on screen leaves, and shows no empty line meanwhile', async () => {
+    it('asks for the next page by itself when the last row on screen leaves, then shows the next row and the refresh finds the screen as it is', async () => {
       const server = createBrainServer();
       server.proposals[First] = {
         [firstKey]: buildCastPage(
@@ -15360,23 +15853,20 @@ describe('Brain tab Round block', () => {
         ),
         [Cursor.Proposals]: buildCastPage([buildProposal({ id: ProposalId.Second })], { total: Count.One }),
       };
-      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.One });
-      const gate = server.hold((record) => {
-        return APP_SUITE.Route.Proposals.test(record.path)
-          && record.search.get(BRAIN_SUITE.Query.After) === Cursor.Proposals;
-      });
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Two });
       const harness = await openBrainApp({ server });
       await showBrainLists(harness);
       const drawerEl = drawerOf(harness);
       await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
-      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Proposals).length === Count.Two);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.Second) !== null);
+      await waitForRefresh(harness, Count.Two);
       assert.equal(proposalCard(drawerEl, ProposalId.First), null);
       assert.equal(readBlockLines(drawerEl, ListId.ProposalsHeading).includes(ListText.ProposalsEmpty), false);
-      assert.equal(readById(drawerEl, ListId.ProposalsMore).textContent, BRAIN_SUITE.Text.Working);
-
-      gate.resolve();
-      await waitUntil(() => proposalCard(drawerEl, ProposalId.Second) !== null);
       assert.equal(readById(drawerEl, ListId.ProposalsMore), null);
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.One));
+      const proposalRequests = listRequests(harness, APP_SUITE.Route.Proposals);
+      assert.equal(proposalRequests[Count.One].search.get(BRAIN_SUITE.Query.After), Cursor.Proposals);
       assert.deepEqual(harness.unexpected, []);
     });
 
@@ -15404,7 +15894,7 @@ describe('Brain tab Round block', () => {
       assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
     });
 
-    it('keeps both lists on screen while a round runs and while the Round block loads after it, and reads them again at its end', async () => {
+    it('keeps both lists on screen while a round runs and while the Round block loads after it, and refreshes them once at its end', async () => {
       const server = createBrainServer();
       serveLists(server, {
         proposals: [buildProposal({ id: ProposalId.First })],
@@ -15430,11 +15920,15 @@ describe('Brain tab Round block', () => {
       assert.equal(listMetaTexts(drawerEl).includes(BRAIN_SUITE.Text.Loading), true);
       assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
       assert.notEqual(reviewCard(drawerEl, EntryId.Current), null);
-      assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, Count.One));
+      assert.equal(
+        readById(drawerEl, ListId.ReviewHeading).textContent,
+        `${formatHeading(ListText.ReviewTitle, Count.One)}${ListText.Refreshing}`,
+      );
 
       gate.resolve();
       await waitUntil(() => readById(drawerEl, BRAIN_SUITE.Id.RunAll) !== null);
       await settleApp();
+      assert.deepEqual(readRefreshingTexts(drawerEl), []);
       assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, Count.Two);
       assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, Count.Two);
       assert.deepEqual(harness.unexpected, []);
@@ -15528,6 +16022,458 @@ describe('Brain tab Round block', () => {
       assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
       assert.equal(proposalCard(drawerEl, ProposalId.First), null);
       assert.deepEqual(harness.unexpected, []);
+    });
+
+    const { Refresh } = BRAIN_SUITE.Lists;
+
+    /**
+     * @param {ReturnType<typeof createBrainServer>} server
+     * @param {Array<object>} rows
+     * @returns {void}
+     */
+    function serveSlicedProposals(server, rows) {
+      const baseRoute = server.route;
+      server.route = async (record) => {
+        if (!APP_SUITE.Route.Proposals.test(record.path)) {
+          return await baseRoute(record);
+        }
+        const offset = Number(record.search.get(BRAIN_SUITE.Query.After) ?? Count.None);
+        const end = offset + Number(record.search.get(BRAIN_SUITE.Query.Limit));
+        return jsonAnswer(buildCastPage(rows.slice(offset, end), {
+          total: rows.length,
+          nextCursor: end < rows.length ? String(end) : null,
+        }));
+      };
+    }
+
+    it('waits the frozen pause before it reads the brain again', () => {
+      assert.equal(WorldsApp.BrainRefreshDebounceMs, Refresh.DebounceMs);
+    });
+
+    it('sends one refresh for a finished character, a done event and the end of the stream in one step: one request for status, characters and each list', async () => {
+      const server = createBrainServer();
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const stream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+      stream.emit(BRAIN_SUITE.SseEvent.Started, APP_SUITE.Data.Started);
+      await expectLines(harness, [[Lize.name, APP_SUITE.Step.Waiting], [Frost.name, APP_SUITE.Step.Waiting]]);
+
+      stream.emit(BRAIN_SUITE.SseEvent.CharacterDone, APP_SUITE.Data.LizeDone);
+      stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
+      stream.end();
+      await waitForRefresh(harness, Count.Two);
+      await waitUntil(() => readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll) !== null);
+      await settleApp();
+      for (const route of [APP_SUITE.Route.Status, APP_SUITE.Route.Characters, APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]) {
+        assert.equal(listRequests(harness, route).length, Count.Two);
+      }
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('asks the refresh for as many rows as are on screen, keeps every row and shows Refreshing... in both headings until the answer lands', async () => {
+      const server = createBrainServer();
+      server.proposals[First] = {
+        [firstKey]: buildCastPage(
+          [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+          { total: Count.Three, nextCursor: Cursor.Proposals },
+        ),
+      };
+      server.review[First] = { [firstKey]: buildCastPage([buildEntry()], { total: Count.One }) };
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Three, needsReview: Count.One });
+      const harness = await openBrainApp({ server, withTurn: true });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
+      await changeTurn(harness, server, APP_SUITE.Change.Edit);
+      await waitUntil(() => {
+        return [APP_SUITE.Route.Status, APP_SUITE.Route.Characters, APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]
+          .every((route) => listRequests(harness, route).length === Count.Two);
+      });
+      /**
+       * @param {RegExp} route
+       * @returns {string | null}
+       */
+      const lastLimit = (route) => listRequests(harness, route).at(-Count.One).search.get(BRAIN_SUITE.Query.Limit);
+      assert.equal(lastLimit(APP_SUITE.Route.Proposals), String(Count.Two));
+      assert.equal(lastLimit(APP_SUITE.Route.Review), APP_SUITE.Limit);
+      assert.equal(lastLimit(APP_SUITE.Route.Characters), APP_SUITE.Limit);
+      assert.deepEqual(readRefreshingTexts(drawerEl), [ListText.Refreshing, ListText.Refreshing]);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
+      assert.notEqual(reviewCard(drawerEl, EntryId.Current), null);
+      assert.equal(
+        readById(drawerEl, ListId.ProposalsHeading).textContent,
+        `${formatHeading(ListText.WaitingTitle, Count.Three)}${ListText.Refreshing}`,
+      );
+
+      gate.resolve();
+      await waitUntil(() => readRefreshingTexts(drawerEl).length === Count.None);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.Three));
+      assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, Count.One));
+      assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
+      assert.notEqual(reviewCard(drawerEl, EntryId.Current), null);
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.equal(readById(drawerEl, ListId.ReviewShow), null);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('reads rows on screen beyond what one request allows with requests of 50 and then the rest, following the cursor', async () => {
+      const rows = buildProposalsOf(
+        [...Array(Refresh.BigCount).keys()].map((index) => `${Refresh.ProposalIdPrefix}${index}`),
+      );
+      const server = createBrainServer();
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Refresh.BigCount });
+      serveSlicedProposals(server, rows);
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      await press(drawerEl, ListId.ProposalsMore);
+      await waitUntil(() => readBlockCardIds(drawerEl, ListId.ProposalsHeading).length === Refresh.BigCount - Count.One);
+      await waitForRefresh(harness, Count.Two);
+      await press(drawerEl, ListId.ProposalsMore);
+      await waitUntil(() => readBlockCardIds(drawerEl, ListId.ProposalsHeading).length === Refresh.BigCount);
+      await waitForRefresh(harness, Count.Three);
+
+      const lastRequests = listRequests(harness, APP_SUITE.Route.Proposals).slice(-Count.Two);
+      assert.deepEqual(
+        lastRequests.map((record) => record.search.get(BRAIN_SUITE.Query.Limit)),
+        [Refresh.RequestLimit, Refresh.RestLimit],
+      );
+      assert.deepEqual(
+        lastRequests.map((record) => record.search.get(BRAIN_SUITE.Query.After)),
+        [null, Refresh.SecondCursor],
+      );
+      assert.equal(readBlockCardIds(drawerEl, ListId.ProposalsHeading).length, Refresh.BigCount);
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('lowers the heading, Showing X of Y and the tab pill at once after a row action, before the refresh answers', async () => {
+      const server = createBrainServer();
+      server.proposals[First] = {
+        [firstKey]: buildCastPage(
+          [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+          { total: Count.Three, nextCursor: Cursor.Proposals },
+        ),
+      };
+      server.review[First] = { [firstKey]: buildCastPage([buildEntry()], { total: Count.One }) };
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Three, needsReview: Count.One });
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
+      await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.First) === null);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Two);
+      assert.equal(
+        readById(drawerEl, ListId.ProposalsHeading).textContent.startsWith(formatHeading(ListText.WaitingTitle, Count.Two)),
+        true,
+      );
+      assert.deepEqual(readBlockShowing(drawerEl, ListId.ProposalsHeading), [ListText.ShowingOneOfTwo]);
+      assert.equal(readPillText(harness), BRAIN_SUITE.Text.PillThree);
+
+      gate.resolve();
+      await waitUntil(() => readRefreshingTexts(drawerEl).length === Count.None);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.Two));
+      assert.deepEqual(readBlockShowing(drawerEl, ListId.ProposalsHeading), [ListText.ShowingOneOfTwo]);
+      assert.equal(readPillText(harness), BRAIN_SUITE.Text.PillThree);
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('drops a refresh answer that is held back when an Accept succeeds: the accepted row does not come back and no change is held', async () => {
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+        review: [],
+        pending: Count.Two,
+        needsReview: Count.None,
+      });
+      const harness = await openBrainApp({ server, withTurn: true });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      const gate = server.hold((record) => APP_SUITE.Route.Proposals.test(record.path));
+      await changeTurn(harness, server, APP_SUITE.Change.Edit);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Proposals).length === Count.Two);
+
+      await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.First) === null);
+      await waitForRefresh(harness, Count.Three);
+      gate.resolve();
+      await settleApp();
+      await settleApp();
+      assert.equal(proposalCard(drawerEl, ProposalId.First), null);
+      assert.notEqual(proposalCard(drawerEl, ProposalId.Second), null);
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.One));
+      assert.deepEqual(readRefreshingTexts(drawerEl), []);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('lowers both headings and the tab pill by two at once when an accepted change takes a needs-review row with it', async () => {
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [
+          buildProposal({
+            id: ProposalId.First,
+            action: BRAIN_SUITE.Lists.Action.Replace,
+            entryId: EntryId.Current,
+            currentText: ListText.CurrentText,
+            text: ListText.ReplaceText,
+          }),
+        ],
+        review: [buildEntry(), buildEntry({ id: EntryId.Retired, state: State.Retired })],
+        pending: Count.One,
+        needsReview: Count.Two,
+      });
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      assert.equal(readPillText(harness), BRAIN_SUITE.Text.PillThree);
+      const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
+      await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.First) === null && reviewCard(drawerEl, EntryId.Current) === null);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Two);
+      assert.equal(
+        readById(drawerEl, ListId.ProposalsHeading).textContent.startsWith(formatHeading(ListText.WaitingTitle, Count.None)),
+        true,
+      );
+      assert.equal(
+        readById(drawerEl, ListId.ReviewHeading).textContent.startsWith(formatHeading(ListText.ReviewTitle, Count.One)),
+        true,
+      );
+      assert.equal(readPillText(harness), ListText.PillOne);
+      assert.deepEqual(readBlockShowing(drawerEl, ListId.ReviewHeading), [ListText.ShowingOneOfOne]);
+
+      gate.resolve();
+      await waitUntil(() => readRefreshingTexts(drawerEl).length === Count.None);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.None));
+      assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, Count.One));
+      assert.equal(readPillText(harness), ListText.PillOne);
+      assert.notEqual(reviewCard(drawerEl, EntryId.Retired), null);
+      assert.equal(readById(drawerEl, ListId.ReviewShow), null);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('brings the proposals of a finished character as a held change during a round, and the Round block shows its loading line at the round end until the refresh lands', async () => {
+      const server = createBrainServer();
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      const stream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+      stream.emit(BRAIN_SUITE.SseEvent.Started, APP_SUITE.Data.Started);
+      await expectLines(harness, [[Lize.name, APP_SUITE.Step.Waiting], [Frost.name, APP_SUITE.Step.Waiting]]);
+
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+        review: [],
+        pending: Count.Two,
+        needsReview: Count.None,
+      });
+      stream.emit(BRAIN_SUITE.SseEvent.CharacterDone, APP_SUITE.Data.LizeDone);
+      await waitUntil(() => readById(drawerEl, ListId.ProposalsShow) !== null);
+      await waitForRefresh(harness, Count.Two);
+      assert.deepEqual(readBlockCardIds(drawerEl, ListId.ProposalsHeading), []);
+      assert.deepEqual(readBlockLines(drawerEl, ListId.ProposalsHeading), []);
+      assert.deepEqual(readBlockMetas(drawerEl, ListId.ProposalsHeading), [ListText.ListChanged]);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.Two));
+
+      const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
+      stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
+      stream.end();
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Three);
+      assert.equal(listMetaTexts(drawerEl).includes(BRAIN_SUITE.Text.Loading), true);
+      assert.equal(readById(drawerEl, BRAIN_SUITE.Id.RunAll), null);
+      assert.notEqual(readById(drawerEl, ListId.ProposalsShow), null);
+
+      gate.resolve();
+      await waitUntil(() => readById(drawerEl, BRAIN_SUITE.Id.RunAll) !== null);
+      assert.equal(listMetaTexts(drawerEl).includes(BRAIN_SUITE.Text.Loading), false);
+      await press(drawerEl, ListId.ProposalsShow);
+      assert.deepEqual(
+        readBlockCardIds(drawerEl, ListId.ProposalsHeading),
+        toProposalCardIds([ProposalId.First, ProposalId.Second]),
+      );
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('loads the tab as before at the round end while another tab is selected: one status, one characters and one request per list, and the pill follows', async () => {
+      const server = createBrainServer();
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      const harness = await openBrainApp({ server });
+      await showBrainLists(harness);
+      const stream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+      stream.emit(BRAIN_SUITE.SseEvent.Started, APP_SUITE.Data.Started);
+      await expectLines(harness, [[Lize.name, APP_SUITE.Step.Waiting], [Frost.name, APP_SUITE.Step.Waiting]]);
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Other);
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+        review: [buildEntry()],
+        pending: Count.Two,
+        needsReview: Count.One,
+      });
+
+      stream.emit(BRAIN_SUITE.SseEvent.CharacterDone, APP_SUITE.Data.LizeDone);
+      stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
+      stream.end();
+      await waitUntil(() => readPillText(harness) === BRAIN_SUITE.Text.PillThree);
+      await waitUntil(() => stream.released);
+      await settleApp();
+      await settleApp();
+      for (const route of [APP_SUITE.Route.Status, APP_SUITE.Route.Characters, APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]) {
+        assert.equal(listRequests(harness, route).length, Count.Two);
+      }
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('keeps the rows of an open summaries list through a refresh with its toggle busy, and shows the new rows when they arrive', async () => {
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      const server = createBrainServer();
+      const harness = await openBrainApp({ server, withTurn: true });
+      await showBrainTab(harness, [Lize.name, Frost.name]);
+      const toggleId = `${BRAIN_SUITE.Id.SummariesPrefix}${Lize.characterId}`;
+      /**
+       * @returns {Array<string>}
+       * @throws {TypeError}
+       */
+      const readSummaryTexts = () => {
+        return drawerOf(harness).querySelectorAll(BRAIN_SUITE.Selector.SummaryText).map((node) => node.textContent);
+      };
+      await readById(drawerOf(harness), toggleId).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await waitUntil(() => readSummaryTexts().length === Count.One);
+      server.summaries[First][Lize.characterId][firstKey] = buildCastPage(
+        [buildSummary({ text: BRAIN_SUITE.Text.FreshText })],
+        { total: Count.Three },
+      );
+      const gate = server.hold((record) => APP_SUITE.Route.Summaries.test(record.path));
+
+      await changeTurn(harness, server, APP_SUITE.Change.Edit);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Summaries).length === Count.Two);
+      assert.deepEqual(readSummaryTexts(), [BRAIN_SUITE.Text.FirstText]);
+      assert.equal(readCardMetas(drawerOf(harness), Lize.characterId).includes(BRAIN_SUITE.Text.LoadingSummaries), false);
+      const busyToggle = readById(drawerOf(harness), toggleId);
+      assert.equal(busyToggle.classList.contains(BRAIN_SUITE.Class.Loading), true);
+      assert.equal(busyToggle.disabled, true);
+      assert.equal(busyToggle.getAttribute(BRAIN_SUITE.Attribute.Expanded), BRAIN_SUITE.Attribute.True);
+
+      gate.resolve();
+      await waitUntil(() => readSummaryTexts().join() === BRAIN_SUITE.Text.FreshText);
+      assert.equal(readById(drawerOf(harness), toggleId).classList.contains(BRAIN_SUITE.Class.Loading), false);
+      assert.equal(readById(drawerOf(harness), toggleId).disabled, false);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('shows the first page of both lists and no held change when the Brain tab is opened again while a change is held', async () => {
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First })],
+        review: [],
+        pending: Count.One,
+        needsReview: Count.None,
+      });
+      const harness = await openBrainApp({ server, withTurn: true });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+        review: [],
+        pending: Count.Two,
+        needsReview: Count.None,
+      });
+      await changeTurn(harness, server, APP_SUITE.Change.Edit);
+      await waitUntil(() => readById(drawerEl, ListId.ProposalsShow) !== null);
+      assert.equal(proposalCard(drawerEl, ProposalId.Second), null);
+
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Other);
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Id);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.Second) !== null);
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.equal(readById(drawerEl, ListId.ReviewShow), null);
+      assert.deepEqual(
+        readBlockCardIds(drawerEl, ListId.ProposalsHeading),
+        toProposalCardIds([ProposalId.First, ProposalId.Second]),
+      );
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('adds the page of a Load more while a change is held, drops the held change with it, and follows it with one refresh', async () => {
+      const server = createBrainServer();
+      const original = buildCastPage(
+        [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+        { total: Count.Three, nextCursor: Cursor.Proposals },
+      );
+      const reordered = buildCastPage(
+        [buildProposal({ id: ProposalId.Second }), buildProposal({ id: ProposalId.First })],
+        { total: Count.Three, nextCursor: Cursor.Proposals },
+      );
+      server.proposals[First] = {
+        [firstKey]: original,
+        [Cursor.Proposals]: buildCastPage([buildProposal({ id: ProposalId.Third })], { total: Count.Three }),
+      };
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Three });
+      const harness = await openBrainApp({ server, withTurn: true });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      server.proposals[First][firstKey] = reordered;
+      await changeTurn(harness, server, APP_SUITE.Change.Edit);
+      await waitUntil(() => readById(drawerEl, ListId.ProposalsShow) !== null);
+      await waitForRefresh(harness, Count.Two);
+      assert.deepEqual(
+        readBlockCardIds(drawerEl, ListId.ProposalsHeading),
+        toProposalCardIds([ProposalId.First, ProposalId.Second]),
+      );
+
+      server.proposals[First][firstKey] = original;
+      const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
+      await press(drawerEl, ListId.ProposalsMore);
+      await waitUntil(() => proposalCard(drawerEl, ProposalId.Third) !== null);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Three);
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.deepEqual(
+        readBlockCardIds(drawerEl, ListId.ProposalsHeading),
+        toProposalCardIds([ProposalId.First, ProposalId.Second, ProposalId.Third]),
+      );
+      assert.deepEqual(readBlockShowing(drawerEl, ListId.ProposalsHeading), [ListText.ShowingThreeOfThree]);
+
+      gate.resolve();
+      await waitForRefresh(harness, Count.Three);
+      await settleApp();
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Three);
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.deepEqual(
+        listRequests(harness, APP_SUITE.Route.Proposals).map((record) => record.search.get(BRAIN_SUITE.Query.After)),
+        [null, null, Cursor.Proposals, null, Cursor.Proposals],
+      );
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('shows the error line of a failed refresh and leaves both lists as they were', async () => {
+      const server = createBrainServer();
+      serveLists(server, {
+        proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+        review: [buildEntry()],
+        pending: Count.Two,
+        needsReview: Count.One,
+      });
+      const harness = await openBrainApp({ server, withTurn: true });
+      await showBrainLists(harness);
+      const drawerEl = drawerOf(harness);
+      server.statusFailure = APP_SUITE.Lists.StatusFailure;
+      await changeTurn(harness, server, APP_SUITE.Change.Edit);
+      await waitUntil(() => drawerEl.querySelector(BRAIN_SUITE.Selector.Alert) !== null);
+      await waitUntil(() => readRefreshingTexts(drawerEl).length === Count.None);
+      assert.equal(drawerEl.querySelector(BRAIN_SUITE.Selector.Alert).textContent, BRAIN_SUITE.Text.Down);
+      assert.deepEqual(
+        readBlockCardIds(drawerEl, ListId.ProposalsHeading),
+        toProposalCardIds([ProposalId.First, ProposalId.Second]),
+      );
+      assert.deepEqual(readBlockCardIds(drawerEl, ListId.ReviewHeading), [`${ListId.ReviewPrefix}${EntryId.Current}`]);
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.Two));
+      assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, Count.One));
+      assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
+      assert.equal(readById(drawerEl, ListId.ReviewShow), null);
     });
   });
 });

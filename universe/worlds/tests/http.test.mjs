@@ -3326,7 +3326,7 @@ describe('Model availability over HTTP', () => {
     const baseline = context.fake.providerRequests.length;
     const busy = await send(context, 'PATCH', `/api/campaigns/${campaignId}/characters/${lize.id}`, { modelOverride: 'late/model' });
     assert.equal(busy.status, 409);
-    assert.match(busy.json.error, /A campaign operation is already in flight/);
+    assert.match(busy.json.error, /Something else is running for this campaign\. Try again when it has finished\./);
     assert.deepEqual(context.fake.providerRequests.slice(baseline), ['late/model']);
     const busyCreate = await send(context, 'POST', `/api/campaigns/${campaignId}/characters`, {
       slug: 'late', name: 'Late', tier: CharacterTier.Main, avatarToken: AvatarToken.Amber, modelOverride: 'late/other',
@@ -5141,7 +5141,7 @@ describe('Card entry routes and WorldsApi entry methods', () => {
       NotCurrent: 'This entry is not current.',
       NotRetired: 'This entry is not retired.',
       PlayerNoLorebook: 'The player character has no lorebook.',
-      InFlight: /A campaign operation is already in flight/,
+      InFlight: /Something else is running for this campaign\. Try again when it has finished\./,
       MethodNotAllowed: 'Method not allowed.',
     }),
     Status: Object.freeze({
@@ -6194,6 +6194,7 @@ const BRAIN_ROUTES = Object.freeze({
   StoppedMessage: 'stopped',
   BadLimits: Object.freeze(['0', '51', 'abc', '-1', '1.5', '']),
   BadCharacterIds: Object.freeze([[], [''], [5], null, 'abc', {}]),
+  BadProposalIds: Object.freeze([[], [''], ['unknown-id', 'unknown-id'], ['unknown-id', 5], null, 'abc', {}]),
   StatusKeys: Object.freeze(['covered', 'lastRound', 'modelConfigured', 'needsReview', 'pending', 'running']),
   LastRoundKeys: Object.freeze([
     'characters', 'costUsd', 'finishedAt', 'id', 'proposals', 'startedAt', 'state',
@@ -6205,7 +6206,7 @@ const BRAIN_ROUTES = Object.freeze({
   ]),
   ProposalKeys: Object.freeze([
     'aboutName', 'action', 'basedOnChangedTurn', 'characterId', 'characterName', 'currentText', 'entryId', 'field',
-    'id', 'kind', 'text',
+    'id', 'kind', 'refusal', 'text',
   ]),
   ReviewKeys: Object.freeze([
     'aboutCharacterId', 'aboutName', 'author', 'campaignId', 'characterId', 'characterName', 'createdAt',
@@ -6225,7 +6226,6 @@ const BRAIN_ROUTES = Object.freeze({
   Messages: Object.freeze({
     NotFound: 'Not found.',
     CampaignNotFoundPrefix: 'Campaign not found: ',
-    CharacterNotFoundPrefix: 'Character not found: ',
     LimitRange: 'limit must be an integer between 1 and 50.',
     EmptyCursor: 'after cursor must not be empty.',
     BadCursor: 'Invalid pagination cursor.',
@@ -6233,11 +6233,13 @@ const BRAIN_ROUTES = Object.freeze({
     UnsupportedAccept: 'Unsupported acceptProposal field: x',
     UnsupportedDrop: 'Unsupported dropProposal field: x',
     UnsupportedAcceptAll: 'Unsupported acceptAllProposals field: x',
+    UnsupportedAcceptAllCharacterId: 'Unsupported acceptAllProposals field: characterId',
     UnsupportedRound: 'Unsupported brainRound field: x',
     TextType: 'text must be a string.',
-    CharacterIdType: 'characterId must be a non-empty string.',
+    ProposalIdsShape: 'proposalIds must be a non-empty array of distinct proposal ids.',
     CharacterIdsShape: 'characterIds must be a non-empty array of distinct character ids.',
-    InFlight: /A campaign operation is already in flight/,
+    GamelStatusTaken: 'Gamel already has a status entry.',
+    InFlight: /Something else is running for this campaign\. Try again when it has finished\./,
     LlmActivePrefix: 'An LLM operation is currently active for campaign ',
     RateLimit: 'Rate limit exceeded. Try again shortly.',
     UnservedBrainPrefix: 'Refused: the brainRound slot uses dead/brain, which no OpenRouter provider serves (checked ',
@@ -7052,7 +7054,7 @@ describe('Brain routes and WorldsApi brain methods', () => {
       context,
       suite.MethodPost,
       brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
-      { characterId: gamel.id },
+      { proposalIds: [findProposal(proposals, gamel.id, statusAdd.kind).id] },
     );
     assert.equal(acceptGamel.status, suite.Status.Ok);
     assert.deepEqual(acceptGamel.json, { accepted: suite.Unit, skipped: suite.None });
@@ -7062,6 +7064,12 @@ describe('Brain routes and WorldsApi brain methods', () => {
       context,
       suite.MethodPost,
       brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+      {
+        proposalIds: [
+          findProposal(proposals, lize.id, dislikeAdd.kind).id,
+          findProposal(proposals, lize.id, abilityAdd.kind).id,
+        ],
+      },
     );
     assert.equal(acceptEveryone.status, suite.Status.Ok);
     assert.deepEqual(acceptEveryone.json, { accepted: suite.Unit + suite.Unit, skipped: suite.None });
@@ -7148,20 +7156,34 @@ describe('Brain routes and WorldsApi brain methods', () => {
       suite.Status.BadRequest,
       suite.TagTextMessage,
     );
-    for (const badCharacterId of [suite.EmptyText, suite.ExtraValue, null, [], {}]) {
+    assertBrainError(
+      await requestBrainJson(context, suite.MethodPost, acceptAllPath),
+      suite.Status.BadRequest,
+      suite.Messages.ProposalIdsShape,
+    );
+    for (const badProposalIds of suite.BadProposalIds) {
       assertBrainError(
-        await requestBrainJson(context, suite.MethodPost, acceptAllPath, { characterId: badCharacterId }),
+        await requestBrainJson(context, suite.MethodPost, acceptAllPath, { proposalIds: badProposalIds }),
         suite.Status.BadRequest,
-        suite.Messages.CharacterIdType,
+        suite.Messages.ProposalIdsShape,
       );
     }
     assertBrainError(
-      await requestBrainJson(context, suite.MethodPost, acceptAllPath, { characterId: suite.UnknownId }),
-      suite.Status.NotFound,
-      `${suite.Messages.CharacterNotFoundPrefix}${suite.UnknownId}`,
+      await requestBrainJson(context, suite.MethodPost, acceptAllPath, { characterId: gamel.id }),
+      suite.Status.BadRequest,
+      suite.Messages.UnsupportedAcceptAllCharacterId,
     );
+    const unknownIdAccepted = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      acceptAllPath,
+      { proposalIds: [suite.UnknownId] },
+    );
+    assert.equal(unknownIdAccepted.status, suite.Status.Ok);
+    assert.deepEqual(unknownIdAccepted.json, { accepted: suite.None, skipped: suite.Unit });
     assert.equal((await readStatus(context, campaign.id)).pending, suite.ProposalTotal - suite.Unit);
 
+    assert.equal(findProposal(await listProposals(context, campaign.id), gamel.id, statusAdd.kind).refusal, null);
     const created = await requestBrainJson(
       context,
       suite.MethodPost,
@@ -7169,13 +7191,20 @@ describe('Brain routes and WorldsApi brain methods', () => {
       { kind: statusAdd.kind, text: suite.StatusText },
     );
     assert.equal(created.status, suite.Status.Created);
+    const refusedRow = findProposal(await listProposals(context, campaign.id), gamel.id, statusAdd.kind);
+    assert.equal(refusedRow.refusal, suite.Messages.GamelStatusTaken);
     assertBrainError(
       await requestBrainJson(context, suite.MethodPost, acceptPath(statusProposal.id)),
       suite.Status.Conflict,
-      SqliteStore.Settings.BrainMessages.EntryChanged,
+      suite.Messages.GamelStatusTaken,
     );
     assert.equal(findProposal(await listProposals(context, campaign.id), gamel.id, statusAdd.kind).id, statusProposal.id);
-    const mixed = await requestBrainJson(context, suite.MethodPost, acceptAllPath, { characterId: gamel.id });
+    const mixed = await requestBrainJson(
+      context,
+      suite.MethodPost,
+      acceptAllPath,
+      { proposalIds: [likeProposal.id, statusProposal.id] },
+    );
     assert.deepEqual(mixed.json, { accepted: suite.Unit, skipped: suite.Unit });
     const remaining = await listProposals(context, campaign.id);
     assert.equal(remaining.filter((proposal) => proposal.characterId === lize.id).length, suite.LizeAdds.length);
@@ -7205,12 +7234,15 @@ describe('Brain routes and WorldsApi brain methods', () => {
     const turnPending = postTurn(context, campaign.id);
     await directorStarted.promise;
     const busyRequests = [
-      brainPath(campaign.id, suite.ProposalsSegment, proposalId, suite.AcceptSegment),
-      brainPath(campaign.id, suite.ProposalsSegment, proposalId, suite.DropSegment),
-      brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+      { pathName: brainPath(campaign.id, suite.ProposalsSegment, proposalId, suite.AcceptSegment), body: undefined },
+      { pathName: brainPath(campaign.id, suite.ProposalsSegment, proposalId, suite.DropSegment), body: undefined },
+      {
+        pathName: brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+        body: { proposalIds: [proposalId] },
+      },
     ];
-    for (const pathName of busyRequests) {
-      const busy = await requestBrainJson(context, suite.MethodPost, pathName);
+    for (const { pathName, body } of busyRequests) {
+      const busy = await requestBrainJson(context, suite.MethodPost, pathName, body);
       assert.equal(busy.status, suite.Status.Conflict);
       assert.match(busy.json.error, suite.Messages.InFlight);
     }
@@ -7305,6 +7337,7 @@ describe('Brain routes and WorldsApi brain methods', () => {
       context,
       suite.MethodPost,
       brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+      { proposalIds: (await listProposals(context, campaign.id)).map((proposal) => proposal.id) },
     );
     assert.equal(acceptedAll.status, suite.Status.Ok);
 
@@ -7585,9 +7618,19 @@ describe('Brain routes and WorldsApi brain methods', () => {
     assert.equal(accepted.entry.text, suite.EditedText);
     assert.equal(accepted.proposal.state, ProposalState.Accepted);
     assert.equal((await api.dropBrainProposal(campaign.id, dropProposal.id)).state, ProposalState.Dropped);
-    const acceptedAll = await api.acceptAllBrainProposals(campaign.id, { characterId: gamel.id });
+    /**
+     * @param {string} characterId
+     * @param {string} decidedId
+     * @returns {Array<string>}
+     */
+    const pendingIdsOf = (characterId, decidedId) => proposals
+      .filter((proposal) => proposal.characterId === characterId && proposal.id !== decidedId)
+      .map((proposal) => proposal.id);
+    const acceptedAll = await api.acceptAllBrainProposals(campaign.id, {
+      proposalIds: pendingIdsOf(gamel.id, wantProposal.id),
+    });
     assert.deepEqual(acceptedAll, { accepted: suite.GamelAdds.length - suite.Unit, skipped: suite.None });
-    assert.deepEqual(await api.acceptAllBrainProposals(campaign.id, {}), {
+    assert.deepEqual(await api.acceptAllBrainProposals(campaign.id, { proposalIds: pendingIdsOf(lize.id, dropProposal.id) }), {
       accepted: suite.LizeAdds.length - suite.Unit,
       skipped: suite.None,
     });
@@ -7752,6 +7795,7 @@ describe('Brain routes and WorldsApi brain methods', () => {
       context,
       suite.MethodPost,
       brainPath(campaign.id, suite.ProposalsSegment, suite.AcceptAllSegment),
+      { proposalIds: proposals.map((proposal) => proposal.id) },
     );
     assert.equal(acceptedAll.status, suite.Status.Ok);
   });

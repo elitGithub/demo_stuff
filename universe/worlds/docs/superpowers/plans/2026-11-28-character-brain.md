@@ -21,6 +21,10 @@ the implementer.
 
 Scope: `universe/worlds`. Fourteen tasks, in order, one commit each (the operator's).
 
+Amended 2026-12-02: Task 13 is replaced by Tasks 13a, 13b and 13c, after the operator's re-brainstorm of the
+review lists and the notice (the spec carries the rulings). A builder check was folded in and the operator
+approved the amendment on 2026-12-02.
+
 ## Global Constraints
 
 - Operator laws apply as written in `/var/www/demo_stuff/CLAUDE.md`: no database access except stores a test
@@ -48,8 +52,10 @@ Scope: `universe/worlds`. Fourteen tasks, in order, one commit each (the operato
 - Run the ten test files one at a time, from `universe/worlds`, each as
   `NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/<file>.test.mjs`
   (catalog, config, engine, http, openrouter, scribe, seed, store, sync, ui). All ten pass at the end of every
-  task.
-- Line numbers below are from HEAD `cd2adb7`; find the place by the name given when the number has moved.
+  task. From Task 13a on there are thirteen (generator, solo-engine and solo-store came with later work) and all
+  thirteen pass at the end of every task.
+- Line numbers below are from HEAD `cd2adb7`; find the place by the name given when the number has moved. Tasks
+  13a, 13b and 13c give theirs from HEAD `af34144`.
 
 ## Review Focus
 
@@ -64,9 +70,12 @@ Inputs the spec implies and that are most likely to bite the operator. Each has 
    close a section of a request. Decided in this plan: such text is refused at input and dropped from model
    answers (Task 1, Task 8). The spec does not state this; it is listed under "Decisions made in this plan".
 4. The same thing done twice: a double click or a second browser tab accepts or drops a proposal already decided,
-   retires an entry already retired, starts a second round. Tests in Task 1, Task 6, Task 10, Task 13.
+   retires an entry already retired, starts a second round. Tests in Task 1, Task 6, Task 10, Task 13b.
 5. The page going away mid-round: a reload, the app stopping, a restart. Rows must end interrupted, stored
    summaries must survive and not be paid for twice. Tests in Task 9 and Task 10.
+6. Added 2026-12-02. A list that moves under a click: a row arriving, leaving or changing place between the
+   operator's look and the click accepts or drops the wrong proposal, and neither can be undone. Tests in Task
+   13b (a refresh that would add, remove or reorder rows is held; one that changes a row in place is not).
 
 ## Decisions made in this plan (operator to check)
 
@@ -80,6 +89,30 @@ Inputs the spec implies and that are most likely to bite the operator. Each has 
   write summaries), every other route checks the five slots it checks today.
 - A changed turn is reported with the witnesses of the box that changed (an edit) or of all its boxes (a removed
   turn).
+
+Added 2026-12-02 with Tasks 13a to 13c:
+
+- The fit check is one store method used by Accept and by the pending list.
+- The two taken-slot sentences exist once; the entry routes add "Edit that one." to them.
+- A row action in the tab is a callback that returns a promise; the tab shows busy, removal and refusal from it.
+- The app keeps the active campaign's brain status, lowers it by one on a successful row action, and feeds the
+  headings, the tab pill and the notice from it.
+- One debounced refresh in the app replaces `#reloadBrainWhenShown`; it reads the counts alone when another tab
+  is selected.
+- A refresh reads as many rows of a list as are on screen, and a whole page when the whole list is on screen.
+- Kind labels and card-field labels are shared from `LorebookSection` and `CharacterModal`, not copied.
+
+Added 2026-12-02 after the builder check (`task13-amend-check-report.md`):
+
+- Accept all sends the ids of the rows it applies, and the route takes ids in place of a character. Approved
+  by the operator, 2026-12-02.
+- The tab keeps the two counts apart from the Round block's status.
+- A row action that succeeds moves `#brainListSeq` on, so an answer asked for before it is dropped.
+- A held list drops a row the operator decides and ends when it equals the screen; its line is `List changed`
+  only.
+- The Round block's lines and an open summaries list keep their rows through a refresh; three Task 12 tests
+  change with that, and three more with the refresh reading counts on every tab and on campaign load.
+- Task 13b is large. It may be cut into two commits when it is proposed, as Tasks 5, 8 and 9 were.
 
 ---
 
@@ -660,48 +693,264 @@ Inputs the spec implies and that are most likely to bite the operator. Each has 
   state across drawer redraws and focus is kept.
 - [ ] **Step 5: Run** all ten test files.
 
-### Task 13: Brain tab: review, needs review, the notice
+### Task 13 (amended 2026-12-02): replaced by Tasks 13a, 13b and 13c
+
+The spec's "Proposals and review", "The two review lists" and "The notice" are the authority for all three. Line
+numbers are from HEAD `af34144`. Thirteen test files are run at the end of each task.
+
+### Task 13a: Review on the server: the list says what no longer fits
+
+**Files:**
+- Modify: `src/store/SqliteStore.mjs`, `src/http/Router.mjs`, `public/api.mjs` (docblocks only)
+- Test: `tests/store.test.mjs`, `tests/http.test.mjs`
+
+**Interfaces:**
+- Changes: every item of `SqliteStore.listPendingBrainProposals` gains `refusal: string | null`.
+- Changes: `SqliteStore.acceptAllBrainProposals(campaignId, { proposalIds })` takes the ids to apply (a non-empty
+  array of distinct non-empty strings) in place of `characterId`. It applies the campaign's pending proposals
+  among them in the order they were made (`created_at`, then id) and returns `{ accepted, skipped }`, `skipped`
+  being the number of ids given less `accepted` (an id that is unknown, decided, of another campaign, or that no
+  longer fits). The `COALESCE` in its query (`SqliteStore.mjs:2459`) goes.
+- Changes: `POST .../brain/proposals/accept-all` takes `{ proposalIds }` only: a non-empty array of distinct
+  non-empty strings, else 400 `proposalIds must be a non-empty array of distinct proposal ids.` (a frozen
+  constant, worded as the existing `CharacterIdsShape`). No upper bound of its own; the request body limit
+  every route has applies. `Router.#Brain.AcceptAllKeys` becomes `['proposalIds']`; the `characterId` checks and
+  their 404 (`Router.mjs:1426-1436`) go (operator, 2026-12-02).
+- Changes: `Router.#requireIdleCampaign` (`Router.mjs:2648`) answers 409 with `Something else is running for this
+  campaign. Try again when it has finished.`, a frozen constant with no campaign id in it.
+- Texts: `SqliteStore.Settings.EntryMessages.statusTaken(name)` and `relationshipTaken(name, aboutName)` return
+  the fact alone (`{name} already has a status entry.`, `{name} already has a relationship entry for
+  {aboutName}.`). A new `EntryMessages.editThatOne(fact)` returns the fact followed by `Edit that one.`. The two
+  entry paths that refuse a taken slot (`SqliteStore.mjs:1396`, `:1523`) raise it, so what they answer does not
+  change by a character.
+- `public/api.mjs`: the docblock of `acceptAllBrainProposals` (`{proposalIds: Array<string>}`). Nothing there
+  changes what it does.
+
+- [ ] **Step 1: One fit check.** The checks at the top of each branch of `#applyBrainProposal`
+  (`SqliteStore.mjs:5656`) become one private method that takes a `brain_proposals` row and returns the refusal
+  text or `null` and writes nothing: an add whose slot is taken returns the taken-slot fact (no longer
+  `EntryChanged`); a field whose card field is not blank returns `FieldFilled`; a replace or a retire whose target
+  is missing or not current returns `EntryChanged`. `#applyBrainProposal` calls it first and returns its refusal
+  as it is.
+- [ ] **Step 2: The list.** `listPendingBrainProposals` calls the same method for every row of the page it
+  returns and puts the result in `refusal`. It stays a read: the change sequence does not move.
+- [ ] **Step 3: Accept all, its route, the in-flight text,** as under Interfaces.
+- [ ] **Step 4: Tests that try to break it.**
+  Store: a row of each action that fits has `refusal` `null`; an add into a status slot taken since the round; an
+  add into a relationship slot taken since, by the same name, by the linked character and through an alias; a
+  replace and a retire whose target was edited since, was retired, and was retired then restored (fits again); a
+  field filled since, and emptied again (fits again); for every flagged row `acceptBrainProposal` throws a
+  `ConflictError` whose message is the list's text, and for every row not flagged it succeeds; accept all given
+  every id of a character applies the fitting ones in the order they were made and skips exactly the flagged
+  ones; given some of her ids it leaves her others pending; an unknown id and a decided one count as skipped
+  and change nothing; no ids, a repeated id and a non-string throw; thirty rows over
+  two pages keep each flag on its row; reading the list leaves the change sequence where it was; the entry
+  paths' taken-slot texts are what they were (their existing tests pass untouched). Existing tests that change:
+  the add rows of the refusal tables (`tests/store.test.mjs:6447`, `tests/http.test.mjs:7175`) expect the
+  taken-slot fact; the accept-all tests (`tests/store.test.mjs:6520-6553`, `tests/http.test.mjs:7588-7590`) are
+  rewritten for ids.
+  Http: the proposals route returns `refusal`, `null` and each text; accepting a flagged row is a 409 with the
+  same text; accept all with no body, an empty list, a repeated id, a non-string id and a `characterId` key is
+  a 400, with her pending ids a 200 and its two counts, and an unknown id is skipped and not a 404; while a turn
+  is in
+  flight accept, drop, accept all, an entry route and the character route answer 409 with the new text and no
+  campaign id (the three expectations at `tests/http.test.mjs:3329`, `:5144`, `:6240` follow); a solo campaign
+  still gets its 400 from every brain route.
+- [ ] **Step 5: Run** all thirteen test files.
+
+### Task 13b: Brain tab: the two review lists
 
 **Files:**
 - Modify: `public/components/BrainTab.mjs`, `public/components/InspectorDrawer.mjs`, `public/app.mjs`,
-  `public/index.html`, `public/styles.css`
+  `public/styles.css`; `public/components/LorebookSection.mjs` and `public/components/CharacterModal.mjs` only to
+  share their label lists
 - Test: `tests/ui.test.mjs`
 
 **Interfaces:**
-- Produces: `BrainTab` setters `setProposalsPage(page, { append })`, `setReviewPage(page, { append })`; drawer
-  methods `setBrainProposalsPage`, `setBrainReviewPage`; callbacks `onLoadMoreBrainProposals(after)`,
-  `onLoadMoreBrainReview(after)`, `onAcceptBrainProposal(proposalId, text | null)`, `onDropBrainProposal(
-  proposalId)`, `onAcceptAllBrainProposals(characterId | null)`, `onKeepEntry(characterId, entryId)`,
-  `onRemoveEntry(characterId, entryId)`, `onRestoreEntry(characterId, entryId)`. A new region in `index.html`,
-  after `#global-status-banner`: `div#approval-banner.alert-banner.is-warning.is-hidden[role=status]
-  [aria-live=polite]` holding `span#approval-banner-text` and `button#approval-banner-review` (`Review`). The UI
-  test shell's id list gains the three ids.
+- Consumes: Task 13a's `refusal` on proposal rows; the client methods `listBrainProposals`, `listBrainReview`,
+  `acceptBrainProposal`, `dropBrainProposal`, `acceptAllBrainProposals`, `keepCardEntry`, `retireCardEntry`,
+  `restoreCardEntry` (`public/api.mjs:580-791`), which exist.
+- Produces, `BrainTab`: `setProposalsPage(page, { append })` and `setReviewPage(page, { append })` put a page on
+  screen (the tab opened, Load more, after Accept all); `mergeProposalsRefresh(page)` and
+  `mergeReviewRefresh(page)` take a background refresh and apply the spec's rule (in place, or held behind the
+  line); `setListsRefreshing(isRefreshing)`; `setWaitingCounts({ pending, needsReview })`, the numbers of the
+  two headings and of both "Showing X of Y" lines, kept apart from the Round block's status so that
+  `setRunning(null)` and the loading and error states do not lose them; `getShownRows() -> { characters: number,
+  proposals: { rows: number, complete: boolean }, review: { rows: number, complete: boolean } }`, `complete`
+  meaning the list on screen has no next cursor.
+- Produces, drawer methods that forward to it: `setBrainProposalsPage`, `setBrainReviewPage`,
+  `mergeBrainProposalsRefresh`, `mergeBrainReviewRefresh`, `setBrainListsRefreshing`, `getBrainShownRows`.
+  `setBrainStatus` also hands `pending` and `needsReview` to `setWaitingCounts`.
+- Produces, callbacks (typeof-guarded): `onLoadMoreBrainProposals(after)`, `onLoadMoreBrainReview(after)`, and
+  the row actions `onAcceptBrainProposal(proposalId, text | null)`, `onDropBrainProposal(proposalId)`,
+  `onAcceptAllBrainProposals(proposalIds)`, `onKeepEntry(characterId, entryId)`, `onRemoveEntry(characterId,
+  entryId)`, `onRestoreEntry(characterId, entryId)`. A row action returns a promise: resolved when the request
+  has succeeded (accept all resolves with `{ accepted, skipped }`), rejected with an `Error` whose message is
+  the refusal. The tab shows busy, removal and refusal from that promise. When the answer arrives after the
+  operator has left the campaign the app touches neither its stored status nor the tab.
+- Produces, app: `WorldsApp` keeps the active campaign's brain status and one debounced refresh. Constructor
+  option `brainRefreshDebounceMs`, default the frozen `WorldsApp.BrainRefreshDebounceMs = 500`, as `ComposerBar`
+  takes `previewDebounceMs`. `#reloadBrainWhenShown` goes; its callers ask for the refresh.
+- Labels: the kind labels come from `LorebookSection`'s list (`LorebookSection.mjs:51-64`) through a static
+  `LorebookSection.kindLabel(value)`, and the card-field labels from `CharacterModal`'s nested `#CardSections`
+  (`CharacterModal.mjs:28-85`) through a static `CharacterModal.fieldLabel(name)`. No third copy.
+  `CampaignBuilderModal`'s own copies are not part of this task.
+- Test harness: the fake brain server of the app suite (`tests/ui.test.mjs:13153`) answers `.../brain/proposals`
+  and `.../brain/review`; the harness (`:1137`) answers `GET .../brain`, `.../brain/proposals` and
+  `.../brain/review` with zero counts and empty pages by default; the harness builds the app with a short pause
+  (a suite constant) so that existing waits hold, and the 500 is asserted on the frozen constant.
+- Ids: `brain-proposals-heading` and `brain-review-heading` (both `tabindex="-1"`), `brain-accept-{id}`,
+  `brain-drop-{id}`, `brain-edit-{id}`, `brain-edit-text-{id}`, `brain-accept-all-{characterId}`,
+  `brain-proposals-more`, `brain-proposals-show`, `brain-remove-{id}`, `brain-restore-{id}`, `brain-keep-{id}`,
+  `brain-review-more`, `brain-review-show`. There is no `brain-accept-all`.
+- Texts, frozen constants: `Waiting for your approval ({n})`, `Needs review ({n})`; `New: {kind}`, `Change:
+  {kind}`, `Retire: {kind}`, `Card: {field label}`, the kind of a relationship reading `Relationship with
+  {person}`; `was:`, `now:`; `Based on a turn that has since changed.`; `Edit`, `Cancel`, `Drop`, `Accept`,
+  `Accept all`, `Remove`, `Restore`, `Keep`, `Show`; `List changed`, `Refreshing...`, `Finish or cancel the open
+  edit first.`, `{N} accepted, {M} could not be applied.`, `Nothing waits for your approval.`, `Nothing needs
+  review.`.
 
-- [ ] **Step 1: Waiting for your approval.** Grouped by character, each proposal as the spec pictures it (`New:
-  {kind}`, `Change: {kind}` with `was:` and `now:`, `Retire: {kind}`, `Card: {field label}`), the changed-turn
-  note when set, `Edit` (not on a retire; a single-line input for an entry, a textarea for a card field), `Drop`,
-  `Accept`; `Accept all` for everything (`brain-accept-all`) and per character (`brain-accept-all-{characterId}`).
-  Ids: `brain-accept-{id}`, `brain-drop-{id}`, `brain-edit-{id}`, `brain-edit-text-{id}`.
-- [ ] **Step 2: Needs review.** Each marked entry with `Based on a turn that has since changed.`; a current entry
-  offers `Remove` then `Keep`, a retired one `Restore` then `Keep` (`brain-remove-{id}`, `brain-restore-{id}`,
-  `brain-keep-{id}`).
-- [ ] **Step 3: After an action** the row leaves its list, the counts and the tab pill (pending plus needs-review,
-  `is-warning`, as the Findings tab's) change, and a refusal shows its message on the row and keeps the row; accept
-  all reports `N accepted, M could not be applied.` and reloads the list.
-- [ ] **Step 4: The notice.** `Brain: {n} entries wait for your approval` (`1 entry waits` for one), n the pending
-  plus needs-review count of the active campaign; hidden at zero; `Review` opens the drawer on the Brain tab.
-  Recounted (one `getBrainStatus`) on campaign load, on `character_done` and `done`, after every entry or proposal
-  action in the Brain tab and in the card window (`onEntriesChanged`), and after every edit, delete and regenerate
-  of a turn. A recount for a campaign the operator left is dropped. The UI test harness gets a default answer for
-  `GET .../brain` (zero counts), so the existing tests see no unexpected request.
-- [ ] **Step 5: Tests that try to break it:** each proposal kind rendered with its buttons in order; edit then
-  accept sends the text; a 409 keeps the row and shows the message; a double click sends one request; accept all
-  for one character and for all, with skipped ones; needs-review rows for a current and a retired entry with
-  their buttons; the pill and the notice equal pending plus needs-review after every action; the notice hidden at
-  zero, singular at one, Review opens the Brain tab; recounts after a card-window action, after a turn edit,
-  delete and regenerate, after `character_done`; a late recount after a campaign switch is dropped; typed edit
-  text survives a redraw; loading states for both lists and their Load more.
-- [ ] **Step 6: Run** all ten test files.
+- [ ] **Step 1: Both lists in every state.** `build()` returns early while a round runs (`BrainTab.mjs:511-538`)
+  and while the status loads or failed (`:540-557`). The two lists are built after the Round block in each of
+  those states too, with their counts from `setWaitingCounts`. `setRunning(null)` and `setError` leave the
+  lists, their counts, their typed text and a held change alone; `setCampaign` clears all of it.
+- [ ] **Step 2: Rows.** Proposals in the server's order, a group being the consecutive rows of one `characterId`
+  under her name with her `Accept all`. Each row as the spec's "The two review lists" gives it; a row with
+  `refusal` shows it and Drop alone. A needs-review row reads `{character name}, {kind}: {text}` with the
+  changed-turn line, and `Remove` then `Keep` for state `current`, `Restore` then `Keep` for `retired`. Each list
+  has its pager: 25 a page, `Showing X of Y` with X the rows on screen and Y the list's count from
+  `setWaitingCounts`, and Load more while the list has a next cursor. The empty line shows when the list has no
+  row on screen, no next cursor and nothing held.
+- [ ] **Step 3: Edit.** As the spec gives it. The box is required (`aria-required`, the visible marker the card
+  window's required fields use). Typed text is held in the tab by proposal id and survives a redraw, a refresh,
+  Show and a change of drawer tab.
+- [ ] **Step 4: Actions.** A click shows the button busy at once and a second click on a busy row does nothing.
+  On a refusal the message shows on the row and the row and its typed text stay. On success, and only while the
+  campaign the action was sent for is still the active one:
+  - the row leaves the list on screen and a held list;
+  - an accepted change or retire whose `entryId` is a row of the needs-review list takes that row off too;
+  - the app lowers its stored status by one for each row that left (pending for Accept and Drop, needs-review
+    for Keep, Remove, Restore and the row an accept took with it), hands it to `setBrainStatus`, moves
+    `#brainListSeq` on so that an answer asked for earlier is dropped, and asks for the refresh;
+  - focus moves by the spec's rule: only when it is still on the row that left or nowhere, to the first row
+    after it whose main button is enabled, else the nearest before it, else the list's heading;
+  - when the list now shows no row and has a next cursor, the tab asks for the next page at once (its Load more
+    callback) and shows its loading line.
+  `Accept all` shows on a group that has a row without `refusal`. It is disabled with its line while an edit box
+  is open in her group, and disabled without a line while a row of hers is busy. It sends the ids of her rows on
+  screen that have no `refusal`. On success the tab shows `{N} accepted, {M} could not be applied.` under the
+  list's heading until the operator's next action there, and the app calls `#loadBrain` at once (the status, the
+  characters and the first page of both lists).
+- [ ] **Step 5: The refresh, in the app.** One private method asks for a refresh of a campaign; calls inside the
+  pause become one. When it fires for the active campaign, and never for a solo one: it reads the status; when
+  Brain is the drawer's selected tab it also reads as many characters as are on screen (at least 25) and, for
+  each list, as many rows as `getBrainShownRows` reports (at least 25 when that list is complete on screen;
+  none when it shows no row and is not complete, which Step 4's own page load covers), in requests of at most 50
+  that follow the cursor. It calls `setBrainListsRefreshing(true)` when the requests start and `(false)` in a
+  `finally`, so also when the answer is dropped. It applies the status, hands the characters to
+  `setBrainCharactersPage` and each list to its merge method. An answer for a campaign the operator has left, or
+  older than a later load, refresh or row action (`#brainListSeq`), is dropped. A failed refresh shows the tab's
+  error line when Brain is the selected tab and a warning in the global banner otherwise, and leaves the lists
+  as they are; `setStatus` and both merge methods clear the tab's error line.
+  The Round block on a refresh: `setCharactersPage` without `append` today sets every open summaries list to
+  loading with no rows (`BrainTab.mjs:376-385`). It keeps the rows instead, marks the toggle busy and asks for
+  the first page as today; the rows are replaced when that page arrives. The Task 12 tests that pin the blank
+  state (`tests/ui.test.mjs:12447`, `:12482`, `:13945`) change to that. `setRunning(null)` stays as built.
+  Load more of either list is not dropped by a refresh: its page is appended when the campaign is still active
+  and the list's cursor is still the one it was asked with, a held change is dropped and a refresh is asked for;
+  otherwise the page is dropped. Either way the button's busy state ends.
+  Callers: a turn played, edited, deleted and regenerated (the three
+  places `#reloadBrainWhenShown` is called today, `app.mjs:324`, `:363` and `:2005`, the last serving play and
+  regenerate), a round's `character_done` and `done` and its end (in place
+  of the `#loadBrain` at `app.mjs:807`), and every row action that succeeded. Opening the tab and Retry keep
+  calling `#loadBrain`, at once, which now also reads the first page of both lists and shows them. The refresh
+  now reads the counts after every turn of an ensemble campaign whichever tab is selected, so the Task 12 test
+  `tests/ui.test.mjs:13711` (no brain request after a turn change on another tab) changes to one counts request
+  and no list request, and the tests that count requests around a round's end (`:13383`, `:13414`, `:13446`)
+  wait for the refresh.
+- [ ] **Step 6: The merge rule, in the tab.** A refresh brings a list's rows and next cursor.
+  - Same ids in the same order as the screen: the rows are replaced where they stand, the cursor is taken and a
+    held list is dropped.
+  - Otherwise the refresh is held, in place of an older held one. The rows present in both are replaced where
+    they stand. `List changed` and `Show` take the place of the `Showing X of Y` line; Load more stays.
+  - A row that leaves the screen leaves the held list too. When the held list then has the same ids in the same
+    order as the screen, it is applied as in the first case and the line goes.
+  - `Show` puts the held list and its cursor on screen and focuses the list's heading.
+  - A page set without `append`, and a page appended, drop a held list.
+- [ ] **Step 7: Styles** for the rows, the edit box, the held line and the refreshing line with existing tokens
+  only (no new colour, no inline style); the action row wraps on a phone.
+- [ ] **Step 8: Tests that try to break it** (`ui.test.mjs`): each kind of proposal row with its buttons in
+  order, and a relationship's person in its head; a row with `refusal` has the message and Drop alone; the
+  changed-turn line; a current and a retired needs-review row with their buttons; edit then accept sends the
+  typed text, cancel puts the round's text back, two boxes open at once, a blank box is refused by the server
+  and the message stays on the row with the box; a 409 keeps the row and its typed text; a double click sends
+  one request; accept all sends exactly her rows on screen without `refusal` (not a flagged row, not another
+  character's, not rows of hers beyond the page), shows its report line with skipped ones, reloads the whole tab
+  so her Round line follows, is disabled with its line while an edit is open in her group, disabled without it
+  while a row of hers is busy, enabled for another character's group, absent on a group with no row that fits,
+  and there is no button above the groups; an accepted change takes its target's needs-review row and both
+  counts drop; the heading, `Showing X of Y`, the pill and the stored status equal after every action; focus
+  after a row leaves from a middle row, the last row and the only row, past a busy row, and unmoved when the
+  operator has gone to another row's edit box; the last row on screen of a list with more loads the next page by
+  itself and the empty line does not show; an action answered after a campaign switch changes neither campaign's
+  counts nor the tab; both lists and their counts present while a round runs, while the Round block loads and
+  after a Round-block error; a burst of triggers (a `character_done`, `done` and the round's end) sends one
+  refresh; refreshing shows its line, blanks nothing, and the line goes when the answer is dropped; a refresh in
+  flight when an accept succeeds is dropped and the accepted row does not come back; a refresh that changes a
+  row in place (a refusal appears, the note appears); one that adds, removes or reorders rows is held with `List
+  changed` and Show; a hold ends by itself when a later refresh equals the screen and when the operator decides
+  the one row that differed; a row decided while a change is held is not brought back by Show; a click on a
+  held, already decided proposal shows the refusal on it; Load more while a refresh runs appends its page and
+  releases its button, and while a change is held drops the hold; a failed refresh shows the error line and the
+  next good one clears it; an open summaries list and the character lines keep their rows through a refresh;
+  typed text and focus survive a refresh, a held refresh and Show; a held change is shown when the tab is opened
+  again; the refresh reads the counts alone when another tab is selected; no brain request on a solo campaign;
+  a late answer after a campaign switch is dropped and a switch clears counts, typed text and a held change;
+  loading states for both lists' first load and Load more; the static audit (the two label statics, no third
+  copy of either label list).
+- [ ] **Step 9: Run** all thirteen test files.
+
+### Task 13c: The notice
+
+**Files:**
+- Modify: `public/index.html`, `public/app.mjs`, `public/styles.css`
+- Test: `tests/ui.test.mjs`
+
+**Interfaces:**
+- Consumes: Task 13b's stored brain status and its debounced refresh.
+- Produces: a region in `index.html` after `#global-status-banner` (`index.html:35`):
+  `div#approval-banner.alert-banner.is-warning.is-hidden[role=status][aria-live=polite]` holding
+  `span#approval-banner-text` and `button#approval-banner-review` (`Review`). The UI test shell's id list
+  (`tests/ui.test.mjs:751`) gains the three ids.
+
+- [ ] **Step 1: The notice.** `Brain: {n} entries wait for your approval`, and `Brain: 1 entry waits for your
+  approval` for one; n is pending plus needs-review of the stored status. Hidden at zero, with no campaign and
+  on a solo campaign. It is drawn again from the stored status every time that status changes (a load, a
+  refresh, a drop by one after a row action), so it always equals the tab pill and the two headings. A campaign
+  switch clears the stored status and hides the notice at once, until the new campaign's status arrives; when
+  that read fails the notice stays hidden and the failure shows as the other campaign loads' failures do.
+- [ ] **Step 2: Review** opens the drawer (`setOpen(true)`) on the Brain tab (`setTab`), which loads the tab as
+  opening it by hand does, and moves keyboard focus to the Brain tab button (`drawer-tab-brain`).
+- [ ] **Step 3: Triggers.** On the load of an ensemble campaign the status is read once, at once: by the tab's
+  own load when Brain is the drawer's selected tab (the drawer asks for it on a campaign change,
+  `InspectorDrawer.mjs:481`), otherwise by one status read beside the other loads at `app.mjs:1262`, dropped by
+  `loadSeq` as they are. The Task 12 test `tests/ui.test.mjs:13340` (no brain request until the tab opens)
+  changes to that one read. The refresh gains four callers:
+  `CharacterModal`'s `onEntriesChanged` (passed for the first time, `app.mjs:243`), a character saved (`onSave`,
+  `app.mjs:247`), a character deleted (`onDeleteCharacter`, `app.mjs:577`) and the active campaign saved
+  (`app.mjs:203`). On a solo campaign none of them sends a brain request.
+- [ ] **Step 4: Tests that try to break it:** hidden at zero, singular at one, plural above; equal to the pill
+  and the headings after each row action in the tab; Review opens the drawer on the Brain tab from a closed
+  drawer and from another tab, the tab loads and focus is on the Brain tab button; a campaign load reads the
+  status once, with Brain selected and with another tab selected; a switch hides the notice at once and a failed
+  status read leaves it hidden; switching to a solo campaign hides the notice and sends no brain request,
+  switching back shows the ensemble's count; a late status after a campaign switch is dropped; one refresh after
+  the pause for each of a card-window entry action, a
+  character save, a character delete, a campaign save, a turn edit, delete and regenerate, a `character_done`
+  and a `done`, and a burst of them becomes one; a global banner message does not overwrite the notice and a
+  chat redraw does not remove it; the static audit (the three ids in the shell list, no inline style, no raw
+  colour).
+- [ ] **Step 5: Run** all thirteen test files.
 
 ### Task 14: The Director; README and ledger
 
@@ -735,7 +984,7 @@ Inputs the spec implies and that are most likely to bite the operator. Each has 
   entries, neither; under a small budget the oldest recent turns go first and a want line is whole or absent; no
   block and no rule line without lines; Direction, beliefs and summaries never in the Director's request; the
   Director's output handling is unchanged (an existing plan-parsing test with the new blocks in the input).
-- [ ] **Step 5: Run** all ten test files.
+- [ ] **Step 5: Run** all thirteen test files.
 
 ---
 
@@ -755,5 +1004,7 @@ Inputs the spec implies and that are most likely to bite the operator. Each has 
 | Part 2: routes, Restart | 10 |
 | Part 2: Changed turns | 11 |
 | Part 2: Brain tab (Round block) | 12 |
-| Part 2: Brain tab (review), The notice | 13 |
+| Part 2: Proposals and review (the list's refusal, accept all per character, the in-flight text) | 13a |
+| Part 2: Brain tab (The two review lists) | 13b |
+| Part 2: The notice | 13c |
 | Part 3: the Director; Build order's README and ledger | 14 |

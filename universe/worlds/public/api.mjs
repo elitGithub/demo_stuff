@@ -759,7 +759,7 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{characterId?: string}} payload
+   * @param {{proposalIds: Array<string>}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<{accepted: number, skipped: number}>}
    * @throws {Error}

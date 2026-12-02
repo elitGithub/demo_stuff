@@ -3,6 +3,11 @@
 Status: approved by the operator (2026-11-28). Two builder checks done and folded in (see "Builder checks");
 decision 16 was folded in after them.
 
+Amended 2026-12-02 after the operator's re-brainstorm of the Brain tab's review lists and the notice. Every
+changed passage is marked "operator, 2026-12-02" or listed under "Calls I made"; the rulings are quoted in
+`progress.md` of the folder named below. A third builder check was folded in (see "Builder checks") and the
+operator approved the amendment on 2026-12-02.
+
 Rulings and the facts checked in the code are kept in
 `~/.claude/projects/-var-www-demo-stuff/sdd-snapshots/character-brain/rulings.md`.
 
@@ -538,17 +543,33 @@ entry, or a card field (empty-card draft). It stays `pending` until the operator
   operator may edit the text first (single line for an entry); the kind, the person and the target cannot be
   changed.
 - **Drop** marks it dropped. Nothing else changes.
-- **Accept all**, for one character or for everything pending, applies each in the order it was made (`created_at`,
-  then id). Those that no longer fit are skipped, stay pending, and show their message in the list; the answer
-  reports how many were accepted and how many skipped.
+- **Accept all** sits on one character's group and applies the proposals the page names: her rows that are on
+  screen and still fit, in the order they were made (`created_at`, then id). One that no longer fits, or was
+  decided meanwhile, is skipped; the answer reports how many were accepted and how many skipped. There is no
+  accept all across characters (operator, 2026-12-02): a wrong click then costs one character's proposals and
+  not the whole cast's. Naming the rows came out of the builder check and was approved by the operator
+  (2026-12-02): the server used to apply every pending proposal of hers, also ones not on screen (a second page,
+  or rows that arrived while a change was held back), which is the wrong-row accept the hold exists to prevent.
 - **A proposal that no longer fits** (its target was edited or removed since, its slot was taken, the card field
-  was filled) is refused with 409 and a plain message ("This entry changed since the round ran.") and stays
-  pending for the operator to drop.
+  was filled) is refused with 409 and stays pending for the operator to drop. The list itself says so (operator,
+  2026-12-02): every row of the pending list carries the refusal it would get, worked out when the list is read
+  by the same check Accept uses, so the two cannot disagree. Such a row shows the message and offers Drop only.
+  The messages:
+  - the target was edited, retired or removed: "This entry changed since the round ran.";
+  - an add whose slot is taken: "{name} already has a status entry." or "{name} already has a relationship entry
+    for {person}." (the entry routes' text without its "Edit that one.");
+  - a card field filled since: "This field has been filled in since the round ran."
+
+  A row fits again when what blocked it is undone (the entry in its slot is removed, a retired target is
+  restored, the field is emptied); the next read of the list no longer carries the message.
 - A proposal already decided (a double click, a second browser tab) is refused with 409, "This proposal has
   already been decided."
 - Review changes follow the entry routes: refused with 409 while a turn is running, so a turn never runs on a
-  lorebook that changes under it.
-- Accepted and dropped proposals are kept as the round's record and are no longer listed.
+  lorebook that changes under it. The refusal reads "Something else is running for this campaign. Try again when
+  it has finished." (operator, 2026-12-02). It is the one text of every route that needs an idle campaign and
+  replaces the earlier text, which named the campaign's id.
+- Accepted and dropped proposals are kept as the round's record and are no longer listed. Neither can be undone
+  (see "Known limits").
 
 Routes: `GET /api/campaigns/:id/brain` (the counts: covered characters, pending proposals, needs-review entries;
 whether a round is running; whether the model slot is set; one summary of the last round: when, how many
@@ -557,8 +578,10 @@ main characters in play, each with her new-turn count, whether this would be her
 she has stored ahead of her read point and how many of hers are out of date, whether her card will be drafted,
 why she is not covered when she is not, and her line from the last or the running round: state, message, proposals, turns read, summarised and left out, tags dropped, truncated); `GET
 .../brain/characters/:cid/summaries?limit=&after=` (her stored summaries, newest first); `GET
-.../brain/proposals?limit=&after=` (pending, with what each row shows); `POST .../brain/proposals/:pid/accept`
-`{text?}`; `POST .../brain/proposals/:pid/drop`; `POST .../brain/proposals/accept-all` `{characterId?}`; `GET
+.../brain/proposals?limit=&after=` (pending, with what each row shows, its refusal included); `POST
+.../brain/proposals/:pid/accept` `{text?}`; `POST .../brain/proposals/:pid/drop`; `POST
+.../brain/proposals/accept-all` `{proposalIds}` (a non-empty list of distinct ids, 400 otherwise; an id that is
+unknown or no longer pending counts as skipped); `GET
 .../brain/review?limit=&after=` (entries marked needs-review, current and retired). No route loads turn texts to
 count turns; a count that would need them (how many of the newest N fit, where a stretch is split) is shown before
 a round as an estimate from turn counts alone and replaced by the real number as the round reports it.
@@ -658,8 +681,9 @@ that request's spend on her row, so it counts too (operator, 2026-11-30).
 
 ### Brain tab
 
-A sixth drawer tab, "Brain", between Findings and Settings. The tab shows a count pill (pending plus needs-review)
-when it is above zero, as the Findings tab does.
+A drawer tab, "Brain", between Findings and Settings, on ensemble campaigns (a solo campaign has no Brain tab and
+the brain routes refuse it). The tab shows a count pill (pending plus needs-review) when it is above zero, as the
+Findings tab does.
 
 ```
 Brain
@@ -673,7 +697,7 @@ Round
                                               [Run all (2)]
   Last round: 28 Nov 21:14, 1 character, 3 proposals, $0.01
 
-Waiting for your approval (3)                  [Accept all]
+Waiting for your approval (3)
   Lize                                         [Accept all]
     New: Like
       Learned to love green pepper.
@@ -681,7 +705,8 @@ Waiting for your approval (3)                  [Accept all]
     Change: Relationship with Frost
       was: In love, thrilled by the secret.
       now: In love; the secrecy is starting to wear on her.
-                                    [Edit] [Drop] [Accept]
+      This entry changed since the round ran.
+                                                    [Drop]
     Retire: Want
       Tell her mother herself before Viola does.
                                            [Drop] [Accept]
@@ -702,7 +727,8 @@ round has ended.
 While Brain is the drawer's selected tab (the drawer open or closed), the tab reloads its counts and character list
 after every turn played, edited, deleted or regenerated. When Stop turns into "Stopping..." or goes away at the end
 of a round, keyboard focus moves to the drawer's Brain tab button. Such a reload, or the one when the tab is opened,
-keeps an open "Summaries (N)" list open and reloads its first page (operator, 2026-12-01).
+keeps an open "Summaries (N)" list open and reloads its first page (operator, 2026-12-01). The two review lists
+follow their own rule, under "The two review lists" below.
 
 - A blank model slot shows "Brain round model is not configured. Set it in Settings." and disables Run.
 - A character who is not covered shows why ("nothing new", "3 proposals waiting") and has no Run button; Run all
@@ -723,12 +749,90 @@ keeps an open "Summaries (N)" list open and reloads its first page (operator, 20
 - Every load shows a loading state at once: the tab's first load, each list, each Load more.
 - Every list shows 25 with "Showing X of Y" and Load more: the characters, a character's summaries, the
   proposals, the entries to review.
-- The drawer redraws itself whole, so text being edited is kept in the drawer's state and redraws go through
+- The drawer redraws itself whole, so text being edited is kept in the tab's state and redraws go through
   `#renderKeepingFocus`; every control has a stable id.
 - A round keeps running when the operator changes tab, closes the drawer or switches campaign. The page keeps
   the round's progress from its events whichever campaign is on screen, shows it only for the campaign it belongs
   to, and shows it again when the operator comes back; once the round has ended the tab reads the server's rows.
   As in the Cast and Memory tabs, a list answer for a campaign the operator has left is dropped.
+
+#### The two review lists (operator, 2026-12-02)
+
+"Waiting for your approval" and "Needs review" are shown in every state of the tab: while a round runs, while the
+Round block loads and when it shows an error.
+
+What a row offers:
+
+- A proposal row: Edit (not on a retire), Drop, Accept, in that order. Edit opens the text in place (a single-line
+  input for an entry, a textarea for a card field; the text is required and marked so) and then reads Cancel,
+  which closes the box and puts the round's text back. Accept sends the text in the box. Several boxes may be
+  open at once. Typed text is kept per proposal across redraws, refreshes, Show and a change of drawer tab; a
+  campaign switch or a page reload loses it.
+- A row that no longer fits (see "Proposals and review") shows its message and Drop alone.
+- Accept all sits on each character's group, when the group has a row that fits, and there is none above the
+  groups. It sends her rows that are on screen and fit, and nothing else. It applies the round's stored texts, so
+  while an edit box is open in her group it is disabled and a line beside it says "Finish or cancel the open edit
+  first."; while one of her rows is busy it is disabled without a line. Its answer shows under the list's heading
+  as "N accepted, M could not be applied." until the operator's next action there, and the whole tab is read
+  again at once.
+- A needs-review row: Remove then Keep for a current entry, Restore then Keep for a retired one.
+- A list with nothing in it keeps its heading with a zero and one line: "Nothing waits for your approval.",
+  "Nothing needs review."
+- "Showing X of Y" counts the rows on screen against the live count of the heading.
+
+After a click:
+
+- The button shows its busy state at once. When its request has succeeded the row leaves the list and the
+  heading's count, the tab pill and the notice drop by one, with no reload of the list. A refusal shows its
+  message on the row and keeps the row and any typed text. An answer that arrives after the operator has left
+  the campaign changes nothing on screen.
+- Accepting a change or a retire whose target is a row of the needs-review list takes that row off too, and that
+  count drops by one as well: the accept has settled it.
+- When the last row on screen leaves and the list has more, the next page is read at once, with its loading
+  line. The empty line shows only when nothing is left.
+- Focus moves to the main button of the next row (Accept, Keep, or Drop on a row that no longer fits), to the
+  previous row's when the row was the last one, and to the list's heading when no row is left on screen. A row
+  whose main button is disabled is passed over. Focus moves only if it is still on the row that left, or
+  nowhere: an operator who has started typing in another box keeps typing there.
+
+How the lists stay current:
+
+- The heading counts are the campaign's live counts (pending, needs-review), the numbers the pill and the notice
+  show. They are kept apart from the Round block's state, so they stay on screen while a round runs and while
+  that block loads. A campaign switch clears them, and the notice, until the new campaign's counts arrive.
+- Opening the Brain tab reads the counts, the character list and the first page of both lists, and shows them.
+- Everything else that can change the lists asks for one refresh, and requests within 500 ms of each other become
+  one: a turn played, edited, deleted or regenerated; a round's `character_done`, its `done` and its end; the
+  operator's own Accept, Drop, Keep, Remove and Restore; an entry change in the card window; a character saved or
+  deleted; the campaign saved (a save of either kind can change who the player is, which drops what waits for
+  her). While Brain is the drawer's selected tab the refresh reads the counts, the character list and as many
+  rows of each list as are on screen (at least one page when the whole list is on screen), in requests of at most
+  50. While another tab is selected it reads the counts alone.
+- A refresh never empties a list. While it runs, the list's heading shows "Refreshing...", which goes when the
+  refresh has been applied, has failed or has been overtaken by a newer one.
+- The same holds for the Round block on a refresh: its character lines are replaced where they stand, the refresh
+  reads as many of them as are on screen, and an open "Summaries (N)" list keeps its rows while its first page is
+  read again. At the end of a round the block still shows its loading line until the server's rows arrive, as
+  built.
+- A refresh that was asked for before one of the operator's own actions succeeded is thrown away, and the action
+  asks for a new one. So a refresh never brings back a row the operator has just decided.
+- What the refresh brings for a row that is on screen replaces that row where it stands (a refusal message, the
+  changed-turn note, a text). Nothing moves.
+- If the refreshed list does not have the same rows in the same order as the screen, it is held back. In place of
+  the "Showing X of Y" line the list shows "List changed" with a Show button. Show puts the refreshed list on
+  screen and moves focus to the list's heading.
+- A held change ends by itself when the screen comes to match it (a later refresh that equals the screen, or the
+  operator deciding the one row that differed). A row the operator decides leaves the held list too.
+- A held change is also shown when the tab is opened again and after Accept all. Load more adds its page to the
+  list on screen, drops a held change and asks for a refresh.
+- Until a held change is shown, a row decided elsewhere stays on screen. A click on such a proposal gets the
+  already-decided refusal on the row. A needs-review row has no such refusal: Keep on an entry already kept does
+  nothing more, and Remove or Restore acts on the entry as the card window would, or is refused when the entry is
+  no longer in that state.
+- A failed refresh shows the tab's error line when Brain is the selected tab, and a warning in the global banner
+  otherwise. The next load or refresh that succeeds clears the tab's error line.
+- No timer and no pointer position decides any of this. Reading a proposal is not interacting, a list that moved
+  under a click could accept or drop the wrong row, and neither can be undone here.
 
 ### The notice
 
@@ -741,9 +845,13 @@ above:
 
 - The count is pending proposals plus needs-review entries of the active campaign. Shown above zero, hidden at
   zero; `role="status"`, `aria-live="polite"`.
-- Review opens the drawer on the Brain tab.
+- Review opens the drawer on the Brain tab and moves keyboard focus to the Brain tab button.
 - Recounted on campaign load, on a round's `character_done` and `done`, after any entry or proposal action in the
-  Brain tab or the card window, and after every edit, delete and regenerate of a turn.
+  Brain tab or the card window, after a character is saved or deleted or the campaign is saved (operator,
+  2026-12-02: making a character the player drops what waits for her), and after every edit, delete and
+  regenerate of a turn. Apart from the campaign load, these are the refresh described under "The two review
+  lists".
+- On a solo campaign the notice is hidden and no request is sent (operator, 2026-12-02).
 - It is its own region: the global status banner holds text only and any later message overwrites it, and the
   chat container redraws itself, so the notice cannot live in either.
 - The count on the top bar's Inspector button stays the findings count.
@@ -805,6 +913,12 @@ INTIMATE PREFERENCES:
   ends that.
 - **A summary can be wrong.** It is a model's short account; the operator can read every one in the Brain tab,
   and nothing a round proposes from it takes effect without review.
+- **Accept and Drop cannot be undone.** An accepted entry can be edited or removed by hand, an entry an accept
+  retired can be restored, a filled card field can be edited; a dropped proposal is gone unless a later round
+  makes it again.
+- **A proposal decided in another browser tab or on the other PC** stays on screen until a refresh is shown; a
+  click on it is refused as already decided. A needs-review entry decided elsewhere stays too, and a click on it
+  acts on the entry as it now is.
 
 ## Security and code laws
 
@@ -866,7 +980,12 @@ New, each trying to break its part.
   empty-card request, the speaking rule swapped, a draft asked once.
 - **Review (store, http):** accept of each action; edited accept; drop; accept all in order with one that no
   longer fits in the middle; each 409, the already-decided one included; a field accept on a card that was filled
-  since; refused while a turn runs; nothing reaches a reply request before accept.
+  since; refused while a turn runs, with the new text; nothing reaches a reply request before accept. Added
+  2026-12-02: the pending list carries each row's refusal (every cause, by name, linked id and alias for a
+  relationship slot; a row that fits again; the list's text equals the 409 of accepting that row; reading the
+  list writes nothing); accept all applies the named ids only and leaves her other pending rows, counts an
+  unknown and a decided id as skipped, and answers 400 to no ids, a repeated id and a non-string; the entry
+  routes' taken-slot texts are unchanged.
 - **Changed turns (engine):** edit, delete and regenerate of a turn inside, before and after a read range; a
   character who did not witness the turn is untouched; a character who arrived in the reply of a deleted pair is
   marked through the reply; an edit marks and moves no read point; a delete moves read points back and cuts read
@@ -892,9 +1011,22 @@ New, each trying to break its part.
   Brain tab (loading states, the character list and its paging, a character with proposals waiting has no Run and
   is not counted by Run all, the estimates marked "about" and replaced by the real numbers, the first-round line,
   the "summary to rewrite" line, the summaries toggle with its paging and its "Out of date" pill, run one, run
-  all, progress with the summarising step, failure and retry after the round, stop, the unconfigured line, accept,
-  edit, drop, accept all, conflicts, needs-review with keep, remove and restore); the notice (the count equals
-  pending plus needs-review, Review opens the tab, gone at zero, recounted after a card-window action and after a
+  all, progress with the summarising step, failure and retry after the round, stop, the unconfigured line); the
+  two review lists (each kind of row with its buttons in order; a row that no longer fits has Drop alone; edit,
+  cancel and edited accept; a refusal kept on the row with the typed text; a double click sends one request;
+  accept all per character sending only her rows on screen that fit, disabled with its line while an edit is open
+  in the group, its report line, no button above the groups; needs-review with keep, remove and restore; an
+  accepted change taking its target's needs-review row with it; where focus goes after a row leaves, from a
+  middle row, the last row and the only row, past a busy row, and not at all when the operator has moved to
+  another box; the next page loading by itself when the last row on screen leaves; both lists and their counts
+  present while a round runs and while the Round block loads; a burst of refresh requests becomes one; a refresh
+  asked for before an action succeeded is thrown away; a refresh that changes a row in place, one that would add
+  rows, one that would remove a row, with the held line and Show; a hold that ends by itself; an answer landing
+  after a campaign switch changing nothing; the Round block's lines and an open summaries list kept through a
+  refresh; typed text and focus kept through a refresh and through Show; a held change shown on reopening the
+  tab; counts, pill, heading and "Showing X of Y" equal after every action); the
+  notice (the count equals pending plus needs-review, Review opens the tab, gone at zero, singular at one, hidden
+  with no request on a solo campaign, recounted after a card-window action, a character save and delete, and a
   turn change); and for every new request the campaign-switch and late-answer cases the Cast and Memory tabs are
   tested for.
 
@@ -991,6 +1123,46 @@ Added while Task 2 was reviewed (2026-11-28):
   when she was the only one answering. The same now holds for a failed or empty Narrator and for a character whose
   call failed or came back empty, which lost their reasons before this work.
 
+Added in the re-brainstorm of the review lists (2026-12-02). The operator ruled: the list carries each row's
+refusal and such a row offers Drop only; the taken-slot text; the refresh rule with the held "Show" line; Accept
+all disabled while an edit is open; no accept all across characters; the reworded in-flight refusal; the focus
+rule; the notice hidden on a solo campaign. What follows is mine, for the operator to check:
+
+- A row leaves when its own request has succeeded, not before. The operator asked for removals that do not wait
+  for a reload of the list; removing a row before the server has answered would bring it back on a refusal, which
+  moves rows under the next click.
+- When a refresh is held back, what it brings for rows already on screen is still applied in place.
+- A refresh reads as many rows of a list as are on screen, and a whole page when the whole list is on screen, 50
+  rows a request. That is enough to see a change without reading a long list again.
+- A campaign save is a refresh trigger beside a character save: both routes can change who the player is.
+- The held line reads "List changed" whatever the change, and takes the place of the "Showing X of Y" line; Show
+  moves focus to the list's heading. The ruling's example was "4 new", but how many rows are new cannot be told
+  from a list that is only partly on screen.
+- A held change ends by itself when the screen comes to match it, and a refresh asked for before one of the
+  operator's own actions succeeded is thrown away.
+- When the last row on screen leaves and the list has more, the next page loads by itself.
+- Accepting a change or a retire also takes its target's row off the needs-review list.
+- Accept all names its rows (see "Proposals and review"). Put to the operator as a fork and approved, 2026-12-02.
+- No confirmation on Drop or on Accept all. Drop loses a suggestion of the round, not something the operator
+  wrote, and an empty card's first round brings thirteen field rows; a dialog on each would be the main cost of
+  reviewing. Put to the operator with the approval of 2026-12-02 and left as it is.
+- Review moves keyboard focus to the Brain tab button.
+- Typed edit text lives in the page: kept across redraws, refreshes, Show and drawer tabs, lost on a campaign
+  switch or reload. Several edit boxes may be open. Edit reads Cancel while its box is open.
+- The line beside a disabled Accept all reads "Finish or cancel the open edit first."
+- An empty list keeps its heading and says "Nothing waits for your approval." or "Nothing needs review.", so
+  focus has a place to go after the last row.
+- A background refresh shows "Refreshing..." on the list's heading and does not blank the list.
+- The 500 ms pause applies to refreshes the app asks for. What the operator asks for (opening the tab, Retry,
+  Load more, Show) is read at once.
+- On a refresh the Round block's character lines and an open summaries list are replaced where they stand too,
+  because refreshes are now frequent; at the end of a round the block loads as built. The hold rule covers the
+  two review lists only.
+- The turn route's own refusal of a second turn ("A turn operation is already in flight for campaign {id}.",
+  `TurnEngine.mjs:481`) is a different text and is left as it is.
+- The kind labels and card-field labels the review rows show come from the lists the card window already holds;
+  they are shared, not copied a third time.
+
 The rest:
 
 - One entry is one line of at most 500 characters.
@@ -1050,6 +1222,16 @@ A fresh reader checked this design against the code twice, as a builder would
   flag; the turn number's key, lower bound and places; the Brain tab mockup
   following the coverage rule; the spend wording; the player refusals worded once. It found no path by which a
   summary reaches anyone but its own character's round and the operator.
+- **Third check (2026-12-02), on the amendment of the review lists and the notice, folded in**
+  (`task13-amend-check-report.md`, 21 findings, each checked against the code): a held refresh bringing back a
+  row just decided, and a hold that never ended; the stored counts lowered for the wrong campaign after a switch;
+  Accept all applying rows that are not on screen; a list empty on screen while the server has more; "Showing X
+  of Y" and the heading disagreeing; the Round block and an open summaries list blanking on every refresh; the
+  Round block left stale after Accept all; busy and refreshing marks left on by a dropped answer; heading counts
+  lost with the Round block's state; focus stolen from a box the operator had moved to; the held line's text;
+  the notice across a campaign switch; an error line that stayed; the needs-review row of an accepted change;
+  the already-decided claim, which holds for proposals only; where the card-field labels live; focus after
+  Review. Its question on confirming Drop is under "Calls I made".
 - **After the checks (decision 16), not checked by the reviewer:** a first round writes no summaries; the "Skip
   older turns" option is gone; a changed turn marks its summary out of date and the next round rewrites it and
   reads the revised text, which also makes a character covered. These go through the plan's review and each

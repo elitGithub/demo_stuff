@@ -29,6 +29,7 @@ export class Router {
   static #MemorySections = new Set(['subjects', 'facts', 'relations', 'threads', 'rulings']);
   static #ModelSlots = new Set(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']);
   static #NewCharacterName = 'The new character';
+  static #CampaignBusyMessage = 'Something else is running for this campaign. Try again when it has finished.';
   static #Entry = Object.freeze({
     Segment: 'entries',
     History: 'history',
@@ -59,7 +60,7 @@ export class Router {
     Review: 'review',
     Rounds: 'rounds',
     AcceptKeys: Object.freeze(['text']),
-    AcceptAllKeys: Object.freeze(['characterId']),
+    AcceptAllKeys: Object.freeze(['proposalIds']),
     RoundKeys: Object.freeze(['characterIds']),
     NoKeys: Object.freeze([]),
     AcceptLabel: 'acceptProposal',
@@ -70,16 +71,9 @@ export class Router {
     Messages: Object.freeze({
       BadService: 'brainRoundService must provide plan(), run() and status().',
       MethodNotAllowed: 'Method not allowed.',
-      CharacterIdType: 'characterId must be a non-empty string.',
       TextType: 'text must be a string.',
       CharacterIdsShape: 'characterIds must be a non-empty array of distinct character ids.',
-      /**
-       * @param {string} characterId
-       * @returns {string}
-       */
-      characterNotFound(characterId) {
-        return `Character not found: ${characterId}`;
-      },
+      ProposalIdsShape: 'proposalIds must be a non-empty array of distinct proposal ids.',
     }),
   });
   static #Solo = Object.freeze({
@@ -1423,22 +1417,14 @@ export class Router {
           this.#requireEnsembleCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, Router.#Brain.AcceptAllKeys, Router.#Brain.AcceptAllLabel);
-          const hasCharacterId = body.characterId !== undefined;
-          if (hasCharacterId && (typeof body.characterId !== 'string' || body.characterId.length === 0)) {
-            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.CharacterIdType);
-          }
-          const characterId = hasCharacterId ? body.characterId : null;
-          if (hasCharacterId && this.#store.getCharacter(campaignId, characterId) === null) {
-            throw this.#createHttpError(
-              Router.#Brain.Status.NotFound,
-              Router.#Brain.Messages.characterNotFound(characterId),
-            );
+          if (!this.#isDistinctIdList(body.proposalIds)) {
+            throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.ProposalIdsShape);
           }
           this.#requireIdleCampaign(campaignId);
           this.#sendJson(
             response,
             Router.#Brain.Status.Ok,
-            this.#store.acceptAllBrainProposals(campaignId, { characterId }),
+            this.#store.acceptAllBrainProposals(campaignId, { proposalIds: body.proposalIds }),
           );
           return;
         }
@@ -1521,15 +1507,7 @@ export class Router {
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, Router.#Brain.RoundKeys, Router.#Brain.RoundLabel);
           const hasCharacterIds = body.characterIds !== undefined;
-          if (
-            hasCharacterIds &&
-            (
-              !Array.isArray(body.characterIds) ||
-              body.characterIds.length === 0 ||
-              body.characterIds.some((listedId) => typeof listedId !== 'string' || listedId.length === 0) ||
-              new Set(body.characterIds).size !== body.characterIds.length
-            )
-          ) {
+          if (hasCharacterIds && !this.#isDistinctIdList(body.characterIds)) {
             throw this.#createHttpError(Router.#Brain.Status.BadRequest, Router.#Brain.Messages.CharacterIdsShape);
           }
           const characterIds = hasCharacterIds ? body.characterIds : null;
@@ -2647,8 +2625,19 @@ export class Router {
    */
   #requireIdleCampaign(campaignId) {
     if (this.#turnEngine.isInFlight(campaignId) || this.#exclusiveCampaignOps.has(campaignId)) {
-      throw this.#createHttpError(409, `A campaign operation is already in flight for campaign ${campaignId}.`);
+      throw this.#createHttpError(409, Router.#CampaignBusyMessage);
     }
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  #isDistinctIdList(value) {
+    return Array.isArray(value)
+      && value.length > 0
+      && value.every((listedId) => typeof listedId === 'string' && listedId.length > 0)
+      && new Set(value).size === value.length;
   }
 
   /**

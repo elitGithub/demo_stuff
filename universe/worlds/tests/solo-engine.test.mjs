@@ -665,7 +665,7 @@ function buildSoloPlanTurnOptions(context, overrides = {}) {
     characters: [context.player],
     preState: context.campaign.sceneState,
     recentTurns: [],
-    userText: Fixture.PlayerActionMiss,
+    turnInput: Fixture.PlayerActionMiss,
     mode: TurnMode.Normal,
     encounterRoll: Fixture.EncounterRollIdle,
     model: Fixture.ModelDirector,
@@ -3629,6 +3629,121 @@ describe('PlayerMessageReader solo active encounter NPCs', () => {
         return error instanceof RangeError && error.message.includes(expectedPair);
       },
     );
+  });
+
+  it('stores multi-beat solo @ lines (@:, @Frost:, active @Ms Williams:, walk-on @Stranger:) and passes them to Director and Narrator', async () => {
+    const soloWorld = createSoloWorld();
+    try {
+      soloWorld.store.updateCharacter(soloWorld.campaign.id, soloWorld.player.id, {
+        name: SOLO_READER_SUITE.PlayerName,
+      });
+      const updatedPlayer = soloWorld.store.getCharacter(soloWorld.campaign.id, soloWorld.player.id);
+      const introduceReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+        `<npc_add handle="${SOLO_READER_SUITE.NpcMsWilliamsHandle}" name="${SOLO_READER_SUITE.NpcMsWilliamsName}" species="${Fixture.HumanLabel}" gender="${Fixture.FemaleLabel}" age="${Fixture.AdultLabel}" role="${Fixture.RoleGatekeeper}" demeanor="${Fixture.DemeanorWary}" status="${Fixture.StatusGate}">${Fixture.AppearanceLantern}</npc_add>`,
+      ].join(Fixture.LineSeparator);
+      const followUpReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirMutate}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [
+          { text: introduceReply },
+          buildNarrationStream(Fixture.NarrationFour),
+          { text: followUpReply },
+          buildNarrationStream(Fixture.NarrationTurnTwo),
+        ],
+        soloWorld.store,
+      );
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: Fixture.PlayerActionFourApproaching,
+      });
+
+      const multiBeatText = [
+        `@: ${Fixture.BeatFrostGate}`,
+        `@${SOLO_READER_SUITE.PlayerName}: ${Fixture.PlayerActionTurnTwo}`,
+        `@${SOLO_READER_SUITE.NpcMsWilliamsName}: ${SOLO_READER_SUITE.LineExact}`,
+        `@${Fixture.ParserWalkOnStranger}: ${SOLO_READER_SUITE.LineAmbiguous}`,
+      ].join(Fixture.LineSeparator);
+
+      const multiResult = await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: multiBeatText,
+      });
+
+      assert.equal(multiResult.userTurn.rawText, multiBeatText);
+      assert.equal(multiResult.userTurn.mode, TurnMode.Normal);
+      assert.equal(multiResult.userTurn.beats.length, 4);
+      assert.deepEqual(
+        multiResult.userTurn.beats.map((beat) => ({
+          speakerType: beat.speakerType,
+          characterId: beat.characterId,
+          speakerName: beat.speakerName,
+          text: beat.text,
+        })),
+        [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: Fixture.SpeakerNarrator,
+            text: Fixture.BeatFrostGate,
+          },
+          {
+            speakerType: SpeakerType.Player,
+            characterId: updatedPlayer.id,
+            speakerName: SOLO_READER_SUITE.PlayerName,
+            text: Fixture.PlayerActionTurnTwo,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: SOLO_READER_SUITE.NpcMsWilliamsName,
+            text: SOLO_READER_SUITE.LineExact,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: Fixture.ParserWalkOnStranger,
+            text: SOLO_READER_SUITE.LineAmbiguous,
+          },
+        ],
+      );
+
+      const expectedOrderedLines = [
+        `${Fixture.SpeakerNarrator}: ${Fixture.BeatFrostGate}`,
+        `${SOLO_READER_SUITE.PlayerName}: ${Fixture.PlayerActionTurnTwo}`,
+        `${SOLO_READER_SUITE.NpcMsWilliamsName}: ${SOLO_READER_SUITE.LineExact}`,
+        `${Fixture.ParserWalkOnStranger}: ${SOLO_READER_SUITE.LineAmbiguous}`,
+      ].join(Fixture.LineSeparator);
+
+      const directorUserPrompt = calls[2].payload.messages[1].content;
+      const narratorUserPrompt = calls[3].payload.messages[1].content;
+      assert.equal(directorUserPrompt.includes(expectedOrderedLines), true);
+      assert.equal(narratorUserPrompt.includes(expectedOrderedLines), true);
+    } finally {
+      soloWorld.store.close();
+    }
   });
 });
 

@@ -1,3 +1,4 @@
+import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
@@ -399,6 +400,26 @@ export class ScribeService {
     const groups = [];
     let currentGroup = null;
 
+    /**
+     * @param {object | null | undefined} stateObj
+     * @returns {string[]}
+     */
+    const collectSceneMemberIds = (stateObj) => {
+      const memberIds = [];
+      const seenIds = new Set();
+      for (const list of [stateObj?.presentIds, stateObj?.remoteIds]) {
+        if (Array.isArray(list)) {
+          for (const characterId of list) {
+            if (typeof characterId === 'string' && !seenIds.has(characterId)) {
+              seenIds.add(characterId);
+              memberIds.push(characterId);
+            }
+          }
+        }
+      }
+      return memberIds;
+    };
+
     for (const turn of sortedTurns) {
       const sceneState = turn.sceneStateAfter ?? null;
       const sceneNumber = Number.isInteger(turn.sceneNumber)
@@ -417,18 +438,7 @@ export class ScribeService {
         ? ScribeAnswer.Reach.Private
         : ScribeAnswer.Reach.Public;
 
-      const sceneMemberIds = [];
-      const seenMemberIds = new Set();
-      for (const list of [sceneState?.presentIds, sceneState?.remoteIds]) {
-        if (Array.isArray(list)) {
-          for (const characterId of list) {
-            if (typeof characterId === 'string' && !seenMemberIds.has(characterId)) {
-              seenMemberIds.add(characterId);
-              sceneMemberIds.push(characterId);
-            }
-          }
-        }
-      }
+      const sceneMemberIds = collectSceneMemberIds(sceneState);
 
       const witnessUnion = new Set();
       if (Array.isArray(turn.witnessIds)) {
@@ -451,8 +461,28 @@ export class ScribeService {
       }
 
       let activeCharacterIds;
-      if (turn.role === TurnRole.User && turn.sceneStateBefore !== null && turn.sceneStateBefore !== undefined && Array.isArray(turn.witnessIds)) {
-        activeCharacterIds = [...new Set(turn.witnessIds)];
+      if (turn.role === TurnRole.User && turn.sceneStateBefore !== null && turn.sceneStateBefore !== undefined) {
+        if (Array.isArray(turn.beats) && turn.beats.length > 0) {
+          const inSceneBeats = turn.beats.filter((beat) => !PlayerMessageReader.isAwayStoredBeat(turn, beat));
+          if (inSceneBeats.length > 0) {
+            const inSceneUserWitnessIds = new Set();
+            for (const beat of inSceneBeats) {
+              const beatWitnesses = Array.isArray(beat?.witnessIds)
+                ? beat.witnessIds
+                : (Array.isArray(turn.witnessIds) ? turn.witnessIds : []);
+              for (const witnessId of beatWitnesses) {
+                if (typeof witnessId === 'string') {
+                  inSceneUserWitnessIds.add(witnessId);
+                }
+              }
+            }
+            activeCharacterIds = [...inSceneUserWitnessIds];
+          } else {
+            activeCharacterIds = collectSceneMemberIds(turn.sceneStateBefore);
+          }
+        } else {
+          activeCharacterIds = Array.isArray(turn.witnessIds) ? [...new Set(turn.witnessIds)] : [...sceneMemberIds];
+        }
       } else {
         activeCharacterIds = [...new Set([...sceneMemberIds, ...witnessUnion])];
       }

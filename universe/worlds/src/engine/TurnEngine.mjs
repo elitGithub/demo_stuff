@@ -13,10 +13,11 @@ import { CharacterBrain } from './CharacterBrain.mjs';
 import { Director } from './Director.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { EncounterRoller } from './EncounterRoller.mjs';
+import { PlayerBeatKind } from './enums/PlayerBeatKind.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
-import { NarrationParts } from './NarrationParts.mjs';
 import { Narrator } from './Narrator.mjs';
+import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { StorySlice } from './StorySlice.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
@@ -75,13 +76,9 @@ export class TurnEngine {
     EmptyGlossaryEntries: Object.freeze([]),
     EmptyEncounterNpcs: Object.freeze([]),
     HistoryTag: Narrator.Settings.Tag.History,
-
-    /**
-     * @returns {RegExp}
-     */
-    get NarratorPrefixPattern() {
-      return /^[\s*_]*narrator:\s*/i;
-    },
+    AwayDirectorSuffix: PlayerMessageReader.Settings.AwayDirectorSuffix,
+    NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
+    NarratorLabel: SpeakerType.label(SpeakerType.Narrator),
   });
 
   #store;
@@ -184,8 +181,8 @@ export class TurnEngine {
       if (typeof text !== 'string') {
         throw new TypeError('text must be a string.');
       }
-      if (narration !== null && typeof narration !== 'string') {
-        throw new TypeError('narration must be null or a string.');
+      if (narration !== null) {
+        throw new RangeError(TurnEngine.Settings.NarrationRemovedMessage);
       }
       TurnMode.label(mode);
       if (oocNudge !== null && typeof oocNudge !== 'string') {
@@ -217,7 +214,6 @@ export class TurnEngine {
         preEncounterNpcs,
         scribeState,
         rawText: text,
-        narration,
         mode,
         oocNudge,
         signal,
@@ -707,7 +703,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (glossaryText: string, storyState: string, history: string) => readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>], scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string}} contextOptions
+   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (glossaryText: string, storyState: string, history: string) => readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>], scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, awayBeatMode?: string, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string}} contextOptions
    * @returns {{glossaryText: string, storyState: string, history: string}}
    * @throws {Error}
    */
@@ -727,6 +723,7 @@ export class TurnEngine {
     historyTurns,
     historyCharacterId,
     historyMaxTurns,
+    awayBeatMode = HistoryWindow.AwayBeatMode.Raw,
     glossaryEntries = TurnEngine.Settings.EmptyGlossaryEntries,
     glossaryHaystack = TurnEngine.Settings.EmptyText,
   }) {
@@ -787,6 +784,7 @@ export class TurnEngine {
       maxTurns: historyMaxTurns,
       budget,
       usedTokens: historyUsedTokens,
+      awayBeatMode,
     });
 
     return {
@@ -797,7 +795,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, narration?: string | null, existingUserTurn?: object | null, mode: string, oocNudge: string | null, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
+   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, mode: string, oocNudge: string | null, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
    * @returns {Promise<Readonly<{userTurn: object, assistantTurn: object, sceneState: object, plan: object, truncated: boolean, encounterNpcs?: ReadonlyArray<object>}>>}
    * @throws {Error}
    */
@@ -811,7 +809,6 @@ export class TurnEngine {
     preEncounterNpcs = TurnEngine.Settings.EmptyEncounterNpcs,
     scribeState,
     rawText,
-    narration = null,
     existingUserTurn = null,
     mode,
     oocNudge,
@@ -820,51 +817,73 @@ export class TurnEngine {
     beforeCommit = null,
   }) {
     const engineSettings = TurnEngine.Settings;
-    const narratorPrefixPattern = engineSettings.NarratorPrefixPattern;
-    let narrationText = engineSettings.EmptyText;
-    let effectiveMode = mode;
-    let promptText;
-    let directorUserText;
-    let directorNarrationText = null;
-    if (existingUserTurn !== null) {
-      promptText = existingUserTurn.beats.map((beat) => beat.text).join(NarrationParts.Settings.Joiner);
-      const nonNarratorBeats = existingUserTurn.beats.filter((beat) => beat.speakerType !== SpeakerType.Narrator);
-      const narratorBeats = existingUserTurn.beats.filter((beat) => beat.speakerType === SpeakerType.Narrator);
-      if (nonNarratorBeats.length > 0 && narratorBeats.length > 0) {
-        directorUserText = nonNarratorBeats.map((beat) => beat.text).join(NarrationParts.Settings.Joiner);
-        directorNarrationText = narratorBeats.map((beat) => beat.text).join(NarrationParts.Settings.Joiner);
-      } else {
-        directorUserText = promptText;
-      }
-    } else {
-      const parts = NarrationParts.split(rawText, narration);
-      narrationText = parts.narration;
-      const hasNarratorPrefix = narratorPrefixPattern.test(parts.text);
-      effectiveMode = hasNarratorPrefix ? TurnMode.Narrator : mode;
-      promptText = hasNarratorPrefix
-        ? parts.text.replace(narratorPrefixPattern, engineSettings.EmptyText).trim()
-        : parts.text;
-      if (
-        (effectiveMode === TurnMode.Normal || effectiveMode === TurnMode.Narrator) &&
-        promptText.length === 0 &&
-        narrationText.length > 0
-      ) {
-        effectiveMode = TurnMode.Narrator;
-        promptText = narrationText;
-        narrationText = engineSettings.EmptyText;
-      }
-      directorUserText = promptText;
-      directorNarrationText = narrationText.length > 0 ? narrationText : null;
-    }
+    const nonArchivedChars = allCharacters.filter((character) => !character.archived);
+    const nonArchivedById = new Map(nonArchivedChars.map((character) => [character.id, character]));
+    const matchedPlayer = campaign.playerCharacterId
+      ? nonArchivedById.get(campaign.playerCharacterId)
+      : undefined;
+    const playerChar = matchedPlayer === undefined ? null : matchedPlayer;
+    const playerName = playerChar === null ? null : playerChar.name;
+    const preParticipantSet = new Set([...preState.presentIds, ...preState.remoteIds]);
+    const absentNonPlayerCast = nonArchivedChars.filter((character) => {
+      return character.id !== campaign.playerCharacterId && !preParticipantSet.has(character.id);
+    });
 
-    if (effectiveMode === TurnMode.Encounter && promptText.length === 0) {
-      promptText = engineSettings.EncounterFallbackText;
-      if (existingUserTurn === null) {
-        directorUserText = promptText;
+    let effectiveMode = mode;
+    let storedRawText = engineSettings.EmptyText;
+    let parsedBeats = null;
+    let regenBeatEntries = null;
+    let directorTurnInput;
+    if (existingUserTurn !== null) {
+      regenBeatEntries = existingUserTurn.beats.map((beat) => ({
+        beat,
+        isAway: PlayerMessageReader.isAwayStoredBeat(existingUserTurn, beat),
+      }));
+      directorTurnInput = regenBeatEntries
+        .map(({ beat, isAway }) => {
+          const awaySuffix = isAway ? engineSettings.AwayDirectorSuffix : engineSettings.EmptyText;
+          return `${beat.speakerName}${awaySuffix}${engineSettings.SpeakerSeparator}${beat.text}`;
+        })
+        .join(engineSettings.LineSeparator);
+    } else {
+      if (mode === TurnMode.Encounter && rawText.trim().length === 0) {
+        effectiveMode = TurnMode.Encounter;
+        storedRawText = engineSettings.EncounterFallbackText;
+        parsedBeats = [
+          Object.freeze({
+            kind: playerChar !== null ? PlayerBeatKind.Player : PlayerBeatKind.Narration,
+            speakerType: playerChar !== null ? SpeakerType.Player : SpeakerType.Narrator,
+            characterId: playerChar !== null ? playerChar.id : null,
+            speakerName: playerChar !== null ? playerChar.name : engineSettings.NarratorLabel,
+            text: engineSettings.EncounterFallbackText,
+            explicit: false,
+          }),
+        ];
+      } else {
+        const activeEncounterNpcs = profile.usesEncounterNpcs
+          ? preEncounterNpcs.filter((npc) => npc.active === true)
+          : engineSettings.EmptyEncounterNpcs;
+        const readResult = PlayerMessageReader.read({
+          text: rawText,
+          player: playerChar,
+          cast: nonArchivedChars,
+          presentIds: preState.presentIds,
+          remoteIds: preState.remoteIds,
+          activeEncounterNpcs,
+          mode,
+        });
+        effectiveMode = readResult.mode;
+        parsedBeats = readResult.beats;
+        storedRawText = rawText;
       }
-    }
-    if ((effectiveMode === TurnMode.Normal || effectiveMode === TurnMode.Narrator) && promptText.length === 0) {
-      throw new RangeError('Turn text must not be blank.');
+      directorTurnInput = parsedBeats
+        .map((beat) => {
+          const awaySuffix = beat.kind === PlayerBeatKind.Absent
+            ? engineSettings.AwayDirectorSuffix
+            : engineSettings.EmptyText;
+          return `${beat.speakerName}${awaySuffix}${engineSettings.SpeakerSeparator}${beat.text}`;
+        })
+        .join(engineSettings.LineSeparator);
     }
 
     const normalizedOocNudge = oocNudge !== null && oocNudge.trim().length > 0 ? oocNudge.trim() : null;
@@ -882,8 +901,6 @@ export class TurnEngine {
       throw new Error('Narrator model is not configured.');
     }
 
-    const nonArchivedChars = allCharacters.filter((character) => !character.archived);
-    const nonArchivedById = new Map(nonArchivedChars.map((character) => [character.id, character]));
     const entriesByCharacterId = profile.usesCharacterBrains
       ? this.#store.loadCurrentCardEntries(
           campaign.id,
@@ -893,15 +910,6 @@ export class TurnEngine {
         )
       : new Map();
     const glossaryEntries = this.#store.listAllGlossaryEntries(campaign.id);
-    const matchedPlayer = campaign.playerCharacterId
-      ? nonArchivedById.get(campaign.playerCharacterId)
-      : undefined;
-    const playerChar = matchedPlayer === undefined ? null : matchedPlayer;
-    const playerName = playerChar === null ? null : playerChar.name;
-    const preParticipantSet = new Set([...preState.presentIds, ...preState.remoteIds]);
-    const absentNonPlayerCast = nonArchivedChars.filter((character) => {
-      return character.id !== campaign.playerCharacterId && !preParticipantSet.has(character.id);
-    });
 
     this.#throwIfAborted(signal);
 
@@ -956,8 +964,7 @@ export class TurnEngine {
       characters: allCharacters,
       preState,
       recentTurns: priorTurns,
-      userText: directorUserText,
-      narrationText: directorNarrationText,
+      turnInput: directorTurnInput,
       mode: effectiveMode,
       oocNudge: normalizedOocNudge,
       encounterRoll,
@@ -1034,43 +1041,71 @@ export class TurnEngine {
       ? new Set()
       : new Set([...nextParticipantSet].filter((characterId) => !preParticipantSet.has(characterId)));
 
-    const isNarratorUserBeat =
+    const convertUnmarkedToNarrator =
       effectiveMode === TurnMode.Narrator ||
       playerChar === null ||
       (plan.userInputKind === Director.Settings.InputKind.NarratorDirection && !nextParticipantSet.has(playerChar.id));
 
-    const userBeat = existingUserTurn === null
-      ? {
-          speakerType: isNarratorUserBeat ? SpeakerType.Narrator : SpeakerType.Player,
-          characterId: isNarratorUserBeat ? null : playerChar.id,
-          speakerName: isNarratorUserBeat ? SpeakerType.label(SpeakerType.Narrator) : playerChar.name,
-          text: promptText,
-        }
+    const resolvedBeats = existingUserTurn === null
+      ? parsedBeats.map((beat) => {
+          if (!beat.explicit && beat.kind === PlayerBeatKind.Player && convertUnmarkedToNarrator) {
+            return Object.freeze({
+              kind: PlayerBeatKind.Narration,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: engineSettings.NarratorLabel,
+              text: beat.text,
+              explicit: false,
+            });
+          }
+          return beat;
+        })
       : null;
 
+    if (
+      existingUserTurn === null &&
+      effectiveMode !== TurnMode.Encounter &&
+      resolvedBeats.every((beat) => beat.speakerType === SpeakerType.Narrator)
+    ) {
+      effectiveMode = TurnMode.Narrator;
+    }
+
     const userHasPlayerBeat = existingUserTurn === null
-      ? userBeat.speakerType === SpeakerType.Player
+      ? resolvedBeats.some((beat) => beat.speakerType === SpeakerType.Player)
       : existingUserTurn.beats.some((beat) => beat.speakerType === SpeakerType.Player);
 
-    let userWitnessIds;
+    let sceneUserWitnessIds;
     if (plan.sceneChanged) {
-      userWitnessIds = [...nextParticipantSet];
+      sceneUserWitnessIds = [...nextParticipantSet];
     } else {
       const userWitnessSet = new Set(preParticipantSet);
       if (userHasPlayerBeat && playerChar !== null && nextParticipantSet.has(playerChar.id)) {
         userWitnessSet.add(playerChar.id);
       }
-      userWitnessIds = [...userWitnessSet];
+      sceneUserWitnessIds = [...userWitnessSet];
     }
 
-    const userTurnLines = existingUserTurn !== null
-      ? existingUserTurn.beats.map((beat) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`)
-      : [
-          `${userBeat.speakerName}${engineSettings.SpeakerSeparator}${userBeat.text}`,
-          ...(narrationText.length > 0
-            ? [`${SpeakerType.label(SpeakerType.Narrator)}${engineSettings.SpeakerSeparator}${narrationText}`]
-            : []),
-        ];
+    const storedUserBeats = existingUserTurn === null
+      ? resolvedBeats.map((beat) => ({
+          speakerType: beat.speakerType,
+          characterId: beat.characterId,
+          speakerName: beat.speakerName,
+          text: beat.text,
+          witnessIds: beat.kind === PlayerBeatKind.Absent ? [beat.characterId] : sceneUserWitnessIds,
+          mindPacket: null,
+        }))
+      : null;
+    const userTurnWitnessIds = existingUserTurn === null
+      ? this.#unionBeatWitnessIds({ beats: storedUserBeats })
+      : this.#unionBeatWitnessIds(existingUserTurn);
+
+    const inSceneUserTurnLines = existingUserTurn === null
+      ? resolvedBeats
+          .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
+          .map((beat) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`)
+      : regenBeatEntries
+          .filter(({ isAway }) => !isAway)
+          .map(({ beat }) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`);
 
     const arrivingNonPlayerSet = new Set(
       [...arrivingSet].filter((characterId) => {
@@ -1161,7 +1196,7 @@ export class TurnEngine {
         directionParts.push(`OOC nudge: ${normalizedOocNudge}`);
       }
       const narratorDirection = directionParts.join(engineSettings.LineSeparator);
-      const userTurnText = userTurnLines.join(engineSettings.LineSeparator);
+      const userTurnText = inSceneUserTurnLines.join(engineSettings.LineSeparator);
 
       const narratorBudget = RequestBudget.create({
         contextLength: this.#modelCatalog.contextLength(composerModel),
@@ -1225,10 +1260,7 @@ export class TurnEngine {
 
         let soloGlossaryText = engineSettings.EmptyText;
         if (glossaryEntries.length > 0) {
-          const soloHaystackParts = [directorUserText];
-          if (directorNarrationText !== null && directorNarrationText.trim().length > 0) {
-            soloHaystackParts.push(directorNarrationText.trim());
-          }
+          const soloHaystackParts = [...inSceneUserTurnLines];
           if (normalizedOocNudge !== null) {
             soloHaystackParts.push(normalizedOocNudge);
           }
@@ -1337,9 +1369,11 @@ export class TurnEngine {
           ? currentSceneTurns[currentSceneTurns.length - 1]
           : null;
         const lastSceneTurnLines = lastSceneTurn !== null && Array.isArray(lastSceneTurn.beats)
-          ? lastSceneTurn.beats.map((beat) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`)
+          ? lastSceneTurn.beats
+              .filter((beat) => !PlayerMessageReader.isAwayStoredBeat(lastSceneTurn, beat))
+              .map((beat) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`)
           : [];
-        const narratorNamedText = [...userTurnLines, ...lastSceneTurnLines].join(engineSettings.LineSeparator);
+        const narratorNamedText = [...inSceneUserTurnLines, ...lastSceneTurnLines].join(engineSettings.LineSeparator);
         const ensembleGlossaryHaystack = [
           narratorNamedText,
           normalizedOocNudge ?? engineSettings.EmptyText,
@@ -1377,6 +1411,7 @@ export class TurnEngine {
           historyTurns: currentSceneTurns,
           historyCharacterId: null,
           historyMaxTurns: engineSettings.NarratorHistoryMaxTurns,
+          awayBeatMode: HistoryWindow.AwayBeatMode.Omit,
           glossaryEntries,
           glossaryHaystack: ensembleGlossaryHaystack,
         });
@@ -1486,7 +1521,7 @@ export class TurnEngine {
 
       const characterThisTurnLines = arrivingNonPlayerSet.has(character.id)
         ? earlierBoxes
-        : [...userTurnLines, ...earlierBoxes];
+        : [...inSceneUserTurnLines, ...earlierBoxes];
       const characterThisTurn = characterThisTurnLines.join(engineSettings.LineSeparator);
 
       const latestWitnessed = WitnessFilter.selectWitnessedBeats({
@@ -1744,25 +1779,13 @@ export class TurnEngine {
         campaignId: campaign.id,
         userTurn: {
           mode: effectiveMode,
-          rawText: promptText,
+          rawText: storedRawText,
           oocNudge: normalizedOocNudge,
           sceneNumber: nextState.sceneNumber,
-          witnessIds: userWitnessIds,
+          witnessIds: userTurnWitnessIds,
         },
-        userBeat: {
-          ...userBeat,
-          witnessIds: userWitnessIds,
-          mindPacket: null,
-        },
-        userExtraBeats: narrationText.length === 0
-          ? []
-          : [{
-              speakerType: SpeakerType.Narrator,
-              characterId: null,
-              speakerName: SpeakerType.label(SpeakerType.Narrator),
-              text: narrationText,
-              witnessIds: userWitnessIds,
-            }],
+        userBeat: storedUserBeats[0],
+        userExtraBeats: storedUserBeats.slice(1),
         assistantTurn: assistantPayload,
         assistantBeats,
         nextSceneState: nextState,

@@ -1,3 +1,4 @@
+import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
@@ -129,6 +130,7 @@ export const ScribeIntakeAdapter = Object.freeze({
       }
 
       const blocks = [];
+      const inSceneBlocks = [];
       for (const beat of rawBeats) {
         if (beat === null || typeof beat !== 'object') {
           continue;
@@ -142,6 +144,7 @@ export const ScribeIntakeAdapter = Object.freeze({
         if (beatText === settings.Nothing) {
           continue;
         }
+        const isAway = PlayerMessageReader.isAwayStoredBeat(turn, beat);
         let blockRole = roleEnum.Character;
         if (speakerType === SpeakerType.Player) {
           blockRole = roleEnum.Player;
@@ -153,31 +156,38 @@ export const ScribeIntakeAdapter = Object.freeze({
           : (typeof beat.speakerName === 'string' && beat.speakerName.trim().length > 0
             ? beat.speakerName.trim()
             : settings.NarratorName);
-        if (blockRole === roleEnum.Player && detectedPlayerName === null) {
+        if (!isAway && blockRole === roleEnum.Player && detectedPlayerName === null) {
           detectedPlayerName = speaker;
         }
         const blockWitnessIds = Array.isArray(beat.witnessIds)
           ? [...beat.witnessIds]
           : [...turnWitnessIds];
-        blocks.push(Object.freeze({
+        const block = Object.freeze({
           blockNumber: blocks.length + 1,
           speaker,
           role: blockRole,
           text: beatText,
           characterId: beat.characterId ?? null,
           speakerType,
+          isAway,
           witnessIds: Object.freeze(blockWitnessIds),
-        }));
+        });
+        blocks.push(block);
+        if (!isAway) {
+          inSceneBlocks.push(block);
+        }
       }
 
-      const lines = blocks.map((block) => {
+      const lines = inSceneBlocks.map((block) => {
         const suffix = block.role === roleEnum.Player ? settings.PlayerSuffix : settings.Nothing;
         return block.speaker + suffix + settings.SpeakerSeparator + block.text;
       });
       const messageText = lines.join(settings.Newline);
-      const fingerprintSource = blocks.length > 0
-        ? blocks.map((block) => [block.speaker, block.speakerType, block.text].join(settings.Newline)).join(settings.Newline)
-        : (typeof turn.rawText === 'string' ? turn.rawText : settings.Nothing);
+      const fingerprintSource = inSceneBlocks.length > 0
+        ? inSceneBlocks.map((block) => [block.speaker, block.speakerType, block.text].join(settings.Newline)).join(settings.Newline)
+        : (blocks.length > 0
+          ? blocks.map((block) => [block.speaker, block.speakerType, block.text].join(settings.Newline)).join(settings.Newline)
+          : (typeof turn.rawText === 'string' ? turn.rawText : settings.Nothing));
 
       messages.push(Object.freeze({
         id: turn.id,

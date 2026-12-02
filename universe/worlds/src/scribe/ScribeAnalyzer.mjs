@@ -497,13 +497,14 @@ export const ScribeAnalyzer = Object.freeze({
     const last = stretch.at(settings.Last).position;
     const transcript = stretch
       .map((message) => {
-        if (message.blocks.length === 0) {
+        const visibleBlocks = message.blocks.filter((block) => block.isAway !== true);
+        if (visibleBlocks.length === 0) {
           return '[#' + message.position + '] (no story text)';
         }
-        if (message.blocks.length === 1 && message.blocks[0].blockNumber === 1) {
+        if (visibleBlocks.length === 1) {
           return ScribeIntakeAdapter.transcript([message]);
         }
-        const lines = message.blocks.map((block) => {
+        const lines = visibleBlocks.map((block) => {
           const playerMark = block.role === ScribeIntakeAdapter.Role.Player ? ' (player)' : '';
           return '[block ' + block.blockNumber + '] ' + block.speaker + playerMark + ': ' + block.text;
         });

@@ -1,5 +1,6 @@
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { PlayerBeatKind } from './enums/PlayerBeatKind.mjs';
 
@@ -10,6 +11,7 @@ export class PlayerMessageReader {
     SpeakerLinePattern: /^[ \t]*@([^:\r\n]*):(.*)$/,
     NarratorLabel: SpeakerType.label(SpeakerType.Narrator),
     NarratorLower: SpeakerType.label(SpeakerType.Narrator).toLowerCase(),
+    AwayDirectorSuffix: ' (away, not in the scene)',
     CandidateKindPlayer: 'player',
     CandidateKindCast: 'cast',
     CandidateKindNpc: 'npc',
@@ -358,6 +360,43 @@ export class PlayerMessageReader {
       mode: readResult.mode,
       beats: Object.freeze(previewBeats),
     });
+  }
+
+  /**
+   * @param {object | null | undefined} turn
+   * @param {object | null | undefined} beat
+   * @returns {boolean}
+   */
+  static isAwayStoredBeat(turn, beat) {
+    if (
+      turn === null ||
+      turn === undefined ||
+      typeof turn !== 'object' ||
+      turn.role !== TurnRole.User ||
+      turn.sceneStateBefore === null ||
+      turn.sceneStateBefore === undefined ||
+      typeof turn.sceneStateBefore !== 'object'
+    ) {
+      return false;
+    }
+    if (
+      beat === null ||
+      beat === undefined ||
+      typeof beat !== 'object' ||
+      beat.speakerType !== SpeakerType.Character ||
+      typeof beat.characterId !== 'string' ||
+      beat.characterId.length === 0
+    ) {
+      return false;
+    }
+    const { presentIds, remoteIds } = turn.sceneStateBefore;
+    if (Array.isArray(presentIds) && presentIds.includes(beat.characterId)) {
+      return false;
+    }
+    if (Array.isArray(remoteIds) && remoteIds.includes(beat.characterId)) {
+      return false;
+    }
+    return true;
   }
 
   static {

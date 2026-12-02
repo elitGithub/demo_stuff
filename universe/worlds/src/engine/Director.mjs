@@ -8,6 +8,7 @@ import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
+import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { TagReader } from './TagReader.mjs';
 
@@ -269,7 +270,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, userText: string, narrationText?: string | null, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -284,8 +285,7 @@ export class Director {
       characters,
       preState,
       recentTurns = [],
-      userText,
-      narrationText = null,
+      turnInput,
       mode,
       oocNudge = null,
       encounterRoll,
@@ -333,11 +333,8 @@ export class Director {
     if (!Array.isArray(recentTurns)) {
       throw new TypeError('recentTurns must be an array.');
     }
-    if (typeof userText !== 'string') {
-      throw new TypeError('userText must be a string.');
-    }
-    if (narrationText !== null && typeof narrationText !== 'string') {
-      throw new TypeError('narrationText must be null or a string.');
+    if (typeof turnInput !== 'string') {
+      throw new TypeError('turnInput must be a string.');
     }
     TurnMode.label(mode);
     if (oocNudge !== null && typeof oocNudge !== 'string') {
@@ -452,10 +449,9 @@ export class Director {
 
     const inputLines = [
       `mode: ${mode}`,
-      `userText: ${userText}`,
     ];
-    if (narrationText !== null && narrationText.trim().length > 0) {
-      inputLines.push(`narration: ${narrationText.trim()}`);
+    if (turnInput.trim().length > 0) {
+      inputLines.push(turnInput.trim());
     }
     if (oocNudge !== null && oocNudge.trim().length > 0) {
       inputLines.push(`oocNudge: ${oocNudge.trim()}`);
@@ -473,10 +469,7 @@ export class Director {
         : settings.EmptyText;
     const resolvedPriorSituation = priorSituation.trim().length > 0 ? priorSituation.trim() : fallbackSituation;
 
-    const haystackParts = [userText];
-    if (narrationText !== null && narrationText.trim().length > 0) {
-      haystackParts.push(narrationText.trim());
-    }
+    const haystackParts = [turnInput];
     if (oocNudge !== null && oocNudge.trim().length > 0) {
       haystackParts.push(oocNudge.trim());
     }
@@ -503,6 +496,9 @@ export class Director {
         continue;
       }
       for (const beat of turn.beats) {
+        if (PlayerMessageReader.isAwayStoredBeat(turn, beat)) {
+          continue;
+        }
         if (beat !== null && typeof beat === 'object' && typeof beat.text === 'string' && beat.text.trim().length > 0) {
           haystackParts.push(beat.text.trim());
         }
@@ -537,7 +533,7 @@ export class Director {
         '3. Locked trait immutability: for any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, or status changes (or filling an unnamed NPC\'s name once), <npc_leave handle="..."/> when an active NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body.',
         '4. Glossary canon: treat every definition in <glossary> as binding world canon. You may also draw from any term listed in Available glossary terms; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
         '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
-        '6. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
+        '6. When CURRENT TURN INPUT includes Narrator: lines, treat them as player-authored narrator facts established in the scene.',
         '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive. The <narrator> tag contains a brief instruction to the Narrator, never finished prose. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
         '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
         `9. ${playerAgencyRule}`,
@@ -689,6 +685,7 @@ export class Director {
         maxTurns: settings.HistoryMaxTurns,
         budget: effectiveBudget,
         usedTokens: usedForHistoryTokens,
+        awayBeatMode: HistoryWindow.AwayBeatMode.Label,
       });
       const recentTurnsBody = historyWindow.turnCount > 0 ? historyWindow.text : settings.NoneLabel;
 
@@ -757,16 +754,16 @@ export class Director {
         : `5. Emit at most ${maxResponders} <direction> tags; every to slug must appear in <present> or <remote> and must NOT be the player character.`;
 
       const ensembleStrictRules = [
-        '1. Talking ABOUT an absent character NEVER makes them present or remote. Only explicit arrival, scene transition, or accepted encounter brings someone into <present> or <remote>.',
+        '1. Talking ABOUT an absent character NEVER makes them present or remote. A line marked "(away, not in the scene)" describes an absent character elsewhere; NEVER move them into <present> or <remote> and NEVER emit <direction> for them. Only explicit arrival, scene transition, or accepted encounter brings someone into <present> or <remote>.',
         '2. Cut-away scenes where the player character is elsewhere MUST omit the player slug from <present> and <remote>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
         '3. NEVER emit a <direction> tag for the player character (isPlayer: true).',
-        '4. NEVER invent unprompted character arrivals when encounterRoll.triggered is false and neither userText, narration, nor oocNudge explicitly brings a character into the scene.',
+        '4. NEVER invent unprompted character arrivals when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings a character into the scene.',
         responderRuleLine,
         '6. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
         '7. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
         '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
         '9. When <scene changed="yes">, reset walk-ons unless explicitly carried over in <walkons enter="..."/>.',
-        '10. When CURRENT TURN INPUT includes narration, treat it as player-authored narrator facts established in the scene.',
+        '10. When CURRENT TURN INPUT includes Narrator: lines, treat them as player-authored narrator facts established in the scene.',
       ];
       ensembleStrictRules.push(`11. ${playerAgencyRule}`);
       if (forcedRelation.length > 0) {
@@ -868,6 +865,7 @@ export class Director {
         maxTurns: settings.HistoryMaxTurns,
         budget: effectiveBudget,
         usedTokens,
+        awayBeatMode: HistoryWindow.AwayBeatMode.Label,
       });
       const recentTurnsBody = historyWindow.turnCount > 0 ? historyWindow.text : settings.NoneLabel;
 

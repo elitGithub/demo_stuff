@@ -15,7 +15,6 @@ import { Director } from '../src/engine/Director.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
-import { NarrationParts } from '../src/engine/NarrationParts.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { ReplyStreamSplitter } from '../src/engine/ReplyStreamSplitter.mjs';
@@ -701,7 +700,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
       characters: [frost, lize, viola, collette],
       preState,
       recentTurns: [],
-      userText: 'We head downstairs to the market.',
+      turnInput: 'We head downstairs to the market.',
       mode: TurnMode.Normal,
       encounterRoll: {
         triggered: false,
@@ -777,7 +776,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
         campaign,
         characters: [frost, lize, viola],
         preState,
-        userText: 'Hello',
+        turnInput: 'Hello',
         mode: TurnMode.Normal,
         encounterRoll: {
           triggered: false,
@@ -919,7 +918,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
 
     await engine.runTurn({
       campaignId: campaign.id,
-      text: 'Narrator: Meanwhile downstairs in the tavern kitchen, Collette tends the stew.',
+      text: '@: Meanwhile downstairs in the tavern kitchen, Collette tends the stew.',
       mode: TurnMode.Normal,
     });
 
@@ -1416,13 +1415,13 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
     const events = [];
     const committedTurn = await failingStep4Engine.runTurn({
       campaignId: campaign.id,
-      text: 'Narrator: *The wind rattles the shutter.*',
+      text: '@: *The wind rattles the shutter.*',
       emit: (eventItem) => {
         events.push(eventItem);
       },
     });
     assert.equal(committedTurn.userTurn.mode, TurnMode.Narrator);
-    assert.equal(committedTurn.userTurn.rawText, '*The wind rattles the shutter.*');
+    assert.equal(committedTurn.userTurn.rawText, '@: *The wind rattles the shutter.*');
     assert.equal(events.some((item) => item.event === TurnEngine.Settings.Event.Committed), true);
     const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
     assert.equal(warnings.length, 1);
@@ -1433,7 +1432,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       RangeError,
     );
     await assert.rejects(
-      () => engine.runTurn({ campaignId: campaign.id, text: 'Narrator:   ', mode: TurnMode.Normal }),
+      () => engine.runTurn({ campaignId: campaign.id, text: '@:   ', mode: TurnMode.Normal }),
       RangeError,
     );
   });
@@ -1483,7 +1482,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       const events = [];
       const committedTurn = await engine.runTurn({
         campaignId: campaign.id,
-        text: 'Narrator: *The wind rattles the shutter.*',
+        text: '@: *The wind rattles the shutter.*',
         emit: (eventItem) => {
           events.push(eventItem);
         },
@@ -1521,7 +1520,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       campaign,
       characters: [frost, lize],
       preState: campaign.sceneState,
-      userText: TurnEngine.Settings.EncounterFallbackText,
+      turnInput: TurnEngine.Settings.EncounterFallbackText,
       mode: TurnMode.Encounter,
       encounterRoll: {
         triggered: true,
@@ -2032,7 +2031,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       campaign,
       characters: [frost, lize, collette, viola, mirra],
       preState: store.getCampaign(campaign.id).sceneState,
-      userText: 'Everyone chime in.',
+      turnInput: 'Everyone chime in.',
       mode: TurnMode.Normal,
       encounterRoll: {
         triggered: true,
@@ -2121,7 +2120,7 @@ describe('Unknown card values reach requests as unknown', () => {
       characters: [fixture.frost, lize],
       preState: fixture.campaign.sceneState,
       recentTurns: [],
-      userText: 'Hello.',
+      turnInput: 'Hello.',
       mode: TurnMode.Normal,
       encounterRoll: { triggered: false, forced: false, plausibilityRequired: false, targetKind: null, stance: null },
       model: 'openai/gpt-4.1-mini',
@@ -2255,29 +2254,161 @@ describe('Unknown card values reach requests as unknown', () => {
   });
 });
 
-describe('Player narration beat in the player turn', () => {
+describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
+  const AT_SUITE = Object.freeze({
+    LineSeparator: '\n',
+    ParagraphSeparator: '\n\n',
+    EmptyText: '',
+    BlankSpaces: '   ',
+    NarratorName: SpeakerType.label(SpeakerType.Narrator),
+    FrostName: 'Frost',
+    FrostSlug: 'frost',
+    LizeName: 'Lize',
+    LizeSlug: 'lize',
+    ViolaName: 'Viola',
+    ViolaSlug: 'viola',
+    WalkOnSword: 'Bad Guy With Big Sword',
+    SpecOne: '*They fought for hours, with no one gaining the upper hand*',
+    SpecTwo: "Damn, I thought you'd give up by now, bro... *panting*",
+    SpecThree: 'Heh, you wish, you dolt! *swinging*',
+    SpecFour: '*The sun is setting slowly*',
+    SpecFive: '*she wiped the sweat from her brow, looking at the horizon* Where are you, Frost...?',
+    SpecFiveSecretFragment: 'Where are you, Frost...?',
+    LookAtHer: 'I look at her.',
+    LookAtHerAgain: 'I look at her again.',
+    HairBlack: 'Her hair is dyed black.',
+    LizeHairBlack: "Lize's hair is dyed black.",
+    RainFalls: 'Rain falls.',
+    PlainNarratorText: 'Narrator: I speak out loud.',
+    LiteralNarrationTagText: '<narration>Rain falls outside.</narration>',
+    LegacyNarrationValue: 'Her hair is dyed black.',
+    CutAwayUnmarked: 'Cold wind sweeps the yard.',
+    CutAwayExplicitFrost: '@Frost: I keep watch from the ridge.\n@Lize: Where is he?',
+    CutAwayFrostLine: 'I keep watch from the ridge.',
+    CutAwayLizeLine: 'Where is he?',
+    CutAwayLocation: 'Courtyard',
+    CutAwayTime: 'Night',
+    CutAwayOffscreenFrost: 'Away on patrol',
+    CutAwayDirective: 'Lize waits in the yard.',
+    CutAwayThoughtsOne: 'Cold out.',
+    CutAwayThoughtsTwo: 'Where is he?',
+    RegenFrostLine: 'Check the gate.',
+    RegenViolaLine: 'I count the vials.',
+    RegenThoughtsOne: 'Checking.',
+    RegenThoughtsTwo: 'Rechecking.',
+    AllAbsentText: '@Viola: She seals the ledger in secret.',
+    AllAbsentBody: 'She seals the ledger in secret.',
+    AllAbsentThoughts: 'Quiet room.',
+    EncounterThoughts: 'Watch out.',
+    FollowUpText: 'Hold the line.',
+    AwaySuffix: ' (away, not in the scene)',
+    DirectorRuleOneAway: '(away, not in the scene)',
+    DirectorRuleFourText: 'neither CURRENT TURN INPUT nor oocNudge',
+    DirectorRuleTenText: 'When CURRENT TURN INPUT includes Narrator: lines',
+    DirectorGoalReact: 'React',
+    DirectorGoalArrive: 'Arrive',
+    DirectorDirectiveClose: 'Keep it close.',
+    DirectorDirectiveViolaArrives: 'Viola opens the door.',
+    ThoughtThinking: 'Thinking.',
+    ThoughtReady: 'Ready.',
+    ThoughtDuel: 'Focus on the duel.',
+    ThoughtRoundTwo: 'Ready for round two.',
+    ZetaLineOne: 'She looks up.',
+    ZetaLineThree: 'She waits.',
+    ZetaAssistantText: 'Hm.',
+    ZetaRegenCheck: 'Yes.',
+    ScribeFactLine: 'Lize | hair | black, freshly dyed | #1',
+    ScribeHeader: '=== FACTS',
+    BrainNoneReply: '<none/>',
+    BrainModel: 'openai/gpt-4.1-mini',
+    ScribeModel: 'openai/gpt-4.1-mini',
+    NarratorSettle: 'The rain settles against the glass.',
+    NarratorFirelight: 'Steady firelight fills the room.',
+    LizeReply: '*Lize looks up.*\nHm.',
+    LizeReplyAlt: '*Lize nods.*\nYes.',
+    ViolaArrivalReply: '*Viola steps into the room.*\nI heard voices.',
+    ThisTurnOpenTag: '<this_turn>',
+    HistoryOpenTag: '<history>',
+    HistoryCloseTag: '</history>',
+    InputHeader: 'CURRENT TURN INPUT:\n',
+    ModePrefix: 'mode: ',
+    AtColonPrefix: '@: ',
+    AtNarratorPrefix: '@Narrator: ',
+    CardHairRed: 'red',
+    FactBlackDyed: 'black, freshly dyed',
+    BlockRolePlayer: 'Player',
+    BlockRoleNarrator: 'Narrator',
+    BlockRoleCharacter: 'Character',
+    PrivateAwayLine: '*she hides the cipher in her boot*',
+    PrivateAwayFragment: 'hides the cipher in her boot',
+    PrivateScribeFacts: '=== FACTS\nLize | hair | black, freshly dyed | #1\nViola | belonging | hides the cipher in her boot | #1',
+    PrivateSliceSituation: 'Quiet bedroom.',
+    GlossaryTermBelladonna: 'Silver Belladonna',
+    GlossaryDefBelladonna: 'A rare root stored in Viola satchel.',
+    TurnOneShutterLine: 'Check the east shutter.',
+    TurnOneAwayBelladonna: '*she inspects the Silver Belladonna vial*',
+    TurnTwoShutterQuestion: 'Is the shutter latched?',
+    SameTurnFrostLine: 'Hold the door.',
+    SameTurnViolaLine: '*she hurries down the stairs toward Oak Bedroom*',
+    SameTurnViolaFragment: 'hurries down the stairs toward Oak Bedroom',
+    SameTurnViolaThoughts: 'Made it upstairs.',
+    SameTurnScribeFacts: '=== FACTS\nLize | posture | stands by the hearth | #1',
+    IndexZero: 0,
+    IndexOne: 1,
+    IndexTwo: 2,
+    IndexThree: 3,
+    IndexFour: 4,
+    IndexFive: 5,
+    IndexSix: 6,
+    IndexSeven: 7,
+    SeqOne: 1,
+    SeqTwo: 2,
+    SeqThree: 3,
+    SeqFour: 4,
+    BlockCountFive: 5,
+    BeatCountOne: 1,
+    BeatCountTwo: 2,
+    BeatCountThree: 3,
+    BeatCountFour: 4,
+    BeatCountFive: 5,
+    RoundCountTwo: 2,
+    CallCountZero: 0,
+    CallCountThree: 3,
+    ScribeIntervalOne: 1,
+    ScribeIntervalTen: 10,
+    HistoryMaxTen: 10,
+    DefaultReplyReserve: 3000,
+    NewTurnsOne: 1,
+    NewTurnsFour: 4,
+    SceneBeatIndices: Object.freeze([0, 1, 2, 3]),
+    RegenDownstreamIndices: Object.freeze([1, 2, 4, 5]),
+    AllCharactersSeedLimit: 50,
+  });
+
   const directorReply = buildTaggedDirectorPlan({
-    presentSlugs: ['frost', 'lize'],
+    presentSlugs: [AT_SUITE.FrostSlug, AT_SUITE.LizeSlug],
     pacing: Director.Settings.Pacing.FocusedOne,
-    responders: [{ slug: 'lize', beatGoal: 'React', length: Director.Settings.Length.Short }],
-    narratorDirective: 'Keep it close.',
+    responders: [{ slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact, length: Director.Settings.Length.Short }],
+    narratorDirective: AT_SUITE.DirectorDirectiveClose,
   });
 
   /**
-   * @param {{text: string, narration?: string | null, mode?: string, scribeText?: string | null, prepare?: ((fixture: object) => void) | null}} options
-   * @returns {Promise<{fixture: object, result: object, calls: Array<object>, events: Array<{event: string, data: unknown}>}>}
+   * @param {{text: string, mode?: string, scribeText?: string | null, prepare?: ((fixture: object) => void) | null}} options
+   * @returns {Promise<{fixture: object, result: object, calls: Array<{payload: {messages: Array<{content: string}>}}>, events: Array<{event: string, data: unknown}>}>}
    * @throws {TypeError | RangeError | Error}
    */
-  const runTurn = async ({ text, narration = null, mode = TurnMode.Normal, scribeText = null, prepare = null }) => {
-    const fixture = createWorldFixture({ scribeInterval: scribeText === null ? 10 : 1, pedantEnabled: false });
+  const runAtTurn = async ({ text, mode = TurnMode.Normal, scribeText = null, prepare = null }) => {
+    const fixture = createWorldFixture({
+      scribeInterval: scribeText === null ? AT_SUITE.ScribeIntervalTen : AT_SUITE.ScribeIntervalOne,
+      pedantEnabled: false,
+    });
     if (prepare !== null) {
       prepare(fixture);
     }
-    /** @type {Array<{type?: string, text: string}>} */
     const script = [
       { text: directorReply },
-      buildNarratorStreamEntry('The rain settles against the glass.'),
-      buildBrainStreamEntry({ thoughts: 'Thinking.', reply: '*Lize looks up.*\nHm.' }),
+      buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+      buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtThinking, reply: AT_SUITE.LizeReply }),
     ];
     if (scribeText !== null) {
       script.push({ text: scribeText });
@@ -2294,87 +2425,12 @@ describe('Player narration beat in the player turn', () => {
       campaignId: fixture.campaign.id,
       text,
       mode,
-      narration,
       emit: ({ event, data }) => {
         events.push({ event, data });
       },
     });
     return { fixture, result, calls, events };
   };
-
-  /**
-   * @param {object} result
-   * @returns {Array<{speakerType: string, speakerName: string, text: string, seq: number}>}
-   */
-  const userBeats = (result) => {
-    return result.userTurn.beats.map((beat) => ({
-      speakerType: beat.speakerType,
-      speakerName: beat.speakerName,
-      text: beat.text,
-      seq: beat.seq,
-    }));
-  };
-
-  it('stores the narration field as a narrator beat after the player beat with the same witnesses', async () => {
-    const { result } = await runTurn({ text: 'I look at her.', narration: 'Her hair is dyed black.' });
-
-    assert.deepEqual(userBeats(result), [
-      { speakerType: SpeakerType.Player, speakerName: 'Frost', text: 'I look at her.', seq: 1 },
-      { speakerType: SpeakerType.Narrator, speakerName: 'Narrator', text: 'Her hair is dyed black.', seq: 2 },
-    ]);
-    assert.equal(result.userTurn.rawText, 'I look at her.');
-    assert.deepEqual(result.userTurn.beats[1].witnessIds, result.userTurn.beats[0].witnessIds);
-    assert.equal(result.userTurn.beats[1].mindPacket, null);
-  });
-
-  it('reads a typed narration tag as the narration part and keeps it out of the player beat', async () => {
-    const { result } = await runTurn({ text: 'I look at her. <narration>Her hair is dyed black.</narration>' });
-
-    assert.deepEqual(userBeats(result).map((beat) => [beat.speakerType, beat.text]), [
-      [SpeakerType.Player, 'I look at her.'],
-      [SpeakerType.Narrator, 'Her hair is dyed black.'],
-    ]);
-  });
-
-  it('joins a typed tag and the narration field into one narration beat', async () => {
-    const { result } = await runTurn({
-      text: 'I look at her. <narration>Her hair is dyed black.</narration>',
-      narration: 'Her eyes are green.',
-    });
-
-    assert.deepEqual(userBeats(result).map((beat) => [beat.speakerType, beat.text]), [
-      [SpeakerType.Player, 'I look at her.'],
-      [SpeakerType.Narrator, `Her hair is dyed black.${NarrationParts.Settings.Joiner}Her eyes are green.`],
-    ]);
-  });
-
-  it('ignores an empty narration field and an empty tag', async () => {
-    const { result } = await runTurn({ text: 'I look at her. <narration>  </narration>', narration: '   ' });
-
-    assert.deepEqual(userBeats(result).map((beat) => beat.text), ['I look at her.']);
-  });
-
-  it('keeps Narrator mode and the Narrator prefix as one narrator beat', async () => {
-    const prefixed = await runTurn({ text: '*Narrator: Rain falls.*', mode: TurnMode.Normal });
-    assert.equal(prefixed.result.userTurn.mode, TurnMode.Narrator);
-    assert.deepEqual(userBeats(prefixed.result).map((beat) => [beat.speakerType, beat.text]), [
-      [SpeakerType.Narrator, 'Rain falls.*'],
-    ]);
-
-    const moded = await runTurn({ text: 'Rain falls.', mode: TurnMode.Narrator });
-    assert.deepEqual(userBeats(moded.result).map((beat) => [beat.speakerType, beat.text]), [
-      [SpeakerType.Narrator, 'Rain falls.'],
-    ]);
-  });
-
-  it('turns narration typed with no player text into a Narrator turn', async () => {
-    const { result } = await runTurn({ text: '', narration: 'Her hair is dyed black.' });
-
-    assert.equal(result.userTurn.mode, TurnMode.Narrator);
-    assert.deepEqual(userBeats(result).map((beat) => [beat.speakerType, beat.text]), [
-      [SpeakerType.Narrator, 'Her hair is dyed black.'],
-    ]);
-  });
 
   /**
    * @param {object} fixture
@@ -2384,8 +2440,8 @@ describe('Player narration beat in the player turn', () => {
   const regenerationEngine = (fixture) => {
     const { client, calls } = createScriptedClient([
       { text: directorReply },
-      buildNarratorStreamEntry('Steady firelight fills the room.'),
-      buildBrainStreamEntry({ thoughts: 'Ready.', reply: '*Lize nods.*\nYes.' }),
+      buildNarratorStreamEntry(AT_SUITE.NarratorFirelight),
+      buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtReady, reply: AT_SUITE.LizeReplyAlt }),
     ], { store: fixture.store });
     const engine = new TurnEngine({
       store: fixture.store,
@@ -2398,127 +2454,220 @@ describe('Player narration beat in the player turn', () => {
 
   /**
    * @param {Array<{payload: {messages: Array<{content: string}>}}>} calls
-   * @param {string} directorUserText
-   * @param {string} directorNarrationText
+   * @param {string} expectedDirectorBlock
    * @param {string} expectedThisTurn
    * @returns {void}
    * @throws {Error}
    */
-  const assertEveryModelGotThe = (calls, directorUserText, directorNarrationText, expectedThisTurn) => {
-    assert.equal(calls.length, 3);
-    const directorUserContent = calls[0].payload.messages[1].content;
-    assert.equal(directorUserContent.includes(`userText: ${directorUserText}`), true);
-    assert.equal(directorUserContent.includes(`narration: ${directorNarrationText}`), true);
-    for (const downstreamCall of calls.slice(1)) {
-      assert.equal(downstreamCall.payload.messages.map((message) => message.content).join('\n').includes(expectedThisTurn), true);
+  const assertTurnPrompts = (calls, expectedDirectorBlock, expectedThisTurn) => {
+    assert.equal(calls.length, AT_SUITE.CallCountThree);
+    const directorUserContent = calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexOne].content;
+    assert.equal(directorUserContent.includes(expectedDirectorBlock), true);
+    for (const downstreamCall of calls.slice(AT_SUITE.IndexOne)) {
+      const combined = downstreamCall.payload.messages
+        .map((message) => message.content)
+        .join(AT_SUITE.LineSeparator);
+      assert.equal(combined.includes(expectedThisTurn), true);
     }
   };
 
-  it('keeps the player turn as edited, with the narration once, through every regenerate', async () => {
-    const { fixture, result } = await runTurn({ text: 'I look at her.', narration: 'Her hair is dyed black.' });
-    regenerationEngine(fixture).engine.editTurn({
-      campaignId: fixture.campaign.id,
-      turnId: result.userTurn.id,
-      beatId: result.userTurn.beats[0].id,
-      text: 'I look at her again.',
-    });
-    const expected = [
-      [SpeakerType.Player, 'Frost', 'I look at her again.'],
-      [SpeakerType.Narrator, 'Narrator', 'Her hair is dyed black.'],
-    ];
+  it('rejects non-null legacy narration on runTurn and keeps plain Narrator: and <narration> tags as literal player text', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { client, calls } = createScriptedClient([
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtThinking, reply: AT_SUITE.LizeReply }),
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtThinking, reply: AT_SUITE.LizeReply }),
+      ], { store: fixture.store });
+      const engine = new TurnEngine({
+        store: fixture.store,
+        client,
+        scribeService: new ScribeService({ store: fixture.store }),
+        modelCatalog: createContextCatalog(),
+      });
 
-    const savedPlayerTurn = fixture.store.getTurn(fixture.campaign.id, result.userTurn.id);
-    assert.deepEqual(savedPlayerTurn.beats.map((beat) => [beat.speakerType, beat.speakerName, beat.text]), expected);
-    let previousAssistantId = result.assistantTurn.id;
-    for (let round = 0; round < 2; round += 1) {
-      const { engine, calls } = regenerationEngine(fixture);
-      const regenerated = await engine.regenerateLastTurn({ campaignId: fixture.campaign.id });
-
-      assertEveryModelGotThe(
-        calls,
-        'I look at her again.',
-        'Her hair is dyed black.',
-        'Frost: I look at her again.\nNarrator: Her hair is dyed black.',
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: fixture.campaign.id,
+          text: AT_SUITE.LookAtHer,
+          narration: AT_SUITE.LegacyNarrationValue,
+        }),
+        (error) => error instanceof RangeError && error.message === TurnEngine.Settings.NarrationRemovedMessage,
       );
-      assert.deepEqual(fixture.store.getTurn(fixture.campaign.id, result.userTurn.id), savedPlayerTurn);
-      assert.deepEqual(regenerated.userTurn, savedPlayerTurn);
-      assert.notEqual(regenerated.assistantTurn.id, previousAssistantId);
-      previousAssistantId = regenerated.assistantTurn.id;
-      assert.equal(fixture.store.getTurn(fixture.campaign.id, result.assistantTurn.id), null);
-      assert.equal(regenerated.assistantTurn.seq, result.userTurn.seq + 1);
-      assert.equal(regenerated.assistantTurn.beats.some((beat) => beat.text.includes('Yes.')), true);
-      assert.equal(fixture.store.listTurns(fixture.campaign.id, { limit: 50 }).total, 2);
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: fixture.campaign.id,
+          text: AT_SUITE.LookAtHer,
+          narration: AT_SUITE.EmptyText,
+        }),
+        RangeError,
+      );
+      assert.equal(calls.length, AT_SUITE.CallCountZero);
+
+      const plainNarrator = await engine.runTurn({
+        campaignId: fixture.campaign.id,
+        text: AT_SUITE.PlainNarratorText,
+        narration: null,
+        mode: TurnMode.Normal,
+      });
+      assert.equal(plainNarrator.userTurn.mode, TurnMode.Normal);
+      assert.equal(plainNarrator.userTurn.rawText, AT_SUITE.PlainNarratorText);
+      assert.equal(plainNarrator.userTurn.beats.length, AT_SUITE.BeatCountOne);
+      assert.equal(plainNarrator.userTurn.beats[AT_SUITE.IndexZero].speakerType, SpeakerType.Player);
+      assert.equal(plainNarrator.userTurn.beats[AT_SUITE.IndexZero].speakerName, AT_SUITE.FrostName);
+      assert.equal(plainNarrator.userTurn.beats[AT_SUITE.IndexZero].text, AT_SUITE.PlainNarratorText);
+
+      const literalTag = await engine.runTurn({
+        campaignId: fixture.campaign.id,
+        text: AT_SUITE.LiteralNarrationTagText,
+        mode: TurnMode.Normal,
+      });
+      assert.equal(literalTag.userTurn.mode, TurnMode.Normal);
+      assert.equal(literalTag.userTurn.rawText, AT_SUITE.LiteralNarrationTagText);
+      assert.equal(literalTag.userTurn.beats.length, AT_SUITE.BeatCountOne);
+      assert.equal(literalTag.userTurn.beats[AT_SUITE.IndexZero].speakerType, SpeakerType.Player);
+      assert.equal(literalTag.userTurn.beats[AT_SUITE.IndexZero].text, AT_SUITE.LiteralNarrationTagText);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('stores @: and @Narrator: beats with TurnMode.Narrator and keeps rawText verbatim through edit and regenerate', async () => {
+    const rawMixedText = `${AT_SUITE.LookAtHer}${AT_SUITE.LineSeparator}${AT_SUITE.AtColonPrefix}${AT_SUITE.HairBlack}`;
+    const { fixture, result } = await runAtTurn({ text: rawMixedText });
+    try {
+      assert.equal(result.userTurn.mode, TurnMode.Normal);
+      assert.equal(result.userTurn.rawText, rawMixedText);
+      assert.deepEqual(
+        result.userTurn.beats.map((beat) => [beat.speakerType, beat.speakerName, beat.text, beat.seq]),
+        [
+          [SpeakerType.Player, AT_SUITE.FrostName, AT_SUITE.LookAtHer, AT_SUITE.SeqOne],
+          [SpeakerType.Narrator, AT_SUITE.NarratorName, AT_SUITE.HairBlack, AT_SUITE.SeqTwo],
+        ],
+      );
+      assert.deepEqual(
+        result.userTurn.beats[AT_SUITE.IndexOne].witnessIds,
+        result.userTurn.beats[AT_SUITE.IndexZero].witnessIds,
+      );
+      assert.equal(result.userTurn.beats[AT_SUITE.IndexOne].mindPacket, null);
+
+      regenerationEngine(fixture).engine.editTurn({
+        campaignId: fixture.campaign.id,
+        turnId: result.userTurn.id,
+        beatId: result.userTurn.beats[AT_SUITE.IndexZero].id,
+        text: AT_SUITE.LookAtHerAgain,
+      });
+
+      const savedPlayerTurn = fixture.store.getTurn(fixture.campaign.id, result.userTurn.id);
+      assert.deepEqual(
+        savedPlayerTurn.beats.map((beat) => [beat.speakerType, beat.speakerName, beat.text]),
+        [
+          [SpeakerType.Player, AT_SUITE.FrostName, AT_SUITE.LookAtHerAgain],
+          [SpeakerType.Narrator, AT_SUITE.NarratorName, AT_SUITE.HairBlack],
+        ],
+      );
+      let previousAssistantId = result.assistantTurn.id;
+      for (let round = AT_SUITE.IndexZero; round < AT_SUITE.RoundCountTwo; round += 1) {
+        const { engine, calls } = regenerationEngine(fixture);
+        const regenerated = await engine.regenerateLastTurn({ campaignId: fixture.campaign.id });
+
+        assertTurnPrompts(
+          calls,
+          `${AT_SUITE.ModePrefix}${TurnMode.Normal}${AT_SUITE.LineSeparator}${AT_SUITE.FrostName}: ${AT_SUITE.LookAtHerAgain}${AT_SUITE.LineSeparator}${AT_SUITE.NarratorName}: ${AT_SUITE.HairBlack}`,
+          `${AT_SUITE.FrostName}: ${AT_SUITE.LookAtHerAgain}${AT_SUITE.LineSeparator}${AT_SUITE.NarratorName}: ${AT_SUITE.HairBlack}`,
+        );
+        assert.deepEqual(fixture.store.getTurn(fixture.campaign.id, result.userTurn.id), savedPlayerTurn);
+        assert.deepEqual(regenerated.userTurn, savedPlayerTurn);
+        assert.notEqual(regenerated.assistantTurn.id, previousAssistantId);
+        previousAssistantId = regenerated.assistantTurn.id;
+        assert.equal(fixture.store.getTurn(fixture.campaign.id, result.assistantTurn.id), null);
+        assert.equal(regenerated.assistantTurn.seq, result.userTurn.seq + AT_SUITE.SeqOne);
+      }
+
+      const narratorOnly = await runAtTurn({
+        text: `${AT_SUITE.AtNarratorPrefix}${AT_SUITE.RainFalls}`,
+        mode: TurnMode.Normal,
+      });
+      try {
+        assert.equal(narratorOnly.result.userTurn.mode, TurnMode.Narrator);
+        assert.equal(narratorOnly.result.userTurn.rawText, `${AT_SUITE.AtNarratorPrefix}${AT_SUITE.RainFalls}`);
+        assert.deepEqual(
+          narratorOnly.result.userTurn.beats.map((beat) => [beat.speakerType, beat.text]),
+          [[SpeakerType.Narrator, AT_SUITE.RainFalls]],
+        );
+      } finally {
+        narratorOnly.fixture.store.close();
+      }
+    } finally {
+      fixture.store.close();
     }
   });
 
   it('regenerates a Zeta-shaped player turn with several beats and speakers unchanged', async () => {
-    const fixture = createWorldFixture({ scribeInterval: 10, pedantEnabled: false });
-    const { store, campaign, frost, lize } = fixture;
-    const witnessIds = [frost.id, lize.id];
-    const sceneState = { ...campaign.sceneState, presentIds: witnessIds };
-    const imported = store.importTurns(campaign.id, [
-      {
-        role: TurnRole.User,
-        mode: TurnMode.Normal,
-        rawText: 'She looks up.\n\nRain falls.\n\nShe waits.',
-        sceneNumber: 1,
-        witnessIds,
-        sceneStateBefore: sceneState,
-        sceneStateAfter: sceneState,
-        beats: [
-          { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: 'Frost', text: 'She looks up.' },
-          { speakerType: SpeakerType.Narrator, characterId: null, speakerName: 'Narrator', text: 'Rain falls.' },
-          { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: 'Frost', text: 'She waits.' },
-        ],
-      },
-      {
-        role: TurnRole.Assistant,
-        mode: TurnMode.Normal,
-        rawText: 'Hm.',
-        sceneNumber: 1,
-        witnessIds,
-        sceneStateBefore: sceneState,
-        sceneStateAfter: sceneState,
-        beats: [{ speakerType: SpeakerType.Character, characterId: lize.id, speakerName: 'Lize', text: 'Hm.' }],
-      },
-    ]);
-    const saved = /** @type {{beats: Array<object>}} */ (store.getTurn(campaign.id, imported[0].id));
-    const { engine, calls } = regenerationEngine(fixture);
-    const regenerated = await engine.regenerateLastTurn({ campaignId: campaign.id });
-
-    assertEveryModelGotThe(
-      calls,
-      'She looks up.\n\nShe waits.',
-      'Rain falls.',
-      'Frost: She looks up.\nNarrator: Rain falls.\nFrost: She waits.',
-    );
-    assert.deepEqual(store.getTurn(campaign.id, imported[0].id), saved);
-    assert.equal(saved.beats.length, 3);
-    assert.equal(store.getTurn(campaign.id, imported[1].id), null);
-    assert.equal(regenerated.assistantTurn.beats.some((beat) => beat.text.includes('Yes.')), true);
-  });
-
-  it('turns narration alone into one Narrator beat in Normal mode, Narrator mode and with a bare prefix', async () => {
-    for (const [text, mode] of [
-      ['', TurnMode.Normal],
-      ['', TurnMode.Narrator],
-      ['Narrator:', TurnMode.Normal],
-      ['  Narrator:  ', TurnMode.Narrator],
-    ]) {
-      const { result } = await runTurn({ text, mode, narration: 'Her hair is dyed black.' });
-
-      assert.equal(result.userTurn.mode, TurnMode.Narrator, `${mode} ${text}`);
-      assert.deepEqual(userBeats(result).map((beat) => [beat.speakerType, beat.text]), [
-        [SpeakerType.Narrator, 'Her hair is dyed black.'],
+    const fixture = createWorldFixture({ scribeInterval: AT_SUITE.ScribeIntervalTen, pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const witnessIds = [frost.id, lize.id];
+      const sceneState = { ...campaign.sceneState, presentIds: witnessIds };
+      const zetaRawText = [AT_SUITE.ZetaLineOne, AT_SUITE.RainFalls, AT_SUITE.ZetaLineThree].join(
+        AT_SUITE.ParagraphSeparator,
+      );
+      const imported = store.importTurns(campaign.id, [
+        {
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          rawText: zetaRawText,
+          sceneNumber: AT_SUITE.SeqOne,
+          witnessIds,
+          sceneStateBefore: sceneState,
+          sceneStateAfter: sceneState,
+          beats: [
+            { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: AT_SUITE.FrostName, text: AT_SUITE.ZetaLineOne },
+            { speakerType: SpeakerType.Narrator, characterId: null, speakerName: AT_SUITE.NarratorName, text: AT_SUITE.RainFalls },
+            { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: AT_SUITE.FrostName, text: AT_SUITE.ZetaLineThree },
+          ],
+        },
+        {
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: AT_SUITE.ZetaAssistantText,
+          sceneNumber: AT_SUITE.SeqOne,
+          witnessIds,
+          sceneStateBefore: sceneState,
+          sceneStateAfter: sceneState,
+          beats: [{ speakerType: SpeakerType.Character, characterId: lize.id, speakerName: AT_SUITE.LizeName, text: AT_SUITE.ZetaAssistantText }],
+        },
       ]);
+      const saved = store.getTurn(campaign.id, imported[AT_SUITE.IndexZero].id);
+      const { engine, calls } = regenerationEngine(fixture);
+      const regenerated = await engine.regenerateLastTurn({ campaignId: campaign.id });
+
+      const expectedLines = [
+        `${AT_SUITE.FrostName}: ${AT_SUITE.ZetaLineOne}`,
+        `${AT_SUITE.NarratorName}: ${AT_SUITE.RainFalls}`,
+        `${AT_SUITE.FrostName}: ${AT_SUITE.ZetaLineThree}`,
+      ].join(AT_SUITE.LineSeparator);
+      assertTurnPrompts(
+        calls,
+        `${AT_SUITE.ModePrefix}${TurnMode.Normal}${AT_SUITE.LineSeparator}${expectedLines}`,
+        expectedLines,
+      );
+      assert.deepEqual(store.getTurn(campaign.id, imported[AT_SUITE.IndexZero].id), saved);
+      assert.equal(saved.beats.length, AT_SUITE.BeatCountThree);
+      assert.equal(store.getTurn(campaign.id, imported[AT_SUITE.IndexOne].id), null);
+      assert.equal(regenerated.assistantTurn.beats.some((beat) => beat.text.includes(AT_SUITE.ZetaRegenCheck)), true);
+    } finally {
+      fixture.store.close();
     }
   });
 
-  it('decides a fact the Scribe takes from the narration beat: black in force, card red Reported', async () => {
-    const { fixture, events } = await runTurn({
-      text: 'I look at her.',
-      narration: "Lize's hair is dyed black.",
-      scribeText: ['=== FACTS', 'Lize | hair | black, freshly dyed | #1'].join('\n'),
+  it('decides a fact the Scribe takes from an @: narration beat: black in force, card red Reported', async () => {
+    const { fixture, events } = await runAtTurn({
+      text: `${AT_SUITE.LookAtHer}${AT_SUITE.LineSeparator}${AT_SUITE.AtColonPrefix}${AT_SUITE.LizeHairBlack}`,
+      scribeText: [AT_SUITE.ScribeHeader, AT_SUITE.ScribeFactLine].join(AT_SUITE.LineSeparator),
       prepare: ({ store, campaign, frost, lize, viola, collette, mirra, kira, maya }) => {
         const log = ScribeLogCore.create();
         let state = ScribeReplay.run(log, []);
@@ -2535,24 +2684,647 @@ describe('Player narration beat in the player turn', () => {
           subject: lize.scribeSubjectId,
           category: ScribeCategory.Names.Hair,
           target: null,
-          text: 'red',
+          text: AT_SUITE.CardHairRed,
           hidden: false,
           cite: null,
-          position: 0,
+          position: AT_SUITE.IndexZero,
           decided: true,
         });
-        store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: 0, dirty: false });
+        store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: AT_SUITE.IndexZero, dirty: false });
       },
     });
-    assert.deepEqual(events.filter((entry) => entry.event === TurnEngine.Settings.Event.Warning), []);
-    const loaded = new ScribeService({ store: fixture.store }).loadState(fixture.campaign.id);
-    const hair = Object.fromEntries(
-      loaded.state.facts.filter((fact) => fact.category === ScribeCategory.Names.Hair).map((fact) => [fact.text, fact.status]),
-    );
+    try {
+      assert.deepEqual(events.filter((entry) => entry.event === TurnEngine.Settings.Event.Warning), []);
+      const loaded = new ScribeService({ store: fixture.store }).loadState(fixture.campaign.id);
+      const hair = Object.fromEntries(
+        loaded.state.facts.filter((fact) => fact.category === ScribeCategory.Names.Hair).map((fact) => [fact.text, fact.status]),
+      );
 
-    assert.deepEqual(hair, { red: ScribeReplay.Status.Reported, 'black, freshly dyed': ScribeReplay.Status.InForce });
-    const narrationMessage = loaded.messages.find((message) => message.position === 1);
-    assert.deepEqual(narrationMessage.blocks.map((block) => block.role), ['Player', 'Narrator']);
+      assert.deepEqual(hair, {
+        [AT_SUITE.CardHairRed]: ScribeReplay.Status.Reported,
+        [AT_SUITE.FactBlackDyed]: ScribeReplay.Status.InForce,
+      });
+      const narrationMessage = loaded.messages.find((message) => message.position === AT_SUITE.SeqOne);
+      assert.deepEqual(
+        narrationMessage.blocks.map((block) => block.role),
+        [AT_SUITE.BlockRolePlayer, AT_SUITE.BlockRoleNarrator],
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('executes the spec five-line example end-to-end with per-beat witnesses, away isolation, Brain coverage, HistoryWindow, and ScribeIntakeAdapter', async () => {
+    const fixture = createWorldFixture({
+      scribeInterval: AT_SUITE.ScribeIntervalTen,
+      pedantEnabled: false,
+      models: { brainRound: AT_SUITE.BrainModel, scribe: AT_SUITE.ScribeModel },
+    });
+    try {
+      const { store, campaign, frost, lize, viola } = fixture;
+      const fiveLineText = [
+        `${AT_SUITE.AtColonPrefix}${AT_SUITE.SpecOne}`,
+        `@${AT_SUITE.FrostName}: ${AT_SUITE.SpecTwo}`,
+        `@${AT_SUITE.WalkOnSword}: ${AT_SUITE.SpecThree}`,
+        `${AT_SUITE.AtNarratorPrefix}${AT_SUITE.SpecFour}`,
+        `@${AT_SUITE.ViolaName}: ${AT_SUITE.SpecFive}`,
+      ].join(AT_SUITE.LineSeparator);
+
+      const { client, calls } = createScriptedClient([
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtDuel, reply: AT_SUITE.LizeReply }),
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorFirelight),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtRoundTwo, reply: AT_SUITE.LizeReplyAlt }),
+        { text: AT_SUITE.BrainNoneReply },
+        { text: AT_SUITE.BrainNoneReply },
+      ], { store });
+
+      const scribeService = new ScribeService({ store, client });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const firstResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: fiveLineText,
+        mode: TurnMode.Normal,
+      });
+
+      assert.equal(firstResult.userTurn.rawText, fiveLineText);
+      assert.equal(firstResult.userTurn.mode, TurnMode.Normal);
+      assert.equal(firstResult.userTurn.beats.length, AT_SUITE.BeatCountFive);
+      assert.deepEqual(
+        firstResult.userTurn.beats.map((beat) => ({
+          seq: beat.seq,
+          speakerType: beat.speakerType,
+          characterId: beat.characterId,
+          speakerName: beat.speakerName,
+          text: beat.text,
+        })),
+        [
+          {
+            seq: AT_SUITE.SeqOne,
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: AT_SUITE.NarratorName,
+            text: AT_SUITE.SpecOne,
+          },
+          {
+            seq: AT_SUITE.SeqTwo,
+            speakerType: SpeakerType.Player,
+            characterId: frost.id,
+            speakerName: AT_SUITE.FrostName,
+            text: AT_SUITE.SpecTwo,
+          },
+          {
+            seq: AT_SUITE.SeqThree,
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: AT_SUITE.WalkOnSword,
+            text: AT_SUITE.SpecThree,
+          },
+          {
+            seq: AT_SUITE.SeqFour,
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: AT_SUITE.NarratorName,
+            text: AT_SUITE.SpecFour,
+          },
+          {
+            seq: AT_SUITE.BeatCountFive,
+            speakerType: SpeakerType.Character,
+            characterId: viola.id,
+            speakerName: AT_SUITE.ViolaName,
+            text: AT_SUITE.SpecFive,
+          },
+        ],
+      );
+
+      for (const sceneBeatIndex of AT_SUITE.SceneBeatIndices) {
+        assert.deepEqual([...firstResult.userTurn.beats[sceneBeatIndex].witnessIds].sort(), [frost.id, lize.id].sort());
+      }
+      assert.deepEqual(firstResult.userTurn.beats[AT_SUITE.IndexFour].witnessIds, [viola.id]);
+      assert.deepEqual([...firstResult.userTurn.witnessIds].sort(), [frost.id, lize.id, viola.id].sort());
+
+      const directorSystem = calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexZero].content;
+      assert.equal(directorSystem.includes(AT_SUITE.DirectorRuleOneAway), true);
+      assert.equal(directorSystem.includes(AT_SUITE.DirectorRuleFourText), true);
+      assert.equal(directorSystem.includes(AT_SUITE.DirectorRuleTenText), true);
+
+      const directorUser = calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexOne].content;
+      const expectedDirectorInput = [
+        `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Normal}`,
+        `${AT_SUITE.NarratorName}: ${AT_SUITE.SpecOne}`,
+        `${AT_SUITE.FrostName}: ${AT_SUITE.SpecTwo}`,
+        `${AT_SUITE.WalkOnSword}: ${AT_SUITE.SpecThree}`,
+        `${AT_SUITE.NarratorName}: ${AT_SUITE.SpecFour}`,
+        `${AT_SUITE.ViolaName}${AT_SUITE.AwaySuffix}: ${AT_SUITE.SpecFive}`,
+      ].join(AT_SUITE.LineSeparator);
+      assert.equal(directorUser.includes(expectedDirectorInput), true);
+
+      const narratorUser = calls[AT_SUITE.IndexOne].payload.messages[AT_SUITE.IndexOne].content;
+      const lizeBrainUser = calls[AT_SUITE.IndexTwo].payload.messages[AT_SUITE.IndexOne].content;
+      for (const inScenePrompt of [narratorUser, lizeBrainUser]) {
+        assert.equal(inScenePrompt.includes(AT_SUITE.SpecOne), true);
+        assert.equal(inScenePrompt.includes(AT_SUITE.SpecTwo), true);
+        assert.equal(inScenePrompt.includes(AT_SUITE.SpecThree), true);
+        assert.equal(inScenePrompt.includes(AT_SUITE.SpecFour), true);
+        assert.equal(inScenePrompt.includes(AT_SUITE.SpecFiveSecretFragment), false);
+        assert.equal(inScenePrompt.includes(`${AT_SUITE.ViolaName}:`), false);
+      }
+
+      const secondResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: AT_SUITE.FollowUpText,
+        mode: TurnMode.Normal,
+      });
+      assert.equal(secondResult.assistantTurn.seq, AT_SUITE.SeqFour);
+
+      const turnTwoLizePrompt = calls[AT_SUITE.IndexFive].payload.messages[AT_SUITE.IndexOne].content;
+      assert.equal(turnTwoLizePrompt.includes(AT_SUITE.SpecTwo), true);
+      assert.equal(turnTwoLizePrompt.includes(AT_SUITE.SpecFiveSecretFragment), false);
+
+      const frostHistory = HistoryWindow.build({
+        turns: [firstResult.userTurn, firstResult.assistantTurn],
+        characterId: frost.id,
+        maxTurns: AT_SUITE.HistoryMaxTen,
+        budget: RequestBudget.create({
+          contextLength: null,
+          replyReserve: AT_SUITE.DefaultReplyReserve,
+          charsPerToken: RequestBudget.StartingCharsPerToken,
+        }),
+      });
+      assert.equal(frostHistory.text.includes(AT_SUITE.SpecTwo), true);
+      assert.equal(frostHistory.text.includes(AT_SUITE.SpecFiveSecretFragment), false);
+
+      const brainPage = store.listBrainCharacters(campaign.id);
+      const violaCoverage = brainPage.items.find((item) => item.characterId === viola.id);
+      const lizeCoverage = brainPage.items.find((item) => item.characterId === lize.id);
+      assert.equal(violaCoverage.newTurns, AT_SUITE.NewTurnsOne);
+      assert.equal(violaCoverage.covered, true);
+      assert.equal(lizeCoverage.newTurns, AT_SUITE.NewTurnsFour);
+      assert.equal(lizeCoverage.covered, true);
+
+      const modelAvailability = {
+        /**
+         * @returns {null}
+         */
+        blockingMessage() {
+          return null;
+        },
+      };
+      const brainRoundService = new BrainRoundService({
+        store,
+        client,
+        scribeService,
+        modelCatalog: createContextCatalog(),
+        modelAvailability,
+      });
+      await brainRoundService.run({ campaignId: campaign.id, characterIds: [lize.id, viola.id] });
+
+      const lizeRoundPrompt = calls[AT_SUITE.IndexSix].payload.messages[AT_SUITE.IndexOne].content;
+      const violaRoundPrompt = calls[AT_SUITE.IndexSeven].payload.messages[AT_SUITE.IndexOne].content;
+      assert.equal(lizeRoundPrompt.includes(AT_SUITE.SpecTwo), true);
+      assert.equal(lizeRoundPrompt.includes(AT_SUITE.SpecFiveSecretFragment), false);
+      assert.equal(violaRoundPrompt.includes(AT_SUITE.SpecFiveSecretFragment), true);
+      assert.equal(violaRoundPrompt.includes(AT_SUITE.SpecTwo), false);
+
+      const intake = ScribeIntakeAdapter.fromTurns([firstResult.userTurn], {
+        playerCharacterId: frost.id,
+        playerName: frost.name,
+      });
+      assert.equal(intake.messages.length, AT_SUITE.BeatCountOne);
+      assert.equal(intake.messages[AT_SUITE.IndexZero].blocks.length, AT_SUITE.BlockCountFive);
+      for (const sceneBlockIndex of AT_SUITE.SceneBeatIndices) {
+        assert.equal(intake.messages[AT_SUITE.IndexZero].blocks[sceneBlockIndex].witnessIds.includes(viola.id), false);
+      }
+      assert.deepEqual(intake.messages[AT_SUITE.IndexZero].blocks[AT_SUITE.IndexFour].witnessIds, [viola.id]);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('keeps explicit @Frost: as a player beat on Director cut-away while converting unmarked text to TurnMode.Narrator', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const cutAwayDirectorReply = buildTaggedDirectorPlan({
+        sceneChanged: true,
+        location: AT_SUITE.CutAwayLocation,
+        timeLabel: AT_SUITE.CutAwayTime,
+        sceneType: SceneType.Public,
+        userInputKind: Director.Settings.InputKind.NarratorDirection,
+        presentSlugs: [AT_SUITE.LizeSlug],
+        offscreenNotes: { [AT_SUITE.FrostSlug]: AT_SUITE.CutAwayOffscreenFrost },
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact, length: Director.Settings.Length.Short }],
+        narratorDirective: AT_SUITE.CutAwayDirective,
+      });
+      const { client } = createScriptedClient([
+        { text: cutAwayDirectorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.CutAwayThoughtsOne, reply: AT_SUITE.LizeReply }),
+        { text: cutAwayDirectorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorFirelight),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.CutAwayThoughtsTwo, reply: AT_SUITE.LizeReplyAlt }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const unmarkedCutAway = await engine.runTurn({
+        campaignId: campaign.id,
+        text: AT_SUITE.CutAwayUnmarked,
+        mode: TurnMode.Normal,
+      });
+      assert.equal(unmarkedCutAway.userTurn.mode, TurnMode.Narrator);
+      assert.equal(unmarkedCutAway.assistantTurn.mode, TurnMode.Narrator);
+      assert.equal(unmarkedCutAway.userTurn.beats.length, AT_SUITE.BeatCountOne);
+      assert.equal(unmarkedCutAway.userTurn.beats[AT_SUITE.IndexZero].speakerType, SpeakerType.Narrator);
+      assert.equal(unmarkedCutAway.userTurn.beats[AT_SUITE.IndexZero].characterId, null);
+      assert.equal(unmarkedCutAway.userTurn.beats[AT_SUITE.IndexZero].speakerName, AT_SUITE.NarratorName);
+      assert.equal(unmarkedCutAway.userTurn.witnessIds.includes(frost.id), false);
+      assert.deepEqual(unmarkedCutAway.userTurn.witnessIds, [lize.id]);
+
+      const explicitCutAway = await engine.runTurn({
+        campaignId: campaign.id,
+        text: AT_SUITE.CutAwayExplicitFrost,
+        mode: TurnMode.Normal,
+      });
+      assert.equal(explicitCutAway.userTurn.mode, TurnMode.Normal);
+      assert.equal(explicitCutAway.assistantTurn.mode, TurnMode.Normal);
+      assert.equal(explicitCutAway.userTurn.beats.length, AT_SUITE.BeatCountTwo);
+      assert.equal(explicitCutAway.userTurn.beats[AT_SUITE.IndexZero].speakerType, SpeakerType.Player);
+      assert.equal(explicitCutAway.userTurn.beats[AT_SUITE.IndexZero].characterId, frost.id);
+      assert.equal(explicitCutAway.userTurn.beats[AT_SUITE.IndexZero].speakerName, AT_SUITE.FrostName);
+      assert.equal(explicitCutAway.userTurn.beats[AT_SUITE.IndexZero].text, AT_SUITE.CutAwayFrostLine);
+      assert.equal(explicitCutAway.userTurn.beats[AT_SUITE.IndexOne].speakerType, SpeakerType.Character);
+      assert.equal(explicitCutAway.userTurn.beats[AT_SUITE.IndexOne].characterId, lize.id);
+      assert.equal(explicitCutAway.userTurn.beats[AT_SUITE.IndexOne].text, AT_SUITE.CutAwayLizeLine);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('regenerates a multi-beat turn with an absent beat using identical Director turnInput and excluding the absent beat from in-scene prompts', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, viola } = fixture;
+      const mixedText = `@${AT_SUITE.FrostName}: ${AT_SUITE.RegenFrostLine}${AT_SUITE.LineSeparator}@${AT_SUITE.ViolaName}: ${AT_SUITE.RegenViolaLine}`;
+      const { client, calls } = createScriptedClient([
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.RegenThoughtsOne, reply: AT_SUITE.LizeReply }),
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorFirelight),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.RegenThoughtsTwo, reply: AT_SUITE.LizeReplyAlt }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const initialResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: mixedText,
+        mode: TurnMode.Normal,
+      });
+      const regenResult = await engine.regenerateLastTurn({ campaignId: campaign.id });
+
+      const expectedDirectorBlock = [
+        `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Normal}`,
+        `${AT_SUITE.FrostName}: ${AT_SUITE.RegenFrostLine}`,
+        `${AT_SUITE.ViolaName}${AT_SUITE.AwaySuffix}: ${AT_SUITE.RegenViolaLine}`,
+      ].join(AT_SUITE.LineSeparator);
+      assert.equal(calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexOne].content.includes(expectedDirectorBlock), true);
+      assert.equal(calls[AT_SUITE.IndexThree].payload.messages[AT_SUITE.IndexOne].content.includes(expectedDirectorBlock), true);
+
+      for (const downstreamIndex of AT_SUITE.RegenDownstreamIndices) {
+        const promptContent = calls[downstreamIndex].payload.messages[AT_SUITE.IndexOne].content;
+        assert.equal(promptContent.includes(AT_SUITE.RegenFrostLine), true);
+        assert.equal(promptContent.includes(AT_SUITE.RegenViolaLine), false);
+      }
+
+      assert.deepEqual(regenResult.userTurn, initialResult.userTurn);
+      assert.deepEqual(regenResult.userTurn.beats[AT_SUITE.IndexOne].witnessIds, [viola.id]);
+      assert.deepEqual([...regenResult.userTurn.beats[AT_SUITE.IndexZero].witnessIds].sort(), [frost.id, lize.id].sort());
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('completes an all-absent-beat turn cleanly without crashing or leaking to in-scene replies', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, viola } = fixture;
+      const { client, calls } = createScriptedClient([
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.AllAbsentThoughts, reply: AT_SUITE.LizeReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: AT_SUITE.AllAbsentText,
+        mode: TurnMode.Normal,
+      });
+
+      assert.equal(result.userTurn.rawText, AT_SUITE.AllAbsentText);
+      assert.equal(result.userTurn.beats.length, AT_SUITE.BeatCountOne);
+      assert.equal(result.userTurn.beats[AT_SUITE.IndexZero].speakerType, SpeakerType.Character);
+      assert.equal(result.userTurn.beats[AT_SUITE.IndexZero].characterId, viola.id);
+      assert.equal(result.userTurn.beats[AT_SUITE.IndexZero].text, AT_SUITE.AllAbsentBody);
+      assert.deepEqual(result.userTurn.beats[AT_SUITE.IndexZero].witnessIds, [viola.id]);
+      assert.deepEqual(result.userTurn.witnessIds, [viola.id]);
+
+      const expectedDirectorBlock = `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Normal}${AT_SUITE.LineSeparator}${AT_SUITE.ViolaName}${AT_SUITE.AwaySuffix}: ${AT_SUITE.AllAbsentBody}`;
+      assert.equal(calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexOne].content.includes(expectedDirectorBlock), true);
+
+      const narratorUserPrompt = calls[AT_SUITE.IndexOne].payload.messages[AT_SUITE.IndexOne].content;
+      const lizeUserPrompt = calls[AT_SUITE.IndexTwo].payload.messages[AT_SUITE.IndexOne].content;
+      assert.equal(narratorUserPrompt.includes(AT_SUITE.ThisTurnOpenTag), false);
+      assert.equal(narratorUserPrompt.includes(AT_SUITE.AllAbsentBody), false);
+      assert.equal(lizeUserPrompt.includes(AT_SUITE.AllAbsentBody), false);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('synthesizes EncounterFallbackText on blank Encounter mode turns', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const { client, calls } = createScriptedClient([
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.EncounterThoughts, reply: AT_SUITE.LizeReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: AT_SUITE.BlankSpaces,
+        mode: TurnMode.Encounter,
+      });
+
+      assert.equal(result.userTurn.mode, TurnMode.Encounter);
+      assert.equal(result.userTurn.rawText, TurnEngine.Settings.EncounterFallbackText);
+      assert.equal(result.userTurn.beats.length, AT_SUITE.BeatCountOne);
+      assert.equal(result.userTurn.beats[AT_SUITE.IndexZero].speakerType, SpeakerType.Player);
+      assert.equal(result.userTurn.beats[AT_SUITE.IndexZero].characterId, frost.id);
+      assert.equal(result.userTurn.beats[AT_SUITE.IndexZero].text, TurnEngine.Settings.EncounterFallbackText);
+
+      const expectedDirectorBlock = `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Encounter}${AT_SUITE.LineSeparator}${AT_SUITE.FrostName}: ${TurnEngine.Settings.EncounterFallbackText}`;
+      assert.equal(calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexOne].content.includes(expectedDirectorBlock), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('isolates private-scene Scribe memory and StorySlice views in both directions for away beats', async () => {
+    const fixture = createWorldFixture({ scribeInterval: AT_SUITE.ScribeIntervalOne, pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, viola } = fixture;
+      const log = ScribeLogCore.create();
+      let initialState = ScribeReplay.run(log, []);
+      for (const character of [frost, lize, viola]) {
+        ScribeLogCore.syncCharacterSubject(log, initialState, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+        });
+        initialState = ScribeReplay.run(log, []);
+      }
+      store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: AT_SUITE.IndexZero, dirty: false });
+
+      const { client, calls } = createScriptedClient([
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtThinking, reply: AT_SUITE.LizeReply }),
+        { text: AT_SUITE.PrivateScribeFacts },
+      ], { store });
+
+      const scribeService = new ScribeService({ store, client });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const mixedInput = `${AT_SUITE.AtColonPrefix}${AT_SUITE.LizeHairBlack}${AT_SUITE.LineSeparator}@${AT_SUITE.ViolaName}: ${AT_SUITE.PrivateAwayLine}`;
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: mixedInput,
+        mode: TurnMode.Normal,
+      });
+
+      const scribePrompt = calls[AT_SUITE.IndexThree].payload.messages[AT_SUITE.IndexOne].content;
+      assert.equal(scribePrompt.includes(AT_SUITE.LizeHairBlack), true);
+      assert.equal(scribePrompt.includes(AT_SUITE.PrivateAwayFragment), false);
+
+      const loaded = scribeService.loadState(campaign.id);
+      const sceneAtOne = ScribeKnowledge.sceneAt(loaded.state, AT_SUITE.SeqOne);
+      assert.notEqual(sceneAtOne, null);
+      const presentSubjectsAtOne = sceneAtOne.present
+        .filter((entry) => ScribeKnowledge.within(entry, AT_SUITE.SeqOne))
+        .map((entry) => entry.subject);
+      assert.equal(presentSubjectsAtOne.includes(frost.scribeSubjectId), true);
+      assert.equal(presentSubjectsAtOne.includes(lize.scribeSubjectId), true);
+      assert.equal(presentSubjectsAtOne.includes(viola.scribeSubjectId), false);
+
+      assert.equal(loaded.messages[AT_SUITE.IndexZero].text.includes(AT_SUITE.LizeHairBlack), true);
+      assert.equal(loaded.messages[AT_SUITE.IndexZero].text.includes(AT_SUITE.PrivateAwayFragment), false);
+
+      const sliceBudget = RequestBudget.create({
+        contextLength: null,
+        replyReserve: AT_SUITE.DefaultReplyReserve,
+        charsPerToken: RequestBudget.StartingCharsPerToken,
+      });
+      const sliceScene = {
+        location: campaign.sceneState.location,
+        day: campaign.sceneState.day,
+        timeLabel: campaign.sceneState.timeLabel,
+        sceneType: campaign.sceneState.sceneType,
+        situation: AT_SUITE.PrivateSliceSituation,
+      };
+      const violaSlice = StorySlice.build({
+        state: loaded.state,
+        viewer: { omniscient: false, subjectId: viola.scribeSubjectId, characterId: viola.id },
+        scene: sliceScene,
+        presentSubjectIds: [frost.scribeSubjectId, lize.scribeSubjectId],
+        budget: sliceBudget,
+      });
+      const lizeSlice = StorySlice.build({
+        state: loaded.state,
+        viewer: { omniscient: false, subjectId: lize.scribeSubjectId, characterId: lize.id },
+        scene: sliceScene,
+        presentSubjectIds: [frost.scribeSubjectId, lize.scribeSubjectId],
+        budget: sliceBudget,
+      });
+
+      assert.equal(violaSlice.text.includes(AT_SUITE.FactBlackDyed), false);
+      assert.equal(lizeSlice.text.includes(AT_SUITE.PrivateAwayFragment), false);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('omits prior away beats from Turn 2 Narrator <history> and Director glossaryHaystack while labeling them in Director RECENT TURNS', async () => {
+    const fixture = createWorldFixture({ scribeInterval: AT_SUITE.ScribeIntervalTen, pedantEnabled: false });
+    try {
+      const { store, campaign } = fixture;
+      store.createGlossaryEntry(campaign.id, {
+        term: AT_SUITE.GlossaryTermBelladonna,
+        aliases: [],
+        definition: AT_SUITE.GlossaryDefBelladonna,
+        alwaysActive: false,
+      });
+
+      const { client, calls } = createScriptedClient([
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtThinking, reply: AT_SUITE.LizeReply }),
+        { text: directorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorFirelight),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtReady, reply: AT_SUITE.LizeReplyAlt }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: `@${AT_SUITE.FrostName}: ${AT_SUITE.TurnOneShutterLine}${AT_SUITE.LineSeparator}@${AT_SUITE.ViolaName}: ${AT_SUITE.TurnOneAwayBelladonna}`,
+        mode: TurnMode.Normal,
+      });
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: AT_SUITE.TurnTwoShutterQuestion,
+        mode: TurnMode.Normal,
+      });
+
+      const turnTwoDirectorPrompt = calls[AT_SUITE.IndexThree].payload.messages[AT_SUITE.IndexOne].content;
+      assert.equal(
+        turnTwoDirectorPrompt.includes(`${AT_SUITE.ViolaName}${AT_SUITE.AwaySuffix}: ${AT_SUITE.TurnOneAwayBelladonna}`),
+        true,
+      );
+      assert.equal(turnTwoDirectorPrompt.includes(AT_SUITE.GlossaryDefBelladonna), false);
+
+      const turnTwoNarratorPrompt = calls[AT_SUITE.IndexFour].payload.messages[AT_SUITE.IndexOne].content;
+      const historyStart = turnTwoNarratorPrompt.indexOf(AT_SUITE.HistoryOpenTag);
+      const historyEnd = turnTwoNarratorPrompt.indexOf(AT_SUITE.HistoryCloseTag);
+      assert.notEqual(historyStart, -AT_SUITE.SeqOne);
+      assert.notEqual(historyEnd, -AT_SUITE.SeqOne);
+      const historyBody = turnTwoNarratorPrompt.slice(historyStart, historyEnd);
+      assert.equal(historyBody.includes(AT_SUITE.TurnOneShutterLine), true);
+      assert.equal(historyBody.includes(AT_SUITE.TurnOneAwayBelladonna), false);
+      assert.equal(turnTwoNarratorPrompt.includes(AT_SUITE.GlossaryDefBelladonna), false);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('keeps Viola away beat isolated to [viola.id] even when Director moves Viola into the scene on the same turn', async () => {
+    const fixture = createWorldFixture({ scribeInterval: AT_SUITE.ScribeIntervalOne, pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, viola } = fixture;
+      const log = ScribeLogCore.create();
+      let initialState = ScribeReplay.run(log, []);
+      for (const character of [frost, lize, viola]) {
+        ScribeLogCore.syncCharacterSubject(log, initialState, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+        });
+        initialState = ScribeReplay.run(log, []);
+      }
+      store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: AT_SUITE.IndexZero, dirty: false });
+
+      const arrivalDirectorReply = buildTaggedDirectorPlan({
+        presentSlugs: [AT_SUITE.FrostSlug, AT_SUITE.LizeSlug, AT_SUITE.ViolaSlug],
+        pacing: Director.Settings.Pacing.GroupBanter,
+        responders: [
+          { slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact, length: Director.Settings.Length.Short },
+          { slug: AT_SUITE.ViolaSlug, beatGoal: AT_SUITE.DirectorGoalArrive, length: Director.Settings.Length.Short },
+        ],
+        narratorDirective: AT_SUITE.DirectorDirectiveViolaArrives,
+      });
+      const { client, calls } = createScriptedClient([
+        { text: arrivalDirectorReply },
+        buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.ThoughtThinking, reply: AT_SUITE.LizeReply }),
+        buildBrainStreamEntry({ thoughts: AT_SUITE.SameTurnViolaThoughts, reply: AT_SUITE.ViolaArrivalReply }),
+        { text: AT_SUITE.SameTurnScribeFacts },
+      ], { store });
+
+      const scribeService = new ScribeService({ store, client });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: `@${AT_SUITE.FrostName}: ${AT_SUITE.SameTurnFrostLine}${AT_SUITE.LineSeparator}@${AT_SUITE.ViolaName}: ${AT_SUITE.SameTurnViolaLine}`,
+        mode: TurnMode.Normal,
+      });
+
+      assert.deepEqual(
+        [...result.userTurn.beats[AT_SUITE.IndexZero].witnessIds].sort(),
+        [frost.id, lize.id].sort(),
+      );
+      assert.deepEqual(result.userTurn.beats[AT_SUITE.IndexOne].witnessIds, [viola.id]);
+
+      for (const downstreamIndex of [AT_SUITE.IndexOne, AT_SUITE.IndexTwo, AT_SUITE.IndexThree]) {
+        const prompt = calls[downstreamIndex].payload.messages[AT_SUITE.IndexOne].content;
+        assert.equal(prompt.includes(AT_SUITE.SameTurnViolaFragment), false);
+      }
+
+      const loaded = scribeService.loadState(campaign.id);
+      const sceneAtOne = ScribeKnowledge.sceneAt(loaded.state, AT_SUITE.SeqOne);
+      const presentAtOne = sceneAtOne.present
+        .filter((entry) => ScribeKnowledge.within(entry, AT_SUITE.SeqOne))
+        .map((entry) => entry.subject);
+      const presentAtTwo = sceneAtOne.present
+        .filter((entry) => ScribeKnowledge.within(entry, AT_SUITE.SeqTwo))
+        .map((entry) => entry.subject);
+      assert.equal(presentAtOne.includes(viola.scribeSubjectId), false);
+      assert.equal(presentAtTwo.includes(viola.scribeSubjectId), true);
+    } finally {
+      fixture.store.close();
+    }
   });
 });
 
@@ -4981,8 +5753,7 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
         characters: extraOptions.characters ?? [frost, lize, viola, collette],
         preState: extraOptions.preState ?? campaign.sceneState,
         recentTurns: extraOptions.recentTurns ?? [],
-        userText: extraOptions.userText ?? 'Hello.',
-        narrationText: extraOptions.narrationText ?? null,
+        turnInput: extraOptions.turnInput ?? 'Hello.',
         mode: extraOptions.mode ?? TurnMode.Normal,
         encounterRoll: extraOptions.encounterRoll ?? {
           triggered: false,
@@ -5107,7 +5878,7 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
     assert.equal(twoStyles.result.plan.style, SceneStyle.Explicit);
   });
 
-  it('drops oldest RECENT TURNS whole when budget is tight and rejects bad budget or narrationText', async () => {
+  it('drops oldest RECENT TURNS whole when budget is tight and rejects bad budget or turnInput', async () => {
     const fixture = createWorldFixture();
     const { store, campaign, frost, lize } = fixture;
     const { client: probeClient, calls: probeCalls } = createScriptedClient([{ text: '<style>none</style>' }], { store });
@@ -5116,7 +5887,7 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
       characters: [frost, lize],
       preState: campaign.sceneState,
       recentTurns: [],
-      userText: 'Probe',
+      turnInput: 'Probe',
       mode: TurnMode.Normal,
       encounterRoll: { triggered: false, forced: false, plausibilityRequired: false, targetKind: null, stance: null },
       model: 'openai/gpt-4.1-mini',
@@ -5151,7 +5922,7 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
       fixture,
       characters: [frost, lize],
       recentTurns: turns,
-      userText: 'Probe',
+      turnInput: 'Probe',
       budget: tightBudget,
     });
     const sentUserPrompt = budgeted.calls[0].payload.messages[1].content;
@@ -5168,13 +5939,13 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
       campaign,
       characters: [frost, lize],
       preState: campaign.sceneState,
-      userText: 'Hi',
+      turnInput: 'Hi',
       mode: TurnMode.Normal,
       encounterRoll: { triggered: false, forced: false, plausibilityRequired: false, targetKind: null, stance: null },
       model: 'openai/gpt-4.1-mini',
       client: badClient,
     };
-    await assert.rejects(() => Director.planTurn({ ...baseCall, narrationText: 5 }), TypeError);
+    await assert.rejects(() => Director.planTurn({ ...baseCall, turnInput: 5 }), TypeError);
     await assert.rejects(() => Director.planTurn({ ...baseCall, budget: {} }), TypeError);
     await assert.rejects(
       () => Director.planTurn({
@@ -5241,22 +6012,45 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
     }
   });
 
-  it('passes player narrationText cleanly from TurnEngine to Director, Narrator, and CharacterBrain on both Send and Regenerate', async () => {
-    const fixture = createWorldFixture({ scribeInterval: 10, pedantEnabled: false });
+  it('passes @: multi-beat turnInput cleanly from TurnEngine to Director, Narrator, and CharacterBrain on both Send and Regenerate', async () => {
+    const TURN_INPUT_SUITE = Object.freeze({
+      FrostSlug: 'frost',
+      LizeSlug: 'lize',
+      GoalReact: 'React',
+      DirectiveSteady: 'Keep steady.',
+      NarrationDark: 'The room goes dark.',
+      NarrationDarkAgain: 'The room darkens once more.',
+      ThoughtOkay: 'Okay.',
+      ThoughtReady: 'Ready.',
+      ReplyUnderstood: 'Understood.',
+      ReplyUnderstoodAgain: 'Understood again.',
+      TurnText: 'I step forward.\n@: The lantern goes out.',
+      ExpectedDirectorBlock: 'mode: normal\nFrost: I step forward.\nNarrator: The lantern goes out.',
+      ExpectedThisTurn: 'Frost: I step forward.\nNarrator: The lantern goes out.',
+      LegacyUserTextKey: 'userText:',
+      LegacyNarrationKey: 'narration:',
+      ScribeIntervalTen: 10,
+      SendDirectorIndex: 0,
+      RegenDirectorIndex: 3,
+      MessageRoleUserIndex: 1,
+      DownstreamIndices: Object.freeze([1, 2, 4, 5]),
+    });
+
+    const fixture = createWorldFixture({ scribeInterval: TURN_INPUT_SUITE.ScribeIntervalTen, pedantEnabled: false });
     const { store, campaign } = fixture;
     const directorResponse = buildTaggedDirectorPlan({
-      presentSlugs: ['frost', 'lize'],
+      presentSlugs: [TURN_INPUT_SUITE.FrostSlug, TURN_INPUT_SUITE.LizeSlug],
       pacing: Director.Settings.Pacing.FocusedOne,
-      responders: [{ slug: 'lize', beatGoal: 'React', length: Director.Settings.Length.Short }],
-      narratorDirective: 'Keep steady.',
+      responders: [{ slug: TURN_INPUT_SUITE.LizeSlug, beatGoal: TURN_INPUT_SUITE.GoalReact, length: Director.Settings.Length.Short }],
+      narratorDirective: TURN_INPUT_SUITE.DirectiveSteady,
     });
     const { client, calls } = createScriptedClient([
       { text: directorResponse },
-      buildNarratorStreamEntry('The room goes dark.'),
-      buildBrainStreamEntry({ thoughts: 'Okay.', reply: 'Understood.' }),
+      buildNarratorStreamEntry(TURN_INPUT_SUITE.NarrationDark),
+      buildBrainStreamEntry({ thoughts: TURN_INPUT_SUITE.ThoughtOkay, reply: TURN_INPUT_SUITE.ReplyUnderstood }),
       { text: directorResponse },
-      buildNarratorStreamEntry('The room darkens once more.'),
-      buildBrainStreamEntry({ thoughts: 'Ready.', reply: 'Understood again.' }),
+      buildNarratorStreamEntry(TURN_INPUT_SUITE.NarrationDarkAgain),
+      buildBrainStreamEntry({ thoughts: TURN_INPUT_SUITE.ThoughtReady, reply: TURN_INPUT_SUITE.ReplyUnderstoodAgain }),
     ], { store });
 
     const engine = new TurnEngine({
@@ -5267,19 +6061,24 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
     });
     await engine.runTurn({
       campaignId: campaign.id,
-      text: 'I step forward.',
-      narration: 'The lantern goes out.',
+      text: TURN_INPUT_SUITE.TurnText,
       mode: TurnMode.Normal,
     });
     await engine.regenerateLastTurn({ campaignId: campaign.id });
 
-    const sendDirectorPrompt = calls[0].payload.messages[1].content;
-    const regenDirectorPrompt = calls[3].payload.messages[1].content;
-    assert.equal(sendDirectorPrompt.includes('userText: I step forward.\nnarration: The lantern goes out.'), true);
-    assert.equal(regenDirectorPrompt.includes('userText: I step forward.\nnarration: The lantern goes out.'), true);
-    const expectedThisTurn = 'Frost: I step forward.\nNarrator: The lantern goes out.';
-    for (const downstreamIndex of [1, 2, 4, 5]) {
-      assert.equal(calls[downstreamIndex].payload.messages[1].content.includes(expectedThisTurn), true);
+    const sendDirectorPrompt = calls[TURN_INPUT_SUITE.SendDirectorIndex].payload.messages[TURN_INPUT_SUITE.MessageRoleUserIndex].content;
+    const regenDirectorPrompt = calls[TURN_INPUT_SUITE.RegenDirectorIndex].payload.messages[TURN_INPUT_SUITE.MessageRoleUserIndex].content;
+    assert.equal(sendDirectorPrompt.includes(TURN_INPUT_SUITE.ExpectedDirectorBlock), true);
+    assert.equal(regenDirectorPrompt.includes(TURN_INPUT_SUITE.ExpectedDirectorBlock), true);
+    assert.equal(sendDirectorPrompt.includes(TURN_INPUT_SUITE.LegacyUserTextKey), false);
+    assert.equal(sendDirectorPrompt.includes(TURN_INPUT_SUITE.LegacyNarrationKey), false);
+    for (const downstreamIndex of TURN_INPUT_SUITE.DownstreamIndices) {
+      assert.equal(
+        calls[downstreamIndex].payload.messages[TURN_INPUT_SUITE.MessageRoleUserIndex].content.includes(
+          TURN_INPUT_SUITE.ExpectedThisTurn,
+        ),
+        true,
+      );
     }
     store.close();
   });

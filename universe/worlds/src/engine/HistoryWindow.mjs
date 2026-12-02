@@ -1,6 +1,13 @@
+import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
 
 export const HistoryWindow = Object.freeze({
+  AwayBeatMode: Object.freeze({
+    Raw: 'raw',
+    Omit: 'omit',
+    Label: 'label',
+  }),
+
   Settings: Object.freeze({
     LineSeparator: '\n',
     SpeakerSeparator: ': ',
@@ -14,7 +21,7 @@ export const HistoryWindow = Object.freeze({
   }),
 
   /**
-   * @param {{turns: ReadonlyArray<object>, characterId?: string | null, maxTurns: number, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includeSceneHeaders?: boolean}} [options]
+   * @param {{turns: ReadonlyArray<object>, characterId?: string | null, maxTurns: number, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includeSceneHeaders?: boolean, awayBeatMode?: string}} [options]
    * @returns {Readonly<{text: string, tokens: number, turnCount: number}>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -35,6 +42,7 @@ export const HistoryWindow = Object.freeze({
       budget,
       usedTokens = 0,
       includeSceneHeaders = false,
+      awayBeatMode = HistoryWindow.AwayBeatMode.Raw,
     } = options;
 
     if (!Array.isArray(turns)) {
@@ -82,6 +90,12 @@ export const HistoryWindow = Object.freeze({
     if (typeof includeSceneHeaders !== 'boolean') {
       throw new TypeError('includeSceneHeaders must be a boolean.');
     }
+    if (typeof awayBeatMode !== 'string') {
+      throw new TypeError('awayBeatMode must be a string.');
+    }
+    if (!Object.values(HistoryWindow.AwayBeatMode).includes(awayBeatMode)) {
+      throw new RangeError(`Unknown HistoryWindow.AwayBeatMode: ${awayBeatMode}`);
+    }
 
     let candidateTurns;
     if (trimmedCharacterId !== null) {
@@ -105,7 +119,7 @@ export const HistoryWindow = Object.freeze({
       const nonEmptyTurns = [];
       for (const turn of sortedTurns) {
         const rawBeats = Array.isArray(turn.beats) ? turn.beats : [];
-        const cleanBeats = rawBeats
+        const sortedValidBeats = rawBeats
           .filter((beat) => {
             return (
               beat !== null &&
@@ -115,11 +129,20 @@ export const HistoryWindow = Object.freeze({
               typeof beat.text === 'string'
             );
           })
-          .sort((leftBeat, rightBeat) => (leftBeat.seq ?? 0) - (rightBeat.seq ?? 0))
-          .map((beat) => ({
-            speakerName: beat.speakerName,
+          .sort((leftBeat, rightBeat) => (leftBeat.seq ?? 0) - (rightBeat.seq ?? 0));
+        const filteredBeats = awayBeatMode === HistoryWindow.AwayBeatMode.Omit
+          ? sortedValidBeats.filter((beat) => !PlayerMessageReader.isAwayStoredBeat(turn, beat))
+          : sortedValidBeats;
+        const cleanBeats = filteredBeats.map((beat) => {
+          const isAway = awayBeatMode === HistoryWindow.AwayBeatMode.Label &&
+            PlayerMessageReader.isAwayStoredBeat(turn, beat);
+          return {
+            speakerName: isAway
+              ? `${beat.speakerName}${PlayerMessageReader.Settings.AwayDirectorSuffix}`
+              : beat.speakerName,
             text: beat.text,
-          }));
+          };
+        });
         if (cleanBeats.length > 0) {
           const hasSceneStateAfter =
             turn.sceneStateAfter !== undefined &&

@@ -1,7 +1,7 @@
   import fs from 'node:fs';
 import { WorldsConfig } from '../config.mjs';
 import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
-import { NarrationParts } from '../engine/NarrationParts.mjs';
+import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { CardFiling } from '../scribe/CardFiling.mjs';
 import { ScribeAnalyzer } from '../scribe/ScribeAnalyzer.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
@@ -245,6 +245,21 @@ export class Router {
       InvalidModelOverride: 'modelOverride must be a string or null.',
       MethodNotAllowed: 'Method not allowed.',
     }),
+  });
+  static #Turn = Object.freeze({
+    Segment: 'turns',
+    PreviewSegment: 'preview',
+    PreviewKeys: Object.freeze(['text']),
+    CreateKeys: Object.freeze(['text', 'mode', 'oocNudge']),
+    NarrationKey: 'narration',
+    NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
+    PreviewLabel: 'turn preview',
+    TurnLabel: 'turn',
+    MethodPost: 'POST',
+    MethodNotAllowed: 'Method not allowed.',
+    TextTypeError: 'text must be a string.',
+    OocNudgeTypeError: 'oocNudge must be null or a string.',
+    EmptyText: '',
   });
 
   #config;
@@ -1660,38 +1675,28 @@ export class Router {
             this.#sendJson(response, 200, this.#store.listTurns(campaignId, { limit, beforeSeq }));
             return;
           }
-          if (method === 'POST') {
+          if (method === Router.#Turn.MethodPost) {
             const campaign = this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
-            this.#assertAllowedKeys(body, ['text', 'mode', 'oocNudge', 'narration'], 'turn');
+            if (Object.hasOwn(body, Router.#Turn.NarrationKey)) {
+              throw this.#createHttpError(400, Router.#Turn.NarrationRemovedMessage);
+            }
+            this.#assertAllowedKeys(body, Router.#Turn.CreateKeys, Router.#Turn.TurnLabel);
 
             const mode = body.mode === undefined ? TurnMode.Normal : body.mode;
             TurnMode.label(mode);
-            const rawText = body.text === undefined && mode === TurnMode.Encounter ? '' : body.text;
+            const rawText = body.text === undefined && mode === TurnMode.Encounter
+              ? Router.#Turn.EmptyText
+              : body.text;
             if (typeof rawText !== 'string') {
-              throw this.#createHttpError(400, 'text must be a string.');
+              throw this.#createHttpError(400, Router.#Turn.TextTypeError);
             }
             const oocNudge = body.oocNudge === undefined ? null : body.oocNudge;
             if (oocNudge !== null && typeof oocNudge !== 'string') {
-              throw this.#createHttpError(400, 'oocNudge must be null or a string.');
+              throw this.#createHttpError(400, Router.#Turn.OocNudgeTypeError);
             }
-            const narration = body.narration === undefined ? null : body.narration;
-            if (narration !== null && typeof narration !== 'string') {
-              throw this.#createHttpError(400, 'narration must be null or a string.');
-            }
-            const parts = NarrationParts.split(rawText, narration);
-            const narratorPrefixPattern = /^[\s*_]*narrator:\s*/i;
-            const hasNarratorPrefix = narratorPrefixPattern.test(parts.text);
-            const effectiveMode = hasNarratorPrefix ? TurnMode.Narrator : mode;
-            const strippedText = hasNarratorPrefix
-              ? parts.text.replace(narratorPrefixPattern, '').trim()
-              : parts.text;
-            if (
-              (effectiveMode === TurnMode.Normal || effectiveMode === TurnMode.Narrator) &&
-              strippedText.length === 0 &&
-              parts.narration.length === 0
-            ) {
-              throw this.#createHttpError(400, 'Turn text must not be empty.');
+            if (!(mode === TurnMode.Encounter && rawText.trim().length === 0)) {
+              this.#readCampaignPlayerMessage(campaign, rawText, mode);
             }
 
             const profile = CampaignTypeProfile.for(campaign.campaignType);
@@ -1706,7 +1711,6 @@ export class Router {
                 return await this.#turnEngine.runTurn({
                   campaignId,
                   text: rawText,
-                  narration,
                   mode,
                   oocNudge,
                   signal,
@@ -1716,7 +1720,29 @@ export class Router {
             });
             return;
           }
-          this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          this.#sendJson(response, 405, { error: Router.#Turn.MethodNotAllowed });
+          return;
+        }
+
+        if (
+          segments.length === 5 &&
+          segments[3] === Router.#Turn.Segment &&
+          segments[4] === Router.#Turn.PreviewSegment
+        ) {
+          if (method !== Router.#Turn.MethodPost) {
+            this.#sendJson(response, 405, { error: Router.#Turn.MethodNotAllowed });
+            return;
+          }
+          const campaign = this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request);
+          this.#assertAllowedKeys(body, Router.#Turn.PreviewKeys, Router.#Turn.PreviewLabel);
+          if (typeof body.text !== 'string') {
+            throw this.#createHttpError(400, Router.#Turn.TextTypeError);
+          }
+          const preview = PlayerMessageReader.formatPreview(
+            this.#readCampaignPlayerMessage(campaign, body.text, TurnMode.Normal),
+          );
+          this.#sendJson(response, 200, preview);
           return;
         }
 
@@ -2508,6 +2534,32 @@ export class Router {
       player,
       cast,
     };
+  }
+
+  /**
+   * @param {object} campaign
+   * @param {string} text
+   * @param {string} mode
+   * @returns {Readonly<{mode: string, beats: ReadonlyArray<Readonly<{kind: string, speakerType: string, characterId: string | null, speakerName: string, text: string, explicit: boolean}>>}>}
+   * @throws {TypeError | RangeError}
+   */
+  #readCampaignPlayerMessage(campaign, text, mode) {
+    const characters = this.#scribeService.listAllCharacters(campaign.id);
+    const player = campaign.playerCharacterId
+      ? (characters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null)
+      : null;
+    const activeEncounterNpcs = CampaignTypeProfile.for(campaign.campaignType).usesEncounterNpcs
+      ? this.#store.listAllEncounterNpcs(campaign.id).filter((npc) => npc.active === true)
+      : [];
+    return PlayerMessageReader.read({
+      text,
+      player,
+      cast: characters,
+      presentIds: campaign.sceneState.presentIds,
+      remoteIds: campaign.sceneState.remoteIds,
+      activeEncounterNpcs,
+      mode,
+    });
   }
 
   /**

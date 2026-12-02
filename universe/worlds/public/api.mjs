@@ -836,14 +836,28 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{text: string, mode?: 'normal' | 'narrator' | 'encounter', oocNudge?: string | null, narration?: string | null}} payload
+   * @param {string} text
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{mode: 'normal' | 'narrator' | 'encounter', beats: Array<{kind: string, speakerName: string, characterId: string | null, text: string}>}>}
+   * @throws {Error}
+   */
+  async previewTurn(campaignId, text, { signal = null } = {}) {
+    return await this.#requestJson('POST', `/api/campaigns/${encodeURIComponent(campaignId)}/turns/preview`, {
+      body: { text },
+      signal,
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{text: string, mode?: 'normal' | 'narrator' | 'encounter', oocNudge?: string | null}} payload
    * @param {{onEvent: (payload: {event: string, data: unknown}) => void | Promise<void>, signal?: AbortSignal | null}} options
    * @returns {Promise<void>}
    * @throws {Error}
    */
-  async runTurn(campaignId, { text, mode = 'normal', oocNudge = null, narration = null }, { onEvent, signal = null } = {}) {
+  async runTurn(campaignId, { text, mode = 'normal', oocNudge = null }, { onEvent, signal = null } = {}) {
     await this.#openSse('POST', `/api/campaigns/${encodeURIComponent(campaignId)}/turns`, {
-      body: { text, mode, oocNudge, narration },
+      body: { text, mode, oocNudge },
       onEvent,
       signal,
     });

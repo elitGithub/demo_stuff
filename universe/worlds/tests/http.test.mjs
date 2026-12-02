@@ -12,7 +12,9 @@ import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { WorldsConfig } from '../src/config.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { Director } from '../src/engine/Director.mjs';
+import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
+import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { RateLimiter } from '../src/http/RateLimiter.mjs';
 import { Router } from '../src/http/Router.mjs';
@@ -3589,8 +3591,126 @@ describe('Model availability over HTTP', () => {
   });
 });
 
-describe('Player narration over HTTP', () => {
+describe('At-lines turn preview and multi-beat HTTP flow', () => {
   const cleanups = [];
+
+  const AT_HTTP = Object.freeze({
+    ApiKey: 'sk-at-lines-key',
+    CampaignTitle: 'At Lines Chronicle',
+    MissingCampaignId: 'missing-campaign-id',
+    Models: Object.freeze({
+      director: 'openrouter/dir',
+      composer: 'openrouter/comp',
+      main: 'openrouter/main',
+      recurring: 'openrouter/rec',
+      scribe: 'openrouter/scribe',
+      brainRound: 'openrouter/brain',
+    }),
+    DeadModel: 'dead/director',
+    Location: 'Harbor Inn',
+    DayOne: 1,
+    TimeEvening: 'Evening',
+    GoalAnswer: 'Answer.',
+    NarratorDirectiveQuiet: 'Keep it quiet.',
+    NarratorLanterns: 'Lanterns swing.',
+    ThoughtsToken: 'x',
+    LizeReply: '*Lize nods.*\nYes.',
+    FrostSlug: 'frost',
+    FrostName: 'Frost',
+    LizeSlug: 'lize',
+    LizeName: 'Lize',
+    ViolaSlug: 'viola',
+    ViolaName: 'Viola',
+    AlaricSlug: 'alaric',
+    AlaricName: 'Alaric',
+    AldenSlug: 'alden',
+    AldenName: 'Alden',
+    AliasAl: 'Al',
+    SoloTitle: 'Solo At Lines',
+    MsWilliamsHandle: 'ms-williams',
+    MsWilliamsName: 'Ms Williams',
+    MsWilliamsDesc: 'Stern clerk.',
+    MsWilliamsHook: 'Counters coins.',
+    MsWilliamsLine: 'Hands up.',
+    GrimHandle: 'grim',
+    GrimName: 'Grim',
+    GrimDesc: 'Retired guard.',
+    GrimHook: 'Left earlier.',
+    GrimLine: 'Wait.',
+    SpecOne: 'Rain hammers the shuttered windows of the inn.',
+    SpecTwo: 'I bolt the heavy oak door.',
+    SpecThree: 'Step away from the ledger!',
+    SpecFour: 'Steel scrapes across timber.',
+    SpecFive: 'Meanwhile, I slip the key into my cloak pocket.',
+    SpecFiveSecret: 'slip the key into my cloak pocket',
+    WalkOnSword: 'Bad Guy With Big Sword',
+    FollowUpText: 'Is the back latch holding?',
+    RainFalls: 'Rain falls.',
+    ThunderRolls: 'Thunder rolls.',
+    PlainNarrator: 'Narrator: hello',
+    LiteralTag: '<narration>x</narration>',
+    NarrationRemovedFragment: '@:',
+    LegacyNarrationValues: Object.freeze(['x', '', null, 5]),
+    BlankText: '   ',
+    BlankAtLine: '@:   ',
+    AmbiguousPrompt: '@Al: Hello.',
+    SimpleHi: 'Hi',
+    UnknownFieldValue: 'x',
+    BadPreviewNumber: 5,
+    EmptyText: '',
+    LineSeparator: '\n',
+    AtPrefix: '@',
+    AtColonPrefix: '@: ',
+    AtNarratorPrefix: '@Narrator: ',
+    SpeakerColonSpace: ': ',
+    NarratorSpeakerName: SpeakerType.label(SpeakerType.Narrator),
+    BrainNoneReply: '<none/>',
+    TurnsSegment: 'turns',
+    PreviewSegment: 'preview',
+    BrainSegment: 'brain',
+    CharactersSegment: 'characters',
+    RoundsSegment: 'rounds',
+    CampaignsPrefix: '/api/campaigns/',
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    ContentTypeJson: 'application/json',
+    HeaderOrigin: 'origin',
+    HeaderCsrf: 'x-worlds-csrf',
+    HeaderContentType: 'content-type',
+    EventCommitted: 'committed',
+    EventDone: 'done',
+    EventError: 'error',
+    StatusOk: 200,
+    StatusBadRequest: 400,
+    StatusForbidden: 403,
+    StatusNotFound: 404,
+    StatusMethodNotAllowed: 405,
+    StatusConflict: 409,
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    IndexZero: 0,
+    IndexOne: 1,
+    IndexTwo: 2,
+    IndexThree: 3,
+    IndexFour: 4,
+    IndexFive: 5,
+    IndexSix: 6,
+    LlmLimitThirty: 30,
+    ApiLimitHundredTwenty: 120,
+    ThirtyOneCalls: 31,
+    SeqOne: 1,
+    SeqTwo: 2,
+    SeqThree: 3,
+    SeqFour: 4,
+    SeqFive: 5,
+    SceneBeatIndices: Object.freeze([0, 1, 2, 3]),
+    FinishReasonStop: 'stop',
+    DefaultUsage: Object.freeze({ prompt_tokens: 50, completion_tokens: 25, cost: 0.0005 }),
+  });
 
   after(async () => {
     for (const cleanupFn of cleanups) {
@@ -3599,43 +3719,41 @@ describe('Player narration over HTTP', () => {
   });
 
   const directorReply = buildTaggedDirectorReply({
-    location: 'Harbor Inn',
-    day: 1,
-    timeLabel: 'Evening',
+    location: AT_HTTP.Location,
+    day: AT_HTTP.DayOne,
+    timeLabel: AT_HTTP.TimeEvening,
     sceneType: SceneType.Private,
-    presentSlugs: ['frost', 'lize'],
+    presentSlugs: [AT_HTTP.FrostSlug, AT_HTTP.LizeSlug],
     pacing: Director.Settings.Pacing.FocusedOne,
-    responders: [{ slug: 'lize', beatGoal: 'Answer.', length: Director.Settings.Length.Short }],
-    narratorDirective: 'Keep it quiet.',
+    responders: [{ slug: AT_HTTP.LizeSlug, beatGoal: AT_HTTP.GoalAnswer, length: Director.Settings.Length.Short }],
+    narratorDirective: AT_HTTP.NarratorDirectiveQuiet,
   });
 
   /**
    * @param {number} turnCount
-   * @returns {Promise<{started: object, headers: object, campaign: object}>}
+   * @param {{extraHandlers?: Array<object | ((context: object) => Promise<Response> | Response)>, catalogOptions?: object | null, rateLimiter?: RateLimiter | null, setupWorld?: ((context: {store: SqliteStore, campaign: object, frost: object, lize: object, viola: object}) => void) | null}} [options]
+   * @returns {Promise<{store: SqliteStore, started: {url: string, port: number, csrfToken: string}, headers: Record<string, string>, campaign: object, frost: object, lize: object, viola: object, calls: Array<{payload: object}>, fakeCatalog: object}>}
    * @throws {Error}
    */
-  const boot = async (turnCount) => {
-    const env = createTempEnvironment({ envApiKey: 'sk-narration-key' });
+  const boot = async (
+    turnCount,
+    { extraHandlers = [], catalogOptions = null, rateLimiter = null, setupWorld = null } = {},
+  ) => {
+    const env = createTempEnvironment({ envApiKey: AT_HTTP.ApiKey });
     const store = new SqliteStore(env.config.dbPath);
     store.updateSettings({
-      models: {
-        director: 'openrouter/dir',
-        composer: 'openrouter/comp',
-        main: 'openrouter/main',
-        recurring: 'openrouter/rec',
-        scribe: 'openrouter/scribe',
-      },
-      scribeInterval: 0,
+      models: { ...AT_HTTP.Models },
+      scribeInterval: AT_HTTP.Zero,
       pedantEnabled: false,
     });
     const campaign = store.createCampaign({
-      title: 'Narration',
+      title: AT_HTTP.CampaignTitle,
       sceneState: {
-        sceneNumber: 1,
-        day: 1,
-        timeLabel: 'Evening',
-        location: 'Harbor Inn',
-        sceneType: 'private',
+        sceneNumber: AT_HTTP.One,
+        day: AT_HTTP.DayOne,
+        timeLabel: AT_HTTP.TimeEvening,
+        location: AT_HTTP.Location,
+        sceneType: SceneType.Private,
         presentIds: [],
         remoteIds: [],
         offscreenNotes: {},
@@ -3643,44 +3761,61 @@ describe('Player narration over HTTP', () => {
       },
     });
     const frost = store.createCharacter(campaign.id, {
-      slug: 'frost',
-      name: 'Frost',
+      slug: AT_HTTP.FrostSlug,
+      name: AT_HTTP.FrostName,
       isPlayer: true,
       tier: CharacterTier.Main,
       avatarToken: AvatarToken.Slate,
     });
     const lize = store.createCharacter(campaign.id, {
-      slug: 'lize',
-      name: 'Lize',
+      slug: AT_HTTP.LizeSlug,
+      name: AT_HTTP.LizeName,
       tier: CharacterTier.Main,
       avatarToken: AvatarToken.Rose,
     });
-    store.updateCampaign(campaign.id, {
+    const viola = store.createCharacter(campaign.id, {
+      slug: AT_HTTP.ViolaSlug,
+      name: AT_HTTP.ViolaName,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Plum,
+    });
+    const updatedCampaign = store.updateCampaign(campaign.id, {
       playerCharacterId: frost.id,
       sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
     });
+    if (setupWorld !== null) {
+      setupWorld({ store, campaign: updatedCampaign, frost, lize, viola });
+    }
     const script = [];
-    for (let turn = 0; turn < turnCount; turn += 1) {
+    for (let turnIndex = AT_HTTP.Zero; turnIndex < turnCount; turnIndex += AT_HTTP.One) {
       script.push(
         { text: directorReply },
-        { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText('Lanterns swing.') },
+        { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText(AT_HTTP.NarratorLanterns) },
         {
           type: STREAM_HANDLER_TYPE,
           text: buildBrainTaggedText({
-            thoughts: 'x',
-            reply: '*Lize nods.*\nYes.',
+            thoughts: AT_HTTP.ThoughtsToken,
+            reply: AT_HTTP.LizeReply,
             next: CharacterBrain.Settings.NextNone,
           }),
         },
       );
     }
+    script.push(...extraHandlers);
     const { client, calls } = createScriptedOpenRouterClient(script, { store });
-    const server = await WorldsServer.create({
+    const fakeCatalog = catalogOptions === null
+      ? createFakeModelCatalog()
+      : createFakeModelCatalog(catalogOptions);
+    const serverOptions = {
       config: env.config,
       store,
       client,
-      modelCatalog: createFakeModelCatalog().catalog,
-    });
+      modelCatalog: fakeCatalog.catalog,
+    };
+    if (rateLimiter !== null) {
+      serverOptions.rateLimiter = rateLimiter;
+    }
+    const server = await WorldsServer.create(serverOptions);
     const started = await server.start();
     cleanups.push(async () => {
       await server.stop();
@@ -3688,77 +3823,456 @@ describe('Player narration over HTTP', () => {
       fs.rmSync(env.tempRoot, { recursive: true, force: true });
     });
     const headers = {
-      origin: started.url,
-      'x-worlds-csrf': started.csrfToken,
-      'content-type': 'application/json',
+      [AT_HTTP.HeaderOrigin]: started.url,
+      [AT_HTTP.HeaderCsrf]: started.csrfToken,
+      [AT_HTTP.HeaderContentType]: AT_HTTP.ContentTypeJson,
     };
-    return { started, headers, campaign, calls };
+    return { store, started, headers, campaign: updatedCampaign, frost, lize, viola, calls, fakeCatalog };
   };
 
   /**
-   * @param {{started: object, headers: object, campaign: object}} context
+   * @param {{started: {url: string}, headers: Record<string, string>, campaign: {id: string}}} context
+   * @param {string} suffixPath
    * @param {object} body
+   * @param {{campaignId?: string, headers?: Record<string, string>, method?: string}} [options]
    * @returns {Promise<Response>}
    * @throws {Error}
    */
-  const post = (context, body) => {
-    return fetch(`${context.started.url}/api/campaigns/${context.campaign.id}/turns`, {
-      method: 'POST',
-      headers: context.headers,
-      body: JSON.stringify(body),
-    });
+  const sendCampaignRequest = (
+    context,
+    suffixPath,
+    body,
+    { campaignId = context.campaign.id, headers = context.headers, method = AT_HTTP.MethodPost } = {},
+  ) => {
+    const requestInit = { method, headers };
+    if (method !== AT_HTTP.MethodGet) {
+      requestInit.body = JSON.stringify(body);
+    }
+    return fetch(`${context.started.url}${AT_HTTP.CampaignsPrefix}${campaignId}/${suffixPath}`, requestInit);
   };
 
-  it('accepts the narration key and returns the narration beat in the committed player turn', async () => {
-    const context = await boot(2);
+  it('executes the spec five-line example across preview, WorldsApi, turns, follow-up history, and brain coverage', async () => {
+    const context = await boot(AT_HTTP.Two, {
+      extraHandlers: [{ text: AT_HTTP.BrainNoneReply }],
+    });
+    const fiveLineText = [
+      `${AT_HTTP.AtColonPrefix}${AT_HTTP.SpecOne}`,
+      `${AT_HTTP.AtPrefix}${AT_HTTP.FrostName}${AT_HTTP.SpeakerColonSpace}${AT_HTTP.SpecTwo}`,
+      `${AT_HTTP.AtPrefix}${AT_HTTP.WalkOnSword}${AT_HTTP.SpeakerColonSpace}${AT_HTTP.SpecThree}`,
+      `${AT_HTTP.AtNarratorPrefix}${AT_HTTP.SpecFour}`,
+      `${AT_HTTP.AtPrefix}${AT_HTTP.ViolaName}${AT_HTTP.SpeakerColonSpace}${AT_HTTP.SpecFive}`,
+    ].join(AT_HTTP.LineSeparator);
 
-    const fieldRes = await post(context, { text: 'I look at her.', mode: TurnMode.Normal, narration: 'Her hair is dyed black.' });
-    assert.equal(fieldRes.status, 200);
-    const fieldEvents = await readAllSseEvents(fieldRes);
-    const committed = fieldEvents.find((item) => item.event === 'committed');
-    assert.deepEqual(committed.data.userTurn.beats.map((beat) => [beat.seq, beat.speakerType, beat.text]), [
-      [1, SpeakerType.Player, 'I look at her.'],
-      [2, SpeakerType.Narrator, 'Her hair is dyed black.'],
-    ]);
-    assert.equal(context.calls[1].payload.messages[1].content.includes('Narrator: Her hair is dyed black.'), true);
-    assert.equal(context.calls[2].payload.messages[1].content.includes('Narrator: Her hair is dyed black.'), true);
+    const expectedPreview = {
+      mode: TurnMode.Normal,
+      beats: [
+        {
+          kind: PlayerBeatKind.Narration,
+          speakerName: AT_HTTP.NarratorSpeakerName,
+          characterId: null,
+          text: AT_HTTP.SpecOne,
+        },
+        {
+          kind: PlayerBeatKind.Player,
+          speakerName: AT_HTTP.FrostName,
+          characterId: context.frost.id,
+          text: AT_HTTP.SpecTwo,
+        },
+        {
+          kind: PlayerBeatKind.WalkOn,
+          speakerName: AT_HTTP.WalkOnSword,
+          characterId: null,
+          text: AT_HTTP.SpecThree,
+        },
+        {
+          kind: PlayerBeatKind.Narration,
+          speakerName: AT_HTTP.NarratorSpeakerName,
+          characterId: null,
+          text: AT_HTTP.SpecFour,
+        },
+        {
+          kind: PlayerBeatKind.Absent,
+          speakerName: AT_HTTP.ViolaName,
+          characterId: context.viola.id,
+          text: AT_HTTP.SpecFive,
+        },
+      ],
+    };
 
-    const tagRes = await post(context, { text: 'Again. <narration>Her eyes are green.</narration>' });
-    assert.equal(tagRes.status, 200);
-    const tagCommitted = (await readAllSseEvents(tagRes)).find((item) => item.event === 'committed');
-    assert.deepEqual(tagCommitted.data.userTurn.beats.map((beat) => [beat.speakerType, beat.text]), [
-      [SpeakerType.Player, 'Again.'],
-      [SpeakerType.Narrator, 'Her eyes are green.'],
-    ]);
-  });
+    const previewResponse = await sendCampaignRequest(
+      context,
+      `${AT_HTTP.TurnsSegment}/${AT_HTTP.PreviewSegment}`,
+      { text: fiveLineText },
+    );
+    assert.equal(previewResponse.status, AT_HTTP.StatusOk);
+    assert.deepEqual(await previewResponse.json(), expectedPreview);
 
-  it('commits narration alone as one Narrator beat in Normal mode, Narrator mode and with a bare prefix', async () => {
-    const context = await boot(3);
+    const api = new WorldsApi({
+      baseUrl: context.started.url,
+      csrfToken: context.started.csrfToken,
+      /**
+       * @param {string | URL | Request} requestUrl
+       * @param {RequestInit} requestInit
+       * @returns {Promise<Response>}
+       * @throws {Error}
+       */
+      fetchImpl: async (requestUrl, requestInit) => {
+        return await globalThis.fetch(requestUrl, {
+          ...requestInit,
+          headers: { ...requestInit.headers, [AT_HTTP.HeaderOrigin]: context.started.url },
+        });
+      },
+    });
+    const apiPreview = await api.previewTurn(context.campaign.id, fiveLineText);
+    assert.deepEqual(apiPreview, expectedPreview);
 
-    for (const body of [
-      { text: '', narration: 'Her hair is dyed black.' },
-      { text: '', mode: TurnMode.Narrator, narration: 'Her hair is dyed black.' },
-      { text: 'Narrator:', narration: 'Her hair is dyed black.' },
-    ]) {
-      const response = await post(context, body);
-      assert.equal(response.status, 200);
-      const events = await readAllSseEvents(response);
-      assert.equal(events.some((item) => item.event === 'error'), false, JSON.stringify(body));
-      const committed = events.find((item) => item.event === 'committed');
-      assert.equal(committed.data.userTurn.mode, TurnMode.Narrator);
-      assert.deepEqual(committed.data.userTurn.beats.map((beat) => [beat.speakerType, beat.text]), [
-        ['narrator', 'Her hair is dyed black.'],
-      ]);
+    const turnOneResponse = await sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+      text: fiveLineText,
+      mode: TurnMode.Normal,
+    });
+    assert.equal(turnOneResponse.status, AT_HTTP.StatusOk);
+    const turnOneEvents = await readAllSseEvents(turnOneResponse);
+    assert.equal(turnOneEvents.some((eventItem) => eventItem.event === AT_HTTP.EventError), false);
+    const committedOne = turnOneEvents.find((eventItem) => eventItem.event === AT_HTTP.EventCommitted);
+    const userTurn = committedOne.data.userTurn;
+
+    assert.equal(userTurn.rawText, fiveLineText);
+    assert.equal(userTurn.mode, TurnMode.Normal);
+    assert.equal(userTurn.beats.length, AT_HTTP.Five);
+    assert.deepEqual(
+      userTurn.beats.map((beat) => [beat.seq, beat.speakerType, beat.characterId, beat.speakerName, beat.text]),
+      [
+        [AT_HTTP.SeqOne, SpeakerType.Narrator, null, AT_HTTP.NarratorSpeakerName, AT_HTTP.SpecOne],
+        [AT_HTTP.SeqTwo, SpeakerType.Player, context.frost.id, AT_HTTP.FrostName, AT_HTTP.SpecTwo],
+        [AT_HTTP.SeqThree, SpeakerType.Character, null, AT_HTTP.WalkOnSword, AT_HTTP.SpecThree],
+        [AT_HTTP.SeqFour, SpeakerType.Narrator, null, AT_HTTP.NarratorSpeakerName, AT_HTTP.SpecFour],
+        [AT_HTTP.SeqFive, SpeakerType.Character, context.viola.id, AT_HTTP.ViolaName, AT_HTTP.SpecFive],
+      ],
+    );
+    const sceneWitnessIds = [context.frost.id, context.lize.id].sort();
+    for (const sceneBeatIndex of AT_HTTP.SceneBeatIndices) {
+      assert.deepEqual([...userTurn.beats[sceneBeatIndex].witnessIds].sort(), sceneWitnessIds);
     }
+    assert.deepEqual(userTurn.beats[AT_HTTP.IndexFour].witnessIds, [context.viola.id]);
+    assert.deepEqual(
+      [...userTurn.witnessIds].sort(),
+      [context.frost.id, context.lize.id, context.viola.id].sort(),
+    );
+
+    const turnTwoResponse = await sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+      text: AT_HTTP.FollowUpText,
+      mode: TurnMode.Normal,
+    });
+    assert.equal(turnTwoResponse.status, AT_HTTP.StatusOk);
+    const turnTwoEvents = await readAllSseEvents(turnTwoResponse);
+    assert.equal(turnTwoEvents.at(-AT_HTTP.One).event, AT_HTTP.EventDone);
+
+    const followUpLizePrompt = context.calls[AT_HTTP.IndexFive].payload.messages[AT_HTTP.IndexOne].content;
+    assert.equal(followUpLizePrompt.includes(AT_HTTP.SpecTwo), true);
+    assert.equal(followUpLizePrompt.includes(AT_HTTP.SpecFiveSecret), false);
+    assert.equal(followUpLizePrompt.includes(`${AT_HTTP.ViolaName}${AT_HTTP.SpeakerColonSpace}`), false);
+
+    const brainRoundResponse = await sendCampaignRequest(
+      context,
+      `${AT_HTTP.BrainSegment}/${AT_HTTP.RoundsSegment}`,
+      { characterIds: [context.lize.id] },
+    );
+    assert.equal(brainRoundResponse.status, AT_HTTP.StatusOk);
+    const brainRoundEvents = await readAllSseEvents(brainRoundResponse);
+    assert.equal(brainRoundEvents.at(-AT_HTTP.One).event, BrainRoundEvent.Done);
+
+    const lizeBrainRoundPrompt = context.calls[AT_HTTP.IndexSix].payload.messages[AT_HTTP.IndexOne].content;
+    assert.equal(lizeBrainRoundPrompt.includes(AT_HTTP.SpecTwo), true);
+    assert.equal(lizeBrainRoundPrompt.includes(AT_HTTP.SpecFiveSecret), false);
+
+    const brainCharsResponse = await sendCampaignRequest(
+      context,
+      `${AT_HTTP.BrainSegment}/${AT_HTTP.CharactersSegment}`,
+      {},
+      { method: AT_HTTP.MethodGet },
+    );
+    assert.equal(brainCharsResponse.status, AT_HTTP.StatusOk);
+    const brainCharsPayload = await brainCharsResponse.json();
+    const violaCoverage = brainCharsPayload.items.find((item) => item.characterId === context.viola.id);
+    assert.equal(violaCoverage.newTurns, AT_HTTP.One);
+    assert.equal(violaCoverage.covered, true);
   });
 
-  it('refuses a non-string narration, an unknown key, and a turn with no text and no narration', async () => {
-    const context = await boot(0);
+  it('enforces preview guards, skips idle lock and model checks, uses Api bucket, and handles solo NPCs', async () => {
+    let releaseDirectorGate;
+    const directorGate = new Promise((resolve) => {
+      releaseDirectorGate = resolve;
+    });
+    let signalDirectorStarted;
+    const directorStarted = new Promise((resolve) => {
+      signalDirectorStarted = resolve;
+    });
+    const deadCatalogOptions = {
+      modelIds: [
+        AT_HTTP.Models.director,
+        AT_HTTP.Models.composer,
+        AT_HTTP.Models.main,
+        AT_HTTP.Models.recurring,
+        AT_HTTP.Models.scribe,
+        AT_HTTP.DeadModel,
+      ],
+      /**
+       * @param {string} modelId
+       * @returns {Response}
+       */
+      answerProvider: (modelId) => {
+        if (modelId === AT_HTTP.DeadModel) {
+          return new Response(JSON.stringify({ data: { endpoints: [] } }), { status: AT_HTTP.StatusOk });
+        }
+        return new Response(
+          JSON.stringify({ data: { endpoints: [{ name: AT_HTTP.Location }] } }),
+          { status: AT_HTTP.StatusOk },
+        );
+      },
+    };
+    const context = await boot(AT_HTTP.Zero, {
+      catalogOptions: deadCatalogOptions,
+      rateLimiter: new RateLimiter({
+        llmLimit: AT_HTTP.LlmLimitThirty,
+        apiLimit: AT_HTTP.ApiLimitHundredTwenty,
+      }),
+      setupWorld: ({ store, campaign }) => {
+        store.createCharacter(campaign.id, {
+          slug: AT_HTTP.AlaricSlug,
+          name: AT_HTTP.AlaricName,
+          aliases: [AT_HTTP.AliasAl],
+          tier: CharacterTier.Main,
+          avatarToken: AvatarToken.Amber,
+        });
+        store.createCharacter(campaign.id, {
+          slug: AT_HTTP.AldenSlug,
+          name: AT_HTTP.AldenName,
+          aliases: [AT_HTTP.AliasAl],
+          tier: CharacterTier.Main,
+          avatarToken: AvatarToken.Teal,
+        });
+      },
+      extraHandlers: [
+        async () => {
+          signalDirectorStarted();
+          await directorGate;
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { content: directorReply }, finish_reason: AT_HTTP.FinishReasonStop }],
+              usage: AT_HTTP.DefaultUsage,
+            }),
+            { status: AT_HTTP.StatusOk, headers: { [AT_HTTP.HeaderContentType]: AT_HTTP.ContentTypeJson } },
+          );
+        },
+        { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText(AT_HTTP.NarratorLanterns) },
+        {
+          type: STREAM_HANDLER_TYPE,
+          text: buildBrainTaggedText({
+            thoughts: AT_HTTP.ThoughtsToken,
+            reply: AT_HTTP.LizeReply,
+            next: CharacterBrain.Settings.NextNone,
+          }),
+        },
+      ],
+    });
+    await context.fakeCatalog.catalog.listModels();
 
-    assert.equal((await post(context, { text: 'Hi', narration: 5 })).status, 400);
-    assert.equal((await post(context, { text: 'Hi', narrations: 'x' })).status, 400);
-    assert.equal((await post(context, { text: '   ', narration: '   ' })).status, 400);
-    assert.equal((await post(context, { text: '<narration> </narration>' })).status, 400);
+    const previewPath = `${AT_HTTP.TurnsSegment}/${AT_HTTP.PreviewSegment}`;
+    const noCsrfRes = await sendCampaignRequest(
+      context,
+      previewPath,
+      { text: AT_HTTP.SimpleHi },
+      {
+        headers: {
+          [AT_HTTP.HeaderOrigin]: context.started.url,
+          [AT_HTTP.HeaderContentType]: AT_HTTP.ContentTypeJson,
+        },
+      },
+    );
+    assert.equal(noCsrfRes.status, AT_HTTP.StatusForbidden);
+
+    const getRes = await sendCampaignRequest(context, previewPath, {}, { method: AT_HTTP.MethodGet });
+    assert.equal(getRes.status, AT_HTTP.StatusMethodNotAllowed);
+
+    const notFoundRes = await sendCampaignRequest(
+      context,
+      previewPath,
+      { text: AT_HTTP.SimpleHi },
+      { campaignId: AT_HTTP.MissingCampaignId },
+    );
+    assert.equal(notFoundRes.status, AT_HTTP.StatusNotFound);
+
+    const extraKeyRes = await sendCampaignRequest(context, previewPath, {
+      text: AT_HTTP.SimpleHi,
+      mode: TurnMode.Normal,
+    });
+    assert.equal(extraKeyRes.status, AT_HTTP.StatusBadRequest);
+
+    const badTextRes = await sendCampaignRequest(context, previewPath, { text: AT_HTTP.BadPreviewNumber });
+    assert.equal(badTextRes.status, AT_HTTP.StatusBadRequest);
+
+    for (const emptyText of [AT_HTTP.BlankText, AT_HTTP.BlankAtLine]) {
+      const previewEmptyRes = await sendCampaignRequest(context, previewPath, { text: emptyText });
+      const turnEmptyRes = await sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+        text: emptyText,
+        mode: TurnMode.Normal,
+      });
+      assert.equal(previewEmptyRes.status, AT_HTTP.StatusBadRequest);
+      assert.equal(turnEmptyRes.status, AT_HTTP.StatusBadRequest);
+      assert.equal((await previewEmptyRes.json()).error, PlayerMessageReader.Settings.EmptyBeatsMessage);
+      assert.equal((await turnEmptyRes.json()).error, PlayerMessageReader.Settings.EmptyBeatsMessage);
+    }
+
+    const previewAmbiguousRes = await sendCampaignRequest(context, previewPath, { text: AT_HTTP.AmbiguousPrompt });
+    const turnAmbiguousRes = await sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+      text: AT_HTTP.AmbiguousPrompt,
+      mode: TurnMode.Normal,
+    });
+    assert.equal(previewAmbiguousRes.status, AT_HTTP.StatusBadRequest);
+    assert.equal(turnAmbiguousRes.status, AT_HTTP.StatusBadRequest);
+    const previewAmbiguousErr = (await previewAmbiguousRes.json()).error;
+    const turnAmbiguousErr = (await turnAmbiguousRes.json()).error;
+    assert.equal(previewAmbiguousErr, turnAmbiguousErr);
+    assert.equal(previewAmbiguousErr.includes(AT_HTTP.AlaricName), true);
+    assert.equal(previewAmbiguousErr.includes(AT_HTTP.AldenName), true);
+
+    const inFlightTurnPromise = sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+      text: AT_HTTP.SimpleHi,
+      mode: TurnMode.Normal,
+    });
+    await directorStarted;
+
+    for (let callIndex = AT_HTTP.Zero; callIndex < AT_HTTP.ThirtyOneCalls; callIndex += AT_HTTP.One) {
+      const burstPreviewRes = await sendCampaignRequest(context, previewPath, { text: AT_HTTP.SimpleHi });
+      assert.equal(burstPreviewRes.status, AT_HTTP.StatusOk);
+    }
+
+    releaseDirectorGate();
+    const inFlightTurnRes = await inFlightTurnPromise;
+    assert.equal(inFlightTurnRes.status, AT_HTTP.StatusOk);
+    const inFlightEvents = await readAllSseEvents(inFlightTurnRes);
+    assert.equal(inFlightEvents.at(-AT_HTTP.One).event, AT_HTTP.EventDone);
+
+    context.store.updateSettings({
+      models: { ...AT_HTTP.Models, director: AT_HTTP.DeadModel },
+    });
+    assert.equal(context.fakeCatalog.catalog.modelStatus(AT_HTTP.DeadModel), ModelAvailability.Unserved);
+    const blockedTurnRes = await sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+      text: AT_HTTP.SimpleHi,
+      mode: TurnMode.Normal,
+    });
+    assert.equal(blockedTurnRes.status, AT_HTTP.StatusConflict);
+
+    const unservedPreviewRes = await sendCampaignRequest(context, previewPath, { text: AT_HTTP.SimpleHi });
+    assert.equal(unservedPreviewRes.status, AT_HTTP.StatusOk);
+
+    const soloCampaign = context.store.createCampaign({
+      title: AT_HTTP.SoloTitle,
+      campaignType: CampaignType.Solo,
+    });
+    const soloFrost = context.store.createCharacter(soloCampaign.id, {
+      slug: AT_HTTP.FrostSlug,
+      name: AT_HTTP.FrostName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Slate,
+    });
+    context.store.updateCampaign(soloCampaign.id, { playerCharacterId: soloFrost.id });
+    context.store.createEncounterNpc(soloCampaign.id, {
+      handle: AT_HTTP.MsWilliamsHandle,
+      name: AT_HTTP.MsWilliamsName,
+      appearance: AT_HTTP.MsWilliamsDesc,
+      role: AT_HTTP.MsWilliamsHook,
+    });
+    const grimNpc = context.store.createEncounterNpc(soloCampaign.id, {
+      handle: AT_HTTP.GrimHandle,
+      name: AT_HTTP.GrimName,
+      appearance: AT_HTTP.GrimDesc,
+      role: AT_HTTP.GrimHook,
+    });
+    context.store.updateEncounterNpc(soloCampaign.id, grimNpc.id, { active: false });
+
+    const soloPreviewText = [
+      `${AT_HTTP.AtPrefix}${AT_HTTP.MsWilliamsName}${AT_HTTP.SpeakerColonSpace}${AT_HTTP.MsWilliamsLine}`,
+      `${AT_HTTP.AtPrefix}${AT_HTTP.GrimName}${AT_HTTP.SpeakerColonSpace}${AT_HTTP.GrimLine}`,
+    ].join(AT_HTTP.LineSeparator);
+    const soloPreviewRes = await sendCampaignRequest(
+      context,
+      previewPath,
+      { text: soloPreviewText },
+      { campaignId: soloCampaign.id },
+    );
+    assert.equal(soloPreviewRes.status, AT_HTTP.StatusOk);
+    assert.deepEqual(await soloPreviewRes.json(), {
+      mode: TurnMode.Normal,
+      beats: [
+        {
+          kind: PlayerBeatKind.Character,
+          speakerName: AT_HTTP.MsWilliamsName,
+          characterId: null,
+          text: AT_HTTP.MsWilliamsLine,
+        },
+        {
+          kind: PlayerBeatKind.WalkOn,
+          speakerName: AT_HTTP.GrimName,
+          characterId: null,
+          text: AT_HTTP.GrimLine,
+        },
+      ],
+    });
+  });
+
+  it('rejects legacy narration field, commits all-narration @ lines, preserves literal prefixes, and supports blank encounter turns', async () => {
+    const context = await boot(AT_HTTP.Five);
+
+    for (const narrationValue of AT_HTTP.LegacyNarrationValues) {
+      const legacyRes = await sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+        text: AT_HTTP.SimpleHi,
+        narration: narrationValue,
+      });
+      assert.equal(legacyRes.status, AT_HTTP.StatusBadRequest);
+      const legacyPayload = await legacyRes.json();
+      assert.equal(legacyPayload.error.includes(AT_HTTP.NarrationRemovedFragment), true);
+    }
+
+    const unknownFieldRes = await sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+      text: AT_HTTP.SimpleHi,
+      narrations: AT_HTTP.UnknownFieldValue,
+    });
+    assert.equal(unknownFieldRes.status, AT_HTTP.StatusBadRequest);
+
+    for (const [inputText, expectedMode, expectedSpeaker, expectedText] of [
+      [`${AT_HTTP.AtColonPrefix}${AT_HTTP.RainFalls}`, TurnMode.Narrator, SpeakerType.Narrator, AT_HTTP.RainFalls],
+      [`${AT_HTTP.AtNarratorPrefix}${AT_HTTP.ThunderRolls}`, TurnMode.Narrator, SpeakerType.Narrator, AT_HTTP.ThunderRolls],
+      [AT_HTTP.PlainNarrator, TurnMode.Normal, SpeakerType.Player, AT_HTTP.PlainNarrator],
+      [AT_HTTP.LiteralTag, TurnMode.Normal, SpeakerType.Player, AT_HTTP.LiteralTag],
+    ]) {
+      const turnRes = await sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+        text: inputText,
+        mode: TurnMode.Normal,
+      });
+      assert.equal(turnRes.status, AT_HTTP.StatusOk);
+      const events = await readAllSseEvents(turnRes);
+      const committed = events.find((eventItem) => eventItem.event === AT_HTTP.EventCommitted);
+      assert.equal(committed.data.userTurn.mode, expectedMode);
+      assert.deepEqual(
+        committed.data.userTurn.beats.map((beat) => [beat.speakerType, beat.text]),
+        [[expectedSpeaker, expectedText]],
+      );
+    }
+
+    const encounterRes = await sendCampaignRequest(context, AT_HTTP.TurnsSegment, {
+      text: AT_HTTP.EmptyText,
+      mode: TurnMode.Encounter,
+    });
+    assert.equal(encounterRes.status, AT_HTTP.StatusOk);
+    const encounterEvents = await readAllSseEvents(encounterRes);
+    const encounterCommitted = encounterEvents.find((eventItem) => eventItem.event === AT_HTTP.EventCommitted);
+    assert.equal(encounterCommitted.data.userTurn.mode, TurnMode.Encounter);
+    assert.deepEqual(
+      encounterCommitted.data.userTurn.beats.map((beat) => [beat.speakerType, beat.text]),
+      [[SpeakerType.Player, TurnEngine.Settings.EncounterFallbackText]],
+    );
   });
 });
 

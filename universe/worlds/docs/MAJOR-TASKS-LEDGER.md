@@ -22,8 +22,20 @@ Living index of completed foundations and upcoming major initiatives discussed f
 ### Major Task #0 — Solo Campaign Mode, Encounter System, Glossary & Campaign Builder Wizard
 
 - **Reference:** `docs/superpowers/specs/2026-12-01-solo-campaign-design.md`, `docs/superpowers/plans/2026-12-01-solo-campaign.md`
-- **Status:** Brainstormed, design audited & approved 2026-12-01; implementation plan ready for operator approval (7 tasks).
-- **Goal:** Add an extensible `campaign_type` architecture (`ensemble`, `solo`, foundation for `one_scene`/`survival`/`horde`), locked-trait Narrator-voiced `encounter_npcs`, JS-rolled weighted demographic/attitude `EncounterConfig`, per-campaign `Always`/`On mention` Glossary injected into Director and Narrator, cross-scene solo Narrator history with Scribe/Pedant skipped, and a TSB-style 5-step Campaign Builder wizard + in-play Inspector generators.
+- **Status:** Tasks 1-8 implemented and reviewed (2026-12-02).
+- **Goal:** Add an extensible `campaign_type` architecture (`ensemble`, `solo`, foundation for `one_scene`/`survival`/`horde`), locked-trait Narrator-voiced `encounter_npcs`, JS-rolled weighted demographic/attitude `EncounterConfig` (plus all-campaign `forcedRelation`), per-campaign `Always`/`On mention` Glossary injected into Director and Narrator, cross-scene solo Narrator history (`maxTurns: 100`) with Scribe/Pedant skipped, and a TSB-style 5-step Campaign Builder wizard + in-play Inspector generators.
+
+---
+
+### Campaign Builder Draft Sync (SQLite-Backed Drafts)
+
+- **Reference:** `public/components/CampaignBuilderModal.mjs`, `src/sync/WorldSync.mjs`
+- **Status:** Queued (not brainstormed/specified yet).
+- **Goal:** Persist in-progress Campaign Builder drafts in SQLite (bumping `sync_meta.local_change_seq`) instead of browser-only `localStorage` (`worlds_campaign_builder_draft_v1`), so unfinished drafts travel across PCs automatically via Cloudflare R2 sync.
+- **Core components:**
+  1. **SQLite draft storage (`SchemaUpgrades` v3):** Table/store methods to load, save, list, and delete Campaign Builder draft(s), bumping `local_change_seq` on every mutation.
+  2. **HTTP API & client (`Router`, `api.mjs`):** CSRF-protected CRUD endpoints for reading, saving, and clearing the active builder draft(s).
+  3. **Builder migration (`CampaignBuilderModal`):** Replace `localStorage`-only persistence with server-backed draft load/save (with optional one-time import/fallback from any existing `localStorage` draft).
 
 ---
 

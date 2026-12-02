@@ -6,6 +6,7 @@ import { after, describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
 import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
+import { CampaignBuilderModal } from '../public/components/CampaignBuilderModal.mjs';
 import { CampaignModal } from '../public/components/CampaignModal.mjs';
 import { CharacterModal } from '../public/components/CharacterModal.mjs';
 import { ChatView } from '../public/components/ChatView.mjs';
@@ -738,6 +739,7 @@ function createFakeDomEnvironment() {
       ['select', 'campaign-select'],
       ['button', 'load-more-campaigns-btn'],
       ['button', 'new-campaign-btn'],
+      ['button', 'campaign-builder-btn'],
       ['button', 'edit-campaign-btn'],
       ['button', 'scene-pill'],
       ['span', 'spend-badge'],
@@ -1253,6 +1255,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'app.mjs',
       'components/BeatTextFormatter.mjs',
       'components/BrainTab.mjs',
+      'components/CampaignBuilderModal.mjs',
       'components/CampaignModal.mjs',
       'components/CharacterModal.mjs',
       'components/ChatView.mjs',
@@ -1333,6 +1336,17 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.npc-locked-bar',
       '.npc-locked-appearance',
       '.npc-mutable-grid',
+      '.builder-card',
+      '.builder-layout',
+      '.builder-steps',
+      '.builder-step-pill',
+      '.builder-mode-bar',
+      '.builder-summary-desktop',
+      '.builder-summary-mobile',
+      '.builder-turn-card',
+      '.builder-cast-card',
+      '.builder-field-row',
+      '.builder-confirm-host',
       ':focus-visible',
       '@media (prefers-reduced-motion: reduce)',
       '@media (min-width: 960px)',
@@ -15419,5 +15433,1155 @@ describe('In-Play Inspector Generators (GlossaryTab, EncountersTab, InspectorDra
       true,
     );
     assert.deepEqual(harness.unexpected, []);
+  });
+});
+
+const BuilderUiSuite = Object.freeze({
+  DraftStorageKey: 'worlds_campaign_builder_draft_v1',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  CampaignType: Object.freeze({
+    Solo: 'solo',
+    Ensemble: 'ensemble',
+  }),
+  OpeningMode: Object.freeze({
+    Automatic: 'automatic',
+    Player: 'player',
+    Assisted: 'assisted',
+  }),
+  TurnRole: Object.freeze({
+    Assistant: 'assistant',
+    User: 'user',
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Post: 'POST',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+    Created: 201,
+  }),
+  Key: Object.freeze({
+    Escape: 'Escape',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+  }),
+  Route: Object.freeze({
+    Campaigns: '/api/campaigns',
+    FromWizard: '/api/campaigns/from-wizard',
+    GeneratorScenario: '/api/generator/scenario',
+    GeneratorPlayer: '/api/generator/player',
+    GeneratorCharacter: '/api/generator/character',
+    GeneratorCharacterField: '/api/generator/character-field',
+    GeneratorEncounterConfig: '/api/generator/encounter-config',
+    GeneratorGlossary: '/api/generator/glossary',
+    GeneratorOpening: '/api/generator/opening',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    BuilderBtn: '#campaign-builder-btn',
+    NewCampaignBtn: '#new-campaign-btn',
+    OpenBuilderFromCampaignModal: '#campaign-open-builder-btn',
+    CampaignTypeSelect: '#builder-campaign-type',
+    ModelOverrideInput: '#builder-model-override',
+    ResetDraftBtn: '#builder-reset-btn',
+    CloseBtn: '#builder-close-btn',
+    ConfirmHost: '#builder-confirm-host',
+    ResumeBanner: '#builder-resume-banner',
+    ResumeDraftBtn: '#builder-resume-draft-btn',
+    StartNewBtn: '#builder-start-new-btn',
+    SummaryDetails: '#builder-summary-details',
+    StepIndicator: '#builder-step-indicator',
+    ErrorAlert: '#builder-error-alert',
+    StepPillOne: '#builder-step-pill-1',
+    StepPillTwo: '#builder-step-pill-2',
+    StepPillThree: '#builder-step-pill-3',
+    StepPillFour: '#builder-step-pill-4',
+    StepPillFive: '#builder-step-pill-5',
+    PlotIdeaInput: '#builder-plot-idea',
+    HooksCountInput: '#builder-hooks-count',
+    GenerateScenarioBtn: '#builder-generate-scenario-btn',
+    ScenarioTitleInput: '#builder-scenario-title',
+    ScenarioPremiseInput: '#builder-scenario-premise',
+    ScenarioStyleInput: '#builder-scenario-style',
+    Step1NextBtn: '#builder-step1-next-btn',
+    PlayerNameHintInput: '#builder-player-name-hint',
+    PlayerConceptInput: '#builder-player-concept',
+    GeneratePlayerBtn: '#builder-generate-player-btn',
+    PlayerNameInput: '#builder-player-name',
+    PlayerSlugInput: '#builder-player-slug',
+    Step2NextBtn: '#builder-step2-next-btn',
+    Step2SkipBtn: '#builder-step2-skip-btn',
+    CastSkipBtn: '#builder-cast-skip-btn',
+    CastConceptInput: '#builder-cast-concept',
+    GenerateCastBtn: '#builder-generate-cast-btn',
+    CastNameInput: '#builder-cast-name',
+    CastSlugInput: '#builder-cast-slug',
+    CastCardAgeInput: '#builder-cast-card-field-age',
+    CastCardHairInput: '#builder-cast-card-field-hair',
+    CastRegenHairBtn: '#builder-cast-regen-hair',
+    CastRegenExampleBtn: '#builder-cast-regen-speechExample',
+    CastExampleZeroInput: '#builder-cast-example-0',
+    CastLoreKindSelect: '#builder-cast-lore-kind',
+    CastLoreAboutInput: '#builder-cast-lore-about',
+    CastLoreTextInput: '#builder-cast-lore-text',
+    CastLoreAddBtn: '#builder-cast-lore-add',
+    CastLoreList: '#builder-cast-lore-list',
+    CastAcceptBtn: '#builder-cast-accept-btn',
+    Step3NextBtn: '#builder-step3-next-btn',
+    EncounterRegionPromptInput: '#builder-encounter-region-prompt',
+    WeightedAddSpeciesBtn: '#builder-weighted-add-species',
+    GenerateEncounterBtn: '#builder-generate-encounter-btn',
+    ForcedRelationInput: '#builder-forced-relation',
+    GlossaryGuidanceInput: '#builder-glossary-guidance',
+    GlossaryCountInput: '#builder-glossary-count',
+    GenerateGlossaryBtn: '#builder-generate-glossary-btn',
+    GlossaryTermZeroInput: '#builder-glossary-term-0',
+    GlossaryTermOneInput: '#builder-glossary-term-1',
+    GlossaryDefOneInput: '#builder-glossary-definition-1',
+    GlossaryItemGuidanceZero: '#builder-glossary-item-guidance-0',
+    GlossaryRegenZeroBtn: '#builder-glossary-regen-0',
+    Step4NextBtn: '#builder-step4-next-btn',
+    OpeningLocationInput: '#builder-opening-location',
+    OpeningDayInput: '#builder-opening-day',
+    OpeningTimeLabelInput: '#builder-opening-time-label',
+    OpeningSceneTypeSelect: '#builder-opening-scene-type',
+    OpeningModeAutomaticBtn: '#builder-opening-mode-automatic',
+    OpeningModePlayerBtn: '#builder-opening-mode-player',
+    OpeningModeAssistedBtn: '#builder-opening-mode-assisted',
+    GenerateOpeningBtn: '#builder-generate-opening-btn',
+    OpeningMessageTextarea: '#builder-opening-message',
+    AssistedPromptInput: '#builder-assisted-prompt',
+    AssistedDraftInput: '#builder-assisted-draft',
+    AssistedGenerateBtn: '#builder-assisted-generate-btn',
+    AddNarratorTurnBtn: '#builder-add-narrator-turn-btn',
+    AddPlayerTurnBtn: '#builder-add-player-turn-btn',
+    TurnZeroUpBtn: '#builder-turn-up-0',
+    TurnOneUpBtn: '#builder-turn-up-1',
+    TurnZeroTextInput: '#builder-turn-text-0',
+    TurnOneTextInput: '#builder-turn-text-1',
+    AddOpeningNpcBtn: '#builder-add-opening-npc-btn',
+    OpeningNpcZeroNameInput: '#builder-opening-npc-field-0-name',
+    OpeningNpcZeroSpeciesInput: '#builder-opening-npc-field-0-species',
+    OpeningNpcZeroAppearanceInput: '#builder-opening-npc-field-0-appearance',
+    OpeningNpcZeroHandleInput: '#builder-opening-npc-field-0-handle',
+    RequiredMarkerClass: '.required-marker',
+    CancelBtn: '#builder-cancel-btn',
+    CreateCampaignBtn: '#builder-create-btn',
+    ChatView: '#chat-view',
+    Drawer: '#inspector-drawer',
+    DrawerTabEncounters: '#drawer-tab-encounters',
+  }),
+  Label: Object.freeze({
+    Cancel: 'Cancel',
+    ResetDraftConfirm: 'Reset Draft',
+    LoadingClass: 'is-loading',
+    Generating: 'Generating...',
+  }),
+  Fixture: Object.freeze({
+    PlotIdea: 'Clockwork border post guarding a misty pass.',
+    HooksCount: '3',
+    ModelOverride: 'anthropic/claude-test-model',
+    ScenarioTitle: 'Mistgate Watch',
+    ScenarioPremise: 'A lone courier arrives at the clockwork border.',
+    ScenarioStyle: 'Crisp tactile fantasy.',
+    Hooks: Object.freeze(['Missing courier seal', 'Cracked brass pendulum', 'Snowed-in bridge']),
+    PlayerNameHint: 'Rowan',
+    PlayerConcept: 'Veteran dispatch rider',
+    PlayerName: 'Rowan Vale',
+    PlayerSlug: 'rowan-vale',
+    PlayerAliases: Object.freeze(['Row']),
+    CastOneConcept: 'Suspicious toll captain',
+    CastOneName: 'Captain Maren',
+    CastOneSlug: 'captain-maren',
+    CastOneAge: '38',
+    CastOneHair: 'Steel gray braid',
+    CastOneHairRegen: 'Short-cropped silver hair',
+    CastOneExampleOriginal: 'Show your brass pass or step back.',
+    CastOneExampleRegen: 'Papers first, traveler, excuses never.',
+    CastOneLoreKind: 'trait',
+    CastOneLoreText: 'Never accepts bribes while on watch.',
+    CastTwoName: 'Soren',
+    CastTwoSlug: 'soren',
+    CastTwoHair: 'Copper curls',
+    RegionPrompt: 'Elven frontier guards',
+    EncounterConfig: Object.freeze({
+      species: Object.freeze([{ label: 'Elf', weight: 80 }, { label: 'Human', weight: 20 }]),
+      genders: Object.freeze([{ label: 'Female', weight: 60 }, { label: 'Male', weight: 40 }]),
+      ageBrackets: Object.freeze([{ label: 'Adult', weight: 100 }]),
+      stances: Object.freeze([{ label: 'wary', weight: 100 }]),
+      forcedRelation: 'Wary / guarded',
+      groupSizeMin: 1,
+      groupSizeMax: 3,
+      regionNotes: 'Border patrols check every seal.',
+    }),
+    GlossaryEntryOne: Object.freeze({
+      term: 'Mistgate',
+      aliases: Object.freeze(['The Gate']),
+      definition: 'Ancient brass lock between valleys.',
+      alwaysActive: true,
+    }),
+    GlossaryEntryTwo: Object.freeze({
+      term: 'Brass Seal',
+      aliases: Object.freeze(['Courier Seal']),
+      definition: 'Stamped copper-brass travel token.',
+      alwaysActive: false,
+    }),
+    GlossaryEntryOneReplaced: Object.freeze({
+      term: 'High Mistgate',
+      aliases: Object.freeze(['Upper Lock']),
+      definition: 'Fortified brass tollhouse above the gorge.',
+      alwaysActive: true,
+    }),
+    GlossaryEntryOneGuidance: 'Make Mistgate more specific to the gorge.',
+    OpeningLocation: 'Mistgate Courtyard',
+    OpeningDay: 2,
+    OpeningTimeLabel: 'Dusk',
+    OpeningSceneType: 'public',
+    OpeningMessage: 'Lanterns sway above the slick flagstones as the iron portcullis groans.',
+    AssistedPrompt: 'Arrival during sleet storm',
+    AssistedDraft: 'The gate stood half open in the sleet.',
+    AssistedReply: 'Sleet hammers the brass arch while a sentry raises her lantern.',
+    PlayerTurnOne: '@: Rain drums across the cobbles.\n@Sentry: Halt and state your business.',
+    PlayerTurnTwo: '@Rowan Vale: I carry urgent sealed dispatches from the capital.',
+    OpeningNpcGenerated: Object.freeze({
+      handle: 'gate-sentry',
+      name: 'Lyra',
+      species: 'Elf',
+      gender: 'Female',
+      age: 'Late 20s',
+      appearance: 'Oilskin cloak over brass-buckled leathers.',
+      role: 'Gate sentry',
+      demeanor: 'Guarded',
+      status: 'Holding a storm lantern.',
+    }),
+    OpeningNpcManual: Object.freeze({
+      handle: 'bridge-smith',
+      name: 'Bram',
+      species: 'Human',
+      gender: 'Male',
+      age: '50s',
+      appearance: 'Broad shoulders and soot-stained apron.',
+      role: 'Locksmith',
+      demeanor: 'Gruff',
+      status: 'Checking the winch chain.',
+    }),
+    SoloCampaignId: 'camp-wizard-solo',
+    EnsembleCampaignId: 'camp-wizard-ensemble',
+    FiledFactIdKey: 'filedFactIds',
+    FiledFactIdSample: Object.freeze({ hair: 'fact-hair-1' }),
+    ThrowingStorageError: 'Storage unavailable',
+    DraftTitle: 'Saved Draft Title',
+    DraftPremise: 'Saved Draft Premise',
+    DraftPlotIdea: 'Saved Draft Idea',
+    EditedTurnSuffix: ' Turn edited by player.',
+    BlankText: '   ',
+    PlayerAge: '29',
+    PlayerPersonality: 'Quietly observant.',
+    SpeechExampleField: 'speechExample',
+    OpeningMessageKey: 'openingMessage',
+    OpeningTurnsKey: 'openingTurns',
+    OpeningEncounterNpcsKey: 'openingEncounterNpcs',
+    OpenTurnId: 'turn-open-1',
+    OpenBeatId: 'beat-open-1',
+    NarratorMode: 'narrator',
+    NarratorSpeaker: 'Narrator',
+    OpenNpcId: 'npc-open-1',
+    ActiveParam: 'active',
+    InactiveQueryValue: '0',
+    RequiredStar: '*',
+    AriaRequiredAttr: 'aria-required',
+    AriaTrue: 'true',
+    RelationshipKind: 'relationship',
+    PunctuationAbout: '...',
+    RelationshipAboutPrimary: 'Rowan Vale',
+    RelationshipAboutDuplicate: ' rowan vale ',
+    RelationshipTextPrimary: 'Owes her a favor from the pass.',
+    RelationshipTextDuplicate: 'Second entry that must be blocked.',
+    MarkerOnlyTurn: '@:   ',
+    NonAsciiPlayerName: 'あきら',
+    FallbackPlayerSlug: 'player-character',
+    EmptyText: '',
+  }),
+});
+
+/**
+ * @param {Record<string, string>} [cardOverrides]
+ * @param {Array<string>} [speechExamples]
+ * @param {boolean} [includeFiledFactIds]
+ * @returns {Record<string, unknown>}
+ */
+function buildBuilderTestCard(cardOverrides = {}, speechExamples = [], includeFiledFactIds = false) {
+  const card = {
+    age: '',
+    hair: '',
+    eyes: '',
+    height: '',
+    body: '',
+    face: '',
+    features: '',
+    traits: '',
+    habits: '',
+    behavior: '',
+    likes: '',
+    dislikes: '',
+    sexualityOrientation: '',
+    sexualityKinks: '',
+    sexualityLikes: '',
+    sexualityDislikes: '',
+    speakingStyle: '',
+    speakingQuirks: '',
+    personalitySummary: '',
+    scenario: '',
+    characterNote: '',
+    speechExamples: [...speechExamples],
+    ...cardOverrides,
+  };
+  if (includeFiledFactIds) {
+    card[BuilderUiSuite.Fixture.FiledFactIdKey] = { ...BuilderUiSuite.Fixture.FiledFactIdSample };
+  }
+  return card;
+}
+
+/**
+ * @param {{initialDraft?: object | null, throwing?: boolean}} [options]
+ * @returns {{storage: object, store: Map<string, string>, removedKeys: Array<string>}}
+ */
+function createMemoryStorage({ initialDraft = null, throwing = false } = {}) {
+  const store = new Map();
+  const removedKeys = [];
+  if (initialDraft !== null) {
+    store.set(BuilderUiSuite.DraftStorageKey, JSON.stringify(initialDraft));
+  }
+  const storage = {
+    /**
+     * @param {string} key
+     * @returns {string | null}
+     * @throws {Error}
+     */
+    getItem(key) {
+      if (throwing) {
+        throw new Error(BuilderUiSuite.Fixture.ThrowingStorageError);
+      }
+      return store.get(key) ?? null;
+    },
+    /**
+     * @param {string} key
+     * @param {string} value
+     * @returns {void}
+     * @throws {Error}
+     */
+    setItem(key, value) {
+      if (throwing) {
+        throw new Error(BuilderUiSuite.Fixture.ThrowingStorageError);
+      }
+      store.set(key, String(value));
+    },
+    /**
+     * @param {string} key
+     * @returns {void}
+     * @throws {Error}
+     */
+    removeItem(key) {
+      if (throwing) {
+        throw new Error(BuilderUiSuite.Fixture.ThrowingStorageError);
+      }
+      removedKeys.push(key);
+      store.delete(key);
+    },
+  };
+  return { storage, store, removedKeys };
+}
+
+/**
+ * @param {object} [overrides]
+ * @returns {{callbacks: Record<string, Function>, calls: Record<string, Array<object>>}}
+ */
+function createBuilderCallbacks(overrides = {}) {
+  const calls = {
+    generateScenario: [],
+    generatePlayer: [],
+    generateCharacter: [],
+    regenerateCharacterField: [],
+    generateEncounterConfig: [],
+    generateGlossary: [],
+    generateOpening: [],
+    createCampaignFromWizard: [],
+  };
+
+  const defaults = {
+    generateScenario: async (payload) => {
+      calls.generateScenario.push(payload);
+      return {
+        title: BuilderUiSuite.Fixture.ScenarioTitle,
+        premise: BuilderUiSuite.Fixture.ScenarioPremise,
+        styleNotes: BuilderUiSuite.Fixture.ScenarioStyle,
+        hooks: [...BuilderUiSuite.Fixture.Hooks],
+      };
+    },
+    generatePlayer: async (payload) => {
+      calls.generatePlayer.push(payload);
+      return {
+        name: BuilderUiSuite.Fixture.PlayerName,
+        slug: BuilderUiSuite.Fixture.PlayerSlug,
+        aliases: [...BuilderUiSuite.Fixture.PlayerAliases],
+        card: buildBuilderTestCard(
+          { age: BuilderUiSuite.Fixture.PlayerAge, personalitySummary: BuilderUiSuite.Fixture.PlayerPersonality },
+          [],
+          true,
+        ),
+      };
+    },
+    generateCharacter: async (payload) => {
+      calls.generateCharacter.push(payload);
+      const isSecond = calls.generateCharacter.length >= BuilderUiSuite.Two;
+      return {
+        name: isSecond ? BuilderUiSuite.Fixture.CastTwoName : BuilderUiSuite.Fixture.CastOneName,
+        slug: isSecond ? BuilderUiSuite.Fixture.CastTwoSlug : BuilderUiSuite.Fixture.CastOneSlug,
+        aliases: [],
+        tier: payload.tier,
+        card: buildBuilderTestCard(
+          isSecond
+            ? { hair: BuilderUiSuite.Fixture.CastTwoHair }
+            : {
+                age: BuilderUiSuite.Fixture.CastOneAge,
+                hair: BuilderUiSuite.Fixture.CastOneHair,
+              },
+          isSecond ? [] : [BuilderUiSuite.Fixture.CastOneExampleOriginal],
+          true,
+        ),
+        lorebookEntries: [],
+      };
+    },
+    regenerateCharacterField: async (payload) => {
+      calls.regenerateCharacterField.push(payload);
+      return {
+        fieldName: payload.fieldName,
+        value: payload.fieldName === BuilderUiSuite.Fixture.SpeechExampleField
+          ? BuilderUiSuite.Fixture.CastOneExampleRegen
+          : BuilderUiSuite.Fixture.CastOneHairRegen,
+      };
+    },
+    generateEncounterConfig: async (payload) => {
+      calls.generateEncounterConfig.push(payload);
+      return {
+        ...BuilderUiSuite.Fixture.EncounterConfig,
+        species: BuilderUiSuite.Fixture.EncounterConfig.species.map((row) => ({ ...row })),
+        genders: BuilderUiSuite.Fixture.EncounterConfig.genders.map((row) => ({ ...row })),
+        ageBrackets: BuilderUiSuite.Fixture.EncounterConfig.ageBrackets.map((row) => ({ ...row })),
+        stances: BuilderUiSuite.Fixture.EncounterConfig.stances.map((row) => ({ ...row })),
+      };
+    },
+    generateGlossary: async (payload) => {
+      calls.generateGlossary.push(payload);
+      if (payload.count === BuilderUiSuite.One) {
+        return [{ ...BuilderUiSuite.Fixture.GlossaryEntryOneReplaced, aliases: [...BuilderUiSuite.Fixture.GlossaryEntryOneReplaced.aliases] }];
+      }
+      return [
+        { ...BuilderUiSuite.Fixture.GlossaryEntryOne, aliases: [...BuilderUiSuite.Fixture.GlossaryEntryOne.aliases] },
+        { ...BuilderUiSuite.Fixture.GlossaryEntryTwo, aliases: [...BuilderUiSuite.Fixture.GlossaryEntryTwo.aliases] },
+      ];
+    },
+    generateOpening: async (payload) => {
+      calls.generateOpening.push(payload);
+      const isAssisted = typeof payload.scenePrompt === 'string' && payload.scenePrompt.length > BuilderUiSuite.Zero;
+      return {
+        location: BuilderUiSuite.Fixture.OpeningLocation,
+        day: BuilderUiSuite.Fixture.OpeningDay,
+        timeLabel: BuilderUiSuite.Fixture.OpeningTimeLabel,
+        sceneType: BuilderUiSuite.Fixture.OpeningSceneType,
+        openingMessage: isAssisted ? BuilderUiSuite.Fixture.AssistedReply : BuilderUiSuite.Fixture.OpeningMessage,
+        openingEncounterNpcs: payload.campaignType === BuilderUiSuite.CampaignType.Solo
+          ? [{ ...BuilderUiSuite.Fixture.OpeningNpcGenerated }]
+          : [],
+      };
+    },
+    createCampaignFromWizard: async (payload) => {
+      calls.createCampaignFromWizard.push(payload);
+      return {
+        campaign: {
+          id: payload.campaignType === BuilderUiSuite.CampaignType.Solo
+            ? BuilderUiSuite.Fixture.SoloCampaignId
+            : BuilderUiSuite.Fixture.EnsembleCampaignId,
+          title: payload.title,
+          campaignType: payload.campaignType,
+          sceneState: { ...payload.sceneState, sceneNumber: BuilderUiSuite.One, presentIds: [], remoteIds: [], activeWalkOns: [] },
+        },
+        characters: [],
+        glossaryCount: payload.glossary.length,
+        encounterNpcCount: Array.isArray(payload.openingEncounterNpcs) ? payload.openingEncounterNpcs.length : BuilderUiSuite.Zero,
+        openingTurnCount: BuilderUiSuite.One,
+        hasOpeningTurn: true,
+      };
+    },
+  };
+
+  return {
+    callbacks: { ...defaults, ...overrides },
+    calls,
+  };
+}
+
+/**
+ * @param {object} modal
+ * @param {HTMLElement} modalRoot
+ * @returns {Promise<void>}
+ */
+async function navigateBuilderToStepFive(modal, modalRoot) {
+  modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+  modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = BuilderUiSuite.Fixture.ScenarioTitle;
+  await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(BuilderUiSuite.Event.Input);
+  await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+  await modalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+  await modalRoot.querySelector(BuilderUiSuite.Selector.CastSkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+  await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+}
+
+describe('CampaignBuilderModal 5-Step Wizard & WorldsApp Wiring', () => {
+  it('handles localStorage Resume / Start New, Reset Draft ConfirmModal, and missing/throwing localStorage safely', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
+    const savedDraft = {
+      step: BuilderUiSuite.Two,
+      highestStep: BuilderUiSuite.Three,
+      campaignType: BuilderUiSuite.CampaignType.Solo,
+      scenario: {
+        plotIdea: BuilderUiSuite.Fixture.DraftPlotIdea,
+        hooksCount: BuilderUiSuite.Fixture.HooksCount,
+        title: BuilderUiSuite.Fixture.DraftTitle,
+        premise: BuilderUiSuite.Fixture.DraftPremise,
+        styleNotes: '',
+        hooks: [],
+        generated: true,
+      },
+      playerIncluded: true,
+      player: {
+        name: BuilderUiSuite.Fixture.PlayerName,
+        slug: BuilderUiSuite.Fixture.PlayerSlug,
+        aliasesText: '',
+        card: buildBuilderTestCard(),
+      },
+    };
+
+    const memOne = createMemoryStorage({ initialDraft: savedDraft });
+    const { callbacks } = createBuilderCallbacks();
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: memOne.storage,
+      callbacks,
+    });
+
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ResumeBanner), null);
+    assert.equal(memOne.store.has(BuilderUiSuite.DraftStorageKey), true);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ResumeBanner), null);
+    assert.equal(
+      modalRoot.querySelector(BuilderUiSuite.Selector.StepIndicator).textContent,
+      `Step ${BuilderUiSuite.Two} of ${BuilderUiSuite.Five}`,
+    );
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.PlayerNameInput).value, BuilderUiSuite.Fixture.PlayerName);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.SummaryDetails).textContent.includes(BuilderUiSuite.Fixture.DraftTitle), true);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResetDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    const confirmHost = modalRoot.querySelector(BuilderUiSuite.Selector.ConfirmHost);
+    assert.equal(confirmHost.children.length, BuilderUiSuite.One);
+    await findButton(confirmHost, BuilderUiSuite.Label.Cancel).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(confirmHost.children.length, BuilderUiSuite.Zero);
+    assert.equal(
+      modalRoot.querySelector(BuilderUiSuite.Selector.StepIndicator).textContent,
+      `Step ${BuilderUiSuite.Two} of ${BuilderUiSuite.Five}`,
+    );
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResetDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await findButton(confirmHost, BuilderUiSuite.Label.ResetDraftConfirm).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(
+      modalRoot.querySelector(BuilderUiSuite.Selector.StepIndicator).textContent,
+      `Step ${BuilderUiSuite.One} of ${BuilderUiSuite.Five}`,
+    );
+    assert.equal(memOne.removedKeys.includes(BuilderUiSuite.DraftStorageKey), true);
+    assert.equal(memOne.store.has(BuilderUiSuite.DraftStorageKey), false);
+    modal.close();
+
+    const memTwo = createMemoryStorage({ initialDraft: savedDraft });
+    const modalStartNew = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: memTwo.storage,
+      callbacks,
+    });
+    modalStartNew.open();
+    await modalRoot.querySelector(BuilderUiSuite.Selector.StartNewBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ResumeBanner), null);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value, '');
+    assert.equal(memTwo.store.has(BuilderUiSuite.DraftStorageKey), false);
+    modalStartNew.close();
+
+    const memThrow = createMemoryStorage({ throwing: true });
+    const modalThrowing = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: memThrow.storage,
+      callbacks,
+    });
+    modalThrowing.open();
+    modalThrowing.close();
+
+    const modalNullStorage = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: null,
+      callbacks,
+    });
+    modalNullStorage.open();
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ResumeBanner), null);
+    modalNullStorage.close();
+  });
+
+  it('walks Solo flow (Scenario -> Player -> Cast skip -> World -> Automatic Opening -> Create) with context accumulation and zero filedFactIds', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
+    const mem = createMemoryStorage();
+    const { callbacks, calls } = createBuilderCallbacks();
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: mem.storage,
+      callbacks,
+    });
+
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.ModelOverrideInput).value = BuilderUiSuite.Fixture.ModelOverride;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ModelOverrideInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = BuilderUiSuite.Fixture.PlotIdea;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.HooksCountInput).value = BuilderUiSuite.Fixture.HooksCount;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.HooksCountInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    assert.equal(calls.generateScenario.length, BuilderUiSuite.One);
+    assert.equal(calls.generateScenario[BuilderUiSuite.Zero].hooksCount, BuilderUiSuite.Three);
+    assert.equal(calls.generateScenario[BuilderUiSuite.Zero].modelOverride, BuilderUiSuite.Fixture.ModelOverride);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value, BuilderUiSuite.Fixture.ScenarioTitle);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.PlayerNameHintInput).value = BuilderUiSuite.Fixture.PlayerNameHint;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.PlayerNameHintInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GeneratePlayerBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generatePlayer.length, BuilderUiSuite.One);
+    assert.equal(calls.generatePlayer[BuilderUiSuite.Zero].scenario.title, BuilderUiSuite.Fixture.ScenarioTitle);
+    assert.equal(calls.generatePlayer[BuilderUiSuite.Zero].scenario.hooks.length, BuilderUiSuite.Three);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastSkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.EncounterRegionPromptInput).value = BuilderUiSuite.Fixture.RegionPrompt;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.EncounterRegionPromptInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateEncounterBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateEncounterConfig.length, BuilderUiSuite.One);
+    assert.equal(calls.generateEncounterConfig[BuilderUiSuite.Zero].player.name, BuilderUiSuite.Fixture.PlayerName);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateGlossary.length, BuilderUiSuite.One);
+    assert.equal(calls.generateGlossary[BuilderUiSuite.Zero].player.slug, BuilderUiSuite.Fixture.PlayerSlug);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateOpening.length, BuilderUiSuite.One);
+    assert.equal(calls.generateOpening[BuilderUiSuite.Zero].glossary.length, BuilderUiSuite.Two);
+    assert.equal(
+      modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroNameInput).value,
+      BuilderUiSuite.Fixture.OpeningNpcGenerated.name,
+    );
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.createCampaignFromWizard.length, BuilderUiSuite.One);
+    const submitted = calls.createCampaignFromWizard[BuilderUiSuite.Zero];
+    assert.equal(submitted.campaignType, BuilderUiSuite.CampaignType.Solo);
+    assert.equal(submitted.scribeInterval, BuilderUiSuite.Zero);
+    assert.equal(submitted.openingMessage, BuilderUiSuite.Fixture.OpeningMessage);
+    assert.equal(Object.hasOwn(submitted, BuilderUiSuite.Fixture.OpeningTurnsKey), false);
+    assert.equal(Object.hasOwn(submitted.player.card, BuilderUiSuite.Fixture.FiledFactIdKey), false);
+    assert.equal(submitted.openingEncounterNpcs.length, BuilderUiSuite.One);
+    assert.equal(submitted.openingEncounterNpcs[BuilderUiSuite.Zero].handle, BuilderUiSuite.Fixture.OpeningNpcGenerated.handle);
+    assert.equal(mem.store.has(BuilderUiSuite.DraftStorageKey), false);
+    assert.equal(modalRoot.children.length, BuilderUiSuite.Zero);
+  });
+
+  it('supports Step 5 Player-written (1-turn & multi-turn with reorder) and AI-assisted modes preserving openingTurns', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
+    const { callbacks, calls } = createBuilderCallbacks();
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: null,
+      callbacks,
+    });
+    await navigateBuilderToStepFive(modal, modalRoot);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModePlayerBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AddPlayerTurnBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value = BuilderUiSuite.Fixture.PlayerTurnTwo;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AddOpeningNpcBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroHandleInput).value = BuilderUiSuite.Fixture.OpeningNpcManual.handle;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroHandleInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroNameInput).value = BuilderUiSuite.Fixture.OpeningNpcManual.name;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroNameInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroSpeciesInput).value = BuilderUiSuite.Fixture.OpeningNpcManual.species;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroSpeciesInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroAppearanceInput).value = BuilderUiSuite.Fixture.OpeningNpcManual.appearance;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningNpcZeroAppearanceInput).dispatchEvent(BuilderUiSuite.Event.Input);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateOpening.length, BuilderUiSuite.Zero);
+    assert.equal(calls.createCampaignFromWizard.length, BuilderUiSuite.One);
+    const singlePlayerTurnPayload = calls.createCampaignFromWizard[BuilderUiSuite.Zero];
+    assert.equal(Object.hasOwn(singlePlayerTurnPayload, BuilderUiSuite.Fixture.OpeningMessageKey), false);
+    assert.deepEqual(singlePlayerTurnPayload.openingTurns, [
+      { role: BuilderUiSuite.TurnRole.User, text: BuilderUiSuite.Fixture.PlayerTurnTwo },
+    ]);
+    assert.equal(singlePlayerTurnPayload.openingEncounterNpcs.length, BuilderUiSuite.One);
+
+    await navigateBuilderToStepFive(modal, modalRoot);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModePlayerBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AddPlayerTurnBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value = BuilderUiSuite.Fixture.PlayerTurnTwo;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AddNarratorTurnBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    modalRoot.querySelector(BuilderUiSuite.Selector.TurnOneTextInput).value = BuilderUiSuite.Fixture.PlayerTurnOne;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnOneTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnOneUpBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    assert.equal(calls.generateOpening.length, BuilderUiSuite.Zero);
+    assert.deepEqual(calls.createCampaignFromWizard[BuilderUiSuite.One].openingTurns, [
+      { role: BuilderUiSuite.TurnRole.Assistant, text: BuilderUiSuite.Fixture.PlayerTurnOne },
+      { role: BuilderUiSuite.TurnRole.User, text: BuilderUiSuite.Fixture.PlayerTurnTwo },
+    ]);
+
+    await navigateBuilderToStepFive(modal, modalRoot);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModeAssistedBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    modalRoot.querySelector(BuilderUiSuite.Selector.AssistedPromptInput).value = BuilderUiSuite.Fixture.AssistedPrompt;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedPromptInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.AssistedDraftInput).value = BuilderUiSuite.Fixture.AssistedDraft;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedDraftInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedGenerateBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    assert.equal(calls.generateOpening.length, BuilderUiSuite.One);
+    assert.equal(calls.generateOpening[BuilderUiSuite.Zero].scenePrompt, BuilderUiSuite.Fixture.AssistedPrompt);
+    assert.equal(calls.generateOpening[BuilderUiSuite.Zero].draftText, BuilderUiSuite.Fixture.AssistedDraft);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value, BuilderUiSuite.Fixture.AssistedReply);
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value = `${BuilderUiSuite.Fixture.AssistedReply}${BuilderUiSuite.Fixture.EditedTurnSuffix}`;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    const assistedSubmit = calls.createCampaignFromWizard[BuilderUiSuite.Two];
+    assert.equal(Object.hasOwn(assistedSubmit, BuilderUiSuite.Fixture.OpeningMessageKey), false);
+    assert.deepEqual(assistedSubmit.openingTurns, [
+      {
+        role: BuilderUiSuite.TurnRole.Assistant,
+        text: `${BuilderUiSuite.Fixture.AssistedReply}${BuilderUiSuite.Fixture.EditedTurnSuffix}`,
+      },
+    ]);
+    assert.equal(assistedSubmit.openingEncounterNpcs.length, BuilderUiSuite.One);
+  });
+
+  it('handles Ensemble cast (2 members, per-field & speech-example regen without clobbering) and per-entry Glossary regen', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
+    const { callbacks, calls } = createBuilderCallbacks();
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: null,
+      callbacks,
+    });
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Ensemble });
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = BuilderUiSuite.Fixture.ScenarioTitle;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateCastBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastCardAgeInput).value, BuilderUiSuite.Fixture.CastOneAge);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastCardHairInput).value, BuilderUiSuite.Fixture.CastOneHair);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenHairBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.regenerateCharacterField.length, BuilderUiSuite.One);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastCardHairInput).value, BuilderUiSuite.Fixture.CastOneHairRegen);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastCardAgeInput).value, BuilderUiSuite.Fixture.CastOneAge);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenExampleBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.regenerateCharacterField.length, BuilderUiSuite.Two);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastExampleZeroInput).value, BuilderUiSuite.Fixture.CastOneExampleRegen);
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreKindSelect).value = BuilderUiSuite.Fixture.CastOneLoreKind;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreKindSelect).dispatchEvent(BuilderUiSuite.Event.Change);
+    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).value = BuilderUiSuite.Fixture.CastOneLoreText;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAddBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastAcceptBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateCastBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateCharacter[BuilderUiSuite.One].existingCast.length, BuilderUiSuite.One);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastAcceptBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step3NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryItemGuidanceZero).value = BuilderUiSuite.Fixture.GlossaryEntryOneGuidance;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryItemGuidanceZero).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryRegenZeroBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryTermZeroInput).value, BuilderUiSuite.Fixture.GlossaryEntryOneReplaced.term);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryTermOneInput).value, BuilderUiSuite.Fixture.GlossaryEntryTwo.term);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryDefOneInput).value, BuilderUiSuite.Fixture.GlossaryEntryTwo.definition);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    const ensemblePayload = calls.createCampaignFromWizard[BuilderUiSuite.Zero];
+    assert.equal(ensemblePayload.campaignType, BuilderUiSuite.CampaignType.Ensemble);
+    assert.equal(ensemblePayload.cast.length, BuilderUiSuite.Two);
+    assert.equal(ensemblePayload.cast[BuilderUiSuite.Zero].card.hair, BuilderUiSuite.Fixture.CastOneHairRegen);
+    assert.equal(ensemblePayload.cast[BuilderUiSuite.Zero].lorebookEntries.length, BuilderUiSuite.One);
+    assert.equal(Object.hasOwn(ensemblePayload.cast[BuilderUiSuite.Zero].card, BuilderUiSuite.Fixture.FiledFactIdKey), false);
+    assert.equal(Object.hasOwn(ensemblePayload.cast[BuilderUiSuite.One].card, BuilderUiSuite.Fixture.FiledFactIdKey), false);
+    assert.equal(Object.hasOwn(ensemblePayload, BuilderUiSuite.Fixture.OpeningEncounterNpcsKey), false);
+  });
+
+  it('enforces required fields, loading states blocking double-submit, Escape guard while busy, and WorldsApp wiring', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
+    const deferredScenario = createDeferred();
+    const { callbacks, calls } = createBuilderCallbacks({
+      generateScenario: async (payload) => {
+        calls.generateScenario.push(payload);
+        return await deferredScenario.promise;
+      },
+    });
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: null,
+      callbacks,
+    });
+    modal.open();
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = BuilderUiSuite.Fixture.BlankText;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateScenario.length, BuilderUiSuite.Zero);
+    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(
+      modalRoot.querySelector(BuilderUiSuite.Selector.StepIndicator).textContent,
+      `Step ${BuilderUiSuite.One} of ${BuilderUiSuite.Five}`,
+    );
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = BuilderUiSuite.Fixture.PlotIdea;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    const pendingGen = modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    const genBtnWhileBusy = modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn);
+    assert.equal(genBtnWhileBusy.disabled, true);
+    assert.equal(genBtnWhileBusy.classList.contains(BuilderUiSuite.Label.LoadingClass), true);
+    assert.equal(genBtnWhileBusy.textContent, BuilderUiSuite.Label.Generating);
+    await genBtnWhileBusy.dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateScenario.length, BuilderUiSuite.One);
+
+    await documentRef.dispatchKeydown(BuilderUiSuite.Key.Escape);
+    assert.equal(modalRoot.children.length, BuilderUiSuite.One);
+
+    deferredScenario.resolve({
+      title: BuilderUiSuite.Fixture.ScenarioTitle,
+      premise: BuilderUiSuite.Fixture.ScenarioPremise,
+      styleNotes: BuilderUiSuite.Fixture.ScenarioStyle,
+      hooks: [],
+    });
+    await pendingGen;
+
+    await documentRef.dispatchKeydown(BuilderUiSuite.Key.Escape);
+    assert.equal(modalRoot.children.length, BuilderUiSuite.Zero);
+
+    let wizardCampaign = null;
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} record
+       * @returns {Promise<{status: number, body: object} | null>}
+       */
+      routeOverride: async (record) => {
+        if (record.method === BuilderUiSuite.Method.Get && record.path === BuilderUiSuite.Route.Campaigns) {
+          return {
+            status: BuilderUiSuite.Status.Ok,
+            body: buildPage(wizardCampaign === null ? [] : [wizardCampaign]),
+          };
+        }
+        if (record.method === BuilderUiSuite.Method.Post && record.path === BuilderUiSuite.Route.GeneratorScenario) {
+          return {
+            status: BuilderUiSuite.Status.Ok,
+            body: {
+              title: BuilderUiSuite.Fixture.ScenarioTitle,
+              premise: BuilderUiSuite.Fixture.ScenarioPremise,
+              styleNotes: BuilderUiSuite.Fixture.ScenarioStyle,
+              hooks: [...BuilderUiSuite.Fixture.Hooks],
+            },
+          };
+        }
+        if (record.method === BuilderUiSuite.Method.Post && record.path === BuilderUiSuite.Route.GeneratorOpening) {
+          return {
+            status: BuilderUiSuite.Status.Ok,
+            body: {
+              location: BuilderUiSuite.Fixture.OpeningLocation,
+              day: BuilderUiSuite.Fixture.OpeningDay,
+              timeLabel: BuilderUiSuite.Fixture.OpeningTimeLabel,
+              sceneType: BuilderUiSuite.Fixture.OpeningSceneType,
+              openingMessage: BuilderUiSuite.Fixture.OpeningMessage,
+              openingEncounterNpcs: [{ ...BuilderUiSuite.Fixture.OpeningNpcGenerated }],
+            },
+          };
+        }
+        if (record.method === BuilderUiSuite.Method.Post && record.path === BuilderUiSuite.Route.FromWizard) {
+          wizardCampaign = {
+            id: BuilderUiSuite.Fixture.SoloCampaignId,
+            title: record.body.title,
+            premise: record.body.premise,
+            styleNotes: record.body.styleNotes,
+            campaignType: record.body.campaignType,
+            encounterConfig: record.body.encounterConfig,
+            encounterPublicOdds: record.body.encounterPublicOdds,
+            encounterPrivateOdds: record.body.encounterPrivateOdds,
+            scribeInterval: record.body.scribeInterval,
+            playerCharacterId: null,
+            sceneState: {
+              ...record.body.sceneState,
+              sceneNumber: BuilderUiSuite.One,
+              presentIds: [],
+              remoteIds: [],
+              offscreenNotes: {},
+              activeWalkOns: [],
+            },
+          };
+          return {
+            status: BuilderUiSuite.Status.Created,
+            body: {
+              campaign: wizardCampaign,
+              characters: [],
+              glossaryCount: BuilderUiSuite.Zero,
+              encounterNpcCount: BuilderUiSuite.One,
+              openingTurnCount: BuilderUiSuite.One,
+              hasOpeningTurn: true,
+            },
+          };
+        }
+        if (wizardCampaign !== null && record.method === BuilderUiSuite.Method.Get) {
+          if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/characters`) {
+            return { status: BuilderUiSuite.Status.Ok, body: buildPage([]) };
+          }
+          if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/turns`) {
+            return {
+              status: BuilderUiSuite.Status.Ok,
+              body: buildPage([
+                {
+                  id: BuilderUiSuite.Fixture.OpenTurnId,
+                  seq: BuilderUiSuite.One,
+                  role: BuilderUiSuite.TurnRole.Assistant,
+                  mode: BuilderUiSuite.Fixture.NarratorMode,
+                  rawText: BuilderUiSuite.Fixture.OpeningMessage,
+                  beats: [
+                    {
+                      id: BuilderUiSuite.Fixture.OpenBeatId,
+                      speakerType: BuilderUiSuite.Fixture.NarratorMode,
+                      characterId: null,
+                      speakerName: BuilderUiSuite.Fixture.NarratorSpeaker,
+                      text: BuilderUiSuite.Fixture.OpeningMessage,
+                      thoughts: null,
+                      witnessIds: [],
+                    },
+                  ],
+                },
+              ]),
+            };
+          }
+          if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/encounter-npcs`) {
+            const wantActive = record.search.get(BuilderUiSuite.Fixture.ActiveParam) !== BuilderUiSuite.Fixture.InactiveQueryValue;
+            return {
+              status: BuilderUiSuite.Status.Ok,
+              body: buildPage(wantActive ? [{ id: BuilderUiSuite.Fixture.OpenNpcId, active: true, ...BuilderUiSuite.Fixture.OpeningNpcGenerated }] : []),
+            };
+          }
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+
+    await harness.shell.querySelector(BuilderUiSuite.Selector.NewCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    const appModalRoot = harness.shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
+    assert.notEqual(appModalRoot.querySelector(BuilderUiSuite.Selector.OpenBuilderFromCampaignModal), null);
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.OpenBuilderFromCampaignModal).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.notEqual(appModalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput), null);
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.CloseBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(appModalRoot.children.length, BuilderUiSuite.Zero);
+
+    await harness.shell.querySelector(BuilderUiSuite.Selector.BuilderBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    appModalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = BuilderUiSuite.Fixture.PlotIdea;
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await waitUntil(() => appModalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value === BuilderUiSuite.Fixture.ScenarioTitle);
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.CastSkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await waitUntil(() => appModalRoot.querySelector(BuilderUiSuite.Selector.OpeningMessageTextarea).value === BuilderUiSuite.Fixture.OpeningMessage);
+    await appModalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    await waitUntil(() => harness.shell.querySelector(BuilderUiSuite.Selector.ChatView).textContent.includes(BuilderUiSuite.Fixture.OpeningMessage));
+    await harness.shell.querySelector(BuilderUiSuite.Selector.DrawerTabEncounters).dispatchEvent(BuilderUiSuite.Event.Click);
+    await waitUntil(() => harness.shell.querySelector(BuilderUiSuite.Selector.Drawer).textContent.includes(BuilderUiSuite.Fixture.OpeningNpcGenerated.name));
+
+    assert.equal(
+      harness.requests.some((req) => req.path === BuilderUiSuite.Route.FromWizard && req.method === BuilderUiSuite.Method.Post),
+      true,
+    );
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('passes currentConfig null when Step 4 draft has incomplete weighted rows and validates relationships, marker-only beats, required Day, and non-ASCII fallback slugs', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
+    const { callbacks, calls } = createBuilderCallbacks();
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: null,
+      callbacks,
+    });
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Ensemble });
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = BuilderUiSuite.Fixture.ScenarioTitle;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreKindSelect).value = BuilderUiSuite.Fixture.RelationshipKind;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreKindSelect).dispatchEvent(BuilderUiSuite.Event.Change);
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).value = BuilderUiSuite.Fixture.PunctuationAbout;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).value = BuilderUiSuite.Fixture.RelationshipTextPrimary;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAddBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreList), null);
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).value = BuilderUiSuite.Fixture.RelationshipAboutPrimary;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAddBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
+    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreList), null);
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).value = BuilderUiSuite.Fixture.RelationshipAboutDuplicate;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAboutInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).value = BuilderUiSuite.Fixture.RelationshipTextDuplicate;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreAddBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.CastLoreList).children.length, BuilderUiSuite.One);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step3NextBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.WeightedAddSpeciesBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateEncounterBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateEncounterConfig.length, BuilderUiSuite.One);
+    assert.equal(calls.generateEncounterConfig[BuilderUiSuite.Zero].currentConfig, null);
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
+
+    modal.close();
+
+    await navigateBuilderToStepFive(modal, modalRoot);
+    const dayInput = modalRoot.querySelector(BuilderUiSuite.Selector.OpeningDayInput);
+    assert.equal(dayInput.required, true);
+    assert.equal(dayInput.getAttribute(BuilderUiSuite.Fixture.AriaRequiredAttr), BuilderUiSuite.Fixture.AriaTrue);
+    const dayFieldGroup = dayInput.parentNode;
+    const dayMarker = dayFieldGroup.querySelector(BuilderUiSuite.Selector.RequiredMarkerClass);
+    assert.notEqual(dayMarker, null);
+    assert.equal(dayMarker.textContent, BuilderUiSuite.Fixture.RequiredStar);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModePlayerBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AddPlayerTurnBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).value = BuilderUiSuite.Fixture.MarkerOnlyTurn;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.TurnZeroTextInput).dispatchEvent(BuilderUiSuite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(BuilderUiSuite.Selector.ErrorAlert), null);
+    assert.equal(calls.createCampaignFromWizard.length, BuilderUiSuite.Zero);
+
+    modal.close();
+
+    const nonAsciiStorage = createMemoryStorage({
+      initialDraft: {
+        step: BuilderUiSuite.Four,
+        highestStep: BuilderUiSuite.Four,
+        campaignType: BuilderUiSuite.CampaignType.Solo,
+        scenario: {
+          plotIdea: BuilderUiSuite.Fixture.PlotIdea,
+          hooksCount: BuilderUiSuite.Fixture.HooksCount,
+          title: BuilderUiSuite.Fixture.ScenarioTitle,
+          premise: BuilderUiSuite.Fixture.ScenarioPremise,
+          styleNotes: BuilderUiSuite.Fixture.ScenarioStyle,
+          hooks: [],
+          generated: true,
+        },
+        playerIncluded: true,
+        player: {
+          name: BuilderUiSuite.Fixture.NonAsciiPlayerName,
+          slug: BuilderUiSuite.Fixture.EmptyText,
+          aliasesText: BuilderUiSuite.Fixture.EmptyText,
+          card: buildBuilderTestCard(),
+        },
+      },
+    });
+    const fallbackModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: nonAsciiStorage.storage,
+      callbacks,
+    });
+    fallbackModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateGlossary.length, BuilderUiSuite.One);
+    assert.equal(calls.generateGlossary[BuilderUiSuite.Zero].player.slug, BuilderUiSuite.Fixture.FallbackPlayerSlug);
+    fallbackModal.close();
   });
 });

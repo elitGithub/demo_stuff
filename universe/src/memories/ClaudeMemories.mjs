@@ -12,7 +12,7 @@ export class ClaudeMemories {
   #now;
 
   /**
-   * @param {{transport: Function, config: {machine: string, memory: string, sharedMemory: string, settings: readonly string[], ledgerRoot: string, ledgers: readonly string[]}, now: () => Date}} options
+   * @param {{transport: Function, config: {machine: string, memory: string, sharedMemory: string, settings: readonly string[], ledgerRoot: string, ledgers: readonly string[], extraFolders?: Readonly<Record<string, string>>}, now: () => Date}} options
    */
   constructor({ transport, config, now }) {
     this.#transport = transport;

@@ -12,10 +12,26 @@ function invalid(file, field) {
   return new Error(MemorySettings.Text.ConfigField(file, field));
 }
 
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isAbsolutePath(value) {
+  return typeof value === 'string' && isAbsolute(value);
+}
+
 export const MemoryConfig = Object.freeze({
   /**
    * @param {string} path
-   * @returns {Promise<Readonly<{machine: string, account: string, bucket: string, memory: string, sharedMemory: string, settings: readonly string[], ledgerRoot: string, ledgers: readonly string[]}>>}
+   * @returns {Promise<Readonly<{machine: string, account: string, bucket: string, memory: string, sharedMemory: string, settings: readonly string[], ledgerRoot: string, ledgers: readonly string[], extraFolders: Readonly<Record<string, string>>}>>}
    * @throws {Error}
    */
   async read(path) {
@@ -30,10 +46,10 @@ export const MemoryConfig = Object.freeze({
     } catch (error) {
       throw new Error(Text.ConfigMalformed(path), { cause: error });
     }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    if (!isRecord(parsed)) {
       throw new Error(Text.ConfigMalformed(path));
     }
-    const { machine, account, bucket, memory, sharedMemory, settings, ledgerRoot, ledgers } = parsed;
+    const { machine, account, bucket, memory, sharedMemory, settings, ledgerRoot, ledgers, extraFolders } = parsed;
     if (typeof machine !== 'string' || !MemorySettings.MachinePattern.test(machine)) {
       throw invalid(path, Field.Machine);
     }
@@ -45,11 +61,11 @@ export const MemoryConfig = Object.freeze({
     }
     const folders = [[Field.Memory, memory], [Field.SharedMemory, sharedMemory], [Field.LedgerRoot, ledgerRoot]];
     for (const [field, value] of folders) {
-      if (typeof value !== 'string' || !isAbsolute(value)) {
+      if (!isAbsolutePath(value)) {
         throw invalid(path, field);
       }
     }
-    if (!Array.isArray(settings) || settings.some((file) => typeof file !== 'string' || !isAbsolute(file)) ||
+    if (!Array.isArray(settings) || settings.some((file) => !isAbsolutePath(file)) ||
         new Set(settings.map((file) => basename(file))).size !== settings.length) {
       throw invalid(path, Field.Settings);
     }
@@ -57,6 +73,19 @@ export const MemoryConfig = Object.freeze({
         name.length === 0 || name === CurrentFolder || name === ParentFolder || name.includes(PathSeparator))) {
       throw invalid(path, Field.Ledgers);
     }
+    const safeExtraFolders = Object.create(null);
+    if (extraFolders !== undefined) {
+      if (!isRecord(extraFolders)) {
+        throw invalid(path, Field.ExtraFolders);
+      }
+      for (const [name, folderPath] of Object.entries(extraFolders)) {
+        if (!MemorySettings.MachinePattern.test(name) || !isAbsolutePath(folderPath)) {
+          throw invalid(path, Field.ExtraFolders);
+        }
+        safeExtraFolders[name] = folderPath;
+      }
+    }
+    Object.freeze(safeExtraFolders);
     return Object.freeze({
       machine,
       account,
@@ -66,6 +95,7 @@ export const MemoryConfig = Object.freeze({
       settings: Object.freeze([...settings]),
       ledgerRoot,
       ledgers: Object.freeze([...ledgers]),
+      extraFolders: safeExtraFolders,
     });
   },
 });

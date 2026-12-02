@@ -64,13 +64,13 @@ If the cloud cannot be reached at start, Universe keeps trying for 2 minutes, th
 
 ## Claude memories between PCs
 
-`scripts/claude-memories.mjs` moves one PC's Claude memory, Claude settings and execution-loop ledgers to the other PC through an R2 bucket, locked with a password only you know. It is for reading: `local/remote-machine/` is the other PC's record for reading; nothing copies it into this PC's own memory, settings or ledgers. Each PC's slot in the bucket holds its latest send only, and the Worlds database and the Worlds and Universe app settings are never included.
+`scripts/claude-memories.mjs` moves one PC's Claude memory, Claude settings, execution-loop ledgers and optional extra folders to the other PC through an R2 bucket, locked with a password only you know. It is for reading: `local/remote-machine/` is the other PC's record for reading; nothing copies it into this PC's own memory, settings, ledgers or extra folders. Each PC's slot in the bucket holds its latest send only, and the Worlds database and the Worlds and Universe app settings are never included.
 
 One-time setup:
 
 1. Create the R2 bucket `claude-memories`.
 2. Create an R2 API token with Object Read & Write on `claude-memories` only. Its access key id and secret access key are not stored on either PC; you type them at each run.
-3. On each PC, write `local/claude-memories.json` (git ignores `local/`). It holds nothing secret. `machine` must differ between the two PCs and match `^[a-z0-9][a-z0-9-]*$`. Every path is absolute. A ledger name is a single folder name under `ledgerRoot`. Two `settings` files may not share a file name.
+3. On each PC, write `local/claude-memories.json` (git ignores `local/`). It holds nothing secret. `machine` must differ between the two PCs and match `^[a-z0-9][a-z0-9-]*$`. Every path is absolute. A ledger name is a single folder name under `ledgerRoot`. Two `settings` files may not share a file name. Optional `extraFolders` maps folder aliases (matching `^[a-z0-9][a-z0-9-]*$`) to absolute directory paths, such as Antigravity local knowledge, rules or skills folders; do not include credentials, caches or raw transcripts.
 
    ```json
    {
@@ -82,7 +82,11 @@ One-time setup:
      "settings": ["/home/elit1/.claude/settings.json", "/home/elit1/.claude/CLAUDE.md"],
      "ledgerRoot": "/home/elit1/.claude/projects/-var-www-demo-stuff/sdd-snapshots",
      "ledgers": ["character-brain", "reply-tuning", "playtest-polish", "worlds-poc", "sync-rewrite",
-       "scribe-engine", "scribe-page", "2026-11-25-live-model-catalog"]
+       "scribe-engine", "scribe-page", "2026-11-25-live-model-catalog"],
+     "extraFolders": {
+       "ag-knowledge": "/home/elit1/.gemini/antigravity/knowledge",
+       "ag-skills": "/home/elit1/.gemini/antigravity/skills"
+     }
    }
    ```
 
@@ -93,7 +97,7 @@ node scripts/claude-memories.mjs send
 node scripts/claude-memories.mjs get
 ```
 
-`send` asks for the password twice and refuses a weak one: fewer than 12 characters, one character repeated, or one of the most-used passwords; then it uploads this PC's file as `<machine>.locked`, replacing only this PC's previous send. Every `CLAUDE.md` and `CLAUDE.local.md` is sent as `REMOTE-CLAUDE.md` and `REMOTE-CLAUDE.local.md`, so the other PC's instructions are never loaded as live ones. `get` downloads the one other PC's file, opens it, checks every path, size and sha256, and replaces `local/remote-machine/` only when the whole file is good; `MANIFEST.json` in it names the sender and the time. It stops with a message if no other PC has sent, or if two have. A forgotten password makes that send unreadable; send again. If both PCs use the same `machine` name they share one slot.
+`send` asks for the password twice and refuses a weak one: fewer than 12 characters, one character repeated, or one of the most-used passwords; then it uploads this PC's file as `<machine>.locked`, replacing only this PC's previous send. Every `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `GEMINI.md` is sent with a `REMOTE-` prefix (`REMOTE-CLAUDE.md`, `REMOTE-CLAUDE.local.md`, `REMOTE-AGENTS.md`, `REMOTE-GEMINI.md`), so the other PC's instructions are never loaded as live ones; entries from `extraFolders` land under `local/remote-machine/extra/<name>/`. `get` downloads the one other PC's file, opens it, checks every path, size and sha256, and replaces `local/remote-machine/` only when the whole file is good; `MANIFEST.json` in it names the sender and the time. It stops with a message if no other PC has sent, or if two have. A forgotten password makes that send unreadable; send again. If both PCs use the same `machine` name they share one slot.
 
 The most-used list (`src/memories/common-passwords.txt`) is the entries of 12 or more characters of SecLists `Passwords/Common-Credentials/100k-most-used-passwords-NCSC.txt` (the NCSC's 100,000 most-used passwords from Have I Been Pwned data, SecLists commit `1a7bb91`), lowercased and de-duplicated: 1,197 lines.
 

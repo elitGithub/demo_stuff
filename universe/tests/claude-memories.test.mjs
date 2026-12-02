@@ -11,12 +11,13 @@ import { ClaudeMemories } from '../src/memories/ClaudeMemories.mjs';
 import { MemoryConfig } from '../src/memories/MemoryConfig.mjs';
 import { MemoryLanding } from '../src/memories/MemoryLanding.mjs';
 import { MemoryLock } from '../src/memories/MemoryLock.mjs';
+import { MemoryPack } from '../src/memories/MemoryPack.mjs';
 import { MemorySettings } from '../src/memories/MemorySettings.mjs';
 import { digest } from '../src/r2.mjs';
 import { FileErrors } from '../src/sync/FileErrors.mjs';
 import { PlainBucket } from './support/PlainBucket.mjs';
 
-const { Text, Field, PackFolder, Encoding } = MemorySettings;
+const { Text, Field, PackFolder, Encoding, PathSeparator } = MemorySettings;
 
 const Machine = Object.freeze({ Alpha: 'alpha', Beta: 'beta', Gamma: 'gamma', Invalid: 'Alpha', BadSlot: 'Bad Name' });
 const Slot = Object.freeze({
@@ -53,6 +54,16 @@ const Dir = Object.freeze({
   Absent: 'absent',
   Link: 'memory-link',
   Stale: 'stale',
+  Extra: 'extra-src',
+  RelativeExtra: 'relative/dir',
+  AbsentExtra: 'absent-extra',
+  ExtraLink: 'extra-link',
+});
+const ExtraAlias = Object.freeze({
+  Ag: 'ag',
+  BadAlias: 'Bad_Name',
+  BadKey: 'Bad_Key',
+  EscapeKey: '../escape',
 });
 const Name = Object.freeze({
   ConfigFile: 'claude-memories.json',
@@ -65,6 +76,13 @@ const Name = Object.freeze({
   LocalInstructions: 'CLAUDE.local.md',
   RemoteInstructions: 'REMOTE-CLAUDE.md',
   RemoteLocalInstructions: 'REMOTE-CLAUDE.local.md',
+  Agents: 'AGENTS.md',
+  Gemini: 'GEMINI.md',
+  RemoteAgents: 'REMOTE-AGENTS.md',
+  RemoteGemini: 'REMOTE-GEMINI.md',
+  Skill: 'skill.md',
+  BareExtra: 'bare.txt',
+  ExtraNote: 'note.md',
   Deep: 'deep.md',
   SharedNote: 'shared.md',
   Settings: 'settings.json',
@@ -106,6 +124,10 @@ const Attack = Object.freeze({
   LedgerLocalInstructions: 'ledgers/a/CLAUDE.local.md',
   NulByte: 'memory/a\0b',
   ManifestName: Name.Manifest,
+  ExtraBareFile: `${PackFolder.Extra}${PathSeparator}${Name.BareExtra}`,
+  ExtraBadAlias: `${PackFolder.Extra}${PathSeparator}${ExtraAlias.BadAlias}${PathSeparator}${Name.ExtraNote}`,
+  ExtraGemini: `${PackFolder.Extra}${PathSeparator}${ExtraAlias.Ag}${PathSeparator}${Name.Gemini}`,
+  ExtraAgents: `${PackFolder.Extra}${PathSeparator}${ExtraAlias.Ag}${PathSeparator}${Name.Agents}`,
 });
 const Path = Object.freeze({
   Honest: 'memory/honest.md',
@@ -159,6 +181,10 @@ const Fixture = Object.freeze({
   BadNameBytes: Object.freeze([0x6e, 0xe9, 0x2e, 0x6d, 0x64]),
   ExitFailure: 1,
   Sends: 2,
+  NonStringPath: 42,
+  ExtraFileCount: 3,
+  NoSkippedLinks: 0,
+  OneSkippedLink: 1,
   Timeout: Object.freeze({ Base: 120000, BytesPerSecond: 25000, Millisecond: 1000 }),
   Files: Object.freeze([
     Object.freeze({
@@ -251,6 +277,46 @@ const BadConfigs = Object.freeze([
     label: 'a missing bucket',
     overrides: Object.freeze({ [Field.Bucket]: undefined }),
     field: Field.Bucket,
+  }),
+  Object.freeze({
+    label: 'null extraFolders',
+    overrides: Object.freeze({ [Field.ExtraFolders]: null }),
+    field: Field.ExtraFolders,
+  }),
+  Object.freeze({
+    label: 'an array extraFolders',
+    overrides: Object.freeze({ [Field.ExtraFolders]: Object.freeze([]) }),
+    field: Field.ExtraFolders,
+  }),
+  Object.freeze({
+    label: 'a string extraFolders',
+    overrides: Object.freeze({ [Field.ExtraFolders]: Dir.Extra }),
+    field: Field.ExtraFolders,
+  }),
+  Object.freeze({
+    label: 'an extraFolders key with parent escape',
+    overrides: Object.freeze({ [Field.ExtraFolders]: Object.freeze({ [ExtraAlias.EscapeKey]: resolve(Dir.Extra) }) }),
+    field: Field.ExtraFolders,
+  }),
+  Object.freeze({
+    label: 'an extraFolders key with invalid characters',
+    overrides: Object.freeze({ [Field.ExtraFolders]: Object.freeze({ [ExtraAlias.BadKey]: resolve(Dir.Extra) }) }),
+    field: Field.ExtraFolders,
+  }),
+  Object.freeze({
+    label: 'an extraFolders key with a slash',
+    overrides: Object.freeze({ [Field.ExtraFolders]: Object.freeze({ [Name.SlashLedger]: resolve(Dir.Extra) }) }),
+    field: Field.ExtraFolders,
+  }),
+  Object.freeze({
+    label: 'a relative extraFolders path',
+    overrides: Object.freeze({ [Field.ExtraFolders]: Object.freeze({ [ExtraAlias.Ag]: Dir.RelativeExtra }) }),
+    field: Field.ExtraFolders,
+  }),
+  Object.freeze({
+    label: 'a non-string extraFolders path',
+    overrides: Object.freeze({ [Field.ExtraFolders]: Object.freeze({ [ExtraAlias.Ag]: Fixture.NonStringPath }) }),
+    field: Field.ExtraFolders,
   }),
 ]);
 
@@ -975,4 +1041,81 @@ test('lock and unlock round trip with a fresh salt each time', async () => {
 test('unlock of a file shorter than the header gives the refusal text', async () => {
   const message = await messageOf(MemoryLock.unlock(Buffer.alloc(Fixture.ShortFile), Secret.Password, Slot.Alpha));
   assert.equal(message, Quoted.CouldNotOpen(Slot.Alpha));
+});
+
+test('omitting extraFolders defaults to an empty frozen null-prototype object', async () => {
+  const root = await workspace();
+  const alpha = await createPc(root, Machine.Alpha, NoOverrides);
+  assert.equal(Object.isFrozen(alpha.config.extraFolders), true);
+  assert.equal(Object.getPrototypeOf(alpha.config.extraFolders), null);
+  assert.deepEqual(Object.entries(alpha.config.extraFolders), []);
+});
+
+test('MemoryPack.collect works when extraFolders is omitted', async () => {
+  const root = await workspace();
+  const alpha = await createPc(root, Machine.Alpha, NoOverrides);
+  const { memory, sharedMemory, settings, ledgerRoot, ledgers } = alpha.config;
+  const collected = await MemoryPack.collect({ memory, sharedMemory, settings, ledgerRoot, ledgers });
+  assert.equal(collected.entries.length, Fixture.Files.length);
+  assert.equal(collected.skippedLinks, Fixture.NoSkippedLinks);
+});
+
+test('round trip includes extraFolders, prefixes AGENTS.md and GEMINI.md, skips symlinks and preserves modes', async () => {
+  const root = await workspace();
+  const bucket = new PlainBucket();
+  const extraRoot = join(root, Machine.Alpha, Dir.Extra, ExtraAlias.Ag);
+  const alpha = await createPc(root, Machine.Alpha, {
+    [Field.ExtraFolders]: { [ExtraAlias.Ag]: extraRoot },
+  });
+  const beta = await createPc(root, Machine.Beta, NoOverrides);
+  await mkdir(join(extraRoot, Dir.Sub), { recursive: true });
+  const extraEntries = [
+    { source: join(Dir.Sub, Name.Skill), pack: join(PackFolder.Extra, ExtraAlias.Ag, Dir.Sub, Name.Skill) },
+    { source: Name.Agents, pack: join(PackFolder.Extra, ExtraAlias.Ag, Name.RemoteAgents) },
+    { source: Name.Gemini, pack: join(PackFolder.Extra, ExtraAlias.Ag, Name.RemoteGemini) },
+  ];
+  for (const entry of extraEntries) {
+    const bytes = contentOf(Machine.Alpha, entry.source);
+    await writeFile(join(extraRoot, entry.source), bytes);
+    alpha.expected.set(entry.pack, bytes);
+  }
+  await symlink(join(alpha.home, Dir.Shared, Name.SharedNote), join(extraRoot, Name.Link));
+  const { sent, got } = await exchange(bucket, alpha, beta);
+  assert.equal(sent.skippedLinks, Fixture.OneSkippedLink);
+  assert.equal(sent.fileCount, Fixture.Files.length + Fixture.ExtraFileCount);
+  assert.equal(got.fileCount, Fixture.Files.length + Fixture.ExtraFileCount);
+  const landed = await readTree(landingOf(beta));
+  landed.delete(Name.Manifest);
+  assert.deepEqual(landed, alpha.expected);
+  assert.equal(landed.has(join(PackFolder.Extra, ExtraAlias.Ag, Name.Agents)), false);
+  assert.equal(landed.has(join(PackFolder.Extra, ExtraAlias.Ag, Name.Gemini)), false);
+  assert.equal(landed.has(join(PackFolder.Extra, ExtraAlias.Ag, Name.Link)), false);
+  for (const entry of await modesUnder(landingOf(beta))) {
+    assert.equal(entry.mode, entry.directory ? Fixture.FolderMode : Fixture.FileMode);
+  }
+});
+
+test('refuses before upload when an extraFolders root is missing', async () => {
+  const root = await workspace();
+  const bucket = new PlainBucket();
+  const missing = join(root, Machine.Alpha, Dir.AbsentExtra);
+  const alpha = await createPc(root, Machine.Alpha, {
+    [Field.ExtraFolders]: { [ExtraAlias.Ag]: missing },
+  });
+  const message = await messageOf(memoriesFor(bucket.transport, alpha).send(Secret.Password));
+  assert.equal(message, Text.SourceMissing(missing));
+  assert.deepEqual(bucket.requests, []);
+});
+
+test('refuses before upload when an extraFolders root is a symbolic link', async () => {
+  const root = await workspace();
+  const bucket = new PlainBucket();
+  const link = join(root, Machine.Alpha, Dir.ExtraLink);
+  const alpha = await createPc(root, Machine.Alpha, {
+    [Field.ExtraFolders]: { [ExtraAlias.Ag]: link },
+  });
+  await symlink(join(alpha.home, Dir.Memory), link);
+  const message = await messageOf(memoriesFor(bucket.transport, alpha).send(Secret.Password));
+  assert.equal(message, Text.SourceLink(link));
+  assert.deepEqual(bucket.requests, []);
 });

@@ -88,19 +88,24 @@ function findFolderClash(paths) {
 
 export const MemoryPack = Object.freeze({
   /**
-   * @param {{memory: string, sharedMemory: string, settings: readonly string[], ledgerRoot: string, ledgers: readonly string[]}} config
+   * @param {{memory: string, sharedMemory: string, settings: readonly string[], ledgerRoot: string, ledgers: readonly string[], extraFolders?: Readonly<Record<string, string>>}} config
    * @returns {Promise<{entries: Array<{path: string, bytes: Buffer}>, skippedLinks: number}>}
    * @throws {Error}
    */
   async collect(config) {
     const { PackFolder, PathSeparator } = MemorySettings;
     const state = { entries: new Map(), skippedLinks: 0 };
+    const extraEntries = config.extraFolders !== undefined ? Object.entries(config.extraFolders) : [];
     const folders = [
       { source: config.memory, packFolder: PackFolder.Memory },
       { source: config.sharedMemory, packFolder: PackFolder.SharedMemory },
       ...config.ledgers.map((name) => ({
         source: join(config.ledgerRoot, name),
         packFolder: `${PackFolder.Ledgers}${PathSeparator}${name}`,
+      })),
+      ...extraEntries.map(([name, source]) => ({
+        source,
+        packFolder: `${PackFolder.Extra}${PathSeparator}${name}`,
       })),
     ];
     for (const folder of folders) {
@@ -151,7 +156,7 @@ export const MemoryPack = Object.freeze({
   unpack(plain, slotMachine) {
     const {
       Text, Encoding, ManifestVersion, PathSeparator, CurrentFolder, ParentFolder, PackFolder,
-      InstructionFiles, NullBytePattern, Sha256Pattern, MinPathSegments,
+      InstructionFiles, NullBytePattern, Sha256Pattern, MinPathSegments, MinExtraPathSegments, MachinePattern,
     } = MemorySettings;
     let document;
     try {
@@ -183,7 +188,8 @@ export const MemoryPack = Object.freeze({
       const segments = entry.path.split(PathSeparator);
       if (NullBytePattern.test(entry.path) || segments.length < MinPathSegments ||
           segments.some((segment) => segment.length === 0 || segment === CurrentFolder || segment === ParentFolder) ||
-          !Object.values(PackFolder).includes(segments[0]) || InstructionFiles.includes(segments.at(-1))) {
+          !Object.values(PackFolder).includes(segments[0]) || InstructionFiles.includes(segments.at(-1)) ||
+          (segments[0] === PackFolder.Extra && (segments.length < MinExtraPathSegments || !MachinePattern.test(segments[1])))) {
         throw new Error(Text.UnsafePath(entry.path));
       }
       if (listed.has(entry.path)) {

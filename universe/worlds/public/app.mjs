@@ -1,4 +1,5 @@
 import { WorldsApi } from './api.mjs';
+import { CampaignBuilderModal } from './components/CampaignBuilderModal.mjs';
 import { CampaignModal } from './components/CampaignModal.mjs';
 import { CharacterModal } from './components/CharacterModal.mjs';
 import { ChatView } from './components/ChatView.mjs';
@@ -47,6 +48,7 @@ export class WorldsApp {
   #campaignSelect;
   #loadMoreCampaignsBtn;
   #newCampaignBtn;
+  #campaignBuilderBtn;
   #editCampaignBtn;
   #scenePill;
   #spendBadge;
@@ -61,6 +63,7 @@ export class WorldsApp {
   #composerBar;
   #inspectorDrawer;
   #campaignModal;
+  #campaignBuilderModal;
   #characterModal;
   #confirmModal;
 
@@ -117,6 +120,7 @@ export class WorldsApp {
     this.#campaignSelect = this.#rootElement.querySelector('#campaign-select');
     this.#loadMoreCampaignsBtn = this.#rootElement.querySelector('#load-more-campaigns-btn');
     this.#newCampaignBtn = this.#rootElement.querySelector('#new-campaign-btn');
+    this.#campaignBuilderBtn = this.#rootElement.querySelector('#campaign-builder-btn');
     this.#editCampaignBtn = this.#rootElement.querySelector('#edit-campaign-btn');
     this.#scenePill = this.#rootElement.querySelector('#scene-pill');
     this.#spendBadge = this.#rootElement.querySelector('#spend-badge');
@@ -138,9 +142,37 @@ export class WorldsApp {
       documentRef: this.#documentRef,
     });
 
+    this.#campaignBuilderModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef: this.#documentRef,
+      callbacks: {
+        generateScenario: (payload) => this.#api.generateScenario(payload),
+        generatePlayer: (payload) => this.#api.generatePlayer(payload),
+        generateCharacter: (payload) => this.#api.generateCharacter(payload),
+        regenerateCharacterField: (payload) => this.#api.regenerateCharacterField(payload),
+        generateEncounterConfig: (payload) => this.#api.generateEncounterConfig(payload),
+        generateGlossary: (payload) => this.#api.generateGlossary(payload),
+        generateOpening: (payload) => this.#api.generateOpening(payload),
+        createCampaignFromWizard: async (payload) => {
+          const created = await this.#api.createCampaignFromWizard(payload);
+          const campaignsPage = await this.#api.listCampaigns({ limit: 25 });
+          const fetchedItems = Array.isArray(campaignsPage.items) ? campaignsPage.items : [];
+          const hasCreated = fetchedItems.some((entry) => entry.id === created.campaign.id);
+          this.#campaigns = hasCreated ? fetchedItems : [created.campaign, ...fetchedItems];
+          this.#campaignsTotal = Number.isInteger(campaignsPage.total) ? campaignsPage.total : this.#campaigns.length;
+          this.#campaignsNextCursor = campaignsPage.nextCursor ?? null;
+          await this.selectCampaign(created.campaign.id);
+          return created;
+        },
+      },
+    });
+
     this.#campaignModal = new CampaignModal({
       modalRoot,
       documentRef: this.#documentRef,
+      onOpenBuilder: () => {
+        this.#openCampaignBuilder();
+      },
       onSave: async (payload, existingCampaign) => {
         if (existingCampaign === null) {
           const created = await this.#api.createCampaign(payload);
@@ -1025,6 +1057,10 @@ export class WorldsApp {
       });
     });
 
+    this.#campaignBuilderBtn.addEventListener('click', () => {
+      this.#openCampaignBuilder();
+    });
+
     this.#editCampaignBtn.addEventListener('click', () => {
       const campaign = this.#getActiveCampaign();
       if (campaign !== null) {
@@ -1302,6 +1338,7 @@ export class WorldsApp {
     }
 
     this.#newCampaignBtn.disabled = isTurnRunning;
+    this.#campaignBuilderBtn.disabled = isTurnRunning;
     this.#editCampaignBtn.disabled = isTurnRunning || activeCampaign === null;
 
     if (activeCampaign !== null && activeCampaign.sceneState) {
@@ -1683,6 +1720,20 @@ export class WorldsApp {
         this.#inspectorDrawer.setEncountersError(loadError instanceof Error ? loadError.message : String(loadError));
       }
     }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #openCampaignBuilder() {
+    const modelOptions = Array.isArray(this.#modelCatalog?.openrouter)
+      ? this.#modelCatalog.openrouter.map((entry) => entry.id)
+      : [];
+    this.#campaignBuilderModal.open({
+      defaultCampaignType: WorldsApp.#SoloCampaignType,
+      settings: this.#settings,
+      modelOptions,
+    });
   }
 
   /**

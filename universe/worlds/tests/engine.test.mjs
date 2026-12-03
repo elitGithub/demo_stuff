@@ -51,6 +51,7 @@ import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
+import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 
 const CLIENT_STREAM_ENTRY = 'stream';
 const CLIENT_ERROR_ENTRY = 'error';
@@ -3328,6 +3329,16 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
   });
 });
 
+const BUDGET_USAGE_SUITE = Object.freeze({
+  Reserve: 100,
+  LimitTokens: 50,
+  CharsPerToken: 1,
+  NumericText: '5',
+  ZeroText: '0',
+  NegativeValue: -1,
+  FractionValue: 1.5,
+});
+
 describe('RequestBudget', () => {
   it('resolves charsPerToken from model ratio, then overall ratio, then StartingCharsPerToken', () => {
     const store = new SqliteStore(':memory:');
@@ -3473,6 +3484,24 @@ describe('RequestBudget', () => {
     assert.throws(() => budget.fits(-1, 'hi'), RangeError);
     assert.throws(() => budget.fits(Number.NaN, 'hi'), RangeError);
     assert.throws(() => budget.fits(Number.POSITIVE_INFINITY, 'hi'), RangeError);
+  });
+
+  it('validateUsage accepts real budgets and rejects every malformed budget or usedTokens value', () => {
+    const suite = BUDGET_USAGE_SUITE;
+    const unlimitedBudget = RequestBudget.create({ contextLength: null, replyReserve: suite.Reserve, charsPerToken: suite.CharsPerToken });
+    const limitedBudget = RequestBudget.create({ contextLength: suite.LimitTokens + suite.Reserve, replyReserve: suite.Reserve, charsPerToken: suite.CharsPerToken });
+    assert.equal(limitedBudget.limitTokens, suite.LimitTokens);
+    assert.doesNotThrow(() => RequestBudget.validateUsage(unlimitedBudget, 0));
+    assert.doesNotThrow(() => RequestBudget.validateUsage(limitedBudget, suite.LimitTokens));
+    assert.throws(() => RequestBudget.validateUsage(null, 0), TypeError);
+    assert.throws(() => RequestBudget.validateUsage({ ...limitedBudget, fits: null }, 0), TypeError);
+    assert.throws(() => RequestBudget.validateUsage({ ...limitedBudget, limitTokens: suite.NumericText }, 0), TypeError);
+    assert.throws(() => RequestBudget.validateUsage({ ...limitedBudget, limitTokens: suite.NegativeValue }, 0), RangeError);
+    assert.throws(() => RequestBudget.validateUsage({ ...limitedBudget, limitTokens: suite.FractionValue }, 0), RangeError);
+    assert.throws(() => RequestBudget.validateUsage(limitedBudget, suite.ZeroText), TypeError);
+    assert.throws(() => RequestBudget.validateUsage(limitedBudget, suite.NegativeValue), RangeError);
+    assert.throws(() => RequestBudget.validateUsage(limitedBudget, Number.POSITIVE_INFINITY), RangeError);
+    assert.throws(() => RequestBudget.validateUsage(limitedBudget, Number.NaN), RangeError);
   });
 });
 
@@ -3744,6 +3773,578 @@ describe('HistoryWindow', () => {
     assert.throws(() => HistoryWindow.build({ turns: [], maxTurns: 5, budget, usedTokens: -1 }), RangeError);
     assert.throws(() => HistoryWindow.build({ turns: [{ seq: 1.5, beats: [] }], maxTurns: 5, budget }), RangeError);
     assert.throws(() => HistoryWindow.build({ turns: [null], maxTurns: 5, budget }), TypeError);
+  });
+});
+
+const HISTORY_MESSAGES_SUITE = Object.freeze({
+  Reserve: 3000,
+  CharsPerToken: 1,
+  MaxTurns: 10,
+  NarratorName: 'Narrator',
+  StepInside: 'I step inside.',
+  RainDrums: 'Rain drums on the roof.',
+  ShakeCoat: 'I shake off my coat.',
+  LizeLooksUp: 'Lize looks up.',
+  LizeSoaked: "You're soaked.",
+  Grin: 'I grin.',
+  WrappedRainStops: '<narration>The rain stops.</narration>',
+  RainStops: 'The rain stops.',
+  BlankNarration: '<narration>   </narration>',
+  BlankText: '   ',
+  Finally: 'Finally.',
+  HelloLize: 'Hello, Lize.',
+  ViolaShouts: 'Viola shouts from the docks.',
+  UnknownRole: 'narrator',
+  BadFlag: 'yes',
+  BadAwayMode: 'loud',
+  DoubleWrap: '<narration>\n<narration>',
+  EmptyWrap: '<narration>\n\n</narration>',
+  NarratorPrefix: 'Narrator: ',
+});
+
+/**
+ * @param {number | null} limitTokens
+ * @returns {object}
+ * @throws {TypeError | RangeError}
+ */
+function createHistoryBudget(limitTokens) {
+  if (limitTokens === null) {
+    return RequestBudget.create({
+      contextLength: null,
+      replyReserve: HISTORY_MESSAGES_SUITE.Reserve,
+      charsPerToken: HISTORY_MESSAGES_SUITE.CharsPerToken,
+    });
+  }
+  return RequestBudget.create({
+    contextLength: limitTokens + HISTORY_MESSAGES_SUITE.Reserve,
+    replyReserve: HISTORY_MESSAGES_SUITE.Reserve,
+    charsPerToken: HISTORY_MESSAGES_SUITE.CharsPerToken,
+  });
+}
+
+/**
+ * @param {{role: string, beats: Array<{text: string}>, witnessIds: Array<string>, sceneNumber?: number, sceneStateBefore?: object | null}} options
+ * @returns {Record<string, unknown>}
+ */
+function historyTurnRow({ role, beats, witnessIds, sceneNumber = 1, sceneStateBefore = null }) {
+  return {
+    role,
+    mode: TurnMode.Normal,
+    rawText: beats.map((beat) => beat.text).join(HistoryWindow.Settings.LineSeparator),
+    sceneNumber,
+    witnessIds,
+    sceneStateBefore,
+    beats,
+  };
+}
+
+/**
+ * @param {string} speakerType
+ * @param {{id: string, name: string} | null} character
+ * @param {string} text
+ * @returns {{speakerType: string, characterId: string | null, speakerName: string, text: string}}
+ */
+function historyBeat(speakerType, character, text) {
+  return {
+    speakerType,
+    characterId: character === null ? null : character.id,
+    speakerName: character === null ? HISTORY_MESSAGES_SUITE.NarratorName : character.name,
+    text,
+  };
+}
+
+/**
+ * @param {{store: SqliteStore, campaign: {id: string}}} fixture
+ * @param {Array<Record<string, unknown>>} rows
+ * @returns {Array<object>}
+ * @throws {Error}
+ */
+function seedHistoryTurns(fixture, rows) {
+  fixture.store.importTurns(fixture.campaign.id, rows);
+  return fixture.store.listTurns(fixture.campaign.id).items;
+}
+
+describe('HistoryWindow.buildMessages', () => {
+  it('renders stored turns as alternating frozen messages with Narrator prose wrapped and cast beats outside narration', () => {
+    const fixture = createWorldFixture();
+    try {
+      const suite = HISTORY_MESSAGES_SUITE;
+      const settings = HistoryWindow.Settings;
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.StepInside)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [
+            historyBeat(SpeakerType.Narrator, null, suite.RainDrums),
+            historyBeat(SpeakerType.Character, fixture.lize, suite.LizeSoaked),
+          ],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.Grin)],
+          witnessIds,
+        }),
+      ]);
+      const beforeCall = structuredClone(storedTurns);
+      const budget = createHistoryBudget(null);
+
+      const result = HistoryWindow.buildMessages({ turns: storedTurns, maxTurns: suite.MaxTurns, budget });
+
+      assert.deepEqual(result.messages, [
+        { role: TurnRole.User, content: HistoryMessageText.speakerLine(fixture.frost.name, suite.StepInside) },
+        {
+          role: TurnRole.Assistant,
+          content: HistoryMessageText.narration(suite.RainDrums) +
+            settings.ParagraphSeparator +
+            HistoryMessageText.speakerLine(fixture.lize.name, suite.LizeSoaked),
+        },
+        { role: TurnRole.User, content: HistoryMessageText.speakerLine(fixture.frost.name, suite.Grin) },
+      ]);
+      assert.equal(Object.isFrozen(result), true);
+      assert.equal(Object.isFrozen(result.messages), true);
+      for (const entry of result.messages) {
+        assert.equal(Object.isFrozen(entry), true);
+        assert.equal(entry.content.includes(suite.NarratorPrefix), false);
+      }
+      assert.equal(result.turnCount, 3);
+      assert.equal(
+        result.tokens,
+        result.messages.reduce((total, entry) => total + budget.estimate(entry.content), 0),
+      );
+      assert.deepEqual(storedTurns, beforeCall);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('emits Narrator prose without the narration wrapper or a prefix when wrapAssistantNarration is false', () => {
+    const fixture = createWorldFixture();
+    try {
+      const suite = HISTORY_MESSAGES_SUITE;
+      const settings = HistoryWindow.Settings;
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.StepInside)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [
+            historyBeat(SpeakerType.Narrator, null, suite.RainDrums),
+            historyBeat(SpeakerType.Character, fixture.lize, suite.LizeSoaked),
+          ],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.Grin)],
+          witnessIds,
+        }),
+      ]);
+
+      const result = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+        wrapAssistantNarration: false,
+      });
+
+      assert.equal(
+        result.messages[1].content,
+        suite.RainDrums + settings.ParagraphSeparator + HistoryMessageText.speakerLine(fixture.lize.name, suite.LizeSoaked),
+      );
+      for (const entry of result.messages) {
+        assert.equal(entry.content.includes(settings.NarrationTag), false);
+        assert.equal(entry.content.includes(suite.NarratorPrefix), false);
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('unwraps a stored narration-tagged beat once and omits a whitespace-only narration beat', () => {
+    const fixture = createWorldFixture();
+    try {
+      const suite = HISTORY_MESSAGES_SUITE;
+      const settings = HistoryWindow.Settings;
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.StepInside)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [
+            historyBeat(SpeakerType.Narrator, null, suite.WrappedRainStops),
+            historyBeat(SpeakerType.Narrator, null, suite.BlankNarration),
+            historyBeat(SpeakerType.Character, fixture.lize, suite.Finally),
+          ],
+          witnessIds,
+        }),
+      ]);
+
+      const result = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+      });
+
+      assert.equal(
+        result.messages[1].content,
+        HistoryMessageText.narration(suite.RainStops) +
+          settings.ParagraphSeparator +
+          HistoryMessageText.speakerLine(fixture.lize.name, suite.Finally),
+      );
+      for (const entry of result.messages) {
+        assert.equal(entry.content.includes(suite.DoubleWrap), false);
+        assert.equal(entry.content.includes(suite.EmptyWrap), false);
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('merges consecutive same-role turns with a blank line', () => {
+    const fixture = createWorldFixture();
+    try {
+      const suite = HISTORY_MESSAGES_SUITE;
+      const settings = HistoryWindow.Settings;
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.StepInside)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.ShakeCoat)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [historyBeat(SpeakerType.Narrator, null, suite.RainDrums)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [historyBeat(SpeakerType.Narrator, null, suite.LizeLooksUp)],
+          witnessIds,
+        }),
+      ]);
+
+      const result = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+      });
+
+      assert.deepEqual(result.messages, [
+        {
+          role: TurnRole.User,
+          content: HistoryMessageText.speakerLine(fixture.frost.name, suite.StepInside) +
+            settings.ParagraphSeparator +
+            HistoryMessageText.speakerLine(fixture.frost.name, suite.ShakeCoat),
+        },
+        {
+          role: TurnRole.Assistant,
+          content: HistoryMessageText.narration(suite.RainDrums) +
+            settings.ParagraphSeparator +
+            HistoryMessageText.narration(suite.LizeLooksUp),
+        },
+      ]);
+      assert.equal(result.turnCount, 4);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('prepends the [Scene opens.] lead-in when the oldest kept turn is an assistant turn', () => {
+    const fixture = createWorldFixture();
+    try {
+      const suite = HISTORY_MESSAGES_SUITE;
+      const settings = HistoryWindow.Settings;
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [historyBeat(SpeakerType.Narrator, null, suite.RainDrums)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.StepInside)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [historyBeat(SpeakerType.Narrator, null, suite.LizeLooksUp)],
+          witnessIds,
+        }),
+      ]);
+
+      const result = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+      });
+
+      assert.deepEqual(result.messages, [
+        { role: TurnRole.User, content: settings.OpeningLeadIn },
+        { role: TurnRole.Assistant, content: HistoryMessageText.narration(suite.RainDrums) },
+        { role: TurnRole.User, content: HistoryMessageText.speakerLine(fixture.frost.name, suite.StepInside) },
+        { role: TurnRole.Assistant, content: HistoryMessageText.narration(suite.LizeLooksUp) },
+      ]);
+      assert.equal(result.turnCount, 3);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('drops away beats in Omit mode and labels them in Label mode', () => {
+    const fixture = createWorldFixture();
+    try {
+      const suite = HISTORY_MESSAGES_SUITE;
+      const settings = HistoryWindow.Settings;
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [
+            historyBeat(SpeakerType.Player, fixture.frost, suite.HelloLize),
+            historyBeat(SpeakerType.Character, fixture.viola, suite.ViolaShouts),
+          ],
+          witnessIds,
+          sceneStateBefore: {
+            ...fixture.campaign.sceneState,
+            presentIds: [fixture.frost.id, fixture.lize.id],
+            remoteIds: [],
+          },
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [historyBeat(SpeakerType.Narrator, null, suite.RainDrums)],
+          witnessIds,
+        }),
+      ]);
+
+      const omitted = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+        awayBeatMode: HistoryWindow.AwayBeatMode.Omit,
+      });
+      const labeled = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+        awayBeatMode: HistoryWindow.AwayBeatMode.Label,
+      });
+
+      assert.equal(omitted.messages[0].content, HistoryMessageText.speakerLine(fixture.frost.name, suite.HelloLize));
+      assert.equal(
+        labeled.messages[0].content,
+        HistoryMessageText.speakerLine(fixture.frost.name, suite.HelloLize) +
+          settings.LineSeparator +
+          HistoryMessageText.speakerLine(
+            fixture.viola.name + PlayerMessageReader.Settings.AwayDirectorSuffix,
+            suite.ViolaShouts,
+          ),
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('drops a turn whose beats are all blank before counting maxTurns', () => {
+    const fixture = createWorldFixture();
+    try {
+      const suite = HISTORY_MESSAGES_SUITE;
+      const settings = HistoryWindow.Settings;
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.StepInside)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [historyBeat(SpeakerType.Narrator, null, suite.RainDrums)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.ShakeCoat)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [historyBeat(SpeakerType.Narrator, null, suite.BlankText)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.Grin)],
+          witnessIds,
+        }),
+      ]);
+
+      const result = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: 2,
+        budget: createHistoryBudget(null),
+      });
+
+      assert.deepEqual(result.messages, [
+        {
+          role: TurnRole.User,
+          content: HistoryMessageText.speakerLine(fixture.frost.name, suite.ShakeCoat) +
+            settings.ParagraphSeparator +
+            HistoryMessageText.speakerLine(fixture.frost.name, suite.Grin),
+        },
+      ]);
+      assert.equal(result.turnCount, 2);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('drops oldest turns first, reserves the trailing user merge margin, and returns exact message tokens', () => {
+    const fixture = createWorldFixture();
+    try {
+      const suite = HISTORY_MESSAGES_SUITE;
+      const settings = HistoryWindow.Settings;
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.StepInside)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [historyBeat(SpeakerType.Narrator, null, suite.RainDrums)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.ShakeCoat)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [
+            historyBeat(SpeakerType.Narrator, null, suite.LizeLooksUp),
+            historyBeat(SpeakerType.Character, fixture.lize, suite.LizeSoaked),
+          ],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.Grin)],
+          witnessIds,
+        }),
+      ]);
+      const userThree = HistoryMessageText.speakerLine(fixture.frost.name, suite.ShakeCoat);
+      const assistantFour = HistoryMessageText.narration(suite.LizeLooksUp) +
+        settings.ParagraphSeparator +
+        HistoryMessageText.speakerLine(fixture.lize.name, suite.LizeSoaked);
+      const userFive = HistoryMessageText.speakerLine(fixture.frost.name, suite.Grin);
+      const margin = settings.ParagraphSeparator.length;
+      const limitA = userThree.length + assistantFour.length + userFive.length + margin;
+
+      const budgetA = createHistoryBudget(limitA);
+      assert.equal(budgetA.limitTokens, limitA);
+      const caseA = HistoryWindow.buildMessages({ turns: storedTurns, maxTurns: suite.MaxTurns, budget: budgetA });
+      assert.deepEqual(caseA.messages, [
+        { role: TurnRole.User, content: userThree },
+        { role: TurnRole.Assistant, content: assistantFour },
+        { role: TurnRole.User, content: userFive },
+      ]);
+      assert.equal(caseA.turnCount, 3);
+      assert.equal(caseA.tokens, userThree.length + assistantFour.length + userFive.length);
+      assert.equal(caseA.tokens + margin <= budgetA.limitTokens, true);
+
+      const budgetB = createHistoryBudget(limitA - 1);
+      const caseB = HistoryWindow.buildMessages({ turns: storedTurns, maxTurns: suite.MaxTurns, budget: budgetB });
+      const expectedLeadInMessages = [
+        { role: TurnRole.User, content: settings.OpeningLeadIn },
+        { role: TurnRole.Assistant, content: assistantFour },
+        { role: TurnRole.User, content: userFive },
+      ];
+      assert.deepEqual(caseB.messages, expectedLeadInMessages);
+      assert.equal(caseB.turnCount, 2);
+      assert.equal(caseB.tokens, settings.OpeningLeadIn.length + assistantFour.length + userFive.length);
+      assert.equal(caseB.tokens + margin <= budgetB.limitTokens, true);
+
+      const usedTokens = 1;
+      const caseC = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: budgetA,
+        usedTokens,
+      });
+      assert.deepEqual(caseC.messages, expectedLeadInMessages);
+      assert.equal(caseC.turnCount, 2);
+      assert.equal(usedTokens + caseC.tokens + margin <= budgetA.limitTokens, true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('rejects invalid options and turns without a valid role', () => {
+    const fixture = createWorldFixture();
+    try {
+      const suite = HISTORY_MESSAGES_SUITE;
+      const witnessIds = [fixture.frost.id];
+      const [storedTurn] = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.StepInside)],
+          witnessIds,
+        }),
+      ]);
+      const baseOptions = { turns: [storedTurn], maxTurns: suite.MaxTurns, budget: createHistoryBudget(null) };
+
+      assert.throws(() => HistoryWindow.buildMessages(null), TypeError);
+      assert.throws(() => HistoryWindow.buildMessages({ ...baseOptions, turns: 'nope' }), TypeError);
+      assert.throws(
+        () => HistoryWindow.buildMessages({ ...baseOptions, turns: [{ ...storedTurn, role: undefined }] }),
+        TypeError,
+      );
+      assert.throws(
+        () => HistoryWindow.buildMessages({ ...baseOptions, turns: [{ ...storedTurn, role: suite.UnknownRole }] }),
+        RangeError,
+      );
+      assert.throws(
+        () => HistoryWindow.buildMessages({ ...baseOptions, turns: [{ seq: 1, beats: [] }] }),
+        TypeError,
+      );
+      assert.throws(
+        () => HistoryWindow.buildMessages({ ...baseOptions, wrapAssistantNarration: suite.BadFlag }),
+        TypeError,
+      );
+      assert.throws(() => HistoryWindow.buildMessages({ ...baseOptions, maxTurns: 0 }), RangeError);
+      assert.throws(() => HistoryWindow.buildMessages({ ...baseOptions, budget: null }), TypeError);
+      assert.throws(() => HistoryWindow.buildMessages({ ...baseOptions, usedTokens: -1 }), RangeError);
+      assert.throws(
+        () => HistoryWindow.buildMessages({ ...baseOptions, awayBeatMode: suite.BadAwayMode }),
+        RangeError,
+      );
+    } finally {
+      fixture.store.close();
+    }
   });
 });
 

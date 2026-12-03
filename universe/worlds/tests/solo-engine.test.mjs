@@ -26,6 +26,7 @@ import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 
 const Fixture = Object.freeze({
   EmptyText: '',
@@ -238,6 +239,8 @@ const Fixture = Object.freeze({
   BeatCrossStream: 'I cross the stream.',
   BeatPinesLane: 'Pines crowd the lane.',
   BeatMakeCamp: 'I make camp.',
+  BeatLongArch: 'I step through the old stone arch and look for the guard captain who sent for me.',
+  NullSceneText: 'null',
   MemoryDbPath: ':memory:',
   FakeApiKey: 'sk-test-solo-engine-key',
   ModelDirector: 'openai/gpt-4.1-mini',
@@ -1446,6 +1449,15 @@ describe('EncounterNpcRoster', () => {
   });
 });
 
+const TOKEN_PHRASE_SUITE = Object.freeze({
+  Haystack: 'The iron door opens on the iron gate',
+  StartPhrase: 'the iron door',
+  LastPhrase: 'iron gate',
+  MissPhrase: 'iron key',
+  PunctuationOnly: '...',
+  LongPhrase: 'the iron door opens on the iron gate at dusk',
+});
+
 describe('GlossaryMatcher', () => {
   it('tokenizes deterministically preserving leading articles and matches contiguous phrases and aliases', () => {
     assert.deepEqual(GlossaryMatcher.tokenize(Fixture.SampleWatcherPhrase), Fixture.ExpectedWatcherTokens);
@@ -1660,6 +1672,17 @@ describe('GlossaryMatcher', () => {
     });
     assert.deepEqual(validSelection.matchedIds, [Fixture.GlossaryIdWatcher]);
   });
+
+  it('containsTokenPhrase finds contiguous phrases at the first and last positions and rejects misses, empty and over-long phrases', () => {
+    const suite = TOKEN_PHRASE_SUITE;
+    const haystackTokens = GlossaryMatcher.tokenize(suite.Haystack);
+    assert.equal(GlossaryMatcher.containsTokenPhrase(haystackTokens, GlossaryMatcher.tokenize(suite.StartPhrase)), true);
+    assert.equal(GlossaryMatcher.containsTokenPhrase(haystackTokens, GlossaryMatcher.tokenize(suite.LastPhrase)), true);
+    assert.equal(GlossaryMatcher.containsTokenPhrase(haystackTokens, haystackTokens), true);
+    assert.equal(GlossaryMatcher.containsTokenPhrase(haystackTokens, GlossaryMatcher.tokenize(suite.MissPhrase)), false);
+    assert.equal(GlossaryMatcher.containsTokenPhrase(haystackTokens, GlossaryMatcher.tokenize(suite.PunctuationOnly)), false);
+    assert.equal(GlossaryMatcher.containsTokenPhrase(haystackTokens, GlossaryMatcher.tokenize(suite.LongPhrase)), false);
+  });
 });
 
 describe('HistoryWindow cross-scene headers', () => {
@@ -1786,6 +1809,232 @@ describe('HistoryWindow cross-scene headers', () => {
       }),
       TypeError,
     );
+  });
+});
+
+/**
+ * @param {{player: {id: string, name: string}}} world
+ * @param {{role: string, text: string, sceneNumber: number, sceneStateAfter?: object | null}} row
+ * @returns {object}
+ */
+function soloHistoryRow(world, { role, text, sceneNumber, sceneStateAfter = null }) {
+  const beat = role === TurnRole.User
+    ? {
+      speakerType: SpeakerType.Player,
+      characterId: world.player.id,
+      speakerName: world.player.name,
+      text,
+    }
+    : {
+      speakerType: SpeakerType.Narrator,
+      characterId: null,
+      speakerName: Fixture.SpeakerNarrator,
+      text,
+    };
+  return {
+    role,
+    mode: TurnMode.Normal,
+    rawText: text,
+    sceneNumber,
+    witnessIds: [world.player.id],
+    sceneStateAfter,
+    beats: [beat],
+  };
+}
+
+/**
+ * @param {{campaign: {sceneState: object}}} world
+ * @returns {{northGateState: object, forestRoadState: object}}
+ */
+function soloHistorySceneStates(world) {
+  return {
+    northGateState: {
+      ...world.campaign.sceneState,
+      location: Fixture.LocationNorthGate,
+      day: 1,
+      timeLabel: Fixture.TimeMorning,
+    },
+    forestRoadState: {
+      ...world.campaign.sceneState,
+      sceneNumber: 2,
+      location: Fixture.LocationForestRoad,
+      day: 2,
+      timeLabel: Fixture.TimeDusk,
+    },
+  };
+}
+
+/**
+ * @param {{player: {id: string, name: string}, campaign: {sceneState: object}}} world
+ * @returns {Array<object>}
+ */
+function soloCrossSceneRows(world) {
+  const { northGateState, forestRoadState } = soloHistorySceneStates(world);
+  return [
+    soloHistoryRow(world, {
+      role: TurnRole.Assistant,
+      text: Fixture.BeatFrostGate,
+      sceneNumber: 1,
+      sceneStateAfter: northGateState,
+    }),
+    soloHistoryRow(world, { role: TurnRole.User, text: Fixture.BeatStepArch, sceneNumber: 1 }),
+    soloHistoryRow(world, {
+      role: TurnRole.Assistant,
+      text: Fixture.BeatPinesLane,
+      sceneNumber: 1,
+      sceneStateAfter: northGateState,
+    }),
+    soloHistoryRow(world, { role: TurnRole.User, text: Fixture.BeatCrossStream, sceneNumber: 2 }),
+    soloHistoryRow(world, {
+      role: TurnRole.Assistant,
+      text: Fixture.BeatMakeCamp,
+      sceneNumber: 2,
+      sceneStateAfter: forestRoadState,
+    }),
+  ];
+}
+
+/**
+ * @returns {string}
+ */
+function soloSceneOneHeader() {
+  const windowSettings = HistoryWindow.Settings;
+  return `${windowSettings.SceneHeaderOpen}1${windowSettings.SceneHeaderDetailSeparator}${Fixture.LocationNorthGate}${windowSettings.SceneHeaderPartSeparator}${windowSettings.DayPrefix}1${windowSettings.TimePartSeparator}${Fixture.TimeMorning}${windowSettings.SceneHeaderClose}`;
+}
+
+/**
+ * @returns {string}
+ */
+function soloSceneTwoHeader() {
+  const windowSettings = HistoryWindow.Settings;
+  return `${windowSettings.SceneHeaderOpen}2${windowSettings.SceneHeaderClose}`;
+}
+
+describe('HistoryWindow.buildMessages cross-scene headers', () => {
+  it('puts the Scene 1 header on the [Scene opens.] lead-in and a bare Scene 2 header on the first Scene 2 turn', () => {
+    const soloWorld = createSoloWorld();
+    try {
+      const windowSettings = HistoryWindow.Settings;
+      soloWorld.store.importTurns(soloWorld.campaign.id, soloCrossSceneRows(soloWorld));
+      const storedTurns = soloWorld.store.listTurns(soloWorld.campaign.id).items;
+
+      const result = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: 10,
+        budget: createBudget(null, 1),
+        includeSceneHeaders: true,
+      });
+
+      assert.deepEqual(result.messages, [
+        {
+          role: TurnRole.User,
+          content: soloSceneOneHeader() + windowSettings.LineSeparator + windowSettings.OpeningLeadIn,
+        },
+        { role: TurnRole.Assistant, content: HistoryMessageText.narration(Fixture.BeatFrostGate) },
+        { role: TurnRole.User, content: HistoryMessageText.speakerLine(Fixture.PlayerName, Fixture.BeatStepArch) },
+        { role: TurnRole.Assistant, content: HistoryMessageText.narration(Fixture.BeatPinesLane) },
+        {
+          role: TurnRole.User,
+          content: soloSceneTwoHeader() +
+            windowSettings.LineSeparator +
+            HistoryMessageText.speakerLine(Fixture.PlayerName, Fixture.BeatCrossStream),
+        },
+        { role: TurnRole.Assistant, content: HistoryMessageText.narration(Fixture.BeatMakeCamp) },
+      ]);
+      for (const entry of result.messages) {
+        if (entry.role === TurnRole.Assistant) {
+          assert.equal(entry.content.includes(windowSettings.SceneHeaderOpen), false);
+        }
+      }
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
+  it('never emits a Scene #null header for a turn without a scene number', () => {
+    const soloWorld = createSoloWorld();
+    try {
+      const windowSettings = HistoryWindow.Settings;
+      soloWorld.store.importTurns(soloWorld.campaign.id, soloCrossSceneRows(soloWorld));
+      const storedTurns = soloWorld.store.listTurns(soloWorld.campaign.id).items.map((turn) => {
+        return turn.role === TurnRole.User && turn.sceneNumber === 1 ? { ...turn, sceneNumber: null } : turn;
+      });
+
+      const result = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: 10,
+        budget: createBudget(null, 1),
+        includeSceneHeaders: true,
+      });
+
+      assert.equal(result.messages.length > 0, true);
+      for (const entry of result.messages) {
+        assert.equal(entry.content.includes(windowSettings.SceneHeaderOpen + Fixture.NullSceneText), false);
+      }
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
+  it('moves the Scene 1 header onto the lead-in when budget trimming drops the Scene 1 player turn', () => {
+    const soloWorld = createSoloWorld();
+    try {
+      const windowSettings = HistoryWindow.Settings;
+      const { northGateState, forestRoadState } = soloHistorySceneStates(soloWorld);
+      soloWorld.store.importTurns(soloWorld.campaign.id, [
+        soloHistoryRow(soloWorld, { role: TurnRole.User, text: Fixture.BeatLongArch, sceneNumber: 1 }),
+        soloHistoryRow(soloWorld, {
+          role: TurnRole.Assistant,
+          text: Fixture.BeatFrostGate,
+          sceneNumber: 1,
+          sceneStateAfter: northGateState,
+        }),
+        soloHistoryRow(soloWorld, { role: TurnRole.User, text: Fixture.BeatCrossStream, sceneNumber: 2 }),
+        soloHistoryRow(soloWorld, {
+          role: TurnRole.Assistant,
+          text: Fixture.BeatMakeCamp,
+          sceneNumber: 2,
+          sceneStateAfter: forestRoadState,
+        }),
+      ]);
+      const storedTurns = soloWorld.store.listTurns(soloWorld.campaign.id).items;
+      const expectedMessages = [
+        {
+          role: TurnRole.User,
+          content: soloSceneOneHeader() + windowSettings.LineSeparator + windowSettings.OpeningLeadIn,
+        },
+        { role: TurnRole.Assistant, content: HistoryMessageText.narration(Fixture.BeatFrostGate) },
+        {
+          role: TurnRole.User,
+          content: soloSceneTwoHeader() +
+            windowSettings.LineSeparator +
+            HistoryMessageText.speakerLine(Fixture.PlayerName, Fixture.BeatCrossStream),
+        },
+        { role: TurnRole.Assistant, content: HistoryMessageText.narration(Fixture.BeatMakeCamp) },
+      ];
+      const trimmedTokens = expectedMessages.reduce((total, entry) => total + entry.content.length, 0);
+      const fullResult = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: 10,
+        budget: createBudget(null, 1),
+        includeSceneHeaders: true,
+      });
+      assert.equal(fullResult.tokens > trimmedTokens, true);
+
+      const trimmedBudget = createBudget(trimmedTokens, 1);
+      const trimmedResult = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: 10,
+        budget: trimmedBudget,
+        includeSceneHeaders: true,
+      });
+
+      assert.deepEqual(trimmedResult.messages, expectedMessages);
+      assert.equal(trimmedResult.turnCount, 3);
+      assert.equal(trimmedResult.tokens <= trimmedBudget.limitTokens, true);
+    } finally {
+      soloWorld.store.close();
+    }
   });
 });
 

@@ -1,3 +1,5 @@
+import { RequestBudget } from './RequestBudget.mjs';
+
 export class GlossaryMatcher {
   static Settings = Object.freeze({
     BudgetCapFraction: 0.3,
@@ -34,6 +36,31 @@ export class GlossaryMatcher {
   }
 
   /**
+   * @param {readonly string[]} haystackTokens
+   * @param {readonly string[]} needleTokens
+   * @returns {boolean}
+   */
+  static containsTokenPhrase(haystackTokens, needleTokens) {
+    if (needleTokens.length === 0 || haystackTokens.length < needleTokens.length) {
+      return false;
+    }
+    const maxStart = haystackTokens.length - needleTokens.length;
+    for (let startIndex = 0; startIndex <= maxStart; startIndex += 1) {
+      let matched = true;
+      for (let offset = 0; offset < needleTokens.length; offset += 1) {
+        if (haystackTokens[startIndex + offset] !== needleTokens[offset]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * @param {ReadonlyArray<string>} haystackTokens
    * @param {{term: string, aliases: ReadonlyArray<string>}} entry
    * @returns {boolean}
@@ -59,21 +86,8 @@ export class GlossaryMatcher {
     const phrases = [entry.term, ...entry.aliases];
     for (const phrase of phrases) {
       const needleTokens = GlossaryMatcher.tokenize(phrase);
-      if (needleTokens.length === 0 || haystackTokens.length < needleTokens.length) {
-        continue;
-      }
-      const maxStart = haystackTokens.length - needleTokens.length;
-      for (let startIndex = 0; startIndex <= maxStart; startIndex += 1) {
-        let matched = true;
-        for (let offset = 0; offset < needleTokens.length; offset += 1) {
-          if (haystackTokens[startIndex + offset] !== needleTokens[offset]) {
-            matched = false;
-            break;
-          }
-        }
-        if (matched) {
-          return true;
-        }
+      if (GlossaryMatcher.containsTokenPhrase(haystackTokens, needleTokens)) {
+        return true;
       }
     }
     return false;
@@ -107,29 +121,7 @@ export class GlossaryMatcher {
     if (typeof haystackText !== 'string') {
       throw new TypeError('haystackText must be a string.');
     }
-    if (
-      budget === null ||
-      typeof budget !== 'object' ||
-      Array.isArray(budget) ||
-      typeof budget.estimate !== 'function' ||
-      typeof budget.fits !== 'function'
-    ) {
-      throw new TypeError('budget must provide estimate(), fits(), and limitTokens.');
-    }
-    if (budget.limitTokens !== null) {
-      if (typeof budget.limitTokens !== 'number') {
-        throw new TypeError('budget.limitTokens must be null or a non-negative integer.');
-      }
-      if (!Number.isInteger(budget.limitTokens) || budget.limitTokens < 0) {
-        throw new RangeError('budget.limitTokens must be null or a non-negative integer.');
-      }
-    }
-    if (typeof usedTokens !== 'number') {
-      throw new TypeError('usedTokens must be a finite non-negative number.');
-    }
-    if (!Number.isFinite(usedTokens) || usedTokens < 0) {
-      throw new RangeError('usedTokens must be a finite non-negative number.');
-    }
+    RequestBudget.validateUsage(budget, usedTokens);
 
     const settings = GlossaryMatcher.Settings;
     const normalizedEntries = [];

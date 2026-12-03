@@ -5,6 +5,8 @@ import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
+import { GlossaryMatcher } from './GlossaryMatcher.mjs';
+import { RequestBudget } from './RequestBudget.mjs';
 
 export class StorySlice {
   static Settings = Object.freeze({
@@ -87,31 +89,6 @@ export class StorySlice {
     return ScribeText.words(
       ScribeText.normaliseName(text.replace(ScribeText.Settings.StrippedMarks, ScribeText.Settings.Space)),
     );
-  }
-
-  /**
-   * @param {readonly string[]} haystackTokens
-   * @param {readonly string[]} needleTokens
-   * @returns {boolean}
-   */
-  static #containsTokenPhrase(haystackTokens, needleTokens) {
-    if (needleTokens.length === 0 || haystackTokens.length < needleTokens.length) {
-      return false;
-    }
-    const maxStart = haystackTokens.length - needleTokens.length;
-    for (let startIndex = 0; startIndex <= maxStart; startIndex += 1) {
-      let matched = true;
-      for (let offset = 0; offset < needleTokens.length; offset += 1) {
-        if (haystackTokens[startIndex + offset] !== needleTokens[offset]) {
-          matched = false;
-          break;
-        }
-      }
-      if (matched) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**
@@ -318,29 +295,7 @@ export class StorySlice {
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError('playerName must be null or a string.');
     }
-    if (
-      budget === null ||
-      typeof budget !== 'object' ||
-      Array.isArray(budget) ||
-      typeof budget.estimate !== 'function' ||
-      typeof budget.fits !== 'function'
-    ) {
-      throw new TypeError('budget must provide estimate(), fits(), and limitTokens.');
-    }
-    if (budget.limitTokens !== null) {
-      if (typeof budget.limitTokens !== 'number') {
-        throw new TypeError('budget.limitTokens must be null or a non-negative integer.');
-      }
-      if (!Number.isInteger(budget.limitTokens) || budget.limitTokens < 0) {
-        throw new RangeError('budget.limitTokens must be null or a non-negative integer.');
-      }
-    }
-    if (typeof usedTokens !== 'number') {
-      throw new TypeError('usedTokens must be a finite non-negative number.');
-    }
-    if (!Number.isFinite(usedTokens) || usedTokens < 0) {
-      throw new RangeError('usedTokens must be a finite non-negative number.');
-    }
+    RequestBudget.validateUsage(budget, usedTokens);
     let turnsMap = null;
     if (turnsById !== null) {
       if (turnsById instanceof Map) {
@@ -888,7 +843,7 @@ export class StorySlice {
         touchedSubjectIds.has(ScribeKnowledge.survivor(state, thread.subject));
       if (!touches && typeof thread.text === 'string') {
         const threadTokens = StorySlice.#tokenizePhrase(thread.text);
-        touches = touchedTokenPhrases.some((phraseTokens) => StorySlice.#containsTokenPhrase(threadTokens, phraseTokens));
+        touches = touchedTokenPhrases.some((phraseTokens) => GlossaryMatcher.containsTokenPhrase(threadTokens, phraseTokens));
       }
       if (touches) {
         const isPriority =
@@ -942,7 +897,7 @@ export class StorySlice {
         }
         const matchesName = visibleNamesBySubject.get(subject.id).some((rawName) => {
           const phraseTokens = StorySlice.#tokenizePhrase(rawName);
-          return phraseTokens.length > 0 && StorySlice.#containsTokenPhrase(namedTokens, phraseTokens);
+          return phraseTokens.length > 0 && GlossaryMatcher.containsTokenPhrase(namedTokens, phraseTokens);
         });
         if (matchesName) {
           namedMatchedSubjects.push(subject);

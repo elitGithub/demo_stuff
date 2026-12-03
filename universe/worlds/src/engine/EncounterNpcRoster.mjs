@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { RequestBudget } from './RequestBudget.mjs';
 
 export class EncounterNpcRoster {
   static Settings = Object.freeze({
@@ -119,38 +120,6 @@ export class EncounterNpcRoster {
       return npc.active === true && npc.name.length > 0 && npc.name.toLowerCase() === foldedName;
     });
     return activeMatches.length === 1 ? activeMatches[0] : null;
-  }
-
-  /**
-   * @param {unknown} budget
-   * @param {unknown} usedTokens
-   * @returns {void}
-   * @throws {TypeError | RangeError}
-   */
-  static #validateBudget(budget, usedTokens) {
-    if (
-      budget === null ||
-      typeof budget !== 'object' ||
-      Array.isArray(budget) ||
-      typeof budget.estimate !== 'function' ||
-      typeof budget.fits !== 'function'
-    ) {
-      throw new TypeError('budget must provide estimate(), fits(), and limitTokens.');
-    }
-    if (budget.limitTokens !== null) {
-      if (typeof budget.limitTokens !== 'number') {
-        throw new TypeError('budget.limitTokens must be null or a non-negative integer.');
-      }
-      if (!Number.isInteger(budget.limitTokens) || budget.limitTokens < 0) {
-        throw new RangeError('budget.limitTokens must be null or a non-negative integer.');
-      }
-    }
-    if (typeof usedTokens !== 'number') {
-      throw new TypeError('usedTokens must be a finite non-negative number.');
-    }
-    if (!Number.isFinite(usedTokens) || usedTokens < 0) {
-      throw new RangeError('usedTokens must be a finite non-negative number.');
-    }
   }
 
   /**
@@ -528,7 +497,7 @@ export class EncounterNpcRoster {
     if (!Array.isArray(npcs)) {
       throw new TypeError('npcs must be an array.');
     }
-    EncounterNpcRoster.#validateBudget(budget, usedTokens);
+    RequestBudget.validateUsage(budget, usedTokens);
 
     const settings = EncounterNpcRoster.Settings;
     const activeEntries = [];
@@ -651,7 +620,7 @@ export class EncounterNpcRoster {
     if (!Array.isArray(npcs)) {
       throw new TypeError('npcs must be an array.');
     }
-    EncounterNpcRoster.#validateBudget(budget, usedTokens);
+    RequestBudget.validateUsage(budget, usedTokens);
     if (!Number.isInteger(maxEntries) || maxEntries < 1) {
       throw new RangeError(`maxEntries must be a positive integer: ${String(maxEntries)}`);
     }

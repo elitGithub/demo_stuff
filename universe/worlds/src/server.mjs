@@ -146,6 +146,7 @@ export class WorldsServer {
         apiKeyProvider: () => WorldsConfig.resolveApiKey(resolvedConfig).key,
         onSpend: (spendDto) => activeStore.recordSpend(spendDto),
         replyLog: resolvedConfig.logReplies ? new ReplyLog(resolvedConfig.replyLogPath) : null,
+        logRequests: resolvedConfig.logRequests,
       });
 
       const scribeService = new ScribeService({

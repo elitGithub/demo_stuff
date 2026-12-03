@@ -6493,7 +6493,7 @@ const BudgetSuite = Object.freeze({
   FactCategory: 'belonging',
   OutsideCite: 999,
   WiredServices: Object.freeze(['ScribeService', 'PedantService']),
-  NarratorShapeLine: 'Answer in exactly this shape and nothing else:',
+  NarratorShapeLine: 'with nothing outside the tags:',
   KeptTag: 'KEPTROW',
   DiscardedTag: 'DISCARDEDROW',
   Garbage: 'I cannot process this without more context.',
@@ -8249,7 +8249,7 @@ describe('Context budget wiring', () => {
     }
   });
 
-  it('keeps the Narrator source on its original output-shape line', () => {
+  it('keeps the Narrator source on its output-format line', () => {
     const narratorSource = fs.readFileSync(new URL('../src/engine/Narrator.mjs', import.meta.url), 'utf8');
     assert.equal(narratorSource.includes(BudgetSuite.NarratorShapeLine), true);
   });

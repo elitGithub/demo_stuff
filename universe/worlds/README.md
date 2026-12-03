@@ -40,7 +40,7 @@ The server binds strictly to `127.0.0.1` on `WORLDS_PORT` (default `8768`) and s
 
 Versioned schema upgrades are tracked via `PRAGMA user_version` (`src/store/SchemaUpgrades.mjs`). Fresh databases start at the latest schema version. For an existing pre-upgrade database, starting the server upgrades `local/worlds.sqlite` once inside a transaction (adding `characters.card_json` populated from existing `persona` and `voice_notes`, and adding `spend_log.prompt_chars`). Subsequent starts skip already applied steps.
 
-The replies of every model call are appended to `local/model-replies.log`. Set `WORLDS_LOG_REPLIES=0` in `.env` to turn this off. The file holds story text and is gitignored.
+The replies of every model call are appended to `local/model-replies.log`. Each record also holds the request messages sent for that call, in order, each under a `--- request: <role> ---` line, followed by `--- reply ---` and the reply. Set `WORLDS_LOG_REPLIES=0` in `.env` to turn the log off. Set `WORLDS_LOG_REQUESTS=0` to keep replies and drop requests; requests are logged only while replies are logged. With requests the file is many times larger. It holds story text, system prompts, character cards and history, and is gitignored.
 
 ## Turn Pipeline and Request Budgeting
 

@@ -263,7 +263,7 @@ export class HistoryWindow {
   }
 
   /**
-   * @param {{turns: Array<object>, maxTurns: number, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includeSceneHeaders?: boolean, awayBeatMode?: string, wrapAssistantNarration?: boolean}} [options]
+   * @param {{turns: readonly object[], maxTurns: number, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includeSceneHeaders?: boolean, awayBeatMode?: string, wrapAssistantNarration?: boolean}} [options]
    * @returns {Readonly<{messages: ReadonlyArray<Readonly<{role: string, content: string}>>, tokens: number, turnCount: number}>}
    * @throws {TypeError | RangeError}
    */

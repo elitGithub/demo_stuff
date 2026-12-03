@@ -534,7 +534,7 @@ export class Director {
         '4. Glossary canon: treat every definition in <glossary> as binding world canon. You may also draw from any term listed in Available glossary terms; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
         '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
         '6. When CURRENT TURN INPUT includes Narrator: lines, treat them as player-authored narrator facts established in the scene.',
-        '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive. The <narrator> tag contains a brief instruction to the Narrator, never finished prose. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+        '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive naming how active NPCs verbally and physically engage with the scene (what they say, ask, or push on—never finished prose). NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
         '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
         `9. ${playerAgencyRule}`,
       ];
@@ -560,7 +560,7 @@ export class Director {
         '<input>player|narrator</input>',
         '<encounter accepted="yes|no">{brief}</encounter>',
         '<pacing>narrator_only</pacing>',
-        '<narrator>{brief instructions for the Narrator about environment and NPCs only; not finished prose}</narrator>',
+        '<narrator>{brief instructions for the Narrator: what active NPCs say, ask, or do to engage the player, plus key environmental beats; NPC and world beats only, never the player character\'s choices or actions; not finished prose}</narrator>',
         '<style>{name}</style>',
         '<npc_add handle="{slug}" name="{optional}" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}">{appearance}</npc_add>',
         '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}"/>',
@@ -792,7 +792,7 @@ export class Director {
         '<walkons enter="{name}, {name}" leave="{name}"/>',
         '<encounter accepted="yes|no">{brief}</encounter>',
         '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
-        '<narrator>{brief instructions for the Narrator about environment and NPCs only; not finished prose}</narrator>',
+        '<narrator>{brief instructions for the Narrator: scene grounding, arrivals, and what walk-ons or non-cast NPCs say or do to engage the scene; NPC and world beats only, never the player character\'s choices or actions; never direct named cast dialogue here; not finished prose}</narrator>',
         '<direction to="{slug}" reacting="{slug or player}" length="short|medium|long">{beat goal, data that matters}</direction>',
         '<style>{name}</style>',
       ].join(settings.LineSeparator);

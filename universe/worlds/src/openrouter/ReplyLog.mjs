@@ -14,6 +14,9 @@ export class ReplyLog {
   static #TokensSeparator = '/';
   static #ErrorLabel = 'error: ';
   static #PartialLabel = 'partial text:';
+  static #RequestMarkerStart = '--- request: ';
+  static #MarkerEnd = ' ---';
+  static #ReplyMarker = '--- reply ---';
 
   #filePath;
 
@@ -29,11 +32,11 @@ export class ReplyLog {
   }
 
   /**
-   * @param {{stage: string, campaignId: string | null, model: string, status: string, finishReason: string | null, usage: {promptTokens: number, completionTokens: number} | null, text: string, errorMessage?: string | null}} record
+   * @param {{stage: string, campaignId: string | null, model: string, status: string, finishReason: string | null, usage: {promptTokens: number, completionTokens: number} | null, text: string, errorMessage?: string | null, requestMessages?: readonly {role: string, content: string}[] | null}} record
    * @returns {void}
    * @throws {Error}
    */
-  append({ stage, campaignId, model, status, finishReason, usage, text, errorMessage = null }) {
+  append({ stage, campaignId, model, status, finishReason, usage, text, errorMessage = null, requestMessages = null }) {
     const tokens = usage === null
       ? ReplyLog.#NoneValue
       : `${usage.promptTokens}${ReplyLog.#TokensSeparator}${usage.completionTokens}`;
@@ -46,9 +49,16 @@ export class ReplyLog {
       `${ReplyLog.#FinishLabel}${finishReason ?? ReplyLog.#NoneValue}`,
       `${ReplyLog.#TokensLabel}${tokens}`,
     ].join(ReplyLog.#FieldSeparator);
-    const body = errorMessage === null
+    const replyBody = errorMessage === null
       ? text
       : `${ReplyLog.#ErrorLabel}${errorMessage}\n${ReplyLog.#PartialLabel}\n${text}`;
+    let body = replyBody;
+    if (requestMessages !== null) {
+      const requestBlocks = requestMessages.map((message) => {
+        return `${ReplyLog.#RequestMarkerStart}${message.role}${ReplyLog.#MarkerEnd}\n${message.content}\n`;
+      });
+      body = `${requestBlocks.join('')}${ReplyLog.#ReplyMarker}\n${replyBody}`;
+    }
     fs.mkdirSync(path.dirname(this.#filePath), { recursive: true });
     fs.appendFileSync(this.#filePath, `${header}\n${body}\n\n`, 'utf8');
   }

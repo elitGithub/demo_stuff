@@ -4,6 +4,7 @@ import { RetryPolicy } from './RetryPolicy.mjs';
 
 export class OpenRouterClient {
   #replyLog;
+  #logRequests;
   #apiKeyProvider;
   #fetchImpl;
   #baseUrl;
@@ -15,7 +16,7 @@ export class OpenRouterClient {
   #appReferer;
 
   /**
-   * @param {{apiKeyProvider: () => string | null | undefined | Promise<string | null | undefined>, fetchImpl?: typeof fetch, baseUrl?: string, retryOptions?: {wait?: (delayMs: number, signal?: AbortSignal | null) => Promise<void>, notify?: (info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>, delaysMs?: ReadonlyArray<number>}, onSpend?: ((dto: {campaignId: string | null, turnId: null, stage: string, model: string, promptChars: number, promptTokens: number, completionTokens: number, costUsd: number | null}) => {id?: string} | null | undefined | Promise<{id?: string} | null | undefined>) | null, appTitle?: string, appReferer?: string, replyLog?: import('./ReplyLog.mjs').ReplyLog | null}} options
+   * @param {{apiKeyProvider: () => string | null | undefined | Promise<string | null | undefined>, fetchImpl?: typeof fetch, baseUrl?: string, retryOptions?: {wait?: (delayMs: number, signal?: AbortSignal | null) => Promise<void>, notify?: (info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>, delaysMs?: ReadonlyArray<number>}, onSpend?: ((dto: {campaignId: string | null, turnId: null, stage: string, model: string, promptChars: number, promptTokens: number, completionTokens: number, costUsd: number | null}) => {id?: string} | null | undefined | Promise<{id?: string} | null | undefined>) | null, appTitle?: string, appReferer?: string, replyLog?: import('./ReplyLog.mjs').ReplyLog | null, logRequests?: boolean}} options
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -32,10 +33,14 @@ export class OpenRouterClient {
       appTitle = 'Worlds',
       appReferer = 'http://127.0.0.1',
       replyLog = null,
+      logRequests = false,
     } = options;
 
     if (replyLog !== null && (typeof replyLog !== 'object' || typeof replyLog.append !== 'function')) {
       throw new TypeError('replyLog must be null or provide append().');
+    }
+    if (typeof logRequests !== 'boolean') {
+      throw new TypeError('logRequests must be a boolean.');
     }
 
     if (typeof apiKeyProvider !== 'function') {
@@ -97,6 +102,7 @@ export class OpenRouterClient {
     }
 
     this.#replyLog = replyLog;
+    this.#logRequests = logRequests;
     this.#apiKeyProvider = apiKeyProvider;
     this.#fetchImpl = fetchImpl;
     this.#baseUrl = trimmedBaseUrl.replace(/\/+$/, '');
@@ -713,7 +719,7 @@ export class OpenRouterClient {
   /**
    * @param {Record<string, unknown>} requestOptions
    * @param {boolean} isStream
-   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: Record<string, unknown>}>}
+   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, max_tokens?: number, response_format?: Record<string, unknown>}}>}
    * @throws {Error}
    */
   async #prepareRequest(requestOptions, isStream) {
@@ -864,7 +870,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{stage: string, campaignId: string | null, model: string, apiKey: string}} prepared
+   * @param {{stage: string, campaignId: string | null, model: string, apiKey: string, payload: {messages: readonly {role: string, content: string}[]}}} prepared
    * @param {{status: string, finishReason?: string | null, usage?: {promptTokens: number, completionTokens: number} | null, text: string, errorMessage?: string | null}} record
    * @returns {void}
    * @throws {Error}
@@ -873,6 +879,11 @@ export class OpenRouterClient {
     if (this.#replyLog === null) {
       return;
     }
+    const requestMessages = this.#logRequests
+      ? prepared.payload.messages.map((message) => {
+        return { role: message.role, content: this.#redactSecret(message.content, prepared.apiKey) };
+      })
+      : null;
     this.#replyLog.append({
       stage: prepared.stage,
       campaignId: prepared.campaignId,
@@ -882,11 +893,12 @@ export class OpenRouterClient {
       usage,
       text,
       errorMessage,
+      requestMessages,
     });
   }
 
   /**
-   * @param {{stage: string, campaignId: string | null, model: string, apiKey: string}} prepared
+   * @param {{stage: string, campaignId: string | null, model: string, apiKey: string, payload: {messages: readonly {role: string, content: string}[]}}} prepared
    * @param {number} httpStatus
    * @param {string} bodyText
    * @returns {void}

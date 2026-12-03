@@ -1,5 +1,7 @@
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { TurnRole } from '../store/enums/TurnRole.mjs';
+import { HistoryWindow } from './HistoryWindow.mjs';
 import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
 import { TagReader } from './TagReader.mjs';
 
@@ -13,7 +15,6 @@ export class Narrator {
       Glossary: 'glossary',
       ActiveEncounters: 'active_encounters',
       StoryState: 'story_state',
-      History: 'history',
       ThisTurn: 'this_turn',
       Style: 'style',
       Direction: 'direction',
@@ -25,6 +26,9 @@ export class Narrator {
     }),
     RoleSystem: 'system',
     RoleUser: 'user',
+    RoleAssistant: TurnRole.Assistant,
+    OpeningLeadIn: HistoryWindow.Settings.OpeningLeadIn,
+    EmptyHistoryMessages: Object.freeze([]),
     LineSeparator: '\n',
     SectionSeparator: '\n\n',
     ColonSeparator: ': ',
@@ -65,8 +69,21 @@ export class Narrator {
   }
 
   /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  static #isPlainObject(value) {
+    return (
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
+    );
+  }
+
+  /**
    * @param {string} tagName
-   * @param {ReadonlyArray<string>} lines
+   * @param {readonly string[]} lines
    * @returns {string}
    */
   static #wrapTagBlock(tagName, lines) {
@@ -87,17 +104,12 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string}} [options]
-   * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string}} [options]
+   * @returns {ReadonlyArray<Readonly<{role: string, content: string}>>}
    * @throws {TypeError | RangeError}
    */
   static buildMessages(options = {}) {
-    if (
-      options === null ||
-      typeof options !== 'object' ||
-      Array.isArray(options) ||
-      (Object.getPrototypeOf(options) !== Object.prototype && Object.getPrototypeOf(options) !== null)
-    ) {
+    if (!Narrator.#isPlainObject(options)) {
       throw new TypeError('Narrator options must be a plain object.');
     }
 
@@ -111,7 +123,7 @@ export class Narrator {
       glossaryText = settings.EmptyText,
       activeEncountersText = settings.EmptyText,
       storyState = settings.EmptyText,
-      history = settings.EmptyText,
+      historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
       direction = settings.EmptyText,
@@ -139,14 +151,39 @@ export class Narrator {
     const playerShort = trimmedPlayerName.length > 0
       ? trimmedPlayerName
       : settings.DefaultPlayerLabel;
-    const playerOwnershipRule = `External-camera boundary: Only the player writes for ${playerRef}. NEVER make ${playerShort} (or "you" or pronouns referring to ${playerShort}) the grammatical subject of any verb of speech, musing, thought, feeling, movement, gaze, or observation. Never write "${playerShort} steps/scans/looks/notices/spots/muses/says", "As ${playerShort}...", "${playerShort}'s eyes/gaze...", or any quoted speech or musing by ${playerShort}.`;
+    const playerOwnershipRule = `Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for ${playerRef}. Never make ${playerShort}, "you", a pronoun referring to ${playerShort}, or a part of ${playerShort}'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by ${playerShort}. Only exception: a brief involuntary body state the scene forces on ${playerShort} (sweat, hard breathing, a racing heartbeat).`;
 
     const trimmedPlayerSummary = Narrator.#requireString(playerSummary, 'playerSummary').trim();
     const trimmedSceneStateText = Narrator.#requireString(sceneStateText, 'sceneStateText').trim();
     const trimmedGlossaryText = Narrator.#requireString(glossaryText, 'glossaryText').trim();
     const trimmedActiveEncountersText = Narrator.#requireString(activeEncountersText, 'activeEncountersText').trim();
     const trimmedStoryState = Narrator.#requireString(storyState, 'storyState').trim();
-    const trimmedHistory = Narrator.#requireString(history, 'history').trim();
+    if (!Array.isArray(historyMessages)) {
+      throw new TypeError('historyMessages must be an array.');
+    }
+    const normalizedHistory = [];
+    for (const historyEntry of historyMessages) {
+      if (!Narrator.#isPlainObject(historyEntry)) {
+        throw new TypeError('historyMessages entries must be plain objects.');
+      }
+      if (typeof historyEntry.role !== 'string') {
+        throw new TypeError('historyMessages entry role must be a string.');
+      }
+      TurnRole.label(historyEntry.role);
+      const trimmedContent = Narrator.#requireString(historyEntry.content, 'historyMessages entry content').trim();
+      if (trimmedContent.length === 0) {
+        continue;
+      }
+      const previousEntry = normalizedHistory[normalizedHistory.length - 1];
+      if (previousEntry !== undefined && previousEntry.role === historyEntry.role) {
+        previousEntry.content += settings.SectionSeparator + trimmedContent;
+      } else {
+        normalizedHistory.push({ role: historyEntry.role, content: trimmedContent });
+      }
+    }
+    if (normalizedHistory.length > 0 && normalizedHistory[0].role === settings.RoleAssistant) {
+      normalizedHistory.unshift({ role: settings.RoleUser, content: settings.OpeningLeadIn });
+    }
     const trimmedThisTurn = Narrator.#requireString(thisTurn, 'thisTurn').trim();
     const trimmedStyleText = Narrator.#requireString(styleText, 'styleText').trim();
     const trimmedDirection = Narrator.#requireString(direction, 'direction').trim();
@@ -155,8 +192,8 @@ export class Narrator {
     const isSolo = campaignType === CampaignType.Solo;
     const systemSections = [
       isSolo
-        ? 'You are the Narrator and Game Master for an ongoing solo adult fiction RPG campaign. Write only the world and active encounter NPCs\' actions and dialogue; the player controls the player character.'
-        : 'You are the Narrator in an ongoing adult fiction roleplay. You open the turn by grounding the scene in concrete prose.',
+        ? 'You are the Game Master and voice of every non-player character in an ongoing solo adult fiction roleplay. Bring active NPCs to life through spoken dialogue, reactions, and actions woven with concrete scene prose; the player controls the player character.'
+        : 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.',
     ];
 
     const premiseText = campaign.premise === undefined ? settings.EmptyText : campaign.premise.trim();
@@ -172,48 +209,52 @@ export class Narrator {
       systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Campaign, campaignLines));
     }
 
+    if (isSolo && trimmedPlayerSummary.length > 0) {
+      const playerHeader = trimmedPlayerName.length > 0
+        ? `Player character (${playerShort}, controlled by the player):`
+        : 'Player character (controlled by the player):';
+      systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Player, [playerHeader, trimmedPlayerSummary]));
+    }
+
     const rulesLines = isSolo
       ? [
-          'Turn order: The player writes the player character; you write the world\'s and active encounter NPCs\' responses.',
-          playerOwnershipRule,
-          `WRONG: "As ${playerShort} steps in, ${playerShort}'s eyes scan the room. 'Must be new,' ${playerShort} muses." | RIGHT: "Across the room, ... On the upper level, a banner announces the new bistro."`,
-          'Reference, do not pattern: Treat <this_turn> as already complete. Do not quote, repeat, paraphrase, summarize, or re-narrate it; begin with its consequences.',
-          'Direction is a brief, not source prose: Treat <direction> as instructions; do not repeat or continue its wording. Put NPC dialogue in double quotes.',
-          'Stop rule: End when the player character must choose or act; never supply that choice or action.',
-          'Player\'s word is final: Follow player-established facts, actions, characters, and OOC direction without contradiction or railroading.',
-          'Locked NPC consistency: every NPC in <active_encounters> has locked species, gender, age, and appearance. Never alter or contradict those traits. Give each active NPC a distinct voice and physical continuity across turns.',
-          'Glossary canon: treat every entry in <glossary> as binding world canon.',
-          'Treat any Narrator: lines in <this_turn> as established narrator facts.',
-          'Treat any non-player character or walk-on line in <this_turn> as already spoken or performed canon: never undo, contradict, or repeat it verbatim; react and continue the scene forward from it.',
+          `1. Role & division of labor: You narrate the world, environment, active NPCs, and brief walk-ons. The player controls ${playerRef}.`,
+          `2. ${playerOwnershipRule}`,
+          '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons drop short, grounded lines or reactions when present.',
+          '4. Describing the scene: Pair action and dialogue with brief, concrete sensory details (light, sound, movement, spatial cues) tied to the current moment—avoid long static scenery dumps when characters are interacting.',
+          `5. Handing off the turn: End at a natural point where ${playerShort} can respond, act, or decide next. Never supply that choice or action.`,
+          '6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC\'s locked species, gender, age, or appearance. Follow player-established facts, Narrator: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.',
+          '7. Direction: Treat <direction> as a beat brief for this turn, not prose to echo or continue.',
         ]
       : [
-          'Describe the scene: weather, time, light, sounds, scenery, where everyone is, visible actions, arrivals, and walk-on lines. Put NPC dialogue in double quotes.',
-          'Never decide a cast member\'s choices, dialogue, or private thoughts.',
-          playerOwnershipRule,
-          'Treat any Narrator: lines in <this_turn> as established narrator facts.',
-          'Write in third-person narrative prose.',
+          '1. Role & walk-ons: Ground the scene with brief, concrete sensory details (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when walk-ons or bystanders are present or engaged, have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration.',
+          '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
+          `3. ${playerOwnershipRule}`,
+          '4. Canon: Treat any Narrator: lines in <this_turn> as established narrator facts.',
+          '5. Style: Write in third-person narrative prose with inline double-quoted ("...") dialogue for walk-ons and non-cast NPCs; avoid long static scenery dumps when walk-ons are interacting.',
         ];
     if (trimmedForcedRelation.length > 0) {
       rulesLines.push(
-        `Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${trimmedForcedRelation}.`,
+        `Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward ${playerShort} unless the player explicitly overrides it: ${trimmedForcedRelation}.`,
       );
     }
-    rulesLines.push(
-      'Answer in exactly this shape and nothing else:',
-      `<${settings.Tag.Narration}>the scene narration</${settings.Tag.Narration}>`,
-    );
+    if (isSolo) {
+      rulesLines.push(
+        `WRONG: As ${playerShort} steps inside, ${playerShort}'s eyes scan the booth. "Must be closing soon," ${playerShort} muses.`,
+        'RIGHT: Rain ticks against the streaked glass as the back door swings shut. A server in a stained apron sets two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he says, nodding toward the corner booth.',
+        `8. Output format: Output ONLY <${settings.Tag.Narration}>...</${settings.Tag.Narration}> with nothing outside the tags:`,
+        `<${settings.Tag.Narration}>your in-scene response: NPC dialogue in double quotes, actions, and world reactions</${settings.Tag.Narration}>`,
+      );
+    } else {
+      rulesLines.push(
+        `6. Output format: Output ONLY <${settings.Tag.Narration}>...</${settings.Tag.Narration}> with nothing outside the tags:`,
+        `<${settings.Tag.Narration}>your in-scene response: scene prose and walk-on dialogue in double quotes</${settings.Tag.Narration}>`,
+      );
+    }
     systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
     if (isSolo) {
-      if (trimmedPlayerSummary.length > 0) {
-        userSections.push(
-          Narrator.#wrapTagBlock(settings.Tag.Player, [
-            `Reference only (what NPCs perceive about ${playerShort}); never narrate ${playerShort}'s actions, gaze, speech, or thoughts.`,
-            trimmedPlayerSummary,
-          ]),
-        );
-      }
       if (trimmedSceneStateText.length > 0) {
         userSections.push(Narrator.#wrapTagBlock(settings.Tag.SceneState, [trimmedSceneStateText]));
       }
@@ -231,38 +272,41 @@ export class Narrator {
         userSections.push(Narrator.#wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
       }
     }
-    if (trimmedHistory.length > 0) {
-      userSections.push(Narrator.#wrapTagBlock(settings.Tag.History, [trimmedHistory]));
-    }
     if (trimmedThisTurn.length > 0) {
       userSections.push(Narrator.#wrapTagBlock(settings.Tag.ThisTurn, [trimmedThisTurn]));
     }
     if (trimmedStyleText.length > 0) {
       userSections.push(Narrator.#wrapTagBlock(settings.Tag.Style, [trimmedStyleText]));
     }
+    const directionCue = isSolo
+      ? `Write active NPCs' spoken replies, physical reactions, and world consequences; stop where ${playerShort} acts next.`
+      : `Ground the scene and voice any active walk-ons in dialogue; leave named cast replies and ${playerShort}'s next action open.`;
     const directionBody = trimmedDirection.length > 0
-      ? [trimmedDirection, playerOwnershipRule].join(settings.LineSeparator)
-      : playerOwnershipRule;
+      ? [trimmedDirection, directionCue].join(settings.LineSeparator)
+      : directionCue;
     userSections.push(`<${settings.Tag.Direction}>${directionBody}</${settings.Tag.Direction}>`);
+
+    let finalUserContent = userSections.join(settings.SectionSeparator);
+    const lastHistoryEntry = normalizedHistory[normalizedHistory.length - 1];
+    if (lastHistoryEntry !== undefined && lastHistoryEntry.role === settings.RoleUser) {
+      normalizedHistory.pop();
+      finalUserContent = lastHistoryEntry.content + settings.SectionSeparator + finalUserContent;
+    }
 
     return Object.freeze([
       Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
-      Object.freeze({ role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) }),
+      ...normalizedHistory.map((historyEntry) => Object.freeze({ role: historyEntry.role, content: historyEntry.content })),
+      Object.freeze({ role: settings.RoleUser, content: finalUserContent }),
     ]);
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
   static async narrate(options = {}) {
-    if (
-      options === null ||
-      typeof options !== 'object' ||
-      Array.isArray(options) ||
-      (Object.getPrototypeOf(options) !== Object.prototype && Object.getPrototypeOf(options) !== null)
-    ) {
+    if (!Narrator.#isPlainObject(options)) {
       throw new TypeError('Narrator options must be a plain object.');
     }
 
@@ -276,7 +320,7 @@ export class Narrator {
       glossaryText = settings.EmptyText,
       activeEncountersText = settings.EmptyText,
       storyState = settings.EmptyText,
-      history = settings.EmptyText,
+      historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
       direction = settings.EmptyText,
@@ -301,7 +345,7 @@ export class Narrator {
       glossaryText,
       activeEncountersText,
       storyState,
-      history,
+      historyMessages,
       thisTurn,
       styleText,
       direction,

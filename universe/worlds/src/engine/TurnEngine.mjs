@@ -75,7 +75,8 @@ export class TurnEngine {
     SoloLeftPrefix: 'Encounter NPCs leaving: ',
     EmptyGlossaryEntries: Object.freeze([]),
     EmptyEncounterNpcs: Object.freeze([]),
-    HistoryTag: Narrator.Settings.Tag.History,
+    HistoryTag: CharacterBrain.Settings.Tag.History,
+    HistoryMode: Object.freeze({ Text: 'text', Messages: 'messages' }),
     AwayDirectorSuffix: PlayerMessageReader.Settings.AwayDirectorSuffix,
     NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
     NarratorLabel: SpeakerType.label(SpeakerType.Narrator),
@@ -703,8 +704,18 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (glossaryText: string, storyState: string, history: string) => readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>], scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, awayBeatMode?: string, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string}} contextOptions
-   * @returns {{glossaryText: string, storyState: string, history: string}}
+   * @param {{estimate: (text: string) => number}} budget
+   * @param {ReadonlyArray<Readonly<{role: string, content: string}>>} messages
+   * @returns {number}
+   * @throws {TypeError}
+   */
+  static #estimateMessagesTokens(budget, messages) {
+    return messages.reduce((total, message) => total + budget.estimate(message.content), 0);
+  }
+
+  /**
+   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (glossaryText: string, storyState: string, history: string | ReadonlyArray<Readonly<{role: string, content: string}>>) => ReadonlyArray<Readonly<{role: string, content: string}>>, scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, awayBeatMode?: string, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string, historyMode?: string}} contextOptions
+   * @returns {{glossaryText: string, storyState: string, history?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>}}
    * @throws {Error}
    */
   #assembleBudgetedContext({
@@ -726,16 +737,16 @@ export class TurnEngine {
     awayBeatMode = HistoryWindow.AwayBeatMode.Raw,
     glossaryEntries = TurnEngine.Settings.EmptyGlossaryEntries,
     glossaryHaystack = TurnEngine.Settings.EmptyText,
+    historyMode = TurnEngine.Settings.HistoryMode.Text,
   }) {
     const engineSettings = TurnEngine.Settings;
+    const emptyHistory = historyMode === engineSettings.HistoryMode.Messages ? Narrator.Settings.EmptyHistoryMessages : engineSettings.EmptyText;
     const mandatoryMessages = buildMessages(
       engineSettings.EmptyText,
       engineSettings.EmptyText,
-      engineSettings.EmptyText,
+      emptyHistory,
     );
-    const mandatoryTokens =
-      budget.estimate(mandatoryMessages[0].content) +
-      budget.estimate(mandatoryMessages[1].content);
+    const mandatoryTokens = TurnEngine.#estimateMessagesTokens(budget, mandatoryMessages);
     if (budget.limitTokens !== null && mandatoryTokens > budget.limitTokens) {
       throw new Error(`Mandatory prompt exceeds context budget for ${roleLabel} on model ${model}.`);
     }
@@ -755,7 +766,7 @@ export class TurnEngine {
     }
 
     const withGlossaryMessages = glossaryText.length > 0
-      ? buildMessages(glossaryText, engineSettings.EmptyText, engineSettings.EmptyText)
+      ? buildMessages(glossaryText, engineSettings.EmptyText, emptyHistory)
       : mandatoryMessages;
     const sliceUsedTokens =
       budget.estimate(withGlossaryMessages[0].content) +
@@ -773,7 +784,24 @@ export class TurnEngine {
       turnsById,
     });
 
-    const withSliceMessages = buildMessages(glossaryText, storySlice.text, engineSettings.EmptyText);
+    const withSliceMessages = buildMessages(glossaryText, storySlice.text, emptyHistory);
+    if (historyMode === engineSettings.HistoryMode.Messages) {
+      const historyMessagesWindow = HistoryWindow.buildMessages({
+        turns: historyTurns,
+        maxTurns: historyMaxTurns,
+        budget,
+        usedTokens: TurnEngine.#estimateMessagesTokens(budget, withSliceMessages),
+        includeSceneHeaders: false,
+        awayBeatMode,
+        wrapAssistantNarration: true,
+      });
+      return {
+        glossaryText,
+        storyState: storySlice.text,
+        historyMessages: historyMessagesWindow.messages,
+      };
+    }
+
     const historyWrapper = `${engineSettings.ParagraphSeparator}<${engineSettings.HistoryTag}>${engineSettings.LineSeparator}${engineSettings.LineSeparator}</${engineSettings.HistoryTag}>`;
     const historyUsedTokens =
       budget.estimate(withSliceMessages[0].content) +
@@ -1234,15 +1262,13 @@ export class TurnEngine {
           sceneStateText,
           activeEncountersText: engineSettings.EmptyText,
           glossaryText: engineSettings.EmptyText,
-          history: engineSettings.EmptyText,
+          historyMessages: Narrator.Settings.EmptyHistoryMessages,
           thisTurn: userTurnText,
           styleText,
           direction: narratorDirection,
           forcedRelation,
         });
-        const soloMandatoryTokens =
-          narratorBudget.estimate(soloMandatoryMessages[0].content) +
-          narratorBudget.estimate(soloMandatoryMessages[1].content);
+        const soloMandatoryTokens = TurnEngine.#estimateMessagesTokens(narratorBudget, soloMandatoryMessages);
         if (narratorBudget.limitTokens !== null && soloMandatoryTokens > narratorBudget.limitTokens) {
           throw new Error(
             `Mandatory prompt exceeds context budget for ${SpeakerType.label(SpeakerType.Narrator)} on model ${composerModel}.`,
@@ -1304,7 +1330,7 @@ export class TurnEngine {
                 sceneStateText,
                 activeEncountersText,
                 glossaryText: engineSettings.EmptyText,
-                history: engineSettings.EmptyText,
+                historyMessages: Narrator.Settings.EmptyHistoryMessages,
                 thisTurn: userTurnText,
                 styleText,
                 direction: narratorDirection,
@@ -1330,23 +1356,19 @@ export class TurnEngine {
           sceneStateText,
           activeEncountersText,
           glossaryText: soloGlossaryText,
-          history: engineSettings.EmptyText,
+          historyMessages: Narrator.Settings.EmptyHistoryMessages,
           thisTurn: userTurnText,
           styleText,
           direction: narratorDirection,
           forcedRelation,
         });
-        const historyWrapper = `${engineSettings.ParagraphSeparator}<${engineSettings.HistoryTag}>${engineSettings.LineSeparator}${engineSettings.LineSeparator}</${engineSettings.HistoryTag}>`;
-        const historyUsedTokens =
-          narratorBudget.estimate(withGlossaryMessages[0].content) +
-          narratorBudget.estimate(`${withGlossaryMessages[1].content}${historyWrapper}`);
-        const soloHistoryWindow = HistoryWindow.build({
+        const soloHistoryWindow = HistoryWindow.buildMessages({
           turns: priorTurns,
-          characterId: null,
           maxTurns: engineSettings.SoloNarratorHistoryMaxTurns,
           budget: narratorBudget,
-          usedTokens: historyUsedTokens,
+          usedTokens: TurnEngine.#estimateMessagesTokens(narratorBudget, withGlossaryMessages),
           includeSceneHeaders: profile.crossSceneNarratorHistory,
+          wrapAssistantNarration: true,
         });
 
         narratorPayload = {
@@ -1357,7 +1379,7 @@ export class TurnEngine {
           sceneStateText,
           activeEncountersText,
           glossaryText: soloGlossaryText,
-          history: soloHistoryWindow.text,
+          historyMessages: soloHistoryWindow.messages,
           thisTurn: userTurnText,
           styleText,
           direction: narratorDirection,
@@ -1387,13 +1409,13 @@ export class TurnEngine {
           roleLabel: SpeakerType.label(SpeakerType.Narrator),
           model: composerModel,
           budget: narratorBudget,
-          buildMessages: (glossaryText, storyStateText, historyText) => {
+          buildMessages: (glossaryText, storyStateText, historyMessages) => {
             return Narrator.buildMessages({
               campaign,
               playerName,
               glossaryText,
               storyState: storyStateText,
-              history: historyText,
+              historyMessages,
               thisTurn: userTurnText,
               styleText,
               direction: narratorDirection,
@@ -1414,6 +1436,7 @@ export class TurnEngine {
           awayBeatMode: HistoryWindow.AwayBeatMode.Omit,
           glossaryEntries,
           glossaryHaystack: ensembleGlossaryHaystack,
+          historyMode: engineSettings.HistoryMode.Messages,
         });
 
         narratorPayload = {
@@ -1421,7 +1444,7 @@ export class TurnEngine {
           playerName,
           glossaryText: narratorContext.glossaryText,
           storyState: narratorContext.storyState,
-          history: narratorContext.history,
+          historyMessages: narratorContext.historyMessages,
           thisTurn: userTurnText,
           styleText,
           direction: narratorDirection,

@@ -4,8 +4,10 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 
 export class WorldsConfig {
-  static #LogRepliesOn = '1';
-  static #LogRepliesOff = '0';
+  static #SwitchOn = '1';
+  static #SwitchOff = '0';
+  static #LogRepliesVariable = 'WORLDS_LOG_REPLIES';
+  static #LogRequestsVariable = 'WORLDS_LOG_REQUESTS';
 
   /**
    * @param {string} content
@@ -22,7 +24,7 @@ export class WorldsConfig {
 
   /**
    * @param {{rootDir?: string, env?: Record<string, string | undefined>}} options
-   * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: Readonly<{account: string, accessKey: string, secret: string, bucket: string}> | null, logReplies: boolean, replyLogPath: string, modelCachePath: string}>}
+   * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: Readonly<{account: string, accessKey: string, secret: string, bucket: string}> | null, logReplies: boolean, logRequests: boolean, replyLogPath: string, modelCachePath: string}>}
    * @throws {Error}
    */
   static load({ rootDir = path.resolve(import.meta.dirname, '..'), env = process.env } = {}) {
@@ -58,15 +60,8 @@ export class WorldsConfig {
       port = parsedPort;
     }
 
-    let logReplies = true;
-    const rawLogReplies = merged.WORLDS_LOG_REPLIES;
-    if (rawLogReplies !== undefined && rawLogReplies !== '') {
-      if (rawLogReplies === WorldsConfig.#LogRepliesOff) {
-        logReplies = false;
-      } else if (rawLogReplies !== WorldsConfig.#LogRepliesOn) {
-        throw new RangeError(`Invalid WORLDS_LOG_REPLIES: ${String(rawLogReplies)}`);
-      }
-    }
+    const logReplies = WorldsConfig.#readOnOffSwitch(merged, WorldsConfig.#LogRepliesVariable);
+    const logRequests = WorldsConfig.#readOnOffSwitch(merged, WorldsConfig.#LogRequestsVariable);
 
     const r2Values = [
       merged.R2_ACCOUNT_ID,
@@ -122,9 +117,27 @@ export class WorldsConfig {
       envApiKey,
       r2,
       logReplies,
+      logRequests,
       replyLogPath: path.join(localDir, 'model-replies.log'),
       modelCachePath: path.join(localDir, 'openrouter-models-cache.json'),
     });
+  }
+
+  /**
+   * @param {Record<string, string | undefined>} values
+   * @param {string} variableName
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  static #readOnOffSwitch(values, variableName) {
+    const rawValue = values[variableName];
+    if (rawValue === undefined || rawValue === '' || rawValue === WorldsConfig.#SwitchOn) {
+      return true;
+    }
+    if (rawValue === WorldsConfig.#SwitchOff) {
+      return false;
+    }
+    throw new RangeError(`Invalid ${variableName}: ${String(rawValue)}`);
   }
 
   /**

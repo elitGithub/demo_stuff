@@ -6,6 +6,17 @@ import { after, describe, it } from 'node:test';
 import { WorldsConfig } from '../src/config.mjs';
 
 const tempRootDirs = [];
+const REQUEST_SWITCH_SUITE = Object.freeze({
+  Variable: 'WORLDS_LOG_REQUESTS',
+  RepliesVariable: 'WORLDS_LOG_REPLIES',
+  On: '1',
+  Off: '0',
+  Empty: '',
+  BadValues: Object.freeze(['yes', 'true', '2', ' 1', '01']),
+  EnvFileName: '.env',
+  EnvFileOff: 'WORLDS_LOG_REQUESTS=0\n',
+  Encoding: 'utf8',
+});
 
 /**
  * @returns {string}
@@ -137,6 +148,35 @@ describe('WorldsConfig.load', () => {
     }
     fs.writeFileSync(path.join(rootDir, '.env'), 'WORLDS_LOG_REPLIES=0\n', 'utf8');
     assert.equal(WorldsConfig.load({ rootDir, env: {} }).logReplies, false);
+  });
+
+  it('reads WORLDS_LOG_REQUESTS: on when unset, empty or 1, off for 0, RangeError otherwise', () => {
+    const rootDir = createTempDir();
+    const suite = REQUEST_SWITCH_SUITE;
+    assert.equal(WorldsConfig.load({ rootDir, env: {} }).logRequests, true);
+    assert.equal(WorldsConfig.load({ rootDir, env: { [suite.Variable]: suite.Empty } }).logRequests, true);
+    assert.equal(WorldsConfig.load({ rootDir, env: { [suite.Variable]: suite.On } }).logRequests, true);
+    assert.equal(WorldsConfig.load({ rootDir, env: { [suite.Variable]: suite.Off } }).logRequests, false);
+    for (const badValue of suite.BadValues) {
+      assert.throws(
+        () => WorldsConfig.load({ rootDir, env: { [suite.Variable]: badValue } }),
+        new RangeError(`Invalid ${suite.Variable}: ${badValue}`),
+      );
+    }
+  });
+
+  it('keeps WORLDS_LOG_REQUESTS and WORLDS_LOG_REPLIES independent and lets env override .env', () => {
+    const rootDir = createTempDir();
+    const suite = REQUEST_SWITCH_SUITE;
+    const repliesOff = WorldsConfig.load({ rootDir, env: { [suite.RepliesVariable]: suite.Off } });
+    assert.equal(repliesOff.logReplies, false);
+    assert.equal(repliesOff.logRequests, true);
+    const requestsOff = WorldsConfig.load({ rootDir, env: { [suite.Variable]: suite.Off } });
+    assert.equal(requestsOff.logReplies, true);
+    assert.equal(requestsOff.logRequests, false);
+    fs.writeFileSync(path.join(rootDir, suite.EnvFileName), suite.EnvFileOff, suite.Encoding);
+    assert.equal(WorldsConfig.load({ rootDir, env: {} }).logRequests, false);
+    assert.equal(WorldsConfig.load({ rootDir, env: { [suite.Variable]: suite.On } }).logRequests, true);
   });
 
   it('places replyLogPath in localDir', () => {

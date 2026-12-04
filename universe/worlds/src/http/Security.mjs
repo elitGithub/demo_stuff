@@ -354,6 +354,10 @@ export const Security = Object.freeze({
         contentType = 'text/plain; charset=utf-8';
         break;
       }
+      case '.woff2': {
+        contentType = 'font/woff2';
+        break;
+      }
       default: {
         contentType = 'application/octet-stream';
         break;

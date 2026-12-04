@@ -32,6 +32,16 @@ import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
 const PublicDirPath = path.resolve(import.meta.dirname, '..', 'public');
 
+const BundledFontFiles = Object.freeze([
+  'fonts/OFL.txt',
+  'fonts/literata-latin-ext-wght-italic.woff2',
+  'fonts/literata-latin-ext-wght-normal.woff2',
+  'fonts/literata-latin-wght-italic.woff2',
+  'fonts/literata-latin-wght-normal.woff2',
+]);
+
+const BinaryFontExtension = '.woff2';
+
 const UnusedApi = Object.freeze({});
 
 const HarnessDefaults = Object.freeze({
@@ -1289,6 +1299,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/InspectorDrawer.mjs',
       'components/LorebookSection.mjs',
       'components/ModelCatalogView.mjs',
+      ...BundledFontFiles,
       'index.html',
       'styles.css',
     ]);
@@ -1301,6 +1312,9 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
     const unsafeDomHtmlPattern = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\s*\(|new\s+Function)\b/;
 
     for (const filePath of publicFiles) {
+      if (filePath.endsWith(BinaryFontExtension)) {
+        continue;
+      }
       const content = fs.readFileSync(filePath, 'utf8');
       const relative = path.relative(PublicDirPath, filePath);
 

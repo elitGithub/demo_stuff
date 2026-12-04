@@ -151,6 +151,10 @@ Optional flags (each may be given once; a value may start with a dash unless it 
 
 Then start `node src/server.mjs` and open `http://127.0.0.1:8768`.
 
+## Fonts
+
+The story text uses Literata, licensed under the SIL Open Font License 1.1 (the text is in `public/fonts/OFL.txt`), copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata). The files come from Fontsource `@fontsource-variable/literata` 5.3.0 via jsDelivr: weight-axis variable fonts, latin and latin-ext subsets, normal and italic. The interface uses the system font.
+
 ## Tests
 
 Run test files one at a time under memory and time limits:

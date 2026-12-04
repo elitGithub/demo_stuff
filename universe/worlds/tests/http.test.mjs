@@ -89,6 +89,13 @@ const BrainHttp = Object.freeze({
   UncheckedWarning: 'The brainRound slot model flaky/brain could not be checked: HTTP 500.',
 });
 
+const StaticFont = Object.freeze({
+  FileName: 'story.woff2',
+  UrlPath: '/story.woff2',
+  Bytes: 'wOF2',
+  ContentType: 'font/woff2',
+});
+
 const STREAM_HANDLER_TYPE = 'stream';
 const ERROR_HANDLER_TYPE = 'error';
 
@@ -418,10 +425,15 @@ describe('HTTP Security, RateLimiter, and SseStream primitives', () => {
       fs.writeFileSync(outsideFile, 'top-secret', 'utf8');
       fs.writeFileSync(path.join(publicDir, 'app.css'), 'body { color: inherit; }', 'utf8');
       fs.symlinkSync(outsideFile, path.join(publicDir, 'escape.txt'));
+      fs.writeFileSync(path.join(publicDir, StaticFont.FileName), StaticFont.Bytes, 'utf8');
 
       const validAsset = Security.resolveStaticFile(publicDir, '/app.css');
       assert.notEqual(validAsset, null);
       assert.equal(validAsset.contentType, 'text/css; charset=utf-8');
+
+      const fontAsset = Security.resolveStaticFile(publicDir, StaticFont.UrlPath);
+      assert.notEqual(fontAsset, null);
+      assert.equal(fontAsset.contentType, StaticFont.ContentType);
 
       assert.equal(Security.resolveStaticFile(publicDir, '/../secret.txt'), null);
       assert.equal(Security.resolveStaticFile(publicDir, '/%2e%2e/secret.txt'), null);

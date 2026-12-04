@@ -34,7 +34,19 @@ const PublicDirPath = path.resolve(import.meta.dirname, '..', 'public');
 
 const UnusedApi = Object.freeze({});
 
-const HarnessDefaults = Object.freeze({ BrainRefreshDebounceMs: 0 });
+const HarnessDefaults = Object.freeze({
+  BrainRefreshDebounceMs: 0,
+  OkStatus: 200,
+  BrainStatusRoute: /^GET \/api\/campaigns\/camp-[12]\/brain$/,
+  ZeroBrainStatus: Object.freeze({
+    covered: 0,
+    pending: 0,
+    needsReview: 0,
+    running: false,
+    modelConfigured: true,
+    lastRound: null,
+  }),
+});
 
 const UiConstants = Object.freeze({
   PhaseLabel: Object.freeze({
@@ -752,6 +764,9 @@ function createFakeDomEnvironment() {
       ['span', 'findings-badge'],
       ['div', 'spend-warning-banner'],
       ['div', 'global-status-banner'],
+      ['div', 'approval-banner'],
+      ['span', 'approval-banner-text'],
+      ['button', 'approval-banner-review'],
       ['section', 'chat-view'],
       ['section', 'composer-bar'],
       ['div', 'drawer-backdrop'],
@@ -1133,6 +1148,9 @@ function createBrowserHarness({
           turnsSinceScribe: 0,
           counts: { subjects: 0, facts: 0, relations: 0, threads: 0, rulings: 0 },
         });
+      }
+      if (HarnessDefaults.BrainStatusRoute.test(routeKey)) {
+        return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.ZeroBrainStatus);
       }
       if (routeKey === 'POST /api/campaigns/camp-1/characters' || routeKey === 'PATCH /api/campaigns/camp-1/characters/char-1') {
         const answer = characterHandler(record);
@@ -11558,6 +11576,7 @@ describe('Brain tab Round block', () => {
     Tab: Object.freeze({
       Id: 'brain',
       Other: 'scene',
+      Cast: 'cast',
       Memory: 'memory',
       Settings: 'settings',
       Labels: Object.freeze(['Scene', 'Cast', 'Glossary', 'Memory', 'Findings', 'Brain', 'Settings']),
@@ -11605,6 +11624,7 @@ describe('Brain tab Round block', () => {
       Role: 'role',
       Alert: 'alert',
       Expanded: 'aria-expanded',
+      Selected: 'aria-selected',
       True: 'true',
       False: 'false',
     }),
@@ -11632,6 +11652,26 @@ describe('Brain tab Round block', () => {
       Evening: Object.freeze({ year: 2026, monthIndex: 10, day: 28, hours: 21, minutes: 14 }),
       Morning: Object.freeze({ year: 2026, monthIndex: 0, day: 5, hours: 3, minutes: 7 }),
       Midnight: Object.freeze({ year: 2026, monthIndex: 11, day: 31, hours: 23, minutes: 59 }),
+    }),
+    Notice: Object.freeze({
+      Banner: '#approval-banner',
+      BannerText: '#approval-banner-text',
+      Review: '#approval-banner-review',
+      HiddenClass: 'is-hidden',
+      Empty: '',
+      TextByCount: Object.freeze([
+        '',
+        'Brain: 1 entry waits for your approval',
+        'Brain: 2 entries wait for your approval',
+        'Brain: 3 entries wait for your approval',
+        'Brain: 4 entries wait for your approval',
+      ]),
+      Cases: Object.freeze([
+        Object.freeze({ name: 'zero', pending: 0, needsReview: 0 }),
+        Object.freeze({ name: 'one proposal', pending: 1, needsReview: 0 }),
+        Object.freeze({ name: 'one entry to review', pending: 0, needsReview: 1 }),
+        Object.freeze({ name: 'proposals and entries together', pending: 2, needsReview: 1 }),
+      ]),
     }),
     Text: Object.freeze({
       Title: 'Round',
@@ -14383,6 +14423,32 @@ describe('Brain tab Round block', () => {
         Object.freeze({ tab: BRAIN_SUITE.Tab.Memory, inputId: null, value: 'tide' }),
       ]),
       Group: Object.freeze({ Campaign: 1, Character: 2, Row: 2, Entry: 3 }),
+      Notice: Object.freeze({
+        ReviewCases: Object.freeze([
+          Object.freeze({ name: 'a closed drawer', isOpen: false, tab: BRAIN_SUITE.Tab.Other }),
+          Object.freeze({ name: 'the drawer open on another tab', isOpen: true, tab: BRAIN_SUITE.Tab.Memory }),
+        ]),
+        Path: Object.freeze({
+          Campaigns: '/api/campaigns',
+          FirstCharacter: '/api/campaigns/camp-1/characters/char-1',
+          Settings: '/api/settings',
+        }),
+        SoloEncounters: /^\/api\/campaigns\/camp-2\/encounter-npcs$/,
+        SoloType: 'solo',
+        SoloTitle: 'Second',
+        Selector: Object.freeze({
+          Form: 'form',
+          EditCampaign: '#edit-campaign-btn',
+          CharacterName: '#char-name-input',
+          CharacterModel: '#char-model-input',
+        }),
+        Label: Object.freeze({ AddCharacter: 'Add Character', DeleteCharacter: 'Delete Character' }),
+        Typed: Object.freeze({ CharacterName: 'Maya', CharacterModel: 'vendor/model-009' }),
+        SettingsFailure: Object.freeze({
+          status: 500,
+          body: Object.freeze({ error: 'Settings are down.' }),
+        }),
+      }),
       Limit: '25',
       Lists: Object.freeze({
         ActionAnswer: Object.freeze({ id: 'answer-1' }),
@@ -14868,13 +14934,19 @@ describe('Brain tab Round block', () => {
       return { server, harness };
     }
 
-    it('sends no brain request until the Brain tab opens, then one status and one characters request with limit 25', async () => {
+    it('sends one status request and nothing else at the load, until the Brain tab opens, then one more status and one characters request with limit 25', async () => {
       const server = createBrainServer();
       const harness = await openBrainApp({ server });
-      assert.equal(harness.requests.filter((record) => APP_SUITE.Route.Any.test(record.path)).length, BRAIN_SUITE.Count.None);
+      assert.equal(harness.requests.filter((record) => APP_SUITE.Route.Any.test(record.path)).length, BRAIN_SUITE.Count.One);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.One);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.None);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, BRAIN_SUITE.Count.None);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, BRAIN_SUITE.Count.None);
 
       await showBrainTab(harness, [BRAIN_SUITE.Person.Lize.name, BRAIN_SUITE.Person.Frost.name]);
-      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.One);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, BRAIN_SUITE.Count.One);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, BRAIN_SUITE.Count.One);
       const charactersRequests = listRequests(harness, APP_SUITE.Route.Characters);
       assert.equal(charactersRequests.length, BRAIN_SUITE.Count.One);
       assert.equal(charactersRequests[BRAIN_SUITE.Index.First].search.get(BRAIN_SUITE.Query.Limit), APP_SUITE.Limit);
@@ -14928,7 +15000,7 @@ describe('Brain tab Round block', () => {
       await expectLines(harness, [[Lize.name, APP_SUITE.Step.Summarising], [Frost.name, APP_SUITE.Step.Waiting]]);
       stream.emit(BRAIN_SUITE.SseEvent.CharacterDone, APP_SUITE.Data.LizeDone);
       await expectLines(harness, [[Lize.name, APP_SUITE.Step.LizeDone], [Frost.name, APP_SUITE.Step.Waiting]]);
-      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === BRAIN_SUITE.Count.Two);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === BRAIN_SUITE.Count.Three);
       stream.emit(BRAIN_SUITE.SseEvent.CharacterFailed, APP_SUITE.Data.FrostFailed);
       await expectLines(harness, [[Lize.name, APP_SUITE.Step.LizeDone], [Frost.name, APP_SUITE.Step.FrostFailed]]);
 
@@ -14938,7 +15010,7 @@ describe('Brain tab Round block', () => {
       assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.Stop), null);
       assert.notEqual(readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll), null);
       assert.notEqual(readById(drawerOf(harness), `${BRAIN_SUITE.Id.RunPrefix}${Lize.characterId}`), null);
-      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Three);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Four);
       assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.Three);
       assert.deepEqual(harness.unexpected, []);
     });
@@ -14971,7 +15043,7 @@ describe('Brain tab Round block', () => {
       assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.Stop), null);
       assert.notEqual(readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll), null);
       assert.equal(drawerOf(harness).querySelector(BRAIN_SUITE.Selector.Alert), null);
-      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Three);
       assert.deepEqual(harness.unexpected, []);
     });
 
@@ -14996,7 +15068,7 @@ describe('Brain tab Round block', () => {
         assert.deepEqual(alerts, [failureCase.message], failureCase.name);
         assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.Stop), null, failureCase.name);
         assert.notEqual(readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll), null, failureCase.name);
-        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two, failureCase.name);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Three, failureCase.name);
         assert.deepEqual(harness.unexpected, [], failureCase.name);
       }
     });
@@ -15104,10 +15176,10 @@ describe('Brain tab Round block', () => {
       const isFirstBrainLoad = (record) => {
         return record.path.startsWith(`${APP_SUITE.CampaignPathPrefix}${BRAIN_SUITE.CampaignId.First}`);
       };
-      const gate = server.hold(isFirstBrainLoad);
       const harness = await openBrainApp({ server, secondCampaign: true });
+      const gate = server.hold(isFirstBrainLoad);
       await openDrawerTab(harness, BRAIN_SUITE.Tab.Id);
-      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === BRAIN_SUITE.Count.One);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === BRAIN_SUITE.Count.Two);
       await harness.app.selectCampaign(BRAIN_SUITE.CampaignId.Second);
       await waitUntil(() => readCardNames(drawerOf(harness)).join() === Vera.name);
       gate.resolve();
@@ -15219,7 +15291,7 @@ describe('Brain tab Round block', () => {
           return readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll).textContent === BRAIN_SUITE.Text.RunAllOne;
         });
         await settleApp();
-        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Three, change);
         assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.Two, change);
         assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, BRAIN_SUITE.Count.Two, change);
         assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, BRAIN_SUITE.Count.Two, change);
@@ -15236,7 +15308,7 @@ describe('Brain tab Round block', () => {
           return readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll).textContent === BRAIN_SUITE.Text.RunAllOne;
         });
         await settleApp();
-        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Two, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Three, change);
         assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.Two, change);
         assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, BRAIN_SUITE.Count.Two, change);
         assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, BRAIN_SUITE.Count.Two, change);
@@ -15244,14 +15316,16 @@ describe('Brain tab Round block', () => {
       }
     });
 
-    it('sends no brain request after a turn change while another tab is selected', async () => {
+    it('sends one status request and no characters or list request after a turn change while another tab is selected', async () => {
       for (const change of Object.values(APP_SUITE.Change)) {
         const { server, harness } = await openForTurnChange({ drawerOpen: true, otherTab: true });
         await changeTurn(harness, server, change);
         await settleApp();
         await settleApp();
-        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.One, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, BRAIN_SUITE.Count.Three, change);
         assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, BRAIN_SUITE.Count.One, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, BRAIN_SUITE.Count.One, change);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, BRAIN_SUITE.Count.One, change);
         assert.deepEqual(harness.unexpected, [], change);
       }
     });
@@ -15393,7 +15467,7 @@ describe('Brain tab Round block', () => {
       const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
       stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
       stream.end();
-      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === BRAIN_SUITE.Count.Two);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === BRAIN_SUITE.Count.Three);
       expectLoadingBlock(drawerOf(harness));
       assert.equal(readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll), null);
 
@@ -15619,7 +15693,7 @@ describe('Brain tab Round block', () => {
         assert.equal(requests[Count.None].search.get(BRAIN_SUITE.Query.Limit), APP_SUITE.Limit);
         assert.equal(requests[Count.None].search.has(BRAIN_SUITE.Query.After), false);
       }
-      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.One);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Two);
       assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, Count.One);
       const drawerEl = drawerOf(harness);
       assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.Two));
@@ -15657,9 +15731,9 @@ describe('Brain tab Round block', () => {
           actionCase.name,
         );
         assert.equal(readPillText(harness), BRAIN_SUITE.Text.PillThree, actionCase.name);
-        await waitForRefresh(harness, Count.Two);
+        await waitForRefresh(harness, Count.Three);
         await settleApp();
-        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Two, actionCase.name);
+        assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Three, actionCase.name);
         assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, Count.Two, actionCase.name);
         assert.equal(listRequests(harness, APP_SUITE.Route.Proposals).length, Count.Two, actionCase.name);
         assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, Count.Two, actionCase.name);
@@ -15710,7 +15784,7 @@ describe('Brain tab Round block', () => {
       const posts = listPosts(harness, APP_SUITE.Route.Accept);
       assert.equal(posts.length, Count.One);
       assert.deepEqual(posts[Count.None].body, { text: ListText.Typed });
-      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.One);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Two);
       assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, Count.One);
       assert.deepEqual(harness.unexpected, []);
     });
@@ -15749,7 +15823,7 @@ describe('Brain tab Round block', () => {
       assert.deepEqual(posts[Count.None].body, { proposalIds: [ProposalId.First, ProposalId.Third] });
       await waitUntil(() => listRequests(harness, APP_SUITE.Route.Proposals).length === Count.Two);
       await waitUntil(() => proposalCard(drawerEl, ProposalId.First) === null);
-      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Two);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Three);
       assert.equal(listRequests(harness, APP_SUITE.Route.Characters).length, Count.Two);
       assert.equal(listRequests(harness, APP_SUITE.Route.Review).length, Count.Two);
       assert.equal(proposalCard(drawerEl, ProposalId.Third), null);
@@ -15781,7 +15855,7 @@ describe('Brain tab Round block', () => {
       assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
       assert.equal(readById(drawerEl, `${ListId.AcceptAllPrefix}${Lize.characterId}`).disabled, false);
       await settleApp();
-      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.One);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Two);
       assert.deepEqual(harness.unexpected, []);
     });
 
@@ -15815,10 +15889,10 @@ describe('Brain tab Round block', () => {
       assert.equal(readById(drawerEl, ListId.ProposalsMore).textContent, BRAIN_SUITE.Text.Working);
       gate.resolve();
       await waitUntil(() => proposalCard(drawerEl, ProposalId.Third) !== null);
-      await waitForRefresh(harness, Count.Two);
+      await waitForRefresh(harness, Count.Three);
       await press(drawerEl, ListId.ReviewMore);
       await waitUntil(() => reviewCard(drawerEl, EntryId.Third) !== null);
-      await waitForRefresh(harness, Count.Three);
+      await waitForRefresh(harness, Count.Four);
       assert.deepEqual(readBlockShowing(drawerEl, ListId.ProposalsHeading), [BRAIN_SUITE.Text.ShowingThreeOfThree]);
       assert.deepEqual(readBlockShowing(drawerEl, ListId.ReviewHeading), [BRAIN_SUITE.Text.ShowingThreeOfThree]);
       assert.equal(readById(drawerEl, ListId.ProposalsMore), null);
@@ -15859,7 +15933,7 @@ describe('Brain tab Round block', () => {
       const drawerEl = drawerOf(harness);
       await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
       await waitUntil(() => proposalCard(drawerEl, ProposalId.Second) !== null);
-      await waitForRefresh(harness, Count.Two);
+      await waitForRefresh(harness, Count.Three);
       assert.equal(proposalCard(drawerEl, ProposalId.First), null);
       assert.equal(readBlockLines(drawerEl, ListId.ProposalsHeading).includes(ListText.ProposalsEmpty), false);
       assert.equal(readById(drawerEl, ListId.ProposalsMore), null);
@@ -15870,7 +15944,7 @@ describe('Brain tab Round block', () => {
       assert.deepEqual(harness.unexpected, []);
     });
 
-    it('shows Loading... in both lists, at zero, until the first answer lands', async () => {
+    it('shows Loading... in both lists with the counts of the load until the first answer lands', async () => {
       const server = createBrainServer();
       serveLists(server, {
         proposals: [buildProposal({ id: ProposalId.First })],
@@ -15885,7 +15959,7 @@ describe('Brain tab Round block', () => {
       const drawerEl = drawerOf(harness);
       assert.deepEqual(readBlockLines(drawerEl, ListId.ProposalsHeading), [ListText.Loading]);
       assert.deepEqual(readBlockLines(drawerEl, ListId.ReviewHeading), [ListText.Loading]);
-      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.None));
+      assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, Count.One));
       assert.equal(listMetaTexts(drawerEl).includes(BRAIN_SUITE.Text.Loading), true);
 
       gate.resolve();
@@ -15916,7 +15990,7 @@ describe('Brain tab Round block', () => {
       const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
       stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
       stream.end();
-      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Two);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Three);
       assert.equal(listMetaTexts(drawerEl).includes(BRAIN_SUITE.Text.Loading), true);
       assert.notEqual(proposalCard(drawerEl, ProposalId.First), null);
       assert.notEqual(reviewCard(drawerEl, EntryId.Current), null);
@@ -16062,10 +16136,11 @@ describe('Brain tab Round block', () => {
       stream.emit(BRAIN_SUITE.SseEvent.CharacterDone, APP_SUITE.Data.LizeDone);
       stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
       stream.end();
-      await waitForRefresh(harness, Count.Two);
+      await waitForRefresh(harness, Count.Three);
       await waitUntil(() => readById(drawerOf(harness), BRAIN_SUITE.Id.RunAll) !== null);
       await settleApp();
-      for (const route of [APP_SUITE.Route.Status, APP_SUITE.Route.Characters, APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]) {
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Three);
+      for (const route of [APP_SUITE.Route.Characters, APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]) {
         assert.equal(listRequests(harness, route).length, Count.Two);
       }
       assert.deepEqual(harness.unexpected, []);
@@ -16087,8 +16162,9 @@ describe('Brain tab Round block', () => {
       const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
       await changeTurn(harness, server, APP_SUITE.Change.Edit);
       await waitUntil(() => {
-        return [APP_SUITE.Route.Status, APP_SUITE.Route.Characters, APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]
-          .every((route) => listRequests(harness, route).length === Count.Two);
+        return listRequests(harness, APP_SUITE.Route.Status).length === Count.Three
+          && [APP_SUITE.Route.Characters, APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]
+            .every((route) => listRequests(harness, route).length === Count.Two);
       });
       /**
        * @param {RegExp} route
@@ -16130,10 +16206,10 @@ describe('Brain tab Round block', () => {
       const drawerEl = drawerOf(harness);
       await press(drawerEl, ListId.ProposalsMore);
       await waitUntil(() => readBlockCardIds(drawerEl, ListId.ProposalsHeading).length === Refresh.BigCount - Count.One);
-      await waitForRefresh(harness, Count.Two);
+      await waitForRefresh(harness, Count.Three);
       await press(drawerEl, ListId.ProposalsMore);
       await waitUntil(() => readBlockCardIds(drawerEl, ListId.ProposalsHeading).length === Refresh.BigCount);
-      await waitForRefresh(harness, Count.Three);
+      await waitForRefresh(harness, Count.Four);
 
       const lastRequests = listRequests(harness, APP_SUITE.Route.Proposals).slice(-Count.Two);
       assert.deepEqual(
@@ -16165,7 +16241,7 @@ describe('Brain tab Round block', () => {
       const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
       await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
       await waitUntil(() => proposalCard(drawerEl, ProposalId.First) === null);
-      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Two);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Three);
       assert.equal(
         readById(drawerEl, ListId.ProposalsHeading).textContent.startsWith(formatHeading(ListText.WaitingTitle, Count.Two)),
         true,
@@ -16199,7 +16275,7 @@ describe('Brain tab Round block', () => {
 
       await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
       await waitUntil(() => proposalCard(drawerEl, ProposalId.First) === null);
-      await waitForRefresh(harness, Count.Three);
+      await waitForRefresh(harness, Count.Four);
       gate.resolve();
       await settleApp();
       await settleApp();
@@ -16234,7 +16310,7 @@ describe('Brain tab Round block', () => {
       const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
       await press(drawerEl, `${ListId.AcceptPrefix}${ProposalId.First}`);
       await waitUntil(() => proposalCard(drawerEl, ProposalId.First) === null && reviewCard(drawerEl, EntryId.Current) === null);
-      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Two);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Three);
       assert.equal(
         readById(drawerEl, ListId.ProposalsHeading).textContent.startsWith(formatHeading(ListText.WaitingTitle, Count.None)),
         true,
@@ -16274,7 +16350,7 @@ describe('Brain tab Round block', () => {
       });
       stream.emit(BRAIN_SUITE.SseEvent.CharacterDone, APP_SUITE.Data.LizeDone);
       await waitUntil(() => readById(drawerEl, ListId.ProposalsShow) !== null);
-      await waitForRefresh(harness, Count.Two);
+      await waitForRefresh(harness, Count.Three);
       assert.deepEqual(readBlockCardIds(drawerEl, ListId.ProposalsHeading), []);
       assert.deepEqual(readBlockLines(drawerEl, ListId.ProposalsHeading), []);
       assert.deepEqual(readBlockMetas(drawerEl, ListId.ProposalsHeading), [ListText.ListChanged]);
@@ -16283,7 +16359,7 @@ describe('Brain tab Round block', () => {
       const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
       stream.emit(BRAIN_SUITE.SseEvent.Done, APP_SUITE.Data.Done);
       stream.end();
-      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Three);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Four);
       assert.equal(listMetaTexts(drawerEl).includes(BRAIN_SUITE.Text.Loading), true);
       assert.equal(readById(drawerEl, BRAIN_SUITE.Id.RunAll), null);
       assert.notEqual(readById(drawerEl, ListId.ProposalsShow), null);
@@ -16299,7 +16375,7 @@ describe('Brain tab Round block', () => {
       assert.deepEqual(harness.unexpected, []);
     });
 
-    it('loads the tab as before at the round end while another tab is selected: one status, one characters and one request per list, and the pill follows', async () => {
+    it('reads only the status at the round end while another tab is selected: one status request, no characters or list request, and the pill follows', async () => {
       const server = createBrainServer();
       const { Lize, Frost } = BRAIN_SUITE.Person;
       const harness = await openBrainApp({ server });
@@ -16322,8 +16398,9 @@ describe('Brain tab Round block', () => {
       await waitUntil(() => stream.released);
       await settleApp();
       await settleApp();
-      for (const route of [APP_SUITE.Route.Status, APP_SUITE.Route.Characters, APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]) {
-        assert.equal(listRequests(harness, route).length, Count.Two);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Three);
+      for (const route of [APP_SUITE.Route.Characters, APP_SUITE.Route.Proposals, APP_SUITE.Route.Review]) {
+        assert.equal(listRequests(harness, route).length, Count.One);
       }
       assert.deepEqual(harness.unexpected, []);
     });
@@ -16419,7 +16496,7 @@ describe('Brain tab Round block', () => {
       server.proposals[First][firstKey] = reordered;
       await changeTurn(harness, server, APP_SUITE.Change.Edit);
       await waitUntil(() => readById(drawerEl, ListId.ProposalsShow) !== null);
-      await waitForRefresh(harness, Count.Two);
+      await waitForRefresh(harness, Count.Three);
       assert.deepEqual(
         readBlockCardIds(drawerEl, ListId.ProposalsHeading),
         toProposalCardIds([ProposalId.First, ProposalId.Second]),
@@ -16429,7 +16506,7 @@ describe('Brain tab Round block', () => {
       const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path));
       await press(drawerEl, ListId.ProposalsMore);
       await waitUntil(() => proposalCard(drawerEl, ProposalId.Third) !== null);
-      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Three);
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === Count.Four);
       assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
       assert.deepEqual(
         readBlockCardIds(drawerEl, ListId.ProposalsHeading),
@@ -16438,9 +16515,9 @@ describe('Brain tab Round block', () => {
       assert.deepEqual(readBlockShowing(drawerEl, ListId.ProposalsHeading), [ListText.ShowingThreeOfThree]);
 
       gate.resolve();
-      await waitForRefresh(harness, Count.Three);
+      await waitForRefresh(harness, Count.Four);
       await settleApp();
-      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Three);
+      assert.equal(listRequests(harness, APP_SUITE.Route.Status).length, Count.Four);
       assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
       assert.deepEqual(
         listRequests(harness, APP_SUITE.Route.Proposals).map((record) => record.search.get(BRAIN_SUITE.Query.After)),
@@ -16474,6 +16551,471 @@ describe('Brain tab Round block', () => {
       assert.equal(readById(drawerEl, ListId.ReviewHeading).textContent, formatHeading(ListText.ReviewTitle, Count.One));
       assert.equal(readById(drawerEl, ListId.ProposalsShow), null);
       assert.equal(readById(drawerEl, ListId.ReviewShow), null);
+    });
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @param {number} waiting
+     * @param {string} [label]
+     * @returns {void}
+     * @throws {TypeError}
+     */
+    function expectNotice(harness, waiting, label) {
+      const banner = harness.shell.querySelector(BRAIN_SUITE.Notice.Banner);
+      const text = harness.shell.querySelector(BRAIN_SUITE.Notice.BannerText);
+      assert.equal(banner.classList.contains(BRAIN_SUITE.Notice.HiddenClass), waiting === Count.None, label);
+      assert.equal(text.textContent, BRAIN_SUITE.Notice.TextByCount[waiting], label);
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @param {{pending: number, needsReview: number}} counts
+     * @param {string} label
+     * @returns {void}
+     * @throws {TypeError}
+     */
+    function expectNoticeAgrees(harness, { pending, needsReview }, label) {
+      const drawerEl = drawerOf(harness);
+      expectNotice(harness, pending + needsReview, label);
+      assert.equal(readPillText(harness), String(pending + needsReview), label);
+      assert.equal(
+        readById(drawerEl, ListId.ProposalsHeading).textContent.startsWith(formatHeading(ListText.WaitingTitle, pending)),
+        true,
+        label,
+      );
+      assert.equal(
+        readById(drawerEl, ListId.ReviewHeading).textContent.startsWith(formatHeading(ListText.ReviewTitle, needsReview)),
+        true,
+        label,
+      );
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @returns {object}
+     * @throws {TypeError}
+     */
+    function readGlobalBanner(harness) {
+      return harness.shell.querySelector(PolishConstants.Id.GlobalBanner);
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @param {RegExp} route
+     * @param {string} campaignId
+     * @returns {Array<object>}
+     */
+    function listCampaignRequests(harness, route, campaignId) {
+      const prefix = `${APP_SUITE.CampaignPathPrefix}${campaignId}`;
+      return listRequests(harness, route).filter((record) => record.path.startsWith(prefix));
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @returns {{status: number, characters: number, proposals: number, review: number}}
+     */
+    function countBrainRequests(harness) {
+      return {
+        status: listRequests(harness, APP_SUITE.Route.Status).length,
+        characters: listRequests(harness, APP_SUITE.Route.Characters).length,
+        proposals: listRequests(harness, APP_SUITE.Route.Proposals).length,
+        review: listRequests(harness, APP_SUITE.Route.Review).length,
+      };
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @param {{status: number, characters: number, proposals: number, review: number}} before
+     * @param {string} label
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function expectOneStatusRead(harness, before, label) {
+      await waitUntil(() => listRequests(harness, APP_SUITE.Route.Status).length === before.status + Count.One);
+      await settleApp();
+      await settleApp();
+      assert.deepEqual(countBrainRequests(harness), { ...before, status: before.status + Count.One }, label);
+      expectNotice(harness, Count.Three, label);
+      assert.deepEqual(harness.unexpected, [], label);
+    }
+
+    /**
+     * @returns {Promise<{server: ReturnType<typeof createBrainServer>, harness: ReturnType<typeof createBrowserHarness>}>}
+     * @throws {Error}
+     */
+    async function openTriggerApp() {
+      const server = createBrainServer();
+      const entries = createEntryServer({ entries: buildStandardEntries() });
+      const harness = createBrowserHarness({
+        castItems: [buildCharacter()],
+        campaignPatchHandler: (request) => jsonAnswer({ ...BrowserCampaign, ...request.body }),
+        turnsByCampaign: { [First]: [APP_SUITE.UserTurn, APP_SUITE.Turn], [Second]: [] },
+        routeOverride: async (record) => {
+          if (LorebookSuite.RoutePattern.test(record.path)) {
+            return await entries.handle(record);
+          }
+          if (record.method === BRAIN_SUITE.Http.Delete && record.path === APP_SUITE.Notice.Path.FirstCharacter) {
+            return jsonAnswer(APP_SUITE.Lists.ActionAnswer);
+          }
+          return await server.route(record);
+        },
+      });
+      await harness.app.init();
+      return { server, harness };
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function fireEntryAction(harness) {
+      await findButton(drawerOf(harness), APP_SUITE.Label.Edit).dispatchEvent(BRAIN_SUITE.Event.Click);
+      const modalHarness = { modalRoot: harness.shell.querySelector(APP_SUITE.Selector.ModalRoot) };
+      await openLorebook(modalHarness);
+      await clickLorebook(modalHarness, LorebookSuite.Id.Add);
+      const kindSelect = lorebookById(modalHarness, LorebookSuite.Id.Kind);
+      kindSelect.value = LorebookSuite.Kind.Want;
+      await kindSelect.dispatchEvent(LorebookSuite.Event.Change);
+      await typeIntoLorebook(modalHarness, LorebookSuite.Id.Text, LorebookSuite.Text.Added);
+      await clickLorebook(modalHarness, LorebookSuite.Id.Save);
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function fireCharacterSave(harness) {
+      const modalRoot = harness.shell.querySelector(APP_SUITE.Selector.ModalRoot);
+      await findButton(drawerOf(harness), APP_SUITE.Notice.Label.AddCharacter).dispatchEvent(BRAIN_SUITE.Event.Click);
+      const nameInput = modalRoot.querySelector(APP_SUITE.Notice.Selector.CharacterName);
+      nameInput.value = APP_SUITE.Notice.Typed.CharacterName;
+      await nameInput.dispatchEvent(BRAIN_SUITE.Event.Input);
+      const modelInput = modalRoot.querySelector(APP_SUITE.Notice.Selector.CharacterModel);
+      modelInput.value = APP_SUITE.Notice.Typed.CharacterModel;
+      await modelInput.dispatchEvent(BRAIN_SUITE.Event.Input);
+      await modalRoot.querySelector(APP_SUITE.Notice.Selector.Form).dispatchEvent(BRAIN_SUITE.Event.Submit);
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function fireCharacterDelete(harness) {
+      const modalRoot = harness.shell.querySelector(APP_SUITE.Selector.ModalRoot);
+      await findButton(drawerOf(harness), APP_SUITE.Label.Delete).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await findButton(modalRoot, APP_SUITE.Notice.Label.DeleteCharacter).dispatchEvent(BRAIN_SUITE.Event.Click);
+    }
+
+    /**
+     * @param {ReturnType<typeof createBrowserHarness>} harness
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function fireCampaignSave(harness) {
+      const modalRoot = harness.shell.querySelector(APP_SUITE.Selector.ModalRoot);
+      await harness.shell.querySelector(APP_SUITE.Notice.Selector.EditCampaign).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await modalRoot.querySelector(APP_SUITE.Notice.Selector.Form).dispatchEvent(BRAIN_SUITE.Event.Submit);
+    }
+
+    const TriggerCases = Object.freeze([
+      Object.freeze({ name: 'a card window entry action', tab: BRAIN_SUITE.Tab.Cast, fire: fireEntryAction, change: null }),
+      Object.freeze({ name: 'a character save', tab: BRAIN_SUITE.Tab.Cast, fire: fireCharacterSave, change: null }),
+      Object.freeze({ name: 'a character delete', tab: BRAIN_SUITE.Tab.Cast, fire: fireCharacterDelete, change: null }),
+      Object.freeze({ name: 'a Campaign window save', tab: BRAIN_SUITE.Tab.Other, fire: fireCampaignSave, change: null }),
+      Object.freeze({ name: 'a turn edit', tab: BRAIN_SUITE.Tab.Other, fire: changeTurn, change: APP_SUITE.Change.Edit }),
+      Object.freeze({ name: 'a turn delete', tab: BRAIN_SUITE.Tab.Other, fire: changeTurn, change: APP_SUITE.Change.Delete }),
+      Object.freeze({ name: 'a regenerate', tab: BRAIN_SUITE.Tab.Other, fire: changeTurn, change: APP_SUITE.Change.Regenerate }),
+    ]);
+
+    const RoundCases = Object.freeze([
+      Object.freeze({
+        name: 'a finished character',
+        emits: Object.freeze([
+          Object.freeze({ event: BRAIN_SUITE.SseEvent.CharacterDone, data: APP_SUITE.Data.LizeDone }),
+        ]),
+        ends: false,
+      }),
+      Object.freeze({
+        name: 'the done event',
+        emits: Object.freeze([Object.freeze({ event: BRAIN_SUITE.SseEvent.Done, data: APP_SUITE.Data.Done })]),
+        ends: false,
+      }),
+      Object.freeze({
+        name: 'a finished character, the done event and the end of the stream in one step',
+        emits: Object.freeze([
+          Object.freeze({ event: BRAIN_SUITE.SseEvent.CharacterDone, data: APP_SUITE.Data.LizeDone }),
+          Object.freeze({ event: BRAIN_SUITE.SseEvent.Done, data: APP_SUITE.Data.Done }),
+        ]),
+        ends: true,
+      }),
+    ]);
+
+    const LoadCases = Object.freeze([
+      Object.freeze({ name: 'Brain selected', isBrainSelected: true }),
+      Object.freeze({ name: 'another tab selected', isBrainSelected: false }),
+    ]);
+
+    it('hides the notice at zero, says one entry at one, and adds proposals and entries to review together', async () => {
+      for (const noticeCase of BRAIN_SUITE.Notice.Cases) {
+        const server = createBrainServer();
+        server.status[First] = buildStatus({
+          covered: Count.Two,
+          pending: noticeCase.pending,
+          needsReview: noticeCase.needsReview,
+        });
+        const harness = await openBrainApp({ server });
+        expectNotice(harness, noticeCase.pending + noticeCase.needsReview, noticeCase.name);
+        assert.deepEqual(harness.unexpected, [], noticeCase.name);
+      }
+    });
+
+    it('keeps the notice, the tab pill and both headings on one number after each row action, at once and after the refresh', async () => {
+      for (const actionCase of ActionCases) {
+        const server = createBrainServer();
+        serveLists(server, {
+          proposals: [buildProposal({ id: ProposalId.First }), buildProposal({ id: ProposalId.Second })],
+          review: [buildEntry(), buildEntry({ id: EntryId.Retired, state: State.Retired })],
+          pending: Count.Two,
+          needsReview: Count.Two,
+        });
+        const harness = await openBrainApp({ server });
+        await showBrainLists(harness);
+        expectNoticeAgrees(harness, { pending: Count.Two, needsReview: Count.Two }, actionCase.name);
+        const drawerEl = drawerOf(harness);
+        const buttonId = `${actionCase.buttonPrefix}${actionCase.rowId}`;
+        await press(drawerEl, buttonId);
+        await waitUntil(() => readById(drawerEl, buttonId) === null);
+        expectNoticeAgrees(harness, actionCase, actionCase.name);
+        await waitForRefresh(harness, Count.Three);
+        await settleApp();
+        expectNoticeAgrees(harness, actionCase, actionCase.name);
+        assert.deepEqual(harness.unexpected, [], actionCase.name);
+      }
+    });
+
+    it('takes the operator to the Brain tab with Review, from a closed drawer and from the drawer open on another tab, with focus on the tab', async () => {
+      for (const reviewCase of APP_SUITE.Notice.ReviewCases) {
+        const server = createBrainServer();
+        serveLists(server, {
+          proposals: [buildProposal({ id: ProposalId.First })],
+          review: [buildEntry()],
+          pending: Count.One,
+          needsReview: Count.One,
+        });
+        const harness = await openBrainApp({ server });
+        if (reviewCase.isOpen) {
+          await harness.shell.querySelector(BRAIN_SUITE.Selector.DrawerToggle).dispatchEvent(BRAIN_SUITE.Event.Click);
+        }
+        await openDrawerTab(harness, reviewCase.tab);
+        assert.equal(drawerOf(harness).classList.contains(BRAIN_SUITE.Class.Open), reviewCase.isOpen, reviewCase.name);
+        const before = countBrainRequests(harness);
+
+        await harness.shell.querySelector(BRAIN_SUITE.Notice.Review).dispatchEvent(BRAIN_SUITE.Event.Click);
+        await waitUntil(() => listsAreLoaded(harness));
+        await settleApp();
+        const brainTab = readById(drawerOf(harness), BRAIN_SUITE.Id.BrainTab);
+        assert.equal(drawerOf(harness).classList.contains(BRAIN_SUITE.Class.Open), true, reviewCase.name);
+        assert.equal(brainTab.getAttribute(BRAIN_SUITE.Attribute.Selected), BRAIN_SUITE.Attribute.True, reviewCase.name);
+        assert.deepEqual(
+          countBrainRequests(harness),
+          {
+            status: before.status + Count.One,
+            characters: before.characters + Count.One,
+            proposals: before.proposals + Count.One,
+            review: before.review + Count.One,
+          },
+          reviewCase.name,
+        );
+        assert.equal(harness.documentRef.activeElement, brainTab, reviewCase.name);
+        assert.deepEqual(harness.unexpected, [], reviewCase.name);
+      }
+    });
+
+    it('reads the status once at a campaign load with Brain selected and once with another tab selected, with no characters or list request on another tab', async () => {
+      const { Lize, Frost, Vera } = BRAIN_SUITE.Person;
+      for (const loadCase of LoadCases) {
+        const server = createBrainServer();
+        const harness = await openBrainApp({ server, secondCampaign: true });
+        if (loadCase.isBrainSelected) {
+          await showBrainTab(harness, [Lize.name, Frost.name]);
+        }
+        await harness.app.selectCampaign(Second);
+        if (loadCase.isBrainSelected) {
+          await waitUntil(() => readCardNames(drawerOf(harness)).join() === Vera.name);
+        }
+        await settleApp();
+        await settleApp();
+        const listReads = loadCase.isBrainSelected ? Count.One : Count.None;
+        assert.equal(listCampaignRequests(harness, APP_SUITE.Route.Status, Second).length, Count.One, loadCase.name);
+        assert.equal(listCampaignRequests(harness, APP_SUITE.Route.Characters, Second).length, listReads, loadCase.name);
+        assert.equal(listCampaignRequests(harness, APP_SUITE.Route.Proposals, Second).length, listReads, loadCase.name);
+        assert.equal(listCampaignRequests(harness, APP_SUITE.Route.Review, Second).length, listReads, loadCase.name);
+        assert.deepEqual(harness.unexpected, [], loadCase.name);
+      }
+    });
+
+    it('hides the notice at once on a campaign switch, keeps it hidden while the new status is held, and shows the new count when it lands', async () => {
+      const server = createBrainServer();
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Two, needsReview: Count.One });
+      server.status[Second] = buildStatus({ covered: Count.One, pending: Count.One });
+      const harness = await openBrainApp({ server, secondCampaign: true });
+      expectNotice(harness, Count.Three);
+      const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path) && record.path.includes(Second));
+
+      const switching = harness.app.selectCampaign(Second);
+      expectNotice(harness, Count.None);
+      await waitUntil(() => listCampaignRequests(harness, APP_SUITE.Route.Status, Second).length === Count.One);
+      expectNotice(harness, Count.None);
+
+      gate.resolve();
+      await switching;
+      expectNotice(harness, Count.One);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('leaves the notice hidden and shows the message in the global banner when the status read at the load fails, without marking the scene cast failed', async () => {
+      const server = createBrainServer();
+      server.statusFailure = APP_SUITE.Lists.StatusFailure;
+      const harness = await openBrainApp({ server });
+      expectNotice(harness, Count.None);
+      assert.equal(readBannerText(harness), BRAIN_SUITE.Text.Down);
+      assert.equal(readGlobalBanner(harness).classList.contains(BRAIN_SUITE.Class.Danger), true);
+      assert.equal(drawerOf(harness).textContent.includes(PolishConstants.Message.CastFailed), false);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('drops a status answer of the first campaign that lands after a switch, and keeps the count of the second', async () => {
+      const server = createBrainServer();
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Three });
+      server.status[Second] = buildStatus({ covered: Count.One, pending: Count.One });
+      const harness = await openBrainApp({ server, secondCampaign: true });
+      expectNotice(harness, Count.Three);
+      const gate = server.hold((record) => APP_SUITE.Route.Status.test(record.path) && record.path.includes(First));
+
+      const reloading = harness.app.selectCampaign(First);
+      await waitUntil(() => listCampaignRequests(harness, APP_SUITE.Route.Status, First).length === Count.Two);
+      await harness.app.selectCampaign(Second);
+      expectNotice(harness, Count.One);
+
+      gate.resolve();
+      await reloading;
+      await settleApp();
+      expectNotice(harness, Count.One);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('hides the notice for a solo campaign with no brain request, and shows the count of the ensemble again on the way back', async () => {
+      const server = createBrainServer();
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Two, needsReview: Count.One });
+      const baseRoute = server.route;
+      const campaigns = [
+        BrowserCampaign,
+        { ...BrowserCampaign, id: Second, title: APP_SUITE.Notice.SoloTitle, campaignType: APP_SUITE.Notice.SoloType },
+      ];
+      server.route = async (record) => {
+        if (record.method === BRAIN_SUITE.Http.Get && record.path === APP_SUITE.Notice.Path.Campaigns) {
+          return jsonAnswer(buildPage(campaigns));
+        }
+        if (APP_SUITE.Notice.SoloEncounters.test(record.path)) {
+          return jsonAnswer(buildPage([]));
+        }
+        return await baseRoute(record);
+      };
+      const harness = await openBrainApp({ server, secondCampaign: true });
+      expectNotice(harness, Count.Three);
+      const requestsBefore = harness.requests.length;
+
+      await harness.app.selectCampaign(Second);
+      await settleApp();
+      expectNotice(harness, Count.None);
+      assert.equal(
+        harness.requests.slice(requestsBefore).some((record) => APP_SUITE.Route.Any.test(record.path)),
+        false,
+      );
+
+      await harness.app.selectCampaign(First);
+      await settleApp();
+      expectNotice(harness, Count.Three);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('sends one status request and no list request after a card window entry action, a character save or delete, a Campaign window save, a turn edit or delete and a regenerate, while another tab is selected', async () => {
+      for (const triggerCase of TriggerCases) {
+        const { server, harness } = await openTriggerApp();
+        await openDrawerTab(harness, triggerCase.tab);
+        server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Two, needsReview: Count.One });
+        const before = countBrainRequests(harness);
+
+        await triggerCase.fire(harness, server, triggerCase.change);
+        await expectOneStatusRead(harness, before, triggerCase.name);
+      }
+    });
+
+    it('sends one status request and no list request for a finished character, the done event, and all of them in one step, while another tab is selected', async () => {
+      const { Lize, Frost } = BRAIN_SUITE.Person;
+      for (const roundCase of RoundCases) {
+        const server = createBrainServer();
+        const harness = await openBrainApp({ server });
+        await showBrainLists(harness);
+        const stream = await startRound(harness, server, BRAIN_SUITE.Id.RunAll);
+        stream.emit(BRAIN_SUITE.SseEvent.Started, APP_SUITE.Data.Started);
+        await expectLines(harness, [[Lize.name, APP_SUITE.Step.Waiting], [Frost.name, APP_SUITE.Step.Waiting]]);
+        await openDrawerTab(harness, BRAIN_SUITE.Tab.Other);
+        server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Two, needsReview: Count.One });
+        const before = countBrainRequests(harness);
+
+        for (const emitted of roundCase.emits) {
+          stream.emit(emitted.event, emitted.data);
+        }
+        if (roundCase.ends) {
+          stream.end();
+        }
+        await expectOneStatusRead(harness, before, roundCase.name);
+      }
+    });
+
+    it('shows a failed status read on another tab in the global banner as a warning, and keeps the count in the notice', async () => {
+      const server = createBrainServer();
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Two, needsReview: Count.One });
+      const harness = await openBrainApp({ server, withTurn: true });
+      expectNotice(harness, Count.Three);
+      server.statusFailure = APP_SUITE.Lists.StatusFailure;
+
+      await changeTurn(harness, server, APP_SUITE.Change.Edit);
+      await waitUntil(() => readBannerText(harness) === BRAIN_SUITE.Text.Down);
+      assert.equal(readGlobalBanner(harness).classList.contains(BRAIN_SUITE.Class.Warning), true);
+      assert.equal(readGlobalBanner(harness).classList.contains(BRAIN_SUITE.Class.Danger), false);
+      expectNotice(harness, Count.Three);
+      assert.deepEqual(harness.unexpected, []);
+    });
+
+    it('keeps the notice through a global banner message and through a chat redraw after a turn is played', async () => {
+      const server = createBrainServer();
+      server.status[First] = buildStatus({ covered: Count.Two, pending: Count.Two, needsReview: Count.One });
+      const baseRoute = server.route;
+      let isSettingsDown = false;
+      server.route = async (record) => {
+        if (isSettingsDown && record.method === BRAIN_SUITE.Http.Get && record.path === APP_SUITE.Notice.Path.Settings) {
+          return APP_SUITE.Notice.SettingsFailure;
+        }
+        return await baseRoute(record);
+      };
+      const harness = await openBrainApp({ server, withTurn: true });
+      expectNotice(harness, Count.Three);
+
+      isSettingsDown = true;
+      await openDrawerTab(harness, BRAIN_SUITE.Tab.Settings);
+      await waitUntil(() => readBannerText(harness) === APP_SUITE.Notice.SettingsFailure.body.error);
+      expectNotice(harness, Count.Three);
+
+      isSettingsDown = false;
+      await changeTurn(harness, server, APP_SUITE.Change.Play);
+      await settleApp();
+      expectNotice(harness, Count.Three);
+      assert.deepEqual(harness.unexpected, []);
     });
   });
 });

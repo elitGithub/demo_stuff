@@ -62,6 +62,19 @@ export class WorldsApp {
     Starting: 'Starting...',
     Regenerating: 'Regenerating...',
   });
+  static #ApprovalNotice = Object.freeze({
+    BannerSelector: '#approval-banner',
+    TextSelector: '#approval-banner-text',
+    ReviewSelector: '#approval-banner-review',
+    BrainTabSelector: '#drawer-tab-brain',
+    SingularText: 'Brain: 1 entry waits for your approval',
+    SingularCount: 1,
+    PluralPrefix: 'Brain: ',
+    PluralSuffix: ' entries wait for your approval',
+    ShownClass: 'alert-banner is-warning approval-banner',
+    HiddenClass: 'alert-banner is-warning approval-banner is-hidden',
+  });
+  static #BannerLevel = Object.freeze({ Warning: 'warning', Danger: 'danger' });
   static #EmptyText = '';
   static #Zero = 0;
 
@@ -82,6 +95,9 @@ export class WorldsApp {
   #findingsBadge;
   #spendWarningBanner;
   #globalStatusBanner;
+  #approvalBanner;
+  #approvalBannerText;
+  #approvalBannerReviewBtn;
 
   #chatView;
   #composerBar;
@@ -164,6 +180,9 @@ export class WorldsApp {
     this.#findingsBadge = this.#rootElement.querySelector('#findings-badge');
     this.#spendWarningBanner = this.#rootElement.querySelector('#spend-warning-banner');
     this.#globalStatusBanner = this.#rootElement.querySelector('#global-status-banner');
+    this.#approvalBanner = this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.BannerSelector);
+    this.#approvalBannerText = this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.TextSelector);
+    this.#approvalBannerReviewBtn = this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.ReviewSelector);
 
     const chatContainer = this.#rootElement.querySelector('#chat-view');
     const composerContainer = this.#rootElement.querySelector('#composer-bar');
@@ -215,6 +234,7 @@ export class WorldsApp {
           await this.selectCampaign(created.id);
         } else {
           const updated = await this.#api.updateCampaign(existingCampaign.id, payload);
+          this.#requestBrainRefresh(existingCampaign.id);
           this.#applyUpdatedCampaign(updated);
         }
       },
@@ -258,6 +278,12 @@ export class WorldsApp {
       modalRoot,
       documentRef: this.#documentRef,
       api: this.#api,
+      /**
+       * @returns {void}
+       */
+      onEntriesChanged: () => {
+        this.#requestBrainRefresh(this.#activeCampaignId);
+      },
       onSave: async (payload, existingCharacter) => {
         const campaignId = this.#activeCampaignId;
         if (campaignId === null) {
@@ -269,6 +295,7 @@ export class WorldsApp {
         } else {
           savedCharacter = await this.#api.updateCharacter(campaignId, existingCharacter.id, payload);
         }
+        this.#requestBrainRefresh(campaignId);
         const activeCampaign = this.#getActiveCampaign();
         if (activeCampaign !== null && savedCharacter !== null && typeof savedCharacter === 'object') {
           if (savedCharacter.isPlayer === true) {
@@ -600,6 +627,7 @@ export class WorldsApp {
             busyLabel: 'Deleting...',
             onConfirm: async () => {
               await this.#api.deleteCharacter(campaignId, character.id);
+              this.#requestBrainRefresh(campaignId);
               await this.#refreshCast({ includeArchived: this.#castIncludeArchived });
             },
           });
@@ -951,11 +979,7 @@ export class WorldsApp {
             this.#brainRounds.delete(campaignId);
             if (this.#activeCampaignId === campaignId) {
               this.#inspectorDrawer.setBrainRunning(null);
-              if (this.#inspectorDrawer.getActiveTab() === WorldsApp.#BrainTabId) {
-                this.#requestBrainRefresh(campaignId);
-              } else {
-                await this.#loadBrain(campaignId);
-              }
+              this.#requestBrainRefresh(campaignId);
             }
           }
         },
@@ -1267,6 +1291,12 @@ export class WorldsApp {
       this.#inspectorDrawer.setOpen(true);
     });
 
+    this.#approvalBannerReviewBtn.addEventListener('click', () => {
+      this.#inspectorDrawer.setTab(WorldsApp.#BrainTabId);
+      this.#inspectorDrawer.setOpen(true);
+      this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.BrainTabSelector).focus();
+    });
+
     this.#inspectorToggleBtn.addEventListener('click', () => {
       this.#inspectorDrawer.setOpen(!this.#inspectorDrawer.isOpen());
     });
@@ -1414,6 +1444,14 @@ export class WorldsApp {
           this.#refreshFindings(campaignId, { loadSeq }),
           this.#refreshMemory(campaignId, { loadSeq }),
           this.#refreshRulings(campaignId, { loadSeq }),
+          this.#inspectorDrawer.getActiveTab() === WorldsApp.#BrainTabId
+            ? null
+            : this.#readBrainCounts(campaignId).catch((countsError) => {
+              this.#setGlobalBanner(
+                countsError instanceof Error ? countsError.message : String(countsError),
+                WorldsApp.#BannerLevel.Danger,
+              );
+            }),
         ]);
       }
     } catch (loadError) {
@@ -1434,7 +1472,7 @@ export class WorldsApp {
     this.#campaignLoadSeq += 1;
     this.#castRequestSeq += 1;
     this.#brainListSeq += 1;
-    this.#brainStatus = null;
+    this.#storeBrainStatus(null);
     if (this.#brainRefreshTimer !== null) {
       clearTimeout(this.#brainRefreshTimer);
       this.#brainRefreshTimer = null;
@@ -1810,7 +1848,7 @@ export class WorldsApp {
    * @returns {void}
    */
   #requestBrainRefresh(campaignId) {
-    if (this.#activeCampaignId !== campaignId) {
+    if (this.#activeCampaignId !== campaignId || this.#isSoloCampaign()) {
       return;
     }
     if (this.#brainRefreshTimer !== null) {
@@ -1853,6 +1891,14 @@ export class WorldsApp {
    */
   async #refreshBrain(campaignId) {
     if (this.#inspectorDrawer.getActiveTab() !== WorldsApp.#BrainTabId) {
+      try {
+        await this.#readBrainCounts(campaignId);
+      } catch (countsError) {
+        this.#setGlobalBanner(
+          countsError instanceof Error ? countsError.message : String(countsError),
+          WorldsApp.#BannerLevel.Warning,
+        );
+      }
       return;
     }
     this.#brainListSeq += 1;
@@ -1876,7 +1922,7 @@ export class WorldsApp {
       if (this.#activeCampaignId !== campaignId || this.#brainListSeq !== listSeq) {
         return;
       }
-      this.#brainStatus = status;
+      this.#storeBrainStatus(status);
       this.#inspectorDrawer.setBrainStatus(status);
       this.#inspectorDrawer.setBrainCharactersPage(charactersPage);
       if (proposalsPage !== null) {
@@ -1897,6 +1943,46 @@ export class WorldsApp {
   }
 
   /**
+   * @param {{pending: number, needsReview: number} | null} status
+   * @returns {void}
+   */
+  #storeBrainStatus(status) {
+    this.#brainStatus = status;
+    const waiting = status === null ? WorldsApp.#Zero : status.pending + status.needsReview;
+    if (waiting === WorldsApp.#Zero) {
+      this.#approvalBannerText.textContent = WorldsApp.#EmptyText;
+      this.#approvalBanner.className = WorldsApp.#ApprovalNotice.HiddenClass;
+      return;
+    }
+    this.#approvalBannerText.textContent = waiting === WorldsApp.#ApprovalNotice.SingularCount
+      ? WorldsApp.#ApprovalNotice.SingularText
+      : `${WorldsApp.#ApprovalNotice.PluralPrefix}${waiting}${WorldsApp.#ApprovalNotice.PluralSuffix}`;
+    this.#approvalBanner.className = WorldsApp.#ApprovalNotice.ShownClass;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #readBrainCounts(campaignId) {
+    this.#brainListSeq += 1;
+    const listSeq = this.#brainListSeq;
+    try {
+      const status = await this.#api.getBrainStatus(campaignId);
+      if (this.#activeCampaignId !== campaignId || this.#brainListSeq !== listSeq) {
+        return;
+      }
+      this.#storeBrainStatus(status);
+      this.#inspectorDrawer.setBrainWaitingCounts({ pending: status.pending, needsReview: status.needsReview });
+    } catch (countsError) {
+      if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
+        throw countsError;
+      }
+    }
+  }
+
+  /**
    * @param {string} campaignId
    * @param {Array<string>} countFields
    * @returns {void}
@@ -1909,7 +1995,7 @@ export class WorldsApp {
     for (const countField of countFields) {
       lowered[countField] -= WorldsApp.#BrainCount.Step;
     }
-    this.#brainStatus = lowered;
+    this.#storeBrainStatus(lowered);
     this.#inspectorDrawer.setBrainWaitingCounts({ pending: lowered.pending, needsReview: lowered.needsReview });
     this.#brainListSeq += 1;
     this.#requestBrainRefresh(campaignId);
@@ -1936,7 +2022,7 @@ export class WorldsApp {
       if (this.#activeCampaignId !== campaignId || this.#brainListSeq !== listSeq) {
         return;
       }
-      this.#brainStatus = status;
+      this.#storeBrainStatus(status);
       this.#inspectorDrawer.setBrainStatus(status);
       this.#inspectorDrawer.setBrainCharactersPage(charactersPage);
       this.#inspectorDrawer.setBrainProposalsPage(proposalsPage, { append: false });

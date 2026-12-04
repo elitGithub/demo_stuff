@@ -407,6 +407,22 @@ textarea.field-control {
   border-color: var(--status-success);
 }
 
+.approval-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.approval-banner-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.approval-banner .btn {
+  flex-shrink: 0;
+}
+
 .inline-alert {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);

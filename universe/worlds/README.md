@@ -78,6 +78,46 @@ Token counts are estimated as `ceil(chars / charsPerToken)`, where `charsPerToke
 - **Book appearance filing (`src/scribe/CardFiling.mjs`):** Card appearance fields act as starting values filed into the Scribe book only when changed (`age`, `hair`, `eyes`, `height` + `body` combined as `build`, `face` as `appearance`, and `features` as `feature`). Fixed slots are filed as decided operator facts so later edits supersede earlier values; list fields track their filed fact IDs (`filedFactIds`) so only card-owned entries are replaced. Model requests read current appearance from the book, and the character modal shows `In the book now: ...` under any field where the book differs.
 - **Player narration facts:** The composer's **Add narration facts** toggle (as well as inline `<narration>...</narration>` tags or `Narrator:` messages) attaches narration to the player's turn. Facts extracted from player turns update fixed and moving book slots directly as player decisions, whereas conflicting model-written fixed values are filed as `Reported` and flagged by the Pedant.
 
+## Character Lorebook and Brain Rounds
+
+### The lorebook
+
+- A lorebook entry is one line on a main or recurring character's card: a kind, for a relationship the person it is about, a text, and who wrote it (**You** or **Brain**). The player's character has no lorebook.
+- The kinds are Direction, Status, Relationship, Want, Belief, Like, Dislike, Sexual preference, Trait, Habit, Ability and Other. A character has at most one current Status entry and one current Relationship entry per person.
+- Text is a single line of 1 to 500 characters and may not contain `<` or `>`.
+- Open a character from the **Cast** tab (**Edit**) and use the **Lorebook** section of the **Edit Character** window. A new character must be saved first. **Add entry** opens a form with **Kind**, **Person** (relationships only) and **Text**; **Save** sits on the right and **Cancel** on the left.
+- **Edit** writes a new current version and keeps the old one, which **History** lists. **Remove** retires an entry; the **Retired (N)** list holds retired entries and **Restore** brings one back when its slot is free. Entry actions save at once and are not undone by the window's own **Cancel**.
+- A character's current entries, all kinds except Direction, go into her own reply request as a `<lorebook>` section and into her own brain round; her Want and Sexual preference entries also reach the two Director blocks described below. No other request carries them. In her reply request they are never cut to fit; a long lorebook leaves less room for history. If her request cannot fit at all, her box is dropped with the usual warning and the turn goes on.
+- Direction entries (where you want the character to head, and what must never happen) go only into her brain round, never into any reply or Director request.
+
+### Brain rounds
+
+- A brain round is one model request per character, started by hand. It reads what she witnessed and proposes changes to her lorebook. It runs on the **Brain round model** and never changes anything by itself.
+- Open the **Inspector**, then the **Brain** tab (ensemble campaigns only). The **Round** block lists each main character with her number of new turns. **Run** runs one character; **Run all (N)** runs every character that is covered. A character is covered when she is a non-archived main character who is not the player, has no proposals waiting, and either witnessed turns since her last round or has a summary that is out of date because one of its turns changed. A round keeps running while you play; **Stop** ends it, and a closed page or a stopped app ends it too, keeping what was finished.
+- A round reads the newest turns she witnessed in full, up to **Turns a brain round reads in full** (fewer when they do not fit the model). From her second round on, older turns reach it as short summaries written per character from what she witnessed (**Summaries (N)** on her line lists them). On her first round nothing older is read; the book already holds it. A model too small for all of it reads fewer turns and the line says how many were left out.
+- It proposes new entries (**New**), changes to an entry (**Change**), retiring an entry (**Retire**), and, for a card that is entirely empty, a first draft of its fields (**Card**). It never changes a filled card field or a Direction entry.
+- Nothing takes effect until you accept it. **Waiting for your approval** lists the proposals: **Edit** (the text only), **Drop** and **Accept**, and **Accept all** per character for the rows on screen that still fit. A proposal whose target changed since the round shows why and offers only **Drop**. **Needs review** lists entries that came from a turn that has since changed (edited, deleted or regenerated): **Keep**, or **Remove** (**Restore** for an entry a round retired).
+- The notice above the workspace reads "Brain: N entries wait for your approval" with a **Review** button that opens the Brain tab. The tab carries the same count. Accept and Drop cannot be undone.
+
+### The Director's wants and preferences
+
+- The Director's request gains a **CHARACTER WANTS** block: one line per current Want entry of every non-archived, non-player character the scene lists as present, then those listed as remote, in roster order, each character's newest want first.
+- It gains an **INTIMATE PREFERENCES** block only when the style in force before the turn is explicit (a pinned style, else the scene's style). Each line holds the character's card fields **Kinks**, **Sexual likes** and **Sexual dislikes** from the Intimacy section (blanks left out, line breaks turned into spaces) and her Sexual preference entries. On the turn a scene first turns explicit the Director does not have them yet; from the next turn it does.
+- Under a tight budget the oldest recent turns give way first: want lines, then preference lines, are added whole while they fit, and the first line that does not fit ends both blocks. A block with no lines is left out.
+- When either block is sent, three rules follow rule 10 of the Director's system prompt: use a want to move the scene now and then, keep it private (put it into a direction as something a character does, shows or notices), and use preferences the same way. These are instructions to the model; the app does not check what the Director writes into the situation or narrator text.
+
+### Limits
+
+- Both PCs need this build. An older build still opens a synced file, but a Settings save there blanks the Brain round model, and a turn it deletes or regenerates is not reported to the brain tables.
+- A character window opened before a drafted field was accepted in another browser tab writes its old blank value back on **Save**.
+- The Pedant checks replies against the book only. A reply that voices a wrong belief may be raised as a contradiction finding, which you can dismiss.
+- What the Director does with a want is steered by its rules only.
+- Review is the guard against a round echoing your intent into an entry or a drafted field; the rule forbids it, the app does not detect it.
+- A Brain round model too small for the chosen number of turns reads fewer in full and summarises the rest; when even the summaries crowd the request, some turns are left out and the tab says how many. A smaller number or a larger model ends that.
+- A summary can be wrong. It is a model's short account; you can read every one in the Brain tab, and nothing a round proposes from it takes effect without review.
+- Accept and Drop cannot be undone. An accepted entry can be edited or removed by hand, an entry an accept retired can be restored, a filled card field can be edited; a dropped proposal is gone unless a later round makes it again.
+- A proposal decided in another browser tab or on the other PC stays on screen until a refresh is shown; a click on it is refused as already decided. A needs-review entry decided elsewhere stays too, and a click on it acts on the entry as it now is.
+
 ## Settings, Scene Styles, and Models
 
 On first startup with blank model slots, the server seeds non-frontier unrestricted defaults (`src/openrouter/recommended-models.json`):
@@ -87,12 +127,14 @@ On first startup with blank model slots, the server seeds non-frontier unrestric
 - `main`: `thedrummer/cydonia-24b-v4.1`
 - `recurring`: `thedrummer/unslopnemo-12b`
 - `scribe`: `cognitivecomputations/dolphin-mistral-24b-venice-edition`
+- `brainRound` (**Brain round model**): `nousresearch/hermes-4-405b`
 
-These five IDs are the only model list kept in the repository, and they are used only to seed a new database, to prefill blank slots and for the **Apply suggested defaults** button. Every model picker lists the live OpenRouter catalog and nothing else.
+These model IDs are the only model list kept in the repository, and they are used only to seed a new database, to prefill blank slots and for the **Apply suggested defaults** button. Every model picker lists the live OpenRouter catalog and nothing else.
 
 Additional configurable settings in the **Settings** tab:
 
-- **Narrator model** (stored under slot key `composer`), **Director model**, **Main character model**, **Recurring character model**, and **Scribe / Pedant / Muse model**.
+- **Narrator model** (stored under slot key `composer`), **Director model**, **Main character model**, **Recurring character model**, **Scribe / Pedant / Muse model**, and **Brain round model** (stored under slot key `brainRound`; blank on an existing database until saved, and a round refuses to start while it is blank).
+- **Turns a brain round reads in full** (`brainRoundTurns`, a whole number of at least `10`, default `50`).
 - **Replies per character per turn** (`maxRepliesPerCharacter`, integer `1` to `5`, default `1`).
 - **Reply length cap (tokens)** (`replyReserve`, integer `>= 1`, default `3000`).
 - **Default Scribe interval** (`scribeInterval`, default `1` so player-stated changes enter the book after each turn).

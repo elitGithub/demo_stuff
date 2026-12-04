@@ -55,12 +55,10 @@ Living index of completed foundations and upcoming major initiatives discussed f
 ### Major Task #1 — Character Brain, Dreaming & Consolidation (Reply Tuning Project 2)
 
 - **Reference:** `docs/CHARACTER-BRAIN-IDEA.md`, `docs/superpowers/specs/2026-11-25-reply-tuning-design.md` ("Project split")
-- **Status:** Brainstormed and specified 2026-11-28. Design approved by the operator:
-  `docs/superpowers/specs/2026-11-28-character-brain-design.md` (card lorebook, brain round started by hand with
-  review, Director wants). It replaces the component list and sub-phases below: no per-turn Thinker; mood meters
-  and off-screen ticks are listed there under "Later". Plan `docs/superpowers/plans/2026-11-28-character-brain.md`:
-  Tasks 1-12 committed (Task 12, the Brain tab Round block, in `4aef901` and `ae96fe3`; not yet checked in the real
-  app). Task 13 waits until `@` lines are done.
+- **Status:** Built 2026-12-04 as designed in `docs/superpowers/specs/2026-11-28-character-brain-design.md` (card
+  lorebook, brain round started by hand with review, Director wants and intimate preferences) and planned in
+  `docs/superpowers/plans/2026-11-28-character-brain.md`, Tasks 1-14. The design replaced the component list and
+  sub-phases below: no per-turn Thinker; mood meters and off-screen ticks are listed there under "Later".
 - **Goal:** Give characters persistent private mental continuity (goals, secrets, emotional state, subjective beliefs) rather than stateless turn-by-turn replies.
 - **Core components:**
   1. **Persistent Mental State + Async Thinker Pass (Talker/Thinker split):** After a turn commits, a background Thinker pass updates a compact, budgeted per-character private state (current goals, hidden agendas, rolling `<subconscious>` summary) injected into that character's next Talker request without inflating history.

@@ -112,7 +112,7 @@ export class CharacterBrain {
    * @param {ReadonlyArray<readonly [string, string]>} pairs
    * @returns {string | null}
    */
-  static #formatIdentityLine(pairs) {
+  static formatIdentityLine(pairs) {
     const settings = CharacterBrain.Settings;
     const parts = [];
     for (const [label, value] of pairs) {
@@ -121,6 +121,19 @@ export class CharacterBrain {
       }
     }
     return parts.length > 0 ? parts.join(settings.PipeSeparator) : null;
+  }
+
+  /**
+   * @param {CharacterCard} card
+   * @returns {ReadonlyArray<readonly [string, string]>}
+   */
+  static sexualPreferencePairs(card) {
+    const settings = CharacterBrain.Settings;
+    return [
+      [settings.Label.Kinks, CharacterCard.requestValue(card.sexualityKinks).trim()],
+      [settings.Label.Likes, CharacterCard.requestValue(card.sexualityLikes).trim()],
+      [settings.Label.Dislikes, CharacterCard.requestValue(card.sexualityDislikes).trim()],
+    ];
   }
 
   /**
@@ -150,7 +163,7 @@ export class CharacterBrain {
     if (personalityValue.length > 0) {
       identityLines.push(`${settings.Label.Personality}${settings.ColonSeparator}${personalityValue}`);
     }
-    const temperamentLine = CharacterBrain.#formatIdentityLine([
+    const temperamentLine = CharacterBrain.formatIdentityLine([
       [settings.Label.Traits, CharacterCard.requestValue(card.traits).trim()],
       [settings.Label.Habits, CharacterCard.requestValue(card.habits).trim()],
       [settings.Label.Behaviour, CharacterCard.requestValue(card.behavior).trim()],
@@ -158,23 +171,21 @@ export class CharacterBrain {
     if (temperamentLine !== null) {
       identityLines.push(temperamentLine);
     }
-    const preferenceLine = CharacterBrain.#formatIdentityLine([
+    const preferenceLine = CharacterBrain.formatIdentityLine([
       [settings.Label.Likes, CharacterCard.requestValue(card.likes).trim()],
       [settings.Label.Dislikes, CharacterCard.requestValue(card.dislikes).trim()],
     ]);
     if (preferenceLine !== null) {
       identityLines.push(preferenceLine);
     }
-    const intimacyLine = CharacterBrain.#formatIdentityLine([
+    const intimacyLine = CharacterBrain.formatIdentityLine([
       [settings.Label.Sexuality, CharacterCard.requestValue(card.sexualityOrientation).trim()],
-      [settings.Label.Kinks, CharacterCard.requestValue(card.sexualityKinks).trim()],
-      [settings.Label.Likes, CharacterCard.requestValue(card.sexualityLikes).trim()],
-      [settings.Label.Dislikes, CharacterCard.requestValue(card.sexualityDislikes).trim()],
+      ...CharacterBrain.sexualPreferencePairs(card),
     ]);
     if (intimacyLine !== null) {
       identityLines.push(intimacyLine);
     }
-    const voiceLine = CharacterBrain.#formatIdentityLine([
+    const voiceLine = CharacterBrain.formatIdentityLine([
       [settings.Label.SpeakingStyle, CharacterCard.requestValue(card.speakingStyle).trim()],
       [settings.Label.Quirks, CharacterCard.requestValue(card.speakingQuirks).trim()],
     ]);

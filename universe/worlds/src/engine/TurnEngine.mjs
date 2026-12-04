@@ -19,6 +19,7 @@ import { HistoryWindow } from './HistoryWindow.mjs';
 import { Narrator } from './Narrator.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
+import { SceneWants } from './SceneWants.mjs';
 import { StorySlice } from './StorySlice.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
 
@@ -937,6 +938,14 @@ export class TurnEngine {
             .map((character) => character.id),
         )
       : new Map();
+    const sceneWants = profile.usesCharacterBrains
+      ? SceneWants.build({
+          characters: allCharacters,
+          preState,
+          entriesByCharacterId,
+          playerCharacterId: campaign.playerCharacterId,
+        })
+      : SceneWants.Settings.NoLines;
     const glossaryEntries = this.#store.listAllGlossaryEntries(campaign.id);
 
     this.#throwIfAborted(signal);
@@ -998,6 +1007,8 @@ export class TurnEngine {
       encounterRoll,
       openThreadTitles,
       glossaryEntries,
+      wantLines: sceneWants.wantLines,
+      preferenceLines: sceneWants.preferenceLines,
       encounterNpcs: preEncounterNpcs,
       encounterConfig: campaign.encounterConfig,
       priorSituation,

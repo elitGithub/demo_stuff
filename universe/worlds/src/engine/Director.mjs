@@ -149,6 +149,13 @@ export class Director {
     RoleSystem: 'system',
     RoleUser: 'user',
     RecentTurnsHeader: 'RECENT TURNS:\n',
+    WantsHeader: 'CHARACTER WANTS:\n',
+    PreferencesHeader: 'INTIMATE PREFERENCES:\n',
+    SceneWantRules: Object.freeze([
+      'CHARACTER WANTS lists what characters in the scene privately want. When it fits the moment, move the scene with one of them: direct its owner to act on it, or direct another character in the scene to notice it and bring it up or call it out. Do not use one every turn, and not the same one turn after turn.',
+      'A want is private. Put it into a <direction> as something a character does, shows or notices. Never state it as a fact everyone knows, and never copy a want or a preference into <situation> or <narrator>.',
+      'INTIMATE PREFERENCES are for explicit scenes. Use them the same way.',
+    ]),
     DefaultStance: 'unplanned',
     DefaultTargetKind: 'stranger',
     DefaultPlayerLabel: 'the player character',
@@ -270,7 +277,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, wantLines?: ReadonlyArray<{slug: string, text: string}>, preferenceLines?: ReadonlyArray<{slug: string, text: string}>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -291,6 +298,8 @@ export class Director {
       encounterRoll,
       openThreadTitles = [],
       glossaryEntries = [],
+      wantLines = [],
+      preferenceLines = [],
       encounterNpcs = [],
       encounterConfig = null,
       priorSituation = settings.EmptyText,
@@ -360,6 +369,12 @@ export class Director {
     }
     if (!Array.isArray(glossaryEntries)) {
       throw new TypeError('glossaryEntries must be an array.');
+    }
+    if (!Array.isArray(wantLines)) {
+      throw new TypeError('wantLines must be an array.');
+    }
+    if (!Array.isArray(preferenceLines)) {
+      throw new TypeError('preferenceLines must be an array.');
     }
     if (!Array.isArray(encounterNpcs)) {
       throw new TypeError('encounterNpcs must be an array.');
@@ -765,37 +780,49 @@ export class Director {
         '9. When <scene changed="yes">, reset walk-ons unless explicitly carried over in <walkons enter="..."/>.',
         '10. When CURRENT TURN INPUT includes Narrator: lines, treat them as player-authored narrator facts established in the scene.',
       ];
-      ensembleStrictRules.push(`11. ${playerAgencyRule}`);
-      if (forcedRelation.length > 0) {
-        ensembleStrictRules.push(
-          `${ensembleStrictRules.length + 1}. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
-        );
-      }
-
-      systemPrompt = [
-        'You are the Turn Director for an ongoing multi-character narrative campaign.',
-        'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
-        '',
-        'Strict rules:',
-        ...ensembleStrictRules,
-        '',
-        'Scene styles for <style>:',
-        ...styleLines,
-        '',
-        'Required tagged output format:',
-        '<scene changed="yes|no">{place} | day {n} | {time label} | public|private</scene>',
-        '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
-        '<input>player|narrator</input>',
-        '<present>{slug}, {slug}</present>',
-        '<remote>{slug}</remote>',
-        '<offscreen to="{slug}">{note}</offscreen>',
-        '<walkons enter="{name}, {name}" leave="{name}"/>',
-        '<encounter accepted="yes|no">{brief}</encounter>',
-        '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
-        '<narrator>{brief instructions for the Narrator: scene grounding, arrivals, and what walk-ons or non-cast NPCs say or do to engage the scene; NPC and world beats only, never the player character\'s choices or actions; never direct named cast dialogue here; not finished prose}</narrator>',
-        '<direction to="{slug}" reacting="{slug or player}" length="short|medium|long">{beat goal, data that matters}</direction>',
-        '<style>{name}</style>',
-      ].join(settings.LineSeparator);
+      /**
+       * @param {boolean} withSceneWantRules
+       * @returns {string}
+       */
+      const buildEnsemblePrompt = (withSceneWantRules) => {
+        const numberedRules = [...ensembleStrictRules];
+        if (withSceneWantRules) {
+          for (const ruleText of settings.SceneWantRules) {
+            numberedRules.push(`${numberedRules.length + 1}. ${ruleText}`);
+          }
+        }
+        numberedRules.push(`${numberedRules.length + 1}. ${playerAgencyRule}`);
+        if (forcedRelation.length > 0) {
+          numberedRules.push(
+            `${numberedRules.length + 1}. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
+          );
+        }
+        return [
+          'You are the Turn Director for an ongoing multi-character narrative campaign.',
+          'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
+          '',
+          'Strict rules:',
+          ...numberedRules,
+          '',
+          'Scene styles for <style>:',
+          ...styleLines,
+          '',
+          'Required tagged output format:',
+          '<scene changed="yes|no">{place} | day {n} | {time label} | public|private</scene>',
+          '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
+          '<input>player|narrator</input>',
+          '<present>{slug}, {slug}</present>',
+          '<remote>{slug}</remote>',
+          '<offscreen to="{slug}">{note}</offscreen>',
+          '<walkons enter="{name}, {name}" leave="{name}"/>',
+          '<encounter accepted="yes|no">{brief}</encounter>',
+          '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
+          '<narrator>{brief instructions for the Narrator: scene grounding, arrivals, and what walk-ons or non-cast NPCs say or do to engage the scene; NPC and world beats only, never the player character\'s choices or actions; never direct named cast dialogue here; not finished prose}</narrator>',
+          '<direction to="{slug}" reacting="{slug or player}" length="short|medium|long">{beat goal, data that matters}</direction>',
+          '<style>{name}</style>',
+        ].join(settings.LineSeparator);
+      };
+      systemPrompt = buildEnsemblePrompt(false);
 
       const fixedBeforeHistory = [
         `CAMPAIGN PREMISE:\n${premiseBody}`,
@@ -827,17 +854,24 @@ export class Director {
         `CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`,
       ];
 
-      const fixedUserTextWithNone = [
-        ...fixedBeforeHistory,
-        `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
-        ...fixedAfterHistory,
-      ].join(settings.SectionSeparator);
+      const beforeHistorySections = [...fixedBeforeHistory];
+
+      /**
+       * @param {string} recentTurnsSection
+       * @returns {Array<string>}
+       */
+      const userSectionsWith = (recentTurnsSection) => {
+        return [...beforeHistorySections, recentTurnsSection, ...fixedAfterHistory];
+      };
+
+      const fixedUserTextWithNone = userSectionsWith(`${settings.RecentTurnsHeader}${settings.NoneLabel}`).join(
+        settings.SectionSeparator,
+      );
       const mandatoryTokens = effectiveBudget.estimate(systemPrompt) + effectiveBudget.estimate(fixedUserTextWithNone);
       if (effectiveBudget.limitTokens !== null && mandatoryTokens > effectiveBudget.limitTokens) {
         throw new Error(`Mandatory prompt exceeds context budget for Director on model ${normalizedModel}.`);
       }
 
-      const beforeHistorySections = [...fixedBeforeHistory];
       if (glossaryEntries.length > 0) {
         const glossaryUsedTokens =
           effectiveBudget.estimate(systemPrompt) +
@@ -853,11 +887,48 @@ export class Director {
         }
       }
 
-      const fixedUserText = [
-        ...beforeHistorySections,
-        settings.RecentTurnsHeader,
-        ...fixedAfterHistory,
-      ].join(settings.SectionSeparator);
+      /**
+       * @param {ReadonlyArray<{slug: string, text: string}>} blockWantLines
+       * @param {ReadonlyArray<{slug: string, text: string}>} blockPreferenceLines
+       * @returns {Array<string>}
+       */
+      const renderSceneBlocks = (blockWantLines, blockPreferenceLines) => {
+        return [
+          [settings.WantsHeader, blockWantLines],
+          [settings.PreferencesHeader, blockPreferenceLines],
+        ]
+          .filter(([, blockLines]) => blockLines.length > 0)
+          .map(([header, blockLines]) => {
+            return `${header}${blockLines.map((line) => `- ${line.slug}: ${line.text.replace(settings.WhitespacePattern, settings.Space)}`).join(settings.LineSeparator)}`;
+          });
+      };
+      const takenWantLines = [];
+      const takenPreferenceLines = [];
+      const sceneLineCandidates = [
+        ...wantLines.map((line) => ({ line, takenLines: takenWantLines })),
+        ...preferenceLines.map((line) => ({ line, takenLines: takenPreferenceLines })),
+      ];
+      const promptWithSceneRules = buildEnsemblePrompt(true);
+      const sceneUsedTokens =
+        effectiveBudget.estimate(promptWithSceneRules) +
+        effectiveBudget.estimate(
+          userSectionsWith(`${settings.RecentTurnsHeader}${settings.NoneLabel}`).join(settings.SectionSeparator),
+        );
+      for (const { line, takenLines } of sceneLineCandidates) {
+        takenLines.push(line);
+        const candidateText = `${renderSceneBlocks(takenWantLines, takenPreferenceLines).join(settings.SectionSeparator)}${settings.SectionSeparator}`;
+        if (!effectiveBudget.fits(sceneUsedTokens, candidateText)) {
+          takenLines.pop();
+          break;
+        }
+      }
+      const sceneBlocks = renderSceneBlocks(takenWantLines, takenPreferenceLines);
+      if (sceneBlocks.length > 0) {
+        beforeHistorySections.push(...sceneBlocks);
+        systemPrompt = promptWithSceneRules;
+      }
+
+      const fixedUserText = userSectionsWith(settings.RecentTurnsHeader).join(settings.SectionSeparator);
       const usedTokens = effectiveBudget.estimate(systemPrompt) + effectiveBudget.estimate(fixedUserText);
       const historyWindow = HistoryWindow.build({
         turns: recentTurns,
@@ -869,11 +940,7 @@ export class Director {
       });
       const recentTurnsBody = historyWindow.turnCount > 0 ? historyWindow.text : settings.NoneLabel;
 
-      userPromptSections = [
-        ...beforeHistorySections,
-        `${settings.RecentTurnsHeader}${recentTurnsBody}`,
-        ...fixedAfterHistory,
-      ];
+      userPromptSections = userSectionsWith(`${settings.RecentTurnsHeader}${recentTurnsBody}`);
     }
 
     const messages = [

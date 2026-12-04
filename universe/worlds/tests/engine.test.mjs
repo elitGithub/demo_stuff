@@ -14,11 +14,13 @@ import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
+import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { ReplyStreamSplitter } from '../src/engine/ReplyStreamSplitter.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
+import { SceneWants } from '../src/engine/SceneWants.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
@@ -6356,6 +6358,146 @@ describe('TagReader', () => {
   });
 });
 
+const SCENE_WANTS_OTHER_KINDS = Object.freeze([
+  EntryKind.Direction,
+  EntryKind.Status,
+  EntryKind.Relationship,
+  EntryKind.Belief,
+  EntryKind.Like,
+  EntryKind.Dislike,
+  EntryKind.Trait,
+  EntryKind.Habit,
+  EntryKind.Ability,
+  EntryKind.Other,
+]);
+
+const SCENE_WANTS_SUITE = Object.freeze({
+  TypeErrorName: 'TypeError',
+  WantPrefix: 'SW_WANT_',
+  OtherPrefix: 'SW_OTHER_',
+  RelationshipAbout: 'Frost',
+  NotFoundIndex: -1,
+  LinePrefix: '- ',
+  LineJoin: ': ',
+  Wants: Object.freeze({ First: 'SW_WANT_FIRST', Second: 'SW_WANT_SECOND', Third: 'SW_WANT_THIRD', Edited: 'SW_WANT_EDITED' }),
+  Preferences: Object.freeze({ First: 'SW_PREFERENCE_FIRST', Second: 'SW_PREFERENCE_SECOND' }),
+  Card: Object.freeze({ Kinks: 'rope', Likes: 'candlelight', Dislikes: 'haste', Blank: '', Unknown: '?' }),
+  GateCases: Object.freeze([
+    Object.freeze({ pinnedStyle: SceneStyle.Explicit, style: SceneStyle.Banter, listed: true }),
+    Object.freeze({ pinnedStyle: null, style: SceneStyle.Explicit, listed: true }),
+    Object.freeze({ pinnedStyle: SceneStyle.Banter, style: SceneStyle.Explicit, listed: false }),
+    Object.freeze({ pinnedStyle: null, style: SceneStyle.Banter, listed: false }),
+  ]),
+  NotArraySuffix: ' must be an array.',
+  SweepTokens: 8,
+  NotArrayText: 'text',
+  NotMapObject: Object.freeze({}),
+  NotStringNumber: 5,
+  NotArrayValues: Object.freeze([null, 'text', Object.freeze({}), 5]),
+  WantLinesOption: 'wantLines',
+  PreferenceLinesOption: 'preferenceLines',
+  DirectorReply: '<style>none</style>',
+  OpenThreadsHeader: 'OPEN THREADS:',
+  Thread: 'The missing ledger',
+  GlossaryTerm: 'Ashgate',
+  GlossaryDefinition: 'A border fort.',
+  WantLines: Object.freeze([
+    Object.freeze({ slug: 'lize', text: 'Tell her mother herself before Viola does.' }),
+    Object.freeze({ slug: 'collette', text: 'Wants Frost to notice her.' }),
+  ]),
+  PreferenceLines: Object.freeze([
+    Object.freeze({ slug: 'collette', text: 'Kinks: rope | Likes: candlelight' }),
+  ]),
+  ExpectedWantLines: Object.freeze([
+    '- lize: Tell her mother herself before Viola does.',
+    '- collette: Wants Frost to notice her.',
+  ]),
+  ExpectedPreferenceLines: Object.freeze(['- collette: Kinks: rope | Likes: candlelight']),
+  FirstSceneRuleNumber: 11,
+  PlayerAgencyNumber: 14,
+  PlayerAgencyNumberWithoutScene: 11,
+  ForcedNumber: 15,
+  PlayerAgencyStart: 'Player agency boundary:',
+  ForcedStart: 'Forced encounter disposition:',
+  BudgetWantLines: Object.freeze([
+    Object.freeze({ slug: 'lize', text: 'Hold the door.' }),
+    Object.freeze({ slug: 'collette', text: 'Watch the road.' }),
+  ]),
+  BudgetPreferenceLines: Object.freeze([
+    Object.freeze({ slug: 'collette', text: 'Kinks: rope' }),
+  ]),
+  ShortWant: Object.freeze({ slug: 'lize', text: 'Hold the door.' }),
+  AfterWant: Object.freeze({ slug: 'collette', text: 'Watch the road.' }),
+  LongWant: Object.freeze({ slug: 'viola', text: `SW_LONG_LINE ${'x'.repeat(600)}` }),
+  ShortPreference: Object.freeze({ slug: 'collette', text: 'Kinks: rope' }),
+  LongPreference: Object.freeze({ slug: 'collette', text: `SW_LONG_LINE ${'y'.repeat(600)}` }),
+  AfterPreference: Object.freeze({ slug: 'lize', text: 'Likes: candlelight' }),
+  LongMarker: 'SW_LONG_LINE',
+  TurnCount: 10,
+  FirstTurnSeq: 1,
+  TurnIdPrefix: 'turn-',
+  TurnSpeaker: 'Frost',
+  TurnMarker: 'UNIQUE_TURN_',
+  TurnFill: 'w'.repeat(70),
+  TurnSlackTokens: 75,
+  LineSlackTokens: 30,
+  NoRoomSlackTokens: 40,
+  PlanPresentSlugs: Object.freeze(['frost', 'lize', 'collette']),
+  PlanSituation: 'The hall is quiet.',
+  PlanBeatGoal: 'Tease her.',
+  PlanNarratorDirective: 'Rain at the window.',
+  NoText: '',
+  SceneNumber: 1,
+  OneLine: 1,
+  NoLines: 0,
+  NoRules: 0,
+  Engine: Object.freeze({
+    LizeWant: 'SW_ENGINE_LIZE_WANT',
+    ViolaWant: 'SW_ENGINE_VIOLA_WANT',
+    MirraWant: 'SW_ENGINE_MIRRA_WANT',
+    KiraWant: 'SW_ENGINE_KIRA_ARCHIVED_WANT',
+    ColletteOld: 'SW_ENGINE_COLLETTE_OLD',
+    ColletteNew: 'SW_ENGINE_COLLETTE_NEW',
+    ColletteKinks: 'rope',
+    ColletteLikes: 'candlelight',
+    ColletteDislikes: 'haste',
+    ColletteExplicit: 'SW_ENGINE_COLLETTE_PREFERENCE',
+    KinkParts: Object.freeze({ First: 'SW_KINK_FIRST', Second: 'SW_KINK_SECOND', Third: 'SW_KINK_THIRD' }),
+    LineBreak: '\n',
+    BlankLineBreak: '\n\n',
+  }),
+});
+
+/**
+ * @param {string} slug
+ * @param {string} text
+ * @returns {string}
+ * @throws {Error}
+ */
+function sceneLineOf(slug, text) {
+  return `${SCENE_WANTS_SUITE.LinePrefix}${slug}${SCENE_WANTS_SUITE.LineJoin}${text}`;
+}
+
+/**
+ * @param {string} systemText
+ * @returns {number}
+ * @throws {Error}
+ */
+function sceneRuleCount(systemText) {
+  return Director.Settings.SceneWantRules.filter((ruleText) => systemText.includes(ruleText)).length;
+}
+
+/**
+ * @param {string} systemText
+ * @param {number} ruleNumber
+ * @param {string} ruleStart
+ * @returns {boolean}
+ * @throws {Error}
+ */
+function hasNumberedRule(systemText, ruleNumber, ruleStart) {
+  return systemText.split(Director.Settings.LineSeparator).some((line) => line.startsWith(`${ruleNumber}. ${ruleStart}`));
+}
+
 describe('Director tagged parsing, styles, modes, and budgeted recent turns', () => {
   /**
    * @param {string} replyText
@@ -6387,6 +6529,11 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
         client,
         maxResponders: extraOptions.maxResponders ?? null,
         budget: extraOptions.budget ?? null,
+        wantLines: extraOptions.wantLines,
+        preferenceLines: extraOptions.preferenceLines,
+        glossaryEntries: extraOptions.glossaryEntries,
+        openThreadTitles: extraOptions.openThreadTitles,
+        encounterConfig: extraOptions.encounterConfig,
       });
       return { result, calls };
     } finally {
@@ -6702,6 +6849,652 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
       );
     }
     store.close();
+  });
+
+  /**
+   * @param {number | null} contextLength
+   * @returns {{limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}}
+   * @throws {Error}
+   */
+  function createSceneBudget(contextLength) {
+    return RequestBudget.create({
+      contextLength,
+      replyReserve: DEFAULT_REPLY_RESERVE,
+      charsPerToken: RequestBudget.StartingCharsPerToken,
+    });
+  }
+
+  /**
+   * @param {{payload: {messages: ReadonlyArray<{content: string}>}}} callRecord
+   * @returns {{systemText: string, userText: string}}
+   * @throws {Error}
+   */
+  function textsOf(callRecord) {
+    const [systemMessage, userMessage] = callRecord.payload.messages;
+    return { systemText: systemMessage.content, userText: userMessage.content };
+  }
+
+  /**
+   * @param {{payload: {messages: ReadonlyArray<{content: string}>}}} callRecord
+   * @param {{estimate: (text: string) => number}} budget
+   * @returns {number}
+   * @throws {Error}
+   */
+  function requestTokensOf(callRecord, budget) {
+    const { systemText, userText } = textsOf(callRecord);
+    return budget.estimate(systemText) + budget.estimate(userText);
+  }
+
+  /**
+   * @param {{campaign: object, frost: object, lize: object, collette: object}} fixture
+   * @returns {{fixture: object, characters: Array<object>, preState: object}}
+   * @throws {Error}
+   */
+  function sceneOptionsOf(fixture) {
+    const { campaign, frost, lize, collette } = fixture;
+    return {
+      fixture,
+      characters: [frost, lize, collette],
+      preState: { ...campaign.sceneState, presentIds: [frost.id, lize.id, collette.id] },
+    };
+  }
+
+  /**
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  function buildSceneTurns() {
+    const turns = [];
+    for (let turnSeq = SCENE_WANTS_SUITE.FirstTurnSeq; turnSeq <= SCENE_WANTS_SUITE.TurnCount; turnSeq += 1) {
+      turns.push({
+        id: `${SCENE_WANTS_SUITE.TurnIdPrefix}${turnSeq}`,
+        seq: turnSeq,
+        sceneNumber: SCENE_WANTS_SUITE.SceneNumber,
+        mode: TurnMode.Normal,
+        beats: [{ speakerName: SCENE_WANTS_SUITE.TurnSpeaker, text: `${SCENE_WANTS_SUITE.TurnMarker}${turnSeq} ${SCENE_WANTS_SUITE.TurnFill}` }],
+      });
+    }
+    return turns;
+  }
+
+  it('puts the want and preference blocks after the glossary and before the recent turns, each header over its lines', async () => {
+    const fixture = createWorldFixture();
+    const { store, campaign } = fixture;
+    try {
+      store.createGlossaryEntry(campaign.id, {
+        term: SCENE_WANTS_SUITE.GlossaryTerm,
+        aliases: [],
+        definition: SCENE_WANTS_SUITE.GlossaryDefinition,
+        alwaysActive: true,
+      });
+      const { calls } = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, {
+        ...sceneOptionsOf(fixture),
+        openThreadTitles: [SCENE_WANTS_SUITE.Thread],
+        glossaryEntries: store.listAllGlossaryEntries(campaign.id),
+        wantLines: SCENE_WANTS_SUITE.WantLines,
+        preferenceLines: SCENE_WANTS_SUITE.PreferenceLines,
+      });
+      const [directorCall] = calls;
+      const sections = textsOf(directorCall).userText.split(Director.Settings.SectionSeparator);
+      const markers = [
+        SCENE_WANTS_SUITE.OpenThreadsHeader,
+        GlossaryMatcher.Settings.OpenTag,
+        Director.Settings.WantsHeader,
+        Director.Settings.PreferencesHeader,
+        Director.Settings.RecentTurnsHeader,
+      ];
+      const markerIndexes = markers.map((marker) => sections.findIndex((section) => section.startsWith(marker)));
+      const [openThreadsIndex, , wantsIndex, preferencesIndex] = markerIndexes;
+      assert.notEqual(openThreadsIndex, SCENE_WANTS_SUITE.NotFoundIndex);
+      assert.deepEqual(markerIndexes, Array.from(markers.keys(), (position) => openThreadsIndex + position));
+      assert.equal(
+        sections[wantsIndex],
+        `${Director.Settings.WantsHeader}${SCENE_WANTS_SUITE.ExpectedWantLines.join(Director.Settings.LineSeparator)}`,
+      );
+      assert.equal(
+        sections[preferencesIndex],
+        `${Director.Settings.PreferencesHeader}${SCENE_WANTS_SUITE.ExpectedPreferenceLines.join(Director.Settings.LineSeparator)}`,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('numbers the three scene rules 11 to 13 when either block is sent, then the player-agency rule and the forced rule', async () => {
+    const variants = [
+      { wantLines: SCENE_WANTS_SUITE.WantLines },
+      { preferenceLines: SCENE_WANTS_SUITE.PreferenceLines },
+      { wantLines: SCENE_WANTS_SUITE.WantLines, preferenceLines: SCENE_WANTS_SUITE.PreferenceLines },
+    ];
+    for (const variant of variants) {
+      const { calls } = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, {
+        ...variant,
+        encounterConfig: { forcedRelation: FORCED_RELATION_HOSTILE },
+      });
+      const [directorCall] = calls;
+      const { systemText } = textsOf(directorCall);
+      const systemLines = systemText.split(Director.Settings.LineSeparator);
+      for (const [position, ruleText] of Director.Settings.SceneWantRules.entries()) {
+        assert.equal(systemLines.includes(`${SCENE_WANTS_SUITE.FirstSceneRuleNumber + position}. ${ruleText}`), true);
+      }
+      assert.equal(
+        hasNumberedRule(systemText, SCENE_WANTS_SUITE.PlayerAgencyNumber, SCENE_WANTS_SUITE.PlayerAgencyStart),
+        true,
+      );
+      assert.equal(
+        hasNumberedRule(systemText, SCENE_WANTS_SUITE.ForcedNumber, SCENE_WANTS_SUITE.ForcedStart),
+        true,
+      );
+    }
+  });
+
+  it('sends the same request with empty line lists as without the options, and no header or rule text', async () => {
+    const fixture = createWorldFixture();
+    try {
+      const without = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, { ...sceneOptionsOf(fixture) });
+      const withEmpty = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, {
+        ...sceneOptionsOf(fixture),
+        wantLines: [],
+        preferenceLines: [],
+      });
+      const [withoutCall] = without.calls;
+      const [withEmptyCall] = withEmpty.calls;
+      assert.deepEqual(withEmptyCall.payload.messages, withoutCall.payload.messages);
+      const { systemText, userText } = textsOf(withEmptyCall);
+      assert.equal(userText.includes(Director.Settings.WantsHeader), false);
+      assert.equal(userText.includes(Director.Settings.PreferencesHeader), false);
+      assert.equal(sceneRuleCount(systemText), SCENE_WANTS_SUITE.NoRules);
+      assert.equal(
+        hasNumberedRule(systemText, SCENE_WANTS_SUITE.PlayerAgencyNumberWithoutScene, SCENE_WANTS_SUITE.PlayerAgencyStart),
+        true,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('lets the oldest recent turns give way first and keeps every want and preference line whole', async () => {
+    const fixture = createWorldFixture();
+    try {
+      const lines = { wantLines: SCENE_WANTS_SUITE.BudgetWantLines, preferenceLines: SCENE_WANTS_SUITE.BudgetPreferenceLines };
+      const probe = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, { ...sceneOptionsOf(fixture), ...lines });
+      const [probeCall] = probe.calls;
+      const probeTokens = requestTokensOf(probeCall, createSceneBudget(null));
+      const tightBudget = createSceneBudget(DEFAULT_REPLY_RESERVE + probeTokens + SCENE_WANTS_SUITE.TurnSlackTokens);
+      const budgeted = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, {
+        ...sceneOptionsOf(fixture),
+        ...lines,
+        recentTurns: buildSceneTurns(),
+        budget: tightBudget,
+      });
+      const [budgetedCall] = budgeted.calls;
+      const { userText } = textsOf(budgetedCall);
+      for (const line of [...lines.wantLines, ...lines.preferenceLines]) {
+        assert.equal(userText.includes(sceneLineOf(line.slug, line.text)), true);
+      }
+      assert.equal(userText.includes(`${SCENE_WANTS_SUITE.TurnMarker}${SCENE_WANTS_SUITE.TurnCount} `), true);
+      assert.equal(userText.includes(`${SCENE_WANTS_SUITE.TurnMarker}${SCENE_WANTS_SUITE.FirstTurnSeq} `), false);
+      assert.ok(requestTokensOf(budgetedCall, tightBudget) <= tightBudget.limitTokens);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('ends both blocks at the first line that does not fit and sends no part of it', async () => {
+    const fixture = createWorldFixture();
+    try {
+      const cases = [
+        {
+          probeLines: { wantLines: [SCENE_WANTS_SUITE.ShortWant], preferenceLines: [] },
+          fullLines: {
+            wantLines: [SCENE_WANTS_SUITE.ShortWant, SCENE_WANTS_SUITE.LongWant, SCENE_WANTS_SUITE.AfterWant],
+            preferenceLines: [SCENE_WANTS_SUITE.ShortPreference],
+          },
+          absentLines: [SCENE_WANTS_SUITE.AfterWant, SCENE_WANTS_SUITE.ShortPreference],
+          absentHeaders: [Director.Settings.PreferencesHeader],
+        },
+        {
+          probeLines: { wantLines: [SCENE_WANTS_SUITE.ShortWant], preferenceLines: [SCENE_WANTS_SUITE.ShortPreference] },
+          fullLines: {
+            wantLines: [SCENE_WANTS_SUITE.ShortWant],
+            preferenceLines: [SCENE_WANTS_SUITE.ShortPreference, SCENE_WANTS_SUITE.LongPreference, SCENE_WANTS_SUITE.AfterPreference],
+          },
+          absentLines: [SCENE_WANTS_SUITE.AfterPreference],
+          absentHeaders: [],
+        },
+      ];
+      for (const caseSpec of cases) {
+        const probe = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, { ...sceneOptionsOf(fixture), ...caseSpec.probeLines });
+        const [probeCall] = probe.calls;
+        const probeTokens = requestTokensOf(probeCall, createSceneBudget(null));
+        const lineBudget = createSceneBudget(DEFAULT_REPLY_RESERVE + probeTokens + SCENE_WANTS_SUITE.LineSlackTokens);
+        const budgeted = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, {
+          ...sceneOptionsOf(fixture),
+          ...caseSpec.fullLines,
+          budget: lineBudget,
+        });
+        const [budgetedCall] = budgeted.calls;
+        const { systemText, userText } = textsOf(budgetedCall);
+        for (const line of [...caseSpec.probeLines.wantLines, ...caseSpec.probeLines.preferenceLines]) {
+          assert.equal(userText.includes(sceneLineOf(line.slug, line.text)), true);
+        }
+        for (const line of caseSpec.absentLines) {
+          assert.equal(userText.includes(sceneLineOf(line.slug, line.text)), false);
+        }
+        assert.equal(userText.includes(SCENE_WANTS_SUITE.LongMarker), false);
+        for (const absentHeader of caseSpec.absentHeaders) {
+          assert.equal(userText.includes(absentHeader), false);
+        }
+        assert.equal(sceneRuleCount(systemText), Director.Settings.SceneWantRules.length);
+        assert.ok(requestTokensOf(budgetedCall, lineBudget) <= lineBudget.limitTokens);
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('sends no block and no rule line when no line fits, and the same request as without lines', async () => {
+    const fixture = createWorldFixture();
+    try {
+      const probe = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, { ...sceneOptionsOf(fixture) });
+      const [probeCall] = probe.calls;
+      const probeTokens = requestTokensOf(probeCall, createSceneBudget(null));
+      const noRoomBudget = createSceneBudget(DEFAULT_REPLY_RESERVE + probeTokens + SCENE_WANTS_SUITE.NoRoomSlackTokens);
+      const withLines = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, {
+        ...sceneOptionsOf(fixture),
+        wantLines: [SCENE_WANTS_SUITE.ShortWant],
+        preferenceLines: [SCENE_WANTS_SUITE.ShortPreference],
+        budget: noRoomBudget,
+      });
+      const withoutLines = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, {
+        ...sceneOptionsOf(fixture),
+        budget: noRoomBudget,
+      });
+      const [withLinesCall] = withLines.calls;
+      const [withoutLinesCall] = withoutLines.calls;
+      assert.deepEqual(withLinesCall.payload.messages, withoutLinesCall.payload.messages);
+      const { systemText, userText } = textsOf(withLinesCall);
+      assert.equal(userText.includes(Director.Settings.WantsHeader), false);
+      assert.equal(userText.includes(Director.Settings.PreferencesHeader), false);
+      assert.equal(sceneRuleCount(systemText), SCENE_WANTS_SUITE.NoRules);
+      assert.ok(requestTokensOf(withLinesCall, noRoomBudget) <= noRoomBudget.limitTokens);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('never sends more than the limit when the want lines fill the room', async () => {
+    const fixture = createWorldFixture();
+    try {
+      const lines = { wantLines: [SCENE_WANTS_SUITE.ShortWant] };
+      const probe = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, { ...sceneOptionsOf(fixture), ...lines });
+      const [probeCall] = probe.calls;
+      const probeTokens = requestTokensOf(probeCall, createSceneBudget(null));
+      for (const recentTurns of [[], buildSceneTurns()]) {
+        for (let limit = probeTokens - SCENE_WANTS_SUITE.SweepTokens; limit <= probeTokens; limit += 1) {
+          const sweepBudget = createSceneBudget(DEFAULT_REPLY_RESERVE + limit);
+          const swept = await runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, {
+            ...sceneOptionsOf(fixture),
+            ...lines,
+            recentTurns,
+            budget: sweepBudget,
+          });
+          const [sweptCall] = swept.calls;
+          assert.ok(requestTokensOf(sweptCall, sweepBudget) <= sweepBudget.limitTokens);
+        }
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('reads the reply the same with and without the blocks in the request', async () => {
+    const fixture = createWorldFixture();
+    try {
+      const { lize } = fixture;
+      const reply = buildTaggedDirectorPlan({
+        presentSlugs: SCENE_WANTS_SUITE.PlanPresentSlugs,
+        pacing: Director.Settings.Pacing.FocusedOne,
+        situation: SCENE_WANTS_SUITE.PlanSituation,
+        responders: [{ slug: lize.slug, beatGoal: SCENE_WANTS_SUITE.PlanBeatGoal, length: Director.Settings.Length.Short }],
+        narratorDirective: SCENE_WANTS_SUITE.PlanNarratorDirective,
+        style: SceneStyle.Banter,
+      });
+      const without = await runDirectorWithReply(reply, { ...sceneOptionsOf(fixture) });
+      const withLines = await runDirectorWithReply(reply, {
+        ...sceneOptionsOf(fixture),
+        wantLines: SCENE_WANTS_SUITE.WantLines,
+        preferenceLines: SCENE_WANTS_SUITE.PreferenceLines,
+      });
+      assert.deepEqual(withLines.result.plan, without.result.plan);
+      assert.deepEqual(withLines.result.nextState, without.result.nextState);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('rejects want or preference lines that are not an array', async () => {
+    for (const optionName of [SCENE_WANTS_SUITE.WantLinesOption, SCENE_WANTS_SUITE.PreferenceLinesOption]) {
+      for (const badValue of SCENE_WANTS_SUITE.NotArrayValues) {
+        await assert.rejects(
+          () => runDirectorWithReply(SCENE_WANTS_SUITE.DirectorReply, { [optionName]: badValue }),
+          { name: SCENE_WANTS_SUITE.TypeErrorName, message: `${optionName}${SCENE_WANTS_SUITE.NotArraySuffix}` },
+        );
+      }
+    }
+  });
+});
+
+/**
+ * @returns {Array<{kind: string, about?: string, text: string}>}
+ * @throws {Error}
+ */
+function buildSceneWantsOtherSpecs() {
+  return SCENE_WANTS_OTHER_KINDS.map((kind) => {
+    const text = `${SCENE_WANTS_SUITE.OtherPrefix}${kind}`;
+    return kind === EntryKind.Relationship
+      ? { kind, about: SCENE_WANTS_SUITE.RelationshipAbout, text }
+      : { kind, text };
+  });
+}
+
+describe('SceneWants', () => {
+  const { Label, ColonSeparator, PipeSeparator } = CharacterBrain.Settings;
+  const MESSAGES = SceneWants.Settings.Messages;
+  const ENTRY_SEPARATOR = SceneWants.Settings.EntrySeparator;
+  const KINKS_PART = `${Label.Kinks}${ColonSeparator}${SCENE_WANTS_SUITE.Card.Kinks}`;
+  const LIKES_PART = `${Label.Likes}${ColonSeparator}${SCENE_WANTS_SUITE.Card.Likes}`;
+  const DISLIKES_PART = `${Label.Dislikes}${ColonSeparator}${SCENE_WANTS_SUITE.Card.Dislikes}`;
+  const UNKNOWN_PART = `${Label.Kinks}${ColonSeparator}${CharacterCard.UnknownLabel}`;
+  const FULL_CARD_LINE = [KINKS_PART, LIKES_PART, DISLIKES_PART].join(PipeSeparator);
+  const NO_LIKES_CARD_LINE = [KINKS_PART, DISLIKES_PART].join(PipeSeparator);
+  const NEWEST_FIRST_PREFERENCES = [SCENE_WANTS_SUITE.Preferences.Second, SCENE_WANTS_SUITE.Preferences.First].join(ENTRY_SEPARATOR);
+  const FULL_CARD = Object.freeze({
+    sexualityKinks: SCENE_WANTS_SUITE.Card.Kinks,
+    sexualityLikes: SCENE_WANTS_SUITE.Card.Likes,
+    sexualityDislikes: SCENE_WANTS_SUITE.Card.Dislikes,
+  });
+  const KINKS_CARD = Object.freeze({ sexualityKinks: SCENE_WANTS_SUITE.Card.Kinks });
+
+  /**
+   * @param {{collette: object, frost: object, kira: object, lize: object, maya: object, mirra: object, viola: object}} world
+   * @param {ReadonlyArray<object>} [replacements]
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  function rosterOf(world, replacements = []) {
+    const replacementById = new Map(replacements.map((character) => [character.id, character]));
+    return [world.collette, world.frost, world.kira, world.lize, world.maya, world.mirra, world.viola]
+      .map((character) => replacementById.get(character.id) ?? character);
+  }
+
+  /**
+   * @param {{store: SqliteStore, campaign: object}} world
+   * @param {ReadonlyArray<object>} roster
+   * @returns {Map<string, ReadonlyArray<object>>}
+   * @throws {Error}
+   */
+  function loadEntries(world, roster) {
+    const characterIds = roster.filter((character) => !character.isPlayer).map((character) => character.id);
+    return world.store.loadCurrentCardEntries(world.campaign.id, characterIds);
+  }
+
+  /**
+   * @param {{store: SqliteStore, campaign: object}} world
+   * @param {object} character
+   * @param {string} kind
+   * @param {ReadonlyArray<string>} texts
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  function seedTexts(world, character, kind, texts) {
+    return texts.map((text) => world.store.createCardEntry(world.campaign.id, character.id, { kind, text }));
+  }
+
+  /**
+   * @param {{store: SqliteStore, campaign: object, collette: object, frost: object, kira: object, lize: object, maya: object, mirra: object, viola: object}} world
+   * @param {{roster?: ReadonlyArray<object>, presentIds: ReadonlyArray<string>, remoteIds?: ReadonlyArray<string>, style?: string, pinnedStyle?: string | null, playerCharacterId?: string | null, entries?: Map<string, ReadonlyArray<object>>}} options
+   * @returns {Readonly<{wantLines: ReadonlyArray<object>, preferenceLines: ReadonlyArray<object>}>}
+   * @throws {Error}
+   */
+  function buildLines(world, {
+    roster = rosterOf(world),
+    presentIds,
+    remoteIds = [],
+    style = SceneStyle.None,
+    pinnedStyle = null,
+    playerCharacterId = null,
+    entries = loadEntries(world, roster),
+  }) {
+    return SceneWants.build({
+      characters: roster,
+      preState: { presentIds, remoteIds, style, pinnedStyle },
+      entriesByCharacterId: entries,
+      playerCharacterId,
+    });
+  }
+
+  /**
+   * @param {ReadonlyArray<{slug: string}>} lines
+   * @returns {Array<string>}
+   * @throws {Error}
+   */
+  function slugsOf(lines) {
+    return lines.map((line) => line.slug);
+  }
+
+  /**
+   * @param {ReadonlyArray<{text: string}>} lines
+   * @returns {Array<string>}
+   * @throws {Error}
+   */
+  function textsOfLines(lines) {
+    return lines.map((line) => line.text);
+  }
+
+  it('lists present characters before remote ones, in roster order inside each group', () => {
+    const world = createWorldFixture();
+    try {
+      const listed = [world.collette, world.lize, world.viola, world.kira, world.mirra];
+      for (const character of listed) {
+        seedTexts(world, character, EntryKind.Want, [`${SCENE_WANTS_SUITE.WantPrefix}${character.slug}`]);
+      }
+      const result = buildLines(world, {
+        presentIds: [world.viola.id, world.lize.id, world.collette.id],
+        remoteIds: [world.mirra.id, world.kira.id],
+      });
+      assert.deepEqual(
+        result.wantLines,
+        listed.map((character) => ({ slug: character.slug, text: `${SCENE_WANTS_SUITE.WantPrefix}${character.slug}` })),
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('puts a character\'s wants newest first, and an edited want keeps its place', () => {
+    const world = createWorldFixture();
+    try {
+      const { Wants } = SCENE_WANTS_SUITE;
+      const seeded = seedTexts(world, world.lize, EntryKind.Want, [Wants.First, Wants.Second, Wants.Third]);
+      const presentIds = [world.lize.id];
+      assert.deepEqual(textsOfLines(buildLines(world, { presentIds }).wantLines), [Wants.Third, Wants.Second, Wants.First]);
+
+      const secondEntry = seeded.find((entry) => entry.text === Wants.Second);
+      world.store.editCardEntry(world.campaign.id, world.lize.id, secondEntry.id, { text: Wants.Edited });
+      assert.deepEqual(textsOfLines(buildLines(world, { presentIds }).wantLines), [Wants.Third, Wants.Edited, Wants.First]);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('never lists the player, an archived character or an absent one, and lists a character in both lists once, as present', () => {
+    const world = createWorldFixture();
+    try {
+      for (const character of [world.collette, world.lize, world.viola, world.mirra, world.kira, world.maya]) {
+        seedTexts(world, character, EntryKind.Want, [`${SCENE_WANTS_SUITE.WantPrefix}${character.slug}`]);
+      }
+      const archivedViola = world.store.updateCharacter(world.campaign.id, world.viola.id, { archived: true });
+      const kinkyFrost = world.store.updateCharacter(world.campaign.id, world.frost.id, { card: KINKS_CARD });
+      const roster = rosterOf(world, [archivedViola, kinkyFrost]);
+      const result = buildLines(world, {
+        roster,
+        presentIds: [world.frost.id, world.viola.id, world.mirra.id, world.collette.id],
+        remoteIds: [world.mirra.id, world.kira.id],
+        style: SceneStyle.Explicit,
+      });
+      assert.deepEqual(slugsOf(result.wantLines), [world.collette.slug, world.mirra.slug, world.kira.slug]);
+      assert.deepEqual(result.preferenceLines, []);
+
+      const scenePair = [world.lize.id, world.collette.id];
+      const withPlayerId = buildLines(world, { presentIds: scenePair, playerCharacterId: world.lize.id });
+      assert.deepEqual(slugsOf(withPlayerId.wantLines), [world.collette.slug]);
+      const withoutPlayerId = buildLines(world, { presentIds: scenePair });
+      assert.deepEqual(slugsOf(withoutPlayerId.wantLines), [world.collette.slug, world.lize.slug]);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('gives preference lines only with an explicit pin, or an explicit style that no other pin overrides', () => {
+    const world = createWorldFixture();
+    try {
+      const kinkyCollette = world.store.updateCharacter(world.campaign.id, world.collette.id, { card: KINKS_CARD });
+      const roster = rosterOf(world, [kinkyCollette]);
+      for (const gateCase of SCENE_WANTS_SUITE.GateCases) {
+        const result = buildLines(world, {
+          roster,
+          presentIds: [world.collette.id],
+          style: gateCase.style,
+          pinnedStyle: gateCase.pinnedStyle,
+        });
+        assert.deepEqual(
+          result.preferenceLines,
+          gateCase.listed ? [{ slug: world.collette.slug, text: KINKS_PART }] : [],
+        );
+      }
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('builds the preference line from the card, the entries or both, leaves out blanks and reads ? as unknown', () => {
+    const world = createWorldFixture();
+    try {
+      const { Card, Preferences } = SCENE_WANTS_SUITE;
+      const unknownCollette = world.store.updateCharacter(world.campaign.id, world.collette.id, {
+        card: { sexualityKinks: Card.Unknown },
+      });
+      const bothKira = world.store.updateCharacter(world.campaign.id, world.kira.id, { card: KINKS_CARD });
+      const fullLize = world.store.updateCharacter(world.campaign.id, world.lize.id, { card: FULL_CARD });
+      const blankViola = world.store.updateCharacter(world.campaign.id, world.viola.id, {
+        card: { ...FULL_CARD, sexualityLikes: Card.Blank },
+      });
+      seedTexts(world, world.mirra, EntryKind.SexualPreference, [Preferences.First, Preferences.Second]);
+      seedTexts(world, world.kira, EntryKind.SexualPreference, [Preferences.First]);
+      const result = buildLines(world, {
+        roster: rosterOf(world, [unknownCollette, bothKira, fullLize, blankViola]),
+        presentIds: [world.collette.id, world.kira.id, world.lize.id, world.maya.id, world.mirra.id, world.viola.id],
+        style: SceneStyle.Explicit,
+      });
+      assert.deepEqual(result.preferenceLines, [
+        { slug: world.collette.slug, text: UNKNOWN_PART },
+        { slug: world.kira.slug, text: `${KINKS_PART}${PipeSeparator}${Preferences.First}` },
+        { slug: world.lize.slug, text: FULL_CARD_LINE },
+        { slug: world.mirra.slug, text: NEWEST_FIRST_PREFERENCES },
+        { slug: world.viola.slug, text: NO_LIKES_CARD_LINE },
+      ]);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('uses only Want and Sexual preference entries and leaves every other kind out', () => {
+    const world = createWorldFixture();
+    try {
+      const { Wants, Preferences } = SCENE_WANTS_SUITE;
+      for (const spec of buildSceneWantsOtherSpecs()) {
+        world.store.createCardEntry(world.campaign.id, world.lize.id, spec);
+      }
+      const options = { presentIds: [world.lize.id], style: SceneStyle.Explicit };
+      const onlyOthers = buildLines(world, options);
+      assert.deepEqual(onlyOthers.wantLines, []);
+      assert.deepEqual(onlyOthers.preferenceLines, []);
+
+      seedTexts(world, world.lize, EntryKind.Want, [Wants.First]);
+      seedTexts(world, world.lize, EntryKind.SexualPreference, [Preferences.First]);
+      const withBoth = buildLines(world, options);
+      assert.deepEqual(withBoth.wantLines, [{ slug: world.lize.slug, text: Wants.First }]);
+      assert.deepEqual(withBoth.preferenceLines, [{ slug: world.lize.slug, text: Preferences.First }]);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('gives a character missing from the map no entry lines and still her card\'s preference line', () => {
+    const world = createWorldFixture();
+    try {
+      const kinkyCollette = world.store.updateCharacter(world.campaign.id, world.collette.id, { card: KINKS_CARD });
+      const result = buildLines(world, {
+        roster: rosterOf(world, [kinkyCollette]),
+        presentIds: [world.collette.id, world.lize.id],
+        style: SceneStyle.Explicit,
+        entries: new Map(),
+      });
+      assert.deepEqual(result.wantLines, []);
+      assert.deepEqual(result.preferenceLines, [{ slug: world.collette.slug, text: KINKS_PART }]);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('throws a TypeError with its own message for each bad option and returns frozen lines', () => {
+    const world = createWorldFixture();
+    try {
+      const { Wants, Preferences, NotArrayText, NotMapObject, NotStringNumber } = SCENE_WANTS_SUITE;
+      const valid = {
+        characters: [],
+        preState: { presentIds: [], remoteIds: [] },
+        entriesByCharacterId: new Map(),
+        playerCharacterId: null,
+      };
+      const badCases = [
+        { options: null, message: MESSAGES.OptionsNotObject },
+        { options: [], message: MESSAGES.OptionsNotObject },
+        { options: { ...valid, characters: NotArrayText }, message: MESSAGES.CharactersNotArray },
+        { options: { ...valid, preState: null }, message: MESSAGES.PreStateNotObject },
+        { options: { ...valid, preState: [] }, message: MESSAGES.PreStateNotObject },
+        { options: { ...valid, preState: { presentIds: NotArrayText, remoteIds: [] } }, message: MESSAGES.PreStateIdsNotArrays },
+        { options: { ...valid, preState: { presentIds: [], remoteIds: NotArrayText } }, message: MESSAGES.PreStateIdsNotArrays },
+        { options: { ...valid, entriesByCharacterId: NotMapObject }, message: MESSAGES.EntriesNotMap },
+        { options: { ...valid, entriesByCharacterId: [] }, message: MESSAGES.EntriesNotMap },
+        { options: { ...valid, playerCharacterId: NotStringNumber }, message: MESSAGES.PlayerCharacterIdInvalid },
+        { options: { ...valid, playerCharacterId: undefined }, message: MESSAGES.PlayerCharacterIdInvalid },
+      ];
+      for (const badCase of badCases) {
+        assert.throws(
+          () => SceneWants.build(badCase.options),
+          { name: SCENE_WANTS_SUITE.TypeErrorName, message: badCase.message },
+        );
+      }
+
+      seedTexts(world, world.lize, EntryKind.Want, [Wants.First]);
+      seedTexts(world, world.lize, EntryKind.SexualPreference, [Preferences.First]);
+      const explicitResult = buildLines(world, { presentIds: [world.lize.id], style: SceneStyle.Explicit });
+      const plainResult = buildLines(world, { presentIds: [world.lize.id] });
+      for (const result of [explicitResult, plainResult]) {
+        assert.equal(Object.isFrozen(result), true);
+        assert.equal(Object.isFrozen(result.wantLines), true);
+        assert.equal(Object.isFrozen(result.preferenceLines), true);
+        for (const line of [...result.wantLines, ...result.preferenceLines]) {
+          assert.equal(Object.isFrozen(line), true);
+        }
+      }
+      assert.equal(explicitResult.preferenceLines.length, SCENE_WANTS_SUITE.OneLine);
+      assert.equal(plainResult.preferenceLines.length, SCENE_WANTS_SUITE.NoLines);
+    } finally {
+      world.store.close();
+    }
   });
 });
 
@@ -7736,6 +8529,7 @@ describe('Character lorebook in the reply request', () => {
   const CURRENT_FULL_TEXTS = Object.freeze(FULL_SPECS
     .filter((spec) => spec.kind !== EntryKind.Direction)
     .map((spec) => spec.text));
+  const DIRECTOR_WANT_TEXTS = Object.freeze([LORE_TEXT.Want, LORE_TEXT.WantLater, LORE_TEXT.Viola, LORE_TEXT.Collette]);
 
   /**
    * @param {{store: SqliteStore, campaign: object}} world
@@ -8021,14 +8815,16 @@ describe('Character lorebook in the reply request', () => {
       assert.equal(lizeCall.payload.messages[0].content.includes(`${INTRO_PREFIX}${world.lize.name}`), true);
       assert.equal(violaCall.payload.messages[0].content.includes(`${INTRO_PREFIX}${world.viola.name}`), true);
       for (const callRecord of calls) {
-        for (const forbidden of [LORE_TEXT.Direction, LORE_TEXT.Replaced, LORE_TEXT.Retired, LORE_TEXT.Collette]) {
+        for (const forbidden of [LORE_TEXT.Direction, LORE_TEXT.Replaced, LORE_TEXT.Retired]) {
           assert.equal(promptText(callRecord).includes(forbidden), false);
         }
       }
-      for (const callRecord of [directorCall, narratorCall]) {
-        for (const loreText of Object.values(LORE_TEXT)) {
-          assert.equal(promptText(callRecord).includes(loreText), false);
-        }
+      for (const callRecord of [narratorCall, lizeCall, violaCall]) {
+        assert.equal(promptText(callRecord).includes(LORE_TEXT.Collette), false);
+      }
+      for (const loreText of Object.values(LORE_TEXT)) {
+        assert.equal(promptText(narratorCall).includes(loreText), false);
+        assert.equal(promptText(directorCall).includes(loreText), DIRECTOR_WANT_TEXTS.includes(loreText));
       }
       const lizeSystem = lizeCall.payload.messages[0].content;
       for (const loreText of [...CURRENT_FULL_TEXTS, LORE_TEXT.Edited]) {
@@ -8243,7 +9039,12 @@ describe('Character lorebook in the reply request', () => {
       assert.equal(bulkWorld.store.getDailySpend(utcDay).callCount, spendBefore + 2);
       assert.deepEqual(committed.assistantTurn.beats.map((beat) => beat.speakerName), [bulkWorld.collette.name]);
       assert.equal(bulkWorld.store.listTurns(bulkWorld.campaign.id).total, 2);
-      for (const callRecord of bulk.calls) {
+      const [bulkDirectorCall, ...bulkReplyCalls] = bulk.calls;
+      assert.equal(promptText(bulkDirectorCall).includes(`${BULK_PREFIX}${EntryKind.Want}`), true);
+      for (const bulkSpec of BULK_SPECS.filter((spec) => spec.kind !== EntryKind.Want)) {
+        assert.equal(promptText(bulkDirectorCall).includes(`${BULK_PREFIX}${bulkSpec.kind}`), false);
+      }
+      for (const callRecord of bulkReplyCalls) {
         assert.equal(promptText(callRecord).includes(BULK_PREFIX), false);
       }
     } finally {
@@ -8279,7 +9080,9 @@ describe('Character lorebook in the reply request', () => {
       assert.deepEqual(committed.assistantTurn.beats.map((beat) => beat.speakerName), [world.collette.name]);
       assert.equal(calls.length, 2);
       assert.equal(calls[1].payload.messages[0].content.includes(`${WANT_PREFIX}${LORE_TEXT.Collette}`), true);
-      assert.equal(calls.some((callRecord) => promptText(callRecord).includes(LORE_TEXT.Viola)), false);
+      const [overrideDirectorCall, ...overrideReplyCalls] = calls;
+      assert.equal(promptText(overrideDirectorCall).includes(LORE_TEXT.Viola), true);
+      assert.equal(overrideReplyCalls.some((callRecord) => promptText(callRecord).includes(LORE_TEXT.Viola)), false);
     } finally {
       world.store.close();
     }
@@ -8673,6 +9476,182 @@ describe('Character lorebook in the reply request', () => {
           fs.rmSync(tempDir, { recursive: true, force: true });
         }
       }
+    }
+  });
+
+  /**
+   * @param {{frost: object, lize: object, viola: object, collette: object}} world
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  function lizeOnlyScript(world) {
+    return [
+      { text: buildLorePlan(world, [world.lize]) },
+      buildBrainStreamEntry({ reply: REPLY.Lize }),
+    ];
+  }
+
+  /**
+   * @param {{callRecord: {payload: {messages: ReadonlyArray<{content: string}>}}, header: string}} options
+   * @returns {string | undefined}
+   * @throws {Error}
+   */
+  function directorBlock({ callRecord, header }) {
+    const [, userMessage] = callRecord.payload.messages;
+    return userMessage.content.split(Director.Settings.SectionSeparator).find((section) => section.startsWith(header));
+  }
+
+  it('sends the wants of present characters, then remote ones, newest first, and never the archived one\'s', async () => {
+    const world = openLoreWorld();
+    try {
+      const { Engine } = SCENE_WANTS_SUITE;
+      seedEntries(world, world.collette, [
+        { kind: EntryKind.Want, text: Engine.ColletteOld },
+        { kind: EntryKind.Want, text: Engine.ColletteNew },
+      ]);
+      seedEntries(world, world.lize, [{ kind: EntryKind.Want, text: Engine.LizeWant }]);
+      seedEntries(world, world.viola, [{ kind: EntryKind.Want, text: Engine.ViolaWant }]);
+      seedEntries(world, world.mirra, [{ kind: EntryKind.Want, text: Engine.MirraWant }]);
+      seedEntries(world, world.kira, [{ kind: EntryKind.Want, text: Engine.KiraWant }]);
+      world.store.updateCampaign(world.campaign.id, {
+        sceneState: {
+          ...world.store.getCampaign(world.campaign.id).sceneState,
+          remoteIds: [world.mirra.id, world.kira.id],
+        },
+      });
+      world.store.updateCharacter(world.campaign.id, world.kira.id, { archived: true });
+      const { engine, calls } = openLoreEngine(world, lizeOnlyScript(world));
+      await engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT });
+
+      const [directorCall] = calls;
+      const expectedLines = [
+        sceneLineOf(world.collette.slug, Engine.ColletteNew),
+        sceneLineOf(world.collette.slug, Engine.ColletteOld),
+        sceneLineOf(world.lize.slug, Engine.LizeWant),
+        sceneLineOf(world.viola.slug, Engine.ViolaWant),
+        sceneLineOf(world.mirra.slug, Engine.MirraWant),
+      ];
+      const wantsBlock = directorBlock({ callRecord: directorCall, header: Director.Settings.WantsHeader });
+      assert.equal(wantsBlock, `${Director.Settings.WantsHeader}${expectedLines.join(Director.Settings.LineSeparator)}`);
+      assert.equal(wantsBlock.includes(sceneLineOf(world.frost.slug, SCENE_WANTS_SUITE.NoText)), false);
+      assert.equal(promptText(directorCall).includes(Engine.KiraWant), false);
+      assert.equal(directorBlock({ callRecord: directorCall, header: Director.Settings.PreferencesHeader }), undefined);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('sends the intimate preferences line under an explicit pin and no such block, no rule text without it', async () => {
+    const pinnedWorld = openLoreWorld();
+    const plainWorld = openLoreWorld();
+    try {
+      const { Engine } = SCENE_WANTS_SUITE;
+      const { Label, ColonSeparator, PipeSeparator } = CharacterBrain.Settings;
+      for (const world of [pinnedWorld, plainWorld]) {
+        world.store.updateCharacter(world.campaign.id, world.collette.id, {
+          card: {
+            sexualityKinks: Engine.ColletteKinks,
+            sexualityLikes: Engine.ColletteLikes,
+            sexualityDislikes: Engine.ColletteDislikes,
+          },
+        });
+        seedEntries(world, world.collette, [{ kind: EntryKind.SexualPreference, text: Engine.ColletteExplicit }]);
+      }
+      pinnedWorld.store.updateCampaign(pinnedWorld.campaign.id, {
+        sceneState: {
+          ...pinnedWorld.store.getCampaign(pinnedWorld.campaign.id).sceneState,
+          pinnedStyle: SceneStyle.Explicit,
+        },
+      });
+      const pinned = openLoreEngine(pinnedWorld, lizeOnlyScript(pinnedWorld));
+      const plain = openLoreEngine(plainWorld, lizeOnlyScript(plainWorld));
+      await pinned.engine.runTurn({ campaignId: pinnedWorld.campaign.id, text: PLAYER_TEXT });
+      await plain.engine.runTurn({ campaignId: plainWorld.campaign.id, text: PLAYER_TEXT });
+
+      const expectedText = [
+        `${Label.Kinks}${ColonSeparator}${Engine.ColletteKinks}`,
+        `${Label.Likes}${ColonSeparator}${Engine.ColletteLikes}`,
+        `${Label.Dislikes}${ColonSeparator}${Engine.ColletteDislikes}`,
+        Engine.ColletteExplicit,
+      ].join(PipeSeparator);
+      const [pinnedDirectorCall] = pinned.calls;
+      const [pinnedSystemMessage] = pinnedDirectorCall.payload.messages;
+      assert.equal(
+        directorBlock({ callRecord: pinnedDirectorCall, header: Director.Settings.PreferencesHeader }),
+        `${Director.Settings.PreferencesHeader}${sceneLineOf(pinnedWorld.collette.slug, expectedText)}`,
+      );
+      assert.equal(sceneRuleCount(pinnedSystemMessage.content), Director.Settings.SceneWantRules.length);
+
+      const [plainDirectorCall] = plain.calls;
+      const [plainSystemMessage] = plainDirectorCall.payload.messages;
+      assert.equal(directorBlock({ callRecord: plainDirectorCall, header: Director.Settings.PreferencesHeader }), undefined);
+      assert.equal(promptText(plainDirectorCall).includes(Engine.ColletteExplicit), false);
+      assert.equal(sceneRuleCount(plainSystemMessage.content), SCENE_WANTS_SUITE.NoRules);
+    } finally {
+      pinnedWorld.store.close();
+      plainWorld.store.close();
+    }
+  });
+
+  it('sends a card saved with line breaks as one preference line', async () => {
+    const world = openLoreWorld();
+    try {
+      const { Engine } = SCENE_WANTS_SUITE;
+      const { First, Second, Third } = Engine.KinkParts;
+      const { Label, ColonSeparator } = CharacterBrain.Settings;
+      world.store.updateCharacter(world.campaign.id, world.collette.id, {
+        card: {
+          sexualityKinks: `${First}${Engine.LineBreak}${Second}${Engine.BlankLineBreak}${Third}`,
+        },
+      });
+      world.store.updateCampaign(world.campaign.id, {
+        sceneState: {
+          ...world.store.getCampaign(world.campaign.id).sceneState,
+          pinnedStyle: SceneStyle.Explicit,
+        },
+      });
+      const { engine, calls } = openLoreEngine(world, lizeOnlyScript(world));
+      await engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT });
+
+      const [directorCall] = calls;
+      const [, userMessage] = directorCall.payload.messages;
+      const preferenceSections = userMessage.content
+        .split(Director.Settings.SectionSeparator)
+        .filter((section) => section.startsWith(Director.Settings.PreferencesHeader));
+      assert.equal(preferenceSections.length, SCENE_WANTS_SUITE.OneLine);
+      const [preferenceSection] = preferenceSections;
+      const expectedText = `${Label.Kinks}${ColonSeparator}${[First, Second, Third].join(Director.Settings.Space)}`;
+      assert.equal(
+        preferenceSection,
+        `${Director.Settings.PreferencesHeader}${sceneLineOf(world.collette.slug, expectedText)}`,
+      );
+      assert.equal(preferenceSection.slice(Director.Settings.PreferencesHeader.length).includes(Engine.LineBreak), false);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('sends neither block nor rule text when present characters have no Want and no Sexual preference entries', async () => {
+    const world = openLoreWorld();
+    try {
+      for (const character of [world.lize, world.viola, world.collette]) {
+        seedEntries(world, character, buildSceneWantsOtherSpecs());
+      }
+      const { engine, calls } = openLoreEngine(world, lizeOnlyScript(world));
+      await engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT });
+
+      const [directorCall] = calls;
+      const [systemMessage, userMessage] = directorCall.payload.messages;
+      assert.equal(userMessage.content.includes(Director.Settings.WantsHeader), false);
+      assert.equal(userMessage.content.includes(Director.Settings.PreferencesHeader), false);
+      assert.equal(promptText(directorCall).includes(SCENE_WANTS_SUITE.OtherPrefix), false);
+      assert.equal(sceneRuleCount(systemMessage.content), SCENE_WANTS_SUITE.NoRules);
+      assert.equal(
+        hasNumberedRule(systemMessage.content, SCENE_WANTS_SUITE.PlayerAgencyNumberWithoutScene, SCENE_WANTS_SUITE.PlayerAgencyStart),
+        true,
+      );
+    } finally {
+      world.store.close();
     }
   });
 });

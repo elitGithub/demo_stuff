@@ -830,7 +830,8 @@ How the lists stay current:
   nothing more, and Remove or Restore acts on the entry as the card window would, or is refused when the entry is
   no longer in that state.
 - A failed refresh shows the tab's error line when Brain is the selected tab, and a warning in the global banner
-  otherwise. The next load or refresh that succeeds clears the tab's error line.
+  otherwise. The tab's error line stays until the operator's next click in the tab or a campaign switch; a load
+  or refresh that succeeds does not clear it.
 - No timer and no pointer position decides any of this. Reading a proposal is not interacting, a list that moved
   under a click could accept or drop the wrong row, and neither can be undone here.
 
@@ -858,7 +859,7 @@ above:
 
 ## Part 3: the Director
 
-The Director's request gains two blocks, after `OPEN THREADS:` and before `RECENT TURNS:`:
+The Director's request gains two blocks, after `OPEN THREADS:` and the glossary block, and before `RECENT TURNS:`:
 
 ```
 CHARACTER WANTS:
@@ -877,11 +878,13 @@ INTIMATE PREFERENCES:
   left out) and her current Sexual preference entries. On the turn a scene first turns explicit the Director does
   not have them yet; from the next turn it does.
 - **Budget:** the roster, premise and open threads are mandatory today; these two blocks are not. After the
-  mandatory text, want lines are added whole while they fit (present before remote, then roster order, a
-  character's wants newest first), then preference lines the same way, then the recent turns as today. So under a
-  tight budget the oldest recent turns give way first, and a want or preference line is either sent whole or not
-  at all. A block with no lines is left out.
-- **Rules** added after rule 10 (draft wording):
+  mandatory text and the glossary (fitted first, within its own share, as before), want lines are added whole
+  while they fit (present before remote, then roster order, a character's wants newest first), then preference
+  lines the same way, then the recent turns as today. The first line that does not fit ends both blocks, so a
+  later, shorter line never takes an earlier one's place. So under a tight budget the oldest recent turns give way
+  first, and a want or preference line is either sent whole or not at all. A block with no lines is left out.
+- **Rules** added after rule 10, all three whenever either block is sent (the third refers to the first two); the
+  player-agency rule and the rules after it move down:
   - "CHARACTER WANTS lists what characters in the scene privately want. When it fits the moment, move the scene
     with one of them: direct its owner to act on it, or direct another character in the scene to notice it and
     bring it up or call it out. Do not use one every turn, and not the same one turn after turn."
@@ -1162,6 +1165,24 @@ rule; the notice hidden on a solo campaign. What follows is mine, for the operat
   `TurnEngine.mjs:481`) is a different text and is left as it is.
 - The kind labels and card-field labels the review rows show come from the lists the card window already holds;
   they are shared, not copied a third time.
+
+Added while Tasks 13b2, 13c and 14 were built (2026-12-04). The operator ruled: the glossary block keeps its place
+and is fitted before the two new Director blocks; the three new rule lines go in together whenever either block is
+sent. What follows is mine, for the operator to check:
+
+- The Brain tab's error line is not cleared by the next refresh that succeeds: the refresh that follows a round's
+  end would wipe the round's own error half a second after it appears. It goes at the operator's next click in the
+  tab or a campaign switch.
+- A failed counts-only read while another tab is selected shows a warning in the global banner; the notice keeps
+  its last count.
+- "The campaign saved" is a Save in the Campaign window; pinning a scene style does not recount.
+- Want and preference lines are fitted in one order, wants first; the first line that does not fit ends both
+  blocks.
+- A character's wants and her sexual preference entries go newest first: the entry added last comes first, and an
+  edited entry keeps its place.
+- Solo campaigns get neither block: the solo Director writes no `<direction>`, and the brain is off there.
+- A line break inside a card field (the card window's fields are multi-line) becomes a space in the Director's
+  line, as the roster already does for the personality summary; otherwise it would split a line or the block.
 
 The rest:
 

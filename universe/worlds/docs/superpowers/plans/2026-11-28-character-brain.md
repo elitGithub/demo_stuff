@@ -960,19 +960,22 @@ numbers are from HEAD `af34144`. Thirteen test files are run at the end of each 
 - Test: `tests/engine.test.mjs`
 
 **Interfaces:**
-- Produces `SceneWants.build({ characters, preState, entriesByCharacterId }) -> { wantLines, preferenceLines }`,
-  each an array of `{ slug, text }`: non-archived, non-player characters in `preState.presentIds` then
-  `preState.remoteIds`, roster order inside each; wants newest first; `preferenceLines` empty unless
-  `(preState.pinnedStyle ?? preState.style) === SceneStyle.Explicit`, else one line per character with anything to
-  say: `Kinks: ...`, `Likes: ...`, `Dislikes: ...` from the card (blank ones left out, joined by ` | `), then her
-  current Sexual preference entries joined by `; `.
+- Produces `SceneWants.build({ characters, preState, entriesByCharacterId, playerCharacterId }) -> { wantLines,
+  preferenceLines }`, each an array of `{ slug, text }`: non-archived, non-player characters in
+  `preState.presentIds` then `preState.remoteIds`, roster order inside each; wants newest first; `preferenceLines`
+  empty unless `(preState.pinnedStyle ?? preState.style) === SceneStyle.Explicit`, else one line per character
+  with anything to say: `Kinks: ...`, `Likes: ...`, `Dislikes: ...` from the card (blank ones left out, joined by
+  ` | `), then her current Sexual preference entries, newest first, joined by `; `. (`playerCharacterId` added
+  2026-12-04: the player's card holds sexuality fields too, and the Director counts a character as the player by
+  that id or by her own flag.)
 - Produces: `Director.planTurn` accepts `wantLines = []` and `preferenceLines = []`; constants for the headers
   `CHARACTER WANTS:` and `INTIMATE PREFERENCES:` and the three rule lines of the spec's "Part 3" verbatim.
 
-- [ ] **Step 1: Blocks.** After `OPEN THREADS:` and before `RECENT TURNS:`, each line `- {slug}: {text}`. After the
-  mandatory text, want lines are added whole while they fit, then preference lines, then the recent turns as
-  today. A block with no line is left out with its header. The three rule lines follow rule 10 and are present
-  only when their block is.
+- [ ] **Step 1: Blocks.** After `OPEN THREADS:` and the glossary block, before `RECENT TURNS:`, each line
+  `- {slug}: {text}`. After the mandatory text and the glossary, want lines are added whole while they fit, then
+  preference lines, then the recent turns as today; the first line that does not fit ends both blocks. A block
+  with no line is left out with its header. The three rule lines follow rule 10, all three whenever either block
+  is present (operator, 2026-12-04); the player-agency rule and the rules after it move down.
 - [ ] **Step 2: Engine.** `TurnEngine` builds the lines with `SceneWants.build` from the entries it already loads
   for the turn (Task 2) and passes them to `planTurn`.
 - [ ] **Step 3: README and ledger.** README: what a lorebook entry is, what a brain round does and how to run and

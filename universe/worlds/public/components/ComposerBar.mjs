@@ -1,3 +1,5 @@
+import { ErrorText } from './ErrorText.mjs';
+
 export class ComposerBar {
   static BeatKind = Object.freeze({
     Player: 'player',
@@ -345,7 +347,7 @@ export class ComposerBar {
         this.#cachedPreview = null;
         const errorStatus = this.#documentRef.createElement(ComposerBar.#Tag.Div);
         errorStatus.className = ComposerBar.#Class.PreviewStatus;
-        errorStatus.textContent = previewError instanceof Error ? previewError.message : String(previewError);
+        errorStatus.textContent = ErrorText.of(previewError);
         this.#previewEl.replaceChildren(errorStatus);
         this.#previewEl.className = `${ComposerBar.#Class.Preview} ${ComposerBar.#Class.IsDanger}`;
         this.#previewButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.True);

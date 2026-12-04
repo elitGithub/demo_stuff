@@ -1,3 +1,5 @@
+import { ErrorText } from './ErrorText.mjs';
+
 export class GlossaryTab {
   static #Empty = '';
   static #CommaSeparator = ',';
@@ -606,7 +608,7 @@ export class GlossaryTab {
             if (version !== this.#campaignVersion) {
               return;
             }
-            this.#generateError = genError instanceof Error ? genError.message : String(genError);
+            this.#generateError = ErrorText.of(genError);
           } finally {
             if (version === this.#campaignVersion) {
               this.#generating = false;
@@ -684,7 +686,7 @@ export class GlossaryTab {
                   if (version !== this.#campaignVersion) {
                     return;
                   }
-                  this.#generateError = addError instanceof Error ? addError.message : String(addError);
+                  this.#generateError = ErrorText.of(addError);
                 } finally {
                   if (version === this.#campaignVersion) {
                     this.#previewBusyIndex = null;
@@ -743,7 +745,7 @@ export class GlossaryTab {
                 if (version !== this.#campaignVersion) {
                   return;
                 }
-                this.#generateError = addAllError instanceof Error ? addAllError.message : String(addAllError);
+                this.#generateError = ErrorText.of(addAllError);
               } finally {
                 if (version === this.#campaignVersion) {
                   this.#previewAddingAll = false;
@@ -804,7 +806,7 @@ export class GlossaryTab {
               if (version !== this.#campaignVersion) {
                 return;
               }
-              this.#addError = saveError instanceof Error ? saveError.message : String(saveError);
+              this.#addError = ErrorText.of(saveError);
               returnFocusId = GlossaryTab.#Ids.AddTerm;
             } finally {
               if (version === this.#campaignVersion) {
@@ -881,7 +883,7 @@ export class GlossaryTab {
                   if (version !== this.#campaignVersion) {
                     return;
                   }
-                  this.#editError = saveError instanceof Error ? saveError.message : String(saveError);
+                  this.#editError = ErrorText.of(saveError);
                   returnFocusId = `${GlossaryTab.#Ids.EditTermPrefix}${entry.id}`;
                 } finally {
                   if (version === this.#campaignVersion) {
@@ -967,7 +969,7 @@ export class GlossaryTab {
                 if (version !== this.#campaignVersion) {
                   return;
                 }
-                this.#error = loadError instanceof Error ? loadError.message : String(loadError);
+                this.#error = ErrorText.of(loadError);
               } finally {
                 if (version === this.#campaignVersion) {
                   this.#loadingMore = false;
@@ -1006,7 +1008,7 @@ export class GlossaryTab {
       if (version !== this.#campaignVersion) {
         return;
       }
-      this.#error = searchError instanceof Error ? searchError.message : String(searchError);
+      this.#error = ErrorText.of(searchError);
     } finally {
       if (version === this.#campaignVersion) {
         this.#loading = false;

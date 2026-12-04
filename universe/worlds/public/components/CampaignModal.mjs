@@ -1,3 +1,4 @@
+import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 
 export class CampaignModal {
@@ -649,7 +650,7 @@ export class CampaignModal {
       } catch (saveError) {
         if (this.#state === state) {
           state.busy = false;
-          state.errorMessage = saveError instanceof Error ? saveError.message : String(saveError);
+          state.errorMessage = ErrorText.of(saveError);
           this.#renderKeepingFocus();
         }
       }

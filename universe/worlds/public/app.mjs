@@ -5,6 +5,7 @@ import { CharacterModal } from './components/CharacterModal.mjs';
 import { ChatView } from './components/ChatView.mjs';
 import { ComposerBar } from './components/ComposerBar.mjs';
 import { ConfirmModal } from './components/ConfirmModal.mjs';
+import { ErrorText } from './components/ErrorText.mjs';
 import { InspectorDrawer } from './components/InspectorDrawer.mjs';
 
 export class WorldsApp {
@@ -337,7 +338,7 @@ export class WorldsApp {
           this.#chatView.prependTurnsPage(page);
         } catch (loadError) {
           this.#chatView.setLoadingEarlier(false);
-          this.#setGlobalBanner(WorldsApp.#errorText(loadError), 'danger');
+          this.#setGlobalBanner(ErrorText.of(loadError), 'danger');
         }
       },
       onRegenerate: async () => {
@@ -360,7 +361,7 @@ export class WorldsApp {
           try {
             await this.#refreshMemory(campaignId);
           } catch (refreshError) {
-            this.#setGlobalBanner(WorldsApp.#errorText(refreshError), 'warning');
+            this.#setGlobalBanner(ErrorText.of(refreshError), 'warning');
           }
           this.#requestBrainRefresh(campaignId);
         }
@@ -392,7 +393,7 @@ export class WorldsApp {
                     this.#refreshMemory(campaignId),
                   ]);
                 } catch (refreshError) {
-                  this.#setGlobalBanner(WorldsApp.#errorText(refreshError), 'warning');
+                  this.#setGlobalBanner(ErrorText.of(refreshError), 'warning');
                 }
                 this.#requestBrainRefresh(campaignId);
               }
@@ -467,7 +468,7 @@ export class WorldsApp {
               this.#renderTopBar();
             }
           } catch (tabError) {
-            this.#setGlobalBanner(WorldsApp.#errorText(tabError), 'danger');
+            this.#setGlobalBanner(ErrorText.of(tabError), 'danger');
           }
         },
         onSaveScene: async (scenePatch) => {
@@ -907,7 +908,7 @@ export class WorldsApp {
           } catch (roundError) {
             const isAbort = roundError instanceof Error && roundError.name === WorldsApp.#AbortErrorName;
             if (!isAbort && this.#activeCampaignId === campaignId) {
-              this.#inspectorDrawer.setBrainError(WorldsApp.#errorText(roundError));
+              this.#inspectorDrawer.setBrainError(ErrorText.of(roundError));
             }
           } finally {
             this.#brainRounds.delete(campaignId);
@@ -1097,7 +1098,7 @@ export class WorldsApp {
             }
           } catch (loadError) {
             if (this.#activeCampaignId === campaignId && encSeq === this.#encountersLoadSeq) {
-              this.#inspectorDrawer.setEncountersError(WorldsApp.#errorText(loadError));
+              this.#inspectorDrawer.setEncountersError(ErrorText.of(loadError));
             }
           }
         },
@@ -1191,7 +1192,7 @@ export class WorldsApp {
         this.#campaignsTotal = Number.isInteger(nextPage.total) ? nextPage.total : this.#campaigns.length;
         this.#campaignsNextCursor = nextPage.nextCursor ?? null;
       } catch (loadError) {
-        this.#setGlobalBanner(WorldsApp.#errorText(loadError), 'danger');
+        this.#setGlobalBanner(ErrorText.of(loadError), 'danger');
       } finally {
         this.#loadingMoreCampaigns = false;
         this.#renderTopBar();
@@ -1266,7 +1267,7 @@ export class WorldsApp {
             },
           };
         }
-        this.#setGlobalBanner(WorldsApp.#errorText(syncError), 'danger');
+        this.#setGlobalBanner(ErrorText.of(syncError), 'danger');
       } finally {
         this.#syncSaving = false;
         this.#renderTopBar();
@@ -1301,7 +1302,7 @@ export class WorldsApp {
         this.#inspectorDrawer.setCampaign(null);
       }
     } catch (bootError) {
-      this.#setGlobalBanner(WorldsApp.#errorText(bootError), 'danger');
+      this.#setGlobalBanner(ErrorText.of(bootError), 'danger');
     }
   }
 
@@ -1382,7 +1383,7 @@ export class WorldsApp {
             ? null
             : this.#readBrainCounts(campaignId).catch((countsError) => {
               this.#setGlobalBanner(
-                WorldsApp.#errorText(countsError),
+                ErrorText.of(countsError),
                 WorldsApp.#BannerLevel.Danger,
               );
             }),
@@ -1395,7 +1396,7 @@ export class WorldsApp {
       if (castSeqAtStart === this.#castRequestSeq) {
         this.#inspectorDrawer.setSceneCastFailed();
       }
-      this.#setGlobalBanner(WorldsApp.#errorText(loadError), 'danger');
+      this.#setGlobalBanner(ErrorText.of(loadError), 'danger');
     }
   }
 
@@ -1608,7 +1609,7 @@ export class WorldsApp {
       this.#health = await this.#api.getHealth();
       this.#renderTopBar();
     } catch (healthError) {
-      this.#setGlobalBanner(WorldsApp.#errorText(healthError), 'warning');
+      this.#setGlobalBanner(ErrorText.of(healthError), 'warning');
     }
   }
 
@@ -1646,7 +1647,7 @@ export class WorldsApp {
       if (requestSeq !== this.#modelLoadSeq || controller.signal.aborted) {
         return;
       }
-      const message = WorldsApp.#errorText(loadError);
+      const message = ErrorText.of(loadError);
       this.#modelCatalogLoading = false;
       this.#modelCatalogError = message;
       this.#inspectorDrawer.setModelCatalogError(message);
@@ -1829,7 +1830,7 @@ export class WorldsApp {
         await this.#readBrainCounts(campaignId);
       } catch (countsError) {
         this.#setGlobalBanner(
-          WorldsApp.#errorText(countsError),
+          ErrorText.of(countsError),
           WorldsApp.#BannerLevel.Warning,
         );
       }
@@ -1868,7 +1869,7 @@ export class WorldsApp {
     } catch (refreshError) {
       if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
         this.#inspectorDrawer.setBrainError(
-          WorldsApp.#errorText(refreshError),
+          ErrorText.of(refreshError),
         );
       }
     } finally {
@@ -1914,14 +1915,6 @@ export class WorldsApp {
         throw countsError;
       }
     }
-  }
-
-  /**
-   * @param {unknown} error
-   * @returns {string}
-   */
-  static #errorText(error) {
-    return error instanceof Error ? error.message : String(error);
   }
 
   /**
@@ -1973,7 +1966,7 @@ export class WorldsApp {
       showPage(page);
     } catch (moreError) {
       if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
-        this.#inspectorDrawer.setBrainError(WorldsApp.#errorText(moreError));
+        this.#inspectorDrawer.setBrainError(ErrorText.of(moreError));
       }
     }
   }
@@ -2029,7 +2022,7 @@ export class WorldsApp {
       this.#inspectorDrawer.setBrainReviewPage(reviewPage, { append: false });
     } catch (loadError) {
       if (this.#activeCampaignId === campaignId && this.#brainListSeq === listSeq) {
-        this.#inspectorDrawer.setBrainError(WorldsApp.#errorText(loadError));
+        this.#inspectorDrawer.setBrainError(ErrorText.of(loadError));
       }
     }
   }
@@ -2065,7 +2058,7 @@ export class WorldsApp {
         glossarySeq === this.#glossaryLoadSeq &&
         (loadSeq === null || loadSeq === this.#campaignLoadSeq)
       ) {
-        this.#inspectorDrawer.setGlossaryError(WorldsApp.#errorText(loadError));
+        this.#inspectorDrawer.setGlossaryError(ErrorText.of(loadError));
       }
     }
   }
@@ -2122,7 +2115,7 @@ export class WorldsApp {
       this.#syncComposerSuggestions();
     } catch (loadError) {
       if (!isStaleEncounterLoad()) {
-        this.#inspectorDrawer.setEncountersError(WorldsApp.#errorText(loadError));
+        this.#inspectorDrawer.setEncountersError(ErrorText.of(loadError));
       }
     }
   }
@@ -2350,7 +2343,7 @@ export class WorldsApp {
         );
       } else {
         this.#composerBar.setAlert(
-          WorldsApp.#errorText(turnError),
+          ErrorText.of(turnError),
           { level: 'error' },
         );
       }

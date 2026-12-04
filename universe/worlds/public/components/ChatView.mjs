@@ -1,4 +1,5 @@
 import { BeatTextFormatter } from './BeatTextFormatter.mjs';
+import { ErrorText } from './ErrorText.mjs';
 
 export class ChatView {
   static #NarratorType = 'narrator';
@@ -568,7 +569,7 @@ export class ChatView {
               beatId: this.#editingBeatId,
             });
           } catch (saveError) {
-            this.#editError = saveError instanceof Error ? saveError.message : String(saveError);
+            this.#editError = ErrorText.of(saveError);
           } finally {
             if (this.#savingEdit) {
               this.#savingEdit = false;

@@ -1,3 +1,5 @@
+import { ErrorText } from './ErrorText.mjs';
+
 export class ConfirmModal {
   #modalRoot;
   #documentRef;
@@ -171,7 +173,7 @@ export class ConfirmModal {
       } catch (confirmError) {
         if (this.#activeState === state) {
           state.busy = false;
-          state.errorMessage = confirmError instanceof Error ? confirmError.message : String(confirmError);
+          state.errorMessage = ErrorText.of(confirmError);
           this.#render();
         }
       }

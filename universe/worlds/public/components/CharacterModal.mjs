@@ -1,3 +1,4 @@
+import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { LorebookSection } from './LorebookSection.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
@@ -821,7 +822,7 @@ export class CharacterModal {
       } catch (saveError) {
         if (this.#state === state) {
           state.busy = false;
-          state.errorMessage = saveError instanceof Error ? saveError.message : String(saveError);
+          state.errorMessage = ErrorText.of(saveError);
           this.#render();
         }
       }

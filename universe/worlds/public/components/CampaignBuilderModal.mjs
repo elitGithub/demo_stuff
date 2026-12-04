@@ -1,4 +1,5 @@
 import { ConfirmModal } from './ConfirmModal.mjs';
+import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 
 export class CampaignBuilderModal {
@@ -1141,7 +1142,7 @@ export class CampaignBuilderModal {
         return;
       }
       state.busyAction = null;
-      state.errorMessage = taskError instanceof Error ? taskError.message : String(taskError);
+      state.errorMessage = ErrorText.of(taskError);
       this.#keepRender(returnFocusId);
     }
   }

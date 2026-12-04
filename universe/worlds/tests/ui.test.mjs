@@ -1294,6 +1294,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/ComposerBar.mjs',
       'components/ConfirmModal.mjs',
       'components/EncountersTab.mjs',
+      'components/ErrorText.mjs',
       'components/FocusKeeper.mjs',
       'components/GlossaryTab.mjs',
       'components/InspectorDrawer.mjs',

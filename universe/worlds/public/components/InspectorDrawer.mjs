@@ -1,5 +1,6 @@
 import { BrainTab } from './BrainTab.mjs';
 import { EncountersTab } from './EncountersTab.mjs';
+import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
@@ -1075,7 +1076,7 @@ export class InspectorDrawer {
               sceneType: this.#sceneDraft.sceneType,
             });
           } catch (saveError) {
-            this.#sceneError = saveError instanceof Error ? saveError.message : String(saveError);
+            this.#sceneError = ErrorText.of(saveError);
           } finally {
             this.#sceneSaving = false;
             this.render();
@@ -1172,7 +1173,7 @@ export class InspectorDrawer {
             await this.#callbacks.onSetPinnedStyle(nextPinnedStyle);
           } catch (pinError) {
             if (this.#sceneStyleRequestSeq === requestSeq) {
-              this.#sceneError = pinError instanceof Error ? pinError.message : String(pinError);
+              this.#sceneError = ErrorText.of(pinError);
             }
           } finally {
             if (this.#sceneStyleRequestSeq !== requestSeq) {
@@ -1340,7 +1341,7 @@ export class InspectorDrawer {
                   await this.#callbacks.onSetPresence(character.id, modeOpt.value);
                 } catch (presenceError) {
                   if (requestSeq === this.#presenceRequestSeq) {
-                    this.#sceneError = presenceError instanceof Error ? presenceError.message : String(presenceError);
+                    this.#sceneError = ErrorText.of(presenceError);
                   }
                 } finally {
                   if (requestSeq === this.#presenceRequestSeq) {
@@ -1414,7 +1415,7 @@ export class InspectorDrawer {
                   await this.#callbacks.onRemoveWalkOn(walkOnName);
                 } catch (walkOnError) {
                   if (requestSeq === this.#walkOnRequestSeq) {
-                    this.#sceneError = walkOnError instanceof Error ? walkOnError.message : String(walkOnError);
+                    this.#sceneError = ErrorText.of(walkOnError);
                   }
                 } finally {
                   if (requestSeq === this.#walkOnRequestSeq) {
@@ -1468,7 +1469,7 @@ export class InspectorDrawer {
             }
           } catch (walkOnError) {
             if (requestSeq === this.#walkOnRequestSeq) {
-              this.#sceneError = walkOnError instanceof Error ? walkOnError.message : String(walkOnError);
+              this.#sceneError = ErrorText.of(walkOnError);
             }
           } finally {
             if (requestSeq === this.#walkOnRequestSeq) {
@@ -1563,7 +1564,7 @@ export class InspectorDrawer {
             if (requestSeq === this.#castRequestSeq) {
               this.#castData.includeArchived = previousIncludeArchived;
               this.#castData.loadingMore = false;
-              this.#castData.error = loadError instanceof Error ? loadError.message : String(loadError);
+              this.#castData.error = ErrorText.of(loadError);
               this.#renderKeepingFocus(InspectorDrawer.#CastArchiveCheckId);
             }
           }
@@ -1712,7 +1713,7 @@ export class InspectorDrawer {
                   failed = true;
                   this.#castData.editFailure = {
                     characterId: character.id,
-                    message: openError instanceof Error ? openError.message : String(openError),
+                    message: ErrorText.of(openError),
                   };
                 } finally {
                   this.#castData.openingCharId = null;
@@ -1739,7 +1740,7 @@ export class InspectorDrawer {
                 try {
                   await this.#callbacks.onToggleArchiveCharacter(character);
                 } catch (archiveError) {
-                  this.#castData.error = archiveError instanceof Error ? archiveError.message : String(archiveError);
+                  this.#castData.error = ErrorText.of(archiveError);
                 } finally {
                   this.#castData.busyCharId = null;
                   this.render();
@@ -1790,7 +1791,7 @@ export class InspectorDrawer {
               } catch (loadError) {
                 if (requestSeq === this.#castRequestSeq) {
                   this.#castData.loadingMore = false;
-                  this.#castData.error = loadError instanceof Error ? loadError.message : String(loadError);
+                  this.#castData.error = ErrorText.of(loadError);
                   this.#renderKeepingFocus();
                 }
               }
@@ -1838,7 +1839,7 @@ export class InspectorDrawer {
             try {
               await this.#callbacks.onUpdateMemory();
             } catch (memError) {
-              this.#memoryData.error = memError instanceof Error ? memError.message : String(memError);
+              this.#memoryData.error = ErrorText.of(memError);
             } finally {
               this.#memoryData.updating = false;
               this.render();
@@ -2049,7 +2050,7 @@ export class InspectorDrawer {
               try {
                 this.#memoryData.tellPreview = await this.#callbacks.onTellPreview(this.#memoryData.tellInstruction);
               } catch (tellError) {
-                this.#memoryData.tellError = tellError instanceof Error ? tellError.message : String(tellError);
+                this.#memoryData.tellError = ErrorText.of(tellError);
               } finally {
                 this.#memoryData.tellWorking = false;
                 this.render();
@@ -2119,7 +2120,7 @@ export class InspectorDrawer {
                   this.#memoryData.tellPreview = null;
                   this.#memoryData.tellInstruction = '';
                 } catch (commitError) {
-                  this.#memoryData.tellError = commitError instanceof Error ? commitError.message : String(commitError);
+                  this.#memoryData.tellError = ErrorText.of(commitError);
                 } finally {
                   this.#memoryData.tellCommitting = false;
                   this.render();
@@ -2158,7 +2159,7 @@ export class InspectorDrawer {
                 this.#memoryData.museError = 'No open threads available for Muse.';
               }
             } catch (museError) {
-              this.#memoryData.museError = museError instanceof Error ? museError.message : String(museError);
+              this.#memoryData.museError = ErrorText.of(museError);
             } finally {
               this.#memoryData.museLoading = false;
               this.render();
@@ -2209,7 +2210,7 @@ export class InspectorDrawer {
                     this.#memoryData.museError = 'No more open threads available.';
                   }
                 } catch (museError) {
-                  this.#memoryData.museError = museError instanceof Error ? museError.message : String(museError);
+                  this.#memoryData.museError = ErrorText.of(museError);
                 } finally {
                   this.#memoryData.museLoading = false;
                   this.render();
@@ -2333,7 +2334,7 @@ export class InspectorDrawer {
                   try {
                     await this.#callbacks.onResolveFinding(finding.id, { action: 'dismissed' });
                   } catch (resolveError) {
-                    this.#findingsData.error = resolveError instanceof Error ? resolveError.message : String(resolveError);
+                    this.#findingsData.error = ErrorText.of(resolveError);
                   } finally {
                     this.#findingsData.resolvingId = null;
                     this.render();
@@ -2356,7 +2357,7 @@ export class InspectorDrawer {
                   try {
                     await this.#callbacks.onResolveFinding(finding.id, { action: 'told' });
                   } catch (resolveError) {
-                    this.#findingsData.error = resolveError instanceof Error ? resolveError.message : String(resolveError);
+                    this.#findingsData.error = ErrorText.of(resolveError);
                   } finally {
                     this.#findingsData.resolvingId = null;
                     this.render();
@@ -2383,7 +2384,7 @@ export class InspectorDrawer {
                     });
                     this.#findingsData.replacements.delete(finding.id);
                   } catch (resolveError) {
-                    this.#findingsData.error = resolveError instanceof Error ? resolveError.message : String(resolveError);
+                    this.#findingsData.error = ErrorText.of(resolveError);
                   } finally {
                     this.#findingsData.resolvingId = null;
                     this.render();
@@ -2412,7 +2413,7 @@ export class InspectorDrawer {
               } catch (loadError) {
                 if (switchSeq === this.#castRequestSeq) {
                   this.#findingsData.loadingMore = false;
-                  this.#findingsData.error = loadError instanceof Error ? loadError.message : String(loadError);
+                  this.#findingsData.error = ErrorText.of(loadError);
                   this.render();
                 }
               }
@@ -2464,7 +2465,7 @@ export class InspectorDrawer {
               } catch (loadError) {
                 if (switchSeq === this.#castRequestSeq) {
                   this.#findingsData.rulingsLoadingMore = false;
-                  this.#findingsData.error = loadError instanceof Error ? loadError.message : String(loadError);
+                  this.#findingsData.error = ErrorText.of(loadError);
                   this.render();
                 }
               }
@@ -2797,7 +2798,7 @@ export class InspectorDrawer {
                 await this.#callbacks.onSaveSettings({ openRouterApiKey: null }, { replaceWarnings: false });
                 this.#settingsData.success = 'Saved key override cleared.';
               } catch (clearError) {
-                this.#settingsData.error = clearError instanceof Error ? clearError.message : String(clearError);
+                this.#settingsData.error = ErrorText.of(clearError);
               } finally {
                 this.#settingsData.clearingKey = false;
                 this.render();
@@ -2943,7 +2944,7 @@ export class InspectorDrawer {
             await this.#callbacks.onSaveSettings(patch);
             this.#settingsData.success = 'Settings saved.';
           } catch (saveError) {
-            this.#settingsData.error = saveError instanceof Error ? saveError.message : String(saveError);
+            this.#settingsData.error = ErrorText.of(saveError);
           } finally {
             this.#settingsData.saving = false;
             this.render();
@@ -3036,7 +3037,7 @@ export class InspectorDrawer {
     } catch (memoryError) {
       if (switchSeq === this.#castRequestSeq && busySeq === this.#memoryBusySeq[busyKey]) {
         this.#memoryData[busyKey] = false;
-        this.#memoryData.error = memoryError instanceof Error ? memoryError.message : String(memoryError);
+        this.#memoryData.error = ErrorText.of(memoryError);
         this.render();
       }
     }
@@ -3079,7 +3080,7 @@ export class InspectorDrawer {
     } catch (searchError) {
       if (requestSeq === this.#castRequestSeq) {
         this.#castData.loadingMore = false;
-        this.#castData.error = searchError instanceof Error ? searchError.message : String(searchError);
+        this.#castData.error = ErrorText.of(searchError);
         this.#renderKeepingFocus(InspectorDrawer.#CastSearchInputId);
       }
     }

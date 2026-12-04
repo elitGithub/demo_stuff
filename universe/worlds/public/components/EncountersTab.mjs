@@ -1,3 +1,5 @@
+import { ErrorText } from './ErrorText.mjs';
+
 export class EncountersTab {
   static #Empty = '';
   static #Separator = ' | ';
@@ -671,7 +673,7 @@ export class EncountersTab {
                 if (version !== this.#campaignVersion) {
                   return;
                 }
-                this.#deriveError = deriveError instanceof Error ? deriveError.message : String(deriveError);
+                this.#deriveError = ErrorText.of(deriveError);
               } finally {
                 if (version === this.#campaignVersion) {
                   this.#deriving = false;
@@ -778,7 +780,7 @@ export class EncountersTab {
                 if (version !== this.#campaignVersion) {
                   return;
                 }
-                this.#deriveError = applyError instanceof Error ? applyError.message : String(applyError);
+                this.#deriveError = ErrorText.of(applyError);
               } finally {
                 if (version === this.#campaignVersion) {
                   this.#deriveApplying = false;
@@ -1179,7 +1181,7 @@ export class EncountersTab {
         if (version !== this.#campaignVersion) {
           return;
         }
-        this.#configError = saveError instanceof Error ? saveError.message : String(saveError);
+        this.#configError = ErrorText.of(saveError);
       } finally {
         if (version === this.#campaignVersion) {
           this.#configSaving = false;
@@ -1308,7 +1310,7 @@ export class EncountersTab {
                 if (version !== this.#campaignVersion) {
                   return;
                 }
-                this.#npcGenError = genError instanceof Error ? genError.message : String(genError);
+                this.#npcGenError = ErrorText.of(genError);
               } finally {
                 if (version === this.#campaignVersion) {
                   this.#npcGenerating = false;
@@ -1431,7 +1433,7 @@ export class EncountersTab {
                 if (version !== this.#campaignVersion) {
                   return;
                 }
-                this.#npcGenError = createError instanceof Error ? createError.message : String(createError);
+                this.#npcGenError = ErrorText.of(createError);
               } finally {
                 if (version === this.#campaignVersion) {
                   this.#npcPreviewSaving = false;
@@ -1490,7 +1492,7 @@ export class EncountersTab {
               if (version !== this.#campaignVersion) {
                 return;
               }
-              this.#addError = createError instanceof Error ? createError.message : String(createError);
+              this.#addError = ErrorText.of(createError);
               returnFocusId = `${EncountersTab.#Ids.AddNpcPrefix}${EncountersTab.#FieldKey.Name}`;
             } finally {
               if (version === this.#campaignVersion) {
@@ -1556,7 +1558,7 @@ export class EncountersTab {
                   if (version !== this.#campaignVersion) {
                     return;
                   }
-                  this.#editError = updateError instanceof Error ? updateError.message : String(updateError);
+                  this.#editError = ErrorText.of(updateError);
                   returnFocusId = `${EncountersTab.#Ids.EditNpcPrefix}${npc.id}-${EncountersTab.#FieldKey.Name}`;
                 } finally {
                   if (version === this.#campaignVersion) {
@@ -1733,7 +1735,7 @@ export class EncountersTab {
       if (version !== this.#campaignVersion) {
         return;
       }
-      this.#npcsError = toggleError instanceof Error ? toggleError.message : String(toggleError);
+      this.#npcsError = ErrorText.of(toggleError);
     } finally {
       if (version === this.#campaignVersion) {
         this.#busyNpcId = null;
@@ -1898,7 +1900,7 @@ export class EncountersTab {
               } else {
                 this.#pastNpcs = { ...this.#pastNpcs, loadingMore: false };
               }
-              this.#npcsError = loadError instanceof Error ? loadError.message : String(loadError);
+              this.#npcsError = ErrorText.of(loadError);
               this.#requestRender();
             }
           },

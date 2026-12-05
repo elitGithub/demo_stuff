@@ -1,4 +1,6 @@
+import { PlayerOverrules } from '../engine/PlayerOverrules.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
+import { TagBlock } from '../engine/TagBlock.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
@@ -20,6 +22,7 @@ export const ScribeAnalyzer = Object.freeze({
     Headings: Object.freeze({
       Player: 'PLAYER CHARACTER:',
       Profile: 'PLAYER CHARACTER PROFILE:',
+      Premise: 'CAMPAIGN PREMISE:',
       Subjects: 'SUBJECTS:',
       Ledger: 'LEDGER:',
       Scenes: 'LAST SCENES:',
@@ -182,6 +185,7 @@ export const ScribeAnalyzer = Object.freeze({
       '11. NIGHTS: only nights slept through and stated time skips. Conditions need no tidying: they expire at the next night by themselves.',
       '12. THREADS: something left hanging that the story could pick up later: a threat, a promise, a plan, a mystery, someone due back. A fact, a feeling or something already finished is not a thread. At most two new threads per stretch. Never repeat the open list.',
       '13. Preserve each account and its speaker when sources disagree. Record what the story establishes and leave unknowns open.',
+      `14. When the player's text makes something true that contradicts the CAMPAIGN PREMISE, file it as a rule fact on the world subject, with a statement that starts "${PlayerOverrules.Settings.Prefix}" and says what is now true. A player correction of an earlier story fact is not an overrule.`,
     ]),
 
     NotesPromptLines: Object.freeze([
@@ -492,11 +496,13 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {string} player
    * @param {readonly object[]} stretch
    * @param {string | null} [profile]
+   * @param {string} [premise]
    * @returns {string}
    */
-  input(state, player, stretch, profile = null) {
+  input(state, player, stretch, profile = null, premise = ScribeAnalyzer.Settings.Nothing) {
     const settings = ScribeAnalyzer.Settings;
     const headings = settings.Headings;
+    const trimmedPremise = premise.trim();
     const first = stretch[0].position;
     const last = stretch.at(settings.Last).position;
     const transcript = stretch
@@ -599,9 +605,14 @@ export const ScribeAnalyzer = Object.freeze({
         : 'NEW MESSAGES (' + stretch.map((message) => '#' + message.position).join(', ') + '):';
     const [named, ...known] = ScribeAnalyzer.opening(state, player, chosen, last);
     const profiled = profile === null ? [] : [ScribeAnalyzer.section(headings.Profile, [profile])];
+    const premised =
+      trimmedPremise.length === 0
+        ? TagBlock.Settings.NoLines
+        : [ScribeAnalyzer.section(headings.Premise, [trimmedPremise])];
     return [
       named,
       ...profiled,
+      ...premised,
       ...known,
       ScribeAnalyzer.section(headings.Scenes, scenes),
       ScribeAnalyzer.section(headings.Nights, nights),

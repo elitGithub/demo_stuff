@@ -22,6 +22,7 @@ import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { Narrator } from './Narrator.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
+import { PlayerOverrules } from './PlayerOverrules.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SceneWants } from './SceneWants.mjs';
@@ -984,6 +985,7 @@ export class TurnEngine {
     const directorRuleLines = RuleLines.core(campaign.rules, RuleStage.Director);
     const narratorRuleLines = RuleLines.core(campaign.rules, RuleStage.Narrator);
     const characterRuleLines = RuleLines.core(campaign.rules, RuleStage.Character);
+    const overruleLines = PlayerOverrules.lines(scribeState);
 
     const collectedSpendIds = new Set();
     const planResult = await Director.planTurn({
@@ -1000,6 +1002,7 @@ export class TurnEngine {
       wantLines: sceneWants.wantLines,
       preferenceLines: sceneWants.preferenceLines,
       ruleLines: directorRuleLines,
+      overruleLines,
       encounterNpcs: preEncounterNpcs,
       encounterConfig: campaign.encounterConfig,
       priorSituation,
@@ -1273,6 +1276,7 @@ export class TurnEngine {
           forcedRelation,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
+          overruleLines,
         });
         const soloMandatoryTokens = TurnEngine.#estimateMessagesTokens(narratorBudget, soloMandatoryMessages);
         if (narratorBudget.limitTokens !== null && soloMandatoryTokens > narratorBudget.limitTokens) {
@@ -1343,6 +1347,7 @@ export class TurnEngine {
                 forcedRelation,
                 ruleLines: narratorRuleLines,
                 styleRuleLines: narratorStyleRuleLines,
+                overruleLines,
               })
             : soloMandatoryMessages;
           const glossaryUsedTokens =
@@ -1371,6 +1376,7 @@ export class TurnEngine {
           forcedRelation,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
+          overruleLines,
         });
         const soloHistoryWindow = HistoryWindow.buildMessages({
           turns: priorTurns,
@@ -1396,6 +1402,7 @@ export class TurnEngine {
           forcedRelation,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
+          overruleLines,
         };
       } else {
         const currentSceneTurns = priorTurns.filter((turn) => turn.sceneNumber === nextState.sceneNumber);
@@ -1434,6 +1441,7 @@ export class TurnEngine {
               forcedRelation,
               ruleLines: narratorRuleLines,
               styleRuleLines: narratorStyleRuleLines,
+              overruleLines,
             });
           },
           scribeState,
@@ -1465,6 +1473,7 @@ export class TurnEngine {
           forcedRelation,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
+          overruleLines,
         };
       }
 
@@ -1616,6 +1625,7 @@ export class TurnEngine {
               styleText,
               ruleLines: characterRuleLines,
               styleRuleLines: characterStyleRuleLines,
+              overruleLines,
               playerNote,
               direction: brainDirection,
             });
@@ -1648,6 +1658,7 @@ export class TurnEngine {
           styleText,
           ruleLines: characterRuleLines,
           styleRuleLines: characterStyleRuleLines,
+          overruleLines,
           playerNote,
           direction: brainDirection,
           model: brainModel,

@@ -23,6 +23,7 @@ export const ScribeCategory = Object.freeze({
     Build: 'build',
     Appearance: 'appearance',
     Feature: 'feature',
+    Rule: 'rule',
   }),
 
   Settings: Object.freeze({

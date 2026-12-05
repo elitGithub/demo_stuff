@@ -20,6 +20,7 @@ import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
+import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
 import { ReplyStream } from '../src/engine/ReplyStream.mjs';
 import { ReplyStreamSplitter } from '../src/engine/ReplyStreamSplitter.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
@@ -174,7 +175,7 @@ function buildSseStream(
 }
 
 /**
- * @param {Array<object | ((context: {payload: object, url: string, init: object, callIndex: number}) => Promise<Response> | Response)>} handlers
+ * @param {Array<{usage?: object | ((payload: object) => object)} | ((context: {payload: object, url: string, init: object, callIndex: number}) => Promise<Response> | Response)>} handlers
  * @param {{store?: SqliteStore | null}} [options]
  * @returns {{client: OpenRouterClient, calls: Array<{payload: object, signal: AbortSignal | undefined}>}}
  */
@@ -215,7 +216,9 @@ function createScriptedClient(handlers, { store = null } = {}) {
       return new Response(
         JSON.stringify({
           choices: [{ message: { content: responseText }, finish_reason: entry.finishReason ?? 'stop' }],
-          usage: entry.usage ?? { prompt_tokens: 110, completion_tokens: 35, cost: 0.0011 },
+          usage: typeof entry.usage === 'function'
+            ? entry.usage(payload)
+            : entry.usage ?? { prompt_tokens: 110, completion_tokens: 35, cost: 0.0011 },
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
@@ -4446,30 +4449,30 @@ describe('HistoryWindow.buildMessages', () => {
   });
 });
 
-describe('StorySlice', () => {
-  /**
-   * @param {ReadonlyArray<string>} names
-   * @param {{aliases?: Record<string, readonly string[]>}} [options]
-   * @returns {{log: object, subjects: Record<string, string>}}
-   * @throws {Error}
-   */
-  function createBookWithSubjects(names, { aliases = {} } = {}) {
-    const log = ScribeLogCore.create();
-    let state = ScribeReplay.run(log, []);
-    const subjects = {};
-    for (const name of names) {
-      const synced = ScribeLogCore.syncCharacterSubject(log, state, {
-        subjectId: null,
-        name,
-        aliases: aliases[name] ?? [],
-        kind: ScribeCategory.SubjectKinds.Character,
-      });
-      subjects[name] = synced.subjectId;
-      state = ScribeReplay.run(log, []);
-    }
-    return { log, subjects };
+/**
+ * @param {ReadonlyArray<string>} names
+ * @param {{aliases?: Record<string, readonly string[]>, kinds?: Record<string, string>}} [options]
+ * @returns {{log: object, subjects: Record<string, string>}}
+ * @throws {Error}
+ */
+function createBookWithSubjects(names, { aliases = {}, kinds = {} } = {}) {
+  const log = ScribeLogCore.create();
+  let state = ScribeReplay.run(log, []);
+  const subjects = {};
+  for (const name of names) {
+    const synced = ScribeLogCore.syncCharacterSubject(log, state, {
+      subjectId: null,
+      name,
+      aliases: aliases[name] ?? [],
+      kind: kinds[name] ?? ScribeCategory.SubjectKinds.Character,
+    });
+    subjects[name] = synced.subjectId;
+    state = ScribeReplay.run(log, []);
   }
+  return { log, subjects };
+}
 
+describe('StorySlice', () => {
   /**
    * @param {object} log
    * @param {Array<object>} turns
@@ -10113,6 +10116,15 @@ describe('Narrator', () => {
   });
 });
 
+/**
+ * @param {string} text
+ * @returns {string}
+ * @throws {TypeError}
+ */
+function ruleLineOf(text) {
+  return `${RuleLines.Settings.LinePrefix}${text}`;
+}
+
 describe('RuleLines', () => {
   const RULE_LINES_SUITE = Object.freeze({
     Title: 'Rule title',
@@ -10158,14 +10170,6 @@ describe('RuleLines', () => {
     });
   }
 
-  /**
-   * @param {string} text
-   * @returns {string}
-   */
-  function lineOf(text) {
-    return `${RuleLines.Settings.LinePrefix}${text}`;
-  }
-
   it('keeps the core lines of one stage only: enabled, style-free, in the order given, prefixed', () => {
     const rules = [
       buildRule({ ruleId: RULE_LINES_SUITE.IdAlpha, text: RULE_LINES_SUITE.TextAlpha, position: RULE_LINES_SUITE.PositionThird }),
@@ -10195,11 +10199,11 @@ describe('RuleLines', () => {
       }),
     ];
     const directorLines = RuleLines.core(rules, RuleStage.Director);
-    assert.deepEqual(directorLines, [lineOf(RULE_LINES_SUITE.TextAlpha), lineOf(RULE_LINES_SUITE.TextEpsilon)]);
+    assert.deepEqual(directorLines, [ruleLineOf(RULE_LINES_SUITE.TextAlpha), ruleLineOf(RULE_LINES_SUITE.TextEpsilon)]);
     assert.equal(Object.isFrozen(directorLines), true);
     assert.deepEqual(RuleLines.core(rules, RuleStage.Narrator), [
-      lineOf(RULE_LINES_SUITE.TextGamma),
-      lineOf(RULE_LINES_SUITE.TextEpsilon),
+      ruleLineOf(RULE_LINES_SUITE.TextGamma),
+      ruleLineOf(RULE_LINES_SUITE.TextEpsilon),
     ]);
     assert.deepEqual(RuleLines.core(rules, RuleStage.Character), []);
     assert.deepEqual(RuleLines.core([], RuleStage.Director), []);
@@ -10247,14 +10251,14 @@ describe('RuleLines', () => {
       }),
     ];
     assert.deepEqual(RuleLines.style(rules, RuleStage.Director, SceneStyle.Combat), [
-      lineOf(RULE_LINES_SUITE.TextAlpha),
-      lineOf(RULE_LINES_SUITE.TextZeta),
+      ruleLineOf(RULE_LINES_SUITE.TextAlpha),
+      ruleLineOf(RULE_LINES_SUITE.TextZeta),
     ]);
     assert.deepEqual(RuleLines.style(rules, RuleStage.Narrator, SceneStyle.Combat), [
-      lineOf(RULE_LINES_SUITE.TextBeta),
-      lineOf(RULE_LINES_SUITE.TextZeta),
+      ruleLineOf(RULE_LINES_SUITE.TextBeta),
+      ruleLineOf(RULE_LINES_SUITE.TextZeta),
     ]);
-    assert.deepEqual(RuleLines.style(rules, RuleStage.Director, SceneStyle.Tension), [lineOf(RULE_LINES_SUITE.TextDelta)]);
+    assert.deepEqual(RuleLines.style(rules, RuleStage.Director, SceneStyle.Tension), [ruleLineOf(RULE_LINES_SUITE.TextDelta)]);
     const noneLines = RuleLines.style(rules, RuleStage.Director, SceneStyle.None);
     assert.deepEqual(noneLines, []);
     assert.equal(Object.isFrozen(noneLines), true);
@@ -10285,6 +10289,102 @@ describe('RuleLines', () => {
     assert.throws(() => RuleLines.requireLines(null), TypeError);
     assert.throws(() => RuleLines.requireLines([RULE_LINES_SUITE.LineText, RULE_LINES_SUITE.NotALine]), TypeError);
     assert.throws(() => RuleLines.requireLines([RULE_LINES_SUITE.LineText, null]), TypeError);
+  });
+});
+
+/**
+ * @param {string} body
+ * @returns {string}
+ * @throws {TypeError}
+ */
+function overruleText(body) {
+  return `${PlayerOverrules.Settings.Prefix}${RUN_SUITE.Space}${body}`;
+}
+
+describe('PlayerOverrules', () => {
+  const OVERRULE_LINES_SUITE = Object.freeze({
+    WorldName: 'The Realm',
+    FormerName: 'Old Realm',
+    HeroName: 'Frost',
+    TextOrcs: 'orcs and humans are friendly',
+    TextTolls: 'tolls are abolished',
+    TextGuilds: 'guilds rule the harbor',
+    TextRemoved: 'dragons are tame',
+    TextHidden: 'the king is a ghost',
+    TextCharacter: 'Frost is immortal',
+    TextOtherCategory: 'the realm has a river',
+    TextNoPrefix: 'magic is rare',
+    TextKept: 'winters are mild',
+    PositionFirst: 1,
+    PositionSecond: 2,
+    PositionThird: 3,
+  });
+
+  /**
+   * @returns {{log: object, subjects: Record<string, string>}}
+   * @throws {Error}
+   */
+  function openBook() {
+    return createBookWithSubjects(
+      [OVERRULE_LINES_SUITE.WorldName, OVERRULE_LINES_SUITE.FormerName, OVERRULE_LINES_SUITE.HeroName],
+      { kinds: { [OVERRULE_LINES_SUITE.WorldName]: ScribeCategory.SubjectKinds.World } },
+    );
+  }
+
+  /**
+   * @param {{log: object, subject: string, text: string, hidden?: boolean, position: number}} options
+   * @returns {string}
+   * @throws {Error}
+   */
+  function addRule({ log, subject, text, hidden = false, position }) {
+    return addBookFact(log, { subjectId: subject, category: ScribeCategory.Names.Rule, text, hidden, position });
+  }
+
+  it('lines keeps in-force world rule facts that start with the prefix, in position order', () => {
+    const { log, subjects } = openBook();
+    const world = subjects[OVERRULE_LINES_SUITE.WorldName];
+    const former = subjects[OVERRULE_LINES_SUITE.FormerName];
+    const lowercaseText = `${PlayerOverrules.Settings.Prefix.toLowerCase()}${RUN_SUITE.Space}${OVERRULE_LINES_SUITE.TextTolls}`;
+    addRule({ log, subject: world, text: overruleText(OVERRULE_LINES_SUITE.TextOrcs), position: OVERRULE_LINES_SUITE.PositionThird });
+    addRule({ log, subject: world, text: lowercaseText, position: OVERRULE_LINES_SUITE.PositionFirst });
+    addRule({ log, subject: former, text: overruleText(OVERRULE_LINES_SUITE.TextGuilds), position: OVERRULE_LINES_SUITE.PositionSecond });
+    ScribeLogCore.rule(log, ScribeReplay.run(log, []), { type: ScribeLogCore.Ruling.Merge, from: former, into: world });
+
+    const lines = PlayerOverrules.lines(ScribeReplay.run(log, []));
+
+    assert.deepEqual(lines, [
+      ruleLineOf(lowercaseText),
+      ruleLineOf(overruleText(OVERRULE_LINES_SUITE.TextGuilds)),
+      ruleLineOf(overruleText(OVERRULE_LINES_SUITE.TextOrcs)),
+    ]);
+    assert.equal(Object.isFrozen(lines), true);
+  });
+
+  it('lines drops facts that are not overrules', () => {
+    const { log, subjects } = openBook();
+    const world = subjects[OVERRULE_LINES_SUITE.WorldName];
+    const hero = subjects[OVERRULE_LINES_SUITE.HeroName];
+    const removed = addRule({ log, subject: world, text: overruleText(OVERRULE_LINES_SUITE.TextRemoved), position: OVERRULE_LINES_SUITE.PositionFirst });
+    ScribeLogCore.rule(log, ScribeReplay.run(log, []), { type: ScribeLogCore.Ruling.RemoveFact, fact: removed });
+    addRule({ log, subject: world, text: overruleText(OVERRULE_LINES_SUITE.TextHidden), hidden: true, position: OVERRULE_LINES_SUITE.PositionFirst });
+    addRule({ log, subject: hero, text: overruleText(OVERRULE_LINES_SUITE.TextCharacter), position: OVERRULE_LINES_SUITE.PositionFirst });
+    addBookFact(log, {
+      subjectId: world,
+      category: ScribeCategory.Names.Feature,
+      text: overruleText(OVERRULE_LINES_SUITE.TextOtherCategory),
+      position: OVERRULE_LINES_SUITE.PositionFirst,
+    });
+    addRule({ log, subject: world, text: OVERRULE_LINES_SUITE.TextNoPrefix, position: OVERRULE_LINES_SUITE.PositionFirst });
+    addRule({ log, subject: world, text: overruleText(OVERRULE_LINES_SUITE.TextKept), position: OVERRULE_LINES_SUITE.PositionFirst });
+
+    assert.deepEqual(PlayerOverrules.lines(ScribeReplay.run(log, [])), [ruleLineOf(overruleText(OVERRULE_LINES_SUITE.TextKept))]);
+  });
+
+  it('lines of no state is empty', () => {
+    const lines = PlayerOverrules.lines(null);
+
+    assert.deepEqual(lines, TagBlock.Settings.NoLines);
+    assert.equal(Object.isFrozen(lines), true);
   });
 });
 
@@ -10948,6 +11048,301 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
   function switchRules(world, ruleIds, enabled) {
     world.store.updateCampaign(world.campaign.id, {
       rules: ruleIds.map((ruleId) => ({ ruleId, enabled })),
+    });
+  }
+
+  const RULES_SUITE = Object.freeze({
+    Models: Object.freeze({ director: 'openai/rules-director', composer: 'openai/rules-narrator' }),
+    StageOrder: Object.freeze([RuleStage.Director, RuleStage.Narrator, RuleStage.Character, RuleStage.Character]),
+    DirectorAuthorityIndex: 2,
+    SectionAuthorityIndex: 1,
+    RunsPerWorld: 2,
+    PlayerText: 'Rules check.',
+    NarratorDirective: 'Settle the room.',
+    BeatGoal: 'Answer plainly.',
+    NarrationText: 'Rain taps the shutters.',
+    ReplyText: '*She nods.*',
+    StrictRulesHeading: 'Strict rules:',
+    SceneStylesHeading: 'Scene styles for <style>:',
+    DirectorRuleId: 'D2',
+    NarratorRuleId: 'N4',
+    CharacterRuleId: 'C8',
+    SharedRuleId: 'W1',
+    StyleRuleId: 'T1',
+    LongWord: 'padding ',
+    LongRepeat: 1500,
+    MarginDivisor: 2,
+    HttpOk: 200,
+    TurnsPassed: 2,
+    DirectorOnlyCalls: 1,
+    SkippedCharacters: 1,
+  });
+  const LONG_TEXT = RULES_SUITE.LongWord.repeat(RULES_SUITE.LongRepeat);
+
+  /**
+   * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}}
+   * @throws {Error}
+   */
+  function openRulesWorld() {
+    const world = createWorldFixture({ pedantEnabled: false, models: RULES_SUITE.Models });
+    world.store.updateCampaign(world.campaign.id, {
+      sceneState: { ...world.campaign.sceneState, presentIds: [world.frost.id, world.lize.id, world.collette.id] },
+    });
+    return world;
+  }
+
+  /**
+   * @param {string} ruleId
+   * @param {boolean} enabled
+   * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}}
+   * @throws {Error}
+   */
+  function openLongRuleWorld(ruleId, enabled) {
+    const world = openRulesWorld();
+    world.store.updateCampaign(world.campaign.id, { rules: [{ ruleId, text: LONG_TEXT, enabled }] });
+    return world;
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {ReadonlyArray<{content: string}>} messages
+   * @param {number} charsPerToken
+   * @returns {{tokens: number, budget: object}}
+   * @throws {Error}
+   */
+  function measureMessages(store, messages, charsPerToken) {
+    const budget = RequestBudget.create({
+      contextLength: null,
+      replyReserve: store.getSettings().replyReserve,
+      charsPerToken,
+    });
+    return { tokens: messages.reduce((total, message) => total + budget.estimate(message.content), 0), budget };
+  }
+
+  /**
+   * @param {{store: SqliteStore}} world
+   * @param {{text: string}} entry
+   * @param {Record<string, {tokens: number, budget: object}>} measure
+   * @param {string} key
+   * @returns {(context: {payload: {model: string, messages: ReadonlyArray<{content: string}>}}) => Response}
+   * @throws {Error}
+   */
+  function measuredStream(world, entry, measure, key) {
+    return ({ payload }) => {
+      measure[key] = measureMessages(
+        world.store,
+        payload.messages,
+        RequestBudget.charsPerToken({ store: world.store, model: payload.model }),
+      );
+      return new Response(buildSseStream(entry.text), { status: RULES_SUITE.HttpOk, headers: SSE_HEADERS });
+    };
+  }
+
+  /**
+   * @param {{store: SqliteStore, frost: object, lize: object, collette: object}} world
+   * @param {Record<string, {tokens: number, budget: object}>} measure
+   * @returns {Array<object | Function>}
+   * @throws {Error}
+   */
+  function buildRulesHandlers(world, measure) {
+    const brainEntry = buildBrainStreamEntry({ reply: RULES_SUITE.ReplyText });
+    return [
+      {
+        text: buildTaggedDirectorPlan({
+          presentSlugs: [world.frost.slug, world.lize.slug, world.collette.slug],
+          pacing: Director.Settings.Pacing.GroupBanter,
+          responders: [world.lize, world.collette].map((character) => ({
+            slug: character.slug,
+            beatGoal: RULES_SUITE.BeatGoal,
+            length: Director.Settings.Length.Short,
+          })),
+          narratorDirective: RULES_SUITE.NarratorDirective,
+        }),
+        usage: (payload) => ({
+          ...RUN_SUITE.Http.Usage,
+          prompt_tokens: Math.ceil(
+            payload.messages.reduce((total, message) => total + message.content.length, RUN_SUITE.None) / RequestBudget.StartingCharsPerToken,
+          ),
+        }),
+      },
+      measuredStream(world, buildNarratorStreamEntry(RULES_SUITE.NarrationText), measure, RuleStage.Narrator),
+      measuredStream(world, brainEntry, measure, RuleStage.Character),
+      brainEntry,
+    ];
+  }
+
+  /**
+   * @param {{store: SqliteStore, frost: object, lize: object, collette: object}} world
+   * @param {Array<object | Function>} handlers
+   * @param {Record<string, number | null>} [contextLengths]
+   * @returns {{engine: TurnEngine, calls: Array<{payload: object}>}}
+   * @throws {Error}
+   */
+  function openRulesEngine(world, handlers, contextLengths = {}) {
+    const { client, calls } = createScriptedClient(handlers, { store: world.store });
+    const engine = new TurnEngine({
+      store: world.store,
+      client,
+      scribeService: new ScribeService({ store: world.store }),
+      modelCatalog: createContextCatalog(contextLengths),
+    });
+    return { engine, calls };
+  }
+
+  /**
+   * @param {() => {store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}} openWorld
+   * @param {Record<string, number | null>} contextLengths
+   * @param {(context: {world: object, engine: TurnEngine, calls: Array<{payload: object}>}) => Promise<void>} body
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async function withSizedWorld(openWorld, contextLengths, body) {
+    const world = openWorld();
+    try {
+      const { engine, calls } = openRulesEngine(world, buildRulesHandlers(world, {}), contextLengths);
+      await body({ world, engine, calls });
+    } finally {
+      world.store.close();
+    }
+  }
+
+  /**
+   * @param {() => {store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}} openWorld
+   * @returns {Promise<{director: {tokens: number, budget: object}, narrator: {tokens: number, budget: object}, character: {tokens: number, budget: object}, replyReserve: number}>}
+   * @throws {Error}
+   */
+  async function runPilot(openWorld) {
+    const world = openWorld();
+    try {
+      const measure = {};
+      const { engine, calls } = openRulesEngine(world, buildRulesHandlers(world, measure));
+      await engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText });
+      return {
+        ...measure,
+        [RuleStage.Director]: measureMessages(
+          world.store,
+          calls[0].payload.messages,
+          RequestBudget.StartingCharsPerToken,
+        ),
+        replyReserve: world.store.getSettings().replyReserve,
+      };
+    } finally {
+      world.store.close();
+    }
+  }
+
+  /**
+   * @param {{replyReserve: number}} pilot
+   * @param {{tokens: number, budget: object}} measured
+   * @returns {number}
+   */
+  function sizedContext(pilot, measured) {
+    const marginTokens = Math.floor(measured.budget.estimate(LONG_TEXT) / RULES_SUITE.MarginDivisor);
+    return measured.tokens + pilot.replyReserve + marginTokens;
+  }
+
+  /**
+   * @param {string} label
+   * @param {string} model
+   * @returns {string}
+   */
+  function overflowMessage(label, model) {
+    return `${OVERFLOW_LEAD}${label}${OVERFLOW_MIDDLE}${model}${OVERFLOW_END}`;
+  }
+
+  /**
+   * @param {() => {store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}} openControlWorld
+   * @param {() => {store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}} openLongWorld
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async function expectDirectorOverflow(openControlWorld, openLongWorld) {
+    const pilot = await runPilot(openControlWorld);
+    const contextLengths = { [RULES_SUITE.Models.director]: sizedContext(pilot, pilot[RuleStage.Director]) };
+    await withSizedWorld(openControlWorld, contextLengths, async ({ world, engine, calls }) => {
+      await engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText });
+      assert.equal(calls.length, RULES_SUITE.StageOrder.length);
+    });
+    await withSizedWorld(openLongWorld, contextLengths, async ({ world, engine, calls }) => {
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText }),
+        { message: overflowMessage(RuleStage.label(RuleStage.Director), RULES_SUITE.Models.director) },
+      );
+      assert.equal(calls.length, 0);
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    });
+  }
+
+  /**
+   * @param {() => {store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}} openControlWorld
+   * @param {() => {store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}} openLongWorld
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async function expectNarratorOverflow(openControlWorld, openLongWorld) {
+    const pilot = await runPilot(openControlWorld);
+    const contextLengths = { [RULES_SUITE.Models.composer]: sizedContext(pilot, pilot[RuleStage.Narrator]) };
+    await withSizedWorld(openControlWorld, contextLengths, async ({ world, engine, calls }) => {
+      await engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText });
+      assert.equal(calls.length, RULES_SUITE.StageOrder.length);
+    });
+    await withSizedWorld(openLongWorld, contextLengths, async ({ world, engine, calls }) => {
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText }),
+        { message: overflowMessage(SpeakerType.label(SpeakerType.Narrator), RULES_SUITE.Models.composer) },
+      );
+      assert.equal(calls.length, RULES_SUITE.DirectorOnlyCalls);
+      assert.equal(world.store.listTurns(world.campaign.id).total, 0);
+    });
+  }
+
+  /**
+   * @param {() => {store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}} openControlWorld
+   * @param {() => {store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}} openLongWorld
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async function expectCharacterSkipped(openControlWorld, openLongWorld) {
+    const pilot = await runPilot(openControlWorld);
+    const contextLengths = { [MODEL_MAIN]: sizedContext(pilot, pilot[RuleStage.Character]) };
+    await withSizedWorld(openControlWorld, contextLengths, async ({ world, engine, calls }) => {
+      const controlEvents = [];
+      const controlTurn = await engine.runTurn({
+        campaignId: world.campaign.id,
+        text: RULES_SUITE.PlayerText,
+        emit: (eventItem) => {
+          controlEvents.push(eventItem);
+        },
+      });
+      assert.equal(controlEvents.some((item) => item.event === TurnEngine.Settings.Event.Warning), false);
+      assert.deepEqual(
+        controlTurn.assistantTurn.beats.map((beat) => beat.speakerName),
+        [TurnEngine.Settings.NarratorLabel, world.lize.name, world.collette.name],
+      );
+      assert.equal(calls.length, RULES_SUITE.StageOrder.length);
+    });
+    await withSizedWorld(openLongWorld, contextLengths, async ({ world, engine, calls }) => {
+      const events = [];
+      const committed = await engine.runTurn({
+        campaignId: world.campaign.id,
+        text: RULES_SUITE.PlayerText,
+        emit: (eventItem) => {
+          events.push(eventItem);
+        },
+      });
+      const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
+      assert.equal(warnings.length, RULES_SUITE.SkippedCharacters);
+      assert.equal(warnings[0].data.stage, SpendStage.Mind);
+      assert.equal(
+        warnings[0].data.message,
+        `${world.lize.name}${TurnEngine.Settings.FailedInfix}${overflowMessage(world.lize.name, MODEL_MAIN)}`,
+      );
+      assert.deepEqual(
+        committed.assistantTurn.beats.map((beat) => beat.speakerName),
+        [TurnEngine.Settings.NarratorLabel, world.collette.name],
+      );
+      assert.equal(calls.length, RULES_SUITE.StageOrder.length - RULES_SUITE.SkippedCharacters);
+      assert.equal(world.store.listTurns(world.campaign.id).total, RULES_SUITE.TurnsPassed);
     });
   }
 
@@ -12091,200 +12486,6 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
   });
 
   describe('Campaign rules in every request', () => {
-    const RULES_SUITE = Object.freeze({
-      Models: Object.freeze({ director: 'openai/rules-director', composer: 'openai/rules-narrator' }),
-      StageOrder: Object.freeze([RuleStage.Director, RuleStage.Narrator, RuleStage.Character, RuleStage.Character]),
-      DirectorAuthorityIndex: 2,
-      SectionAuthorityIndex: 1,
-      RunsPerWorld: 2,
-      PlayerText: 'Rules check.',
-      NarratorDirective: 'Settle the room.',
-      BeatGoal: 'Answer plainly.',
-      NarrationText: 'Rain taps the shutters.',
-      ReplyText: '*She nods.*',
-      StrictRulesHeading: 'Strict rules:',
-      SceneStylesHeading: 'Scene styles for <style>:',
-      DirectorRuleId: 'D2',
-      NarratorRuleId: 'N4',
-      CharacterRuleId: 'C8',
-      SharedRuleId: 'W1',
-      StyleRuleId: 'T1',
-      LongWord: 'padding ',
-      LongRepeat: 1500,
-      MarginDivisor: 2,
-      HttpOk: 200,
-      TurnsPassed: 2,
-      DirectorOnlyCalls: 1,
-      SkippedCharacters: 1,
-    });
-    const LONG_TEXT = RULES_SUITE.LongWord.repeat(RULES_SUITE.LongRepeat);
-
-    /**
-     * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}}
-     * @throws {Error}
-     */
-    function openRulesWorld() {
-      const world = createWorldFixture({ pedantEnabled: false, models: RULES_SUITE.Models });
-      world.store.updateCampaign(world.campaign.id, {
-        sceneState: { ...world.campaign.sceneState, presentIds: [world.frost.id, world.lize.id, world.collette.id] },
-      });
-      return world;
-    }
-
-    /**
-     * @param {string} ruleId
-     * @param {boolean} enabled
-     * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}}
-     * @throws {Error}
-     */
-    function openLongRuleWorld(ruleId, enabled) {
-      const world = openRulesWorld();
-      world.store.updateCampaign(world.campaign.id, { rules: [{ ruleId, text: LONG_TEXT, enabled }] });
-      return world;
-    }
-
-    /**
-     * @param {SqliteStore} store
-     * @param {ReadonlyArray<{content: string}>} messages
-     * @param {number} charsPerToken
-     * @returns {{tokens: number, budget: object}}
-     * @throws {Error}
-     */
-    function measureMessages(store, messages, charsPerToken) {
-      const budget = RequestBudget.create({
-        contextLength: null,
-        replyReserve: store.getSettings().replyReserve,
-        charsPerToken,
-      });
-      return { tokens: messages.reduce((total, message) => total + budget.estimate(message.content), 0), budget };
-    }
-
-    /**
-     * @param {{store: SqliteStore}} world
-     * @param {{text: string}} entry
-     * @param {Record<string, {tokens: number, budget: object}>} measure
-     * @param {string} key
-     * @returns {(context: {payload: {model: string, messages: ReadonlyArray<{content: string}>}}) => Response}
-     * @throws {Error}
-     */
-    function measuredStream(world, entry, measure, key) {
-      return ({ payload }) => {
-        measure[key] = measureMessages(
-          world.store,
-          payload.messages,
-          RequestBudget.charsPerToken({ store: world.store, model: payload.model }),
-        );
-        return new Response(buildSseStream(entry.text), { status: RULES_SUITE.HttpOk, headers: SSE_HEADERS });
-      };
-    }
-
-    /**
-     * @param {{store: SqliteStore, frost: object, lize: object, collette: object}} world
-     * @param {Record<string, {tokens: number, budget: object}>} measure
-     * @returns {Array<object | Function>}
-     * @throws {Error}
-     */
-    function buildRulesHandlers(world, measure) {
-      const brainEntry = buildBrainStreamEntry({ reply: RULES_SUITE.ReplyText });
-      return [
-        {
-          text: buildTaggedDirectorPlan({
-            presentSlugs: [world.frost.slug, world.lize.slug, world.collette.slug],
-            pacing: Director.Settings.Pacing.GroupBanter,
-            responders: [world.lize, world.collette].map((character) => ({
-              slug: character.slug,
-              beatGoal: RULES_SUITE.BeatGoal,
-              length: Director.Settings.Length.Short,
-            })),
-            narratorDirective: RULES_SUITE.NarratorDirective,
-          }),
-        },
-        measuredStream(world, buildNarratorStreamEntry(RULES_SUITE.NarrationText), measure, RuleStage.Narrator),
-        measuredStream(world, brainEntry, measure, RuleStage.Character),
-        brainEntry,
-      ];
-    }
-
-    /**
-     * @param {{store: SqliteStore, frost: object, lize: object, collette: object}} world
-     * @param {Array<object | Function>} handlers
-     * @param {Record<string, number | null>} [contextLengths]
-     * @returns {{engine: TurnEngine, calls: Array<{payload: object}>}}
-     * @throws {Error}
-     */
-    function openRulesEngine(world, handlers, contextLengths = {}) {
-      const { client, calls } = createScriptedClient(handlers, { store: world.store });
-      const engine = new TurnEngine({
-        store: world.store,
-        client,
-        scribeService: new ScribeService({ store: world.store }),
-        modelCatalog: createContextCatalog(contextLengths),
-      });
-      return { engine, calls };
-    }
-
-    /**
-     * @param {string} ruleId
-     * @param {boolean} enabled
-     * @param {Record<string, number | null>} contextLengths
-     * @param {(context: {world: object, engine: TurnEngine, calls: Array<{payload: object}>}) => Promise<void>} body
-     * @returns {Promise<void>}
-     * @throws {Error}
-     */
-    async function withLongRuleWorld(ruleId, enabled, contextLengths, body) {
-      const world = openLongRuleWorld(ruleId, enabled);
-      try {
-        const { engine, calls } = openRulesEngine(world, buildRulesHandlers(world, {}), contextLengths);
-        await body({ world, engine, calls });
-      } finally {
-        world.store.close();
-      }
-    }
-
-    /**
-     * @param {string} ruleId
-     * @returns {Promise<{director: {tokens: number, budget: object}, narrator: {tokens: number, budget: object}, character: {tokens: number, budget: object}, replyReserve: number}>}
-     * @throws {Error}
-     */
-    async function runPilot(ruleId) {
-      const world = openLongRuleWorld(ruleId, false);
-      try {
-        const measure = {};
-        const { engine, calls } = openRulesEngine(world, buildRulesHandlers(world, measure));
-        await engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText });
-        return {
-          ...measure,
-          [RuleStage.Director]: measureMessages(
-            world.store,
-            calls[0].payload.messages,
-            RequestBudget.StartingCharsPerToken,
-          ),
-          replyReserve: world.store.getSettings().replyReserve,
-        };
-      } finally {
-        world.store.close();
-      }
-    }
-
-    /**
-     * @param {{replyReserve: number}} pilot
-     * @param {{tokens: number, budget: object}} measured
-     * @returns {number}
-     */
-    function sizedContext(pilot, measured) {
-      const marginTokens = Math.floor(measured.budget.estimate(LONG_TEXT) / RULES_SUITE.MarginDivisor);
-      return measured.tokens + pilot.replyReserve + marginTokens;
-    }
-
-    /**
-     * @param {string} label
-     * @param {string} model
-     * @returns {string}
-     */
-    function overflowMessage(label, model) {
-      return `${OVERFLOW_LEAD}${label}${OVERFLOW_MIDDLE}${model}${OVERFLOW_END}`;
-    }
-
     /**
      * @param {Array<{payload: {messages: ReadonlyArray<{content: string}>}}>} calls
      * @param {boolean} hasRules
@@ -12405,81 +12606,172 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     });
 
     it('fails the turn before any call when a switched-on Director rule makes the mandatory request too big', async () => {
-      const pilot = await runPilot(RULES_SUITE.DirectorRuleId);
-      const contextLengths = { [RULES_SUITE.Models.director]: sizedContext(pilot, pilot[RuleStage.Director]) };
-      await withLongRuleWorld(RULES_SUITE.DirectorRuleId, false, contextLengths, async ({ world, engine, calls }) => {
-        await engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText });
-        assert.equal(calls.length, RULES_SUITE.StageOrder.length);
-      });
-      await withLongRuleWorld(RULES_SUITE.DirectorRuleId, true, contextLengths, async ({ world, engine, calls }) => {
-        await assert.rejects(
-          () => engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText }),
-          { message: overflowMessage(RuleStage.label(RuleStage.Director), RULES_SUITE.Models.director) },
-        );
-        assert.equal(calls.length, 0);
-        assert.equal(world.store.listTurns(world.campaign.id).total, 0);
-      });
+      await expectDirectorOverflow(
+        () => openLongRuleWorld(RULES_SUITE.DirectorRuleId, false),
+        () => openLongRuleWorld(RULES_SUITE.DirectorRuleId, true),
+      );
     });
 
     it('fails the turn when a switched-on Narrator rule makes the mandatory request too big', async () => {
-      const pilot = await runPilot(RULES_SUITE.NarratorRuleId);
-      const contextLengths = { [RULES_SUITE.Models.composer]: sizedContext(pilot, pilot[RuleStage.Narrator]) };
-      await withLongRuleWorld(RULES_SUITE.NarratorRuleId, false, contextLengths, async ({ world, engine, calls }) => {
-        await engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText });
-        assert.equal(calls.length, RULES_SUITE.StageOrder.length);
-      });
-      await withLongRuleWorld(RULES_SUITE.NarratorRuleId, true, contextLengths, async ({ world, engine, calls }) => {
-        await assert.rejects(
-          () => engine.runTurn({ campaignId: world.campaign.id, text: RULES_SUITE.PlayerText }),
-          { message: overflowMessage(SpeakerType.label(SpeakerType.Narrator), RULES_SUITE.Models.composer) },
-        );
-        assert.equal(calls.length, RULES_SUITE.DirectorOnlyCalls);
-        assert.equal(world.store.listTurns(world.campaign.id).total, 0);
-      });
+      await expectNarratorOverflow(
+        () => openLongRuleWorld(RULES_SUITE.NarratorRuleId, false),
+        () => openLongRuleWorld(RULES_SUITE.NarratorRuleId, true),
+      );
     });
 
     it('skips a character with the existing warning when a switched-on character rule makes her request too big', async () => {
-      const pilot = await runPilot(RULES_SUITE.CharacterRuleId);
-      const contextLengths = { [MODEL_MAIN]: sizedContext(pilot, pilot[RuleStage.Character]) };
-      await withLongRuleWorld(RULES_SUITE.CharacterRuleId, false, contextLengths, async ({ world, engine, calls }) => {
-        const controlEvents = [];
-        const controlTurn = await engine.runTurn({
-          campaignId: world.campaign.id,
-          text: RULES_SUITE.PlayerText,
-          emit: (eventItem) => {
-            controlEvents.push(eventItem);
-          },
+      await expectCharacterSkipped(
+        () => openLongRuleWorld(RULES_SUITE.CharacterRuleId, false),
+        () => openLongRuleWorld(RULES_SUITE.CharacterRuleId, true),
+      );
+    });
+  });
+
+  describe('Player overrules in every request', () => {
+    const OVERRULE_SUITE = Object.freeze({
+      WorldName: 'The Realm',
+      OverruleBody: 'orcs and humans are friendly',
+      PlayerText: 'I look out of the window.',
+      NarratorOnlyDirective: 'Hold the quiet.',
+      NarratorOnlyNarration: 'The room is still.',
+      NoAliases: Object.freeze([]),
+      NoTexts: Object.freeze([]),
+      NarratorOnlyStages: Object.freeze([RuleStage.Director, RuleStage.Narrator]),
+    });
+
+    /**
+     * @param {ReadonlyArray<string>} overruleTexts
+     * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, collette: object, viola: object, mirra: object, kira: object, maya: object}}
+     * @throws {Error}
+     */
+    function openOverruleWorld(overruleTexts) {
+      const world = openRulesWorld();
+      const log = ScribeLogCore.create();
+      for (const character of [world.frost, world.lize, world.viola, world.collette, world.mirra, world.kira, world.maya]) {
+        addBookSubject(log, character);
+      }
+      const worldSubjectId = addBookSubject(
+        log,
+        { scribeSubjectId: null, name: OVERRULE_SUITE.WorldName, aliases: OVERRULE_SUITE.NoAliases },
+        ScribeCategory.SubjectKinds.World,
+      );
+      overruleTexts.forEach((text, index) => {
+        addBookFact(log, {
+          subjectId: worldSubjectId,
+          category: ScribeCategory.Names.Rule,
+          text,
+          position: index,
         });
-        assert.equal(controlEvents.some((item) => item.event === TurnEngine.Settings.Event.Warning), false);
-        assert.deepEqual(
-          controlTurn.assistantTurn.beats.map((beat) => beat.speakerName),
-          [TurnEngine.Settings.NarratorLabel, world.lize.name, world.collette.name],
-        );
-        assert.equal(calls.length, RULES_SUITE.StageOrder.length);
       });
-      await withLongRuleWorld(RULES_SUITE.CharacterRuleId, true, contextLengths, async ({ world, engine, calls }) => {
-        const events = [];
-        const committed = await engine.runTurn({
-          campaignId: world.campaign.id,
-          text: RULES_SUITE.PlayerText,
-          emit: (eventItem) => {
-            events.push(eventItem);
-          },
-        });
-        const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
-        assert.equal(warnings.length, RULES_SUITE.SkippedCharacters);
-        assert.equal(warnings[0].data.stage, SpendStage.Mind);
+      saveBook(world, log);
+      return world;
+    }
+
+    /**
+     * @param {{payload: {messages: ReadonlyArray<{role: string, content: string}>}}} callRecord
+     * @returns {string}
+     */
+    function directorUserText(callRecord) {
+      return callRecord.payload.messages.find((message) => message.role === Director.Settings.RoleUser).content;
+    }
+
+    /**
+     * @param {{store: SqliteStore, campaign: object}} world
+     * @param {{payload: {messages: ReadonlyArray<{role: string, content: string}>}}} callRecord
+     * @param {string} stage
+     * @param {string} line
+     * @returns {void}
+     * @throws {Error}
+     */
+    function assertCarriesOverrule(world, callRecord, stage, line) {
+      if (stage === RuleStage.Director) {
         assert.equal(
-          warnings[0].data.message,
-          `${world.lize.name}${TurnEngine.Settings.FailedInfix}${overflowMessage(world.lize.name, MODEL_MAIN)}`,
+          directorUserText(callRecord).includes(
+            `${world.campaign.premise}${Director.Settings.SectionSeparator}${Director.Settings.PlayerOverrulesHeader}${line}`,
+          ),
+          true,
         );
-        assert.deepEqual(
-          committed.assistantTurn.beats.map((beat) => beat.speakerName),
-          [TurnEngine.Settings.NarratorLabel, world.collette.name],
-        );
-        assert.equal(calls.length, RULES_SUITE.StageOrder.length - RULES_SUITE.SkippedCharacters);
-        assert.equal(world.store.listTurns(world.campaign.id).total, RULES_SUITE.TurnsPassed);
-      });
+        return;
+      }
+      const sectionSettings = stage === RuleStage.Character ? CharacterBrain.Settings : Narrator.Settings;
+      const coreLines = RuleLines.core(world.store.listCampaignRules(world.campaign.id), stage);
+      const expectedBlocks = [
+        TagBlock.wrap(RuleLines.Settings.BlockTag, coreLines),
+        TagBlock.wrap(PlayerOverrules.Settings.BlockTag, [line]),
+      ].join(sectionSettings.SectionSeparator);
+      assert.equal(callRecord.payload.messages[RUN_SUITE.SystemIndex].content.includes(expectedBlocks), true);
+    }
+
+    it('overrules reach every stage on a later turn with nobody present and the world not named', async () => {
+      const overruleTexts = [overruleText(OVERRULE_SUITE.OverruleBody)];
+      const line = ruleLineOf(overruleText(OVERRULE_SUITE.OverruleBody));
+      const world = openOverruleWorld(overruleTexts);
+      try {
+        const { engine, calls } = openRulesEngine(world, [
+          ...buildRulesHandlers(world, {}),
+          ...buildRulesHandlers(world, {}),
+        ]);
+        await engine.runTurn({ campaignId: world.campaign.id, text: OVERRULE_SUITE.PlayerText });
+        await engine.regenerateLastTurn({ campaignId: world.campaign.id });
+        assert.equal(calls.length, RULES_SUITE.StageOrder.length * RULES_SUITE.RunsPerWorld);
+        calls.forEach((callRecord, callIndex) => {
+          const stage = RULES_SUITE.StageOrder[callIndex % RULES_SUITE.StageOrder.length];
+          assertCarriesOverrule(world, callRecord, stage, line);
+        });
+      } finally {
+        world.store.close();
+      }
+
+      const quietWorld = openOverruleWorld(overruleTexts);
+      try {
+        quietWorld.store.updateCampaign(quietWorld.campaign.id, {
+          sceneState: { ...quietWorld.campaign.sceneState, presentIds: [quietWorld.frost.id] },
+        });
+        const { engine, calls } = openRulesEngine(quietWorld, [
+          {
+            text: buildTaggedDirectorPlan({
+              presentSlugs: [quietWorld.frost.slug],
+              pacing: Director.Settings.Pacing.NarratorOnly,
+              narratorDirective: OVERRULE_SUITE.NarratorOnlyDirective,
+            }),
+          },
+          buildNarratorStreamEntry(OVERRULE_SUITE.NarratorOnlyNarration),
+        ]);
+        await engine.runTurn({ campaignId: quietWorld.campaign.id, text: OVERRULE_SUITE.PlayerText });
+        assert.equal(calls.length, OVERRULE_SUITE.NarratorOnlyStages.length);
+        calls.forEach((callRecord, callIndex) => {
+          assertCarriesOverrule(quietWorld, callRecord, OVERRULE_SUITE.NarratorOnlyStages[callIndex], line);
+        });
+      } finally {
+        quietWorld.store.close();
+      }
+    });
+
+    it('no overrule section or block when the book holds none', async () => {
+      const world = openOverruleWorld(OVERRULE_SUITE.NoTexts);
+      try {
+        const { engine, calls } = openRulesEngine(world, buildRulesHandlers(world, {}));
+        await engine.runTurn({ campaignId: world.campaign.id, text: OVERRULE_SUITE.PlayerText });
+        assert.equal(calls.length, RULES_SUITE.StageOrder.length);
+        for (const callRecord of calls) {
+          const promptText = combinedPromptText(callRecord);
+          assert.equal(promptText.includes(Director.Settings.PlayerOverrulesHeader), false);
+          assert.equal(promptText.includes(`<${PlayerOverrules.Settings.BlockTag}>`), false);
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it("a long player overrule counts in every stage's mandatory budget", async () => {
+      const longTexts = [overruleText(LONG_TEXT)];
+      const openers = Object.freeze([
+        () => openOverruleWorld(OVERRULE_SUITE.NoTexts),
+        () => openOverruleWorld(longTexts),
+      ]);
+      await expectDirectorOverflow(...openers);
+      await expectNarratorOverflow(...openers);
+      await expectCharacterSkipped(...openers);
     });
   });
 
@@ -12560,7 +12852,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     it('the end block holds tone, style text and style rules together, before direction', async () => {
       const world = createWorldFixture({ pedantEnabled: false });
       try {
-        const ruleLine = `${RuleLines.Settings.LinePrefix}${CampaignRuleText.of(world.store, world.campaign.id, TONE_SUITE.TensionRuleId)}`;
+        const ruleLine = ruleLineOf(CampaignRuleText.of(world.store, world.campaign.id, TONE_SUITE.TensionRuleId));
         const calls = await runToneTurn(world, SceneStyle.Tension);
         assert.equal(calls.length, TONE_SUITE.RequestCount);
         for (const stage of TONE_SUITE.Stages) {
@@ -14645,36 +14937,38 @@ function archiveAction(holder, pick) {
 /**
  * @param {object} log
  * @param {{scribeSubjectId: string | null, name: string, aliases: ReadonlyArray<string>}} person
+ * @param {string} [kind]
  * @returns {string}
  * @throws {Error}
  */
-function addBookSubject(log, person) {
+function addBookSubject(log, person, kind = ScribeCategory.SubjectKinds.Character) {
   const synced = ScribeLogCore.syncCharacterSubject(log, ScribeReplay.run(log, []), {
     subjectId: person.scribeSubjectId,
     name: person.name,
     aliases: person.aliases,
-    kind: ScribeCategory.SubjectKinds.Character,
+    kind,
   });
   return synced.subjectId;
 }
 
 /**
  * @param {object} log
- * @param {{subjectId: string, category: string, text: string, targetId?: string | null}} fact
- * @returns {void}
+ * @param {{subjectId: string, category: string, text: string, targetId?: string | null, hidden?: boolean, position?: number}} fact
+ * @returns {string}
  * @throws {Error}
  */
-function addBookFact(log, { subjectId, category, text, targetId = null }) {
-  ScribeLogCore.rule(log, ScribeReplay.run(log, []), {
+function addBookFact(log, { subjectId, category, text, targetId = null, hidden = false, position = RUN_SUITE.BookPosition }) {
+  const entry = ScribeLogCore.rule(log, ScribeReplay.run(log, []), {
     type: ScribeLogCore.Ruling.AddFact,
     subject: subjectId,
     category,
     target: targetId,
     text,
-    hidden: false,
+    hidden,
     cite: null,
-    position: RUN_SUITE.BookPosition,
+    position,
   });
+  return entry.operations[RUN_SUITE.First].fact;
 }
 
 /**

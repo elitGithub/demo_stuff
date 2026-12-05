@@ -11,6 +11,7 @@ import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { OpeningTurnParser } from '../src/engine/OpeningTurnParser.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
+import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
@@ -3196,6 +3197,21 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
           assert.equal(systemText.includes(RuleLines.Settings.AuthorityLine), true);
           assert.equal(systemText.includes(directorText), false);
           assert.equal(systemText.includes(narratorText), false);
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('Solo requests carry no overrule block', async () => {
+      const world = createSoloWorld();
+      try {
+        const calls = await runSoloRulesTurn(world);
+        assert.equal(calls.length, SOLO_RULES_SUITE.RequestCount);
+        for (const callRecord of calls) {
+          const promptText = callRecord.payload.messages.map((message) => message.content).join(Director.Settings.LineSeparator);
+          assert.equal(promptText.includes(Director.Settings.PlayerOverrulesHeader), false);
+          assert.equal(promptText.includes(`<${PlayerOverrules.Settings.BlockTag}>`), false);
         }
       } finally {
         world.store.close();

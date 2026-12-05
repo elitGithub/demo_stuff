@@ -1,5 +1,6 @@
 import { HistoryWindow } from '../engine/HistoryWindow.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { StorySlice } from '../engine/StorySlice.mjs';
 import { WitnessFilter } from '../engine/WitnessFilter.mjs';
 import { AbortError } from '../store/AbortError.mjs';
@@ -647,14 +648,15 @@ export class BrainRoundService {
   }
 
   /**
-   * @param {ReadonlyArray<{beats: ReadonlyArray<{speakerName: string, text: string}>}>} witnessedTurns
+   * @param {ReadonlyArray<{role: string, beats: ReadonlyArray<{speakerType: string, speakerName: string, text: string}>}>} witnessedTurns
    * @returns {string}
+   * @throws {TypeError}
    */
   #turnsText(witnessedTurns) {
     const historySettings = HistoryWindow.Settings;
     return witnessedTurns
       .map((turn) => turn.beats
-        .map((beat) => `${beat.speakerName}${historySettings.SpeakerSeparator}${beat.text}`)
+        .map((beat) => SpeakerLabel.line(beat, turn.role, false))
         .join(historySettings.LineSeparator))
       .join(historySettings.LineSeparator);
   }

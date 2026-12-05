@@ -609,6 +609,7 @@ export class ScribeService {
     AbortError.requireSignal(signal);
 
     const loaded = this.loadState(campaignId);
+    const premise = this.#store.getCampaign(campaignId).premise;
     const { log, turns, messages, player } = loaded;
     let state = loaded.state;
     const initialRevision = log.revision;
@@ -827,7 +828,7 @@ export class ScribeService {
         const candidateTurns = unreadTurns.slice(cursor, batchEdge);
         const candidateIds = new Set(candidateTurns.map((turn) => turn.id));
         const candidateMessages = messages.filter((message) => candidateIds.has(message.id));
-        const candidatePrompt = ScribeAnalyzer.input(state, player, candidateMessages, profile);
+        const candidatePrompt = ScribeAnalyzer.input(state, player, candidateMessages, profile, premise);
         const candidateRepairPrompt = buildRepairPrompt(candidatePrompt, analyzerSettings.Nothing);
         if (!budget.fits(systemTokens, candidateRepairPrompt)) {
           if (candidateTurns.length === 1) {

@@ -13,6 +13,7 @@ import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
+import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
 
 export class Director {
@@ -155,6 +156,7 @@ export class Director {
     RecentTurnsHeader: 'RECENT TURNS:\n',
     WantsHeader: 'CHARACTER WANTS:\n',
     PreferencesHeader: 'INTIMATE PREFERENCES:\n',
+    PlayerOverrulesHeader: 'PLAYER OVERRULES:\n',
     SceneWantRules: Object.freeze([
       'CHARACTER WANTS lists what characters in the scene privately want. When it fits the moment, move the scene with one of them: direct its owner to act on it, or direct another character in the scene to notice it and bring it up or call it out. Do not use one every turn, and not the same one turn after turn.',
       'A want is private. Put it into a <direction> as something a character does, shows or notices. Never state it as a fact everyone knows, and never copy a want or a preference into <situation> or <narrator>.',
@@ -279,7 +281,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, wantLines?: ReadonlyArray<{slug: string, text: string}>, preferenceLines?: ReadonlyArray<{slug: string, text: string}>, ruleLines?: ReadonlyArray<string>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, wantLines?: ReadonlyArray<{slug: string, text: string}>, preferenceLines?: ReadonlyArray<{slug: string, text: string}>, ruleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -303,6 +305,7 @@ export class Director {
       wantLines = [],
       preferenceLines = [],
       ruleLines = [],
+      overruleLines = TagBlock.Settings.NoLines,
       encounterNpcs = [],
       encounterConfig = null,
       priorSituation = settings.EmptyText,
@@ -380,6 +383,7 @@ export class Director {
       throw new TypeError('preferenceLines must be an array.');
     }
     RuleLines.requireLines(ruleLines);
+    RuleLines.requireLines(overruleLines);
     if (!Array.isArray(encounterNpcs)) {
       throw new TypeError('encounterNpcs must be an array.');
     }
@@ -828,8 +832,11 @@ export class Director {
       };
       systemPrompt = buildEnsemblePrompt(false);
 
-      const fixedBeforeHistory = [
-        `CAMPAIGN PREMISE:\n${premiseBody}`,
+      const fixedBeforeHistory = [`CAMPAIGN PREMISE:\n${premiseBody}`];
+      if (overruleLines.length > 0) {
+        fixedBeforeHistory.push(`${settings.PlayerOverrulesHeader}${overruleLines.join(settings.LineSeparator)}`);
+      }
+      fixedBeforeHistory.push(
         `CURRENT SCENE STATE (preState):\n${JSON.stringify({
           sceneNumber: preState.sceneNumber,
           day: preState.day,
@@ -844,7 +851,7 @@ export class Director {
         `CAST ROSTER:\n${rosterLines.length > 0 ? rosterLines.join(settings.LineSeparator) : settings.NoneLabel}`,
         `ACTIVE WALK-ONS:\n${preState.activeWalkOns.length > 0 ? preState.activeWalkOns.join(settings.CommaSpaceSeparator) : settings.NoneLabel}`,
         `OPEN THREADS:\n${openThreadTitles.length > 0 ? openThreadTitles.map((title) => `- ${title}`).join(settings.LineSeparator) : settings.NoneLabel}`,
-      ];
+      );
 
       const fixedAfterHistory = [
         `ENCOUNTER ROLL CANDIDATE:\n${JSON.stringify({

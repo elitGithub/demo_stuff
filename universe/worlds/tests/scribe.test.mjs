@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
@@ -6853,7 +6854,7 @@ describe('Budget-aware Scribe batching', () => {
       seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
       importTurnRun({ store, campaign, rowan, mara, firstNumber: 1, count: 45, bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars) });
       const initial = new ScribeService({ store }).loadState(campaign.id);
-      const expectedFirstPrompt = ScribeAnalyzer.input(initial.state, initial.player, initial.messages.slice(0, 20), null);
+      const expectedFirstPrompt = ScribeAnalyzer.input(initial.state, initial.player, initial.messages.slice(0, 20), null, campaign.premise);
 
       const observed = [];
       const { client, calls } = createFakeClient(repeatReply(3, () => {
@@ -6948,7 +6949,7 @@ describe('Budget-aware Scribe batching', () => {
       seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
       importTurnRun({ store, campaign, rowan, mara, firstNumber: 1, count: 4, bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars) });
       const initial = new ScribeService({ store }).loadState(campaign.id);
-      const expectedPrompt = ScribeAnalyzer.input(initial.state, initial.player, initial.messages, null);
+      const expectedPrompt = ScribeAnalyzer.input(initial.state, initial.player, initial.messages, null, campaign.premise);
       const { client, calls } = createFakeClient([factReplyFor(BudgetSuite.KeptTag)]);
       await new ScribeService({ store, client, modelCatalog: createCatalogStub(BudgetSuite.HugeContext) }).updateMemory({
         campaignId: campaign.id,
@@ -7985,7 +7986,7 @@ describe('Scribe fix round: cut-off shapes, state between batches, constants and
       seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
       importTurnRun({ store, campaign, rowan, mara, firstNumber: 1, count: 1, bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars) });
       const initial = new ScribeService({ store }).loadState(campaign.id);
-      const batchPrompt = ScribeAnalyzer.input(initial.state, initial.player, initial.messages, null);
+      const batchPrompt = ScribeAnalyzer.input(initial.state, initial.player, initial.messages, null, campaign.premise);
       const budget = RequestBudget.create({
         contextLength: null,
         replyReserve: BudgetSuite.ReplyReserve,
@@ -8059,8 +8060,8 @@ describe('Scribe repair room and trimming edges', () => {
   it('leaves room for the repair request of a multi-turn batch: three turns are asked one by one and the repair fits', async () => {
     const { store, campaign, loaded } = createRepairFixture({ turnCount: 3, bodyChars: BudgetSuite.TurnChars });
     try {
-      const twoTurnPrompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages.slice(0, 2), null);
-      const oneTurnPrompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages.slice(0, 1), null);
+      const twoTurnPrompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages.slice(0, 2), null, campaign.premise);
+      const oneTurnPrompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages.slice(0, 1), null, campaign.premise);
       const contextLength = contextLengthForChars({
         replyReserve: BudgetSuite.ReplyReserve,
         chars: ScribeAnalyzer.StoryPrompt.length + twoTurnPrompt.length + BudgetSuite.RepairRoomChars,
@@ -8105,7 +8106,7 @@ describe('Scribe repair room and trimming edges', () => {
   it('stops before any call when a single turn fits only without the repair header', async () => {
     const { store, campaign, loaded } = createRepairFixture({ turnCount: 1, bodyChars: BudgetSuite.TurnChars });
     try {
-      const prompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null);
+      const prompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null, campaign.premise);
       const contextLength = contextLengthForChars({
         replyReserve: BudgetSuite.ReplyReserve,
         chars: ScribeAnalyzer.StoryPrompt.length + prompt.length + BudgetSuite.RepairRoomChars,
@@ -8145,6 +8146,7 @@ describe('Scribe repair room and trimming edges', () => {
   it('shortens a trimmed answer that rounding leaves one estimated token over the budget', async () => {
     const { store, campaign, loaded } = createRepairFixture({ turnCount: 1, bodyChars: BudgetSuite.RoundingBodyChars });
     try {
+      store.updateCampaign(campaign.id, { premise: BudgetSuite.Empty });
       store.recordSpend({
         campaignId: campaign.id,
         stage: SpendStage.Scribe,
@@ -8152,7 +8154,7 @@ describe('Scribe repair room and trimming edges', () => {
         promptChars: BudgetSuite.RoundingRatioChars,
         promptTokens: BudgetSuite.RoundingRatioTokens,
       });
-      const prompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null);
+      const prompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null, BudgetSuite.Empty);
       const base = repairPromptFor(prompt, BudgetSuite.Empty);
       const roundingCharsPerToken = BudgetSuite.RoundingRatioChars / BudgetSuite.RoundingRatioTokens;
       const estimator = RequestBudget.create({
@@ -8191,7 +8193,7 @@ describe('Scribe repair room and trimming edges', () => {
   it('never cuts a surrogate pair in half when trimming the invalid answer', async () => {
     const { store, campaign, loaded } = createRepairFixture({ turnCount: 1, bodyChars: BudgetSuite.SmallBodyChars });
     try {
-      const prompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null);
+      const prompt = ScribeAnalyzer.input(loaded.state, loaded.player, loaded.messages, null, campaign.premise);
       const estimator = RequestBudget.create({
         contextLength: null,
         replyReserve: BudgetSuite.ReplyReserve,
@@ -8418,6 +8420,85 @@ describe('Player narration in the Scribe intake', () => {
       promptLines[narratorIndex + NarrationSuite.NextLineOffset],
       NarrationSuite.PlayerNarrationExplained,
     );
+  });
+});
+
+describe('Player overrules in the Scribe', () => {
+  const OverruleSuite = Object.freeze({
+    Quote: '"',
+    BlankPremise: '   ',
+    TurnCount: 1,
+    FirstNumber: 1,
+    OnlyCall: 0,
+    SystemMessage: 0,
+    UserMessage: 1,
+    OnlyLine: 1,
+  });
+
+  /**
+   * @returns {{store: SqliteStore, campaign: object}}
+   * @throws {Error}
+   */
+  function createOverruleFixture() {
+    const { store, campaign, rowan, mara, vesper, corin } = createBudgetCampaign();
+    seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
+    importTurnRun({
+      store,
+      campaign,
+      rowan,
+      mara,
+      firstNumber: OverruleSuite.FirstNumber,
+      count: OverruleSuite.TurnCount,
+      bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+    });
+    return { store, campaign };
+  }
+
+  /**
+   * @param {{store: SqliteStore, campaign: object}} options
+   * @returns {Promise<Array<object>>}
+   * @throws {Error}
+   */
+  async function updateOnce({ store, campaign }) {
+    const { client, calls } = createFakeClient([factReplyFor(BudgetSuite.KeptTag)]);
+    await new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id });
+    return calls;
+  }
+
+  it('the Scribe request carries the campaign premise and the overrule instruction', async () => {
+    const { store, campaign } = createOverruleFixture();
+    try {
+      const calls = await updateOnce({ store, campaign });
+      const headings = ScribeAnalyzer.Settings.Headings;
+      const system = calls[OverruleSuite.OnlyCall].messages[OverruleSuite.SystemMessage].content;
+      const user = calls[OverruleSuite.OnlyCall].messages[OverruleSuite.UserMessage].content;
+      const quotedPrefix = `${OverruleSuite.Quote}${PlayerOverrules.Settings.Prefix}${OverruleSuite.Quote}`;
+      const premiseSection = ScribeAnalyzer.section(headings.Premise, [campaign.premise]);
+
+      assert.equal(system, ScribeAnalyzer.StoryPrompt);
+      assert.equal(
+        system.split(ScribeAnalyzer.Settings.Newline).filter((line) => line.includes(quotedPrefix)).length,
+        OverruleSuite.OnlyLine,
+      );
+      assert.equal(user.includes(premiseSection), true);
+      assert.equal(user.indexOf(headings.Player) < user.indexOf(premiseSection), true);
+      assert.equal(user.indexOf(premiseSection) < user.indexOf(headings.Subjects), true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a blank premise sends no premise section', async () => {
+    const { store, campaign } = createOverruleFixture();
+    try {
+      store.updateCampaign(campaign.id, { premise: OverruleSuite.BlankPremise });
+      const calls = await updateOnce({ store, campaign });
+      const user = calls[OverruleSuite.OnlyCall].messages[OverruleSuite.UserMessage].content;
+
+      assert.equal(user.includes(ScribeAnalyzer.Settings.Headings.Premise), false);
+    } finally {
+      store.close();
+    }
   });
 });
 

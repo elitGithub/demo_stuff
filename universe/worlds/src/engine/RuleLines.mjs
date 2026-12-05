@@ -10,7 +10,7 @@ export class RuleLines {
     BlockTag: 'campaign_rules',
     RulesTypeMessage: 'rules must be an array.',
     RuleTypeMessage: 'rules must hold only CampaignRule instances.',
-    LinesTypeMessage: 'ruleLines must be an array of strings.',
+    LinesTypeMessage: 'Rule lines must be an array of strings.',
   });
 
   /**

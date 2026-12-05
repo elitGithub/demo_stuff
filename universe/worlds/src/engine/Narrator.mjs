@@ -4,6 +4,7 @@ import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
+import { PlayerOverrules } from './PlayerOverrules.mjs';
 import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
@@ -17,6 +18,7 @@ export class Narrator {
       Campaign: 'campaign',
       Rules: 'rules',
       CampaignRules: RuleLines.Settings.BlockTag,
+      PlayerOverrules: PlayerOverrules.Settings.BlockTag,
       Player: 'player',
       SceneState: 'scene_state',
       Glossary: 'glossary',
@@ -54,7 +56,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>}} [options]
    * @returns {ReadonlyArray<Readonly<{role: string, content: string}>>}
    * @throws {TypeError | RangeError}
    */
@@ -80,6 +82,7 @@ export class Narrator {
       forcedRelation = settings.EmptyText,
       ruleLines = [],
       styleRuleLines = [],
+      overruleLines = TagBlock.Settings.NoLines,
     } = options;
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
@@ -87,6 +90,7 @@ export class Narrator {
     }
     RuleLines.requireLines(ruleLines);
     RuleLines.requireLines(styleRuleLines);
+    RuleLines.requireLines(overruleLines);
     CampaignType.label(campaignType);
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError(settings.PlayerNameTypeError);
@@ -194,6 +198,7 @@ export class Narrator {
       );
     }
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
+    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.PlayerOverrules, overruleLines));
     systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
@@ -241,7 +246,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -267,6 +272,7 @@ export class Narrator {
       forcedRelation = settings.EmptyText,
       ruleLines = [],
       styleRuleLines = [],
+      overruleLines = TagBlock.Settings.NoLines,
       model,
       replyReserve,
       client,
@@ -294,6 +300,7 @@ export class Narrator {
       forcedRelation,
       ruleLines,
       styleRuleLines,
+      overruleLines,
     });
 
     const { raw, visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({

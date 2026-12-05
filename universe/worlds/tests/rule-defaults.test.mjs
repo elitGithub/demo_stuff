@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, describe, it } from 'node:test';
+import { CampaignRule } from '../src/store/CampaignRule.mjs';
+import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
+import { RuleStage } from '../src/store/enums/RuleStage.mjs';
+import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
+
+const Suite = Object.freeze({
+  TempPrefix: 'rule-defaults-',
+  FileName: 'rules.json',
+  Encoding: 'utf8',
+  FirstPosition: 1,
+  ExpectedIds: Object.freeze([
+    'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10',
+    'N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9', 'N10', 'N11', 'N12', 'N13', 'N14',
+    'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12',
+    'W1',
+    'T1', 'T2', 'T3', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'B1', 'B2', 'B3', 'B4',
+    'K1', 'K2', 'V1', 'I1', 'I2', 'X1',
+  ]),
+  Texts: Object.freeze({
+    D7: "The plot comes from the characters' and the player's choices, the people present, rolled encounters and the campaign's hooks: no single path the player must take, no stock events (a jealousy scene, nursing someone, accidental contact) as filler.",
+    C3: 'Take initiative from your own goals: raise topics, make plans, test people, act, so the player has something to answer, without deciding anything for the player.',
+    D9: 'When the scene goes quiet or circles, push: a present NPC acts on their wants, or an unused hook comes in as conflict. Leave the player free to answer.',
+    D10: 'In <narrator>, say what the NPCs present want this turn and what they do about it.',
+    N12: 'Take what the player just wrote and build on it: show how the place and the people present answer it.',
+    N13: 'Every reply adds a concrete sensory detail of the current place and a detail of the world (customs, prices, objects, other people) that fits the scene.',
+    N14: 'NPCs present act on their manner and wants without being asked: they offer, demand, haggle, interrupt, refuse, within their limit.',
+    W1: 'What was written beats a word\'s usual picture: "mostly empty" means few people, even in a mall; a sleazy merchant is not a liar unless shown to be.',
+  }),
+  RuleIds: Object.freeze({
+    Plot: 'D7',
+    Initiative: 'C3',
+    Quiet: 'D9',
+    NpcMoves: 'D10',
+    BuildOnPlayer: 'N12',
+    Texture: 'N13',
+    NpcsAct: 'N14',
+    Stereotypes: 'W1',
+    Conflict: 'T1',
+  }),
+  AllStages: Object.freeze(['director', 'narrator', 'character']),
+  ConflictStages: Object.freeze(['narrator', 'character']),
+  ConflictStyle: 'tension',
+  StageLabels: Object.freeze({
+    director: 'Director',
+    narrator: 'Narrator',
+    character: 'Character',
+  }),
+  StyleKey: 'style',
+  RenamedKey: 'mood',
+  Valid: Object.freeze({
+    Id: 'Z1',
+    OtherId: 'Z2',
+    Title: 'A title',
+    Stage: 'narrator',
+    OtherStage: 'character',
+    Style: 'combat',
+    Text: 'A text.',
+    Position: 1,
+  }),
+  Bad: Object.freeze({
+    UnknownStage: 'narration',
+    UnknownStyle: 'dread',
+    NoneStyle: SceneStyle.None,
+    EmptyString: '',
+    Spaces: '   ',
+    NotAString: 7,
+    NotABoolean: 'yes',
+    NotAnInteger: 1.5,
+    Zero: 0,
+    Negative: -1,
+    StagesString: 'narrator',
+    ExtraKey: 'extra',
+    ExtraValue: 'x',
+  }),
+});
+
+const tempDirs = [];
+
+/**
+ * @param {unknown} content
+ * @returns {string}
+ */
+function writeRulesFile(content) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), Suite.TempPrefix));
+  tempDirs.push(directory);
+  const filePath = path.join(directory, Suite.FileName);
+  fs.writeFileSync(filePath, typeof content === 'string' ? content : JSON.stringify(content), Suite.Encoding);
+  return filePath;
+}
+
+/**
+ * @param {Record<string, unknown>} [overrides]
+ * @returns {Record<string, unknown>}
+ */
+function validEntry(overrides = {}) {
+  return {
+    id: Suite.Valid.Id,
+    title: Suite.Valid.Title,
+    stages: [Suite.Valid.Stage],
+    style: null,
+    text: Suite.Valid.Text,
+    ...overrides,
+  };
+}
+
+/**
+ * @param {Record<string, unknown>} [overrides]
+ * @returns {Record<string, unknown>}
+ */
+function validFields(overrides = {}) {
+  return {
+    ruleId: Suite.Valid.Id,
+    title: Suite.Valid.Title,
+    stages: [Suite.Valid.Stage],
+    style: null,
+    text: Suite.Valid.Text,
+    enabled: true,
+    position: Suite.Valid.Position,
+    ...overrides,
+  };
+}
+
+/**
+ * @param {Record<string, unknown>} entry
+ * @param {string} key
+ * @returns {Record<string, unknown>}
+ */
+function withoutKey(entry, key) {
+  const copy = { ...entry };
+  delete copy[key];
+  return copy;
+}
+
+/**
+ * @param {string} id
+ * @returns {CampaignRule}
+ * @throws {Error}
+ */
+function shippedRule(id) {
+  const rule = new RuleDefaults().list().find((candidate) => candidate.ruleId === id);
+  assert.ok(rule);
+  return rule;
+}
+
+after(() => {
+  for (const directory of tempDirs) {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+describe('RuleDefaults shipped file', () => {
+  it('loads the shipped defaults in file order', () => {
+    const list = new RuleDefaults().list();
+
+    assert.deepEqual(
+      list.map((rule) => rule.ruleId),
+      Suite.ExpectedIds,
+    );
+    assert.deepEqual(
+      list.map((rule) => rule.position),
+      Suite.ExpectedIds.map((id, index) => index + Suite.FirstPosition),
+    );
+    assert.ok(list.every((rule) => rule.enabled === true));
+    assert.ok(Object.isFrozen(list));
+    assert.ok(list.every((rule) => Object.isFrozen(rule) && Object.isFrozen(rule.stages)));
+  });
+
+  it('returns the same frozen list on every call', () => {
+    const defaults = new RuleDefaults();
+
+    assert.equal(defaults.list(), defaults.list());
+    assert.throws(() => defaults.list().push(shippedRule(Suite.RuleIds.Plot)), TypeError);
+  });
+
+  it('refuses mutation of a rule and its stages', () => {
+    const rule = shippedRule(Suite.RuleIds.Stereotypes);
+
+    assert.throws(() => rule.stages.push(Suite.Valid.Stage), TypeError);
+    assert.throws(() => {
+      rule.text = Suite.Valid.Text;
+    }, TypeError);
+  });
+
+  it('ships the story-drive texts', () => {
+    for (const [id, text] of Object.entries(Suite.Texts)) {
+      assert.equal(shippedRule(id).text, text);
+    }
+    assert.deepEqual(shippedRule(Suite.RuleIds.Stereotypes).stages, Suite.AllStages);
+    assert.equal(shippedRule(Suite.RuleIds.Conflict).style, Suite.ConflictStyle);
+    assert.deepEqual(shippedRule(Suite.RuleIds.Conflict).stages, Suite.ConflictStages);
+  });
+});
+
+describe('RuleDefaults refuses malformed files', () => {
+  const malformed = Object.freeze([
+    { name: 'root array', content: [validEntry()], errorClass: TypeError },
+    { name: 'missing rules', content: {}, errorClass: TypeError },
+    { name: 'rules not an array', content: { rules: Suite.Bad.StagesString }, errorClass: TypeError },
+    { name: 'empty rules', content: { rules: [] }, errorClass: RangeError },
+    { name: 'entry not an object', content: { rules: [Suite.Bad.ExtraValue] }, errorClass: TypeError },
+    { name: 'duplicate id', content: { rules: [validEntry(), validEntry()] }, errorClass: RangeError },
+    { name: 'unknown stage', content: { rules: [validEntry({ stages: [Suite.Bad.UnknownStage] })] }, errorClass: RangeError },
+    {
+      name: 'duplicate stage',
+      content: { rules: [validEntry({ stages: [Suite.Valid.Stage, Suite.Valid.Stage] })] },
+      errorClass: RangeError,
+    },
+    { name: 'empty stages', content: { rules: [validEntry({ stages: [] })] }, errorClass: RangeError },
+    { name: 'stages as a string', content: { rules: [validEntry({ stages: Suite.Bad.StagesString })] }, errorClass: TypeError },
+    { name: 'unknown style', content: { rules: [validEntry({ style: Suite.Bad.UnknownStyle })] }, errorClass: RangeError },
+    { name: 'style none', content: { rules: [validEntry({ style: Suite.Bad.NoneStyle })] }, errorClass: RangeError },
+    { name: 'style empty string', content: { rules: [validEntry({ style: Suite.Bad.EmptyString })] }, errorClass: RangeError },
+    { name: 'style not a string', content: { rules: [validEntry({ style: Suite.Bad.NotAString })] }, errorClass: TypeError },
+    { name: 'empty text', content: { rules: [validEntry({ text: Suite.Bad.EmptyString })] }, errorClass: RangeError },
+    { name: 'spaces-only id', content: { rules: [validEntry({ id: Suite.Bad.Spaces })] }, errorClass: RangeError },
+    {
+      name: 'extra key',
+      content: { rules: [validEntry({ [Suite.Bad.ExtraKey]: Suite.Bad.ExtraValue })] },
+      errorClass: RangeError,
+    },
+    { name: 'missing key', content: { rules: [withoutKey(validEntry(), Suite.StyleKey)] }, errorClass: RangeError },
+    {
+      name: 'renamed key',
+      content: { rules: [{ ...withoutKey(validEntry(), Suite.StyleKey), [Suite.RenamedKey]: null }] },
+      errorClass: RangeError,
+    },
+    { name: 'non-string title', content: { rules: [validEntry({ title: Suite.Bad.NotAString })] }, errorClass: TypeError },
+    { name: 'non-string stage', content: { rules: [validEntry({ stages: [Suite.Bad.NotAString] })] }, errorClass: TypeError },
+  ]);
+
+  for (const { name, content, errorClass } of malformed) {
+    it(name, () => {
+      const rulesPath = writeRulesFile(content);
+
+      assert.throws(() => new RuleDefaults({ rulesPath }), errorClass);
+    });
+  }
+
+  it('a valid temp file loads', () => {
+    const rulesPath = writeRulesFile({
+      rules: [validEntry(), validEntry({ id: Suite.Valid.OtherId, stages: [Suite.Valid.OtherStage], style: Suite.Valid.Style })],
+    });
+
+    const list = new RuleDefaults({ rulesPath }).list();
+
+    assert.deepEqual(
+      list.map((rule) => rule.ruleId),
+      [Suite.Valid.Id, Suite.Valid.OtherId],
+    );
+  });
+
+  it('refuses a bad options object and a bad path', () => {
+    assert.throws(() => new RuleDefaults(null), TypeError);
+    assert.throws(() => new RuleDefaults({ rulesPath: Suite.Bad.NotAString }), TypeError);
+    assert.throws(() => new RuleDefaults({ rulesPath: Suite.Bad.Spaces }), RangeError);
+  });
+});
+
+describe('CampaignRule', () => {
+  it('builds a frozen rule with a copied stages array', () => {
+    const stages = [Suite.Valid.Stage];
+    const rule = new CampaignRule(validFields({ stages, style: Suite.Valid.Style }));
+
+    stages.push(Suite.Valid.OtherStage);
+
+    assert.deepEqual(rule.stages, [Suite.Valid.Stage]);
+    assert.ok(Object.isFrozen(rule));
+    assert.ok(Object.isFrozen(rule.stages));
+  });
+
+  it('refuses a value of the wrong type with a TypeError', () => {
+    assert.throws(() => new CampaignRule(null), TypeError);
+    assert.throws(() => new CampaignRule(validFields({ ruleId: Suite.Bad.NotAString })), TypeError);
+    assert.throws(() => new CampaignRule(validFields({ stages: Suite.Bad.StagesString })), TypeError);
+    assert.throws(() => new CampaignRule(validFields({ stages: [Suite.Bad.NotAString] })), TypeError);
+    assert.throws(() => new CampaignRule(validFields({ style: Suite.Bad.NotAString })), TypeError);
+    assert.throws(() => new CampaignRule(validFields({ enabled: Suite.Bad.NotABoolean })), TypeError);
+    assert.throws(() => new CampaignRule(validFields({ position: Suite.Bad.NotAnInteger })), TypeError);
+  });
+
+  it('refuses a bad value with a RangeError', () => {
+    assert.throws(() => new CampaignRule(validFields({ title: Suite.Bad.Spaces })), RangeError);
+    assert.throws(() => new CampaignRule(validFields({ stages: [Suite.Bad.UnknownStage] })), RangeError);
+    assert.throws(() => new CampaignRule(validFields({ style: Suite.Bad.UnknownStyle })), RangeError);
+    assert.throws(() => new CampaignRule(validFields({ position: Suite.Bad.Zero })), RangeError);
+    assert.throws(() => new CampaignRule(validFields({ position: Suite.Bad.Negative })), RangeError);
+  });
+});
+
+describe('RuleStage', () => {
+  it('labels the three stages', () => {
+    for (const stage of RuleStage.AllValues) {
+      assert.equal(RuleStage.label(stage), Suite.StageLabels[stage]);
+    }
+    assert.deepEqual(RuleStage.AllValues, Suite.AllStages);
+  });
+
+  it('refuses a value outside the enum', () => {
+    assert.throws(() => RuleStage.label(Suite.Bad.UnknownStage), RangeError);
+  });
+});

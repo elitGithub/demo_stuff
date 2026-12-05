@@ -1,8 +1,10 @@
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { CampaignLines } from './CampaignLines.mjs';
 import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
 import { RuleLines } from './RuleLines.mjs';
+import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
 
 export class CharacterBrain {
@@ -29,8 +31,6 @@ export class CharacterBrain {
       Length: 'length',
     }),
     Label: Object.freeze({
-      Premise: 'Premise',
-      Style: 'Style',
       Personality: 'Personality',
       Traits: 'Traits',
       Habits: 'Habits',
@@ -98,16 +98,6 @@ export class CharacterBrain {
       throw new RangeError(`${fieldName} must be a non-empty string.`);
     }
     return trimmed;
-  }
-
-  /**
-   * @param {string} tagName
-   * @param {ReadonlyArray<string>} lines
-   * @returns {string}
-   */
-  static #wrapTagBlock(tagName, lines) {
-    const settings = CharacterBrain.Settings;
-    return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
   }
 
   /**
@@ -198,7 +188,7 @@ export class CharacterBrain {
     if (scenarioValue.length > 0) {
       identityLines.push(`${settings.Label.RoleInStory}${settings.ColonSeparator}${scenarioValue}`);
     }
-    return identityLines.length > 0 ? CharacterBrain.#wrapTagBlock(settings.Tag.Identity, identityLines) : null;
+    return identityLines.length > 0 ? TagBlock.wrap(settings.Tag.Identity, identityLines) : null;
   }
 
   /**
@@ -269,17 +259,9 @@ export class CharacterBrain {
       ].join(settings.LineSeparator),
     ];
 
-    const premiseText = campaign.premise === undefined ? settings.EmptyText : campaign.premise.trim();
-    const styleNotesText = campaign.styleNotes === undefined ? settings.EmptyText : campaign.styleNotes.trim();
-    const campaignLines = [];
-    if (premiseText.length > 0) {
-      campaignLines.push(`${settings.Label.Premise}${settings.ColonSeparator}${premiseText}`);
-    }
-    if (styleNotesText.length > 0) {
-      campaignLines.push(`${settings.Label.Style}${settings.ColonSeparator}${styleNotesText}`);
-    }
+    const campaignLines = CampaignLines.of(campaign);
     if (campaignLines.length > 0) {
-      systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Campaign, campaignLines));
+      systemSections.push(TagBlock.wrap(settings.Tag.Campaign, campaignLines));
     }
 
     const identityBlock = CharacterBrain.identityBlock(parsedCard);
@@ -289,14 +271,14 @@ export class CharacterBrain {
 
     const lorebookLines = CardEntryRules.requestLines(entries);
     if (lorebookLines.length > 0) {
-      systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Lorebook, lorebookLines));
+      systemSections.push(TagBlock.wrap(settings.Tag.Lorebook, lorebookLines));
     }
 
     const voiceExamples = parsedCard.speechExamples
       .map((example) => example.trim())
       .filter((example) => example.length > 0);
     if (voiceExamples.length > 0) {
-      systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.VoiceExamples, voiceExamples));
+      systemSections.push(TagBlock.wrap(settings.Tag.VoiceExamples, voiceExamples));
     }
 
     const trimmedPlayerName = playerName === null ? settings.EmptyText : playerName.trim();
@@ -318,31 +300,26 @@ export class CharacterBrain {
       nextShapeLine,
     ];
     if (ruleLines.length > 0) {
-      systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.CampaignRules, ruleLines));
+      systemSections.push(TagBlock.wrap(settings.Tag.CampaignRules, ruleLines));
     }
-    systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Rules, rulesLines));
+    systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
     if (trimmedStoryState.length > 0) {
-      const isAlreadyWrapped =
-        TagReader.read(trimmedStoryState, settings.Tag.StoryState).length === 1 &&
-        TagReader.outside(trimmedStoryState, [settings.Tag.StoryState]).length === 0;
-      userSections.push(
-        isAlreadyWrapped ? trimmedStoryState : CharacterBrain.#wrapTagBlock(settings.Tag.StoryState, [trimmedStoryState]),
-      );
+      userSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
     }
     if (trimmedHistory.length > 0) {
-      userSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.History, [trimmedHistory]));
+      userSections.push(TagBlock.wrap(settings.Tag.History, [trimmedHistory]));
     }
     if (trimmedThisTurn.length > 0) {
-      userSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.ThisTurn, [trimmedThisTurn]));
+      userSections.push(TagBlock.wrap(settings.Tag.ThisTurn, [trimmedThisTurn]));
     }
     const portrayalValue = CharacterCard.requestValue(parsedCard.characterNote).trim();
     if (portrayalValue.length > 0) {
-      userSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Portrayal, [portrayalValue]));
+      userSections.push(TagBlock.wrap(settings.Tag.Portrayal, [portrayalValue]));
     }
     if (trimmedStyleText.length > 0) {
-      userSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Style, [trimmedStyleText]));
+      userSections.push(TagBlock.wrap(settings.Tag.Style, [trimmedStyleText]));
     }
     userSections.push(
       `<${settings.Tag.Direction} ${settings.Attr.Reacting}="${trimmedReacting}" ${settings.Attr.Length}="${trimmedLength}">${trimmedBeatGoal}</${settings.Tag.Direction}>`,

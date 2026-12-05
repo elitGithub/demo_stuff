@@ -1,9 +1,11 @@
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
+import { CampaignLines } from './CampaignLines.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
 import { RuleLines } from './RuleLines.mjs';
+import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
 
 export class Narrator {
@@ -22,10 +24,6 @@ export class Narrator {
       Direction: 'direction',
       Narration: 'narration',
     }),
-    Label: Object.freeze({
-      Premise: 'Premise',
-      Style: 'Style',
-    }),
     RoleSystem: 'system',
     RoleUser: 'user',
     RoleAssistant: TurnRole.Assistant,
@@ -33,7 +31,6 @@ export class Narrator {
     EmptyHistoryMessages: Object.freeze([]),
     LineSeparator: '\n',
     SectionSeparator: '\n\n',
-    ColonSeparator: ': ',
     EmptyText: '',
     DefaultPlayerLabel: 'the player character',
     PlayerNameTypeError: 'playerName must be null or a string.',
@@ -81,28 +78,6 @@ export class Narrator {
       !Array.isArray(value) &&
       (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
     );
-  }
-
-  /**
-   * @param {string} tagName
-   * @param {readonly string[]} lines
-   * @returns {string}
-   */
-  static #wrapTagBlock(tagName, lines) {
-    const settings = Narrator.Settings;
-    return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
-  }
-
-  /**
-   * @param {string} tagName
-   * @param {string} trimmedText
-   * @returns {string}
-   */
-  static #wrapIfNeeded(tagName, trimmedText) {
-    const isAlreadyWrapped =
-      TagReader.read(trimmedText, tagName).length === 1 &&
-      TagReader.outside(trimmedText, [tagName]).length === 0;
-    return isAlreadyWrapped ? trimmedText : Narrator.#wrapTagBlock(tagName, [trimmedText]);
   }
 
   /**
@@ -199,24 +174,16 @@ export class Narrator {
       : 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.';
     const systemSections = [[roleLine, RuleLines.Settings.AuthorityLine].join(settings.LineSeparator)];
 
-    const premiseText = campaign.premise === undefined ? settings.EmptyText : campaign.premise.trim();
-    const styleNotesText = campaign.styleNotes === undefined ? settings.EmptyText : campaign.styleNotes.trim();
-    const campaignLines = [];
-    if (premiseText.length > 0) {
-      campaignLines.push(`${settings.Label.Premise}${settings.ColonSeparator}${premiseText}`);
-    }
-    if (styleNotesText.length > 0) {
-      campaignLines.push(`${settings.Label.Style}${settings.ColonSeparator}${styleNotesText}`);
-    }
+    const campaignLines = CampaignLines.of(campaign);
     if (campaignLines.length > 0) {
-      systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Campaign, campaignLines));
+      systemSections.push(TagBlock.wrap(settings.Tag.Campaign, campaignLines));
     }
 
     if (isSolo && trimmedPlayerSummary.length > 0) {
       const playerHeader = trimmedPlayerName.length > 0
         ? `Player character (${playerShort}, controlled by the player):`
         : 'Player character (controlled by the player):';
-      systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Player, [playerHeader, trimmedPlayerSummary]));
+      systemSections.push(TagBlock.wrap(settings.Tag.Player, [playerHeader, trimmedPlayerSummary]));
     }
 
     const rulesLines = isSolo
@@ -255,34 +222,34 @@ export class Narrator {
       );
     }
     if (ruleLines.length > 0) {
-      systemSections.push(Narrator.#wrapTagBlock(settings.Tag.CampaignRules, ruleLines));
+      systemSections.push(TagBlock.wrap(settings.Tag.CampaignRules, ruleLines));
     }
-    systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Rules, rulesLines));
+    systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
     if (isSolo) {
       if (trimmedSceneStateText.length > 0) {
-        userSections.push(Narrator.#wrapTagBlock(settings.Tag.SceneState, [trimmedSceneStateText]));
+        userSections.push(TagBlock.wrap(settings.Tag.SceneState, [trimmedSceneStateText]));
       }
       if (trimmedActiveEncountersText.length > 0) {
-        userSections.push(Narrator.#wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
+        userSections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
       }
       if (trimmedGlossaryText.length > 0) {
-        userSections.push(Narrator.#wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+        userSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
       }
     } else {
       if (trimmedGlossaryText.length > 0) {
-        userSections.push(Narrator.#wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+        userSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
       }
       if (trimmedStoryState.length > 0) {
-        userSections.push(Narrator.#wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
+        userSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
       }
     }
     if (trimmedThisTurn.length > 0) {
-      userSections.push(Narrator.#wrapTagBlock(settings.Tag.ThisTurn, [trimmedThisTurn]));
+      userSections.push(TagBlock.wrap(settings.Tag.ThisTurn, [trimmedThisTurn]));
     }
     if (trimmedStyleText.length > 0) {
-      userSections.push(Narrator.#wrapTagBlock(settings.Tag.Style, [trimmedStyleText]));
+      userSections.push(TagBlock.wrap(settings.Tag.Style, [trimmedStyleText]));
     }
     const directionCue = isSolo
       ? `Write active NPCs' spoken replies, physical reactions, and world consequences; stop where ${playerShort} acts next.`

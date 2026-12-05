@@ -1,4 +1,6 @@
+import { CampaignLines } from '../engine/CampaignLines.mjs';
 import { CharacterBrain } from '../engine/CharacterBrain.mjs';
+import { TagBlock } from '../engine/TagBlock.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
@@ -127,16 +129,6 @@ export class BrainRoundRequest {
   });
 
   /**
-   * @param {string} tagName
-   * @param {ReadonlyArray<string>} lines
-   * @returns {string}
-   */
-  static #wrapTagBlock(tagName, lines) {
-    const settings = BrainRoundRequest.Settings;
-    return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
-  }
-
-  /**
    * @param {{campaign: {premise: string, styleNotes: string}, character: {name: string}, card: import('../store/CharacterCard.mjs').CharacterCard, entries: ReadonlyArray<{id: string, kind: string, aboutName: string | null, text: string, state: string}>, draft: boolean, storyState: string, earlier: ReadonlyArray<{fromSeq: number, toSeq: number, text: string, revised: boolean}>, witnessed: string}} options
    * @returns {Readonly<{messages: readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>], aliases: Map<string, string>}>}
    * @throws {RangeError}
@@ -146,15 +138,7 @@ export class BrainRoundRequest {
     const rule = settings.Rule;
     const name = character.name;
 
-    const premise = campaign.premise.trim();
-    const styleNotes = campaign.styleNotes.trim();
-    const campaignLines = [];
-    if (premise.length > 0) {
-      campaignLines.push(`${CharacterBrain.Settings.Label.Premise}${CharacterBrain.Settings.ColonSeparator}${premise}`);
-    }
-    if (styleNotes.length > 0) {
-      campaignLines.push(`${CharacterBrain.Settings.Label.Style}${CharacterBrain.Settings.ColonSeparator}${styleNotes}`);
-    }
+    const campaignLines = CampaignLines.of(campaign);
 
     const identityBlock = CharacterBrain.identityBlock(card);
 
@@ -183,11 +167,11 @@ export class BrainRoundRequest {
       sourceTags.push(settings.Tag.StoryState);
     }
     if (earlier.length > 0) {
-      userSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Earlier, [earlierParts.join(settings.SectionSeparator)]));
+      userSections.push(TagBlock.wrap(settings.Tag.Earlier, [earlierParts.join(settings.SectionSeparator)]));
       sourceTags.push(settings.Tag.Earlier);
     }
     if (witnessed.length > 0) {
-      userSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Witnessed, [witnessed]));
+      userSections.push(TagBlock.wrap(settings.Tag.Witnessed, [witnessed]));
       sourceTags.push(settings.Tag.Witnessed);
     }
     const blocks = settings.BlockList.format(sourceTags.map((tag) => `<${tag}>`));
@@ -211,18 +195,18 @@ export class BrainRoundRequest {
 
     const systemSections = [settings.intro(name)];
     if (campaignLines.length > 0) {
-      systemSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Campaign, campaignLines));
+      systemSections.push(TagBlock.wrap(settings.Tag.Campaign, campaignLines));
     }
     if (identityBlock !== null) {
       systemSections.push(identityBlock);
     }
     if (intentLines.length > 0) {
-      systemSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.AuthorIntent, intentLines));
+      systemSections.push(TagBlock.wrap(settings.Tag.AuthorIntent, intentLines));
     }
     if (lorebookLines.length > 0) {
-      systemSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Lorebook, lorebookLines));
+      systemSections.push(TagBlock.wrap(settings.Tag.Lorebook, lorebookLines));
     }
-    systemSections.push(BrainRoundRequest.#wrapTagBlock(settings.Tag.Rules, rulesLines));
+    systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
 
     return Object.freeze({
       messages: Object.freeze([

@@ -1,0 +1,31 @@
+import { TagReader } from './TagReader.mjs';
+
+export class TagBlock {
+  static Settings = Object.freeze({
+    LineSeparator: '\n',
+  });
+
+  /**
+   * @param {string} tagName
+   * @param {ReadonlyArray<string>} lines
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static wrap(tagName, lines) {
+    const settings = TagBlock.Settings;
+    return `<${tagName}>${settings.LineSeparator}${lines.join(settings.LineSeparator)}${settings.LineSeparator}</${tagName}>`;
+  }
+
+  /**
+   * @param {string} tagName
+   * @param {string} trimmedText
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static wrapIfNeeded(tagName, trimmedText) {
+    const isAlreadyWrapped =
+      TagReader.read(trimmedText, tagName).length === 1 &&
+      TagReader.outside(trimmedText, [tagName]).length === 0;
+    return isAlreadyWrapped ? trimmedText : TagBlock.wrap(tagName, [trimmedText]);
+  }
+}

@@ -10,6 +10,7 @@ import { BrainRoundRequest } from '../src/brain/BrainRoundRequest.mjs';
 import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { BrainStretches } from '../src/brain/BrainStretches.mjs';
 import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
+import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
@@ -23,6 +24,7 @@ import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
 import { SceneWants } from '../src/engine/SceneWants.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
+import { TagBlock } from '../src/engine/TagBlock.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { WitnessFilter } from '../src/engine/WitnessFilter.mjs';
@@ -10137,6 +10139,115 @@ describe('RuleLines', () => {
     assert.throws(() => RuleLines.requireLines(null), TypeError);
     assert.throws(() => RuleLines.requireLines([RULE_LINES_SUITE.LineText, RULE_LINES_SUITE.NotALine]), TypeError);
     assert.throws(() => RuleLines.requireLines([RULE_LINES_SUITE.LineText, null]), TypeError);
+  });
+});
+
+describe('TagBlock', () => {
+  const TAG_BLOCK_SUITE = Object.freeze({
+    TagName: 'scene',
+    LineAlpha: 'First line.',
+    LineBeta: 'Second line.',
+    LineGamma: 'Third line.',
+    BodyText: 'Body text.',
+    OutsideText: 'Text outside the block.',
+  });
+
+  it('wraps several lines between the tags, one per line', () => {
+    const lines = [TAG_BLOCK_SUITE.LineAlpha, TAG_BLOCK_SUITE.LineBeta, TAG_BLOCK_SUITE.LineGamma];
+    const separator = TagBlock.Settings.LineSeparator;
+    const expected = `<${TAG_BLOCK_SUITE.TagName}>${separator}${TAG_BLOCK_SUITE.LineAlpha}${separator}${TAG_BLOCK_SUITE.LineBeta}${separator}${TAG_BLOCK_SUITE.LineGamma}${separator}</${TAG_BLOCK_SUITE.TagName}>`;
+    assert.equal(TagBlock.wrap(TAG_BLOCK_SUITE.TagName, lines), expected);
+  });
+
+  it('wraps one line between the tags', () => {
+    const separator = TagBlock.Settings.LineSeparator;
+    const expected = `<${TAG_BLOCK_SUITE.TagName}>${separator}${TAG_BLOCK_SUITE.LineAlpha}${separator}</${TAG_BLOCK_SUITE.TagName}>`;
+    assert.equal(TagBlock.wrap(TAG_BLOCK_SUITE.TagName, [TAG_BLOCK_SUITE.LineAlpha]), expected);
+  });
+
+  it('wraps an empty list as open tag, separator, separator, close tag', () => {
+    const separator = TagBlock.Settings.LineSeparator;
+    const expected = `<${TAG_BLOCK_SUITE.TagName}>${separator}${separator}</${TAG_BLOCK_SUITE.TagName}>`;
+    assert.equal(TagBlock.wrap(TAG_BLOCK_SUITE.TagName, []), expected);
+  });
+
+  it('wraps text only when it is not already exactly one block of the tag', () => {
+    const separator = TagBlock.Settings.LineSeparator;
+    const block = `<${TAG_BLOCK_SUITE.TagName}>${separator}${TAG_BLOCK_SUITE.BodyText}${separator}</${TAG_BLOCK_SUITE.TagName}>`;
+    const mixed = `${block}${separator}${TAG_BLOCK_SUITE.OutsideText}`;
+    assert.equal(TagBlock.wrapIfNeeded(TAG_BLOCK_SUITE.TagName, block), block);
+    assert.equal(
+      TagBlock.wrapIfNeeded(TAG_BLOCK_SUITE.TagName, TAG_BLOCK_SUITE.BodyText),
+      TagBlock.wrap(TAG_BLOCK_SUITE.TagName, [TAG_BLOCK_SUITE.BodyText]),
+    );
+    assert.equal(TagBlock.wrapIfNeeded(TAG_BLOCK_SUITE.TagName, mixed), TagBlock.wrap(TAG_BLOCK_SUITE.TagName, [mixed]));
+  });
+});
+
+describe('CampaignLines', () => {
+  const CAMPAIGN_LINES_SUITE = Object.freeze({
+    PremiseText: 'A drowned city waits for the tide.',
+    StyleText: 'Slow and wry.',
+    BlankText: '   ',
+    PaddedPremise: '  \t padded premise \n ',
+    PaddedStyle: '\n padded style  ',
+    TrimmedPremise: 'padded premise',
+    TrimmedStyle: 'padded style',
+  });
+
+  /**
+   * @param {string} label
+   * @param {string} text
+   * @returns {string}
+   */
+  function expectedLine(label, text) {
+    return `${label}${CampaignLines.Settings.ColonSeparator}${text}`;
+  }
+
+  it('gives the premise line first and the style line second when both are set', () => {
+    const lines = CampaignLines.of({ premise: CAMPAIGN_LINES_SUITE.PremiseText, styleNotes: CAMPAIGN_LINES_SUITE.StyleText });
+    assert.deepEqual(lines, [
+      expectedLine(CampaignLines.Settings.Label.Premise, CAMPAIGN_LINES_SUITE.PremiseText),
+      expectedLine(CampaignLines.Settings.Label.Style, CAMPAIGN_LINES_SUITE.StyleText),
+    ]);
+  });
+
+  it('gives only the premise line when only the premise is set', () => {
+    const lines = CampaignLines.of({ premise: CAMPAIGN_LINES_SUITE.PremiseText });
+    assert.deepEqual(lines, [expectedLine(CampaignLines.Settings.Label.Premise, CAMPAIGN_LINES_SUITE.PremiseText)]);
+  });
+
+  it('gives only the style line when only the style notes are set', () => {
+    const lines = CampaignLines.of({ styleNotes: CAMPAIGN_LINES_SUITE.StyleText });
+    assert.deepEqual(lines, [expectedLine(CampaignLines.Settings.Label.Style, CAMPAIGN_LINES_SUITE.StyleText)]);
+  });
+
+  it('gives no line for a whitespace-only value', () => {
+    const lines = CampaignLines.of({ premise: CAMPAIGN_LINES_SUITE.BlankText, styleNotes: CAMPAIGN_LINES_SUITE.StyleText });
+    assert.deepEqual(lines, [expectedLine(CampaignLines.Settings.Label.Style, CAMPAIGN_LINES_SUITE.StyleText)]);
+    assert.deepEqual(CampaignLines.of({ premise: CAMPAIGN_LINES_SUITE.BlankText, styleNotes: CAMPAIGN_LINES_SUITE.BlankText }), []);
+  });
+
+  it('gives no line for an undefined value', () => {
+    const lines = CampaignLines.of({ premise: undefined, styleNotes: CAMPAIGN_LINES_SUITE.StyleText });
+    assert.deepEqual(lines, [expectedLine(CampaignLines.Settings.Label.Style, CAMPAIGN_LINES_SUITE.StyleText)]);
+  });
+
+  it('gives an empty list when both values are missing', () => {
+    assert.deepEqual(CampaignLines.of({}), []);
+  });
+
+  it('trims both values', () => {
+    const lines = CampaignLines.of({ premise: CAMPAIGN_LINES_SUITE.PaddedPremise, styleNotes: CAMPAIGN_LINES_SUITE.PaddedStyle });
+    assert.deepEqual(lines, [
+      expectedLine(CampaignLines.Settings.Label.Premise, CAMPAIGN_LINES_SUITE.TrimmedPremise),
+      expectedLine(CampaignLines.Settings.Label.Style, CAMPAIGN_LINES_SUITE.TrimmedStyle),
+    ]);
+  });
+
+  it('returns a frozen list', () => {
+    assert.ok(Object.isFrozen(CampaignLines.of({ premise: CAMPAIGN_LINES_SUITE.PremiseText })));
+    assert.ok(Object.isFrozen(CampaignLines.of({})));
   });
 });
 

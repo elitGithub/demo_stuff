@@ -14,6 +14,7 @@ import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { ScribeText } from '../src/scribe/ScribeText.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
+import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
@@ -514,6 +515,10 @@ test('ZetaSeeder seeds campaign, cast and an Operator-only Scribe book that repl
     assert.equal(campaign.sceneState.day, 4);
     assert.equal(campaign.sceneState.timeLabel, 'Midnight');
     assert.equal(campaign.sceneState.sceneType, SceneType.Private);
+
+    const seededRules = store.listCampaignRules(campaign.id);
+    assert.equal(seededRules.length, new RuleDefaults().list().length);
+    assert.equal(seededRules.every((rule) => rule.enabled), true);
 
     const castPage = store.listCharacters(campaign.id, { includeArchived: true, limit: 25 });
     assert.equal(castPage.items.length, 6);

@@ -7,6 +7,7 @@ import { after, describe, it } from 'node:test';
 import { CardEntryRules } from '../src/store/CardEntryRules.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
+import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
@@ -1509,6 +1510,49 @@ function readUserVersion(dbPath) {
   }
 }
 
+const ProtocolCopySuite = Object.freeze({
+  MemoryDb: ':memory:',
+  EmptyStyleText: '',
+  CampaignTitle: 'Rules Campaign',
+  OtherCampaignTitle: 'Other Campaign',
+  ChangedTension: 'Changed global tension text.',
+  LaterTension: 'Later global tension text.',
+  EditedTension: 'Edited campaign tension text.',
+  PaddedRuleText: '   Padded edited rule text.   ',
+  TrimmedRuleText: 'Padded edited rule text.',
+  BlankRuleText: '   ',
+  BlankMessage: 'Rule text cannot be empty. Switch the rule off instead.',
+  UnknownRuleId: 'ZZ99',
+  UnknownCampaignId: 'campaign-never-created',
+  NonEditableStyle: SceneStyle.None,
+  NotAStyleText: 5,
+  NotABoolean: 'yes',
+  NotAnObject: 'switches',
+  NotAnArray: 'rules',
+  EditedRuleIndex: 0,
+  SecondRuleIndex: 1,
+  FirstUntouchedIndex: 2,
+  TempPrefix: 'worlds-store-protocol-copy-',
+  DbName: 'protocol.sqlite',
+  DropRulesSql: 'DROP TABLE campaign_rules',
+  DropStylesSql: 'DROP TABLE campaign_scene_styles',
+  SetPreviousVersionSql: 'PRAGMA user_version = 2',
+  ReadSeqSql: 'SELECT local_change_seq FROM sync_meta WHERE id = 1',
+  CountRulesSql: 'SELECT COUNT(*) AS total FROM campaign_rules',
+});
+
+/**
+ * @param {SqliteStore} store
+ * @returns {{campaignTotal: number, changeSeq: number}}
+ * @throws {Error}
+ */
+function readStoreMarks(store) {
+  return {
+    campaignTotal: store.listCampaigns().total,
+    changeSeq: store.getLocalChangeSeq(),
+  };
+}
+
 describe('SqliteStore schema upgrades', () => {
   it('upgrades a version-0 database and keeps every row', () => {
     const dbPath = buildVersionZeroDatabase();
@@ -1741,13 +1785,277 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
-    assert.equal(SchemaUpgrades.Latest, 2);
-    assert.deepEqual(SchemaUpgrades.steps.map((step) => step.version), [1, 2]);
+    assert.equal(SchemaUpgrades.Latest, 3);
+    assert.deepEqual(SchemaUpgrades.steps.map((step) => step.version), [1, 2, 3]);
     assert.equal(Object.isFrozen(SchemaUpgrades.steps), true);
 
     const reopened = new SqliteStore(dbPath);
     reopened.close();
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
+  });
+
+  it('gives a version-0 campaign every default rule on and the default style texts, once', () => {
+    const defaultRules = new RuleDefaults().list();
+    const dbPath = buildVersionZeroDatabase();
+    const firstOpen = new SqliteStore(dbPath);
+    try {
+      const rules = firstOpen.listCampaignRules(VERSION_ZERO_CAMPAIGN_ID);
+      assert.deepEqual(rules.map((rule) => rule.ruleId), defaultRules.map((rule) => rule.ruleId));
+      assert.equal(rules.every((rule) => rule.enabled), true);
+      assert.deepEqual(firstOpen.getCampaignSceneStyles(VERSION_ZERO_CAMPAIGN_ID), SceneStyle.Defaults);
+      assert.equal(firstOpen.getLocalChangeSeq(), 0);
+    } finally {
+      firstOpen.close();
+    }
+    assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
+
+    const secondOpen = new SqliteStore(dbPath);
+    try {
+      assert.equal(secondOpen.listCampaignRules(VERSION_ZERO_CAMPAIGN_ID).length, defaultRules.length);
+      assert.equal(secondOpen.getLocalChangeSeq(), 0);
+    } finally {
+      secondOpen.close();
+    }
+  });
+
+  it('copies the stored global style texts, an empty one included, into a version-2 campaign', () => {
+    const suite = ProtocolCopySuite;
+    const defaultRules = new RuleDefaults().list();
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    const seeded = new SqliteStore(dbPath);
+    let campaignId;
+    try {
+      seeded.updateSettings({
+        sceneStyles: { [SceneStyle.Explicit]: suite.EmptyStyleText, [SceneStyle.Tension]: suite.ChangedTension },
+      });
+      campaignId = seeded.createCampaign({ title: suite.CampaignTitle }).id;
+    } finally {
+      seeded.close();
+    }
+    const rawDb = new DatabaseSync(dbPath);
+    let changeSeqBefore;
+    try {
+      rawDb.exec(suite.DropRulesSql);
+      rawDb.exec(suite.DropStylesSql);
+      rawDb.exec(suite.SetPreviousVersionSql);
+      changeSeqBefore = Number(rawDb.prepare(suite.ReadSeqSql).get().local_change_seq);
+    } finally {
+      rawDb.close();
+    }
+
+    const reopened = new SqliteStore(dbPath);
+    try {
+      const rules = reopened.listCampaignRules(campaignId);
+      assert.deepEqual(rules.map((rule) => rule.ruleId), defaultRules.map((rule) => rule.ruleId));
+      assert.equal(rules.every((rule) => rule.enabled), true);
+      const styles = reopened.getCampaignSceneStyles(campaignId);
+      assert.equal(styles[SceneStyle.Explicit], '');
+      assert.equal(styles[SceneStyle.Tension], suite.ChangedTension);
+      assert.equal(styles[SceneStyle.Combat], SceneStyle.Defaults[SceneStyle.Combat]);
+      assert.equal(reopened.getLocalChangeSeq(), changeSeqBefore);
+    } finally {
+      reopened.close();
+    }
+    assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
+  });
+
+  it('adds no second rule set to a campaign that already holds one when the version is lowered', () => {
+    const suite = ProtocolCopySuite;
+    const defaultRules = new RuleDefaults().list();
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    const seeded = new SqliteStore(dbPath);
+    try {
+      seeded.createCampaign({ title: suite.CampaignTitle });
+    } finally {
+      seeded.close();
+    }
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(suite.SetPreviousVersionSql);
+    } finally {
+      rawDb.close();
+    }
+
+    const reopened = new SqliteStore(dbPath);
+    reopened.close();
+    const inspector = new DatabaseSync(dbPath);
+    try {
+      assert.equal(Number(inspector.prepare(suite.CountRulesSql).get().total), defaultRules.length);
+    } finally {
+      inspector.close();
+    }
+  });
+});
+
+describe('Campaign rules and scene style copies', () => {
+  it('copies every default rule on and the global style texts on creation', () => {
+    const suite = ProtocolCopySuite;
+    const defaultRules = new RuleDefaults().list();
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      store.updateSettings({ sceneStyles: { [SceneStyle.Tension]: suite.ChangedTension } });
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const rules = store.listCampaignRules(campaign.id);
+      assert.deepEqual(rules.map((rule) => rule.ruleId), defaultRules.map((rule) => rule.ruleId));
+      assert.deepEqual(rules.map((rule) => rule.position), defaultRules.map((rule) => rule.position));
+      assert.equal(rules.every((rule) => rule.enabled), true);
+      assert.equal(Object.isFrozen(rules), true);
+      const styles = store.getCampaignSceneStyles(campaign.id);
+      assert.deepEqual(styles, store.getSettings().sceneStyles);
+      assert.equal(styles[SceneStyle.Tension], suite.ChangedTension);
+      assert.equal(Object.isFrozen(styles), true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('applies ruleSwitches on creation and refuses unknown ids or non-booleans', () => {
+    const suite = ProtocolCopySuite;
+    const defaultRules = new RuleDefaults().list();
+    const switchedOffId = defaultRules[suite.EditedRuleIndex].ruleId;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        ruleSwitches: { [switchedOffId]: false },
+      });
+      const switchedOff = store.listCampaignRules(campaign.id).filter((rule) => !rule.enabled);
+      assert.deepEqual(switchedOff.map((rule) => rule.ruleId), [switchedOffId]);
+
+      const marks = readStoreMarks(store);
+      assert.throws(
+        () => store.createCampaign({ title: suite.OtherCampaignTitle, ruleSwitches: { [suite.UnknownRuleId]: true } }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.createCampaign({ title: suite.OtherCampaignTitle, ruleSwitches: { [switchedOffId]: suite.NotABoolean } }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.createCampaign({ title: suite.OtherCampaignTitle, ruleSwitches: suite.NotAnObject }),
+        TypeError,
+      );
+      assert.deepEqual(readStoreMarks(store), marks);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("edits a rule's text and switch and a style text, and bumps the change sequence once", () => {
+    const suite = ProtocolCopySuite;
+    const defaultRules = new RuleDefaults().list();
+    const editedId = defaultRules[suite.EditedRuleIndex].ruleId;
+    const secondId = defaultRules[suite.SecondRuleIndex].ruleId;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const marks = readStoreMarks(store);
+      const updated = store.updateCampaign(campaign.id, {
+        rules: [
+          { ruleId: editedId, text: suite.PaddedRuleText, enabled: false },
+          { ruleId: secondId, enabled: false },
+          { ruleId: secondId, enabled: true },
+        ],
+        sceneStyles: { [SceneStyle.Tension]: suite.EditedTension },
+      });
+      assert.equal(updated.id, campaign.id);
+      const rules = store.listCampaignRules(campaign.id);
+      assert.equal(rules[suite.EditedRuleIndex].text, suite.TrimmedRuleText);
+      assert.equal(rules[suite.EditedRuleIndex].enabled, false);
+      assert.deepEqual(rules[suite.SecondRuleIndex], defaultRules[suite.SecondRuleIndex]);
+      assert.deepEqual(rules.slice(suite.FirstUntouchedIndex), defaultRules.slice(suite.FirstUntouchedIndex));
+      const styles = store.getCampaignSceneStyles(campaign.id);
+      assert.equal(styles[SceneStyle.Tension], suite.EditedTension);
+      assert.equal(styles[SceneStyle.Combat], SceneStyle.Defaults[SceneStyle.Combat]);
+      assert.equal(store.getLocalChangeSeq(), marks.changeSeq + 1);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses an empty rule text, an unknown rule id, an unknown style key and leaves the other campaign alone', () => {
+    const suite = ProtocolCopySuite;
+    const defaultRules = new RuleDefaults().list();
+    const editedId = defaultRules[suite.EditedRuleIndex].ruleId;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaignA = store.createCampaign({ title: suite.CampaignTitle });
+      const campaignB = store.createCampaign({ title: suite.OtherCampaignTitle });
+      const rulesBeforeA = store.listCampaignRules(campaignA.id);
+      const stylesBeforeA = store.getCampaignSceneStyles(campaignA.id);
+      const marks = readStoreMarks(store);
+
+      assert.throws(
+        () => store.updateCampaign(campaignA.id, { rules: [{ ruleId: editedId, text: suite.BlankRuleText }] }),
+        (error) => error instanceof RangeError && error.message === suite.BlankMessage,
+      );
+      const refusals = [
+        { patch: { rules: [{ ruleId: suite.UnknownRuleId, enabled: false }] }, errorType: RangeError },
+        { patch: { rules: [{ ruleId: editedId }] }, errorType: RangeError },
+        { patch: { rules: [{ ruleId: editedId, enabled: suite.NotABoolean }] }, errorType: TypeError },
+        { patch: { rules: suite.NotAnArray }, errorType: TypeError },
+        {
+          patch: { rules: [{ ruleId: editedId, enabled: false }, { ruleId: suite.UnknownRuleId, enabled: false }] },
+          errorType: RangeError,
+        },
+        { patch: { sceneStyles: { [suite.NonEditableStyle]: suite.EditedTension } }, errorType: RangeError },
+        { patch: { sceneStyles: { [SceneStyle.Tension]: suite.NotAStyleText } }, errorType: TypeError },
+        {
+          patch: { sceneStyles: { [SceneStyle.Combat]: suite.EditedTension, [SceneStyle.Tension]: suite.NotAStyleText } },
+          errorType: TypeError,
+        },
+      ];
+      for (const refusal of refusals) {
+        assert.throws(() => store.updateCampaign(campaignA.id, refusal.patch), refusal.errorType);
+      }
+      assert.deepEqual(store.listCampaignRules(campaignA.id), rulesBeforeA);
+      assert.deepEqual(store.getCampaignSceneStyles(campaignA.id), stylesBeforeA);
+      assert.deepEqual(readStoreMarks(store), marks);
+
+      const rulesBeforeB = store.listCampaignRules(campaignB.id);
+      const stylesBeforeB = store.getCampaignSceneStyles(campaignB.id);
+      store.updateCampaign(campaignA.id, {
+        rules: [{ ruleId: editedId, text: suite.TrimmedRuleText, enabled: false }],
+        sceneStyles: { [SceneStyle.Tension]: suite.EditedTension },
+      });
+      assert.deepEqual(store.listCampaignRules(campaignB.id), rulesBeforeB);
+      assert.deepEqual(store.getCampaignSceneStyles(campaignB.id), stylesBeforeB);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('keeps its copy when the global style text changes later', () => {
+    const suite = ProtocolCopySuite;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const stylesBefore = store.getCampaignSceneStyles(campaign.id);
+      store.updateSettings({ sceneStyles: { [SceneStyle.Tension]: suite.LaterTension } });
+      assert.deepEqual(store.getCampaignSceneStyles(campaign.id), stylesBefore);
+      assert.equal(store.getSettings().sceneStyles[SceneStyle.Tension], suite.LaterTension);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('deletes the copy with the campaign', () => {
+    const suite = ProtocolCopySuite;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      assert.equal(store.deleteCampaign(campaign.id), true);
+      assert.deepEqual(store.listCampaignRules(campaign.id), []);
+      assert.equal(store.getCampaignSceneStyles(campaign.id), null);
+      assert.deepEqual(store.listCampaignRules(suite.UnknownCampaignId), []);
+      assert.equal(store.getCampaignSceneStyles(suite.UnknownCampaignId), null);
+    } finally {
+      store.close();
+    }
   });
 });
 

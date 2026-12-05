@@ -269,3 +269,27 @@ CREATE TABLE IF NOT EXISTS encounter_npcs (
 
 CREATE INDEX IF NOT EXISTS idx_encounter_npcs_campaign_active
   ON encounter_npcs (campaign_id, active DESC, introduced_turn_seq ASC, id ASC);
+
+CREATE TABLE IF NOT EXISTS campaign_rules (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  rule_id TEXT NOT NULL CHECK (length(trim(rule_id)) > 0),
+  title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  stages_json TEXT NOT NULL,
+  style TEXT,
+  text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  position INTEGER NOT NULL CHECK (position >= 1),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (campaign_id, rule_id)
+);
+CREATE INDEX IF NOT EXISTS idx_campaign_rules_campaign_pos ON campaign_rules (campaign_id, position);
+CREATE TABLE IF NOT EXISTS campaign_scene_styles (
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  style TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (campaign_id, style)
+);

@@ -1,7 +1,17 @@
+import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
+import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 2;
+  static Latest = 3;
+
+  static Settings = Object.freeze({
+    SceneStylesKey: 'sceneStyles',
+    SelectSettingSql: 'SELECT value_json FROM settings WHERE key = ?',
+    SelectCampaignIdsSql: 'SELECT id FROM campaigns',
+    SelectCampaignIdsWithoutRulesSql: `SELECT id FROM campaigns
+      WHERE NOT EXISTS (SELECT 1 FROM campaign_rules WHERE campaign_rules.campaign_id = campaigns.id)`,
+  });
 
   static steps = Object.freeze([
     Object.freeze({
@@ -51,6 +61,29 @@ export class SchemaUpgrades {
         }
         if (!SchemaUpgrades.hasColumn(db, 'turns', 'encounter_npcs_before_json')) {
           db.exec('ALTER TABLE turns ADD COLUMN encounter_npcs_before_json TEXT');
+        }
+      },
+    }),
+    Object.freeze({
+      version: 3,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        const defaultRules = new RuleDefaults().list();
+        const settingRow = db.prepare(settings.SelectSettingSql).get(settings.SceneStylesKey);
+        const storedValue = settingRow === undefined ? null : JSON.parse(settingRow.value_json);
+        const styleTexts = CampaignProtocolCopy.styleTextsFrom(storedValue);
+        const now = new Date().toISOString();
+        for (const row of db.prepare(settings.SelectCampaignIdsWithoutRulesSql).all()) {
+          CampaignProtocolCopy.insertRules(db, row.id, defaultRules, now);
+        }
+        for (const row of db.prepare(settings.SelectCampaignIdsSql).all()) {
+          CampaignProtocolCopy.insertStyles(db, row.id, styleTexts, now);
         }
       },
     }),

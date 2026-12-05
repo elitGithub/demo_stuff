@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
+import { CampaignRule } from './CampaignRule.mjs';
 import { CardEntryRules } from './CardEntryRules.mjs';
 import { OpeningTurnParser } from '../engine/OpeningTurnParser.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
@@ -9,6 +11,7 @@ import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { ConflictError } from './ConflictError.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
+import { RuleDefaults } from './RuleDefaults.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
 import { CampaignType } from './enums/CampaignType.mjs';
@@ -162,6 +165,29 @@ export class SqliteStore {
       OpeningTurnsLimit: 'openingTurns must contain at most 50 entries.',
       OpeningNpcsLimit: 'openingEncounterNpcs must contain at most 30 entries.',
     }),
+    ProtocolMessages: Object.freeze({
+      RuleSwitchesLabel: 'ruleSwitches',
+      RuleSwitchType: 'ruleSwitches values must be booleans.',
+      RulesType: 'rules must be an array.',
+      RuleItemLabel: 'rules item',
+      RuleIdLabel: 'ruleId',
+      RuleUnknown: 'Rule is not in this campaign: ',
+      RuleNothingToChange: 'Each rule edit needs enabled or text.',
+      RuleEnabledType: 'enabled must be a boolean.',
+      RuleTextType: 'text must be a string.',
+      RuleTextEmpty: 'Rule text cannot be empty. Switch the rule off instead.',
+      SceneStylesLabel: 'sceneStyles',
+      StyleTextType: 'sceneStyles values must be strings.',
+    }),
+    RuleEditKeys: Object.freeze(['ruleId', 'enabled', 'text']),
+    SelectCampaignRulesSql: `SELECT rule_id, title, stages_json, style, text, enabled, position
+      FROM campaign_rules WHERE campaign_id = ? ORDER BY position ASC`,
+    SelectCampaignStylesSql: 'SELECT style, text FROM campaign_scene_styles WHERE campaign_id = ?',
+    UpdateCampaignRuleSql: `UPDATE campaign_rules
+      SET enabled = COALESCE(?, enabled), text = COALESCE(?, text), updated_at = ?
+      WHERE campaign_id = ? AND rule_id = ?`,
+    UpdateCampaignStyleSql: `UPDATE campaign_scene_styles SET text = ?, updated_at = ?
+      WHERE campaign_id = ? AND style = ?`,
     BrainRoundTurnsMin: 10,
     BrainRoundTurnsDefault: 50,
     LikeEscapeChar: '\\',
@@ -318,6 +344,7 @@ export class SqliteStore {
   #db;
   #closed = false;
   #transactionDepth = 0;
+  #ruleDefaults;
 
   /**
    * @param {string} dbPath
@@ -327,6 +354,7 @@ export class SqliteStore {
     if (typeof dbPath !== 'string' || dbPath.trim().length === 0) {
       throw new TypeError('Database path must be a non-empty string.');
     }
+    this.#ruleDefaults = new RuleDefaults();
     if (dbPath !== ':memory:') {
       fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
     }
@@ -439,15 +467,7 @@ export class SqliteStore {
           brainRound: typeof parsedValue.brainRound === 'string' ? parsedValue.brainRound : '',
         };
       } else if (row.key === 'sceneStyles') {
-        if (parsedValue !== null && typeof parsedValue === 'object' && !Array.isArray(parsedValue)) {
-          const nextStyles = { ...SceneStyle.Defaults };
-          for (const styleKey of SceneStyle.EditableValues) {
-            if (Object.hasOwn(parsedValue, styleKey) && typeof parsedValue[styleKey] === 'string') {
-              nextStyles[styleKey] = parsedValue[styleKey];
-            }
-          }
-          defaults.sceneStyles = nextStyles;
-        }
+        defaults.sceneStyles = CampaignProtocolCopy.styleTextsFrom(parsedValue);
       } else if (Object.hasOwn(defaults, row.key)) {
         defaults[row.key] = parsedValue;
       }
@@ -696,6 +716,25 @@ export class SqliteStore {
       ? defaultSceneState
       : this.#normalizeSceneState(dto.sceneState, defaultSceneState);
 
+    const messages = SqliteStore.Settings.ProtocolMessages;
+    const defaultRules = this.#ruleDefaults.list();
+    const ruleSwitches = dto.ruleSwitches === undefined ? {} : dto.ruleSwitches;
+    this.#assertPlainObject(ruleSwitches, messages.RuleSwitchesLabel, defaultRules.map((rule) => rule.ruleId));
+    for (const switchValue of Object.values(ruleSwitches)) {
+      if (typeof switchValue !== 'boolean') {
+        throw new TypeError(messages.RuleSwitchType);
+      }
+    }
+    const campaignRules = defaultRules.map((rule) => new CampaignRule({
+      ruleId: rule.ruleId,
+      title: rule.title,
+      stages: rule.stages,
+      style: rule.style,
+      text: rule.text,
+      enabled: ruleSwitches[rule.ruleId] ?? rule.enabled,
+      position: rule.position,
+    }));
+
     const campaignId = randomUUID();
     const now = new Date().toISOString();
 
@@ -720,6 +759,8 @@ export class SqliteStore {
         now,
         now,
       );
+      CampaignProtocolCopy.insertRules(this.#db, campaignId, campaignRules, now);
+      CampaignProtocolCopy.insertStyles(this.#db, campaignId, settings.sceneStyles, now);
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
       return this.#mapCampaign(insertedRow);
@@ -750,6 +791,8 @@ export class SqliteStore {
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
+      'rules',
+      'sceneStyles',
     ]);
     for (const patchKey of Object.keys(patch)) {
       if (!allowedKeys.has(patchKey)) {
@@ -852,6 +895,51 @@ export class SqliteStore {
         now,
         campaignId,
       );
+      const messages = SqliteStore.Settings.ProtocolMessages;
+      if (patch.rules !== undefined) {
+        if (!Array.isArray(patch.rules)) {
+          throw new TypeError(messages.RulesType);
+        }
+        for (const ruleEdit of patch.rules) {
+          this.#assertPlainObject(ruleEdit, messages.RuleItemLabel, SqliteStore.Settings.RuleEditKeys);
+          this.#validateNonEmptyString(ruleEdit.ruleId, messages.RuleIdLabel);
+          if (ruleEdit.enabled === undefined && ruleEdit.text === undefined) {
+            throw new RangeError(messages.RuleNothingToChange);
+          }
+          if (ruleEdit.enabled !== undefined && typeof ruleEdit.enabled !== 'boolean') {
+            throw new TypeError(messages.RuleEnabledType);
+          }
+          if (ruleEdit.text !== undefined && typeof ruleEdit.text !== 'string') {
+            throw new TypeError(messages.RuleTextType);
+          }
+          if (ruleEdit.text !== undefined && ruleEdit.text.trim().length === 0) {
+            throw new RangeError(messages.RuleTextEmpty);
+          }
+          const enabledFlag = ruleEdit.enabled === undefined
+            ? null
+            : CampaignProtocolCopy.flagFrom(ruleEdit.enabled);
+          const trimmedText = ruleEdit.text === undefined ? null : ruleEdit.text.trim();
+          const result = this.#db.prepare(SqliteStore.Settings.UpdateCampaignRuleSql).run(
+            enabledFlag,
+            trimmedText,
+            now,
+            campaignId,
+            ruleEdit.ruleId,
+          );
+          if (Number(result.changes) === SqliteStore.Settings.NoRows) {
+            throw new RangeError(`${messages.RuleUnknown}${ruleEdit.ruleId}`);
+          }
+        }
+      }
+      if (patch.sceneStyles !== undefined) {
+        this.#assertPlainObject(patch.sceneStyles, messages.SceneStylesLabel, SceneStyle.EditableValues);
+        for (const [style, styleText] of Object.entries(patch.sceneStyles)) {
+          if (typeof styleText !== 'string') {
+            throw new TypeError(messages.StyleTextType);
+          }
+          this.#db.prepare(SqliteStore.Settings.UpdateCampaignStyleSql).run(styleText, now, campaignId, style);
+        }
+      }
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
       return this.#mapCampaign(updatedRow);
@@ -3973,6 +4061,39 @@ export class SqliteStore {
       unpricedCount: Number(row.unpriced_count),
       callCount: Number(row.call_count),
     };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {ReadonlyArray<CampaignRule>}
+   * @throws {TypeError | RangeError}
+   */
+  listCampaignRules(campaignId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const rows = this.#db.prepare(SqliteStore.Settings.SelectCampaignRulesSql).all(campaignId);
+    return Object.freeze(rows.map((row) => new CampaignRule({
+      ruleId: row.rule_id,
+      title: row.title,
+      stages: JSON.parse(row.stages_json),
+      style: row.style,
+      text: row.text,
+      enabled: row.enabled === CampaignProtocolCopy.Settings.EnabledFlag,
+      position: row.position,
+    })));
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Readonly<Record<string, string>> | null}
+   * @throws {TypeError | RangeError}
+   */
+  getCampaignSceneStyles(campaignId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const rows = this.#db.prepare(SqliteStore.Settings.SelectCampaignStylesSql).all(campaignId);
+    if (rows.length === SqliteStore.Settings.NoRows) {
+      return null;
+    }
+    return Object.freeze(Object.fromEntries(rows.map((row) => [row.style, row.text])));
   }
 
   /**

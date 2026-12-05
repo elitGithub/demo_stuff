@@ -456,7 +456,7 @@ describe('Schema v1 to v2 upgrade', () => {
     }
 
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
-    assert.equal(SchemaUpgrades.Latest, 2);
+    assert.equal(SchemaUpgrades.Latest, 3);
 
     const rawDb = new DatabaseSync(dbPath);
     try {

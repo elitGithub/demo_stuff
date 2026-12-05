@@ -38,7 +38,13 @@ The server binds strictly to `127.0.0.1` on `WORLDS_PORT` (default `8768`) and s
 
 ### Schema Upgrades
 
-Versioned schema upgrades are tracked via `PRAGMA user_version` (`src/store/SchemaUpgrades.mjs`). Fresh databases start at the latest schema version. For an existing pre-upgrade database, starting the server upgrades `local/worlds.sqlite` once inside a transaction (adding `characters.card_json` populated from existing `persona` and `voice_notes`, and adding `spend_log.prompt_chars`). Subsequent starts skip already applied steps.
+Versioned schema upgrades are tracked via `PRAGMA user_version` (`src/store/SchemaUpgrades.mjs`, latest version `3`). Fresh databases start at the latest schema version. For an existing pre-upgrade database, starting the server upgrades `local/worlds.sqlite` once inside a transaction, applying each step above the stored version in order:
+
+- Version 1 adds `characters.card_json`, populated from existing `persona` and `voice_notes`, and adds `spend_log.prompt_chars`.
+- Version 2 adds `campaigns.campaign_type` (existing campaigns become `ensemble`), `campaigns.encounter_config_json` (default `{}`) and `turns.encounter_npcs_before_json`.
+- Version 3 gives every existing campaign its own copy of the rules and scene styles (see [Campaign Rules and Scene Styles](#campaign-rules-and-scene-styles)). A campaign with no rule rows gets every default rule from `src/store/roleplay-rules.json`, all switched on. Every campaign gets a text for each of the seven scene styles, taken from the scene styles saved in Settings, with the built-in text for any style Settings has no saved text for. A style text a campaign already has is kept.
+
+Subsequent starts skip already applied steps.
 
 The replies of every model call are appended to `local/model-replies.log`. Each record also holds the request messages sent for that call, in order, each under a `--- request: <role> ---` line, followed by `--- reply ---` and the reply. Set `WORLDS_LOG_REPLIES=0` in `.env` to turn the log off. Set `WORLDS_LOG_REQUESTS=0` to keep replies and drop requests; requests are logged only while replies are logged. With requests the file is many times larger. It holds story text, system prompts, character cards and history, and is gitignored.
 
@@ -48,15 +54,24 @@ Each player turn runs sequentially: `Director -> optional Narrator -> sequential
 
 1. **Encounter roll & Director (`src/engine/Director.mjs`):**
    - Evaluates encounter odds (`EncounterRoller`), then sends the Director request with the campaign premise, scene state, cast roster summaries (220-char `personalitySummary`), open threads, recent turns (`HistoryWindow`, up to 8 turns), and the player's input/OOC nudge.
+   - The system prompt opens with the order-of-authority line (`RuleLines.Settings.AuthorityLine`): what the player writes (the player's note and lines marked as the player's narration) wins over everything else, then the player overrules in the story state, then the campaign premise, then the rules. The strict rules are followed by a `Campaign rules:` section with the campaign's switched-on rules for the Director stage that belong to no scene style (left out when there are none).
+   - In an ensemble campaign the user message carries a `PLAYER OVERRULES:` section directly after `CAMPAIGN PREMISE:`, one line per overrule in force (left out when there are none). A Solo campaign has no book, so its Director request never carries it.
+   - Lines of the player's narration are marked `Narrator (player):` in the current turn input and in the recent turns. The campaign's scene style texts and style rules do not go to the Director; it sees a fixed short description of each style and picks one with `<style>`.
    - Outputs XML-style tags (`<scene>`, `<situation>`, `<input>`, `<present>`, `<remote>`, `<offscreen>`, `<walkons>`, `<encounter>`, `<pacing>`, `<narrator>`, `<direction>`, `<style>`). Each tag is parsed independently (`TagReader`); broken tags are ignored, and a full miss keeps the previous scene state and falls back to present non-player main and recurring characters replying in roster order.
    - Emits live SSE phases `directing` (`Directing...`) and `director_done` (`Scene planned...`).
 2. **Optional Narrator (`src/engine/Narrator.mjs`):**
    - Runs before any character box when the Director outputs a `<narrator>` directive, when any non-player character arrives in the scene, or when pacing is `narrator_only`.
-   - Receives non-hidden in-force facts (`StorySlice`, `omniscient: true`), current-scene history (`HistoryWindow`, up to 50 turns), scene style guidance, and the Narrator direction (covering arrivals, walk-ons, encounter brief, and OOC nudge).
+   - Receives non-hidden in-force facts (`StorySlice`, `omniscient: true`), current-scene history (`HistoryWindow`, up to 50 turns), the tone and scene style, and the Narrator direction (covering arrivals, walk-ons, encounter brief, and OOC nudge).
+   - System message, in order: the role line with the order-of-authority line, `<campaign>` (the premise), `<player>` (Solo only), `<campaign_rules>` (switched-on Narrator rules that belong to no scene style), `<player_overrules>`, and `<rules>`. Each block except `<rules>` is left out when it has no lines.
+   - Final user message, in order: `<glossary>` and `<story_state>` (ensemble) or `<scene_state>`, `<active_encounters>` and `<glossary>` (Solo), then `<this_turn>`, `<tone_and_style>` and `<direction>`. `<tone_and_style>` holds a fixed line, `Campaign tone:` (the campaign's style notes), `Scene style:` (the campaign's text for the style in force) and the Narrator's switched-on rules for that style; it is left out when all three are empty. A style in force of `none` has no text.
+   - Lines of the player's narration are marked `Narrator (player):` in `<this_turn>` and in the history.
+   - A Solo campaign's requests never carry `<player_overrules>`: it has no book, so there are no overrules.
    - Streams `<narration>` into its own beat box under SSE phase `narrating` (`Narrating...`).
 3. **Sequential Character Brains (`src/engine/CharacterBrain.mjs`):**
    - Runs each queued character one after another under SSE phase `replying` (`{name} is replying...`). Later speakers witness earlier boxes emitted in the same turn; arriving characters start `<this_turn>` at the Narrator box and do not see the player's preceding line.
-   - System message carries `<campaign>`, `<identity>`, `<voice_examples>`, and `<rules>`. User message carries `<story_state>` (witness-isolated `ScribeKnowledge.knows` facts), `<history>` (up to 50 witnessed turns for `main`, 24 for `recurring`), `<this_turn>`, `<portrayal>` (`characterNote`), optional `<style>`, and `<direction>`.
+   - System message carries, in order, the role line with the order-of-authority line, `<campaign>` (the premise), `<identity>`, `<lorebook>`, `<voice_examples>`, `<campaign_rules>` (switched-on Character rules that belong to no scene style), `<player_overrules>`, and `<rules>`. Each block except `<rules>` is left out when it has no lines.
+   - User message carries, in order, `<story_state>` (witness-isolated `ScribeKnowledge.knows` facts), `<history>` (up to 50 witnessed turns for `main`, 24 for `recurring`), `<this_turn>`, `<portrayal>` (`characterNote`), `<tone_and_style>`, `<player_note>`, and `<direction>`. `<tone_and_style>` is built as for the Narrator, with the Character rules for the style in force, and is left out when empty. `<player_note>` holds the player's OOC nudge for this turn and is left out when there is none; every character in the turn receives it.
+   - Lines of the player's narration are marked `Narrator (player):` in `<history>` and `<this_turn>`.
    - Brain responses use `<thoughts>`, `<reply>`, and `<next>`:
      - `<reply>` streams live into the box via `ReplyStreamSplitter`. If `<reply>` is missing, text outside `<thoughts>`/`<next>` is used.
      - `<thoughts>` are stored privately on the beat (`mind_packet_json`), never sent to any other character or the Narrator, and shown in the transcript behind a collapsed **Thoughts** toggle on committed character boxes.
@@ -77,6 +92,8 @@ Token counts are estimated as `ceil(chars / charsPerToken)`, where `charsPerToke
 - **Unknown values (`?` -> `unknown`):** Non-empty card text containing no letters or digits (such as `?`, `-`, `...`) normalizes to `?` on save/load and renders as `unknown` inside model requests (`CharacterCard.requestValue`, `StorySlice`); speech examples stay verbatim.
 - **Book appearance filing (`src/scribe/CardFiling.mjs`):** Card appearance fields act as starting values filed into the Scribe book only when changed (`age`, `hair`, `eyes`, `height` + `body` combined as `build`, `face` as `appearance`, and `features` as `feature`). Fixed slots are filed as decided operator facts so later edits supersede earlier values; list fields track their filed fact IDs (`filedFactIds`) so only card-owned entries are replaced. Model requests read current appearance from the book, and the character modal shows `In the book now: ...` under any field where the book differs.
 - **Player narration facts:** The composer's **Add narration facts** toggle (as well as inline `<narration>...</narration>` tags or `Narrator:` messages) attaches narration to the player's turn. Facts extracted from player turns update fixed and moving book slots directly as player decisions, whereas conflicting model-written fixed values are filed as `Reported` and flagged by the Pedant.
+- **Player narration labels:** A narration beat of the player's turn is written as `Narrator (player): <text>` wherever the Director, Narrator, characters and Scribe read it (`SpeakerLabel`). The Scribe also marks the player character's own lines as `<name> (player)` and reads `Narrator (player)` lines as the player's own narration, while the model's narration stays `Narrator:`.
+- **Player overrules:** The Scribe receives the campaign premise in Update memory (`ScribeAnalyzer.input`) and in Tell (`ScribeAnalyzer.notesInput`), as a `CAMPAIGN PREMISE:` section left out when the premise is blank. When the player's text (or a Tell note) makes something true that contradicts the premise, the Scribe is told to file a `rule` fact on the `world` subject whose statement starts `Player overrule:`; a player correction of an earlier story fact is not an overrule. `PlayerOverrules.lines` picks every in-force, not hidden `rule` fact on the world subject that starts with that prefix (case ignored), in book position order, and `TurnEngine` sends them to the Director, Narrator and every character on each later turn (see Turn Pipeline). A Solo campaign has no book and so no overrules.
 
 ## Character Lorebook and Brain Rounds
 
@@ -138,7 +155,7 @@ Additional configurable settings in the **Settings** tab:
 - **Replies per character per turn** (`maxRepliesPerCharacter`, integer `1` to `5`, default `1`).
 - **Reply length cap (tokens)** (`replyReserve`, integer `>= 1`, default `3000`).
 - **Default Scribe interval** (`scribeInterval`, default `1` so player-stated changes enter the book after each turn).
-- **Scene styles** (`sceneStyles`): editable guidance texts for `Explicit`, `Combat`, `Tension`, `Emotional`, `Banter`, `Travel`, and `Investigation`.
+- **Scene styles** (`sceneStyles`): editable guidance texts for `Explicit`, `Combat`, `Tension`, `Emotional`, `Banter`, `Travel`, and `Investigation`. These are the texts copied into each new campaign (and, by schema version 3, into campaigns that existed before). Turns read the campaign's own copy, not these; see [Campaign Rules and Scene Styles](#campaign-rules-and-scene-styles).
 
 In the **Scene** tab of the Inspector:
 
@@ -153,6 +170,23 @@ On every refresh the server checks each listed model against `GET https://openro
 - a check that cannot run (OpenRouter unreachable) lets the save through with a warning, shown in the Settings tab or in the character window, which then stays open until you close it.
 
 The **Refresh OpenRouter models** button rechecks the whole catalog at any time (`POST /api/models/refresh`). When a saved slot or character override is found unserved, turns and the Update memory, Tell and Muse actions are refused with a message naming the slot or character and the model until you change it.
+
+## Campaign Rules and Scene Styles
+
+Each campaign has its own copy of the rules and of the scene style texts (tables `campaign_rules` and `campaign_scene_styles`). Turns read that copy.
+
+- **Default rules:** `src/store/roleplay-rules.json`, loaded by `RuleDefaults`. Each entry has exactly `id`, `title`, `stages`, `style` and `text`; a file with other keys, a repeated id or no rules is refused. Every default rule starts switched on.
+- **Stages:** `stages` lists one or more of `director`, `narrator` and `character`. A rule is sent only to the requests of its stages.
+- **Core and style rules:** A rule whose `style` is `null` is a core rule and goes into every request of its stages (`RuleLines.core`). A rule with a scene style goes only into Narrator and character requests, and only when that is the style in force for the turn (`RuleLines.style`). Only switched-on rules are sent, one `- <text>` line each.
+- **Groups:** `RuleGroups` groups rules for the screens: a style rule by its scene style, any other rule by its stage list (stage names joined by `, `). A group is `{key, label, rules}`.
+- **A new campaign:** `POST /api/campaigns` copies every default rule into the campaign and copies the scene style texts saved in Settings at that moment. In the **New Campaign** window (`CampaignModal`) the **Rules** section lists one switch per rule, grouped, with no text fields and no scene styles. **Save** sends the switches as `ruleSwitches`. If the rules could not load, the section says so and the campaign is created with every default rule on. A campaign made by the **Builder** (`POST /api/campaigns/from-wizard`) takes no switches: all default rules on and the Settings style texts.
+- **Editing later:** Select the campaign and press **Edit** in the top bar (disabled while a turn runs, or with no campaign selected). The **Edit Campaign** window shows each rule with its switch and a **Rule text** field, and a **Scene styles** section with one field per style. **Save** sends only what changed. A rule text that is empty or blank is refused, in the window and by the server ("Rule text cannot be empty. Switch the rule off instead."). A scene style text may be empty; the turn then has no `Scene style:` line for it. Rule text is stored trimmed, a scene style text as typed.
+- **When an edit takes effect:** A turn reads the campaign's rules and scene styles when it starts. A saved edit applies from the next turn; a turn already running keeps what it read. Changing the scene styles in **Settings** later does not change campaigns that already exist. The Director's own short description of each style is fixed in code and is not edited here.
+- **Routes:**
+  - `GET /api/protocol/defaults` returns `{ groups, sceneStyles }`: the default rules grouped by `RuleGroups` (each rule `{ruleId, title, stages, style, text, enabled, position}`) and the Settings scene style texts, keyed `explicit`, `combat`, `tension`, `emotional`, `banter`, `travel`, `investigation`.
+  - `GET /api/campaigns/:id/protocol` returns the same shape from the campaign's own copy; an unknown campaign is a 404.
+  - `POST /api/campaigns` accepts `ruleSwitches`, an object of `{ "<ruleId>": true|false }`. An id that is not a default rule, or a value that is not a boolean, is refused. A rule not named keeps its default (on).
+  - `PATCH /api/campaigns/:id` accepts `rules`, an array of `{ruleId, enabled?, text?}` (at least one of `enabled` and `text`; an id not in the campaign is refused), and `sceneStyles`, an object of style name to string (only the seven editable styles; a name outside them is refused).
 
 ## Seeding from a Zeta Export
 
@@ -213,3 +247,4 @@ Tests run against isolated in-memory or temporary SQLite databases removed after
 - Manual campaign and cast setup plus a local CLI seeder for existing Zeta Scribe exports.
 - Deferred to Phase 2: AI Plot Generator wizard, AI Character Generator and walk-on promotion wizard, image generation, full-chat Zeta history import, and remote hosting.
 - OpenRouter API keys live only in `.env` or `local/secrets.json` and are never stored in SQLite or synced to R2.
+- Whether a player text contradicts the campaign premise is judged by the Scribe model; the app does not detect it. The app only sends on the in-force `rule` facts on the `world` subject whose statement starts `Player overrule:`, so a contradiction the Scribe does not file that way is not carried forward.

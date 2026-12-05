@@ -1,3 +1,4 @@
+import { AbortError } from '../store/AbortError.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
@@ -161,8 +162,6 @@ export class Director {
     DefaultStance: 'unplanned',
     DefaultTargetKind: 'stranger',
     DefaultPlayerLabel: 'the player character',
-    AbortName: 'AbortError',
-    AbortMessage: 'Turn aborted',
     PlayerSummaryFields: Object.freeze([
       Object.freeze({ key: 'age', label: 'Age' }),
       Object.freeze({ key: 'hair', label: 'Hair' }),
@@ -392,9 +391,7 @@ export class Director {
     if (client === null || typeof client !== 'object' || typeof client.complete !== 'function') {
       throw new TypeError('client must provide a complete() method.');
     }
-    if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-      throw new TypeError('signal must be null or an AbortSignal.');
-    }
+    AbortError.requireSignal(signal);
     if (maxResponders !== null && (!Number.isInteger(maxResponders) || maxResponders < 1)) {
       throw new RangeError('maxResponders must be null or a positive integer.');
     }
@@ -431,11 +428,7 @@ export class Director {
       throw new TypeError('Solo encounterRoll must include a slots array.');
     }
 
-    if (signal !== null && signal.aborted) {
-      const abortError = new Error(settings.AbortMessage);
-      abortError.name = settings.AbortName;
-      throw abortError;
-    }
+    AbortError.throwIfAborted(signal, AbortError.Settings.TurnMessage);
 
     const nonArchivedChars = [];
     const nonArchivedById = new Map();

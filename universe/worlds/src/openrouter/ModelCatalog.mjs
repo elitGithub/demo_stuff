@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AbortError } from '../store/AbortError.mjs';
 import { ModelAvailability } from './ModelAvailability.mjs';
 
 export class ModelCatalog {
+  static Settings = Object.freeze({
+    AbortMessage: 'Model catalog request aborted.',
+  });
+
   static #DefaultSlots = Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']);
   static #ModelIdPattern = /^~?[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/;
   static #CacheVersion = 2;
@@ -279,12 +284,8 @@ export class ModelCatalog {
     if (typeof refresh !== 'boolean') {
       throw new TypeError('refresh must be a boolean.');
     }
-    if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-      throw new TypeError('signal must be null or an AbortSignal.');
-    }
-    if (signal?.aborted) {
-      throw ModelCatalog.#createAbortError();
-    }
+    AbortError.requireSignal(signal);
+    AbortError.throwIfAborted(signal, ModelCatalog.Settings.AbortMessage);
 
     const nowMs = this.#nowProvider();
     const hasFreshCache = this.#cachedModels !== null &&
@@ -377,9 +378,7 @@ export class ModelCatalog {
           }
         }));
 
-        if (refreshSignal.aborted) {
-          throw ModelCatalog.#createAbortError();
-        }
+        AbortError.throwIfAborted(refreshSignal, ModelCatalog.Settings.AbortMessage);
 
         const completedAtMs = this.#nowProvider();
         const fetchedAtIso = new Date(completedAtMs).toISOString();
@@ -452,7 +451,7 @@ export class ModelCatalog {
        * @returns {void}
        */
       onAbort = () => {
-        reject(ModelCatalog.#createAbortError());
+        reject(new AbortError(ModelCatalog.Settings.AbortMessage));
       };
       signal.addEventListener('abort', onAbort, { once: true });
     });
@@ -473,18 +472,15 @@ export class ModelCatalog {
     if (!ModelCatalog.isValidModelId(modelId)) {
       throw new TypeError(`modelId is not a valid OpenRouter model ID: ${String(modelId)}`);
     }
-    if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-      throw new TypeError('signal must be null or an AbortSignal.');
+    AbortError.requireSignal(signal);
+    if (this.#closed) {
+      throw new AbortError(ModelCatalog.Settings.AbortMessage);
     }
-    if (this.#closed || signal?.aborted) {
-      throw ModelCatalog.#createAbortError();
-    }
+    AbortError.throwIfAborted(signal, ModelCatalog.Settings.AbortMessage);
 
     const requestSignal = signal === null ? this.#controller.signal : AbortSignal.any([this.#controller.signal, signal]);
     const result = await this.#requestProvider(modelId, requestSignal);
-    if (requestSignal.aborted) {
-      throw ModelCatalog.#createAbortError();
-    }
+    AbortError.throwIfAborted(requestSignal, ModelCatalog.Settings.AbortMessage);
     const verdict = Object.freeze({
       outcome: result.outcome,
       providerCount: result.providerCount,
@@ -558,15 +554,6 @@ export class ModelCatalog {
    */
   static #isPlainObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
-  }
-
-  /**
-   * @returns {Error}
-   */
-  static #createAbortError() {
-    const abortError = new Error('Model catalog request aborted.');
-    abortError.name = 'AbortError';
-    return abortError;
   }
 
   /**
@@ -682,9 +669,7 @@ export class ModelCatalog {
    * @throws {Error}
    */
   async #fetchJson(url, parentSignal) {
-    if (parentSignal.aborted) {
-      throw ModelCatalog.#createAbortError();
-    }
+    AbortError.throwIfAborted(parentSignal, ModelCatalog.Settings.AbortMessage);
     const timeoutSignal = AbortSignal.timeout(this.#timeoutMs);
     const requestSignal = AbortSignal.any([parentSignal, timeoutSignal]);
     let isParsingBody = false;
@@ -694,22 +679,16 @@ export class ModelCatalog {
         headers: { Accept: 'application/json' },
         signal: requestSignal,
       });
-      if (parentSignal.aborted) {
-        throw ModelCatalog.#createAbortError();
-      }
+      AbortError.throwIfAborted(parentSignal, ModelCatalog.Settings.AbortMessage);
       if (!response.ok) {
         return { ok: false, status: response.status, body: null, failure: null, detail: '' };
       }
       isParsingBody = true;
       const body = await response.json();
-      if (parentSignal.aborted) {
-        throw ModelCatalog.#createAbortError();
-      }
+      AbortError.throwIfAborted(parentSignal, ModelCatalog.Settings.AbortMessage);
       return { ok: true, status: response.status, body, failure: null, detail: '' };
     } catch (requestError) {
-      if (parentSignal.aborted) {
-        throw ModelCatalog.#createAbortError();
-      }
+      AbortError.throwIfAborted(parentSignal, ModelCatalog.Settings.AbortMessage);
       const detail = requestError instanceof Error ? requestError.message : String(requestError);
       if (timeoutSignal.aborted || (requestError instanceof Error && requestError.name === 'TimeoutError')) {
         return { ok: false, status: null, body: null, failure: ModelCatalog.#Failure.Timeout, detail };

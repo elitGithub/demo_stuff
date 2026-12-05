@@ -16,6 +16,7 @@ import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { ScribeText } from '../src/scribe/ScribeText.mjs';
+import { AbortError } from '../src/store/AbortError.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
@@ -6528,8 +6529,7 @@ const BudgetSuite = Object.freeze({
   TurnChars: 700,
   ExpectedScribeSettings: Object.freeze({
     MaxBatchTurns: 20,
-    AbortName: 'AbortError',
-    AbortMessage: 'Scribe update aborted.',
+    AbortMessage: ScribeService.Settings.AbortMessage,
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
       'Your previous response did not follow the required pipe-delimited block format.',
@@ -7148,7 +7148,7 @@ describe('Budget-aware Scribe batching', () => {
       await assert.rejects(
         new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id, signal: { aborted: true } }),
         (error) => {
-          assert.equal(error.name, ScribeService.Settings.AbortName);
+          assert.equal(error.name, AbortError.Settings.Name);
           assert.equal(error.message, ScribeService.Settings.AbortMessage);
           return true;
         },
@@ -7182,7 +7182,7 @@ describe('Budget-aware Scribe batching', () => {
       await assert.rejects(
         new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id, signal }),
         (error) => {
-          assert.equal(error.name, ScribeService.Settings.AbortName);
+          assert.equal(error.name, AbortError.Settings.Name);
           return true;
         },
       );
@@ -7218,7 +7218,7 @@ describe('Budget-aware Scribe batching', () => {
       await assert.rejects(
         new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id, signal }),
         (error) => {
-          assert.equal(error.name, ScribeService.Settings.AbortName);
+          assert.equal(error.name, AbortError.Settings.Name);
           return true;
         },
       );

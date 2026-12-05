@@ -10,6 +10,7 @@ import { BrainRoundRequest } from '../src/brain/BrainRoundRequest.mjs';
 import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { BrainStretches } from '../src/brain/BrainStretches.mjs';
 import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
+import { ArgumentCheck } from '../src/engine/ArgumentCheck.mjs';
 import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { Director } from '../src/engine/Director.mjs';
@@ -19,6 +20,7 @@ import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
+import { ReplyStream } from '../src/engine/ReplyStream.mjs';
 import { ReplyStreamSplitter } from '../src/engine/ReplyStreamSplitter.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
@@ -37,8 +39,10 @@ import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
+import { AbortError } from '../src/store/AbortError.mjs';
 import { CampaignRule } from '../src/store/CampaignRule.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
+import { ConflictError } from '../src/store/ConflictError.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
@@ -1241,11 +1245,11 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
 
     await assert.rejects(
       () => engine.runTurn({ campaignId: campaign.id, text: 'Overlapping call.' }),
-      (error) => error.name === TurnEngine.Settings.ConflictName && error.statusCode === 409,
+      (error) => error.name === ConflictError.Settings.Name && error.statusCode === ConflictError.Settings.StatusCode,
     );
     assert.throws(
       () => engine.deleteLastTurnPair({ campaignId: campaign.id }),
-      (error) => error.name === TurnEngine.Settings.ConflictName && error.statusCode === 409,
+      (error) => error.name === ConflictError.Settings.Name && error.statusCode === ConflictError.Settings.StatusCode,
     );
 
     releaseDirector();
@@ -1563,9 +1567,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       },
       ({ init }) => new Promise((resolve, reject) => {
         init.signal.addEventListener('abort', () => {
-          const abortErr = new Error('Aborted');
-          abortErr.name = TurnEngine.Settings.AbortName;
-          reject(abortErr);
+          reject(new AbortError(AbortError.Settings.TurnMessage));
         }, { once: true });
         parentController.abort('user_cancelled');
       }),
@@ -1582,7 +1584,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         text: 'Wait.',
         signal: parentController.signal,
       }),
-      (error) => error.name === TurnEngine.Settings.AbortName,
+      (error) => error.name === AbortError.Settings.Name,
     );
 
     const { client: fullCycleClient } = createScriptedClient([
@@ -8369,7 +8371,7 @@ describe('CharacterBrain', () => {
 
     await assert.rejects(
       () => CharacterBrain.reply({ ...validOptions, signal: abortController.signal }),
-      (caughtError) => caughtError.name === CharacterBrain.Settings.AbortName,
+      (caughtError) => caughtError.name === AbortError.Settings.Name,
     );
     assert.equal(streamCalled, false);
 
@@ -9103,16 +9105,14 @@ describe('Character lorebook in the reply request', () => {
         { text: buildLorePlan(world, [world.lize, world.viola]) },
         ({ init }) => new Promise((resolve, reject) => {
           init.signal.addEventListener(ABORT_EVENT, () => {
-            const abortError = new Error(TurnEngine.Settings.AbortMessage);
-            abortError.name = TurnEngine.Settings.AbortName;
-            reject(abortError);
+            reject(new AbortError(AbortError.Settings.TurnMessage));
           }, { once: true });
           abortController.abort(ABORT_REASON);
         }),
       ]);
       await assert.rejects(
         () => engine.runTurn({ campaignId: world.campaign.id, text: PLAYER_TEXT, signal: abortController.signal }),
-        (error) => error.name === TurnEngine.Settings.AbortName,
+        (error) => error.name === AbortError.Settings.Name,
       );
       assert.equal(world.store.listTurns(world.campaign.id).total, 0);
     } finally {
@@ -9143,7 +9143,7 @@ describe('Character lorebook in the reply request', () => {
             }
           },
         }),
-        (error) => error.name === TurnEngine.Settings.AbortName,
+        (error) => error.name === AbortError.Settings.Name,
       );
       assert.equal(events.some((item) => item.event === TurnEngine.Settings.Event.Warning), false);
       assert.equal(calls.length, 1);
@@ -9370,7 +9370,7 @@ describe('Character lorebook in the reply request', () => {
             }
           },
         }),
-        (error) => error.name === TurnEngine.Settings.AbortName && !error.message.includes(ZERO_BOXES_MESSAGE),
+        (error) => error.name === AbortError.Settings.Name && !error.message.includes(ZERO_BOXES_MESSAGE),
       );
       assert.equal(world.store.listTurns(world.campaign.id).total, 0);
     } finally {
@@ -9949,7 +9949,7 @@ describe('Narrator', () => {
           client: fakeClient,
           signal: abortController.signal,
         }),
-        (caughtError) => caughtError.name === Narrator.Settings.AbortName,
+        (caughtError) => caughtError.name === AbortError.Settings.Name,
       );
       assert.equal(abortCalled, false);
 
@@ -10248,6 +10248,302 @@ describe('CampaignLines', () => {
   it('returns a frozen list', () => {
     assert.ok(Object.isFrozen(CampaignLines.of({ premise: CAMPAIGN_LINES_SUITE.PremiseText })));
     assert.ok(Object.isFrozen(CampaignLines.of({})));
+  });
+});
+
+describe('ArgumentCheck', () => {
+  const ARGUMENT_CHECK_SUITE = Object.freeze({
+    FieldName: 'some.field',
+    PaddedText: '  padded text \n',
+    TrimmedText: 'padded text',
+    BlankText: ' \t ',
+    NumberValue: 12,
+  });
+
+  it('requireString returns a padded string unchanged', () => {
+    assert.equal(ArgumentCheck.requireString(ARGUMENT_CHECK_SUITE.PaddedText, ARGUMENT_CHECK_SUITE.FieldName), ARGUMENT_CHECK_SUITE.PaddedText);
+  });
+
+  it('requireString refuses a number, null and undefined with a TypeError', () => {
+    for (const badValue of [ARGUMENT_CHECK_SUITE.NumberValue, null, undefined]) {
+      assert.throws(
+        () => ArgumentCheck.requireString(badValue, ARGUMENT_CHECK_SUITE.FieldName),
+        { name: TypeError.name, message: ARGUMENT_CHECK_SUITE.FieldName + ArgumentCheck.Settings.StringSuffix },
+      );
+    }
+  });
+
+  it('requireNonEmptyString returns the trimmed text', () => {
+    assert.equal(ArgumentCheck.requireNonEmptyString(ARGUMENT_CHECK_SUITE.PaddedText, ARGUMENT_CHECK_SUITE.FieldName), ARGUMENT_CHECK_SUITE.TrimmedText);
+  });
+
+  it('requireNonEmptyString refuses a blank string with a RangeError and a non-string with a TypeError', () => {
+    assert.throws(
+      () => ArgumentCheck.requireNonEmptyString(ARGUMENT_CHECK_SUITE.BlankText, ARGUMENT_CHECK_SUITE.FieldName),
+      { name: RangeError.name, message: ARGUMENT_CHECK_SUITE.FieldName + ArgumentCheck.Settings.NonEmptyStringSuffix },
+    );
+    assert.throws(
+      () => ArgumentCheck.requireNonEmptyString(ARGUMENT_CHECK_SUITE.NumberValue, ARGUMENT_CHECK_SUITE.FieldName),
+      { name: TypeError.name, message: ARGUMENT_CHECK_SUITE.FieldName + ArgumentCheck.Settings.StringSuffix },
+    );
+  });
+});
+
+describe('ReplyStream', () => {
+  const REPLY_STREAM_SUITE = Object.freeze({
+    Model: 'openai/gpt-4.1',
+    PaddedModel: '  openai/gpt-4.1  ',
+    BlankModel: '   ',
+    NumberModel: 7,
+    Reserve: 3000,
+    ZeroReserve: 0,
+    FractionReserve: 1.5,
+    StringReserve: '3000',
+    CampaignId: 'camp-reply-stream',
+    VisibleTag: Narrator.Settings.Tag.Narration,
+    HiddenTag: CharacterBrain.Settings.Tag.Thoughts,
+    HiddenText: 'secret plan',
+    VisibleText: 'Hello there.',
+    VisibleFirstChunk: 'Hello ',
+    VisibleSecondChunk: 'there.',
+    FallbackText: 'Fallback body.',
+    StreamedRawText: 'streamed raw text',
+    ResultRawText: 'result raw text',
+    SpendId: 'spend-1',
+    NumberSpendId: 42,
+    EmptyText: '',
+    NoCalls: 0,
+    OneCall: 1,
+    InvalidSignal: 'not a signal',
+    SignalWithoutAborted: Object.freeze({}),
+    InvalidSignalArray: Object.freeze([]),
+    NotAFunction: 'not a function',
+    NotAClient: Object.freeze({}),
+  });
+
+  const SPLITTER_OPTIONS = Object.freeze({
+    visibleTag: REPLY_STREAM_SUITE.VisibleTag,
+    hiddenTags: Object.freeze([REPLY_STREAM_SUITE.HiddenTag]),
+  });
+
+  const TAGGED_CHUNKS = Object.freeze([
+    `<${REPLY_STREAM_SUITE.HiddenTag}>${REPLY_STREAM_SUITE.HiddenText}</${REPLY_STREAM_SUITE.HiddenTag}>`,
+    `<${REPLY_STREAM_SUITE.VisibleTag}>${REPLY_STREAM_SUITE.VisibleFirstChunk}`,
+    REPLY_STREAM_SUITE.VisibleSecondChunk,
+    `</${REPLY_STREAM_SUITE.VisibleTag}>`,
+  ]);
+
+  /**
+   * @param {{chunks?: ReadonlyArray<string>, result?: object, afterStream?: (() => void) | null}} [options]
+   * @returns {{client: {stream: (requestOptions: object) => Promise<object>}, calls: Array<object>}}
+   */
+  function createStreamClient({ chunks = [], result = {}, afterStream = null } = {}) {
+    const calls = [];
+    const client = {
+      /**
+       * @param {{onDelta: (chunk: string) => Promise<void>}} requestOptions
+       * @returns {Promise<object>}
+       */
+      async stream(requestOptions) {
+        calls.push(requestOptions);
+        for (const chunk of chunks) {
+          await requestOptions.onDelta(chunk);
+        }
+        if (afterStream !== null) {
+          afterStream();
+        }
+        return result;
+      },
+    };
+    return { client, calls };
+  }
+
+  /**
+   * @param {object} overrides
+   * @returns {Promise<Readonly<{raw: string, visible: string, truncated: boolean, spendId: string | null}>>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  function runStream(overrides) {
+    return ReplyStream.run({
+      model: REPLY_STREAM_SUITE.Model,
+      messages: [],
+      replyReserve: REPLY_STREAM_SUITE.Reserve,
+      client: createStreamClient().client,
+      signal: null,
+      onDelta: null,
+      stage: SpendStage.Composer,
+      campaignId: REPLY_STREAM_SUITE.CampaignId,
+      splitterOptions: SPLITTER_OPTIONS,
+      ...overrides,
+    });
+  }
+
+  it('refuses a model that is not a string or is blank', async () => {
+    await assert.rejects(
+      () => runStream({ model: REPLY_STREAM_SUITE.NumberModel }),
+      { name: TypeError.name, message: ReplyStream.Settings.ModelField + ArgumentCheck.Settings.StringSuffix },
+    );
+    await assert.rejects(
+      () => runStream({ model: REPLY_STREAM_SUITE.BlankModel }),
+      { name: RangeError.name, message: ReplyStream.Settings.ModelField + ArgumentCheck.Settings.NonEmptyStringSuffix },
+    );
+  });
+
+  it('refuses a bad replyReserve with the shared message and error types', async () => {
+    await assert.rejects(
+      () => runStream({ replyReserve: REPLY_STREAM_SUITE.StringReserve }),
+      { name: TypeError.name, message: RequestBudget.Settings.InvalidReplyReserveMessage },
+    );
+    await assert.rejects(
+      () => runStream({ replyReserve: REPLY_STREAM_SUITE.ZeroReserve }),
+      { name: RangeError.name, message: RequestBudget.Settings.InvalidReplyReserveMessage },
+    );
+    await assert.rejects(
+      () => runStream({ replyReserve: REPLY_STREAM_SUITE.FractionReserve }),
+      { name: RangeError.name, message: RequestBudget.Settings.InvalidReplyReserveMessage },
+    );
+  });
+
+  it('refuses a client without stream(), a bad signal and a bad onDelta', async () => {
+    await assert.rejects(
+      () => runStream({ client: REPLY_STREAM_SUITE.NotAClient }),
+      { name: TypeError.name, message: ReplyStream.Settings.ClientMessage },
+    );
+    await assert.rejects(
+      () => runStream({ client: null }),
+      { name: TypeError.name, message: ReplyStream.Settings.ClientMessage },
+    );
+    for (const badSignal of [
+      REPLY_STREAM_SUITE.InvalidSignal,
+      REPLY_STREAM_SUITE.SignalWithoutAborted,
+      REPLY_STREAM_SUITE.InvalidSignalArray,
+    ]) {
+      await assert.rejects(
+        () => runStream({ signal: badSignal }),
+        { name: TypeError.name, message: AbortError.Settings.InvalidSignalMessage },
+      );
+    }
+    await assert.rejects(
+      () => runStream({ onDelta: REPLY_STREAM_SUITE.NotAFunction }),
+      { name: TypeError.name, message: ReplyStream.Settings.OnDeltaMessage },
+    );
+  });
+
+  it('checks the model before the reserve, the reserve before the client', async () => {
+    await assert.rejects(
+      () => runStream({ model: REPLY_STREAM_SUITE.BlankModel, replyReserve: REPLY_STREAM_SUITE.ZeroReserve }),
+      { message: ReplyStream.Settings.ModelField + ArgumentCheck.Settings.NonEmptyStringSuffix },
+    );
+    await assert.rejects(
+      () => runStream({ replyReserve: REPLY_STREAM_SUITE.ZeroReserve, client: REPLY_STREAM_SUITE.NotAClient }),
+      { message: RequestBudget.Settings.InvalidReplyReserveMessage },
+    );
+  });
+
+  it('makes no client call when the signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { client, calls } = createStreamClient();
+    await assert.rejects(
+      () => runStream({ client, signal: controller.signal }),
+      { name: AbortError.Settings.Name, message: AbortError.Settings.TurnMessage },
+    );
+    assert.equal(calls.length, REPLY_STREAM_SUITE.NoCalls);
+  });
+
+  it('throws the turn abort after the stream when the signal aborted during it', async () => {
+    const controller = new AbortController();
+    const { client, calls } = createStreamClient({
+      chunks: TAGGED_CHUNKS,
+      afterStream: () => controller.abort(),
+    });
+    await assert.rejects(
+      () => runStream({ client, signal: controller.signal }),
+      { name: AbortError.Settings.Name, message: AbortError.Settings.TurnMessage },
+    );
+    assert.equal(calls.length, REPLY_STREAM_SUITE.OneCall);
+  });
+
+  it('passes the trimmed model, reserve, stage, campaign and signal to the client', async () => {
+    const controller = new AbortController();
+    const { client, calls } = createStreamClient();
+    await runStream({ client, model: REPLY_STREAM_SUITE.PaddedModel, signal: controller.signal });
+    assert.equal(calls.length, REPLY_STREAM_SUITE.OneCall);
+    assert.equal(calls[0].model, REPLY_STREAM_SUITE.Model);
+    assert.equal(calls[0].maxTokens, REPLY_STREAM_SUITE.Reserve);
+    assert.equal(calls[0].stage, SpendStage.Composer);
+    assert.equal(calls[0].campaignId, REPLY_STREAM_SUITE.CampaignId);
+    assert.equal(calls[0].signal, controller.signal);
+  });
+
+  it('gives onDelta only the visible chunks', async () => {
+    const received = [];
+    const { client } = createStreamClient({ chunks: TAGGED_CHUNKS });
+    const result = await runStream({ client, onDelta: (visibleChunk) => received.push(visibleChunk) });
+    const receivedText = received.join(REPLY_STREAM_SUITE.EmptyText);
+    assert.equal(receivedText, REPLY_STREAM_SUITE.VisibleText);
+    assert.equal(receivedText.includes(REPLY_STREAM_SUITE.HiddenText), false);
+    assert.equal(result.visible, REPLY_STREAM_SUITE.VisibleText);
+  });
+
+  it('falls back to the splitter raw when the stream returns no text', async () => {
+    const { client } = createStreamClient({ chunks: [REPLY_STREAM_SUITE.StreamedRawText], result: { text: REPLY_STREAM_SUITE.EmptyText } });
+    const emptyTextResult = await runStream({ client });
+    assert.equal(emptyTextResult.raw, REPLY_STREAM_SUITE.StreamedRawText);
+
+    const { client: missingTextClient } = createStreamClient({ chunks: [REPLY_STREAM_SUITE.StreamedRawText] });
+    const missingTextResult = await runStream({ client: missingTextClient });
+    assert.equal(missingTextResult.raw, REPLY_STREAM_SUITE.StreamedRawText);
+  });
+
+  it('prefers the returned text over the splitter raw', async () => {
+    const { client } = createStreamClient({ chunks: [REPLY_STREAM_SUITE.StreamedRawText], result: { text: REPLY_STREAM_SUITE.ResultRawText } });
+    const result = await runStream({ client });
+    assert.equal(result.raw, REPLY_STREAM_SUITE.ResultRawText);
+  });
+
+  it('re-splits the visible text from raw when the splitter saw nothing', async () => {
+    const taggedFallback = `<${REPLY_STREAM_SUITE.VisibleTag}>${REPLY_STREAM_SUITE.FallbackText}</${REPLY_STREAM_SUITE.VisibleTag}>`;
+    const { client, calls } = createStreamClient({ result: { text: taggedFallback } });
+    const result = await runStream({ client });
+    assert.equal(calls.length, REPLY_STREAM_SUITE.OneCall);
+    assert.equal(result.raw, taggedFallback);
+    assert.equal(result.visible, REPLY_STREAM_SUITE.FallbackText);
+  });
+
+  it('normalises truncated and spendId and returns a frozen result', async () => {
+    const { client: truncatedClient } = createStreamClient({ result: { truncated: true, spendId: REPLY_STREAM_SUITE.SpendId } });
+    const truncatedResult = await runStream({ client: truncatedClient });
+    assert.equal(truncatedResult.truncated, true);
+    assert.equal(truncatedResult.spendId, REPLY_STREAM_SUITE.SpendId);
+    assert.ok(Object.isFrozen(truncatedResult));
+
+    const { client: bareClient } = createStreamClient();
+    const bareResult = await runStream({ client: bareClient });
+    assert.equal(bareResult.truncated, false);
+    assert.equal(bareResult.spendId, null);
+
+    for (const badSpendId of [REPLY_STREAM_SUITE.EmptyText, REPLY_STREAM_SUITE.NumberSpendId]) {
+      const { client: badSpendClient } = createStreamClient({ result: { spendId: badSpendId } });
+      const badSpendResult = await runStream({ client: badSpendClient });
+      assert.equal(badSpendResult.spendId, null);
+    }
+  });
+
+  it('RequestBudget.requireReplyReserve refuses a string, zero and a fraction and accepts a positive integer', () => {
+    assert.throws(
+      () => RequestBudget.requireReplyReserve(REPLY_STREAM_SUITE.StringReserve),
+      { name: TypeError.name, message: RequestBudget.Settings.InvalidReplyReserveMessage },
+    );
+    assert.throws(
+      () => RequestBudget.requireReplyReserve(REPLY_STREAM_SUITE.ZeroReserve),
+      { name: RangeError.name, message: RequestBudget.Settings.InvalidReplyReserveMessage },
+    );
+    assert.throws(
+      () => RequestBudget.requireReplyReserve(REPLY_STREAM_SUITE.FractionReserve),
+      { name: RangeError.name, message: RequestBudget.Settings.InvalidReplyReserveMessage },
+    );
+    assert.doesNotThrow(() => RequestBudget.requireReplyReserve(REPLY_STREAM_SUITE.Reserve));
   });
 });
 
@@ -11001,9 +11297,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         buildBrainStreamEntry({ thoughts: 'First.', reply: '*Lize nods.*' }),
         ({ init }) => new Promise((resolve, reject) => {
           init.signal.addEventListener('abort', () => {
-            const abortError = new Error(TurnEngine.Settings.AbortMessage);
-            abortError.name = TurnEngine.Settings.AbortName;
-            reject(abortError);
+            reject(new AbortError(AbortError.Settings.TurnMessage));
           }, { once: true });
           abortController.abort('cancelled');
         }),
@@ -11016,7 +11310,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       });
       await assert.rejects(
         () => abortEngine.runTurn({ campaignId: campaign.id, text: 'Abort on 2nd.', signal: abortController.signal }),
-        (error) => error.name === TurnEngine.Settings.AbortName,
+        (error) => error.name === AbortError.Settings.Name,
       );
       assert.equal(store.listTurns(campaign.id).total, 0);
       assert.equal(store.getDailySpend(utcDay).callCount, spendBeforeAbort + 3);

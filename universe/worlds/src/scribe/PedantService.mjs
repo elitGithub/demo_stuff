@@ -1,4 +1,5 @@
 import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { AbortError } from '../store/AbortError.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { FindingKind } from '../store/enums/FindingKind.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
@@ -110,9 +111,7 @@ export class PedantService {
     if (beats !== null && !Array.isArray(beats)) {
       throw new TypeError('beats must be null or an array.');
     }
-    if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-      throw new TypeError('signal must be null or an AbortSignal.');
-    }
+    AbortError.requireSignal(signal);
 
     const turnWithBeats = beats !== null ? { ...turn, beats } : turn;
     if (turnWithBeats.role === TurnRole.User) {

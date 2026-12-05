@@ -1,3 +1,4 @@
+import { AbortError } from '../store/AbortError.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ScribeAnalyzer } from './ScribeAnalyzer.mjs';
@@ -143,9 +144,7 @@ export class MuseService {
     if (!Array.isArray(excludeThreadIds)) {
       throw new TypeError('excludeThreadIds must be an array.');
     }
-    if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-      throw new TypeError('signal must be null or an AbortSignal.');
-    }
+    AbortError.requireSignal(signal);
 
     const loaded = this.#scribeService.loadState(campaignId);
     const { state, messages } = loaded;

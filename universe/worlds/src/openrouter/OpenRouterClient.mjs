@@ -1,3 +1,4 @@
+import { AbortError } from '../store/AbortError.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ReplyStatus } from './ReplyStatus.mjs';
 import { RetryPolicy } from './RetryPolicy.mjs';
@@ -140,11 +141,7 @@ export class OpenRouterClient {
         } catch (fetchError) {
           throw this.#sanitizeError(fetchError, prepared.apiKey);
         }
-        if (prepared.signal?.aborted) {
-          const abortError = new Error('Request aborted');
-          abortError.name = 'AbortError';
-          throw abortError;
-        }
+        AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
 
         let bodyText;
         try {
@@ -152,11 +149,7 @@ export class OpenRouterClient {
         } catch (readError) {
           throw this.#sanitizeError(readError, prepared.apiKey);
         }
-        if (prepared.signal?.aborted) {
-          const abortError = new Error('Request aborted');
-          abortError.name = 'AbortError';
-          throw abortError;
-        }
+        AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
 
         if (!response.ok) {
           this.#logBody(prepared, response.status, bodyText);
@@ -306,11 +299,7 @@ export class OpenRouterClient {
         } catch (fetchError) {
           throw this.#sanitizeError(fetchError, prepared.apiKey);
         }
-        if (prepared.signal?.aborted) {
-          const abortError = new Error('Request aborted');
-          abortError.name = 'AbortError';
-          throw abortError;
-        }
+        AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
 
         if (!response.ok) {
           let bodyText;
@@ -319,11 +308,7 @@ export class OpenRouterClient {
           } catch (readBodyError) {
             throw this.#sanitizeError(readBodyError, prepared.apiKey);
           }
-          if (prepared.signal?.aborted) {
-            const abortError = new Error('Request aborted');
-            abortError.name = 'AbortError';
-            throw abortError;
-          }
+          AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
           this.#logBody(prepared, response.status, bodyText);
           throw this.#createHttpError(response.status, bodyText, prepared.signal, prepared.apiKey);
         }
@@ -337,11 +322,7 @@ export class OpenRouterClient {
           } catch (readBodyError) {
             throw this.#sanitizeError(readBodyError, prepared.apiKey);
           }
-          if (prepared.signal?.aborted) {
-            const abortError = new Error('Request aborted');
-            abortError.name = 'AbortError';
-            throw abortError;
-          }
+          AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
           this.#logBody(prepared, response.status, bodyText);
           throw this.#createHttpError(response.status, bodyText, prepared.signal, prepared.apiKey);
         }
@@ -376,11 +357,7 @@ export class OpenRouterClient {
 
         try {
           while (!streamDone) {
-            if (prepared.signal?.aborted) {
-              const abortError = new Error('Request aborted');
-              abortError.name = 'AbortError';
-              throw abortError;
-            }
+            AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
 
             let readResult;
             try {
@@ -438,11 +415,7 @@ export class OpenRouterClient {
                 if (eventDataLines.length === 0) {
                   continue;
                 }
-                if (prepared.signal?.aborted) {
-                  const abortError = new Error('Request aborted');
-                  abortError.name = 'AbortError';
-                  throw abortError;
-                }
+                AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
 
                 const payloadText = eventDataLines.join('\n');
                 eventDataLines = [];
@@ -533,11 +506,7 @@ export class OpenRouterClient {
                         }
                         throw sanitizedCallbackError;
                       }
-                      if (prepared.signal?.aborted) {
-                        const abortError = new Error('Request aborted');
-                        abortError.name = 'AbortError';
-                        throw abortError;
-                      }
+                      AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
                     }
                   }
                 }
@@ -578,11 +547,7 @@ export class OpenRouterClient {
             }
           }
 
-          if (prepared.signal?.aborted) {
-            const abortError = new Error('Request aborted');
-            abortError.name = 'AbortError';
-            throw abortError;
-          }
+          AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
 
           if (!sawSseFrame) {
             const trimmedNonSse = bufferedNonSseText.trim();
@@ -646,7 +611,7 @@ export class OpenRouterClient {
             await this.#cancelReaderSafely(reader);
           }
           const sanitizedError = this.#sanitizeError(streamError, prepared.apiKey);
-          const isAborted = streamError?.name === 'AbortError' || prepared.signal?.aborted === true;
+          const isAborted = streamError?.name === AbortError.Settings.Name || prepared.signal?.aborted === true;
           if (accumulatedText.length > 0 || streamError?.midStreamError === true) {
             let failureStatus = ReplyStatus.StreamError;
             if (isAborted) {

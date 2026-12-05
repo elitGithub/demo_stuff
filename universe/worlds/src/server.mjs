@@ -16,6 +16,7 @@ import { MuseService } from './scribe/MuseService.mjs';
 import { PedantService } from './scribe/PedantService.mjs';
 import { ScribeService } from './scribe/ScribeService.mjs';
 import { TurnEngine } from './engine/TurnEngine.mjs';
+import { AbortError } from './store/AbortError.mjs';
 import { SqliteStore } from './store/SqliteStore.mjs';
 import { R2Transport } from './sync/R2Transport.mjs';
 import { WorldSync } from './sync/WorldSync.mjs';
@@ -415,7 +416,7 @@ export class WorldsServer {
     this.#router.setPort(this.#boundPort);
 
     this.#modelCatalog.listModels({ refresh: false }).catch((checkError) => {
-      if (checkError instanceof Error && checkError.name === 'AbortError') {
+      if (AbortError.is(checkError)) {
         return;
       }
       console.error(`Model availability check failed: ${checkError instanceof Error ? checkError.message : String(checkError)}`);

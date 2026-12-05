@@ -1,9 +1,10 @@
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
+import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
-import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
+import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
@@ -34,38 +35,8 @@ export class Narrator {
     EmptyText: '',
     DefaultPlayerLabel: 'the player character',
     PlayerNameTypeError: 'playerName must be null or a string.',
-    AbortName: 'AbortError',
-    AbortMessage: 'Turn aborted',
     UnclosedNarrationPattern: /<narration(?=\s|\/|>|$)/i,
   });
-
-  /**
-   * @param {unknown} value
-   * @param {string} fieldName
-   * @returns {string}
-   * @throws {TypeError}
-   */
-  static #requireString(value, fieldName) {
-    if (typeof value !== 'string') {
-      throw new TypeError(`${fieldName} must be a string.`);
-    }
-    return value;
-  }
-
-  /**
-   * @param {unknown} value
-   * @param {string} fieldName
-   * @returns {string}
-   * @throws {TypeError | RangeError}
-   */
-  static #requireNonEmptyString(value, fieldName) {
-    const stringValue = Narrator.#requireString(value, fieldName);
-    const trimmed = stringValue.trim();
-    if (trimmed.length === 0) {
-      throw new RangeError(`${fieldName} must be a non-empty string.`);
-    }
-    return trimmed;
-  }
 
   /**
    * @param {unknown} value
@@ -117,10 +88,10 @@ export class Narrator {
       throw new TypeError(settings.PlayerNameTypeError);
     }
     if (campaign.premise !== undefined) {
-      Narrator.#requireString(campaign.premise, 'campaign.premise');
+      ArgumentCheck.requireString(campaign.premise, 'campaign.premise');
     }
     if (campaign.styleNotes !== undefined) {
-      Narrator.#requireString(campaign.styleNotes, 'campaign.styleNotes');
+      ArgumentCheck.requireString(campaign.styleNotes, 'campaign.styleNotes');
     }
 
     const trimmedPlayerName = playerName === null ? settings.EmptyText : playerName.trim();
@@ -132,11 +103,11 @@ export class Narrator {
       : settings.DefaultPlayerLabel;
     const playerOwnershipRule = `Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for ${playerRef}. Never make ${playerShort}, "you", a pronoun referring to ${playerShort}, or a part of ${playerShort}'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by ${playerShort}. Only exception: a brief involuntary body state the scene forces on ${playerShort} (sweat, hard breathing, a racing heartbeat).`;
 
-    const trimmedPlayerSummary = Narrator.#requireString(playerSummary, 'playerSummary').trim();
-    const trimmedSceneStateText = Narrator.#requireString(sceneStateText, 'sceneStateText').trim();
-    const trimmedGlossaryText = Narrator.#requireString(glossaryText, 'glossaryText').trim();
-    const trimmedActiveEncountersText = Narrator.#requireString(activeEncountersText, 'activeEncountersText').trim();
-    const trimmedStoryState = Narrator.#requireString(storyState, 'storyState').trim();
+    const trimmedPlayerSummary = ArgumentCheck.requireString(playerSummary, 'playerSummary').trim();
+    const trimmedSceneStateText = ArgumentCheck.requireString(sceneStateText, 'sceneStateText').trim();
+    const trimmedGlossaryText = ArgumentCheck.requireString(glossaryText, 'glossaryText').trim();
+    const trimmedActiveEncountersText = ArgumentCheck.requireString(activeEncountersText, 'activeEncountersText').trim();
+    const trimmedStoryState = ArgumentCheck.requireString(storyState, 'storyState').trim();
     if (!Array.isArray(historyMessages)) {
       throw new TypeError('historyMessages must be an array.');
     }
@@ -149,7 +120,7 @@ export class Narrator {
         throw new TypeError('historyMessages entry role must be a string.');
       }
       TurnRole.label(historyEntry.role);
-      const trimmedContent = Narrator.#requireString(historyEntry.content, 'historyMessages entry content').trim();
+      const trimmedContent = ArgumentCheck.requireString(historyEntry.content, 'historyMessages entry content').trim();
       if (trimmedContent.length === 0) {
         continue;
       }
@@ -163,10 +134,10 @@ export class Narrator {
     if (normalizedHistory.length > 0 && normalizedHistory[0].role === settings.RoleAssistant) {
       normalizedHistory.unshift({ role: settings.RoleUser, content: settings.OpeningLeadIn });
     }
-    const trimmedThisTurn = Narrator.#requireString(thisTurn, 'thisTurn').trim();
-    const trimmedStyleText = Narrator.#requireString(styleText, 'styleText').trim();
-    const trimmedDirection = Narrator.#requireString(direction, 'direction').trim();
-    const trimmedForcedRelation = Narrator.#requireString(forcedRelation, 'forcedRelation').trim();
+    const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, 'thisTurn').trim();
+    const trimmedStyleText = ArgumentCheck.requireString(styleText, 'styleText').trim();
+    const trimmedDirection = ArgumentCheck.requireString(direction, 'direction').trim();
+    const trimmedForcedRelation = ArgumentCheck.requireString(forcedRelation, 'forcedRelation').trim();
 
     const isSolo = campaignType === CampaignType.Solo;
     const roleLine = isSolo
@@ -309,7 +280,7 @@ export class Narrator {
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
-    const campaignId = Narrator.#requireNonEmptyString(campaign.id, 'campaign.id');
+    const campaignId = ArgumentCheck.requireNonEmptyString(campaign.id, 'campaign.id');
     const messages = Narrator.buildMessages({
       campaign,
       campaignType,
@@ -327,68 +298,17 @@ export class Narrator {
       ruleLines,
     });
 
-    const trimmedModel = Narrator.#requireNonEmptyString(model, 'model');
-
-    if (typeof replyReserve !== 'number') {
-      throw new TypeError('replyReserve must be a positive integer.');
-    }
-    if (!Number.isInteger(replyReserve) || replyReserve <= 0) {
-      throw new RangeError('replyReserve must be a positive integer.');
-    }
-    if (client === null || typeof client !== 'object' || Array.isArray(client) || typeof client.stream !== 'function') {
-      throw new TypeError('client must provide a stream() method.');
-    }
-    if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-      throw new TypeError('signal must be null or an AbortSignal.');
-    }
-    if (onDelta !== null && typeof onDelta !== 'function') {
-      throw new TypeError('onDelta must be null or a function.');
-    }
-
-    if (signal !== null && signal.aborted) {
-      const abortError = new Error(settings.AbortMessage);
-      abortError.name = settings.AbortName;
-      throw abortError;
-    }
-
-    const splitter = new ReplyStreamSplitter({
-      visibleTag: settings.Tag.Narration,
-    });
-
-    const streamResult = await client.stream({
-      model: trimmedModel,
+    const { raw, visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({
+      model,
       messages,
-      maxTokens: replyReserve,
+      replyReserve,
+      client,
+      signal,
+      onDelta,
       stage: SpendStage.Composer,
       campaignId,
-      signal,
-      onDelta: async (deltaChunk) => {
-        const visibleChunk = splitter.push(deltaChunk);
-        if (onDelta !== null && visibleChunk.length > 0) {
-          await onDelta(visibleChunk);
-        }
-      },
+      splitterOptions: { visibleTag: settings.Tag.Narration },
     });
-
-    if (signal !== null && signal.aborted) {
-      const abortError = new Error(settings.AbortMessage);
-      abortError.name = settings.AbortName;
-      throw abortError;
-    }
-
-    const splitResult = splitter.finish();
-    const raw = typeof streamResult.text === 'string' && streamResult.text.length > 0
-      ? streamResult.text
-      : splitResult.raw;
-
-    let resolvedVisible = splitResult.visible;
-    if (splitResult.raw.length === 0 && raw.length > 0) {
-      const fallbackSplitter = new ReplyStreamSplitter({
-        visibleTag: settings.Tag.Narration,
-      });
-      fallbackSplitter.push(raw);
-      resolvedVisible = fallbackSplitter.finish().visible;
-    }
 
     const narrationBodies = TagReader.read(raw, settings.Tag.Narration)
       .map((tag) => tag.body.trim())
@@ -406,8 +326,8 @@ export class Narrator {
 
     return Object.freeze({
       narration,
-      truncated: Boolean(streamResult.truncated),
-      spendId: typeof streamResult.spendId === 'string' && streamResult.spendId.length > 0 ? streamResult.spendId : null,
+      truncated,
+      spendId,
     });
   }
 

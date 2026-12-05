@@ -1,5 +1,6 @@
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { AbortError } from '../store/AbortError.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
@@ -17,7 +18,6 @@ import { ScribeText } from './ScribeText.mjs';
 export class ScribeService {
   static Settings = Object.freeze({
     MaxBatchTurns: 20,
-    AbortName: 'AbortError',
     AbortMessage: 'Scribe update aborted.',
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
@@ -606,9 +606,7 @@ export class ScribeService {
     if (upToSeq !== null && (!Number.isInteger(upToSeq) || upToSeq < 1)) {
       throw new RangeError('upToSeq must be null or a positive integer.');
     }
-    if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-      throw new TypeError('signal must be null or an AbortSignal.');
-    }
+    AbortError.requireSignal(signal);
 
     const loaded = this.loadState(campaignId);
     const { log, turns, messages, player } = loaded;
@@ -814,11 +812,7 @@ export class ScribeService {
     const allRefused = [];
 
     while (cursor < unreadTurns.length) {
-      if (signal !== null && signal.aborted) {
-        const abortError = new Error(ScribeService.Settings.AbortMessage);
-        abortError.name = ScribeService.Settings.AbortName;
-        throw abortError;
-      }
+      AbortError.throwIfAborted(signal, ScribeService.Settings.AbortMessage);
 
       const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model });
       const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(model);
@@ -978,9 +972,7 @@ export class ScribeService {
     if (typeof instruction !== 'string' || instruction.trim().length === 0) {
       throw new RangeError('instruction must be a non-empty string.');
     }
-    if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-      throw new TypeError('signal must be null or an AbortSignal.');
-    }
+    AbortError.requireSignal(signal);
 
     const model = await this.#resolveModel(campaignId);
     const loaded = this.loadState(campaignId);

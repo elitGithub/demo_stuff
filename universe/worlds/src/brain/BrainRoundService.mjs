@@ -2,6 +2,7 @@ import { HistoryWindow } from '../engine/HistoryWindow.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { StorySlice } from '../engine/StorySlice.mjs';
 import { WitnessFilter } from '../engine/WitnessFilter.mjs';
+import { AbortError } from '../store/AbortError.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { CoverageReason } from '../store/enums/CoverageReason.mjs';
@@ -25,7 +26,6 @@ export class BrainRoundService {
     Slot: Object.freeze({ BrainRound: 'brainRound', Scribe: 'scribe' }),
     Count: Object.freeze({ None: 0, Unit: 1 }),
     Index: Object.freeze({ First: 0, Last: -1 }),
-    Abort: Object.freeze({ Name: 'AbortError', Message: 'Request aborted' }),
     Messages: Object.freeze({
       BadStore: 'store must provide loadBrainCoverage().',
       BadClient: 'client must provide complete().',
@@ -279,11 +279,7 @@ export class BrainRoundService {
         const { characterId, name } = plannedCharacter;
         const row = rows[rowIndex];
         const character = allCharacters.find((candidate) => candidate.id === characterId);
-        if (signal?.aborted) {
-          const abortError = new Error(settings.Abort.Message);
-          abortError.name = settings.Abort.Name;
-          throw abortError;
-        }
+        AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
         if (!store.startBrainRoundCharacter(row.id)) {
           await this.#emitSilentEnd({ emit, rowId: row.id, characterId, name });
           continue;

@@ -1,9 +1,16 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { AbortError } from '../store/AbortError.mjs';
 
 export const Security = Object.freeze({
   MaxBodyBytes: 256 * 1024,
+
+  Settings: Object.freeze({
+    StreamAbortedMessage: 'Request stream was aborted.',
+    StreamClosedMessage: 'Request stream closed before completion.',
+    StreamAbortStatusCode: 400,
+  }),
 
   SecurityHeaders: Object.freeze({
     'Cache-Control': 'no-store',
@@ -18,6 +25,16 @@ export const Security = Object.freeze({
    */
   generateCsrfToken() {
     return randomBytes(32).toString('hex');
+  },
+
+  /**
+   * @param {string} message
+   * @returns {AbortError}
+   */
+  createStreamAbortError(message) {
+    const abortError = new AbortError(message);
+    abortError.statusCode = Security.Settings.StreamAbortStatusCode;
+    return abortError;
   },
 
   /**
@@ -112,10 +129,7 @@ export const Security = Object.freeze({
     }
 
     if (request.aborted || request.destroyed) {
-      const abortError = new Error('Request stream was aborted.');
-      abortError.name = 'AbortError';
-      abortError.statusCode = 400;
-      return Promise.reject(abortError);
+      return Promise.reject(Security.createStreamAbortError(Security.Settings.StreamAbortedMessage));
     }
 
     return new Promise((resolve, reject) => {
@@ -197,10 +211,7 @@ export const Security = Object.freeze({
         }
         settled = true;
         cleanup();
-        const abortError = new Error('Request stream was aborted.');
-        abortError.name = 'AbortError';
-        abortError.statusCode = 400;
-        reject(abortError);
+        reject(Security.createStreamAbortError(Security.Settings.StreamAbortedMessage));
       };
 
       /**
@@ -229,10 +240,7 @@ export const Security = Object.freeze({
         }
         settled = true;
         cleanup();
-        const abortError = new Error('Request stream closed before completion.');
-        abortError.name = 'AbortError';
-        abortError.statusCode = 400;
-        reject(abortError);
+        reject(Security.createStreamAbortError(Security.Settings.StreamClosedMessage));
       };
 
       request.on('data', onData);

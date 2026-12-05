@@ -1,3 +1,5 @@
+import { AbortError } from '../store/AbortError.mjs';
+
 export const RetryPolicy = Object.freeze({
   DelaysMs: Object.freeze([2000, 5000, 10000]),
   RetryStatuses: Object.freeze([408, 429, 500, 502, 503, 504]),
@@ -135,11 +137,11 @@ export const RetryPolicy = Object.freeze({
       errorMessage = String(error);
     }
 
-    const isAbortError = error !== null && typeof error === 'object' && error.name === 'AbortError';
+    const isAbortError = error !== null && typeof error === 'object' && error.name === AbortError.Settings.Name;
     if (aborted === true || isAbortError) {
       return Object.freeze({
         retryable: false,
-        reason: errorMessage.length > 0 ? errorMessage : 'Request aborted',
+        reason: errorMessage.length > 0 ? errorMessage : AbortError.Settings.RequestMessage,
       });
     }
 
@@ -283,9 +285,7 @@ export const RetryPolicy = Object.freeze({
          */
         (delayMs, abortSignal) => {
           if (abortSignal?.aborted) {
-            const abortError = new Error('Request aborted');
-            abortError.name = 'AbortError';
-            return Promise.reject(abortError);
+            return Promise.reject(new AbortError(AbortError.Settings.RequestMessage));
           }
           return new Promise((resolve, reject) => {
             let settled = false;
@@ -304,9 +304,7 @@ export const RetryPolicy = Object.freeze({
                 timerId = null;
               }
               abortSignal?.removeEventListener('abort', onAbort);
-              const abortError = new Error('Request aborted');
-              abortError.name = 'AbortError';
-              reject(abortError);
+              reject(new AbortError(AbortError.Settings.RequestMessage));
             };
 
             timerId = setTimeout(() => {
@@ -328,22 +326,16 @@ export const RetryPolicy = Object.freeze({
     const maxRetries = effectiveDelays.length;
 
     for (let attempt = 1; ; attempt += 1) {
-      if (signal?.aborted) {
-        const abortError = new Error('Request aborted');
-        abortError.name = 'AbortError';
-        throw abortError;
-      }
+      AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
 
       try {
         return await operation(attempt);
       } catch (caughtError) {
         if (signal?.aborted) {
-          if (caughtError instanceof Error && caughtError.name === 'AbortError') {
+          if (AbortError.is(caughtError)) {
             throw caughtError;
           }
-          const abortError = new Error('Request aborted');
-          abortError.name = 'AbortError';
-          throw abortError;
+          throw new AbortError(AbortError.Settings.RequestMessage);
         }
 
         const isFinalAttempt = attempt > maxRetries;
@@ -358,7 +350,7 @@ export const RetryPolicy = Object.freeze({
             Number.isFinite(caughtError.bytesEmitted) &&
             caughtError.bytesEmitted > 0;
           const isMidStream = caughtError.midStreamError === true;
-          const isAbortError = caughtError.name === 'AbortError';
+          const isAbortError = caughtError.name === AbortError.Settings.Name;
           if (!isAbortError && !hasEmittedBytes && !isMidStream) {
             if (typeof caughtError.retryable === 'boolean') {
               isRetryable = caughtError.retryable;
@@ -414,11 +406,7 @@ export const RetryPolicy = Object.freeze({
 
         await waitHandler(delayMs, signal);
 
-        if (signal?.aborted) {
-          const abortError = new Error('Request aborted');
-          abortError.name = 'AbortError';
-          throw abortError;
-        }
+        AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
       }
     }
   },

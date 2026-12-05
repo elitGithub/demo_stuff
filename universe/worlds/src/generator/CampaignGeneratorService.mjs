@@ -4,6 +4,7 @@ import { EncounterRoller } from '../engine/EncounterRoller.mjs';
 import { TagReader } from '../engine/TagReader.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
+import { AbortError } from '../store/AbortError.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
@@ -139,7 +140,7 @@ export class CampaignGeneratorService {
       InvalidGlossaryCount: 'count must be an integer between 1 and 15.',
       InvalidCampaign: 'campaign must be a plain object with a non-empty string id.',
       InvalidModelOverride: 'modelOverride must be null or a string.',
-      InvalidSignal: 'signal must be null or an AbortSignal.',
+      InvalidSignal: AbortError.Settings.InvalidSignalMessage,
       InvalidStringArg: 'Optional string generator argument must be a string.',
       InvalidCampaignId: 'campaignId must be null or a non-empty string.',
       InvalidRolledSlots: 'rolledSlots must be null or an array of plain objects.',

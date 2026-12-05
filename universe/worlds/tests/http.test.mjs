@@ -27,6 +27,7 @@ import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { WorldsServer } from '../src/server.mjs';
+import { AbortError } from '../src/store/AbortError.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
@@ -384,6 +385,16 @@ describe('HTTP Security, RateLimiter, and SseStream primitives', () => {
 
     assert.equal(Security.redactSecret('Failed with sk-abc and sk-abc', 'sk-abc'), 'Failed with [REDACTED] and [REDACTED]');
     assert.equal(Security.redactSecret('No leak', ''), 'No leak');
+  });
+
+  it('builds stream abort errors with the abort name, the given message and the stream status code', () => {
+    for (const streamMessage of [Security.Settings.StreamAbortedMessage, Security.Settings.StreamClosedMessage]) {
+      const streamError = Security.createStreamAbortError(streamMessage);
+      assert.equal(streamError instanceof AbortError, true);
+      assert.equal(streamError.name, AbortError.Settings.Name);
+      assert.equal(streamError.message, streamMessage);
+      assert.equal(streamError.statusCode, Security.Settings.StreamAbortStatusCode);
+    }
   });
 
   it('enforces RateLimiter sliding windows, lazy pruning, and Retry-After bounds', () => {
@@ -1437,9 +1448,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
         return new Promise((resolve, reject) => {
           init.signal.addEventListener('abort', () => {
             observedAbortInClient = true;
-            const abortError = new Error('Aborted');
-            abortError.name = TurnEngine.Settings.AbortName;
-            reject(abortError);
+            reject(new AbortError(AbortError.Settings.TurnMessage));
           }, { once: true });
         });
       },
@@ -4593,9 +4602,7 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
         return new Promise((resolve, reject) => {
           init.signal.addEventListener('abort', () => {
             secondBrainAborted = true;
-            const abortError = new Error('Client disconnected');
-            abortError.name = TurnEngine.Settings.AbortName;
-            reject(abortError);
+            reject(new AbortError(AbortError.Settings.TurnMessage));
           }, { once: true });
         });
       },
@@ -4614,7 +4621,7 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
     await secondBrainGate.promise;
     abortController.abort();
 
-    await assert.rejects(bodyPromise, (error) => error.name === TurnEngine.Settings.AbortName);
+    await assert.rejects(bodyPromise, (error) => error.name === AbortError.Settings.Name);
     await waitUntil(() => secondBrainAborted);
 
     assert.equal(context.store.listTurns(context.campaign.id).total, 0);

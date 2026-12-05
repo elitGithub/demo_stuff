@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
+import { AbortError } from '../src/store/AbortError.mjs';
 import { CardEntryRules } from '../src/store/CardEntryRules.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
@@ -3541,6 +3542,56 @@ describe('Entry enums and ConflictError', () => {
     assert.equal(CardEntryRules.Settings.RequestOrder.includes(EntryKind.Direction), false);
     assert.equal(CardEntryRules.Settings.RoundKinds.length, ENTRY_SUITE.RoundKindCount);
     assert.deepEqual([...CardEntryRules.Settings.SingleSlotKinds], [EntryKind.Status, EntryKind.Relationship]);
+  });
+});
+
+describe('AbortError', () => {
+  const NOT_A_SIGNAL = 'not a signal';
+  const OBJECT_WITHOUT_ABORTED = Object.freeze({ reason: 'no aborted flag' });
+  const ABORT_ERROR_SUITE = Object.freeze({
+    Message: 'Stopped for the test.',
+    OtherMessage: 'Some other failure.',
+    InvalidSignals: Object.freeze([NOT_A_SIGNAL, OBJECT_WITHOUT_ABORTED, Object.freeze([])]),
+  });
+
+  it('carries its name and message and is an Error', () => {
+    const abortError = new AbortError(ABORT_ERROR_SUITE.Message);
+    assert.equal(abortError.name, AbortError.Settings.Name);
+    assert.equal(abortError.message, ABORT_ERROR_SUITE.Message);
+    assert.equal(abortError instanceof Error, true);
+    assert.equal(abortError instanceof AbortError, true);
+  });
+
+  it('throwIfAborted throws for an aborted signal and does nothing for null or a live signal', () => {
+    const abortedController = new AbortController();
+    abortedController.abort();
+    assert.throws(
+      () => AbortError.throwIfAborted(abortedController.signal, ABORT_ERROR_SUITE.Message),
+      (caughtError) => caughtError instanceof AbortError && caughtError.message === ABORT_ERROR_SUITE.Message,
+    );
+    assert.doesNotThrow(() => AbortError.throwIfAborted(null, ABORT_ERROR_SUITE.Message));
+    assert.doesNotThrow(() => AbortError.throwIfAborted(new AbortController().signal, ABORT_ERROR_SUITE.Message));
+  });
+
+  it('requireSignal refuses a string, an object without aborted and an array, and accepts null and a live signal', () => {
+    for (const invalidSignal of ABORT_ERROR_SUITE.InvalidSignals) {
+      assert.throws(
+        () => AbortError.requireSignal(invalidSignal),
+        { name: TypeError.name, message: AbortError.Settings.InvalidSignalMessage },
+      );
+    }
+    assert.doesNotThrow(() => AbortError.requireSignal(null));
+    assert.doesNotThrow(() => AbortError.requireSignal(new AbortController().signal));
+  });
+
+  it('is recognises an AbortError and any Error with its name, and nothing else', () => {
+    const renamedError = new Error(ABORT_ERROR_SUITE.Message);
+    renamedError.name = AbortError.Settings.Name;
+    assert.equal(AbortError.is(new AbortError(ABORT_ERROR_SUITE.Message)), true);
+    assert.equal(AbortError.is(renamedError), true);
+    assert.equal(AbortError.is(new Error(ABORT_ERROR_SUITE.OtherMessage)), false);
+    assert.equal(AbortError.is({ name: AbortError.Settings.Name }), false);
+    assert.equal(AbortError.is(null), false);
   });
 });
 

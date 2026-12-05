@@ -1,6 +1,23 @@
 export class RequestBudget {
   static StartingCharsPerToken = 3;
 
+  static Settings = Object.freeze({
+    InvalidReplyReserveMessage: 'replyReserve must be a positive integer.',
+  });
+
+  /**
+   * @param {unknown} value
+   * @throws {TypeError | RangeError}
+   */
+  static requireReplyReserve(value) {
+    if (typeof value !== 'number') {
+      throw new TypeError(RequestBudget.Settings.InvalidReplyReserveMessage);
+    }
+    if (!Number.isInteger(value) || value <= 0) {
+      throw new RangeError(RequestBudget.Settings.InvalidReplyReserveMessage);
+    }
+  }
+
   /**
    * @param {unknown} value
    * @returns {boolean}
@@ -68,12 +85,7 @@ export class RequestBudget {
         throw new RangeError('contextLength must be null or a positive integer.');
       }
     }
-    if (typeof replyReserve !== 'number') {
-      throw new TypeError('replyReserve must be a positive integer.');
-    }
-    if (!Number.isInteger(replyReserve) || replyReserve <= 0) {
-      throw new RangeError('replyReserve must be a positive integer.');
-    }
+    RequestBudget.requireReplyReserve(replyReserve);
     if (typeof charsPerToken !== 'number') {
       throw new TypeError('charsPerToken must be a finite positive number.');
     }

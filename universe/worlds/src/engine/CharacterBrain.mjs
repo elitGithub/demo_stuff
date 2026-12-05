@@ -1,8 +1,9 @@
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
-import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
+import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
@@ -53,8 +54,6 @@ export class CharacterBrain {
     PipeSeparator: ' | ',
     ColonSeparator: ': ',
     EmptyText: '',
-    AbortName: 'AbortError',
-    AbortMessage: 'Turn aborted',
     UnclosedThoughtsPattern: /<thoughts(?=\s|\/|>|$)/i,
     UnclosedReplyPattern: /<reply(?=\s|\/|>|$)/i,
     UnclosedNextPattern: /<next(?=\s|\/|>|$)/i,
@@ -70,34 +69,6 @@ export class CharacterBrain {
     }
     const prototype = Object.getPrototypeOf(value);
     return prototype === Object.prototype || prototype === null;
-  }
-
-  /**
-   * @param {unknown} value
-   * @param {string} fieldName
-   * @returns {string}
-   * @throws {TypeError}
-   */
-  static #requireString(value, fieldName) {
-    if (typeof value !== 'string') {
-      throw new TypeError(`${fieldName} must be a string.`);
-    }
-    return value;
-  }
-
-  /**
-   * @param {unknown} value
-   * @param {string} fieldName
-   * @returns {string}
-   * @throws {TypeError | RangeError}
-   */
-  static #requireNonEmptyString(value, fieldName) {
-    const stringValue = CharacterBrain.#requireString(value, fieldName);
-    const trimmed = stringValue.trim();
-    if (trimmed.length === 0) {
-      throw new RangeError(`${fieldName} must be a non-empty string.`);
-    }
-    return trimmed;
   }
 
   /**
@@ -224,33 +195,33 @@ export class CharacterBrain {
       throw new TypeError('campaign must be an object.');
     }
     if (campaign.premise !== undefined) {
-      CharacterBrain.#requireString(campaign.premise, 'campaign.premise');
+      ArgumentCheck.requireString(campaign.premise, 'campaign.premise');
     }
     if (campaign.styleNotes !== undefined) {
-      CharacterBrain.#requireString(campaign.styleNotes, 'campaign.styleNotes');
+      ArgumentCheck.requireString(campaign.styleNotes, 'campaign.styleNotes');
     }
 
     if (character === null || typeof character !== 'object' || Array.isArray(character)) {
       throw new TypeError('character must be an object.');
     }
-    const characterName = CharacterBrain.#requireNonEmptyString(character.name, 'character.name');
+    const characterName = ArgumentCheck.requireNonEmptyString(character.name, 'character.name');
 
     const parsedCard = CharacterCard.fromObject(card);
 
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError('playerName must be null or a string.');
     }
-    const trimmedStoryState = CharacterBrain.#requireString(storyState, 'storyState').trim();
-    const trimmedHistory = CharacterBrain.#requireString(history, 'history').trim();
-    const trimmedThisTurn = CharacterBrain.#requireString(thisTurn, 'thisTurn').trim();
-    const trimmedStyleText = CharacterBrain.#requireString(styleText, 'styleText').trim();
+    const trimmedStoryState = ArgumentCheck.requireString(storyState, 'storyState').trim();
+    const trimmedHistory = ArgumentCheck.requireString(history, 'history').trim();
+    const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, 'thisTurn').trim();
+    const trimmedStyleText = ArgumentCheck.requireString(styleText, 'styleText').trim();
 
     if (!CharacterBrain.#isPlainObject(direction)) {
       throw new TypeError('direction must be a plain object.');
     }
-    const trimmedReacting = CharacterBrain.#requireNonEmptyString(direction.reacting, 'direction.reacting');
-    const trimmedLength = CharacterBrain.#requireNonEmptyString(direction.length, 'direction.length');
-    const trimmedBeatGoal = CharacterBrain.#requireString(direction.beatGoal, 'direction.beatGoal').trim();
+    const trimmedReacting = ArgumentCheck.requireNonEmptyString(direction.reacting, 'direction.reacting');
+    const trimmedLength = ArgumentCheck.requireNonEmptyString(direction.length, 'direction.length');
+    const trimmedBeatGoal = ArgumentCheck.requireString(direction.beatGoal, 'direction.beatGoal').trim();
 
     const systemSections = [
       [
@@ -364,7 +335,7 @@ export class CharacterBrain {
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
-    const campaignId = CharacterBrain.#requireNonEmptyString(campaign.id, 'campaign.id');
+    const campaignId = ArgumentCheck.requireNonEmptyString(campaign.id, 'campaign.id');
     const messages = CharacterBrain.buildMessages({
       campaign,
       character,
@@ -379,70 +350,17 @@ export class CharacterBrain {
       direction,
     });
 
-    const trimmedModel = CharacterBrain.#requireNonEmptyString(model, 'model');
-
-    if (typeof replyReserve !== 'number') {
-      throw new TypeError('replyReserve must be a positive integer.');
-    }
-    if (!Number.isInteger(replyReserve) || replyReserve <= 0) {
-      throw new RangeError('replyReserve must be a positive integer.');
-    }
-    if (client === null || typeof client !== 'object' || Array.isArray(client) || typeof client.stream !== 'function') {
-      throw new TypeError('client must provide a stream() method.');
-    }
-    if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-      throw new TypeError('signal must be null or an AbortSignal.');
-    }
-    if (onDelta !== null && typeof onDelta !== 'function') {
-      throw new TypeError('onDelta must be null or a function.');
-    }
-
-    if (signal !== null && signal.aborted) {
-      const abortError = new Error(settings.AbortMessage);
-      abortError.name = settings.AbortName;
-      throw abortError;
-    }
-
-    const splitter = new ReplyStreamSplitter({
-      visibleTag: settings.Tag.Reply,
-      hiddenTags: [settings.Tag.Thoughts, settings.Tag.Next],
-    });
-
-    const streamResult = await client.stream({
-      model: trimmedModel,
+    const { raw, visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({
+      model,
       messages,
-      maxTokens: replyReserve,
+      replyReserve,
+      client,
+      signal,
+      onDelta,
       stage: SpendStage.Mind,
       campaignId,
-      signal,
-      onDelta: async (deltaChunk) => {
-        const visibleChunk = splitter.push(deltaChunk);
-        if (onDelta !== null && visibleChunk.length > 0) {
-          await onDelta(visibleChunk);
-        }
-      },
+      splitterOptions: { visibleTag: settings.Tag.Reply, hiddenTags: [settings.Tag.Thoughts, settings.Tag.Next] },
     });
-
-    if (signal !== null && signal.aborted) {
-      const abortError = new Error(settings.AbortMessage);
-      abortError.name = settings.AbortName;
-      throw abortError;
-    }
-
-    const splitResult = splitter.finish();
-    const raw = typeof streamResult.text === 'string' && streamResult.text.length > 0
-      ? streamResult.text
-      : splitResult.raw;
-
-    let resolvedVisible = splitResult.visible;
-    if (splitResult.raw.length === 0 && raw.length > 0) {
-      const fallbackSplitter = new ReplyStreamSplitter({
-        visibleTag: settings.Tag.Reply,
-        hiddenTags: [settings.Tag.Thoughts, settings.Tag.Next],
-      });
-      fallbackSplitter.push(raw);
-      resolvedVisible = fallbackSplitter.finish().visible;
-    }
 
     const thoughts = TagReader.read(raw, settings.Tag.Thoughts)
       .map((tag) => tag.body.trim())
@@ -496,8 +414,8 @@ export class CharacterBrain {
       reply,
       thoughts,
       next,
-      truncated: Boolean(streamResult.truncated),
-      spendId: typeof streamResult.spendId === 'string' && streamResult.spendId.length > 0 ? streamResult.spendId : null,
+      truncated,
+      spendId,
     });
   }
 

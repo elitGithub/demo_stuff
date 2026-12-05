@@ -3,6 +3,8 @@ import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
+import { AbortError } from '../store/AbortError.mjs';
+import { ConflictError } from '../store/ConflictError.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { RuleStage } from '../store/enums/RuleStage.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
@@ -61,10 +63,6 @@ export class TurnEngine {
     NarratorEmptyText: `${SpeakerType.label(SpeakerType.Narrator)}${TurnEngine.#EmptyNarrationSuffix}`,
     FailedInfix: TurnEngine.#FailedInfix,
     EmptyReplySuffix: ' returned an empty reply.',
-    AbortName: 'AbortError',
-    AbortMessage: 'Turn aborted',
-    ConflictName: 'ConflictError',
-    ConflictStatusCode: 409,
     EncounterFallbackText: '*(Encounter)*',
     DefaultArrivalDirection: 'Describe the arrival.',
     DefaultSceneDirection: 'Describe the scene.',
@@ -192,9 +190,7 @@ export class TurnEngine {
       if (oocNudge !== null && typeof oocNudge !== 'string') {
         throw new TypeError('oocNudge must be null or a string.');
       }
-      if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-        throw new TypeError('signal must be null or an AbortSignal.');
-      }
+      AbortError.requireSignal(signal);
       if (emit !== null && typeof emit !== 'function') {
         throw new TypeError('emit must be null or a function.');
       }
@@ -246,9 +242,7 @@ export class TurnEngine {
 
     this.#acquireLock(campaignId);
     try {
-      if (signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
-        throw new TypeError('signal must be null or an AbortSignal.');
-      }
+      AbortError.requireSignal(signal);
       if (emit !== null && typeof emit !== 'function') {
         throw new TypeError('emit must be null or a function.');
       }
@@ -482,10 +476,7 @@ export class TurnEngine {
       throw new RangeError('campaignId must be a non-empty string.');
     }
     if (this.#inFlight.has(campaignId)) {
-      const conflictError = new Error(`A turn operation is already in flight for campaign ${campaignId}.`);
-      conflictError.name = TurnEngine.Settings.ConflictName;
-      conflictError.statusCode = TurnEngine.Settings.ConflictStatusCode;
-      throw conflictError;
+      throw new ConflictError(`A turn operation is already in flight for campaign ${campaignId}.`);
     }
     this.#inFlight.add(campaignId);
   }
@@ -496,11 +487,7 @@ export class TurnEngine {
    * @throws {Error}
    */
   #throwIfAborted(signal) {
-    if (signal !== null && signal.aborted) {
-      const abortError = new Error(TurnEngine.Settings.AbortMessage);
-      abortError.name = TurnEngine.Settings.AbortName;
-      throw abortError;
-    }
+    AbortError.throwIfAborted(signal, AbortError.Settings.TurnMessage);
   }
 
   /**
@@ -510,7 +497,7 @@ export class TurnEngine {
    * @throws {Error}
    */
   #rethrowIfAborted(error, signal) {
-    if (error instanceof Error && error.name === TurnEngine.Settings.AbortName) {
+    if (AbortError.is(error)) {
       throw error;
     }
     this.#throwIfAborted(signal);

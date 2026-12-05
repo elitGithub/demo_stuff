@@ -25,6 +25,7 @@ import { ReplyStreamSplitter } from '../src/engine/ReplyStreamSplitter.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
 import { SceneWants } from '../src/engine/SceneWants.mjs';
+import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
 import { TagBlock } from '../src/engine/TagBlock.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
@@ -2321,7 +2322,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
     AwaySuffix: ' (away, not in the scene)',
     DirectorRuleOneAway: '(away, not in the scene)',
     DirectorRuleFourText: 'neither CURRENT TURN INPUT nor oocNudge',
-    DirectorRuleTenText: 'When CURRENT TURN INPUT includes Narrator: lines',
+    DirectorRuleTenText: `When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines`,
     DirectorGoalReact: 'React',
     DirectorGoalArrive: 'Arrive',
     DirectorDirectiveClose: 'Keep it close.',
@@ -2592,8 +2593,8 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
 
         assertTurnPrompts(
           calls,
-          `${AT_SUITE.ModePrefix}${TurnMode.Normal}${AT_SUITE.LineSeparator}${AT_SUITE.FrostName}: ${AT_SUITE.LookAtHerAgain}${AT_SUITE.LineSeparator}${AT_SUITE.NarratorName}: ${AT_SUITE.HairBlack}`,
-          `${AT_SUITE.FrostName}: ${AT_SUITE.LookAtHerAgain}${AT_SUITE.LineSeparator}${AT_SUITE.NarratorName}: ${AT_SUITE.HairBlack}`,
+          `${AT_SUITE.ModePrefix}${TurnMode.Normal}${AT_SUITE.LineSeparator}${AT_SUITE.FrostName}: ${AT_SUITE.LookAtHerAgain}${AT_SUITE.LineSeparator}${HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, AT_SUITE.HairBlack)}`,
+          `${AT_SUITE.FrostName}: ${AT_SUITE.LookAtHerAgain}${AT_SUITE.LineSeparator}${HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, AT_SUITE.HairBlack)}`,
         );
         assert.deepEqual(fixture.store.getTurn(fixture.campaign.id, result.userTurn.id), savedPlayerTurn);
         assert.deepEqual(regenerated.userTurn, savedPlayerTurn);
@@ -2663,7 +2664,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
 
       const expectedLines = [
         `${AT_SUITE.FrostName}: ${AT_SUITE.ZetaLineOne}`,
-        `${AT_SUITE.NarratorName}: ${AT_SUITE.RainFalls}`,
+        HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, AT_SUITE.RainFalls),
         `${AT_SUITE.FrostName}: ${AT_SUITE.ZetaLineThree}`,
       ].join(AT_SUITE.LineSeparator);
       assertTurnPrompts(
@@ -2835,10 +2836,10 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
       const directorUser = calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexOne].content;
       const expectedDirectorInput = [
         `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Normal}`,
-        `${AT_SUITE.NarratorName}: ${AT_SUITE.SpecOne}`,
+        HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, AT_SUITE.SpecOne),
         `${AT_SUITE.FrostName}: ${AT_SUITE.SpecTwo}`,
         `${AT_SUITE.WalkOnSword}: ${AT_SUITE.SpecThree}`,
-        `${AT_SUITE.NarratorName}: ${AT_SUITE.SpecFour}`,
+        HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, AT_SUITE.SpecFour),
         `${AT_SUITE.ViolaName}${AT_SUITE.AwaySuffix}: ${AT_SUITE.SpecFive}`,
       ].join(AT_SUITE.LineSeparator);
       assert.equal(directorUser.includes(expectedDirectorInput), true);
@@ -3784,7 +3785,7 @@ describe('HistoryWindow', () => {
       narratorHistory.text,
       [
         'Frost: I look across the table.',
-        'Narrator: Her hair is dyed black.',
+        HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, 'Her hair is dyed black.'),
         'Lize: Before Viola arrives.',
         'Viola: Viola knocks and steps in.',
       ].join('\n'),
@@ -3808,6 +3809,68 @@ describe('HistoryWindow', () => {
     assert.throws(() => HistoryWindow.build({ turns: [], maxTurns: 5, budget, usedTokens: -1 }), RangeError);
     assert.throws(() => HistoryWindow.build({ turns: [{ seq: 1.5, beats: [] }], maxTurns: 5, budget }), RangeError);
     assert.throws(() => HistoryWindow.build({ turns: [null], maxTurns: 5, budget }), TypeError);
+  });
+
+  it('HistoryWindow marks narration of user turns only', () => {
+    const suite = Object.freeze({
+      NarratorName: SpeakerType.label(SpeakerType.Narrator),
+      PlayerName: 'Frost',
+      UserNarration: 'Her hair is dyed black.',
+      AssistantNarration: 'Rain taps the shutters.',
+      PlayerSpeech: 'I look across the table.',
+      Reserve: 3000,
+      CharsPerToken: 3,
+      MaxTurns: 10,
+      FirstSeq: 1,
+      SecondSeq: 2,
+      ThirdSeq: 3,
+      BeatSeq: 1,
+    });
+    const storedTurns = [
+      {
+        seq: suite.FirstSeq,
+        role: TurnRole.User,
+        beats: [
+          { seq: suite.BeatSeq, speakerType: SpeakerType.Narrator, speakerName: suite.NarratorName, text: suite.UserNarration },
+        ],
+      },
+      {
+        seq: suite.SecondSeq,
+        role: TurnRole.Assistant,
+        beats: [
+          { seq: suite.BeatSeq, speakerType: SpeakerType.Narrator, speakerName: suite.NarratorName, text: suite.AssistantNarration },
+        ],
+      },
+      {
+        seq: suite.ThirdSeq,
+        role: TurnRole.User,
+        beats: [
+          { seq: suite.BeatSeq, speakerType: SpeakerType.Player, speakerName: suite.PlayerName, text: suite.PlayerSpeech },
+        ],
+      },
+    ];
+    const budget = RequestBudget.create({
+      contextLength: null,
+      replyReserve: suite.Reserve,
+      charsPerToken: suite.CharsPerToken,
+    });
+
+    const textResult = HistoryWindow.build({ turns: storedTurns, maxTurns: suite.MaxTurns, budget });
+    assert.equal(
+      textResult.text,
+      [
+        HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, suite.UserNarration),
+        HistoryMessageText.speakerLine(suite.NarratorName, suite.AssistantNarration),
+        HistoryMessageText.speakerLine(suite.PlayerName, suite.PlayerSpeech),
+      ].join(HistoryWindow.Settings.LineSeparator),
+    );
+
+    const messagesResult = HistoryWindow.buildMessages({ turns: storedTurns, maxTurns: suite.MaxTurns, budget });
+    assert.deepEqual(messagesResult.messages, [
+      { role: TurnRole.User, content: HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, suite.UserNarration) },
+      { role: TurnRole.Assistant, content: HistoryMessageText.narration(suite.AssistantNarration) },
+      { role: TurnRole.User, content: HistoryMessageText.speakerLine(suite.PlayerName, suite.PlayerSpeech) },
+    ]);
   });
 });
 
@@ -6806,8 +6869,8 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
       ReplyUnderstood: 'Understood.',
       ReplyUnderstoodAgain: 'Understood again.',
       TurnText: 'I step forward.\n@: The lantern goes out.',
-      ExpectedDirectorBlock: 'mode: normal\nFrost: I step forward.\nNarrator: The lantern goes out.',
-      ExpectedThisTurn: 'Frost: I step forward.\nNarrator: The lantern goes out.',
+      ExpectedDirectorBlock: `mode: normal\nFrost: I step forward.\n${SpeakerLabel.PlayerNarratorName}: The lantern goes out.`,
+      ExpectedThisTurn: `Frost: I step forward.\n${SpeakerLabel.PlayerNarratorName}: The lantern goes out.`,
       LegacyUserTextKey: 'userText:',
       LegacyNarrationKey: 'narration:',
       ScribeIntervalTen: 10,
@@ -8016,6 +8079,88 @@ describe('CharacterBrain', () => {
     assert.equal(userContent.includes(`<${TAG_SETTINGS.Portrayal}>`), false);
     assert.equal(userContent.includes(`<${TAG_SETTINGS.ToneAndStyle}>`), false);
     assert.equal(userContent.includes(`<${TAG_SETTINGS.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}" ${CharacterBrain.Settings.Attr.Length}="${Director.Settings.Length.Short}"></${TAG_SETTINGS.Direction}>`), true);
+  });
+
+  const PLAYER_NOTE_SUITE = Object.freeze({
+    CampaignId: 'camp-note',
+    CharacterName: 'Lize',
+    Note: 'Frost is secretly lying about the key.',
+    PaddingSpaces: '  ',
+    StyleText: 'Hold back resolution.',
+    BeatGoal: 'Answer plainly.',
+    EmptyText: '',
+    BlankText: '   ',
+    NonStringNote: 42,
+    ReplyText: '*She nods.*',
+    UserMessageIndex: 1,
+    OneCall: 1,
+  });
+
+  /**
+   * @param {Record<string, unknown>} overrides
+   * @returns {Record<string, unknown>}
+   * @throws {TypeError}
+   */
+  function playerNoteOptions(overrides) {
+    return {
+      campaign: {
+        id: PLAYER_NOTE_SUITE.CampaignId,
+        premise: PLAYER_NOTE_SUITE.EmptyText,
+        styleNotes: PLAYER_NOTE_SUITE.EmptyText,
+      },
+      character: { name: PLAYER_NOTE_SUITE.CharacterName },
+      card: CharacterCard.empty(),
+      direction: {
+        reacting: Director.Settings.ReactingPlayer,
+        length: Director.Settings.Length.Short,
+        beatGoal: PLAYER_NOTE_SUITE.BeatGoal,
+      },
+      ...overrides,
+    };
+  }
+
+  it('buildMessages sends the player note in its own block right before direction', () => {
+    const noteBlock = TagBlock.wrap(TAG_SETTINGS.PlayerNote, [PLAYER_NOTE_SUITE.Note]);
+    const paddedNote = `${PLAYER_NOTE_SUITE.PaddingSpaces}${PLAYER_NOTE_SUITE.Note}${PLAYER_NOTE_SUITE.PaddingSpaces}`;
+    const separator = CharacterBrain.Settings.SectionSeparator;
+
+    const withTone = CharacterBrain.buildMessages(playerNoteOptions({
+      styleText: PLAYER_NOTE_SUITE.StyleText,
+      playerNote: paddedNote,
+    }));
+    const toneContent = withTone[PLAYER_NOTE_SUITE.UserMessageIndex].content;
+    assert.equal(toneContent.includes(`</${TAG_SETTINGS.ToneAndStyle}>${separator}${noteBlock}${separator}<${TAG_SETTINGS.Direction}`), true);
+
+    const withoutTone = CharacterBrain.buildMessages(playerNoteOptions({ playerNote: PLAYER_NOTE_SUITE.Note }));
+    const plainContent = withoutTone[PLAYER_NOTE_SUITE.UserMessageIndex].content;
+    assert.equal(plainContent.includes(`${noteBlock}${separator}<${TAG_SETTINGS.Direction}`), true);
+    assert.equal(plainContent.includes(`<${TAG_SETTINGS.ToneAndStyle}>`), false);
+  });
+
+  it('a blank player note sends no block', () => {
+    for (const blankNote of [PLAYER_NOTE_SUITE.EmptyText, PLAYER_NOTE_SUITE.BlankText]) {
+      const messages = CharacterBrain.buildMessages(playerNoteOptions({ playerNote: blankNote }));
+      assert.equal(messages[PLAYER_NOTE_SUITE.UserMessageIndex].content.includes(`<${TAG_SETTINGS.PlayerNote}`), false);
+    }
+    assert.throws(
+      () => CharacterBrain.buildMessages(playerNoteOptions({ playerNote: PLAYER_NOTE_SUITE.NonStringNote })),
+      TypeError,
+    );
+  });
+
+  it('reply passes the player note to the request', async () => {
+    const { client, calls } = createScriptedClient([
+      buildBrainStreamEntry({ reply: PLAYER_NOTE_SUITE.ReplyText }),
+    ]);
+    await CharacterBrain.reply(playerNoteOptions({
+      playerNote: PLAYER_NOTE_SUITE.Note,
+      model: TEST_MODEL,
+      replyReserve: TEST_RESERVE,
+      client,
+    }));
+    assert.equal(calls.length, PLAYER_NOTE_SUITE.OneCall);
+    const sentContent = calls[0].payload.messages[PLAYER_NOTE_SUITE.UserMessageIndex].content;
+    assert.equal(sentContent.includes(TagBlock.wrap(TAG_SETTINGS.PlayerNote, [PLAYER_NOTE_SUITE.Note])), true);
   });
 
   it('streams only reply deltas and handles next variants and format misses without throwing', async () => {
@@ -9782,7 +9927,7 @@ describe('Narrator', () => {
       assert.equal(userContent.startsWith(`${HISTORY_USER_LINE}${Narrator.Settings.SectionSeparator}`), true);
       assert.equal(systemContent.includes(`<${TAG_SETTINGS.Campaign}>`), true);
       assert.equal(systemContent.includes(`<${TAG_SETTINGS.Rules}>`), true);
-      assert.equal(systemContent.includes('Narrator:'), true);
+      assert.equal(systemContent.includes(`${SpeakerLabel.PlayerNarratorName}:`), true);
 
       assert.equal(userContent.includes('quartermaster'), true);
       assert.equal(userContent.includes('SECRET_DAGGER_HIDDEN'), false);
@@ -10143,6 +10288,71 @@ describe('RuleLines', () => {
   });
 });
 
+describe('SpeakerLabel', () => {
+  const SPEAKER_LABEL_SUITE = Object.freeze({
+    PlayerName: 'Frost',
+    CharacterName: 'Lize',
+    LineText: 'The bell tolls.',
+  });
+
+  /**
+   * @param {string} speakerType
+   * @param {string} speakerName
+   * @returns {{speakerType: string, speakerName: string, text: string}}
+   * @throws {TypeError}
+   */
+  function labelBeat(speakerType, speakerName) {
+    return { speakerType, speakerName, text: SPEAKER_LABEL_SUITE.LineText };
+  }
+
+  it('of marks narration of a user turn only', () => {
+    const narratorName = SpeakerType.label(SpeakerType.Narrator);
+    const narratorBeat = labelBeat(SpeakerType.Narrator, narratorName);
+    assert.equal(
+      SpeakerLabel.of(narratorBeat, TurnRole.User),
+      `${narratorName}${SpeakerLabel.Settings.PlayerSuffix}`,
+    );
+    assert.equal(SpeakerLabel.of(narratorBeat, TurnRole.Assistant), narratorName);
+    assert.equal(
+      SpeakerLabel.of(labelBeat(SpeakerType.Character, SPEAKER_LABEL_SUITE.CharacterName), TurnRole.User),
+      SPEAKER_LABEL_SUITE.CharacterName,
+    );
+    assert.equal(
+      SpeakerLabel.of(labelBeat(SpeakerType.Player, SPEAKER_LABEL_SUITE.PlayerName), TurnRole.User),
+      SPEAKER_LABEL_SUITE.PlayerName,
+    );
+  });
+
+  it('line joins the label, the away suffix when away, the separator and the text', () => {
+    const narratorName = SpeakerType.label(SpeakerType.Narrator);
+    const separator = SpeakerLabel.Settings.Separator;
+    assert.equal(
+      SpeakerLabel.line(labelBeat(SpeakerType.Narrator, narratorName), TurnRole.User, false),
+      `${narratorName}${SpeakerLabel.Settings.PlayerSuffix}${separator}${SPEAKER_LABEL_SUITE.LineText}`,
+    );
+    assert.equal(
+      SpeakerLabel.line(labelBeat(SpeakerType.Narrator, narratorName), TurnRole.Assistant, false),
+      `${narratorName}${separator}${SPEAKER_LABEL_SUITE.LineText}`,
+    );
+    assert.equal(
+      SpeakerLabel.line(labelBeat(SpeakerType.Character, SPEAKER_LABEL_SUITE.CharacterName), TurnRole.User, true),
+      `${SPEAKER_LABEL_SUITE.CharacterName}${PlayerMessageReader.Settings.AwayDirectorSuffix}${separator}${SPEAKER_LABEL_SUITE.LineText}`,
+    );
+  });
+
+  it('PlayerNarratorName is the narrator label with the player suffix', () => {
+    assert.equal(
+      SpeakerLabel.PlayerNarratorName,
+      `${SpeakerType.label(SpeakerType.Narrator)}${SpeakerLabel.Settings.PlayerSuffix}`,
+    );
+  });
+
+  it('the class is frozen', () => {
+    assert.equal(Object.isFrozen(SpeakerLabel), true);
+    assert.equal(Object.isFrozen(SpeakerLabel.Settings), true);
+  });
+});
+
 describe('TagBlock', () => {
   const TAG_BLOCK_SUITE = Object.freeze({
     TagName: 'scene',
@@ -10151,6 +10361,7 @@ describe('TagBlock', () => {
     LineGamma: 'Third line.',
     BodyText: 'Body text.',
     OutsideText: 'Text outside the block.',
+    EmptyText: '',
   });
 
   it('wraps several lines between the tags, one per line', () => {
@@ -10191,6 +10402,15 @@ describe('TagBlock', () => {
     assert.deepEqual(empty, []);
     assert.equal(Object.isFrozen(empty), true);
     assert.deepEqual(filled, [TagBlock.wrap(TAG_BLOCK_SUITE.TagName, lines)]);
+    assert.equal(Object.isFrozen(filled), true);
+  });
+
+  it('wrapTextIfAny gives no block for empty text and one wrapped block otherwise', () => {
+    const empty = TagBlock.wrapTextIfAny(TAG_BLOCK_SUITE.TagName, TAG_BLOCK_SUITE.EmptyText);
+    const filled = TagBlock.wrapTextIfAny(TAG_BLOCK_SUITE.TagName, TAG_BLOCK_SUITE.BodyText);
+    assert.deepEqual(empty, TagBlock.Settings.NoLines);
+    assert.equal(Object.isFrozen(empty), true);
+    assert.deepEqual(filled, [TagBlock.wrap(TAG_BLOCK_SUITE.TagName, [TAG_BLOCK_SUITE.BodyText])]);
     assert.equal(Object.isFrozen(filled), true);
   });
 });
@@ -10716,6 +10936,19 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
    */
   function combinedPromptText(callRecord) {
     return callRecord.payload.messages.map((message) => message.content).join('\n');
+  }
+
+  /**
+   * @param {{store: SqliteStore, campaign: object}} world
+   * @param {ReadonlyArray<string>} ruleIds
+   * @param {boolean} enabled
+   * @returns {void}
+   * @throws {Error}
+   */
+  function switchRules(world, ruleIds, enabled) {
+    world.store.updateCampaign(world.campaign.id, {
+      rules: ruleIds.map((ruleId) => ({ ruleId, enabled })),
+    });
   }
 
   /**
@@ -11887,19 +12120,6 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     const LONG_TEXT = RULES_SUITE.LongWord.repeat(RULES_SUITE.LongRepeat);
 
     /**
-     * @param {{store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}} world
-     * @param {ReadonlyArray<string>} ruleIds
-     * @param {boolean} enabled
-     * @returns {void}
-     * @throws {Error}
-     */
-    function switchRules(world, ruleIds, enabled) {
-      world.store.updateCampaign(world.campaign.id, {
-        rules: ruleIds.map((ruleId) => ({ ruleId, enabled })),
-      });
-    }
-
-    /**
      * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}}
      * @throws {Error}
      */
@@ -12452,6 +12672,277 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         for (const phrase of TONE_SUITE.LengthPhrases) {
           assert.equal(messages[0].content.includes(phrase), false);
         }
+      }
+    });
+  });
+
+  describe('Player narration marker and player note', () => {
+    const NOTE_SUITE = Object.freeze({
+      AtMarker: '@',
+      PlayerLine: 'I look at her.',
+      SecondPlayerLine: 'I wait.',
+      NarrationText: 'A bell tolls far away.',
+      AiNarration: 'Rain taps the shutters.',
+      SecondNarration: 'The bell fades.',
+      PlayerNote: 'Frost is secretly lying about the key.',
+      OocPrefix: 'OOC nudge: ',
+      NarratorDirective: 'Settle the room.',
+      BeatGoal: 'Answer plainly.',
+      ReplyText: '*She nods.*',
+      FirstTurn: 0,
+      SecondTurn: 1,
+      ThirdTurn: 2,
+      CallsPerTurn: 4,
+      TwoTurnCalls: 8,
+      ThreeTurnCalls: 12,
+      OneTurnCalls: 4,
+      DirectorSlot: 0,
+      NarratorSlot: 1,
+      FirstCharacterSlot: 2,
+      CharacterCount: 2,
+      DirectorMessageIndex: 1,
+      SplitOffset: 1,
+      Once: 1,
+      FirstIndex: 0,
+    });
+
+    /**
+     * @param {string} narration
+     * @returns {string}
+     * @throws {TypeError}
+     */
+    function userText(narration) {
+      const narrationLine = `${NOTE_SUITE.AtMarker}${HistoryMessageText.speakerLine(SpeakerType.label(SpeakerType.Narrator), narration)}`;
+      return [NOTE_SUITE.PlayerLine, narrationLine].join(TurnEngine.Settings.LineSeparator);
+    }
+
+    /**
+     * @param {string} text
+     * @param {string} fragment
+     * @returns {number}
+     * @throws {TypeError}
+     */
+    function countOccurrences(text, fragment) {
+      return text.split(fragment).length - NOTE_SUITE.SplitOffset;
+    }
+
+    /**
+     * @param {{payload: {messages: ReadonlyArray<{content: string}>}}} callRecord
+     * @returns {string}
+     * @throws {TypeError}
+     */
+    function userContent(callRecord) {
+      return NarratorMessageShape.finalUserContent(callRecord.payload.messages);
+    }
+
+    /**
+     * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, collette: object}}
+     * @throws {Error}
+     */
+    function openNoteWorld() {
+      const world = createWorldFixture({ pedantEnabled: false });
+      world.store.updateCampaign(world.campaign.id, {
+        sceneState: { ...world.campaign.sceneState, presentIds: [world.frost.id, world.lize.id, world.collette.id] },
+      });
+      return world;
+    }
+
+    /**
+     * @param {{frost: object, lize: object, collette: object}} world
+     * @param {string} narration
+     * @returns {Array<object>}
+     * @throws {Error}
+     */
+    function noteHandlers(world, narration) {
+      const brainEntry = buildBrainStreamEntry({ reply: NOTE_SUITE.ReplyText });
+      return [
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [world.frost.slug, world.lize.slug, world.collette.slug],
+            pacing: Director.Settings.Pacing.GroupBanter,
+            responders: [world.lize, world.collette].map((character) => ({
+              slug: character.slug,
+              beatGoal: NOTE_SUITE.BeatGoal,
+              length: Director.Settings.Length.Short,
+            })),
+            narratorDirective: NOTE_SUITE.NarratorDirective,
+          }),
+        },
+        buildNarratorStreamEntry(narration),
+        brainEntry,
+        brainEntry,
+      ];
+    }
+
+    /**
+     * @param {{store: SqliteStore, frost: object, lize: object, collette: object}} world
+     * @param {ReadonlyArray<string>} narrations
+     * @returns {{engine: TurnEngine, calls: Array<{payload: {messages: ReadonlyArray<{content: string}>}}>}}
+     * @throws {Error}
+     */
+    function createNoteEngine(world, narrations) {
+      const { client, calls } = createScriptedClient(
+        narrations.flatMap((narration) => noteHandlers(world, narration)),
+        { store: world.store },
+      );
+      const engine = new TurnEngine({
+        store: world.store,
+        client,
+        scribeService: new ScribeService({ store: world.store }),
+        modelCatalog: createContextCatalog(),
+      });
+      return { engine, calls };
+    }
+
+    /**
+     * @param {Array<{payload: {messages: ReadonlyArray<{content: string}>}}>} calls
+     * @param {number} turnIndex
+     * @returns {{director: object, narrator: object, characters: Array<object>}}
+     * @throws {TypeError}
+     */
+    function turnCalls(calls, turnIndex) {
+      const firstIndex = turnIndex * NOTE_SUITE.CallsPerTurn;
+      const turnRecords = calls.slice(firstIndex, firstIndex + NOTE_SUITE.CallsPerTurn);
+      return {
+        director: turnRecords[NOTE_SUITE.DirectorSlot],
+        narrator: turnRecords[NOTE_SUITE.NarratorSlot],
+        characters: turnRecords.slice(NOTE_SUITE.FirstCharacterSlot),
+      };
+    }
+
+    /**
+     * @param {Array<object>} characterCalls
+     * @returns {void}
+     * @throws {Error}
+     */
+    function assertNoteOnCharacters(characterCalls) {
+      const noteBlock = TagBlock.wrap(CharacterBrain.Settings.Tag.PlayerNote, [NOTE_SUITE.PlayerNote]);
+      const noteOpen = `<${CharacterBrain.Settings.Tag.PlayerNote}>`;
+      assert.equal(characterCalls.length, NOTE_SUITE.CharacterCount);
+      for (const characterCall of characterCalls) {
+        assert.equal(userContent(characterCall).includes(noteBlock), true);
+        assert.equal(countOccurrences(userContent(characterCall), noteOpen), NOTE_SUITE.Once);
+        assert.equal(countOccurrences(combinedPromptText(characterCall), NOTE_SUITE.PlayerNote), NOTE_SUITE.Once);
+      }
+    }
+
+    /**
+     * @param {Array<object>} characterCalls
+     * @returns {void}
+     * @throws {Error}
+     */
+    function assertNoNoteOnCharacters(characterCalls) {
+      assert.equal(characterCalls.length, NOTE_SUITE.CharacterCount);
+      for (const characterCall of characterCalls) {
+        assert.equal(combinedPromptText(characterCall).includes(`<${CharacterBrain.Settings.Tag.PlayerNote}`), false);
+        assert.equal(combinedPromptText(characterCall).includes(NOTE_SUITE.PlayerNote), false);
+      }
+    }
+
+    it("the Director's current turn input and recent turns mark the player's narration", async () => {
+      const world = openNoteWorld();
+      try {
+        const { engine, calls } = createNoteEngine(world, [NOTE_SUITE.AiNarration, NOTE_SUITE.SecondNarration]);
+        await engine.runTurn({ campaignId: world.campaign.id, text: userText(NOTE_SUITE.NarrationText) });
+        await engine.runTurn({ campaignId: world.campaign.id, text: NOTE_SUITE.SecondPlayerLine });
+        assert.equal(calls.length, NOTE_SUITE.TwoTurnCalls);
+
+        const firstInput = turnCalls(calls, NOTE_SUITE.FirstTurn).director.payload.messages[NOTE_SUITE.DirectorMessageIndex].content;
+        assert.equal(firstInput.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.NarrationText)), true);
+
+        const secondInput = turnCalls(calls, NOTE_SUITE.SecondTurn).director.payload.messages[NOTE_SUITE.DirectorMessageIndex].content;
+        assert.equal(secondInput.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.NarrationText)), true);
+        assert.equal(secondInput.includes(HistoryMessageText.speakerLine(SpeakerType.label(SpeakerType.Narrator), NOTE_SUITE.AiNarration)), true);
+        assert.equal(secondInput.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.AiNarration)), false);
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it("the Narrator and character this-turn blocks mark the player's narration", async () => {
+      const world = openNoteWorld();
+      try {
+        const { engine, calls } = createNoteEngine(world, [NOTE_SUITE.AiNarration]);
+        await engine.runTurn({ campaignId: world.campaign.id, text: userText(NOTE_SUITE.NarrationText) });
+        assert.equal(calls.length, NOTE_SUITE.OneTurnCalls);
+
+        const firstTurn = turnCalls(calls, NOTE_SUITE.FirstTurn);
+        const narratorThisTurn = TagReader.read(userContent(firstTurn.narrator), Narrator.Settings.Tag.ThisTurn);
+        assert.equal(narratorThisTurn.length, NOTE_SUITE.Once);
+        assert.equal(narratorThisTurn[NOTE_SUITE.FirstIndex].body.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.NarrationText)), true);
+        assert.equal(firstTurn.characters.length, NOTE_SUITE.CharacterCount);
+        for (const characterCall of firstTurn.characters) {
+          const characterThisTurn = TagReader.read(userContent(characterCall), CharacterBrain.Settings.Tag.ThisTurn);
+          assert.equal(characterThisTurn.length, NOTE_SUITE.Once);
+          assert.equal(characterThisTurn[NOTE_SUITE.FirstIndex].body.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.NarrationText)), true);
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('every character request carries the player note once on its turn; the Narrator request carries it once, as the direction line', async () => {
+      const world = openNoteWorld();
+      try {
+        const { engine, calls } = createNoteEngine(world, [NOTE_SUITE.AiNarration]);
+        await engine.runTurn({
+          campaignId: world.campaign.id,
+          text: userText(NOTE_SUITE.NarrationText),
+          oocNudge: NOTE_SUITE.PlayerNote,
+        });
+        assert.equal(calls.length, NOTE_SUITE.OneTurnCalls);
+
+        const firstTurn = turnCalls(calls, NOTE_SUITE.FirstTurn);
+        assertNoteOnCharacters(firstTurn.characters);
+
+        const narratorText = combinedPromptText(firstTurn.narrator);
+        assert.equal(countOccurrences(narratorText, NOTE_SUITE.PlayerNote), NOTE_SUITE.Once);
+        assert.equal(narratorText.includes(`${NOTE_SUITE.OocPrefix}${NOTE_SUITE.PlayerNote}`), true);
+        assert.equal(narratorText.includes(`<${CharacterBrain.Settings.Tag.PlayerNote}`), false);
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('a Regenerate carries it again; the next turn without a note carries none', async () => {
+      const world = openNoteWorld();
+      try {
+        const { engine, calls } = createNoteEngine(world, [
+          NOTE_SUITE.AiNarration,
+          NOTE_SUITE.AiNarration,
+          NOTE_SUITE.SecondNarration,
+        ]);
+        await engine.runTurn({
+          campaignId: world.campaign.id,
+          text: userText(NOTE_SUITE.NarrationText),
+          oocNudge: NOTE_SUITE.PlayerNote,
+        });
+        await engine.regenerateLastTurn({ campaignId: world.campaign.id });
+        await engine.runTurn({ campaignId: world.campaign.id, text: NOTE_SUITE.SecondPlayerLine });
+        assert.equal(calls.length, NOTE_SUITE.ThreeTurnCalls);
+
+        assertNoteOnCharacters(turnCalls(calls, NOTE_SUITE.FirstTurn).characters);
+        assertNoteOnCharacters(turnCalls(calls, NOTE_SUITE.SecondTurn).characters);
+        assertNoNoteOnCharacters(turnCalls(calls, NOTE_SUITE.ThirdTurn).characters);
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('the note is sent with every rule switched off', async () => {
+      const world = openNoteWorld();
+      try {
+        switchRules(world, world.store.listCampaignRules(world.campaign.id).map((rule) => rule.ruleId), false);
+        const { engine, calls } = createNoteEngine(world, [NOTE_SUITE.AiNarration]);
+        await engine.runTurn({
+          campaignId: world.campaign.id,
+          text: userText(NOTE_SUITE.NarrationText),
+          oocNudge: NOTE_SUITE.PlayerNote,
+        });
+        assert.equal(calls.length, NOTE_SUITE.OneTurnCalls);
+        assertNoteOnCharacters(turnCalls(calls, NOTE_SUITE.FirstTurn).characters);
+      } finally {
+        world.store.close();
       }
     });
   });
@@ -14404,6 +14895,55 @@ describe('BrainRoundService run', () => {
       const row = latestRow(context, context.lize.id);
       assert.equal(row.read_turns, suite.Limit);
       assert.equal(row.skipped_turns, suite.ShortRoundTurns - suite.Limit);
+    });
+  });
+
+  it("a brain round marks the player's narration in the witnessed turns", async () => {
+    const narrationSuite = Object.freeze({
+      UserNarration: 'Her hair is dyed black.',
+      AiNarration: 'Rain taps the shutters.',
+      CallIndex: 0,
+    });
+    await withRunWorld({ handlers: [answerNone()] }, async (context) => {
+      const narratorName = SpeakerType.label(SpeakerType.Narrator);
+      /**
+       * @param {string} role
+       * @param {string} text
+       * @returns {object}
+       * @throws {TypeError}
+       */
+      const narratorRow = (role, text) => ({
+        role,
+        rawText: text,
+        sceneNumber: suite.SceneNumber,
+        beats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: narratorName,
+            text,
+            witnessIds: [context.lize.id],
+          },
+        ],
+      });
+      context.store.importTurns(context.campaign.id, [
+        narratorRow(TurnRole.User, narrationSuite.UserNarration),
+        narratorRow(TurnRole.Assistant, narrationSuite.AiNarration),
+      ]);
+      await runRound(context);
+      const request = userContent(context.calls[narrationSuite.CallIndex]);
+      assert.equal(
+        request.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, narrationSuite.UserNarration)),
+        true,
+      );
+      assert.equal(
+        request.includes(HistoryMessageText.speakerLine(narratorName, narrationSuite.AiNarration)),
+        true,
+      );
+      assert.equal(
+        request.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, narrationSuite.AiNarration)),
+        false,
+      );
     });
   });
 
@@ -17253,7 +17793,7 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   SoloRoleLine: 'You are the Game Master and voice of every non-player character in an ongoing solo adult fiction roleplay. Bring active NPCs to life through spoken dialogue, reactions, and actions woven with concrete scene prose; the player controls the player character.',
   EnsembleRoleLine: 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.',
   SoloRuleThree: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
-  SoloRuleSix: '6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC\'s locked species, gender, age, or appearance. Follow player-established facts, Narrator: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.',
+  SoloRuleSix: `6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.`,
   WrongFrost: 'WRONG: As Frost steps inside, Frost\'s eyes scan the booth. "Must be closing soon," Frost muses.',
   RightLine: 'RIGHT: Rain ticks against the streaked glass as the back door swings shut. A server in a stained apron sets two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he says, nodding toward the corner booth.',
   SoloOutputFormat: '8. Output format: Output ONLY <narration>...</narration> with nothing outside the tags:',

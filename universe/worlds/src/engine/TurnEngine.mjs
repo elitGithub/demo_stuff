@@ -11,6 +11,7 @@ import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
 import { CharacterBrain } from './CharacterBrain.mjs';
 import { Director } from './Director.mjs';
@@ -24,6 +25,7 @@ import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SceneWants } from './SceneWants.mjs';
+import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { StorySlice } from './StorySlice.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
 
@@ -55,7 +57,6 @@ export class TurnEngine {
     LineSeparator: '\n',
     ParagraphSeparator: '\n\n',
     CommaSpace: ', ',
-    SpeakerSeparator: ': ',
     ZeroBoxesMessage: 'Turn produced zero non-empty boxes.',
     ZeroBoxesSeparator: ' ',
     ReasonSeparator: ' | ',
@@ -78,7 +79,6 @@ export class TurnEngine {
     EmptyEncounterNpcs: Object.freeze([]),
     HistoryTag: CharacterBrain.Settings.Tag.History,
     HistoryMode: Object.freeze({ Text: 'text', Messages: 'messages' }),
-    AwayDirectorSuffix: PlayerMessageReader.Settings.AwayDirectorSuffix,
     NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
     NarratorLabel: SpeakerType.label(SpeakerType.Narrator),
   });
@@ -862,10 +862,7 @@ export class TurnEngine {
         isAway: PlayerMessageReader.isAwayStoredBeat(existingUserTurn, beat),
       }));
       directorTurnInput = regenBeatEntries
-        .map(({ beat, isAway }) => {
-          const awaySuffix = isAway ? engineSettings.AwayDirectorSuffix : engineSettings.EmptyText;
-          return `${beat.speakerName}${awaySuffix}${engineSettings.SpeakerSeparator}${beat.text}`;
-        })
+        .map(({ beat, isAway }) => SpeakerLabel.line(beat, TurnRole.User, isAway))
         .join(engineSettings.LineSeparator);
     } else {
       if (mode === TurnMode.Encounter && rawText.trim().length === 0) {
@@ -899,16 +896,12 @@ export class TurnEngine {
         storedRawText = rawText;
       }
       directorTurnInput = parsedBeats
-        .map((beat) => {
-          const awaySuffix = beat.kind === PlayerBeatKind.Absent
-            ? engineSettings.AwayDirectorSuffix
-            : engineSettings.EmptyText;
-          return `${beat.speakerName}${awaySuffix}${engineSettings.SpeakerSeparator}${beat.text}`;
-        })
+        .map((beat) => SpeakerLabel.line(beat, TurnRole.User, beat.kind === PlayerBeatKind.Absent))
         .join(engineSettings.LineSeparator);
     }
 
     const normalizedOocNudge = oocNudge !== null && oocNudge.trim().length > 0 ? oocNudge.trim() : null;
+    const playerNote = normalizedOocNudge ?? engineSettings.EmptyText;
 
     const directorModel = typeof settings.models.director === 'string'
       ? settings.models.director.trim()
@@ -1141,10 +1134,10 @@ export class TurnEngine {
     const inSceneUserTurnLines = existingUserTurn === null
       ? resolvedBeats
           .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
-          .map((beat) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`)
+          .map((beat) => SpeakerLabel.line(beat, TurnRole.User, false))
       : regenBeatEntries
           .filter(({ isAway }) => !isAway)
-          .map(({ beat }) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`);
+          .map(({ beat }) => SpeakerLabel.line(beat, TurnRole.User, false));
 
     const arrivingNonPlayerSet = new Set(
       [...arrivingSet].filter((characterId) => {
@@ -1412,12 +1405,12 @@ export class TurnEngine {
         const lastSceneTurnLines = lastSceneTurn !== null && Array.isArray(lastSceneTurn.beats)
           ? lastSceneTurn.beats
               .filter((beat) => !PlayerMessageReader.isAwayStoredBeat(lastSceneTurn, beat))
-              .map((beat) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`)
+              .map((beat) => SpeakerLabel.line(beat, lastSceneTurn.role, false))
           : [];
         const narratorNamedText = [...inSceneUserTurnLines, ...lastSceneTurnLines].join(engineSettings.LineSeparator);
         const ensembleGlossaryHaystack = [
           narratorNamedText,
-          normalizedOocNudge ?? engineSettings.EmptyText,
+          playerNote,
           nextState.location,
           plan.situation,
           plan.narratorDirective,
@@ -1531,15 +1524,16 @@ export class TurnEngine {
             anyTruncated = true;
           }
           const narratorSpeakerName = SpeakerType.label(SpeakerType.Narrator);
-          assistantBeats.push({
+          const narratorBeat = {
             speakerType: SpeakerType.Narrator,
             characterId: null,
             speakerName: narratorSpeakerName,
             text: narratorResult.narration,
             witnessIds: witnessIdsList,
             mindPacket: null,
-          });
-          earlierBoxes.push(`${narratorSpeakerName}${engineSettings.SpeakerSeparator}${narratorResult.narration}`);
+          };
+          assistantBeats.push(narratorBeat);
+          earlierBoxes.push(SpeakerLabel.line(narratorBeat, TurnRole.Assistant, false));
         }
       }
     }
@@ -1576,7 +1570,7 @@ export class TurnEngine {
         maxTurns: engineSettings.SingleTurnWindow,
       });
       const latestWitnessedLines = latestWitnessed.length > 0
-        ? latestWitnessed[0].beats.map((beat) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`)
+        ? latestWitnessed[0].beats.map((beat) => SpeakerLabel.line(beat, latestWitnessed[0].role, false))
         : [];
       const characterNamedText = [...characterThisTurnLines, ...latestWitnessedLines].join(engineSettings.LineSeparator);
 
@@ -1622,6 +1616,7 @@ export class TurnEngine {
               styleText,
               ruleLines: characterRuleLines,
               styleRuleLines: characterStyleRuleLines,
+              playerNote,
               direction: brainDirection,
             });
           },
@@ -1653,6 +1648,7 @@ export class TurnEngine {
           styleText,
           ruleLines: characterRuleLines,
           styleRuleLines: characterStyleRuleLines,
+          playerNote,
           direction: brainDirection,
           model: brainModel,
           replyReserve: settings.replyReserve,
@@ -1710,7 +1706,7 @@ export class TurnEngine {
       const previousReplyCount = replyCounts.get(character.id);
       replyCounts.set(character.id, (previousReplyCount === undefined ? 0 : previousReplyCount) + 1);
 
-      assistantBeats.push({
+      const characterBeat = {
         speakerType: SpeakerType.Character,
         characterId: character.id,
         speakerName: character.name,
@@ -1721,8 +1717,9 @@ export class TurnEngine {
           next: brainResult.next,
           direction: brainDirection,
         },
-      });
-      earlierBoxes.push(`${character.name}${engineSettings.SpeakerSeparator}${brainResult.reply}`);
+      };
+      assistantBeats.push(characterBeat);
+      earlierBoxes.push(SpeakerLabel.line(characterBeat, TurnRole.Assistant, false));
 
       if (brainResult.next !== null) {
         const rawNext = brainResult.next.trim();
@@ -1797,7 +1794,7 @@ export class TurnEngine {
     }
 
     const assistantRawText = assistantBeats
-      .map((beat) => `${beat.speakerName}${engineSettings.SpeakerSeparator}${beat.text}`)
+      .map((beat) => SpeakerLabel.line(beat, TurnRole.Assistant, false))
       .join(engineSettings.ParagraphSeparator);
 
     const assistantPayload = {

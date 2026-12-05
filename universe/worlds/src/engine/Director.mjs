@@ -12,6 +12,7 @@ import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
+import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { TagReader } from './TagReader.mjs';
 
 export class Director {
@@ -547,7 +548,7 @@ export class Director {
         '3. Locked trait immutability: for any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, or status changes (or filling an unnamed NPC\'s name once), <npc_leave handle="..."/> when an active NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body.',
         '4. Glossary canon: treat every definition in <glossary> as binding world canon. You may also draw from any term listed in Available glossary terms; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
         '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
-        '6. When CURRENT TURN INPUT includes Narrator: lines, treat them as player-authored narrator facts established in the scene.',
+        `6. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
         '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive naming how active NPCs verbally and physically engage with the scene (what they say, ask, or push on—never finished prose). NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
         '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
         `9. ${playerAgencyRule}`,
@@ -779,7 +780,7 @@ export class Director {
         '7. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
         '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
         '9. When <scene changed="yes">, reset walk-ons unless explicitly carried over in <walkons enter="..."/>.',
-        '10. When CURRENT TURN INPUT includes Narrator: lines, treat them as player-authored narrator facts established in the scene.',
+        `10. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
       ];
       /**
        * @param {boolean} withSceneWantRules

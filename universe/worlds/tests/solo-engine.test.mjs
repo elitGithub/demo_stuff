@@ -13,6 +13,7 @@ import { OpeningTurnParser } from '../src/engine/OpeningTurnParser.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
+import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
 import { TagBlock } from '../src/engine/TagBlock.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
@@ -359,7 +360,7 @@ const Fixture = Object.freeze({
   EnsemblePlayerAgencyRulePrefix: '11. Player agency boundary:',
   EnsembleForcedRulePrefix: '12. Forced encounter disposition:',
   SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
-  SoloNarratorCanonRule: '6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC\'s locked species, gender, age, or appearance. Follow player-established facts, Narrator: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.',
+  SoloNarratorCanonRule: `6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.`,
   SoloNarratorAgencyRule: 'Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for the player character. Never make the player character, "you", a pronoun referring to the player character, or a part of the player character\'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by the player character. Only exception: a brief involuntary body state the scene forces on the player character (sweat, hard breathing, a racing heartbeat).',
   BannedBreathingFragment: 'involuntary breathing-level',
   LongForcedRelationChar: 'F',
@@ -4292,7 +4293,7 @@ describe('PlayerMessageReader solo active encounter NPCs', () => {
       );
 
       const expectedOrderedLines = [
-        `${Fixture.SpeakerNarrator}: ${Fixture.BeatFrostGate}`,
+        `${SpeakerLabel.PlayerNarratorName}: ${Fixture.BeatFrostGate}`,
         `${SOLO_READER_SUITE.PlayerName}: ${Fixture.PlayerActionTurnTwo}`,
         `${SOLO_READER_SUITE.NpcMsWilliamsName}: ${SOLO_READER_SUITE.LineExact}`,
         `${Fixture.ParserWalkOnStranger}: ${SOLO_READER_SUITE.LineAmbiguous}`,

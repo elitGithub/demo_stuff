@@ -6,6 +6,7 @@ import { CampaignLines } from './CampaignLines.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
+import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
 import { ToneBlock } from './ToneBlock.mjs';
@@ -164,14 +165,14 @@ export class Narrator {
           '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
           '4. Describing the scene: Pair action and dialogue with concrete sensory detail of the current moment (light, sound, movement, spatial cues); no static scenery paragraph that stops the action.',
           `5. Handing off the turn: End at a natural point where ${playerShort} can respond, act, or decide next. Never supply that choice or action.`,
-          '6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC\'s locked species, gender, age, or appearance. Follow player-established facts, Narrator: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.',
+          `6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.`,
           '7. Direction: Treat <direction> as a beat brief for this turn, not prose to echo or continue.',
         ]
       : [
           '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when walk-ons or bystanders are present or engaged, have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration.',
           '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
           `3. ${playerOwnershipRule}`,
-          '4. Canon: Treat any Narrator: lines in <this_turn> as established narrator facts.',
+          `4. Canon: Treat any ${SpeakerLabel.PlayerNarratorName}: lines in <this_turn> as established narrator facts.`,
           '5. Style: Write in third-person narrative prose with inline double-quoted ("...") dialogue for walk-ons and non-cast NPCs; no static scenery paragraph that stops the action.',
         ];
     if (trimmedForcedRelation.length > 0) {
@@ -197,9 +198,7 @@ export class Narrator {
 
     const userSections = [];
     if (isSolo) {
-      if (trimmedSceneStateText.length > 0) {
-        userSections.push(TagBlock.wrap(settings.Tag.SceneState, [trimmedSceneStateText]));
-      }
+      userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.SceneState, trimmedSceneStateText));
       if (trimmedActiveEncountersText.length > 0) {
         userSections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
       }
@@ -214,9 +213,7 @@ export class Narrator {
         userSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
       }
     }
-    if (trimmedThisTurn.length > 0) {
-      userSections.push(TagBlock.wrap(settings.Tag.ThisTurn, [trimmedThisTurn]));
-    }
+    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.ThisTurn, trimmedThisTurn));
     userSections.push(...TagBlock.wrapIfAny(
       settings.Tag.ToneAndStyle,
       ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),

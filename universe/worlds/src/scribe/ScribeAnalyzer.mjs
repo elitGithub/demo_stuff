@@ -1,3 +1,4 @@
+import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
@@ -14,6 +15,8 @@ export const ScribeAnalyzer = Object.freeze({
     None: '(none)',
     NoFacts: '(no facts yet)',
     Nobody: 'nobody',
+    BlockOpen: '[block ',
+    BlockClose: '] ',
     Headings: Object.freeze({
       Player: 'PLAYER CHARACTER:',
       Profile: 'PLAYER CHARACTER PROFILE:',
@@ -107,6 +110,7 @@ export const ScribeAnalyzer = Object.freeze({
       'Record intimate, profane and violent facts plainly; never soften, omit or judge. Never invent.',
       "Messages are numbered [#n]. Lines marked (player) are spoken or done by the player's character.",
       '"Narrator" is the storyteller\'s narration, not a character.',
+      `"${SpeakerLabel.PlayerNarratorName}" lines are the player's own narration.`,
       '',
       'The book is a list of single facts. Each has an id like F12, a subject, a category, a statement and the message number that established it. You never rewrite the book. You only add facts, and say when the story has changed or ended one.',
       '',
@@ -505,8 +509,8 @@ export const ScribeAnalyzer = Object.freeze({
           return ScribeIntakeAdapter.transcript([message]);
         }
         const lines = visibleBlocks.map((block) => {
-          const playerMark = block.role === ScribeIntakeAdapter.Role.Player ? ' (player)' : '';
-          return '[block ' + block.blockNumber + '] ' + block.speaker + playerMark + ': ' + block.text;
+          return settings.BlockOpen + block.blockNumber + settings.BlockClose +
+            ScribeIntakeAdapter.blockLine(block, message.role);
         });
         return '[#' + message.position + '] ' + lines.join(settings.Newline);
       })

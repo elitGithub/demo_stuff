@@ -3,6 +3,7 @@ import { TagReader } from './TagReader.mjs';
 export class TagBlock {
   static Settings = Object.freeze({
     LineSeparator: '\n',
+    NoLines: Object.freeze([]),
   });
 
   /**
@@ -27,6 +28,16 @@ export class TagBlock {
       return Object.freeze([]);
     }
     return Object.freeze([TagBlock.wrap(tagName, lines)]);
+  }
+
+  /**
+   * @param {string} tagName
+   * @param {string} text
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError}
+   */
+  static wrapTextIfAny(tagName, text) {
+    return TagBlock.wrapIfAny(tagName, text.length === 0 ? TagBlock.Settings.NoLines : [text]);
   }
 
   /**

@@ -26,6 +26,7 @@ export class CharacterBrain {
       ThisTurn: 'this_turn',
       Portrayal: 'portrayal',
       ToneAndStyle: ToneBlock.Settings.BlockTag,
+      PlayerNote: 'player_note',
       Direction: 'direction',
     }),
     Attr: Object.freeze({
@@ -164,7 +165,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, direction: {reacting: string, length: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, length: string, beatGoal: string}}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
    */
@@ -186,6 +187,7 @@ export class CharacterBrain {
       styleText = settings.EmptyText,
       ruleLines = [],
       styleRuleLines = [],
+      playerNote = settings.EmptyText,
       direction,
     } = options;
 
@@ -218,6 +220,7 @@ export class CharacterBrain {
     const trimmedHistory = ArgumentCheck.requireString(history, 'history').trim();
     const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, 'thisTurn').trim();
     const trimmedStyleText = ArgumentCheck.requireString(styleText, 'styleText').trim();
+    const trimmedPlayerNote = ArgumentCheck.requireString(playerNote, 'playerNote').trim();
 
     if (!CharacterBrain.#isPlainObject(direction)) {
       throw new TypeError('direction must be a plain object.');
@@ -275,20 +278,15 @@ export class CharacterBrain {
     if (trimmedStoryState.length > 0) {
       userSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
     }
-    if (trimmedHistory.length > 0) {
-      userSections.push(TagBlock.wrap(settings.Tag.History, [trimmedHistory]));
-    }
-    if (trimmedThisTurn.length > 0) {
-      userSections.push(TagBlock.wrap(settings.Tag.ThisTurn, [trimmedThisTurn]));
-    }
+    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.History, trimmedHistory));
+    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.ThisTurn, trimmedThisTurn));
     const portrayalValue = CharacterCard.requestValue(parsedCard.characterNote).trim();
-    if (portrayalValue.length > 0) {
-      userSections.push(TagBlock.wrap(settings.Tag.Portrayal, [portrayalValue]));
-    }
+    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.Portrayal, portrayalValue));
     userSections.push(...TagBlock.wrapIfAny(
       settings.Tag.ToneAndStyle,
       ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
     ));
+    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.PlayerNote, trimmedPlayerNote));
     userSections.push(
       `<${settings.Tag.Direction} ${settings.Attr.Reacting}="${trimmedReacting}" ${settings.Attr.Length}="${trimmedLength}">${trimmedBeatGoal}</${settings.Tag.Direction}>`,
     );
@@ -300,7 +298,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -322,6 +320,7 @@ export class CharacterBrain {
       styleText = settings.EmptyText,
       ruleLines = [],
       styleRuleLines = [],
+      playerNote = settings.EmptyText,
       direction,
       model,
       replyReserve,
@@ -346,6 +345,7 @@ export class CharacterBrain {
       styleText,
       ruleLines,
       styleRuleLines,
+      playerNote,
       direction,
     });
 

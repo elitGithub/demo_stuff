@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
+import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { CardFiling } from '../src/scribe/CardFiling.mjs';
 import { MuseService } from '../src/scribe/MuseService.mjs';
@@ -28,6 +29,7 @@ import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 
 const FinishReason = Object.freeze({ Stop: 'stop', Length: 'length' });
 const MuseFixtures = Object.freeze({
@@ -8252,6 +8254,170 @@ describe('Context budget wiring', () => {
   it('keeps the Narrator source on its output-format line', () => {
     const narratorSource = fs.readFileSync(new URL('../src/engine/Narrator.mjs', import.meta.url), 'utf8');
     assert.equal(narratorSource.includes(BudgetSuite.NarratorShapeLine), true);
+  });
+});
+
+describe('Player narration in the Scribe intake', () => {
+  const NarrationSuite = Object.freeze({
+    PlayerName: 'Rowan',
+    CharacterName: 'Mara',
+    PlayerSpeech: 'Rowan checks the shutter.',
+    PlayerNarration: 'Her hair turns white.',
+    AssistantNarration: 'Rain taps the shutters.',
+    CharacterSpeech: 'The lock holds.',
+    PlayerCharacterId: 'char-1',
+    CharacterId: 'char-2',
+    UserTurnId: 'turn-1',
+    AssistantTurnId: 'turn-2',
+    FirstSeq: 1,
+    SecondSeq: 2,
+    BeatSeq: 1,
+    SceneNumber: 1,
+    FirstMessage: 0,
+    SecondMessage: 1,
+    SecondBlock: 2,
+    FirstBlock: 1,
+    NarratorLinePrefix: `"${SpeakerType.label(SpeakerType.Narrator)}" is`,
+    NextLineOffset: 1,
+    NotFound: -1,
+    PlayerNarrationExplained: `"${SpeakerLabel.PlayerNarratorName}" lines are the player's own narration.`,
+    ReplayLog: Object.freeze([]),
+  });
+
+  /**
+   * @param {string} speakerType
+   * @param {string} speakerName
+   * @param {string} text
+   * @param {string | null} characterId
+   * @returns {{seq: number, speakerType: string, characterId: string | null, speakerName: string, text: string}}
+   * @throws {TypeError}
+   */
+  function narrationBeat(speakerType, speakerName, text, characterId) {
+    return { seq: NarrationSuite.BeatSeq, speakerType, characterId, speakerName, text, witnessIds: [] };
+  }
+
+  /**
+   * @param {{id: string, seq: number, role: string, beats: Array<object>}} turn
+   * @returns {object}
+   * @throws {TypeError}
+   */
+  function narrationTurn({ id, seq, role, beats }) {
+    return {
+      id,
+      seq,
+      role,
+      mode: TurnMode.Normal,
+      sceneNumber: NarrationSuite.SceneNumber,
+      witnessIds: [],
+      sceneStateAfter: null,
+      beats,
+    };
+  }
+
+  it("the Scribe intake marks the player's narration", () => {
+    const narratorName = SpeakerType.label(SpeakerType.Narrator);
+    const playerSpeechBeat = narrationBeat(
+      SpeakerType.Player,
+      NarrationSuite.PlayerName,
+      NarrationSuite.PlayerSpeech,
+      NarrationSuite.PlayerCharacterId,
+    );
+    const playerNarrationBeat = narrationBeat(SpeakerType.Narrator, narratorName, NarrationSuite.PlayerNarration, null);
+    const userNarrationTurn = narrationTurn({
+      id: NarrationSuite.UserTurnId,
+      seq: NarrationSuite.FirstSeq,
+      role: TurnRole.User,
+      beats: [playerNarrationBeat],
+    });
+    const assistantNarrationTurn = narrationTurn({
+      id: NarrationSuite.AssistantTurnId,
+      seq: NarrationSuite.SecondSeq,
+      role: TurnRole.Assistant,
+      beats: [playerNarrationBeat],
+    });
+
+    const single = ScribeIntakeAdapter.fromTurns([userNarrationTurn, assistantNarrationTurn]);
+    assert.equal(
+      single.messages[NarrationSuite.FirstMessage].text,
+      HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NarrationSuite.PlayerNarration),
+    );
+    assert.equal(
+      single.messages[NarrationSuite.SecondMessage].text,
+      HistoryMessageText.speakerLine(SpeakerType.label(SpeakerType.Narrator), NarrationSuite.PlayerNarration),
+    );
+    assert.equal(
+      single.messages[NarrationSuite.FirstMessage].fingerprint,
+      single.messages[NarrationSuite.SecondMessage].fingerprint,
+    );
+    assert.notEqual(
+      single.messages[NarrationSuite.FirstMessage].text,
+      single.messages[NarrationSuite.SecondMessage].text,
+    );
+
+    const playerSpeechTurn = narrationTurn({
+      id: NarrationSuite.UserTurnId,
+      seq: NarrationSuite.FirstSeq,
+      role: TurnRole.User,
+      beats: [playerSpeechBeat],
+    });
+    assert.equal(
+      ScribeIntakeAdapter.fromTurns([playerSpeechTurn]).messages[NarrationSuite.FirstMessage].text,
+      HistoryMessageText.speakerLine(NarrationSuite.PlayerName + SpeakerLabel.Settings.PlayerSuffix, NarrationSuite.PlayerSpeech),
+    );
+
+    const mixedUserTurn = narrationTurn({
+      id: NarrationSuite.UserTurnId,
+      seq: NarrationSuite.FirstSeq,
+      role: TurnRole.User,
+      beats: [playerSpeechBeat, playerNarrationBeat],
+    });
+    const mixedAssistantTurn = narrationTurn({
+      id: NarrationSuite.AssistantTurnId,
+      seq: NarrationSuite.SecondSeq,
+      role: TurnRole.Assistant,
+      beats: [
+        narrationBeat(SpeakerType.Narrator, narratorName, NarrationSuite.AssistantNarration, null),
+        narrationBeat(
+          SpeakerType.Character,
+          NarrationSuite.CharacterName,
+          NarrationSuite.CharacterSpeech,
+          NarrationSuite.CharacterId,
+        ),
+      ],
+    });
+    const multi = ScribeIntakeAdapter.fromTurns([mixedUserTurn, mixedAssistantTurn], {
+      playerName: NarrationSuite.PlayerName,
+    });
+    const state = ScribeReplay.run(ScribeLogCore.create(), NarrationSuite.ReplayLog);
+    const userInput = ScribeAnalyzer.input(state, multi.player, [multi.messages[NarrationSuite.FirstMessage]]);
+    const analyzerSettings = ScribeAnalyzer.Settings;
+    assert.equal(
+      userInput.includes(
+        `${analyzerSettings.BlockOpen}${NarrationSuite.SecondBlock}${analyzerSettings.BlockClose}${HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NarrationSuite.PlayerNarration)}`,
+      ),
+      true,
+    );
+    const assistantInput = ScribeAnalyzer.input(state, multi.player, [multi.messages[NarrationSuite.SecondMessage]]);
+    assert.equal(
+      assistantInput.includes(
+        `${analyzerSettings.BlockOpen}${NarrationSuite.FirstBlock}${analyzerSettings.BlockClose}${HistoryMessageText.speakerLine(SpeakerType.label(SpeakerType.Narrator), NarrationSuite.AssistantNarration)}`,
+      ),
+      true,
+    );
+    assert.equal(
+      assistantInput.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NarrationSuite.AssistantNarration)),
+      false,
+    );
+  });
+
+  it("the Analyzer prompt explains the player's narration", () => {
+    const promptLines = ScribeAnalyzer.Settings.PromptLines;
+    const narratorIndex = promptLines.findIndex((line) => line.startsWith(NarrationSuite.NarratorLinePrefix));
+    assert.notEqual(narratorIndex, NarrationSuite.NotFound);
+    assert.equal(
+      promptLines[narratorIndex + NarrationSuite.NextLineOffset],
+      NarrationSuite.PlayerNarrationExplained,
+    );
   });
 });
 

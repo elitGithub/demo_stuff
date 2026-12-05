@@ -1,4 +1,5 @@
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
+import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
@@ -18,8 +19,6 @@ export const ScribeIntakeAdapter = Object.freeze({
     Space: ' ',
     Newline: '\n',
     BlankLine: '\n\n',
-    PlayerSuffix: ' (player)',
-    SpeakerSeparator: ': ',
     PositionOpen: '[#',
     PositionClose: '] ',
     UnorderedMessage: 'Messages must be given oldest first.',
@@ -59,6 +58,23 @@ export const ScribeIntakeAdapter = Object.freeze({
       .filter((message) => typeof message?.text === 'string' && message.text !== settings.Nothing)
       .map((message) => settings.PositionOpen + message.position + settings.PositionClose + message.text)
       .join(settings.BlankLine);
+  },
+
+  /**
+   * @param {{speaker: string, role: string, text: string, speakerType: string}} block
+   * @param {string} turnRole
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  blockLine(block, turnRole) {
+    const speakerName = block.role === ScribeIntakeAdapter.Role.Player
+      ? block.speaker + SpeakerLabel.Settings.PlayerSuffix
+      : block.speaker;
+    return SpeakerLabel.line(
+      { speakerType: block.speakerType, speakerName, text: block.text },
+      turnRole,
+      false,
+    );
   },
 
   /**
@@ -178,10 +194,7 @@ export const ScribeIntakeAdapter = Object.freeze({
         }
       }
 
-      const lines = inSceneBlocks.map((block) => {
-        const suffix = block.role === roleEnum.Player ? settings.PlayerSuffix : settings.Nothing;
-        return block.speaker + suffix + settings.SpeakerSeparator + block.text;
-      });
+      const lines = inSceneBlocks.map((block) => ScribeIntakeAdapter.blockLine(block, turn.role));
       const messageText = lines.join(settings.Newline);
       const fingerprintSource = inSceneBlocks.length > 0
         ? inSceneBlocks.map((block) => [block.speaker, block.speakerType, block.text].join(settings.Newline)).join(settings.Newline)

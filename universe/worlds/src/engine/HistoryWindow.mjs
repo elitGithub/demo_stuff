@@ -2,6 +2,7 @@ import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
+import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { TagReader } from './TagReader.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
 
@@ -14,7 +15,7 @@ export class HistoryWindow {
 
   static Settings = Object.freeze({
     LineSeparator: '\n',
-    SpeakerSeparator: ': ',
+    SpeakerSeparator: SpeakerLabel.Settings.Separator,
     EmptyText: '',
     SceneHeaderOpen: '[Scene #',
     SceneHeaderDetailSeparator: ': ',
@@ -221,7 +222,7 @@ export class HistoryWindow {
       sceneNumber: Number.isInteger(turn.sceneNumber) ? turn.sceneNumber : null,
       sceneStateAfter: HistoryWindow.#sceneStateOrNull(turn.sceneStateAfter),
       text: turn.beats
-        .map((beat) => `${beat.speakerName}${settings.SpeakerSeparator}${beat.text}`)
+        .map((beat) => SpeakerLabel.line(beat, turn.role, false))
         .join(settings.LineSeparator),
     }));
 
@@ -296,7 +297,7 @@ export class HistoryWindow {
             );
           }
         } else if (beat.text.trim().length > 0) {
-          renderedBeats.push(`${beat.speakerName}${settings.SpeakerSeparator}${beat.text}`);
+          renderedBeats.push(SpeakerLabel.line(beat, turn.role, false));
         }
       }
       if (renderedBeats.length > 0) {

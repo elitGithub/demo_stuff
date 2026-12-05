@@ -185,7 +185,7 @@ export const ScribeAnalyzer = Object.freeze({
       '11. NIGHTS: only nights slept through and stated time skips. Conditions need no tidying: they expire at the next night by themselves.',
       '12. THREADS: something left hanging that the story could pick up later: a threat, a promise, a plan, a mystery, someone due back. A fact, a feeling or something already finished is not a thread. At most two new threads per stretch. Never repeat the open list.',
       '13. Preserve each account and its speaker when sources disagree. Record what the story establishes and leave unknowns open.',
-      `14. When the player's text makes something true that contradicts the CAMPAIGN PREMISE, file it as a rule fact on the world subject, with a statement that starts "${PlayerOverrules.Settings.Prefix}" and says what is now true. A player correction of an earlier story fact is not an overrule.`,
+      `14. When the player's text ${PlayerOverrules.ScribeInstruction}`,
     ]),
 
     NotesPromptLines: Object.freeze([
@@ -234,6 +234,7 @@ export const ScribeAnalyzer = Object.freeze({
       "5. When a note writes a known subject's name another way, write a NAMES line, then use the known label.",
       '6. Mark a fact hidden when the note says it is a secret or known only to the subject.',
       '7. Keep the operator’s wording when a note falls outside these blocks.',
+      `8. When a note ${PlayerOverrules.ScribeInstruction}`,
     ]),
   }),
 
@@ -260,6 +261,18 @@ export const ScribeAnalyzer = Object.freeze({
     const settings = ScribeAnalyzer.Settings;
     const body = lines.length === 0 ? settings.None : lines.join(settings.Newline);
     return heading + settings.Newline + body;
+  },
+
+  /**
+   * @param {string} premise
+   * @returns {readonly string[]}
+   * @throws {TypeError}
+   */
+  premised(premise) {
+    const trimmedPremise = premise.trim();
+    return trimmedPremise.length === 0
+      ? TagBlock.Settings.NoLines
+      : [ScribeAnalyzer.section(ScribeAnalyzer.Settings.Headings.Premise, [trimmedPremise])];
   },
 
   /**
@@ -502,7 +515,6 @@ export const ScribeAnalyzer = Object.freeze({
   input(state, player, stretch, profile = null, premise = ScribeAnalyzer.Settings.Nothing) {
     const settings = ScribeAnalyzer.Settings;
     const headings = settings.Headings;
-    const trimmedPremise = premise.trim();
     const first = stretch[0].position;
     const last = stretch.at(settings.Last).position;
     const transcript = stretch
@@ -605,14 +617,10 @@ export const ScribeAnalyzer = Object.freeze({
         : 'NEW MESSAGES (' + stretch.map((message) => '#' + message.position).join(', ') + '):';
     const [named, ...known] = ScribeAnalyzer.opening(state, player, chosen, last);
     const profiled = profile === null ? [] : [ScribeAnalyzer.section(headings.Profile, [profile])];
-    const premised =
-      trimmedPremise.length === 0
-        ? TagBlock.Settings.NoLines
-        : [ScribeAnalyzer.section(headings.Premise, [trimmedPremise])];
     return [
       named,
       ...profiled,
-      ...premised,
+      ...ScribeAnalyzer.premised(premise),
       ...known,
       ScribeAnalyzer.section(headings.Scenes, scenes),
       ScribeAnalyzer.section(headings.Nights, nights),
@@ -627,15 +635,19 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {object} state
    * @param {string} player
    * @param {readonly object[]} notes
+   * @param {string} [premise]
    * @returns {string}
    */
-  notesInput(state, player, notes) {
+  notesInput(state, player, notes, premise = ScribeAnalyzer.Settings.Nothing) {
     const settings = ScribeAnalyzer.Settings;
     const text = notes.map((note) => note.text).join(settings.Newline);
     const lines = notes.map((note) => settings.NumberOpen + note.position + settings.NumberClose + note.text);
     const chosen = ScribeAnalyzer.select(state, text, player, settings.NoSceneBefore);
+    const [named, ...known] = ScribeAnalyzer.opening(state, player, chosen, settings.NoLimit);
     return [
-      ...ScribeAnalyzer.opening(state, player, chosen, settings.NoLimit),
+      named,
+      ...ScribeAnalyzer.premised(premise),
+      ...known,
       ScribeAnalyzer.section(settings.Headings.Notes, lines),
     ].join(settings.BlankLine);
   },

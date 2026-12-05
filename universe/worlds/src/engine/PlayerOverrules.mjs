@@ -10,6 +10,8 @@ export class PlayerOverrules {
     BlockTag: 'player_overrules',
   });
 
+  static ScribeInstruction = `makes something true that contradicts the CAMPAIGN PREMISE, file it as a rule fact on the world subject, with a statement that starts "${PlayerOverrules.Settings.Prefix}" and says what is now true. A player correction of an earlier story fact is not an overrule.`;
+
   /**
    * @param {?object} state
    * @returns {ReadonlyArray<string>}

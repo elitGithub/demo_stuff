@@ -8433,6 +8433,7 @@ describe('Player overrules in the Scribe', () => {
     SystemMessage: 0,
     UserMessage: 1,
     OnlyLine: 1,
+    TellInstruction: 'The harbour bell rang twice at dawn.',
   });
 
   /**
@@ -8455,34 +8456,95 @@ describe('Player overrules in the Scribe', () => {
   }
 
   /**
+   * @param {SqliteStore} store
+   * @returns {{service: ScribeService, calls: Array<object>}}
+   * @throws {Error}
+   */
+  function scriptedScribe(store) {
+    const { client, calls } = createFakeClient([factReplyFor(BudgetSuite.KeptTag)]);
+    return { service: new ScribeService({ store, client }), calls };
+  }
+
+  /**
    * @param {{store: SqliteStore, campaign: object}} options
    * @returns {Promise<Array<object>>}
    * @throws {Error}
    */
   async function updateOnce({ store, campaign }) {
-    const { client, calls } = createFakeClient([factReplyFor(BudgetSuite.KeptTag)]);
-    await new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id });
+    const { service, calls } = scriptedScribe(store);
+    await service.updateMemory({ campaignId: campaign.id });
     return calls;
+  }
+
+  /**
+   * @param {{store: SqliteStore, campaign: object}} options
+   * @returns {Promise<Array<object>>}
+   * @throws {Error}
+   */
+  async function tellOnce({ store, campaign }) {
+    const { service, calls } = scriptedScribe(store);
+    await service.tellPreview({ campaignId: campaign.id, instruction: OverruleSuite.TellInstruction });
+    return calls;
+  }
+
+  /**
+   * @param {Array<object>} calls
+   * @param {string} prompt
+   * @param {string} premise
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertCarriesPremise(calls, prompt, premise) {
+    const headings = ScribeAnalyzer.Settings.Headings;
+    const system = calls[OverruleSuite.OnlyCall].messages[OverruleSuite.SystemMessage].content;
+    const user = calls[OverruleSuite.OnlyCall].messages[OverruleSuite.UserMessage].content;
+    const quotedPrefix = `${OverruleSuite.Quote}${PlayerOverrules.Settings.Prefix}${OverruleSuite.Quote}`;
+    const premiseSection = ScribeAnalyzer.section(headings.Premise, [premise]);
+
+    assert.equal(system, prompt);
+    assert.equal(
+      system.split(ScribeAnalyzer.Settings.Newline).filter((line) => line.includes(quotedPrefix)).length,
+      OverruleSuite.OnlyLine,
+    );
+    assert.equal(user.includes(premiseSection), true);
+    assert.equal(user.indexOf(headings.Player) < user.indexOf(premiseSection), true);
+    assert.equal(user.indexOf(premiseSection) < user.indexOf(headings.Subjects), true);
+  }
+
+  /**
+   * @param {Array<object>} calls
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertNoPremise(calls) {
+    const user = calls[OverruleSuite.OnlyCall].messages[OverruleSuite.UserMessage].content;
+
+    assert.equal(user.includes(ScribeAnalyzer.Settings.Headings.Premise), false);
   }
 
   it('the Scribe request carries the campaign premise and the overrule instruction', async () => {
     const { store, campaign } = createOverruleFixture();
     try {
-      const calls = await updateOnce({ store, campaign });
-      const headings = ScribeAnalyzer.Settings.Headings;
-      const system = calls[OverruleSuite.OnlyCall].messages[OverruleSuite.SystemMessage].content;
-      const user = calls[OverruleSuite.OnlyCall].messages[OverruleSuite.UserMessage].content;
-      const quotedPrefix = `${OverruleSuite.Quote}${PlayerOverrules.Settings.Prefix}${OverruleSuite.Quote}`;
-      const premiseSection = ScribeAnalyzer.section(headings.Premise, [campaign.premise]);
+      assertCarriesPremise(await updateOnce({ store, campaign }), ScribeAnalyzer.StoryPrompt, campaign.premise);
+    } finally {
+      store.close();
+    }
+  });
 
-      assert.equal(system, ScribeAnalyzer.StoryPrompt);
-      assert.equal(
-        system.split(ScribeAnalyzer.Settings.Newline).filter((line) => line.includes(quotedPrefix)).length,
-        OverruleSuite.OnlyLine,
-      );
-      assert.equal(user.includes(premiseSection), true);
-      assert.equal(user.indexOf(headings.Player) < user.indexOf(premiseSection), true);
-      assert.equal(user.indexOf(premiseSection) < user.indexOf(headings.Subjects), true);
+  it('a Tell request carries the campaign premise and the overrule instruction', async () => {
+    const { store, campaign } = createOverruleFixture();
+    try {
+      assertCarriesPremise(await tellOnce({ store, campaign }), ScribeAnalyzer.NotesPrompt, campaign.premise);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('a blank premise sends no premise section in a Tell request', async () => {
+    const { store, campaign } = createOverruleFixture();
+    try {
+      store.updateCampaign(campaign.id, { premise: OverruleSuite.BlankPremise });
+      assertNoPremise(await tellOnce({ store, campaign }));
     } finally {
       store.close();
     }
@@ -8492,10 +8554,7 @@ describe('Player overrules in the Scribe', () => {
     const { store, campaign } = createOverruleFixture();
     try {
       store.updateCampaign(campaign.id, { premise: OverruleSuite.BlankPremise });
-      const calls = await updateOnce({ store, campaign });
-      const user = calls[OverruleSuite.OnlyCall].messages[OverruleSuite.UserMessage].content;
-
-      assert.equal(user.includes(ScribeAnalyzer.Settings.Headings.Premise), false);
+      assertNoPremise(await updateOnce({ store, campaign }));
     } finally {
       store.close();
     }

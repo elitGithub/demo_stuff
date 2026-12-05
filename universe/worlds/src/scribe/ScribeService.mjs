@@ -82,7 +82,7 @@ export class ScribeService {
 
   /**
    * @param {string} campaignId
-   * @returns {{log: object, state: object, turns: Array<object>, messages: readonly object[], player: string, lastTurnSeq: number, dirty: boolean}}
+   * @returns {{log: object, state: object, turns: Array<object>, messages: readonly object[], player: string, lastTurnSeq: number, dirty: boolean, premise: string}}
    * @throws {Error}
    */
   loadState(campaignId) {
@@ -146,6 +146,7 @@ export class ScribeService {
       player: intake.player,
       lastTurnSeq,
       dirty,
+      premise: campaign.premise,
     };
   }
 
@@ -609,8 +610,7 @@ export class ScribeService {
     AbortError.requireSignal(signal);
 
     const loaded = this.loadState(campaignId);
-    const premise = this.#store.getCampaign(campaignId).premise;
-    const { log, turns, messages, player } = loaded;
+    const { log, turns, messages, player, premise } = loaded;
     let state = loaded.state;
     const initialRevision = log.revision;
 
@@ -982,9 +982,12 @@ export class ScribeService {
     const anchorId = latestTurn?.id ?? null;
     const promptPosition = anchorPosition > 0 ? anchorPosition : 1;
 
-    const userPrompt = ScribeAnalyzer.notesInput(loaded.state, loaded.player, [
-      { text: instruction.trim(), position: promptPosition },
-    ]);
+    const userPrompt = ScribeAnalyzer.notesInput(
+      loaded.state,
+      loaded.player,
+      [{ text: instruction.trim(), position: promptPosition }],
+      loaded.premise,
+    );
 
     const completion = await this.#client.complete({
       model,

@@ -157,8 +157,9 @@ Anti-goals (a build that does these fails even if it works):
 
 ## Part C: time
 
-- The clock is a day number and a time of day from a fixed sequence: Dawn, Morning, Noon, Afternoon, Evening, Night
-  (my draft; the operator may change it). After Night comes Dawn of the next day.
+- The clock is a day number and a time of day from a fixed sequence of eight steps (ruled 2026-12-06): Dawn,
+  Morning, Noon, Afternoon, Dusk, Evening, Night, Midnight. After Midnight comes Dawn of the next day: the day number
+  goes up on that step, so Midnight belongs to the day it ends (my call).
 - It only moves forward. Three causes:
   1. **The player**: the player's text moves time ("the next morning", "hours later"); the Director reports the new
      clock with cause `player`.
@@ -169,8 +170,9 @@ Anti-goals (a build that does these fails even if it works):
      fight); pure talk counts none; a narration turn (`TurnMode.Narrator`, the player lets the story run) counts at
      least one. After the Director's reply, the code rolls "1 in N" once per counted item; each hit moves the clock
      one step. The Narrator's and characters' requests show the resulting clock ("the clock moves to Evening this
-     turn") so the prose shows it. N: 1 in 4 per item (my suggestion: a step is a few hours, an activity about an
-     hour), stored and edited per campaign beside the encounter table, with that default in the defaults file.
+     turn") so the prose shows it. N: 1 in 4 per item (ruled 2026-12-06: with eight steps a full day takes about 32
+     counted items when neither the player nor the story moves time), stored and edited per campaign beside the
+     encounter table, with that default in the defaults file.
 - The player's narration moves time as always (cause 1); the roll is in addition to it.
 - The code applies a reported clock only if it is later than the current one and carries a cause. A time of day
   outside the sequence, an earlier time, or a change without a cause is ignored. The `<scene>` line keeps its shape;
@@ -178,13 +180,14 @@ Anti-goals (a build that does these fails even if it works):
 - The Director's request shows the current clock, and the fixed line: time moves only for these causes.
 - No model other than the Director can move the clock.
 - When the time roll moves the clock and the Director also reports a later clock with a cause, the later of the two
-  applies; they do not add up (my call).
+  applies; they do not add up (accepted 2026-12-06).
 - Starting value: the Builder's opening time field and the generator's opening time become a choice from the
-  sequence; the store's default stays Morning (`SqliteStore.mjs:685`). Existing free-text values are read as the
-  first step of the sequence whose name they contain, case ignored ("Late afternoon" is Afternoon, "midnight" is
-  Night), else Morning (my call). Every place that shows the time (history lines, the Scribe, the Solo scene line)
-  shows the step's label.
-- Regenerate re-rolls the time roll, as it re-rolls the encounter roll today (my call). The clock, scene facts, busy
+  sequence; the store's default stays Morning (`SqliteStore.mjs:685`). Existing free-text values are read as the step
+  with the longest name they contain, case ignored ("Late afternoon" is Afternoon, not Noon; "midnight" is Midnight,
+  not Night), else Morning (accepted 2026-12-06; longest name is my call, since "afternoon" holds "noon" and
+  "midnight" holds "night"). Every place that shows the time (history lines, the Scribe, the Solo scene line) shows
+  the step's label.
+- Regenerate re-rolls the time roll, as it re-rolls the encounter roll today (accepted 2026-12-06). The clock, scene facts, busy
   level and setting live in the scene state, so the turn's existing `sceneStateBefore` snapshot restores them on
   regenerate and delete; personality lives on NPC records, restored by the existing `encounter_npcs_before_json`
   snapshot, which Ensemble now uses too.
@@ -196,7 +199,8 @@ Anti-goals (a build that does these fails even if it works):
 - When no busy level or setting exists yet (a new campaign's first turn, existing campaigns), the roll uses today's
   public or private odds (my call). The two odds columns therefore stay, as that fallback.
 - The table gives a "1 in N" chance for each busy level, setting and light (Day, Night): 16 values per campaign, the
-  same form as today's odds (0 means never). Light comes from the clock: Evening and Night count as Night (my call).
+  same form as today's odds (0 means never). Light comes from the clock: Evening, Night and Midnight count as Night;
+  Dawn to Dusk count as Day (ruled 2026-12-06).
 - The roll at the start of a turn uses the scene as it stood when the turn began. It replaces the two odds numbers in
   `EncounterRoller.rollEncounter` and `rollSoloEncounter` (`TurnEngine.mjs:954-971`); what is rolled after a hit
   (cast or stranger in Ensemble, slots in Solo) is unchanged. The public/private scene type keeps its other uses.
@@ -327,7 +331,9 @@ How tone wins:
 ## Open questions (operator)
 
 1. RULED 2026-12-05: the encounter table defaults in Part D.
-2. RULED 2026-12-05: the time roll counts per activity and narration (Part C); its N (1 in 4) is my suggestion.
+2. RULED 2026-12-05: the time roll counts per activity and narration (Part C). RULED 2026-12-06: its N is 1 in 4;
+   the clock has eight steps (Dawn, Morning, Noon, Afternoon, Dusk, Evening, Night, Midnight); Dusk counts as Day
+   light (Part D); the later of roll and Director wins, old free-text times are mapped, and Regenerate re-rolls.
 3. RULED 2026-12-05: existing campaigns get the defaults (rules, scene style texts, table) copied in when the build
    ships; this replaces the role-play rules design's decision 6. The operator also removes and reimports the test
    campaigns.
@@ -359,7 +365,7 @@ How tone wins:
 ## Tests
 
 Tests use isolated databases only. They try to break:
-- the clock: backwards, a time outside the sequence, a change with no cause, Night to Dawn crossing the day, the time
+- the clock: backwards, a time outside the sequence, a change with no cause, Midnight to Dawn crossing the day, the time
   roll with zero, one and several counted activities, a narration turn counting at least one, a roll and a Director
   cause on the same turn (the later wins), a regenerated turn;
 - the gate: a fact, busy level, setting or personality change with and without a matching player word, on a scene

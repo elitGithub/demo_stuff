@@ -17,6 +17,7 @@ export class AbortError extends Error {
   /**
    * @param {AbortSignal|null|undefined} signal
    * @param {string} message
+   * @returns {void}
    * @throws {AbortError}
    */
   static throwIfAborted(signal, message) {
@@ -27,6 +28,7 @@ export class AbortError extends Error {
 
   /**
    * @param {unknown} signal
+   * @returns {void}
    * @throws {TypeError}
    */
   static requireSignal(signal) {

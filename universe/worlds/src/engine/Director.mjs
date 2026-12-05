@@ -304,7 +304,7 @@ export class Director {
       glossaryEntries = [],
       wantLines = [],
       preferenceLines = [],
-      ruleLines = [],
+      ruleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
       encounterNpcs = [],
       encounterConfig = null,

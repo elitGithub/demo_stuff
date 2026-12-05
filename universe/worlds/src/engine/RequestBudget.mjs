@@ -7,6 +7,7 @@ export class RequestBudget {
 
   /**
    * @param {unknown} value
+   * @returns {void}
    * @throws {TypeError | RangeError}
    */
   static requireReplyReserve(value) {

@@ -8,7 +8,6 @@ export class RuleLines {
       "What the player writes (the player's note and lines marked as the player's narration) wins over everything else. Then the player overrules in the story state. Then the campaign premise. Then the rules below.",
     LinePrefix: '- ',
     BlockTag: 'campaign_rules',
-    RulesTypeMessage: 'rules must be an array.',
     RuleTypeMessage: 'rules must hold only CampaignRule instances.',
     LinesTypeMessage: 'Rule lines must be an array of strings.',
   });
@@ -22,7 +21,7 @@ export class RuleLines {
    */
   static #lines(rules, stage, style) {
     if (!Array.isArray(rules)) {
-      throw new TypeError(RuleLines.Settings.RulesTypeMessage);
+      throw new TypeError(CampaignRule.Settings.ListTypeMessage);
     }
     for (const rule of rules) {
       if (!(rule instanceof CampaignRule)) {

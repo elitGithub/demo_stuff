@@ -1,3 +1,4 @@
+import { ArgumentCheck } from '../engine/ArgumentCheck.mjs';
 import { RuleStage } from './enums/RuleStage.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
 
@@ -14,14 +15,14 @@ export class CampaignRule {
     EnabledMessage: 'CampaignRule enabled must be a boolean.',
     PositionTypeMessage: 'CampaignRule position must be an integer.',
     PositionRangeMessage: 'CampaignRule position must be at least 1.',
-    StringTypeSuffix: ' must be a string.',
-    StringEmptySuffix: ' must not be empty.',
     StringPrefix: 'CampaignRule ',
     StageTypeMessage: 'CampaignRule stage must be a string: ',
+    ListTypeMessage: 'rules must be an array.',
     FieldNames: Object.freeze({
       RuleId: 'ruleId',
       Title: 'title',
       Text: 'text',
+      Enabled: 'enabled',
     }),
   });
 
@@ -34,21 +35,6 @@ export class CampaignRule {
   }
 
   /**
-   * @param {string} value
-   * @param {string} name
-   * @returns {void}
-   * @throws {TypeError | RangeError}
-   */
-  static #requireText(value, name) {
-    if (typeof value !== 'string') {
-      throw new TypeError(`${CampaignRule.Settings.StringPrefix}${name}${CampaignRule.Settings.StringTypeSuffix}`);
-    }
-    if (value.trim().length === 0) {
-      throw new RangeError(`${CampaignRule.Settings.StringPrefix}${name}${CampaignRule.Settings.StringEmptySuffix}`);
-    }
-  }
-
-  /**
    * @param {{ruleId: string, title: string, stages: ReadonlyArray<string>, style: ?string, text: string, enabled: boolean, position: number}} fields
    * @throws {TypeError | RangeError}
    */
@@ -58,9 +44,14 @@ export class CampaignRule {
     }
     const { ruleId, title, stages, style, text, enabled, position } = fields;
 
-    CampaignRule.#requireText(ruleId, CampaignRule.Settings.FieldNames.RuleId);
-    CampaignRule.#requireText(title, CampaignRule.Settings.FieldNames.Title);
-    CampaignRule.#requireText(text, CampaignRule.Settings.FieldNames.Text);
+    ArgumentCheck.requireNonEmptyStrings(
+      [
+        [ruleId, CampaignRule.Settings.FieldNames.RuleId],
+        [title, CampaignRule.Settings.FieldNames.Title],
+        [text, CampaignRule.Settings.FieldNames.Text],
+      ],
+      CampaignRule.Settings.StringPrefix,
+    );
     if (!Array.isArray(stages)) {
       throw new TypeError(CampaignRule.Settings.StagesTypeMessage);
     }

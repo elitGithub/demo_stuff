@@ -1,4 +1,5 @@
 import { CampaignLines } from './CampaignLines.mjs';
+import { TagBlock } from './TagBlock.mjs';
 
 export class ToneBlock {
   static Settings = Object.freeze({
@@ -22,7 +23,7 @@ export class ToneBlock {
       [settings.Label.SceneStyle, styleText],
     ]);
     if (labeled.length === 0 && styleRuleLines.length === 0) {
-      return Object.freeze([]);
+      return TagBlock.Settings.NoLines;
     }
     return Object.freeze([settings.FixedLine, ...labeled, ...styleRuleLines]);
   }

@@ -168,9 +168,7 @@ export class SqliteStore {
     ProtocolMessages: Object.freeze({
       RuleSwitchesLabel: 'ruleSwitches',
       RuleSwitchType: 'ruleSwitches values must be booleans.',
-      RulesType: 'rules must be an array.',
       RuleItemLabel: 'rules item',
-      RuleIdLabel: 'ruleId',
       RuleUnknown: 'Rule is not in this campaign: ',
       RuleNothingToChange: 'Each rule edit needs enabled or text.',
       RuleEnabledType: 'enabled must be a boolean.',
@@ -179,9 +177,15 @@ export class SqliteStore {
       SceneStylesLabel: 'sceneStyles',
       StyleTextType: 'sceneStyles values must be strings.',
     }),
-    RuleEditKeys: Object.freeze(['ruleId', 'enabled', 'text']),
+    RuleEditKeys: Object.freeze([
+      CampaignRule.Settings.FieldNames.RuleId,
+      CampaignRule.Settings.FieldNames.Enabled,
+      CampaignRule.Settings.FieldNames.Text,
+    ]),
     SelectCampaignRulesSql: `SELECT rule_id, title, stages_json, style, text, enabled, position
-      FROM campaign_rules WHERE campaign_id = ? ORDER BY position ASC`,
+                             FROM campaign_rules
+                             WHERE campaign_id = ?
+                             ORDER BY position`,
     SelectCampaignStylesSql: 'SELECT style, text FROM campaign_scene_styles WHERE campaign_id = ?',
     UpdateCampaignRuleSql: `UPDATE campaign_rules
       SET enabled = COALESCE(?, enabled), text = COALESCE(?, text), updated_at = ?
@@ -898,11 +902,11 @@ export class SqliteStore {
       const messages = SqliteStore.Settings.ProtocolMessages;
       if (patch.rules !== undefined) {
         if (!Array.isArray(patch.rules)) {
-          throw new TypeError(messages.RulesType);
+          throw new TypeError(CampaignRule.Settings.ListTypeMessage);
         }
         for (const ruleEdit of patch.rules) {
           this.#assertPlainObject(ruleEdit, messages.RuleItemLabel, SqliteStore.Settings.RuleEditKeys);
-          this.#validateNonEmptyString(ruleEdit.ruleId, messages.RuleIdLabel);
+          this.#validateNonEmptyString(ruleEdit.ruleId, CampaignRule.Settings.FieldNames.RuleId);
           if (ruleEdit.enabled === undefined && ruleEdit.text === undefined) {
             throw new RangeError(messages.RuleNothingToChange);
           }

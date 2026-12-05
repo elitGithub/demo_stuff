@@ -33,6 +33,7 @@ import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { AuthorityLine } from './support/AuthorityLine.mjs';
 import { CampaignRuleText } from './support/CampaignRuleText.mjs';
 import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 import { NarratorMessageShape } from './support/NarratorMessageShape.mjs';
@@ -3140,13 +3141,17 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
     return calls;
   }
 
+  const SOLO_REQUEST_SUITE = Object.freeze({
+    DirectorIndex: 0,
+    NarratorIndex: 1,
+    SystemIndex: 0,
+    RequestCount: 2,
+  });
+
   describe('Solo campaign rules', () => {
     const SOLO_RULES_SUITE = Object.freeze({
       DirectorRuleId: 'D2',
       NarratorRuleId: 'N4',
-      DirectorAuthorityIndex: 2,
-      NarratorAuthorityIndex: 1,
-      RequestCount: 2,
     });
 
     it('sends the authority line and the stage core rules to the Solo Director and Narrator', async () => {
@@ -3154,19 +3159,11 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       try {
         const rules = world.store.listCampaignRules(world.campaign.id);
         const calls = await runSoloRulesTurn(world);
-        assert.equal(calls.length, SOLO_RULES_SUITE.RequestCount);
-        const directorSystem = calls[0].payload.messages[0].content;
-        const narratorSystem = calls[1].payload.messages[0].content;
-        assert.equal(
-          directorSystem.split(Director.Settings.LineSeparator)[SOLO_RULES_SUITE.DirectorAuthorityIndex],
-          RuleLines.Settings.AuthorityLine,
-        );
-        assert.equal(
-          narratorSystem
-            .split(Narrator.Settings.SectionSeparator)[0]
-            .split(Narrator.Settings.LineSeparator)[SOLO_RULES_SUITE.NarratorAuthorityIndex],
-          RuleLines.Settings.AuthorityLine,
-        );
+        assert.equal(calls.length, SOLO_REQUEST_SUITE.RequestCount);
+        const directorSystem = calls[SOLO_REQUEST_SUITE.DirectorIndex].payload.messages[SOLO_REQUEST_SUITE.SystemIndex].content;
+        const narratorSystem = calls[SOLO_REQUEST_SUITE.NarratorIndex].payload.messages[SOLO_REQUEST_SUITE.SystemIndex].content;
+        assert.equal(AuthorityLine.of(directorSystem, RuleStage.Director), RuleLines.Settings.AuthorityLine);
+        assert.equal(AuthorityLine.of(narratorSystem, RuleStage.Narrator), RuleLines.Settings.AuthorityLine);
         assert.equal(directorSystem.includes(Director.Settings.CampaignRulesHeader), true);
         assert.equal(narratorSystem.includes(`<${RuleLines.Settings.BlockTag}>`), true);
         for (const directorLine of RuleLines.core(rules, RuleStage.Director)) {
@@ -3193,7 +3190,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
         });
         const calls = await runSoloRulesTurn(world);
         for (const callRecord of calls) {
-          const systemText = callRecord.payload.messages[0].content;
+          const systemText = callRecord.payload.messages[SOLO_REQUEST_SUITE.SystemIndex].content;
           assert.equal(systemText.includes(RuleLines.Settings.AuthorityLine), true);
           assert.equal(systemText.includes(directorText), false);
           assert.equal(systemText.includes(narratorText), false);
@@ -3207,7 +3204,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       const world = createSoloWorld();
       try {
         const calls = await runSoloRulesTurn(world);
-        assert.equal(calls.length, SOLO_RULES_SUITE.RequestCount);
+        assert.equal(calls.length, SOLO_REQUEST_SUITE.RequestCount);
         for (const callRecord of calls) {
           const promptText = callRecord.payload.messages.map((message) => message.content).join(Director.Settings.LineSeparator);
           assert.equal(promptText.includes(Director.Settings.PlayerOverrulesHeader), false);
@@ -3221,9 +3218,6 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
 
   describe('Solo tone and scene style', () => {
     const SOLO_TONE_SUITE = Object.freeze({
-      DirectorIndex: 0,
-      NarratorIndex: 1,
-      RequestCount: 2,
       StyleNotesHeader: 'STYLE NOTES:',
     });
 
@@ -3242,9 +3236,9 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
           ...styleRuleLines,
         ]);
         const calls = await runSoloRulesTurn(world, SceneStyle.Tension);
-        assert.equal(calls.length, SOLO_TONE_SUITE.RequestCount);
+        assert.equal(calls.length, SOLO_REQUEST_SUITE.RequestCount);
         assert.equal(styleRuleLines.length > 0, true);
-        const endText = NarratorMessageShape.finalUserContent(calls[SOLO_TONE_SUITE.NarratorIndex].payload.messages);
+        const endText = NarratorMessageShape.finalUserContent(calls[SOLO_REQUEST_SUITE.NarratorIndex].payload.messages);
         assert.equal(
           endText.includes(`${toneBlock}${Narrator.Settings.SectionSeparator}<${Narrator.Settings.Tag.Direction}>`),
           true,
@@ -3258,7 +3252,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       const world = createSoloWorld();
       try {
         const calls = await runSoloRulesTurn(world, SceneStyle.Tension);
-        const narratorSystem = calls[SOLO_TONE_SUITE.NarratorIndex].payload.messages[0].content;
+        const narratorSystem = calls[SOLO_REQUEST_SUITE.NarratorIndex].payload.messages[SOLO_REQUEST_SUITE.SystemIndex].content;
         assert.equal(narratorSystem.includes(Fixture.CampaignStyleNotes), false);
       } finally {
         world.store.close();
@@ -3269,7 +3263,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       const world = createSoloWorld();
       try {
         const calls = await runSoloRulesTurn(world, SceneStyle.Tension);
-        const directorText = calls[SOLO_TONE_SUITE.DirectorIndex].payload.messages
+        const directorText = calls[SOLO_REQUEST_SUITE.DirectorIndex].payload.messages
           .map((message) => message.content)
           .join(Director.Settings.LineSeparator);
         assert.equal(

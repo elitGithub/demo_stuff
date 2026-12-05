@@ -66,6 +66,7 @@ import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
+import { AuthorityLine } from './support/AuthorityLine.mjs';
 import { CampaignRuleText } from './support/CampaignRuleText.mjs';
 import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 import { NarratorMessageShape } from './support/NarratorMessageShape.mjs';
@@ -8162,7 +8163,7 @@ describe('CharacterBrain', () => {
       client,
     }));
     assert.equal(calls.length, PLAYER_NOTE_SUITE.OneCall);
-    const sentContent = calls[0].payload.messages[PLAYER_NOTE_SUITE.UserMessageIndex].content;
+    const sentContent = calls[RUN_SUITE.First].payload.messages[PLAYER_NOTE_SUITE.UserMessageIndex].content;
     assert.equal(sentContent.includes(TagBlock.wrap(TAG_SETTINGS.PlayerNote, [PLAYER_NOTE_SUITE.Note])), true);
   });
 
@@ -10005,7 +10006,10 @@ describe('Narrator', () => {
       assert.deepEqual(untaggedChunks, []);
       assert.equal(untaggedResult.narration, 'Lantern light pools over wet cobbles.');
       assert.equal(calls[0].payload.messages[0].content.includes(`<${TAG_SETTINGS.Campaign}>`), false);
-      assert.equal(calls[0].payload.messages[1].content.includes(`<${TAG_SETTINGS.ToneAndStyle}>`), false);
+      assert.equal(
+        calls[RUN_SUITE.First].payload.messages[RUN_SUITE.UserIndex].content.includes(`<${TAG_SETTINGS.ToneAndStyle}>`),
+        false,
+      );
 
       const truncatedChunks = [];
       const truncatedResult = await Narrator.narrate({
@@ -10911,11 +10915,11 @@ describe('ReplyStream', () => {
     const { client, calls } = createStreamClient();
     await runStream({ client, model: REPLY_STREAM_SUITE.PaddedModel, signal: controller.signal });
     assert.equal(calls.length, REPLY_STREAM_SUITE.OneCall);
-    assert.equal(calls[0].model, REPLY_STREAM_SUITE.Model);
-    assert.equal(calls[0].maxTokens, REPLY_STREAM_SUITE.Reserve);
-    assert.equal(calls[0].stage, SpendStage.Composer);
-    assert.equal(calls[0].campaignId, REPLY_STREAM_SUITE.CampaignId);
-    assert.equal(calls[0].signal, controller.signal);
+    assert.equal(calls[RUN_SUITE.First].model, REPLY_STREAM_SUITE.Model);
+    assert.equal(calls[RUN_SUITE.First].maxTokens, REPLY_STREAM_SUITE.Reserve);
+    assert.equal(calls[RUN_SUITE.First].stage, SpendStage.Composer);
+    assert.equal(calls[RUN_SUITE.First].campaignId, REPLY_STREAM_SUITE.CampaignId);
+    assert.equal(calls[RUN_SUITE.First].signal, controller.signal);
   });
 
   it('gives onDelta only the visible chunks', async () => {
@@ -11054,8 +11058,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
   const RULES_SUITE = Object.freeze({
     Models: Object.freeze({ director: 'openai/rules-director', composer: 'openai/rules-narrator' }),
     StageOrder: Object.freeze([RuleStage.Director, RuleStage.Narrator, RuleStage.Character, RuleStage.Character]),
-    DirectorAuthorityIndex: 2,
-    SectionAuthorityIndex: 1,
+    NarratorCallIndex: 1,
+    CharacterCallIndex: 2,
     RunsPerWorld: 2,
     PlayerText: 'Rules check.',
     NarratorDirective: 'Settle the room.',
@@ -11221,7 +11225,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         ...measure,
         [RuleStage.Director]: measureMessages(
           world.store,
-          calls[0].payload.messages,
+          calls[RUN_SUITE.First].payload.messages,
           RequestBudget.StartingCharsPerToken,
         ),
         replyReserve: world.store.getSettings().replyReserve,
@@ -11332,9 +11336,9 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       });
       const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
       assert.equal(warnings.length, RULES_SUITE.SkippedCharacters);
-      assert.equal(warnings[0].data.stage, SpendStage.Mind);
+      assert.equal(warnings[RUN_SUITE.First].data.stage, SpendStage.Mind);
       assert.equal(
-        warnings[0].data.message,
+        warnings[RUN_SUITE.First].data.message,
         `${world.lize.name}${TurnEngine.Settings.FailedInfix}${overflowMessage(world.lize.name, MODEL_MAIN)}`,
       );
       assert.deepEqual(
@@ -12283,10 +12287,12 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       assert.equal(turnOne.sceneState.style, SceneStyle.Combat);
       assert.equal(turnOne.sceneState.pinnedStyle, null);
       const combatSceneStyleLine = expectedLine(ToneBlock.Settings.Label.SceneStyle, defaultStyles[SceneStyle.Combat]);
-      assert.equal(combinedPromptText(calls[1]).includes(`<${Narrator.Settings.Tag.ToneAndStyle}>`), true);
-      assert.equal(combinedPromptText(calls[1]).includes(combatSceneStyleLine), true);
-      assert.equal(combinedPromptText(calls[2]).includes(`<${CharacterBrain.Settings.Tag.ToneAndStyle}>`), true);
-      assert.equal(combinedPromptText(calls[2]).includes(combatSceneStyleLine), true);
+      const narratorCall = calls[RULES_SUITE.NarratorCallIndex];
+      const characterCall = calls[RULES_SUITE.CharacterCallIndex];
+      assert.equal(combinedPromptText(narratorCall).includes(`<${Narrator.Settings.Tag.ToneAndStyle}>`), true);
+      assert.equal(combinedPromptText(narratorCall).includes(combatSceneStyleLine), true);
+      assert.equal(combinedPromptText(characterCall).includes(`<${CharacterBrain.Settings.Tag.ToneAndStyle}>`), true);
+      assert.equal(combinedPromptText(characterCall).includes(combatSceneStyleLine), true);
 
       store.updateCampaign(campaign.id, {
         sceneState: { ...turnOne.sceneState, pinnedStyle: SceneStyle.Explicit },
@@ -12495,15 +12501,10 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     function assertAuthorityAndRules(calls, hasRules) {
       calls.forEach((callRecord, callIndex) => {
         const stage = RULES_SUITE.StageOrder[callIndex % RULES_SUITE.StageOrder.length];
-        const systemText = callRecord.payload.messages[0].content;
+        const systemText = callRecord.payload.messages[RUN_SUITE.SystemIndex].content;
         const isDirector = stage === RuleStage.Director;
         const sectionSettings = stage === RuleStage.Character ? CharacterBrain.Settings : Narrator.Settings;
-        const authorityLine = isDirector
-          ? systemText.split(Director.Settings.LineSeparator)[RULES_SUITE.DirectorAuthorityIndex]
-          : systemText
-              .split(sectionSettings.SectionSeparator)[0]
-              .split(sectionSettings.LineSeparator)[RULES_SUITE.SectionAuthorityIndex];
-        assert.equal(authorityLine, RuleLines.Settings.AuthorityLine);
+        assert.equal(AuthorityLine.of(systemText, stage), RuleLines.Settings.AuthorityLine);
         const blockOpen = `<${RuleLines.Settings.BlockTag}>`;
         assert.equal(systemText.includes(Director.Settings.CampaignRulesHeader), isDirector && hasRules);
         assert.equal(systemText.includes(blockOpen), !isDirector && hasRules);
@@ -12872,7 +12873,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             endText.includes(`${toneBlock}${stage.settings.SectionSeparator}<${stage.settings.Tag.Direction}`),
             true,
           );
-          const systemText = messages[0].content;
+          const systemText = messages[RUN_SUITE.SystemIndex].content;
           assert.equal(systemText.includes(world.campaign.styleNotes), false);
           const styleLinePrefix = `${CampaignLines.Settings.Label.Style}${CampaignLines.Settings.ColonSeparator}`;
           assert.equal(
@@ -12962,7 +12963,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       ];
       for (const messages of requests) {
         for (const phrase of TONE_SUITE.LengthPhrases) {
-          assert.equal(messages[0].content.includes(phrase), false);
+          assert.equal(messages[RUN_SUITE.SystemIndex].content.includes(phrase), false);
         }
       }
     });

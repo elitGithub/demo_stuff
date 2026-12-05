@@ -80,8 +80,8 @@ export class Narrator {
       styleText = settings.EmptyText,
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
-      ruleLines = [],
-      styleRuleLines = [],
+      ruleLines = TagBlock.Settings.NoLines,
+      styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
     } = options;
 
@@ -270,8 +270,8 @@ export class Narrator {
       styleText = settings.EmptyText,
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
-      ruleLines = [],
-      styleRuleLines = [],
+      ruleLines = TagBlock.Settings.NoLines,
+      styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
       model,
       replyReserve,

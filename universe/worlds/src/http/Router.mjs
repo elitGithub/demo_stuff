@@ -720,7 +720,7 @@ export class Router {
         segments[2] === Router.#Protocol.Defaults
       ) {
         if (method !== Router.#Solo.Method.Get) {
-          this.#sendSoloMethodNotAllowed(response);
+          this.#sendMethodNotAllowed(response);
           return;
         }
         this.#sendJson(response, Router.#Solo.Status.Ok, {
@@ -964,7 +964,7 @@ export class Router {
         segments[2] === Router.#Solo.Segment.FromWizard
       ) {
         if (method !== Router.#Solo.Method.Post) {
-          this.#sendSoloMethodNotAllowed(response);
+          this.#sendMethodNotAllowed(response);
           return;
         }
         const body = await Security.readJsonBody(request);
@@ -2183,7 +2183,7 @@ export class Router {
 
         if (segments.length === 4 && segments[3] === Router.#Protocol.Segment) {
           if (method !== Router.#Solo.Method.Get) {
-            this.#sendSoloMethodNotAllowed(response);
+            this.#sendMethodNotAllowed(response);
             return;
           }
           this.#requireCampaign(campaignId);
@@ -2236,7 +2236,7 @@ export class Router {
             );
             return;
           }
-          this.#sendSoloMethodNotAllowed(response);
+          this.#sendMethodNotAllowed(response);
           return;
         }
 
@@ -2270,7 +2270,7 @@ export class Router {
             this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: entryId });
             return;
           }
-          this.#sendSoloMethodNotAllowed(response);
+          this.#sendMethodNotAllowed(response);
           return;
         }
 
@@ -2316,7 +2316,7 @@ export class Router {
             );
             return;
           }
-          this.#sendSoloMethodNotAllowed(response);
+          this.#sendMethodNotAllowed(response);
           return;
         }
 
@@ -2352,7 +2352,7 @@ export class Router {
             this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: npcId });
             return;
           }
-          this.#sendSoloMethodNotAllowed(response);
+          this.#sendMethodNotAllowed(response);
           return;
         }
 
@@ -2595,7 +2595,7 @@ export class Router {
    * @param {import('node:http').ServerResponse} response
    * @returns {void}
    */
-  #sendSoloMethodNotAllowed(response) {
+  #sendMethodNotAllowed(response) {
     this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
       error: Router.#Solo.Messages.MethodNotAllowed,
     });

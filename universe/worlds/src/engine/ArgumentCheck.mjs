@@ -32,6 +32,18 @@ export class ArgumentCheck {
     return trimmed;
   }
 
+  /**
+   * @param {ReadonlyArray<[unknown, string]>} fields
+   * @param {string} prefix
+   * @returns {void}
+   * @throws {TypeError | RangeError}
+   */
+  static requireNonEmptyStrings(fields, prefix) {
+    for (const [value, fieldName] of fields) {
+      ArgumentCheck.requireNonEmptyString(value, `${prefix}${fieldName}`);
+    }
+  }
+
   static {
     Object.freeze(this);
   }

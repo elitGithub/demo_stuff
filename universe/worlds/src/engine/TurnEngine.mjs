@@ -1029,7 +1029,9 @@ export class TurnEngine {
     const effectiveStyle = carriedPin !== null ? carriedPin : plan.style;
     const styleText = effectiveStyle === SceneStyle.None
       ? engineSettings.EmptyText
-      : settings.sceneStyles[effectiveStyle];
+      : campaign.sceneStyles[effectiveStyle];
+    const narratorStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Narrator, effectiveStyle);
+    const characterStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Character, effectiveStyle);
     const nextState = Object.freeze({
       ...planResult.nextState,
       style: effectiveStyle,
@@ -1277,6 +1279,7 @@ export class TurnEngine {
           direction: narratorDirection,
           forcedRelation,
           ruleLines: narratorRuleLines,
+          styleRuleLines: narratorStyleRuleLines,
         });
         const soloMandatoryTokens = TurnEngine.#estimateMessagesTokens(narratorBudget, soloMandatoryMessages);
         if (narratorBudget.limitTokens !== null && soloMandatoryTokens > narratorBudget.limitTokens) {
@@ -1346,6 +1349,7 @@ export class TurnEngine {
                 direction: narratorDirection,
                 forcedRelation,
                 ruleLines: narratorRuleLines,
+                styleRuleLines: narratorStyleRuleLines,
               })
             : soloMandatoryMessages;
           const glossaryUsedTokens =
@@ -1373,6 +1377,7 @@ export class TurnEngine {
           direction: narratorDirection,
           forcedRelation,
           ruleLines: narratorRuleLines,
+          styleRuleLines: narratorStyleRuleLines,
         });
         const soloHistoryWindow = HistoryWindow.buildMessages({
           turns: priorTurns,
@@ -1397,6 +1402,7 @@ export class TurnEngine {
           direction: narratorDirection,
           forcedRelation,
           ruleLines: narratorRuleLines,
+          styleRuleLines: narratorStyleRuleLines,
         };
       } else {
         const currentSceneTurns = priorTurns.filter((turn) => turn.sceneNumber === nextState.sceneNumber);
@@ -1434,6 +1440,7 @@ export class TurnEngine {
               direction: narratorDirection,
               forcedRelation,
               ruleLines: narratorRuleLines,
+              styleRuleLines: narratorStyleRuleLines,
             });
           },
           scribeState,
@@ -1464,6 +1471,7 @@ export class TurnEngine {
           direction: narratorDirection,
           forcedRelation,
           ruleLines: narratorRuleLines,
+          styleRuleLines: narratorStyleRuleLines,
         };
       }
 
@@ -1613,6 +1621,7 @@ export class TurnEngine {
               thisTurn: characterThisTurn,
               styleText,
               ruleLines: characterRuleLines,
+              styleRuleLines: characterStyleRuleLines,
               direction: brainDirection,
             });
           },
@@ -1643,6 +1652,7 @@ export class TurnEngine {
           thisTurn: characterThisTurn,
           styleText,
           ruleLines: characterRuleLines,
+          styleRuleLines: characterStyleRuleLines,
           direction: brainDirection,
           model: brainModel,
           replyReserve: settings.replyReserve,

@@ -194,18 +194,14 @@ export class BrainRoundRequest {
     ];
 
     const systemSections = [settings.intro(name)];
-    if (campaignLines.length > 0) {
-      systemSections.push(TagBlock.wrap(settings.Tag.Campaign, campaignLines));
-    }
+    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Campaign, campaignLines));
     if (identityBlock !== null) {
       systemSections.push(identityBlock);
     }
     if (intentLines.length > 0) {
       systemSections.push(TagBlock.wrap(settings.Tag.AuthorIntent, intentLines));
     }
-    if (lorebookLines.length > 0) {
-      systemSections.push(TagBlock.wrap(settings.Tag.Lorebook, lorebookLines));
-    }
+    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Lorebook, lorebookLines));
     systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
 
     return Object.freeze({

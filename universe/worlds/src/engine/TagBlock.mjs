@@ -18,6 +18,19 @@ export class TagBlock {
 
   /**
    * @param {string} tagName
+   * @param {ReadonlyArray<string>} lines
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError}
+   */
+  static wrapIfAny(tagName, lines) {
+    if (lines.length === 0) {
+      return Object.freeze([]);
+    }
+    return Object.freeze([TagBlock.wrap(tagName, lines)]);
+  }
+
+  /**
+   * @param {string} tagName
    * @param {string} trimmedText
    * @returns {string}
    * @throws {TypeError | RangeError}

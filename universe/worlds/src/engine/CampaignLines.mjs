@@ -8,16 +8,12 @@ export class CampaignLines {
   });
 
   /**
-   * @param {{premise?: string, styleNotes?: string}} campaign
+   * @param {ReadonlyArray<readonly [string, string | undefined]>} fields
    * @returns {ReadonlyArray<string>}
    * @throws {TypeError}
    */
-  static of(campaign) {
+  static labeled(fields) {
     const settings = CampaignLines.Settings;
-    const fields = [
-      [settings.Label.Premise, campaign.premise],
-      [settings.Label.Style, campaign.styleNotes],
-    ];
     const lines = [];
     for (const [label, value] of fields) {
       if (value === undefined) {
@@ -29,5 +25,27 @@ export class CampaignLines {
       }
     }
     return Object.freeze(lines);
+  }
+
+  /**
+   * @param {{premise?: string, styleNotes?: string}} campaign
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError}
+   */
+  static of(campaign) {
+    const settings = CampaignLines.Settings;
+    return CampaignLines.labeled([
+      [settings.Label.Premise, campaign.premise],
+      [settings.Label.Style, campaign.styleNotes],
+    ]);
+  }
+
+  /**
+   * @param {{premise?: string}} campaign
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError}
+   */
+  static premise(campaign) {
+    return CampaignLines.labeled([[CampaignLines.Settings.Label.Premise, campaign.premise]]);
   }
 }

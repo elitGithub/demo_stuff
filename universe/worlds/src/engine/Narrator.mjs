@@ -8,6 +8,7 @@ import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
+import { ToneBlock } from './ToneBlock.mjs';
 
 export class Narrator {
   static Settings = Object.freeze({
@@ -21,7 +22,7 @@ export class Narrator {
       ActiveEncounters: 'active_encounters',
       StoryState: 'story_state',
       ThisTurn: 'this_turn',
-      Style: 'style',
+      ToneAndStyle: ToneBlock.Settings.BlockTag,
       Direction: 'direction',
       Narration: 'narration',
     }),
@@ -52,7 +53,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>}} [options]
    * @returns {ReadonlyArray<Readonly<{role: string, content: string}>>}
    * @throws {TypeError | RangeError}
    */
@@ -77,12 +78,14 @@ export class Narrator {
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
       ruleLines = [],
+      styleRuleLines = [],
     } = options;
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
     RuleLines.requireLines(ruleLines);
+    RuleLines.requireLines(styleRuleLines);
     CampaignType.label(campaignType);
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError(settings.PlayerNameTypeError);
@@ -145,10 +148,7 @@ export class Narrator {
       : 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.';
     const systemSections = [[roleLine, RuleLines.Settings.AuthorityLine].join(settings.LineSeparator)];
 
-    const campaignLines = CampaignLines.of(campaign);
-    if (campaignLines.length > 0) {
-      systemSections.push(TagBlock.wrap(settings.Tag.Campaign, campaignLines));
-    }
+    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Campaign, CampaignLines.premise(campaign)));
 
     if (isSolo && trimmedPlayerSummary.length > 0) {
       const playerHeader = trimmedPlayerName.length > 0
@@ -159,20 +159,20 @@ export class Narrator {
 
     const rulesLines = isSolo
       ? [
-          `1. Role & division of labor: You narrate the world, environment, active NPCs, and brief walk-ons. The player controls ${playerRef}.`,
+          `1. Role & division of labor: You narrate the world, environment, active NPCs, and walk-ons. The player controls ${playerRef}.`,
           `2. ${playerOwnershipRule}`,
-          '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons drop short, grounded lines or reactions when present.',
-          '4. Describing the scene: Pair action and dialogue with brief, concrete sensory details (light, sound, movement, spatial cues) tied to the current moment—avoid long static scenery dumps when characters are interacting.',
+          '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
+          '4. Describing the scene: Pair action and dialogue with concrete sensory detail of the current moment (light, sound, movement, spatial cues); no static scenery paragraph that stops the action.',
           `5. Handing off the turn: End at a natural point where ${playerShort} can respond, act, or decide next. Never supply that choice or action.`,
           '6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC\'s locked species, gender, age, or appearance. Follow player-established facts, Narrator: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.',
           '7. Direction: Treat <direction> as a beat brief for this turn, not prose to echo or continue.',
         ]
       : [
-          '1. Role & walk-ons: Ground the scene with brief, concrete sensory details (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when walk-ons or bystanders are present or engaged, have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration.',
+          '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when walk-ons or bystanders are present or engaged, have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration.',
           '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
           `3. ${playerOwnershipRule}`,
           '4. Canon: Treat any Narrator: lines in <this_turn> as established narrator facts.',
-          '5. Style: Write in third-person narrative prose with inline double-quoted ("...") dialogue for walk-ons and non-cast NPCs; avoid long static scenery dumps when walk-ons are interacting.',
+          '5. Style: Write in third-person narrative prose with inline double-quoted ("...") dialogue for walk-ons and non-cast NPCs; no static scenery paragraph that stops the action.',
         ];
     if (trimmedForcedRelation.length > 0) {
       rulesLines.push(
@@ -192,9 +192,7 @@ export class Narrator {
         `<${settings.Tag.Narration}>your in-scene response: scene prose and walk-on dialogue in double quotes</${settings.Tag.Narration}>`,
       );
     }
-    if (ruleLines.length > 0) {
-      systemSections.push(TagBlock.wrap(settings.Tag.CampaignRules, ruleLines));
-    }
+    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
     systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
@@ -219,9 +217,10 @@ export class Narrator {
     if (trimmedThisTurn.length > 0) {
       userSections.push(TagBlock.wrap(settings.Tag.ThisTurn, [trimmedThisTurn]));
     }
-    if (trimmedStyleText.length > 0) {
-      userSections.push(TagBlock.wrap(settings.Tag.Style, [trimmedStyleText]));
-    }
+    userSections.push(...TagBlock.wrapIfAny(
+      settings.Tag.ToneAndStyle,
+      ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
+    ));
     const directionCue = isSolo
       ? `Write active NPCs' spoken replies, physical reactions, and world consequences; stop where ${playerShort} acts next.`
       : `Ground the scene and voice any active walk-ons in dialogue; leave named cast replies and ${playerShort}'s next action open.`;
@@ -245,7 +244,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -270,6 +269,7 @@ export class Narrator {
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
       ruleLines = [],
+      styleRuleLines = [],
       model,
       replyReserve,
       client,
@@ -296,6 +296,7 @@ export class Narrator {
       direction,
       forcedRelation,
       ruleLines,
+      styleRuleLines,
     });
 
     const { raw, visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({

@@ -28,6 +28,7 @@ import { SceneWants } from '../src/engine/SceneWants.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
 import { TagBlock } from '../src/engine/TagBlock.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
+import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { WitnessFilter } from '../src/engine/WitnessFilter.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
@@ -7914,7 +7915,7 @@ describe('CharacterBrain', () => {
       const historyPos = userContent.indexOf(`<${TAG_SETTINGS.History}>`);
       const thisTurnPos = userContent.indexOf(`<${TAG_SETTINGS.ThisTurn}>`);
       const portrayalPos = userContent.indexOf(`<${TAG_SETTINGS.Portrayal}>`);
-      const stylePos = userContent.indexOf(`<${TAG_SETTINGS.Style}>`);
+      const stylePos = userContent.indexOf(`<${TAG_SETTINGS.ToneAndStyle}>`);
       const directionPos = userContent.indexOf(`<${TAG_SETTINGS.Direction}`);
       assert.ok(
         storyPos === 0 &&
@@ -7925,7 +7926,7 @@ describe('CharacterBrain', () => {
           directionPos > stylePos,
       );
       const betweenStyleAndDirection = userContent.slice(
-        userContent.indexOf(`</${TAG_SETTINGS.Style}>`) + `</${TAG_SETTINGS.Style}>`.length,
+        userContent.indexOf(`</${TAG_SETTINGS.ToneAndStyle}>`) + `</${TAG_SETTINGS.ToneAndStyle}>`.length,
         directionPos,
       );
       assert.equal(betweenStyleAndDirection, CharacterBrain.Settings.SectionSeparator);
@@ -8013,7 +8014,7 @@ describe('CharacterBrain', () => {
     assert.equal(userContent.includes('PEER_SECRET_THOUGHT_LEAK'), false);
     assert.equal(userContent.includes(`<${TAG_SETTINGS.ThisTurn}>`), false);
     assert.equal(userContent.includes(`<${TAG_SETTINGS.Portrayal}>`), false);
-    assert.equal(userContent.includes(`<${TAG_SETTINGS.Style}>`), false);
+    assert.equal(userContent.includes(`<${TAG_SETTINGS.ToneAndStyle}>`), false);
     assert.equal(userContent.includes(`<${TAG_SETTINGS.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}" ${CharacterBrain.Settings.Attr.Length}="${Director.Settings.Length.Short}"></${TAG_SETTINGS.Direction}>`), true);
   });
 
@@ -9789,11 +9790,11 @@ describe('Narrator', () => {
       assert.equal(userContent.includes('Narrator: Wind pushes open the latch.'), true);
 
       const thisTurnPos = userContent.indexOf(`<${TAG_SETTINGS.ThisTurn}>`);
-      const stylePos = userContent.indexOf(`<${TAG_SETTINGS.Style}>`);
+      const stylePos = userContent.indexOf(`<${TAG_SETTINGS.ToneAndStyle}>`);
       const directionPos = userContent.indexOf(`<${TAG_SETTINGS.Direction}>`);
       assert.ok(thisTurnPos > 0 && stylePos > thisTurnPos && directionPos > stylePos);
       assert.equal(
-        userContent.slice(userContent.indexOf(`</${TAG_SETTINGS.Style}>`) + `</${TAG_SETTINGS.Style}>`.length, directionPos),
+        userContent.slice(userContent.indexOf(`</${TAG_SETTINGS.ToneAndStyle}>`) + `</${TAG_SETTINGS.ToneAndStyle}>`.length, directionPos),
         Narrator.Settings.SectionSeparator,
       );
     } finally {
@@ -9856,7 +9857,7 @@ describe('Narrator', () => {
       assert.deepEqual(untaggedChunks, []);
       assert.equal(untaggedResult.narration, 'Lantern light pools over wet cobbles.');
       assert.equal(calls[0].payload.messages[0].content.includes(`<${TAG_SETTINGS.Campaign}>`), false);
-      assert.equal(calls[0].payload.messages[1].content.includes(`<${TAG_SETTINGS.Style}>`), false);
+      assert.equal(calls[0].payload.messages[1].content.includes(`<${TAG_SETTINGS.ToneAndStyle}>`), false);
 
       const truncatedChunks = [];
       const truncatedResult = await Narrator.narrate({
@@ -10182,7 +10183,27 @@ describe('TagBlock', () => {
     );
     assert.equal(TagBlock.wrapIfNeeded(TAG_BLOCK_SUITE.TagName, mixed), TagBlock.wrap(TAG_BLOCK_SUITE.TagName, [mixed]));
   });
+
+  it('wrapIfAny gives no block for no lines and one wrapped block otherwise', () => {
+    const lines = [TAG_BLOCK_SUITE.LineAlpha, TAG_BLOCK_SUITE.LineBeta];
+    const empty = TagBlock.wrapIfAny(TAG_BLOCK_SUITE.TagName, []);
+    const filled = TagBlock.wrapIfAny(TAG_BLOCK_SUITE.TagName, lines);
+    assert.deepEqual(empty, []);
+    assert.equal(Object.isFrozen(empty), true);
+    assert.deepEqual(filled, [TagBlock.wrap(TAG_BLOCK_SUITE.TagName, lines)]);
+    assert.equal(Object.isFrozen(filled), true);
+  });
 });
+
+/**
+ * @param {string} label
+ * @param {string} text
+ * @returns {string}
+ * @throws {TypeError}
+ */
+function expectedLine(label, text) {
+  return `${label}${CampaignLines.Settings.ColonSeparator}${text}`;
+}
 
 describe('CampaignLines', () => {
   const CAMPAIGN_LINES_SUITE = Object.freeze({
@@ -10193,16 +10214,37 @@ describe('CampaignLines', () => {
     PaddedStyle: '\n padded style  ',
     TrimmedPremise: 'padded premise',
     TrimmedStyle: 'padded style',
+    FirstLabel: 'First label',
+    SecondLabel: 'Second label',
+    ThirdLabel: 'Third label',
+    FirstText: 'first text',
+    ThirdText: 'third text',
   });
 
-  /**
-   * @param {string} label
-   * @param {string} text
-   * @returns {string}
-   */
-  function expectedLine(label, text) {
-    return `${label}${CampaignLines.Settings.ColonSeparator}${text}`;
-  }
+  it('labeled keeps the field order, trims, and skips undefined and blank values', () => {
+    const lines = CampaignLines.labeled([
+      [CAMPAIGN_LINES_SUITE.FirstLabel, CAMPAIGN_LINES_SUITE.PaddedPremise],
+      [CAMPAIGN_LINES_SUITE.SecondLabel, undefined],
+      [CAMPAIGN_LINES_SUITE.ThirdLabel, CAMPAIGN_LINES_SUITE.BlankText],
+      [CAMPAIGN_LINES_SUITE.FirstLabel, CAMPAIGN_LINES_SUITE.ThirdText],
+      [CAMPAIGN_LINES_SUITE.SecondLabel, CAMPAIGN_LINES_SUITE.FirstText],
+    ]);
+    assert.deepEqual(lines, [
+      expectedLine(CAMPAIGN_LINES_SUITE.FirstLabel, CAMPAIGN_LINES_SUITE.TrimmedPremise),
+      expectedLine(CAMPAIGN_LINES_SUITE.FirstLabel, CAMPAIGN_LINES_SUITE.ThirdText),
+      expectedLine(CAMPAIGN_LINES_SUITE.SecondLabel, CAMPAIGN_LINES_SUITE.FirstText),
+    ]);
+    assert.ok(Object.isFrozen(lines));
+    assert.deepEqual(CampaignLines.labeled([]), []);
+  });
+
+  it('premise gives only the premise line, and nothing for a blank or missing premise', () => {
+    const lines = CampaignLines.premise({ premise: CAMPAIGN_LINES_SUITE.PremiseText, styleNotes: CAMPAIGN_LINES_SUITE.StyleText });
+    assert.deepEqual(lines, [expectedLine(CampaignLines.Settings.Label.Premise, CAMPAIGN_LINES_SUITE.PremiseText)]);
+    assert.deepEqual(CampaignLines.premise({ premise: CAMPAIGN_LINES_SUITE.BlankText, styleNotes: CAMPAIGN_LINES_SUITE.StyleText }), []);
+    assert.deepEqual(CampaignLines.premise({ styleNotes: CAMPAIGN_LINES_SUITE.StyleText }), []);
+    assert.ok(Object.isFrozen(CampaignLines.premise({})));
+  });
 
   it('gives the premise line first and the style line second when both are set', () => {
     const lines = CampaignLines.of({ premise: CAMPAIGN_LINES_SUITE.PremiseText, styleNotes: CAMPAIGN_LINES_SUITE.StyleText });
@@ -10248,6 +10290,86 @@ describe('CampaignLines', () => {
   it('returns a frozen list', () => {
     assert.ok(Object.isFrozen(CampaignLines.of({ premise: CAMPAIGN_LINES_SUITE.PremiseText })));
     assert.ok(Object.isFrozen(CampaignLines.of({})));
+  });
+});
+
+describe('ToneBlock', () => {
+  const TONE_SUITE = Object.freeze({
+    Notes: 'Slow and wry.',
+    Text: 'Keep the pace tense.',
+    RuleLines: Object.freeze(['- first style rule', '- second style rule']),
+    NoLines: Object.freeze([]),
+    Empty: '',
+    Blank: '  \n ',
+    PaddedNotes: '  padded notes \n',
+    PaddedText: '\t padded text  ',
+    TrimmedNotes: 'padded notes',
+    TrimmedText: 'padded text',
+  });
+
+  it('gives an empty list when notes, text and rule lines are all empty', () => {
+    assert.deepEqual(ToneBlock.lines({ styleNotes: undefined, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.NoLines }), []);
+    assert.deepEqual(ToneBlock.lines({ styleNotes: TONE_SUITE.Empty, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.NoLines }), []);
+  });
+
+  it('gives an empty list for blank notes and blank text with no rule lines', () => {
+    assert.deepEqual(
+      ToneBlock.lines({ styleNotes: TONE_SUITE.Blank, styleText: TONE_SUITE.Blank, styleRuleLines: TONE_SUITE.NoLines }),
+      [],
+    );
+  });
+
+  it('puts the fixed line, the tone line, the scene style line and the rule lines in that order', () => {
+    const lines = ToneBlock.lines({
+      styleNotes: TONE_SUITE.Notes,
+      styleText: TONE_SUITE.Text,
+      styleRuleLines: TONE_SUITE.RuleLines,
+    });
+    assert.deepEqual(lines, [
+      ToneBlock.Settings.FixedLine,
+      expectedLine(ToneBlock.Settings.Label.Tone, TONE_SUITE.Notes),
+      expectedLine(ToneBlock.Settings.Label.SceneStyle, TONE_SUITE.Text),
+      ...TONE_SUITE.RuleLines,
+    ]);
+  });
+
+  it('sends the fixed line and the tone line for notes only', () => {
+    const lines = ToneBlock.lines({ styleNotes: TONE_SUITE.Notes, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.NoLines });
+    assert.deepEqual(lines, [
+      ToneBlock.Settings.FixedLine,
+      expectedLine(ToneBlock.Settings.Label.Tone, TONE_SUITE.Notes),
+    ]);
+  });
+
+  it('sends the fixed line and the scene style line for text only', () => {
+    const lines = ToneBlock.lines({ styleNotes: undefined, styleText: TONE_SUITE.Text, styleRuleLines: TONE_SUITE.NoLines });
+    assert.deepEqual(lines, [
+      ToneBlock.Settings.FixedLine,
+      expectedLine(ToneBlock.Settings.Label.SceneStyle, TONE_SUITE.Text),
+    ]);
+  });
+
+  it('sends the fixed line and the rule lines for rule lines only', () => {
+    const lines = ToneBlock.lines({ styleNotes: TONE_SUITE.Empty, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.RuleLines });
+    assert.deepEqual(lines, [ToneBlock.Settings.FixedLine, ...TONE_SUITE.RuleLines]);
+  });
+
+  it('trims padded notes and text', () => {
+    const lines = ToneBlock.lines({
+      styleNotes: TONE_SUITE.PaddedNotes,
+      styleText: TONE_SUITE.PaddedText,
+      styleRuleLines: TONE_SUITE.NoLines,
+    });
+    assert.deepEqual(lines, [
+      ToneBlock.Settings.FixedLine,
+      expectedLine(ToneBlock.Settings.Label.Tone, TONE_SUITE.TrimmedNotes),
+      expectedLine(ToneBlock.Settings.Label.SceneStyle, TONE_SUITE.TrimmedText),
+    ]);
+  });
+
+  it('returns a frozen list', () => {
+    assert.ok(Object.isFrozen(ToneBlock.lines({ styleNotes: TONE_SUITE.Empty, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.NoLines })));
+    assert.ok(Object.isFrozen(ToneBlock.lines({ styleNotes: TONE_SUITE.Notes, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.RuleLines })));
   });
 });
 
@@ -11441,7 +11563,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     }
   });
 
-  it('applies scene styles, pinnedStyle overrides, sceneChanged pin clearing, none omission, and edited settings.sceneStyles', async () => {
+  it('applies scene styles, pinnedStyle overrides, sceneChanged pin clearing, none omission, and edited campaign sceneStyles', async () => {
     const fixture = createWorldFixture({ pedantEnabled: false });
     try {
       const { store, campaign, frost, lize, collette } = fixture;
@@ -11532,8 +11654,11 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       const turnOne = await engine.runTurn({ campaignId: campaign.id, text: 'Engage!' });
       assert.equal(turnOne.sceneState.style, SceneStyle.Combat);
       assert.equal(turnOne.sceneState.pinnedStyle, null);
-      assert.equal(combinedPromptText(calls[1]).includes(`<${Narrator.Settings.Tag.Style}>\n${defaultStyles[SceneStyle.Combat]}\n</${Narrator.Settings.Tag.Style}>`), true);
-      assert.equal(combinedPromptText(calls[2]).includes(`<${CharacterBrain.Settings.Tag.Style}>\n${defaultStyles[SceneStyle.Combat]}\n</${CharacterBrain.Settings.Tag.Style}>`), true);
+      const combatSceneStyleLine = expectedLine(ToneBlock.Settings.Label.SceneStyle, defaultStyles[SceneStyle.Combat]);
+      assert.equal(combinedPromptText(calls[1]).includes(`<${Narrator.Settings.Tag.ToneAndStyle}>`), true);
+      assert.equal(combinedPromptText(calls[1]).includes(combatSceneStyleLine), true);
+      assert.equal(combinedPromptText(calls[2]).includes(`<${CharacterBrain.Settings.Tag.ToneAndStyle}>`), true);
+      assert.equal(combinedPromptText(calls[2]).includes(combatSceneStyleLine), true);
 
       store.updateCampaign(campaign.id, {
         sceneState: { ...turnOne.sceneState, pinnedStyle: SceneStyle.Explicit },
@@ -11552,11 +11677,12 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
 
       const turnFour = await engine.runTurn({ campaignId: campaign.id, text: 'Morning.' });
       assert.equal(turnFour.sceneState.style, SceneStyle.None);
-      assert.equal(combinedPromptText(calls[10]).includes(`<${Narrator.Settings.Tag.Style}>`), false);
-      assert.equal(combinedPromptText(calls[11]).includes(`<${CharacterBrain.Settings.Tag.Style}>`), false);
+      const sceneStylePrefix = expectedLine(ToneBlock.Settings.Label.SceneStyle, Narrator.Settings.EmptyText);
+      assert.equal(combinedPromptText(calls[10]).includes(sceneStylePrefix), false);
+      assert.equal(combinedPromptText(calls[11]).includes(sceneStylePrefix), false);
 
       const customCombatStyle = 'CUSTOM_IRON_BLADE_STYLE_TEXT';
-      store.updateSettings({
+      store.updateCampaign(campaign.id, {
         sceneStyles: { [SceneStyle.Combat]: customCombatStyle },
       });
       const turnFive = await engine.runTurn({ campaignId: campaign.id, text: 'Ambush!' });
@@ -12134,6 +12260,199 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         assert.equal(calls.length, RULES_SUITE.StageOrder.length - RULES_SUITE.SkippedCharacters);
         assert.equal(world.store.listTurns(world.campaign.id).total, RULES_SUITE.TurnsPassed);
       });
+    });
+  });
+
+  describe('Tone and scene style in every request', () => {
+    const TONE_SUITE = Object.freeze({
+      PlayerText: 'Tone check.',
+      NarratorDirective: 'Settle the room.',
+      BeatGoal: 'Answer plainly.',
+      NarrationText: 'Rain taps the shutters.',
+      ReplyText: '*She nods.*',
+      TensionRuleId: 'T1',
+      GlobalEditText: 'GLOBAL_EDIT_TENSION_TEXT',
+      EmptyText: '',
+      CampaignId: 'tone-fixed-lines-campaign',
+      PlayerName: 'Frost',
+      PlayerSummary: 'Name: Frost\nAge: 28',
+      RequestCount: 3,
+      LengthPhrases: Object.freeze(['brief walk-ons', 'brief, concrete', 'short, grounded', 'scenery dumps']),
+      Stages: Object.freeze([
+        Object.freeze({ index: 1, stage: RuleStage.Narrator, settings: Narrator.Settings }),
+        Object.freeze({ index: 2, stage: RuleStage.Character, settings: CharacterBrain.Settings }),
+      ]),
+    });
+
+    /**
+     * @param {{store: SqliteStore, frost: object, lize: object}} world
+     * @param {string} style
+     * @returns {Promise<Array<{payload: {messages: ReadonlyArray<{role: string, content: string}>}}>>}
+     * @throws {Error}
+     */
+    async function runToneTurn(world, style) {
+      const { client, calls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [world.frost.slug, world.lize.slug],
+            responders: [{ slug: world.lize.slug, beatGoal: TONE_SUITE.BeatGoal, length: Director.Settings.Length.Short }],
+            narratorDirective: TONE_SUITE.NarratorDirective,
+            style,
+          }),
+        },
+        buildNarratorStreamEntry(TONE_SUITE.NarrationText),
+        buildBrainStreamEntry({ reply: TONE_SUITE.ReplyText }),
+      ], { store: world.store });
+      const engine = new TurnEngine({
+        store: world.store,
+        client,
+        scribeService: new ScribeService({ store: world.store }),
+        modelCatalog: createContextCatalog(),
+      });
+      await engine.runTurn({ campaignId: world.campaign.id, text: TONE_SUITE.PlayerText });
+      return calls;
+    }
+
+    /**
+     * @param {{store: SqliteStore, campaign: {id: string}}} world
+     * @param {string} style
+     * @returns {string}
+     * @throws {Error}
+     */
+    function campaignStyleText(world, style) {
+      return world.store.getCampaignSceneStyles(world.campaign.id)[style];
+    }
+
+    /**
+     * @param {string} notes
+     * @param {ReadonlyArray<string>} extraLines
+     * @returns {string}
+     * @throws {TypeError}
+     */
+    function expectedToneBlock(notes, extraLines) {
+      return TagBlock.wrap(ToneBlock.Settings.BlockTag, [
+        ToneBlock.Settings.FixedLine,
+        expectedLine(ToneBlock.Settings.Label.Tone, notes),
+        ...extraLines,
+      ]);
+    }
+
+    it('the end block holds tone, style text and style rules together, before direction', async () => {
+      const world = createWorldFixture({ pedantEnabled: false });
+      try {
+        const ruleLine = `${RuleLines.Settings.LinePrefix}${CampaignRuleText.of(world.store, world.campaign.id, TONE_SUITE.TensionRuleId)}`;
+        const calls = await runToneTurn(world, SceneStyle.Tension);
+        assert.equal(calls.length, TONE_SUITE.RequestCount);
+        for (const stage of TONE_SUITE.Stages) {
+          const styleRuleLines = RuleLines.style(
+            world.store.listCampaignRules(world.campaign.id),
+            stage.stage,
+            SceneStyle.Tension,
+          );
+          assert.equal(styleRuleLines.includes(ruleLine), true);
+          const toneBlock = expectedToneBlock(world.campaign.styleNotes, [
+            expectedLine(ToneBlock.Settings.Label.SceneStyle, campaignStyleText(world, SceneStyle.Tension)),
+            ...styleRuleLines,
+          ]);
+          const messages = calls[stage.index].payload.messages;
+          const endText = NarratorMessageShape.finalUserContent(messages);
+          assert.equal(
+            endText.includes(`${toneBlock}${stage.settings.SectionSeparator}<${stage.settings.Tag.Direction}`),
+            true,
+          );
+          const systemText = messages[0].content;
+          assert.equal(systemText.includes(world.campaign.styleNotes), false);
+          const styleLinePrefix = `${CampaignLines.Settings.Label.Style}${CampaignLines.Settings.ColonSeparator}`;
+          assert.equal(
+            systemText.split(stage.settings.LineSeparator).some((line) => line.startsWith(styleLinePrefix)),
+            false,
+          );
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('style none sends the tone line and notes only', async () => {
+      const world = createWorldFixture({ pedantEnabled: false });
+      try {
+        const toneBlock = expectedToneBlock(world.campaign.styleNotes, []);
+        const calls = await runToneTurn(world, SceneStyle.None);
+        assert.equal(calls.length, TONE_SUITE.RequestCount);
+        for (const stage of TONE_SUITE.Stages) {
+          const endText = NarratorMessageShape.finalUserContent(calls[stage.index].payload.messages);
+          assert.equal(
+            endText.includes(`${toneBlock}${stage.settings.SectionSeparator}<${stage.settings.Tag.Direction}`),
+            true,
+          );
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('empty notes and style none send no block', async () => {
+      const world = createWorldFixture({ pedantEnabled: false });
+      try {
+        world.store.updateCampaign(world.campaign.id, { styleNotes: TONE_SUITE.EmptyText });
+        const calls = await runToneTurn(world, SceneStyle.None);
+        assert.equal(calls.length, TONE_SUITE.RequestCount);
+        for (const callRecord of calls) {
+          assert.equal(combinedPromptText(callRecord).includes(`<${ToneBlock.Settings.BlockTag}>`), false);
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('the campaign copy wins over a later global edit', async () => {
+      const world = createWorldFixture({ pedantEnabled: false });
+      try {
+        const campaignText = campaignStyleText(world, SceneStyle.Tension);
+        world.store.updateSettings({ sceneStyles: { [SceneStyle.Tension]: TONE_SUITE.GlobalEditText } });
+        const calls = await runToneTurn(world, SceneStyle.Tension);
+        assert.equal(calls.length, TONE_SUITE.RequestCount);
+        for (const stage of TONE_SUITE.Stages) {
+          const promptText = combinedPromptText(calls[stage.index]);
+          assert.equal(promptText.includes(expectedLine(ToneBlock.Settings.Label.SceneStyle, campaignText)), true);
+          assert.equal(promptText.includes(TONE_SUITE.GlobalEditText), false);
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('an empty campaign style text sends no Scene style line and the turn completes', async () => {
+      const world = createWorldFixture({ pedantEnabled: false });
+      try {
+        world.store.updateCampaign(world.campaign.id, { sceneStyles: { [SceneStyle.Tension]: TONE_SUITE.EmptyText } });
+        const calls = await runToneTurn(world, SceneStyle.Tension);
+        assert.equal(calls.length, TONE_SUITE.RequestCount);
+        const sceneStylePrefix = expectedLine(ToneBlock.Settings.Label.SceneStyle, TONE_SUITE.EmptyText);
+        for (const callRecord of calls) {
+          assert.equal(combinedPromptText(callRecord).includes(sceneStylePrefix), false);
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('the Narrator fixed lines carry no length words', () => {
+      const campaign = { id: TONE_SUITE.CampaignId };
+      const requests = [
+        Narrator.buildMessages({
+          campaign,
+          campaignType: CampaignType.Solo,
+          playerName: TONE_SUITE.PlayerName,
+          playerSummary: TONE_SUITE.PlayerSummary,
+        }),
+        Narrator.buildMessages({ campaign, campaignType: CampaignType.Ensemble }),
+      ];
+      for (const messages of requests) {
+        for (const phrase of TONE_SUITE.LengthPhrases) {
+          assert.equal(messages[0].content.includes(phrase), false);
+        }
+      }
     });
   });
 });
@@ -16933,13 +17252,13 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   BoundaryFrost: 'Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for Frost (the player character). Never make Frost, "you", a pronoun referring to Frost, or a part of Frost\'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by Frost. Only exception: a brief involuntary body state the scene forces on Frost (sweat, hard breathing, a racing heartbeat).',
   SoloRoleLine: 'You are the Game Master and voice of every non-player character in an ongoing solo adult fiction roleplay. Bring active NPCs to life through spoken dialogue, reactions, and actions woven with concrete scene prose; the player controls the player character.',
   EnsembleRoleLine: 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.',
-  SoloRuleThree: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons drop short, grounded lines or reactions when present.',
+  SoloRuleThree: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
   SoloRuleSix: '6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC\'s locked species, gender, age, or appearance. Follow player-established facts, Narrator: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.',
   WrongFrost: 'WRONG: As Frost steps inside, Frost\'s eyes scan the booth. "Must be closing soon," Frost muses.',
   RightLine: 'RIGHT: Rain ticks against the streaked glass as the back door swings shut. A server in a stained apron sets two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he says, nodding toward the corner booth.',
   SoloOutputFormat: '8. Output format: Output ONLY <narration>...</narration> with nothing outside the tags:',
   SoloNarrationShape: '<narration>your in-scene response: NPC dialogue in double quotes, actions, and world reactions</narration>',
-  EnsembleRuleOne: '1. Role & walk-ons: Ground the scene with brief, concrete sensory details (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when walk-ons or bystanders are present or engaged, have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration.',
+  EnsembleRuleOne: '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when walk-ons or bystanders are present or engaged, have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration.',
   EnsembleRuleTwo: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
   EnsembleOutputFormat: '6. Output format: Output ONLY <narration>...</narration> with nothing outside the tags:',
   EnsembleNarrationShape: '<narration>your in-scene response: scene prose and walk-on dialogue in double quotes</narration>',

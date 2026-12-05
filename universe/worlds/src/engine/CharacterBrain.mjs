@@ -7,6 +7,7 @@ import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
+import { ToneBlock } from './ToneBlock.mjs';
 
 export class CharacterBrain {
   static Settings = Object.freeze({
@@ -24,7 +25,7 @@ export class CharacterBrain {
       History: 'history',
       ThisTurn: 'this_turn',
       Portrayal: 'portrayal',
-      Style: 'style',
+      ToneAndStyle: ToneBlock.Settings.BlockTag,
       Direction: 'direction',
     }),
     Attr: Object.freeze({
@@ -163,7 +164,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, direction: {reacting: string, length: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, direction: {reacting: string, length: string, beatGoal: string}}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
    */
@@ -184,6 +185,7 @@ export class CharacterBrain {
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
       ruleLines = [],
+      styleRuleLines = [],
       direction,
     } = options;
 
@@ -191,6 +193,7 @@ export class CharacterBrain {
       throw new TypeError(settings.EntriesNotArrayMessage);
     }
     RuleLines.requireLines(ruleLines);
+    RuleLines.requireLines(styleRuleLines);
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
@@ -230,10 +233,7 @@ export class CharacterBrain {
       ].join(settings.LineSeparator),
     ];
 
-    const campaignLines = CampaignLines.of(campaign);
-    if (campaignLines.length > 0) {
-      systemSections.push(TagBlock.wrap(settings.Tag.Campaign, campaignLines));
-    }
+    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Campaign, CampaignLines.premise(campaign)));
 
     const identityBlock = CharacterBrain.identityBlock(parsedCard);
     if (identityBlock !== null) {
@@ -241,9 +241,7 @@ export class CharacterBrain {
     }
 
     const lorebookLines = CardEntryRules.requestLines(entries);
-    if (lorebookLines.length > 0) {
-      systemSections.push(TagBlock.wrap(settings.Tag.Lorebook, lorebookLines));
-    }
+    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Lorebook, lorebookLines));
 
     const voiceExamples = parsedCard.speechExamples
       .map((example) => example.trim())
@@ -270,9 +268,7 @@ export class CharacterBrain {
       `<${settings.Tag.Reply}>the visible reply</${settings.Tag.Reply}>`,
       nextShapeLine,
     ];
-    if (ruleLines.length > 0) {
-      systemSections.push(TagBlock.wrap(settings.Tag.CampaignRules, ruleLines));
-    }
+    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
     systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
@@ -289,9 +285,10 @@ export class CharacterBrain {
     if (portrayalValue.length > 0) {
       userSections.push(TagBlock.wrap(settings.Tag.Portrayal, [portrayalValue]));
     }
-    if (trimmedStyleText.length > 0) {
-      userSections.push(TagBlock.wrap(settings.Tag.Style, [trimmedStyleText]));
-    }
+    userSections.push(...TagBlock.wrapIfAny(
+      settings.Tag.ToneAndStyle,
+      ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
+    ));
     userSections.push(
       `<${settings.Tag.Direction} ${settings.Attr.Reacting}="${trimmedReacting}" ${settings.Attr.Length}="${trimmedLength}">${trimmedBeatGoal}</${settings.Tag.Direction}>`,
     );
@@ -303,7 +300,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -324,6 +321,7 @@ export class CharacterBrain {
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
       ruleLines = [],
+      styleRuleLines = [],
       direction,
       model,
       replyReserve,
@@ -347,6 +345,7 @@ export class CharacterBrain {
       thisTurn,
       styleText,
       ruleLines,
+      styleRuleLines,
       direction,
     });
 

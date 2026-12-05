@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CampaignTypeProfile } from '../src/engine/CampaignTypeProfile.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { EncounterNpcRoster } from '../src/engine/EncounterNpcRoster.mjs';
@@ -12,7 +13,9 @@ import { OpeningTurnParser } from '../src/engine/OpeningTurnParser.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
+import { TagBlock } from '../src/engine/TagBlock.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
+import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
 import { ModelAvailabilityService } from '../src/openrouter/ModelAvailabilityService.mjs';
@@ -3104,6 +3107,37 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
     }
   });
 
+  /**
+   * @param {{store: SqliteStore, campaign: object, throwingScribe: object, throwingPedant: object}} world
+   * @param {string} [style]
+   * @returns {Promise<Array<{payload: {messages: ReadonlyArray<{content: string}>}}>>}
+   * @throws {Error}
+   */
+  async function runSoloRulesTurn(world, style = SceneStyle.None) {
+    const directorReply = [
+      `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+      `<situation>${Fixture.SituationBridgeFour}</situation>`,
+      Fixture.InputPlayerTag,
+      Fixture.EncounterNoTag,
+      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+      `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+      `<style>${style}</style>`,
+    ].join(Fixture.LineSeparator);
+    const { client, calls } = createScriptedOpenRouterClient(
+      [{ text: directorReply }, buildNarrationStream(Fixture.NarrationFour)],
+      world.store,
+    );
+    const engine = new TurnEngine({
+      store: world.store,
+      client,
+      scribeService: world.throwingScribe,
+      pedantService: world.throwingPedant,
+      modelCatalog: createCatalogStub(),
+    });
+    await engine.runTurn({ campaignId: world.campaign.id, text: Fixture.PlayerActionMiss });
+    return calls;
+  }
+
   describe('Solo campaign rules', () => {
     const SOLO_RULES_SUITE = Object.freeze({
       DirectorRuleId: 'D2',
@@ -3112,36 +3146,6 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       NarratorAuthorityIndex: 1,
       RequestCount: 2,
     });
-
-    /**
-     * @param {{store: SqliteStore, campaign: object, throwingScribe: object, throwingPedant: object}} world
-     * @returns {Promise<Array<{payload: {messages: ReadonlyArray<{content: string}>}}>>}
-     * @throws {Error}
-     */
-    async function runSoloRulesTurn(world) {
-      const directorReply = [
-        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
-        `<situation>${Fixture.SituationBridgeFour}</situation>`,
-        Fixture.InputPlayerTag,
-        Fixture.EncounterNoTag,
-        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
-        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
-        `<style>${SceneStyle.None}</style>`,
-      ].join(Fixture.LineSeparator);
-      const { client, calls } = createScriptedOpenRouterClient(
-        [{ text: directorReply }, buildNarrationStream(Fixture.NarrationFour)],
-        world.store,
-      );
-      const engine = new TurnEngine({
-        store: world.store,
-        client,
-        scribeService: world.throwingScribe,
-        pedantService: world.throwingPedant,
-        modelCatalog: createCatalogStub(),
-      });
-      await engine.runTurn({ campaignId: world.campaign.id, text: Fixture.PlayerActionMiss });
-      return calls;
-    }
 
     it('sends the authority line and the stage core rules to the Solo Director and Narrator', async () => {
       const world = createSoloWorld();
@@ -3192,6 +3196,69 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
           assert.equal(systemText.includes(directorText), false);
           assert.equal(systemText.includes(narratorText), false);
         }
+      } finally {
+        world.store.close();
+      }
+    });
+  });
+
+  describe('Solo tone and scene style', () => {
+    const SOLO_TONE_SUITE = Object.freeze({
+      DirectorIndex: 0,
+      NarratorIndex: 1,
+      RequestCount: 2,
+      StyleNotesHeader: 'STYLE NOTES:',
+    });
+
+    it('puts the campaign tone, the scene style text and the narrator style rules in one end block before direction', async () => {
+      const world = createSoloWorld();
+      try {
+        const styleRuleLines = RuleLines.style(
+          world.store.listCampaignRules(world.campaign.id),
+          RuleStage.Narrator,
+          SceneStyle.Tension,
+        );
+        const sceneStyleText = world.store.getCampaignSceneStyles(world.campaign.id)[SceneStyle.Tension];
+        const toneBlock = TagBlock.wrap(ToneBlock.Settings.BlockTag, [
+          ToneBlock.Settings.FixedLine,
+          ...CampaignLines.labeled([[ToneBlock.Settings.Label.Tone, Fixture.CampaignStyleNotes], [ToneBlock.Settings.Label.SceneStyle, sceneStyleText]]),
+          ...styleRuleLines,
+        ]);
+        const calls = await runSoloRulesTurn(world, SceneStyle.Tension);
+        assert.equal(calls.length, SOLO_TONE_SUITE.RequestCount);
+        assert.equal(styleRuleLines.length > 0, true);
+        const endText = NarratorMessageShape.finalUserContent(calls[SOLO_TONE_SUITE.NarratorIndex].payload.messages);
+        assert.equal(
+          endText.includes(`${toneBlock}${Narrator.Settings.SectionSeparator}<${Narrator.Settings.Tag.Direction}>`),
+          true,
+        );
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('keeps the style notes out of the Solo Narrator system message', async () => {
+      const world = createSoloWorld();
+      try {
+        const calls = await runSoloRulesTurn(world, SceneStyle.Tension);
+        const narratorSystem = calls[SOLO_TONE_SUITE.NarratorIndex].payload.messages[0].content;
+        assert.equal(narratorSystem.includes(Fixture.CampaignStyleNotes), false);
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('keeps STYLE NOTES with the notes in the Solo Director request', async () => {
+      const world = createSoloWorld();
+      try {
+        const calls = await runSoloRulesTurn(world, SceneStyle.Tension);
+        const directorText = calls[SOLO_TONE_SUITE.DirectorIndex].payload.messages
+          .map((message) => message.content)
+          .join(Director.Settings.LineSeparator);
+        assert.equal(
+          directorText.includes(`${SOLO_TONE_SUITE.StyleNotesHeader}${Director.Settings.LineSeparator}${Fixture.CampaignStyleNotes}`),
+          true,
+        );
       } finally {
         world.store.close();
       }
@@ -4281,10 +4348,10 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     PlayerRefHeaderLong: 'Player character (Archduke Maximilian of Frosthold, controlled by the player):',
     PlayerRefHeaderFallback: 'Player character (controlled by the player):',
     SamplePlayerSummary: 'Name: Frost\nAge: 28\nHair: Silver',
-    RoleDivisionRuleFrost: '1. Role & division of labor: You narrate the world, environment, active NPCs, and brief walk-ons. The player controls Frost (the player character).',
+    RoleDivisionRuleFrost: '1. Role & division of labor: You narrate the world, environment, active NPCs, and walk-ons. The player controls Frost (the player character).',
     DirectionRule: '7. Direction: Treat <direction> as a beat brief for this turn, not prose to echo or continue.',
     HandOffRuleFrost: '5. Handing off the turn: End at a natural point where Frost can respond, act, or decide next. Never supply that choice or action.',
-    SpeakingRule: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons drop short, grounded lines or reactions when present.',
+    SpeakingRule: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
     SoloDirectionCueFrost: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where Frost acts next.',
     SoloDirectionCueLong: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where Archduke Maximilian of Frosthold acts next.',
     SoloDirectionCueFallback: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where the player character acts next.',

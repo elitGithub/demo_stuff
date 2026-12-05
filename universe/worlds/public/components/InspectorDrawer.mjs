@@ -4,6 +4,7 @@ import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
+import { SceneStyleOptions } from './SceneStyleOptions.mjs';
 
 export class InspectorDrawer {
   static #SceneTabId = 'scene';
@@ -52,15 +53,7 @@ export class InspectorDrawer {
     { key: 'brainRound', label: 'Brain round model' },
   ]);
 
-  static #SceneStyleOptions = Object.freeze([
-    Object.freeze({ value: 'explicit', label: 'Explicit' }),
-    Object.freeze({ value: 'combat', label: 'Combat' }),
-    Object.freeze({ value: 'tension', label: 'Tension' }),
-    Object.freeze({ value: 'emotional', label: 'Emotional' }),
-    Object.freeze({ value: 'banter', label: 'Banter' }),
-    Object.freeze({ value: 'travel', label: 'Travel' }),
-    Object.freeze({ value: 'investigation', label: 'Investigation' }),
-  ]);
+  static #SceneStylesHeading = 'Scene styles (defaults for new campaigns)';
 
   static #StyleNone = 'none';
   static #StyleNoneLabel = 'None';
@@ -234,7 +227,7 @@ export class InspectorDrawer {
     draft: {
       models: { director: '', composer: '', main: '', recurring: '', scribe: '', brainRound: '' },
       sceneStyles: Object.fromEntries(
-        InspectorDrawer.#SceneStyleOptions.map((styleOpt) => [styleOpt.value, '']),
+        SceneStyleOptions.map((styleOpt) => [styleOpt.value, '']),
       ),
       publicOdds: '8',
       privateOdds: '30',
@@ -680,7 +673,7 @@ export class InspectorDrawer {
   setSettings(settings) {
     this.#settingsData.serverSettings = settings;
     const nextSceneStyles = {};
-    for (const styleOpt of InspectorDrawer.#SceneStyleOptions) {
+    for (const styleOpt of SceneStyleOptions) {
       nextSceneStyles[styleOpt.value] = settings.sceneStyles[styleOpt.value];
     }
     this.#settingsData.draft = {
@@ -1106,14 +1099,14 @@ export class InspectorDrawer {
           : null;
         const validPinnedValue = rawPinnedValue !== null &&
           (rawPinnedValue === InspectorDrawer.#StyleNone ||
-            InspectorDrawer.#SceneStyleOptions.some((styleOpt) => styleOpt.value === rawPinnedValue))
+            SceneStyleOptions.some((styleOpt) => styleOpt.value === rawPinnedValue))
           ? rawPinnedValue
           : null;
         const rawSceneStyleValue = typeof sceneState[InspectorDrawer.#SceneStyleKey] === 'string'
           ? sceneState[InspectorDrawer.#SceneStyleKey]
           : InspectorDrawer.#StyleNone;
         const activeStyleValue = validPinnedValue !== null ? validPinnedValue : rawSceneStyleValue;
-        const matchedStyleOpt = InspectorDrawer.#SceneStyleOptions.find(
+        const matchedStyleOpt = SceneStyleOptions.find(
           (styleOpt) => styleOpt.value === activeStyleValue,
         );
         const activeStyleLabel = matchedStyleOpt !== undefined
@@ -1137,14 +1130,14 @@ export class InspectorDrawer {
         autoOption.textContent = InspectorDrawer.#StyleAutomaticLabel;
         styleSelect.append(autoOption);
 
-        for (const styleOpt of InspectorDrawer.#SceneStyleOptions) {
+        for (const styleOpt of SceneStyleOptions) {
           const optionElement = this.#documentRef.createElement('option');
           optionElement.value = styleOpt.value;
           optionElement.textContent = styleOpt.label;
           styleSelect.append(optionElement);
         }
 
-        const selectedPinValue = InspectorDrawer.#SceneStyleOptions.some(
+        const selectedPinValue = SceneStyleOptions.some(
           (styleOpt) => styleOpt.value === validPinnedValue,
         )
           ? validPinnedValue
@@ -2727,10 +2720,10 @@ export class InspectorDrawer {
         stylesSection.className = InspectorDrawer.#SettingsStylesSectionClass;
         const stylesTitle = this.#documentRef.createElement('h4');
         stylesTitle.className = 'section-title';
-        stylesTitle.textContent = 'Scene styles';
+        stylesTitle.textContent = InspectorDrawer.#SceneStylesHeading;
         stylesSection.append(stylesTitle);
 
-        for (const styleOpt of InspectorDrawer.#SceneStyleOptions) {
+        for (const styleOpt of SceneStyleOptions) {
           const styleTextarea = this.#documentRef.createElement('textarea');
           styleTextarea.id = `${InspectorDrawer.#SceneStyleTextareaIdPrefix}${styleOpt.value}`;
           styleTextarea.rows = 3;

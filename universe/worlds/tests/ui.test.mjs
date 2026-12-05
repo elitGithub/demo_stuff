@@ -10,6 +10,7 @@ import { CampaignBuilderModal } from '../public/components/CampaignBuilderModal.
 import { CampaignModal } from '../public/components/CampaignModal.mjs';
 import { CharacterModal } from '../public/components/CharacterModal.mjs';
 import { ChatView } from '../public/components/ChatView.mjs';
+import { CollapsibleSection } from '../public/components/CollapsibleSection.mjs';
 import { ComposerBar } from '../public/components/ComposerBar.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
 import { EncountersTab } from '../public/components/EncountersTab.mjs';
@@ -20,6 +21,8 @@ import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { WorldsServer } from '../src/server.mjs';
+import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
+import { RuleGroups } from '../src/store/RuleGroups.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
@@ -48,6 +51,11 @@ const HarnessDefaults = Object.freeze({
   BrainRefreshDebounceMs: 0,
   OkStatus: 200,
   BrainStatusRoute: /^GET \/api\/campaigns\/camp-[12]\/brain$/,
+  ProtocolRoute: /^GET \/api\/(?:protocol\/defaults|campaigns\/camp-[12]\/protocol)$/,
+  Protocol: Object.freeze({
+    groups: RuleGroups.group(new RuleDefaults().list()),
+    sceneStyles: SceneStyle.Defaults,
+  }),
   ZeroBrainStatus: Object.freeze({
     covered: 0,
     pending: 0,
@@ -111,7 +119,7 @@ const UiConstants = Object.freeze({
     OldComposerModelLabel: 'Composer model',
     MaxRepliesLabel: 'Replies per character per turn',
     ReplyReserveLabel: 'Reply length cap (tokens)',
-    SceneStylesHeading: 'Scene styles',
+    SceneStylesHeading: 'Scene styles (defaults for new campaigns)',
     SavingStatus: 'Saving...',
     SavedSuccess: 'Settings saved.',
   }),
@@ -1162,6 +1170,9 @@ function createBrowserHarness({
       if (HarnessDefaults.BrainStatusRoute.test(routeKey)) {
         return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.ZeroBrainStatus);
       }
+      if (HarnessDefaults.ProtocolRoute.test(routeKey)) {
+        return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.Protocol);
+      }
       if (routeKey === 'POST /api/campaigns/camp-1/characters' || routeKey === 'PATCH /api/campaigns/camp-1/characters/char-1') {
         const answer = characterHandler(record);
         return jsonResponse(answer.status, answer.body);
@@ -1291,6 +1302,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/CampaignModal.mjs',
       'components/CharacterModal.mjs',
       'components/ChatView.mjs',
+      'components/CollapsibleSection.mjs',
       'components/ComposerBar.mjs',
       'components/ConfirmModal.mjs',
       'components/EncountersTab.mjs',
@@ -1300,6 +1312,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/InspectorDrawer.mjs',
       'components/LorebookSection.mjs',
       'components/ModelCatalogView.mjs',
+      'components/SceneStyleOptions.mjs',
       ...BundledFontFiles,
       'index.html',
       'styles.css',
@@ -2543,11 +2556,13 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/components/InspectorDrawer.mjs', 'application/javascript; charset=utf-8'],
       ['/components/CampaignModal.mjs', 'application/javascript; charset=utf-8'],
       ['/components/CharacterModal.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/CollapsibleSection.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ConfirmModal.mjs', 'application/javascript; charset=utf-8'],
       ['/components/EncountersTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/FocusKeeper.mjs', 'application/javascript; charset=utf-8'],
       ['/components/GlossaryTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ModelCatalogView.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/SceneStyleOptions.mjs', 'application/javascript; charset=utf-8'],
     ];
     for (const [assetPath, expectedContentType] of staticAssets) {
       const assetRes = await fetch(`${started.url}${assetPath}`);
@@ -17403,6 +17418,13 @@ function hasButtonWithText(container, text) {
 }
 
 /**
+ * @returns {Promise<{groups: ReadonlyArray<object>, sceneStyles: object}>}
+ */
+async function loadFixtureProtocol() {
+  return HarnessDefaults.Protocol;
+}
+
+/**
  * @param {string} campaignId
  * @param {string} campaignType
  * @param {object} [overrides]
@@ -17591,7 +17613,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       ...buildBrowserSettings(),
       scribeInterval: SoloUiSuite.Sample.ScribeDefault,
     };
-    modal.open({ campaign: null, settings });
+    modal.open({ campaign: null, settings, loadProtocol: loadFixtureProtocol });
 
     assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value, SoloUiSuite.CampaignType.Ensemble);
     assert.notEqual(modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
@@ -17638,7 +17660,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         stances: [...SoloUiSuite.Sample.ExistingConfig.stances],
       },
     });
-    modal.open({ campaign: existingEnsemble, settings, characters: [] });
+    modal.open({ campaign: existingEnsemble, settings, characters: [], loadProtocol: loadFixtureProtocol });
     assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect), null);
     assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeBadge).textContent, SoloUiSuite.CampaignType.EnsembleLabel);
     assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Wary);
@@ -17649,7 +17671,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One].payload, SoloUiSuite.FieldKey.CampaignType), false);
     assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One].payload, SoloUiSuite.FieldKey.EncounterConfig), false);
 
-    modal.open({ campaign: existingEnsemble, settings, characters: [] });
+    modal.open({ campaign: existingEnsemble, settings, characters: [], loadProtocol: loadFixtureProtocol });
     await modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(SoloUiSuite.Event.Click);
     await modalRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
     assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Two].payload, SoloUiSuite.FieldKey.CampaignType), false);
@@ -17659,7 +17681,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     });
 
     const existingSolo = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
-    modal.open({ campaign: existingSolo, settings, characters: [] });
+    modal.open({ campaign: existingSolo, settings, characters: [], loadProtocol: loadFixtureProtocol });
     assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeBadge).textContent, SoloUiSuite.CampaignType.SoloLabel);
     assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
   });
@@ -18442,6 +18464,360 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       true,
     );
     assert.deepEqual(harness.unexpected, []);
+  });
+
+  describe('CampaignModal rules and scene styles', () => {
+    const RulesSuite = Object.freeze({
+      Id: Object.freeze({
+        GroupPrefix: '#campaign-rule-group-',
+        EnabledPrefix: '#campaign-rule-enabled-',
+        TextPrefix: '#campaign-rule-text-',
+        ErrorPrefix: '#campaign-rule-error-',
+        StylePrefix: '#campaign-scene-style-',
+      }),
+      Key: Object.freeze({
+        Rules: 'rules',
+        SceneStyles: 'sceneStyles',
+        RuleSwitches: 'ruleSwitches',
+      }),
+      Attribute: Object.freeze({
+        Invalid: 'aria-invalid',
+        DescribedBy: 'aria-describedby',
+      }),
+      Text: Object.freeze({
+        RulesHeading: 'Rules',
+        StylesHeading: 'Scene styles',
+        RulesLoading: 'Loading rules...',
+        StylesLoading: 'Loading scene styles...',
+        RulesFailed: 'Rules could not be loaded: ',
+        StylesFailed: 'Scene styles could not be loaded: ',
+        EmptyRule: 'Rule text cannot be empty. Switch the rule off instead.',
+        RejectedLoad: 'Protocol route is down.',
+        ThrownLoad: 'Protocol loader threw.',
+        SaveFailure: 'Save failed on the server.',
+        NewTitle: 'Rules test campaign',
+        PaddedRuleText: '  Fresh rule text.  ',
+        TrimmedRuleText: 'Fresh rule text.',
+        BlankRuleText: '   ',
+        EditedStyleText: 'Banter with more teeth.  ',
+      }),
+      Route: Object.freeze({
+        DefaultsPath: `${WorldsApi.Protocol.Root}/${WorldsApi.Protocol.Segment}/${WorldsApi.Protocol.Defaults}`,
+        CampaignPath: `${WorldsApi.Protocol.Root}/${WorldsApi.Protocol.CampaignsSegment}/${UiConstants.CampaignId.First}/${WorldsApi.Protocol.Segment}`,
+      }),
+    });
+
+    const FixtureGroups = HarnessDefaults.Protocol.groups;
+    const AllRules = FixtureGroups.flatMap((group) => group.rules);
+    const FirstRule = FixtureGroups[SoloUiSuite.Sample.Zero].rules[SoloUiSuite.Sample.Zero];
+    const SecondRule = FixtureGroups[SoloUiSuite.Sample.Zero].rules[SoloUiSuite.Sample.One];
+    const ThirdRule = FixtureGroups[SoloUiSuite.Sample.One].rules[SoloUiSuite.Sample.Zero];
+    const FixtureLabels = FixtureGroups.map((group) => group.label);
+
+    /**
+     * @param {(payload: object) => Promise<void>} [saveHandler]
+     * @returns {{modal: CampaignModal, modalRoot: object, savedPayloads: Array<object>}}
+     * @throws {Error}
+     */
+    function createProtocolModalHarness(saveHandler = async () => {}) {
+      const { documentRef, createRootShell } = createFakeDomEnvironment();
+      const shell = createRootShell();
+      const modalRoot = shell.querySelector(SoloUiSuite.Id.ModalRoot);
+      const savedPayloads = [];
+      const modal = new CampaignModal({
+        modalRoot,
+        documentRef,
+        onSave: async (payload) => {
+          savedPayloads.push(payload);
+          await saveHandler(payload);
+        },
+        onRequestDelete: () => {},
+      });
+      return { modal, modalRoot, savedPayloads };
+    }
+
+    /**
+     * @returns {object}
+     */
+    function buildEditCampaign() {
+      return buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble);
+    }
+
+    /**
+     * @param {object} modalRoot
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function waitForRules(modalRoot) {
+      await waitUntil(() => modalRoot.querySelector(`${RulesSuite.Id.GroupPrefix}${SoloUiSuite.Sample.Zero}`) !== null);
+    }
+
+    /**
+     * @param {object} modalRoot
+     * @returns {Array<string>}
+     * @throws {Error}
+     */
+    function readGroupLabels(modalRoot) {
+      return modalRoot.querySelectorAll(CollapsibleSection.Settings.SummaryTag).map((summary) => summary.textContent);
+    }
+
+    /**
+     * @param {object} modalRoot
+     * @returns {Array<string>}
+     * @throws {Error}
+     */
+    function readAlertTexts(modalRoot) {
+      return modalRoot
+        .querySelectorAll(LorebookSuite.Css.Alert)
+        .filter((alert) => alert.classList.contains(LorebookSuite.Css.Danger))
+        .map((alert) => alert.textContent);
+    }
+
+    /**
+     * @param {object} element
+     * @param {string} value
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function typeValue(element, value) {
+      element.value = value;
+      await element.dispatchEvent(SoloUiSuite.Event.Input);
+    }
+
+    /**
+     * @param {object} modalRoot
+     * @returns {Promise<void>}
+     * @throws {Error}
+     */
+    async function submitModal(modalRoot) {
+      await modalRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
+    }
+
+    /**
+     * @param {{requests: Array<{method: string, path: string}>}} harness
+     * @param {string} path
+     * @returns {boolean}
+     * @throws {Error}
+     */
+    function hasProtocolRequest(harness, path) {
+      return harness.requests.some((request) => request.method === WorldsApi.Protocol.Method && request.path === path);
+    }
+
+    it('create shows rule groups from loadProtocol, collapsed, all checked, and sends every switch', async () => {
+      const { modal, modalRoot, savedPayloads } = createProtocolModalHarness();
+      modal.open({ campaign: null, settings: null, loadProtocol: loadFixtureProtocol });
+      await waitForRules(modalRoot);
+
+      assert.deepEqual(readGroupLabels(modalRoot), FixtureLabels);
+      const groupElements = modalRoot.querySelectorAll(CollapsibleSection.Settings.DetailsTag);
+      assert.equal(groupElements.length, FixtureGroups.length);
+      for (const [groupIndex, details] of groupElements.entries()) {
+        assert.equal(modalRoot.querySelector(`${RulesSuite.Id.GroupPrefix}${groupIndex}`), details);
+      }
+      assert.equal(groupElements.every((details) => details.open === false), true);
+      assert.ok(modalRoot.textContent.includes(RulesSuite.Text.RulesHeading));
+      for (const rule of AllRules) {
+        assert.equal(modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${rule.ruleId}`).checked, true);
+        assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${rule.ruleId}`), null);
+      }
+      assert.equal(modalRoot.textContent.includes(RulesSuite.Text.StylesHeading), false);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), null);
+
+      const firstBox = modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${FirstRule.ruleId}`);
+      firstBox.checked = false;
+      await firstBox.dispatchEvent(SoloUiSuite.Event.Change);
+      await typeValue(modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput), RulesSuite.Text.NewTitle);
+      await submitModal(modalRoot);
+
+      assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
+      assert.deepEqual(
+        savedPayloads[SoloUiSuite.Sample.Zero][RulesSuite.Key.RuleSwitches],
+        Object.fromEntries(AllRules.map((rule) => [rule.ruleId, rule.ruleId !== FirstRule.ruleId])),
+      );
+      assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero], RulesSuite.Key.Rules), false);
+      assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero], RulesSuite.Key.SceneStyles), false);
+    });
+
+    it('edit sends only changed rules and styles', async () => {
+      const { modal, modalRoot, savedPayloads } = createProtocolModalHarness();
+      modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+      await waitForRules(modalRoot);
+
+      for (const rule of AllRules) {
+        const ruleTextarea = modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${rule.ruleId}`);
+        assert.equal(ruleTextarea.value, rule.text);
+        assert.equal(ruleTextarea.getAttribute(LorebookSuite.Attribute.AriaRequired), LorebookSuite.Attribute.True);
+        const ruleLabel = ruleTextarea.parentNode.querySelector(LorebookSuite.Css.Label);
+        assert.equal(ruleLabel.getAttribute(LorebookSuite.Attribute.For), ruleTextarea.id);
+        assert.notEqual(ruleLabel.querySelector(LorebookSuite.Css.RequiredMarker), null);
+      }
+      for (const [styleKey, styleText] of Object.entries(HarnessDefaults.Protocol.sceneStyles)) {
+        assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${styleKey}`).value, styleText);
+      }
+
+      const firstBox = modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${FirstRule.ruleId}`);
+      firstBox.checked = false;
+      await firstBox.dispatchEvent(SoloUiSuite.Event.Change);
+      await typeValue(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${ThirdRule.ruleId}`), RulesSuite.Text.PaddedRuleText);
+      await typeValue(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), RulesSuite.Text.EditedStyleText);
+      await submitModal(modalRoot);
+
+      const firstPayload = savedPayloads[SoloUiSuite.Sample.Zero];
+      assert.deepEqual(firstPayload[RulesSuite.Key.Rules], [
+        { ruleId: FirstRule.ruleId, enabled: false },
+        { ruleId: ThirdRule.ruleId, text: RulesSuite.Text.TrimmedRuleText },
+      ]);
+      assert.equal(firstPayload[RulesSuite.Key.Rules].some((entry) => entry.ruleId === SecondRule.ruleId), false);
+      assert.deepEqual(firstPayload[RulesSuite.Key.SceneStyles], { [SceneStyle.Banter]: RulesSuite.Text.EditedStyleText });
+      assert.equal(Object.hasOwn(firstPayload, RulesSuite.Key.RuleSwitches), false);
+
+      modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+      await waitForRules(modalRoot);
+      await submitModal(modalRoot);
+      const secondPayload = savedPayloads[SoloUiSuite.Sample.One];
+      assert.equal(Object.hasOwn(secondPayload, RulesSuite.Key.Rules), false);
+      assert.equal(Object.hasOwn(secondPayload, RulesSuite.Key.SceneStyles), false);
+    });
+
+    it('shows a loading line while loadProtocol is pending and an error line when it rejects; Save still sends title and premise', async () => {
+      const { modal, modalRoot, savedPayloads } = createProtocolModalHarness();
+      const editCampaign = buildEditCampaign();
+      const gate = createDeferred();
+      modal.open({ campaign: editCampaign, settings: null, characters: [], loadProtocol: () => gate.promise });
+
+      assert.ok(modalRoot.textContent.includes(RulesSuite.Text.RulesLoading));
+      assert.ok(modalRoot.textContent.includes(RulesSuite.Text.StylesLoading));
+      await submitModal(modalRoot);
+      const pendingPayload = savedPayloads[SoloUiSuite.Sample.Zero];
+      assert.equal(pendingPayload.title, editCampaign.title);
+      assert.equal(pendingPayload.premise, editCampaign.premise);
+      for (const key of Object.values(RulesSuite.Key)) {
+        assert.equal(Object.hasOwn(pendingPayload, key), false);
+      }
+
+      modal.open({
+        campaign: editCampaign,
+        settings: null,
+        characters: [],
+        loadProtocol: async () => {
+          throw new Error(RulesSuite.Text.RejectedLoad);
+        },
+      });
+      await waitUntil(() => readAlertTexts(modalRoot).length === SoloUiSuite.Sample.Two);
+      assert.deepEqual(readAlertTexts(modalRoot), [
+        `${RulesSuite.Text.RulesFailed}${RulesSuite.Text.RejectedLoad}`,
+        `${RulesSuite.Text.StylesFailed}${RulesSuite.Text.RejectedLoad}`,
+      ]);
+      await submitModal(modalRoot);
+      const rejectedPayload = savedPayloads[SoloUiSuite.Sample.One];
+      assert.equal(rejectedPayload.title, editCampaign.title);
+      assert.equal(rejectedPayload.premise, editCampaign.premise);
+      for (const key of Object.values(RulesSuite.Key)) {
+        assert.equal(Object.hasOwn(rejectedPayload, key), false);
+      }
+
+      modal.open({
+        campaign: editCampaign,
+        settings: null,
+        characters: [],
+        loadProtocol: () => {
+          throw new Error(RulesSuite.Text.ThrownLoad);
+        },
+      });
+      await waitUntil(() => readAlertTexts(modalRoot).length === SoloUiSuite.Sample.Two);
+      assert.deepEqual(readAlertTexts(modalRoot), [
+        `${RulesSuite.Text.RulesFailed}${RulesSuite.Text.ThrownLoad}`,
+        `${RulesSuite.Text.StylesFailed}${RulesSuite.Text.ThrownLoad}`,
+      ]);
+    });
+
+    it('refuses an emptied rule text with the message and does not call onSave', async () => {
+      const { modal, modalRoot, savedPayloads } = createProtocolModalHarness(async () => {
+        throw new Error(RulesSuite.Text.SaveFailure);
+      });
+      modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+      await waitForRules(modalRoot);
+
+      const textId = `${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`;
+      const errorId = `${RulesSuite.Id.ErrorPrefix}${SecondRule.ruleId}`;
+      await typeValue(modalRoot.querySelector(textId), RulesSuite.Text.BlankRuleText);
+      await submitModal(modalRoot);
+
+      assert.equal(savedPayloads.length, SoloUiSuite.Sample.Zero);
+      const errorLine = modalRoot.querySelector(errorId);
+      assert.equal(errorLine.textContent, RulesSuite.Text.EmptyRule);
+      const textarea = modalRoot.querySelector(textId);
+      assert.equal(textarea.getAttribute(RulesSuite.Attribute.Invalid), LorebookSuite.Attribute.True);
+      assert.equal(textarea.getAttribute(RulesSuite.Attribute.DescribedBy), errorLine.id);
+      const groupElements = modalRoot.querySelectorAll(CollapsibleSection.Settings.DetailsTag);
+      assert.deepEqual(
+        groupElements.map((details) => details.open),
+        FixtureGroups.map((group, groupIndex) => groupIndex === SoloUiSuite.Sample.Zero),
+      );
+      assert.deepEqual(readAlertTexts(modalRoot), [RulesSuite.Text.EmptyRule, RulesSuite.Text.EmptyRule]);
+
+      const enabledBox = modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${SecondRule.ruleId}`);
+      enabledBox.checked = false;
+      await enabledBox.dispatchEvent(SoloUiSuite.Event.Change);
+      await submitModal(modalRoot);
+      assert.equal(savedPayloads.length, SoloUiSuite.Sample.Zero);
+      assert.notEqual(modalRoot.querySelector(errorId), null);
+
+      await typeValue(modalRoot.querySelector(textId), SecondRule.text);
+      await submitModal(modalRoot);
+      assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
+      assert.equal(modalRoot.querySelector(errorId), null);
+      assert.equal(modalRoot.querySelector(textId).getAttribute(RulesSuite.Attribute.Invalid), null);
+      assert.deepEqual(readAlertTexts(modalRoot), [RulesSuite.Text.SaveFailure]);
+    });
+
+    it('keeps open groups across a re-render and ignores a late protocol settle', async () => {
+      const { modal, modalRoot } = createProtocolModalHarness();
+      modal.open({ campaign: null, settings: null, loadProtocol: loadFixtureProtocol });
+      await waitForRules(modalRoot);
+
+      modalRoot.querySelector(`${RulesSuite.Id.GroupPrefix}${SoloUiSuite.Sample.One}`).open = true;
+      await settleApp();
+      const typeSelect = modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect);
+      typeSelect.value = SoloUiSuite.CampaignType.Solo;
+      await typeSelect.dispatchEvent(SoloUiSuite.Event.Change);
+      const groupElements = modalRoot.querySelectorAll(CollapsibleSection.Settings.DetailsTag);
+      assert.deepEqual(
+        groupElements.map((details) => details.open),
+        FixtureGroups.map((group, groupIndex) => groupIndex === SoloUiSuite.Sample.One),
+      );
+
+      const staleGate = createDeferred();
+      const currentGate = createDeferred();
+      modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: () => staleGate.promise });
+      modal.open({ campaign: null, settings: null, loadProtocol: () => currentGate.promise });
+      staleGate.resolve(HarnessDefaults.Protocol);
+      await settleApp();
+
+      assert.ok(modalRoot.textContent.includes(RulesSuite.Text.RulesLoading));
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${FirstRule.ruleId}`), null);
+      currentGate.resolve(HarnessDefaults.Protocol);
+      await waitForRules(modalRoot);
+      assert.equal(modalRoot.textContent.includes(RulesSuite.Text.RulesLoading), false);
+    });
+
+    it('app passes loadProtocol for new and edit', async () => {
+      const harness = createBrowserHarness();
+      await harness.app.init();
+      const modalRoot = harness.shell.querySelector(SoloUiSuite.Id.ModalRoot);
+
+      await harness.shell.querySelector(BuilderUiSuite.Selector.NewCampaignBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      await waitForRules(modalRoot);
+      assert.equal(hasProtocolRequest(harness, RulesSuite.Route.DefaultsPath), true);
+      assert.equal(readGroupLabels(modalRoot)[SoloUiSuite.Sample.Zero], FixtureLabels[SoloUiSuite.Sample.Zero]);
+      await findButton(modalRoot, SoloUiSuite.ButtonLabel.Cancel).dispatchEvent(SoloUiSuite.Event.Click);
+
+      await harness.shell.querySelector(PolishConstants.Id.EditCampaign).dispatchEvent(SoloUiSuite.Event.Click);
+      await waitForRules(modalRoot);
+      assert.equal(hasProtocolRequest(harness, RulesSuite.Route.CampaignPath), true);
+      assert.equal(readGroupLabels(modalRoot)[SoloUiSuite.Sample.Zero], FixtureLabels[SoloUiSuite.Sample.Zero]);
+      assert.deepEqual(harness.unexpected, []);
+    });
   });
 });
 

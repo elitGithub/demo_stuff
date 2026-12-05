@@ -1203,6 +1203,7 @@ export class WorldsApp {
       this.#campaignModal.open({
         campaign: null,
         settings: this.#settings,
+        loadProtocol: () => this.#api.getProtocolDefaults(),
       });
     });
 
@@ -1217,6 +1218,7 @@ export class WorldsApp {
           campaign,
           settings: this.#settings,
           characters: this.#activeCharacters,
+          loadProtocol: () => this.#api.getCampaignProtocol(campaign.id),
         });
       }
     });

@@ -1,7 +1,15 @@
+import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { SceneStyleOptions } from './SceneStyleOptions.mjs';
 
 export class CampaignModal {
+  static #ProtocolPhase = Object.freeze({
+    Loading: 'loading',
+    Loaded: 'loaded',
+    Failed: 'failed',
+  });
+
   static #CampaignType = Object.freeze({
     Ensemble: 'ensemble',
     Solo: 'solo',
@@ -32,6 +40,8 @@ export class CampaignModal {
     MaxForcedRelationLength: 200,
     TitleRows: 3,
     StyleRows: 2,
+    RuleTextRows: 4,
+    SceneStyleRows: 3,
   });
 
   static #Ids = Object.freeze({
@@ -49,6 +59,19 @@ export class CampaignModal {
     ScribeIntervalInput: 'campaign-scribe-interval-input',
     PlayerSelect: 'campaign-player-select',
     BuilderButton: 'campaign-open-builder-btn',
+    RuleGroupPrefix: 'campaign-rule-group-',
+    RuleEnabledPrefix: 'campaign-rule-enabled-',
+    RuleTextPrefix: 'campaign-rule-text-',
+    RuleErrorPrefix: 'campaign-rule-error-',
+    SceneStylePrefix: 'campaign-scene-style-',
+  });
+
+  static #Aria = Object.freeze({
+    Label: 'aria-label',
+    Invalid: 'aria-invalid',
+    Required: 'aria-required',
+    True: 'true',
+    DescribedBy: 'aria-describedby',
   });
 
   static #Css = Object.freeze({
@@ -65,6 +88,10 @@ export class CampaignModal {
     RequiredMarker: 'required-marker',
     GridTwo: 'form-grid-two',
     AlertDanger: 'inline-alert is-danger',
+    FieldHint: 'field-hint',
+    SectionTitle: 'section-title',
+    ProtocolSection: 'protocol-section',
+    CheckboxRow: 'checkbox-row',
     TagPill: 'tag-pill',
     PresetRow: 'preset-chip-row',
     PresetChip: 'preset-chip',
@@ -101,6 +128,14 @@ export class CampaignModal {
     ScribeIntervalLabel: 'Scribe interval (0=manual)',
     PlayerLabel: 'Player character',
     PlayerNoneOption: '(None - Ensemble / Spectator)',
+    RulesHeading: 'Rules',
+    RulesLoading: 'Loading rules...',
+    RulesLoadFailed: 'Rules could not be loaded: ',
+    RuleTextLabel: 'Rule text',
+    RuleTextAriaPrefix: 'Rule text: ',
+    SceneStylesHeading: 'Scene styles',
+    SceneStylesLoading: 'Loading scene styles...',
+    SceneStylesLoadFailed: 'Scene styles could not be loaded: ',
   });
 
   static #Errors = Object.freeze({
@@ -108,6 +143,8 @@ export class CampaignModal {
     ModalRoot: 'modalRoot element is required.',
     Callbacks: 'onSave and onRequestDelete callbacks are required.',
     OpenBuilder: 'onOpenBuilder must be null or a function.',
+    LoadProtocol: 'loadProtocol must be a function.',
+    RuleTextEmpty: 'Rule text cannot be empty. Switch the rule off instead.',
     TitleRequired: 'Title is required.',
     PublicOddsInvalid: 'Public encounter odds must be a non-negative integer.',
     PrivateOddsInvalid: 'Private encounter odds must be a non-negative integer.',
@@ -154,10 +191,14 @@ export class CampaignModal {
   }
 
   /**
-   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>}} [options]
+   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>}>}} options
    * @returns {void}
+   * @throws {TypeError}
    */
-  open({ campaign = null, settings = null, characters = [] } = {}) {
+  open({ campaign = null, settings = null, characters = [], loadProtocol } = {}) {
+    if (typeof loadProtocol !== 'function') {
+      throw new TypeError(CampaignModal.#Errors.LoadProtocol);
+    }
     this.close();
     const isEdit = campaign !== null && typeof campaign === 'object';
     const campaignType = isEdit && campaign.campaignType === CampaignModal.#CampaignType.Solo
@@ -195,9 +236,16 @@ export class CampaignModal {
           ? campaign.playerCharacterId
           : '',
       },
+      protocolPhase: CampaignModal.#ProtocolPhase.Loading,
+      protocolError: '',
+      groups: [],
+      styleEntries: [],
+      openGroups: new Set(),
+      ruleErrors: new Set(),
       busy: false,
       errorMessage: '',
     };
+    const state = this.#state;
 
     if (this.#documentRef !== null && typeof this.#documentRef.addEventListener === 'function') {
       this.#keyHandler = (event) => {
@@ -210,6 +258,36 @@ export class CampaignModal {
     }
 
     this.#render({ initialFocus: true });
+
+    new Promise((resolve) => {
+      resolve(loadProtocol());
+    }).then(
+      (protocol) => {
+        if (this.#state !== state) {
+          return;
+        }
+        state.groups = protocol.groups.map((group) => ({
+          key: group.key,
+          label: group.label,
+          entries: group.rules.map((rule) => ({ rule, enabled: rule.enabled, text: rule.text })),
+        }));
+        state.styleEntries = SceneStyleOptions.map((option) => ({
+          option,
+          loaded: protocol.sceneStyles[option.value],
+          text: protocol.sceneStyles[option.value],
+        }));
+        state.protocolPhase = CampaignModal.#ProtocolPhase.Loaded;
+        this.#renderKeepingFocus();
+      },
+      (loadError) => {
+        if (this.#state !== state) {
+          return;
+        }
+        state.protocolError = ErrorText.of(loadError);
+        state.protocolPhase = CampaignModal.#ProtocolPhase.Failed;
+        this.#renderKeepingFocus();
+      },
+    );
   }
 
   /**
@@ -504,6 +582,92 @@ export class CampaignModal {
       body.append(this.#createField(CampaignModal.#Text.PlayerLabel, playerSelect));
     }
 
+    body.append(this.#createProtocolSection(state, {
+      headingText: CampaignModal.#Text.RulesHeading,
+      loadingText: CampaignModal.#Text.RulesLoading,
+      failedText: CampaignModal.#Text.RulesLoadFailed,
+      appendLoaded: (section) => {
+        for (const [groupIndex, group] of state.groups.entries()) {
+          const groupSection = CollapsibleSection.build({
+            documentRef: this.#documentRef,
+            id: `${CampaignModal.#Ids.RuleGroupPrefix}${groupIndex}`,
+            key: group.key,
+            title: group.label,
+            openKeys: state.openGroups,
+          });
+          for (const entry of group.entries) {
+            const ruleId = entry.rule.ruleId;
+            const ruleBlock = this.#documentRef.createElement('div');
+            ruleBlock.className = CampaignModal.#Css.FieldGroup;
+
+            const enabledLabel = this.#documentRef.createElement('label');
+            enabledLabel.className = CampaignModal.#Css.CheckboxRow;
+            const enabledBox = this.#documentRef.createElement('input');
+            enabledBox.id = `${CampaignModal.#Ids.RuleEnabledPrefix}${ruleId}`;
+            enabledBox.type = 'checkbox';
+            enabledBox.checked = entry.enabled;
+            enabledBox.disabled = state.busy;
+            enabledBox.addEventListener('change', () => {
+              entry.enabled = enabledBox.checked;
+            });
+            const enabledText = this.#documentRef.createElement('span');
+            enabledText.textContent = entry.rule.title;
+            enabledLabel.append(enabledBox, enabledText);
+            ruleBlock.append(enabledLabel);
+
+            if (isEdit) {
+              const textInput = this.#documentRef.createElement('textarea');
+              textInput.id = `${CampaignModal.#Ids.RuleTextPrefix}${ruleId}`;
+              textInput.className = CampaignModal.#Css.FieldControl;
+              textInput.rows = CampaignModal.#Defaults.RuleTextRows;
+              textInput.value = entry.text;
+              textInput.disabled = state.busy;
+              textInput.required = true;
+              textInput.setAttribute(CampaignModal.#Aria.Required, CampaignModal.#Aria.True);
+              textInput.setAttribute(CampaignModal.#Aria.Label, `${CampaignModal.#Text.RuleTextAriaPrefix}${entry.rule.title}`);
+              textInput.addEventListener('input', () => {
+                entry.text = textInput.value;
+              });
+              ruleBlock.append(this.#createField(CampaignModal.#Text.RuleTextLabel, textInput, { required: true }));
+              if (state.ruleErrors.has(ruleId)) {
+                const errorLine = this.#documentRef.createElement('div');
+                errorLine.id = `${CampaignModal.#Ids.RuleErrorPrefix}${ruleId}`;
+                errorLine.className = CampaignModal.#Css.AlertDanger;
+                errorLine.textContent = CampaignModal.#Errors.RuleTextEmpty;
+                textInput.setAttribute(CampaignModal.#Aria.Invalid, CampaignModal.#Aria.True);
+                textInput.setAttribute(CampaignModal.#Aria.DescribedBy, errorLine.id);
+                ruleBlock.append(errorLine);
+              }
+            }
+            groupSection.content.append(ruleBlock);
+          }
+          section.append(groupSection.details);
+        }
+      },
+    }));
+
+    if (isEdit) {
+      body.append(this.#createProtocolSection(state, {
+        headingText: CampaignModal.#Text.SceneStylesHeading,
+        loadingText: CampaignModal.#Text.SceneStylesLoading,
+        failedText: CampaignModal.#Text.SceneStylesLoadFailed,
+        appendLoaded: (section) => {
+          for (const styleEntry of state.styleEntries) {
+            const styleTextarea = this.#documentRef.createElement('textarea');
+            styleTextarea.id = `${CampaignModal.#Ids.SceneStylePrefix}${styleEntry.option.value}`;
+            styleTextarea.className = CampaignModal.#Css.FieldControl;
+            styleTextarea.rows = CampaignModal.#Defaults.SceneStyleRows;
+            styleTextarea.value = styleEntry.text;
+            styleTextarea.disabled = state.busy;
+            styleTextarea.addEventListener('input', () => {
+              styleEntry.text = styleTextarea.value;
+            });
+            section.append(this.#createField(styleEntry.option.label, styleTextarea));
+          }
+        },
+      }));
+    }
+
     if (state.errorMessage.length > 0) {
       const errorBox = this.#documentRef.createElement('div');
       errorBox.className = CampaignModal.#Css.AlertDanger;
@@ -563,6 +727,23 @@ export class CampaignModal {
       const trimmedTitle = state.values.title.trim();
       if (trimmedTitle.length === 0) {
         state.errorMessage = CampaignModal.#Errors.TitleRequired;
+        this.#renderKeepingFocus();
+        return;
+      }
+
+      state.ruleErrors = new Set();
+      if (isEdit) {
+        for (const group of state.groups) {
+          for (const entry of group.entries) {
+            if (entry.text.trim().length === 0) {
+              state.ruleErrors.add(entry.rule.ruleId);
+              state.openGroups.add(group.key);
+            }
+          }
+        }
+      }
+      if (state.ruleErrors.size > 0) {
+        state.errorMessage = CampaignModal.#Errors.RuleTextEmpty;
         this.#renderKeepingFocus();
         return;
       }
@@ -641,6 +822,39 @@ export class CampaignModal {
         }
       }
 
+      if (state.protocolPhase === CampaignModal.#ProtocolPhase.Loaded) {
+        if (!isEdit) {
+          payload.ruleSwitches = Object.fromEntries(
+            state.groups.flatMap((group) => group.entries.map((entry) => [entry.rule.ruleId, entry.enabled])),
+          );
+        } else {
+          const changedRules = [];
+          for (const group of state.groups) {
+            for (const entry of group.entries) {
+              const trimmedText = entry.text.trim();
+              const enabledChanged = entry.enabled !== entry.rule.enabled;
+              const textChanged = trimmedText !== entry.rule.text;
+              if (enabledChanged || textChanged) {
+                changedRules.push({
+                  ruleId: entry.rule.ruleId,
+                  ...(enabledChanged ? { enabled: entry.enabled } : {}),
+                  ...(textChanged ? { text: trimmedText } : {}),
+                });
+              }
+            }
+          }
+          if (changedRules.length > 0) {
+            payload.rules = changedRules;
+          }
+          const changedStyles = state.styleEntries
+            .filter((styleEntry) => styleEntry.text !== styleEntry.loaded)
+            .map((styleEntry) => [styleEntry.option.value, styleEntry.text]);
+          if (changedStyles.length > 0) {
+            payload.sceneStyles = Object.fromEntries(changedStyles);
+          }
+        }
+      }
+
       state.busy = true;
       state.errorMessage = '';
       this.#renderKeepingFocus();
@@ -663,6 +877,37 @@ export class CampaignModal {
     if (initialFocus && !state.busy && typeof titleInput.focus === 'function') {
       titleInput.focus();
     }
+  }
+
+  /**
+   * @param {object} state
+   * @param {{headingText: string, loadingText: string, failedText: string, appendLoaded: (section: HTMLElement) => void}} options
+   * @returns {HTMLElement}
+   */
+  #createProtocolSection(state, { headingText, loadingText, failedText, appendLoaded }) {
+    const section = this.#documentRef.createElement('div');
+    section.className = CampaignModal.#Css.ProtocolSection;
+
+    const heading = this.#documentRef.createElement('h3');
+    heading.className = CampaignModal.#Css.SectionTitle;
+    heading.textContent = headingText;
+    section.append(heading);
+
+    if (state.protocolPhase === CampaignModal.#ProtocolPhase.Loaded) {
+      appendLoaded(section);
+      return section;
+    }
+
+    const statusLine = this.#documentRef.createElement('div');
+    if (state.protocolPhase === CampaignModal.#ProtocolPhase.Failed) {
+      statusLine.className = CampaignModal.#Css.AlertDanger;
+      statusLine.textContent = `${failedText}${state.protocolError}`;
+    } else {
+      statusLine.className = CampaignModal.#Css.FieldHint;
+      statusLine.textContent = loadingText;
+    }
+    section.append(statusLine);
+    return section;
   }
 
   /**

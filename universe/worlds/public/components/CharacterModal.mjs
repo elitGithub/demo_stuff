@@ -1,3 +1,4 @@
+import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { LorebookSection } from './LorebookSection.mjs';
@@ -24,7 +25,6 @@ export class CharacterModal {
   static #CardHintIdPrefix = 'char-card-hint-';
   static #SectionIdPrefix = 'char-section-';
   static #LorebookSectionKey = 'lorebook';
-  static #SummaryIdSuffix = '-summary';
 
   static #CardSections = Object.freeze([
     Object.freeze({
@@ -340,7 +340,13 @@ export class CharacterModal {
 
     const body = this.#documentRef.createElement('div');
     body.className = 'modal-body';
-    const basics = this.#createSection(state, CharacterModal.#BasicsSectionKey, 'Basics');
+    const basics = CollapsibleSection.build({
+      documentRef: this.#documentRef,
+      id: `${CharacterModal.#SectionIdPrefix}${CharacterModal.#BasicsSectionKey}`,
+      key: CharacterModal.#BasicsSectionKey,
+      title: 'Basics',
+      openKeys: state.openSections,
+    });
     body.append(basics.details);
 
     const identityRow = this.#documentRef.createElement('div');
@@ -594,7 +600,13 @@ export class CharacterModal {
     basics.content.append(tokenGroup);
 
     for (const section of CharacterModal.#CardSections) {
-      const cardSection = this.#createSection(state, section.key, section.title);
+      const cardSection = CollapsibleSection.build({
+        documentRef: this.#documentRef,
+        id: `${CharacterModal.#SectionIdPrefix}${section.key}`,
+        key: section.key,
+        title: section.title,
+        openKeys: state.openSections,
+      });
       for (const field of section.fields) {
         const control = this.#documentRef.createElement(field.single ? 'input' : 'textarea');
         control.id = `${CharacterModal.#CardFieldIdPrefix}${field.name}`;
@@ -835,37 +847,6 @@ export class CharacterModal {
     if (focusName && !state.busy && typeof nameInput.focus === 'function') {
       nameInput.focus();
     }
-  }
-
-  /**
-   * @param {{openSections: Set<string>}} state
-   * @param {string} sectionKey
-   * @param {string} title
-   * @returns {{details: HTMLElement, content: HTMLElement}}
-   */
-  #createSection(state, sectionKey, title) {
-    const details = this.#documentRef.createElement('details');
-    details.id = `${CharacterModal.#SectionIdPrefix}${sectionKey}`;
-    details.className = 'card-section';
-    details.open = state.openSections.has(sectionKey);
-    details.addEventListener('toggle', () => {
-      if (!details.isConnected) {
-        return;
-      }
-      if (details.open) {
-        state.openSections.add(sectionKey);
-      } else {
-        state.openSections.delete(sectionKey);
-      }
-    });
-    const summary = this.#documentRef.createElement('summary');
-    summary.id = `${details.id}${CharacterModal.#SummaryIdSuffix}`;
-    summary.className = 'card-section-title';
-    summary.textContent = title;
-    const content = this.#documentRef.createElement('div');
-    content.className = 'card-section-body';
-    details.append(summary, content);
-    return { details, content };
   }
 
   /**

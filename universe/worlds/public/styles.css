@@ -1294,6 +1294,12 @@ textarea.field-control {
   color: var(--text-secondary);
 }
 
+.protocol-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .card-section {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);

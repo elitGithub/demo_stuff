@@ -30,6 +30,19 @@ export const EncounterRoller = Object.freeze({
   },
 
   /**
+   * @param {number} odds
+   * @param {() => number} random
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  rollsOneIn(odds, random) {
+    if (odds <= 0) {
+      return false;
+    }
+    return EncounterRoller.rollUnit(random) < 1 / odds;
+  },
+
+  /**
    * @param {ReadonlyArray<{label: string, weight: number}>} entries
    * @param {() => number} [random]
    * @returns {string | null}
@@ -124,17 +137,7 @@ export const EncounterRoller = Object.freeze({
 
     if (mode === TurnMode.Normal) {
       const odds = sceneType === SceneType.Private ? privateOdds : publicOdds;
-      if (odds <= 0) {
-        return Object.freeze({
-          triggered: false,
-          forced: false,
-          plausibilityRequired: false,
-          targetKind: null,
-          stance: null,
-        });
-      }
-      const rollHit = EncounterRoller.rollUnit(random);
-      if (rollHit >= 1 / odds) {
+      if (!EncounterRoller.rollsOneIn(odds, random)) {
         return Object.freeze({
           triggered: false,
           forced: false,
@@ -223,18 +226,7 @@ export const EncounterRoller = Object.freeze({
 
     if (mode === TurnMode.Normal) {
       const odds = sceneType === SceneType.Private ? privateOdds : publicOdds;
-      if (odds <= 0) {
-        return Object.freeze({
-          triggered: false,
-          forced: false,
-          plausibilityRequired: false,
-          targetKind: null,
-          stance: null,
-          slots: Object.freeze([]),
-        });
-      }
-      const rollHit = EncounterRoller.rollUnit(random);
-      if (rollHit >= 1 / odds) {
+      if (!EncounterRoller.rollsOneIn(odds, random)) {
         return Object.freeze({
           triggered: false,
           forced: false,

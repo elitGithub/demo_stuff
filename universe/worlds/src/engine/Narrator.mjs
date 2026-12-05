@@ -3,6 +3,7 @@ import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
+import { RuleLines } from './RuleLines.mjs';
 import { TagReader } from './TagReader.mjs';
 
 export class Narrator {
@@ -10,6 +11,7 @@ export class Narrator {
     Tag: Object.freeze({
       Campaign: 'campaign',
       Rules: 'rules',
+      CampaignRules: RuleLines.Settings.BlockTag,
       Player: 'player',
       SceneState: 'scene_state',
       Glossary: 'glossary',
@@ -104,7 +106,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>}} [options]
    * @returns {ReadonlyArray<Readonly<{role: string, content: string}>>}
    * @throws {TypeError | RangeError}
    */
@@ -128,11 +130,13 @@ export class Narrator {
       styleText = settings.EmptyText,
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
+      ruleLines = [],
     } = options;
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
+    RuleLines.requireLines(ruleLines);
     CampaignType.label(campaignType);
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError(settings.PlayerNameTypeError);
@@ -190,11 +194,10 @@ export class Narrator {
     const trimmedForcedRelation = Narrator.#requireString(forcedRelation, 'forcedRelation').trim();
 
     const isSolo = campaignType === CampaignType.Solo;
-    const systemSections = [
-      isSolo
-        ? 'You are the Game Master and voice of every non-player character in an ongoing solo adult fiction roleplay. Bring active NPCs to life through spoken dialogue, reactions, and actions woven with concrete scene prose; the player controls the player character.'
-        : 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.',
-    ];
+    const roleLine = isSolo
+      ? 'You are the Game Master and voice of every non-player character in an ongoing solo adult fiction roleplay. Bring active NPCs to life through spoken dialogue, reactions, and actions woven with concrete scene prose; the player controls the player character.'
+      : 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.';
+    const systemSections = [[roleLine, RuleLines.Settings.AuthorityLine].join(settings.LineSeparator)];
 
     const premiseText = campaign.premise === undefined ? settings.EmptyText : campaign.premise.trim();
     const styleNotesText = campaign.styleNotes === undefined ? settings.EmptyText : campaign.styleNotes.trim();
@@ -251,6 +254,9 @@ export class Narrator {
         `<${settings.Tag.Narration}>your in-scene response: scene prose and walk-on dialogue in double quotes</${settings.Tag.Narration}>`,
       );
     }
+    if (ruleLines.length > 0) {
+      systemSections.push(Narrator.#wrapTagBlock(settings.Tag.CampaignRules, ruleLines));
+    }
     systemSections.push(Narrator.#wrapTagBlock(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
@@ -301,7 +307,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -325,6 +331,7 @@ export class Narrator {
       styleText = settings.EmptyText,
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
+      ruleLines = [],
       model,
       replyReserve,
       client,
@@ -350,6 +357,7 @@ export class Narrator {
       styleText,
       direction,
       forcedRelation,
+      ruleLines,
     });
 
     const trimmedModel = Narrator.#requireNonEmptyString(model, 'model');

@@ -4,6 +4,7 @@ import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
+import { RuleStage } from '../store/enums/RuleStage.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
@@ -19,6 +20,7 @@ import { HistoryWindow } from './HistoryWindow.mjs';
 import { Narrator } from './Narrator.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
+import { RuleLines } from './RuleLines.mjs';
 import { SceneWants } from './SceneWants.mjs';
 import { StorySlice } from './StorySlice.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
@@ -571,7 +573,11 @@ export class TurnEngine {
     const allTurns = turnPages.sort((leftTurn, rightTurn) => leftTurn.seq - rightTurn.seq);
 
     return {
-      campaign,
+      campaign: {
+        ...campaign,
+        rules: this.#store.listCampaignRules(campaignId),
+        sceneStyles: this.#store.getCampaignSceneStyles(campaignId),
+      },
       settings,
       allCharacters,
       allTurns,
@@ -995,6 +1001,10 @@ export class TurnEngine {
       }),
     });
 
+    const directorRuleLines = RuleLines.core(campaign.rules, RuleStage.Director);
+    const narratorRuleLines = RuleLines.core(campaign.rules, RuleStage.Narrator);
+    const characterRuleLines = RuleLines.core(campaign.rules, RuleStage.Character);
+
     const collectedSpendIds = new Set();
     const planResult = await Director.planTurn({
       campaign,
@@ -1009,6 +1019,7 @@ export class TurnEngine {
       glossaryEntries,
       wantLines: sceneWants.wantLines,
       preferenceLines: sceneWants.preferenceLines,
+      ruleLines: directorRuleLines,
       encounterNpcs: preEncounterNpcs,
       encounterConfig: campaign.encounterConfig,
       priorSituation,
@@ -1278,6 +1289,7 @@ export class TurnEngine {
           styleText,
           direction: narratorDirection,
           forcedRelation,
+          ruleLines: narratorRuleLines,
         });
         const soloMandatoryTokens = TurnEngine.#estimateMessagesTokens(narratorBudget, soloMandatoryMessages);
         if (narratorBudget.limitTokens !== null && soloMandatoryTokens > narratorBudget.limitTokens) {
@@ -1346,6 +1358,7 @@ export class TurnEngine {
                 styleText,
                 direction: narratorDirection,
                 forcedRelation,
+                ruleLines: narratorRuleLines,
               })
             : soloMandatoryMessages;
           const glossaryUsedTokens =
@@ -1372,6 +1385,7 @@ export class TurnEngine {
           styleText,
           direction: narratorDirection,
           forcedRelation,
+          ruleLines: narratorRuleLines,
         });
         const soloHistoryWindow = HistoryWindow.buildMessages({
           turns: priorTurns,
@@ -1395,6 +1409,7 @@ export class TurnEngine {
           styleText,
           direction: narratorDirection,
           forcedRelation,
+          ruleLines: narratorRuleLines,
         };
       } else {
         const currentSceneTurns = priorTurns.filter((turn) => turn.sceneNumber === nextState.sceneNumber);
@@ -1431,6 +1446,7 @@ export class TurnEngine {
               styleText,
               direction: narratorDirection,
               forcedRelation,
+              ruleLines: narratorRuleLines,
             });
           },
           scribeState,
@@ -1460,6 +1476,7 @@ export class TurnEngine {
           styleText,
           direction: narratorDirection,
           forcedRelation,
+          ruleLines: narratorRuleLines,
         };
       }
 
@@ -1608,6 +1625,7 @@ export class TurnEngine {
               history: historyText,
               thisTurn: characterThisTurn,
               styleText,
+              ruleLines: characterRuleLines,
               direction: brainDirection,
             });
           },
@@ -1637,6 +1655,7 @@ export class TurnEngine {
           history: brainContext.history,
           thisTurn: characterThisTurn,
           styleText,
+          ruleLines: characterRuleLines,
           direction: brainDirection,
           model: brainModel,
           replyReserve: settings.replyReserve,

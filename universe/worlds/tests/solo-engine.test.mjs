@@ -11,6 +11,7 @@ import { Narrator } from '../src/engine/Narrator.mjs';
 import { OpeningTurnParser } from '../src/engine/OpeningTurnParser.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
+import { RuleLines } from '../src/engine/RuleLines.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
@@ -20,12 +21,14 @@ import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { RuleStage } from '../src/store/enums/RuleStage.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { CampaignRuleText } from './support/CampaignRuleText.mjs';
 import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 import { NarratorMessageShape } from './support/NarratorMessageShape.mjs';
 
@@ -3100,6 +3103,100 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       store.close();
     }
   });
+
+  describe('Solo campaign rules', () => {
+    const SOLO_RULES_SUITE = Object.freeze({
+      DirectorRuleId: 'D2',
+      NarratorRuleId: 'N4',
+      DirectorAuthorityIndex: 2,
+      NarratorAuthorityIndex: 1,
+      RequestCount: 2,
+    });
+
+    /**
+     * @param {{store: SqliteStore, campaign: object, throwingScribe: object, throwingPedant: object}} world
+     * @returns {Promise<Array<{payload: {messages: ReadonlyArray<{content: string}>}}>>}
+     * @throws {Error}
+     */
+    async function runSoloRulesTurn(world) {
+      const directorReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${Fixture.SituationBridgeFour}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator);
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: directorReply }, buildNarrationStream(Fixture.NarrationFour)],
+        world.store,
+      );
+      const engine = new TurnEngine({
+        store: world.store,
+        client,
+        scribeService: world.throwingScribe,
+        pedantService: world.throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+      await engine.runTurn({ campaignId: world.campaign.id, text: Fixture.PlayerActionMiss });
+      return calls;
+    }
+
+    it('sends the authority line and the stage core rules to the Solo Director and Narrator', async () => {
+      const world = createSoloWorld();
+      try {
+        const rules = world.store.listCampaignRules(world.campaign.id);
+        const calls = await runSoloRulesTurn(world);
+        assert.equal(calls.length, SOLO_RULES_SUITE.RequestCount);
+        const directorSystem = calls[0].payload.messages[0].content;
+        const narratorSystem = calls[1].payload.messages[0].content;
+        assert.equal(
+          directorSystem.split(Director.Settings.LineSeparator)[SOLO_RULES_SUITE.DirectorAuthorityIndex],
+          RuleLines.Settings.AuthorityLine,
+        );
+        assert.equal(
+          narratorSystem
+            .split(Narrator.Settings.SectionSeparator)[0]
+            .split(Narrator.Settings.LineSeparator)[SOLO_RULES_SUITE.NarratorAuthorityIndex],
+          RuleLines.Settings.AuthorityLine,
+        );
+        assert.equal(directorSystem.includes(Director.Settings.CampaignRulesHeader), true);
+        assert.equal(narratorSystem.includes(`<${RuleLines.Settings.BlockTag}>`), true);
+        for (const directorLine of RuleLines.core(rules, RuleStage.Director)) {
+          assert.equal(directorSystem.includes(directorLine), true);
+        }
+        for (const narratorLine of RuleLines.core(rules, RuleStage.Narrator)) {
+          assert.equal(narratorSystem.includes(narratorLine), true);
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+
+    it('leaves a switched-off director rule and a switched-off narrator rule out of the Solo requests', async () => {
+      const world = createSoloWorld();
+      try {
+        const directorText = CampaignRuleText.of(world.store, world.campaign.id, SOLO_RULES_SUITE.DirectorRuleId);
+        const narratorText = CampaignRuleText.of(world.store, world.campaign.id, SOLO_RULES_SUITE.NarratorRuleId);
+        world.store.updateCampaign(world.campaign.id, {
+          rules: [SOLO_RULES_SUITE.DirectorRuleId, SOLO_RULES_SUITE.NarratorRuleId].map((ruleId) => ({
+            ruleId,
+            enabled: false,
+          })),
+        });
+        const calls = await runSoloRulesTurn(world);
+        for (const callRecord of calls) {
+          const systemText = callRecord.payload.messages[0].content;
+          assert.equal(systemText.includes(RuleLines.Settings.AuthorityLine), true);
+          assert.equal(systemText.includes(directorText), false);
+          assert.equal(systemText.includes(narratorText), false);
+        }
+      } finally {
+        world.store.close();
+      }
+    });
+  });
 });
 
 describe('ModelAvailabilityService solo scoping and checkResolvedModel', () => {
@@ -3837,6 +3934,7 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
         thisTurn: `${soloWorld.player.name}: ${Fixture.PlayerActionMiss}`,
         direction: Fixture.NarratorDirFour,
         forcedRelation: longForcedRelation,
+        ruleLines: RuleLines.core(soloWorld.store.listCampaignRules(soloWorld.campaign.id), RuleStage.Narrator),
       });
       const mandatoryWithoutForced = Narrator.buildMessages({
         campaign: soloWorld.store.getCampaign(soloWorld.campaign.id),
@@ -3847,6 +3945,7 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
         thisTurn: `${soloWorld.player.name}: ${Fixture.PlayerActionMiss}`,
         direction: Fixture.NarratorDirFour,
         forcedRelation: Fixture.EmptyText,
+        ruleLines: RuleLines.core(soloWorld.store.listCampaignRules(soloWorld.campaign.id), RuleStage.Narrator),
       });
       const composerCharsPerToken = RequestBudget.charsPerToken({
         store: soloWorld.store,
@@ -4555,6 +4654,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         sceneStateText,
         thisTurn: thisTurnText,
         direction: Fixture.NarratorDirFour,
+        ruleLines: RuleLines.core(namedWorld.store.listCampaignRules(namedCampaign.id), RuleStage.Narrator),
       });
       const withoutPlayerNameMessages = Narrator.buildMessages({
         campaign: namedCampaign,
@@ -4564,6 +4664,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         sceneStateText,
         thisTurn: thisTurnText,
         direction: Fixture.NarratorDirFour,
+        ruleLines: RuleLines.core(namedWorld.store.listCampaignRules(namedCampaign.id), RuleStage.Narrator),
       });
       assert.equal(withPlayerNameMessages[0].content.includes(AGENCY_SUITE.SoloWrongLong), true);
       assert.equal(withPlayerNameMessages[0].content.includes(AGENCY_SUITE.PlayerRefHeaderLong), true);

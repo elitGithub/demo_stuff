@@ -2,6 +2,7 @@ import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ReplyStreamSplitter } from './ReplyStreamSplitter.mjs';
+import { RuleLines } from './RuleLines.mjs';
 import { TagReader } from './TagReader.mjs';
 
 export class CharacterBrain {
@@ -15,6 +16,7 @@ export class CharacterBrain {
       Lorebook: 'lorebook',
       VoiceExamples: 'voice_examples',
       Rules: 'rules',
+      CampaignRules: RuleLines.Settings.BlockTag,
       StoryState: 'story_state',
       History: 'history',
       ThisTurn: 'this_turn',
@@ -200,7 +202,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction: {reacting: string, length: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, direction: {reacting: string, length: string, beatGoal: string}}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
    */
@@ -220,12 +222,14 @@ export class CharacterBrain {
       history = settings.EmptyText,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
+      ruleLines = [],
       direction,
     } = options;
 
     if (!Array.isArray(entries)) {
       throw new TypeError(settings.EntriesNotArrayMessage);
     }
+    RuleLines.requireLines(ruleLines);
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
       throw new TypeError('campaign must be an object.');
     }
@@ -259,7 +263,10 @@ export class CharacterBrain {
     const trimmedBeatGoal = CharacterBrain.#requireString(direction.beatGoal, 'direction.beatGoal').trim();
 
     const systemSections = [
-      `You are ${characterName} in an ongoing adult fiction roleplay. You write only ${characterName}'s own reply.`,
+      [
+        `You are ${characterName} in an ongoing adult fiction roleplay. You write only ${characterName}'s own reply.`,
+        RuleLines.Settings.AuthorityLine,
+      ].join(settings.LineSeparator),
     ];
 
     const premiseText = campaign.premise === undefined ? settings.EmptyText : campaign.premise.trim();
@@ -310,6 +317,9 @@ export class CharacterBrain {
       `<${settings.Tag.Reply}>the visible reply</${settings.Tag.Reply}>`,
       nextShapeLine,
     ];
+    if (ruleLines.length > 0) {
+      systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.CampaignRules, ruleLines));
+    }
     systemSections.push(CharacterBrain.#wrapTagBlock(settings.Tag.Rules, rulesLines));
 
     const userSections = [];
@@ -345,7 +355,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -365,6 +375,7 @@ export class CharacterBrain {
       history = settings.EmptyText,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
+      ruleLines = [],
       direction,
       model,
       replyReserve,
@@ -387,6 +398,7 @@ export class CharacterBrain {
       history,
       thisTurn,
       styleText,
+      ruleLines,
       direction,
     });
 

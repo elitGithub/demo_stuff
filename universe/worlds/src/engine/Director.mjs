@@ -10,6 +10,7 @@ import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
+import { RuleLines } from './RuleLines.mjs';
 import { TagReader } from './TagReader.mjs';
 
 export class Director {
@@ -141,6 +142,7 @@ export class Director {
     EmptyText: '',
     Space: ' ',
     NoneLabel: '(none)',
+    CampaignRulesHeader: 'Campaign rules:',
     SectionSeparator: '\n\n',
     LineSeparator: '\n',
     PipeSeparator: '|',
@@ -277,7 +279,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, wantLines?: ReadonlyArray<{slug: string, text: string}>, preferenceLines?: ReadonlyArray<{slug: string, text: string}>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, wantLines?: ReadonlyArray<{slug: string, text: string}>, preferenceLines?: ReadonlyArray<{slug: string, text: string}>, ruleLines?: ReadonlyArray<string>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -300,6 +302,7 @@ export class Director {
       glossaryEntries = [],
       wantLines = [],
       preferenceLines = [],
+      ruleLines = [],
       encounterNpcs = [],
       encounterConfig = null,
       priorSituation = settings.EmptyText,
@@ -376,6 +379,7 @@ export class Director {
     if (!Array.isArray(preferenceLines)) {
       throw new TypeError('preferenceLines must be an array.');
     }
+    RuleLines.requireLines(ruleLines);
     if (!Array.isArray(encounterNpcs)) {
       throw new TypeError('encounterNpcs must be an array.');
     }
@@ -457,6 +461,8 @@ export class Director {
     const styleLines = SceneStyle.AllValues.map((styleName) => {
       return `- ${styleName}: ${settings.StyleDescriptions[styleName]}`;
     });
+    const campaignRuleBlock =
+      ruleLines.length > 0 ? [settings.EmptyText, settings.CampaignRulesHeader, ...ruleLines] : [];
 
     const premiseBody = typeof campaign.premise === 'string' && campaign.premise.trim().length > 0
       ? campaign.premise.trim()
@@ -562,9 +568,11 @@ export class Director {
       systemPrompt = [
         'You are the Turn Director for a solo Narrator-led RPG campaign.',
         'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
+        RuleLines.Settings.AuthorityLine,
         '',
         'Strict rules:',
         ...soloStrictRules,
+        ...campaignRuleBlock,
         '',
         'Scene styles for <style>:',
         ...styleLines,
@@ -800,9 +808,11 @@ export class Director {
         return [
           'You are the Turn Director for an ongoing multi-character narrative campaign.',
           'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
+          RuleLines.Settings.AuthorityLine,
           '',
           'Strict rules:',
           ...numberedRules,
+          ...campaignRuleBlock,
           '',
           'Scene styles for <style>:',
           ...styleLines,

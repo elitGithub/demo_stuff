@@ -27,6 +27,7 @@ import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { WorldsServer } from '../src/server.mjs';
+import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
@@ -36,6 +37,7 @@ import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
+import { RuleStage } from '../src/store/enums/RuleStage.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -8822,6 +8824,289 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       campaignRoute(solo.id, SoloHttp.Segments.Turns, SoloHttp.Segments.Regenerate),
     );
     assert.equal(blockedRegenByComposer.status, SoloHttp.Status.Conflict);
+  });
+
+  describe('Campaign protocol routes and WorldsApi protocol methods', () => {
+    const ProtocolHttp = Object.freeze({
+      DefaultsPath: '/api/protocol/defaults',
+      ExtraSegment: 'extra',
+      FirstGroupLabel: 'Director',
+      AllStagesKey: 'director+narrator+character',
+      AllStagesLabel: 'Director, Narrator, Character',
+      TensionLabel: 'Tension',
+      RuleFields: Object.freeze(['ruleId', 'title', 'text', 'enabled', 'stages', 'style']),
+      GlobalTensionText: 'Global tension text saved before the campaign window opens.',
+      EditedRuleText: 'Edited rule text for one campaign.',
+      EditedStyleText: 'Edited tension text for one campaign.',
+      FirstCampaignTitle: 'Protocol Campaign One',
+      SecondCampaignTitle: 'Protocol Campaign Two',
+      SwitchedCampaignTitle: 'Protocol Switched Campaign',
+      UnknownRuleId: 'ZZ99',
+      BlankText: '   ',
+    });
+
+    /**
+     * @param {{started: {url: string}, headers: Record<string, string>}} context
+     * @param {string} campaignId
+     * @returns {Promise<{status: number, json: any}>}
+     * @throws {Error}
+     */
+    async function getProtocol(context, campaignId) {
+      return await requestSoloJson(
+        context,
+        SoloHttp.Methods.Get,
+        campaignRoute(campaignId, WorldsApi.Protocol.Segment),
+      );
+    }
+
+    /**
+     * @param {{started: {url: string}, headers: Record<string, string>}} context
+     * @returns {Promise<number>}
+     * @throws {Error}
+     */
+    async function campaignTotal(context) {
+      const listed = await requestSoloJson(context, SoloHttp.Methods.Get, SoloHttp.Segments.Campaigns);
+      assert.equal(listed.status, SoloHttp.Status.Ok);
+      return listed.json.total;
+    }
+
+    /**
+     * @param {Array<{key: string, rules: Array<any>}>} groups
+     * @param {string} ruleId
+     * @returns {any}
+     * @throws {Error}
+     */
+    function findRule(groups, ruleId) {
+      const found = groups.flatMap((group) => group.rules).find((rule) => rule.ruleId === ruleId);
+      assert.ok(found);
+      return found;
+    }
+
+    it('GET /api/protocol/defaults returns grouped defaults and the global style texts', async () => {
+      const context = await startSoloHttpServer();
+      context.store.updateSettings({ sceneStyles: { [SceneStyle.Tension]: ProtocolHttp.GlobalTensionText } });
+
+      const result = await requestSoloJson(context, SoloHttp.Methods.Get, ProtocolHttp.DefaultsPath);
+
+      assert.equal(result.status, SoloHttp.Status.Ok);
+      const { groups, sceneStyles } = result.json;
+      assert.equal(groups[SoloHttp.Values.Zero].key, RuleStage.Director);
+      assert.equal(groups[SoloHttp.Values.Zero].label, ProtocolHttp.FirstGroupLabel);
+      const allStages = groups.find((group) => group.key === ProtocolHttp.AllStagesKey);
+      assert.equal(allStages.label, ProtocolHttp.AllStagesLabel);
+      const tension = groups.find((group) => group.key === SceneStyle.Tension);
+      assert.equal(tension.label, ProtocolHttp.TensionLabel);
+      const rules = groups.flatMap((group) => group.rules);
+      assert.equal(rules.length, new RuleDefaults().list().length);
+      for (const rule of rules) {
+        assert.equal(rule.enabled, true);
+        for (const field of ProtocolHttp.RuleFields) {
+          assert.ok(Object.hasOwn(rule, field), field);
+        }
+      }
+      assert.deepEqual(sceneStyles, context.store.getSettings().sceneStyles);
+      assert.equal(sceneStyles[SceneStyle.Tension], ProtocolHttp.GlobalTensionText);
+
+      const wrongMethod = await requestSoloJson(context, SoloHttp.Methods.Put, ProtocolHttp.DefaultsPath, {});
+      assert.equal(wrongMethod.status, SoloHttp.Status.MethodNotAllowed);
+      assert.equal(wrongMethod.json.error, SoloHttp.Messages.MethodNotAllowed);
+      const extraSegment = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Get,
+        [ProtocolHttp.DefaultsPath, ProtocolHttp.ExtraSegment].join(SoloHttp.PathSeparator),
+      );
+      assert.equal(extraSegment.status, SoloHttp.Status.NotFound);
+    });
+
+    it('GET /api/campaigns/:id/protocol returns the copy after a PATCH changed a rule and a style', async () => {
+      const context = await startSoloHttpServer();
+      const first = context.store.createCampaign({ title: ProtocolHttp.FirstCampaignTitle });
+      const second = context.store.createCampaign({
+        title: ProtocolHttp.SecondCampaignTitle,
+        campaignType: CampaignType.Solo,
+      });
+      const defaultRules = new RuleDefaults().list();
+      const editedId = defaultRules[SoloHttp.Values.Zero].ruleId;
+      const untouchedId = defaultRules[SoloHttp.Values.One].ruleId;
+      const secondBefore = await getProtocol(context, second.id);
+
+      const patched = await requestSoloJson(context, SoloHttp.Methods.Patch, campaignRoute(first.id), {
+        rules: [{ ruleId: editedId, text: ProtocolHttp.EditedRuleText, enabled: false }],
+        sceneStyles: { [SceneStyle.Tension]: ProtocolHttp.EditedStyleText },
+      });
+
+      assert.equal(patched.status, SoloHttp.Status.Ok);
+      const firstAfter = await getProtocol(context, first.id);
+      assert.equal(firstAfter.status, SoloHttp.Status.Ok);
+      const editedRule = findRule(firstAfter.json.groups, editedId);
+      assert.equal(editedRule.text, ProtocolHttp.EditedRuleText);
+      assert.equal(editedRule.enabled, false);
+      const untouchedRule = findRule(firstAfter.json.groups, untouchedId);
+      assert.equal(untouchedRule.text, defaultRules[SoloHttp.Values.One].text);
+      assert.equal(untouchedRule.enabled, true);
+      assert.equal(firstAfter.json.sceneStyles[SceneStyle.Tension], ProtocolHttp.EditedStyleText);
+      assert.equal(firstAfter.json.sceneStyles[SceneStyle.Combat], SceneStyle.Defaults[SceneStyle.Combat]);
+
+      const secondAfter = await getProtocol(context, second.id);
+      assert.equal(secondAfter.status, SoloHttp.Status.Ok);
+      assert.deepEqual(secondAfter.json, secondBefore.json);
+
+      const unknown = await getProtocol(context, SoloHttp.Values.BogusId);
+      assert.equal(unknown.status, SoloHttp.Status.NotFound);
+      const wrongMethod = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Put,
+        campaignRoute(first.id, WorldsApi.Protocol.Segment),
+        {},
+      );
+      assert.equal(wrongMethod.status, SoloHttp.Status.MethodNotAllowed);
+      assert.equal(wrongMethod.json.error, SoloHttp.Messages.MethodNotAllowed);
+      const extraSegment = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Get,
+        campaignRoute(first.id, WorldsApi.Protocol.Segment, ProtocolHttp.ExtraSegment),
+      );
+      assert.equal(extraSegment.status, SoloHttp.Status.NotFound);
+    });
+
+    it('POST /api/campaigns with ruleSwitches stores them', async () => {
+      const context = await startSoloHttpServer();
+      const switchedId = new RuleDefaults().list()[SoloHttp.Values.Zero].ruleId;
+
+      const created = await requestSoloJson(context, SoloHttp.Methods.Post, SoloHttp.Segments.Campaigns, {
+        title: ProtocolHttp.SwitchedCampaignTitle,
+        ruleSwitches: { [switchedId]: false },
+      });
+
+      assert.equal(created.status, SoloHttp.Status.Created);
+      const stored = await getProtocol(context, created.json.id);
+      const rules = stored.json.groups.flatMap((group) => group.rules);
+      assert.equal(findRule(stored.json.groups, switchedId).enabled, false);
+      assert.equal(rules.filter((rule) => rule.enabled === false).length, SoloHttp.Values.One);
+
+      const totalBefore = await campaignTotal(context);
+      const changeSeqBefore = context.store.getLocalChangeSeq();
+      const refused = await requestSoloJson(context, SoloHttp.Methods.Post, SoloHttp.Segments.Campaigns, {
+        title: ProtocolHttp.SwitchedCampaignTitle,
+        ruleSwitches: { [ProtocolHttp.UnknownRuleId]: false },
+      });
+      assert.equal(refused.status, SoloHttp.Status.BadRequest);
+      assert.equal(await campaignTotal(context), totalBefore);
+      assert.equal(context.store.getLocalChangeSeq(), changeSeqBefore);
+    });
+
+    it('PATCH refuses an empty rule text and an unknown rule id', async () => {
+      const context = await startSoloHttpServer();
+      const campaign = context.store.createCampaign({ title: ProtocolHttp.FirstCampaignTitle });
+      const editedId = new RuleDefaults().list()[SoloHttp.Values.Zero].ruleId;
+      const before = await getProtocol(context, campaign.id);
+      const changeSeqBefore = context.store.getLocalChangeSeq();
+
+      const blank = await requestSoloJson(context, SoloHttp.Methods.Patch, campaignRoute(campaign.id), {
+        rules: [{ ruleId: editedId, text: ProtocolHttp.BlankText }],
+      });
+      assert.equal(blank.status, SoloHttp.Status.BadRequest);
+      assert.equal(blank.json.error, SqliteStore.Settings.ProtocolMessages.RuleTextEmpty);
+
+      const unknown = await requestSoloJson(context, SoloHttp.Methods.Patch, campaignRoute(campaign.id), {
+        rules: [
+          { ruleId: editedId, text: ProtocolHttp.EditedRuleText },
+          { ruleId: ProtocolHttp.UnknownRuleId, enabled: false },
+        ],
+        sceneStyles: { [SceneStyle.Tension]: ProtocolHttp.EditedStyleText },
+      });
+      assert.equal(unknown.status, SoloHttp.Status.BadRequest);
+
+      const after = await getProtocol(context, campaign.id);
+      assert.deepEqual(after.json, before.json);
+      assert.equal(context.store.getLocalChangeSeq(), changeSeqBefore);
+    });
+
+    it('requires CSRF for ruleSwitches, rules and sceneStyles', async () => {
+      const context = await startSoloHttpServer();
+      const campaign = context.store.createCampaign({ title: ProtocolHttp.FirstCampaignTitle });
+      const editedId = new RuleDefaults().list()[SoloHttp.Values.Zero].ruleId;
+      const headersWithoutCsrf = {
+        [SoloHttp.OriginHeader]: context.started.url,
+        [SoloHttp.ContentTypeHeader]: SoloHttp.JsonMime,
+      };
+      const totalBefore = await campaignTotal(context);
+      const before = await getProtocol(context, campaign.id);
+      const changeSeqBefore = context.store.getLocalChangeSeq();
+
+      const refusedWrites = [
+        [
+          SoloHttp.Methods.Post,
+          SoloHttp.Segments.Campaigns,
+          { title: ProtocolHttp.SwitchedCampaignTitle, ruleSwitches: { [editedId]: false } },
+        ],
+        [
+          SoloHttp.Methods.Patch,
+          campaignRoute(campaign.id),
+          { rules: [{ ruleId: editedId, text: ProtocolHttp.EditedRuleText, enabled: false }] },
+        ],
+        [
+          SoloHttp.Methods.Patch,
+          campaignRoute(campaign.id),
+          { sceneStyles: { [SceneStyle.Tension]: ProtocolHttp.EditedStyleText } },
+        ],
+      ];
+      for (const [method, pathName, body] of refusedWrites) {
+        const result = await requestSoloJson(context, method, pathName, body, headersWithoutCsrf);
+        assert.equal(result.status, SoloHttp.Status.Forbidden, `${method} ${pathName}`);
+      }
+
+      assert.equal(await campaignTotal(context), totalBefore);
+      const after = await getProtocol(context, campaign.id);
+      assert.deepEqual(after.json, before.json);
+      assert.equal(context.store.getLocalChangeSeq(), changeSeqBefore);
+    });
+
+    it('the wizard route still refuses ruleSwitches', async () => {
+      const context = await startSoloHttpServer();
+      const totalBefore = await campaignTotal(context);
+      const changeSeqBefore = context.store.getLocalChangeSeq();
+
+      const refused = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Post,
+        campaignRoute(SoloHttp.Segments.FromWizard),
+        {
+          campaignType: CampaignType.Ensemble,
+          title: SoloHttp.Values.EnsembleTitle,
+          player: {
+            slug: SoloHttp.Values.PlayerSlug,
+            name: SoloHttp.Values.PlayerName,
+          },
+          ruleSwitches: { [new RuleDefaults().list()[SoloHttp.Values.Zero].ruleId]: false },
+        },
+      );
+
+      assert.equal(refused.status, SoloHttp.Status.BadRequest);
+      assert.equal(await campaignTotal(context), totalBefore);
+      assert.equal(context.store.getLocalChangeSeq(), changeSeqBefore);
+    });
+
+    it('WorldsApi protocol methods hit the two GET paths', async () => {
+      const context = await startSoloHttpServer();
+      const campaign = context.store.createCampaign({ title: ProtocolHttp.FirstCampaignTitle });
+      const { api, recorded } = createSoloApiClient(context);
+
+      const defaults = await api.getProtocolDefaults();
+      const copy = await api.getCampaignProtocol(campaign.id);
+
+      const defaultsRoute = await requestSoloJson(context, SoloHttp.Methods.Get, ProtocolHttp.DefaultsPath);
+      const copyRoute = await getProtocol(context, campaign.id);
+      assert.deepEqual(defaults, defaultsRoute.json);
+      assert.deepEqual(copy, copyRoute.json);
+      assert.deepEqual(
+        recorded.map((call) => ({ method: call.method, pathName: call.url.pathname })),
+        [
+          { method: SoloHttp.Methods.Get, pathName: ProtocolHttp.DefaultsPath },
+          { method: SoloHttp.Methods.Get, pathName: campaignRoute(campaign.id, WorldsApi.Protocol.Segment) },
+        ],
+      );
+    });
   });
 });
 

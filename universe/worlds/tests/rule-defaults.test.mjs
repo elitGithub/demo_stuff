@@ -5,6 +5,8 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { CampaignRule } from '../src/store/CampaignRule.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
+import { RuleGroup } from '../src/store/RuleGroup.mjs';
+import { RuleGroups } from '../src/store/RuleGroups.mjs';
 import { RuleStage } from '../src/store/enums/RuleStage.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 
@@ -43,6 +45,7 @@ const Suite = Object.freeze({
     Conflict: 'T1',
   }),
   AllStages: Object.freeze(['director', 'narrator', 'character']),
+  AllStagesKey: 'director+narrator+character',
   ConflictStages: Object.freeze(['narrator', 'character']),
   ConflictStyle: 'tension',
   StageLabels: Object.freeze({
@@ -302,5 +305,99 @@ describe('RuleStage', () => {
 
   it('refuses a value outside the enum', () => {
     assert.throws(() => RuleStage.label(Suite.Bad.UnknownStage), RangeError);
+  });
+});
+
+describe('RuleGroups and RuleGroup', () => {
+  const GroupSuite = Object.freeze({
+    FirstGroupIndex: 0,
+    OneRule: 1,
+    AllStagesLabel: 'Director, Narrator, Character',
+    TensionLabel: 'Tension',
+    ExpectedKeys: Object.freeze([
+      RuleStage.Director,
+      RuleStage.Narrator,
+      RuleStage.Character,
+      Suite.AllStagesKey,
+      SceneStyle.Tension,
+      SceneStyle.Emotional,
+      SceneStyle.Banter,
+      SceneStyle.Combat,
+      SceneStyle.Travel,
+      SceneStyle.Investigation,
+      SceneStyle.Explicit,
+    ]),
+  });
+
+  /**
+   * @param {Record<string, unknown>} [overrides]
+   * @returns {Record<string, unknown>}
+   * @throws {TypeError | RangeError}
+   */
+  function groupFields(overrides = {}) {
+    return {
+      key: Suite.Valid.Id,
+      label: Suite.Valid.Title,
+      rules: [new CampaignRule(validFields())],
+      ...overrides,
+    };
+  }
+
+  it('groups the shipped defaults in order of first appearance', () => {
+    const defaults = new RuleDefaults().list();
+
+    const groups = RuleGroups.group(defaults);
+
+    assert.deepEqual(
+      groups.map((group) => group.key),
+      GroupSuite.ExpectedKeys,
+    );
+    assert.equal(groups[GroupSuite.FirstGroupIndex].label, Suite.StageLabels.director);
+    const allStages = groups.find((group) => group.key === Suite.AllStagesKey);
+    assert.equal(allStages.label, GroupSuite.AllStagesLabel);
+    const tension = groups.find((group) => group.key === SceneStyle.Tension);
+    assert.equal(tension.label, GroupSuite.TensionLabel);
+    assert.deepEqual(
+      groups.flatMap((group) => group.rules),
+      defaults,
+    );
+    assert.ok(Object.isFrozen(groups));
+    assert.ok(groups.every((group) => Object.isFrozen(group) && Object.isFrozen(group.rules)));
+  });
+
+  it('returns no groups for no rules', () => {
+    const groups = RuleGroups.group([]);
+
+    assert.deepEqual(groups, []);
+    assert.ok(Object.isFrozen(groups));
+  });
+
+  it('refuses a non-array and a non-rule item', () => {
+    assert.throws(() => RuleGroups.group(Suite.Bad.StagesString), TypeError);
+    assert.throws(() => RuleGroups.group(null), TypeError);
+    assert.throws(() => RuleGroups.group([validFields()]), TypeError);
+  });
+
+  it('RuleGroup refuses bad fields', () => {
+    assert.throws(() => new RuleGroup(null), TypeError);
+    assert.throws(() => new RuleGroup(Suite.Bad.NotAString), TypeError);
+    assert.throws(() => new RuleGroup(groupFields({ key: Suite.Bad.NotAString })), TypeError);
+    assert.throws(() => new RuleGroup(groupFields({ label: Suite.Bad.NotAString })), TypeError);
+    assert.throws(() => new RuleGroup(groupFields({ rules: Suite.Bad.StagesString })), TypeError);
+    assert.throws(() => new RuleGroup(groupFields({ rules: [validFields()] })), TypeError);
+    assert.throws(() => new RuleGroup(groupFields({ key: Suite.Bad.Spaces })), RangeError);
+    assert.throws(() => new RuleGroup(groupFields({ label: Suite.Bad.EmptyString })), RangeError);
+    assert.throws(() => new RuleGroup(groupFields({ rules: [] })), RangeError);
+  });
+
+  it('RuleGroup freezes itself and copies its rules', () => {
+    const rules = [new CampaignRule(validFields())];
+    const group = new RuleGroup(groupFields({ rules }));
+
+    rules.push(new CampaignRule(validFields({ ruleId: Suite.Valid.OtherId })));
+
+    assert.equal(group.rules.length, GroupSuite.OneRule);
+    assert.ok(Object.isFrozen(group));
+    assert.ok(Object.isFrozen(group.rules));
   });
 });

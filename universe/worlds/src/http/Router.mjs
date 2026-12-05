@@ -12,6 +12,8 @@ import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { RuleDefaults } from '../store/RuleDefaults.mjs';
+import { RuleGroups } from '../store/RuleGroups.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
@@ -119,6 +121,7 @@ export class Router {
       'sceneState',
       'campaignType',
       'encounterConfig',
+      'ruleSwitches',
     ]),
     Status: Object.freeze({
       Ok: 200,
@@ -149,6 +152,10 @@ export class Router {
         return `q must be at most ${maxLength} characters without control characters.`;
       },
     }),
+  });
+  static #Protocol = Object.freeze({
+    Segment: 'protocol',
+    Defaults: 'defaults',
   });
   static #Generator = Object.freeze({
     Segment: 'generator',
@@ -274,6 +281,7 @@ export class Router {
   #modelCatalog;
   #modelAvailability;
   #exclusiveCampaignOps = new Set();
+  #ruleDefaults = new RuleDefaults();
   #activeCampaignLlmCounts = new Map();
 
   /**
@@ -706,6 +714,22 @@ export class Router {
         return;
       }
 
+      if (
+        segments.length === 3 &&
+        segments[1] === Router.#Protocol.Segment &&
+        segments[2] === Router.#Protocol.Defaults
+      ) {
+        if (method !== Router.#Solo.Method.Get) {
+          this.#sendSoloMethodNotAllowed(response);
+          return;
+        }
+        this.#sendJson(response, Router.#Solo.Status.Ok, {
+          groups: RuleGroups.group(this.#ruleDefaults.list()),
+          sceneStyles: this.#store.getSettings().sceneStyles,
+        });
+        return;
+      }
+
       if (segments.length === 2 && segments[1] === 'models') {
         if (method !== 'GET') {
           this.#sendJson(response, 405, { error: 'Method not allowed.' });
@@ -940,9 +964,7 @@ export class Router {
         segments[2] === Router.#Solo.Segment.FromWizard
       ) {
         if (method !== Router.#Solo.Method.Post) {
-          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
-            error: Router.#Solo.Messages.MethodNotAllowed,
-          });
+          this.#sendSoloMethodNotAllowed(response);
           return;
         }
         const body = await Security.readJsonBody(request);
@@ -2159,6 +2181,19 @@ export class Router {
           return;
         }
 
+        if (segments.length === 4 && segments[3] === Router.#Protocol.Segment) {
+          if (method !== Router.#Solo.Method.Get) {
+            this.#sendSoloMethodNotAllowed(response);
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          this.#sendJson(response, Router.#Solo.Status.Ok, {
+            groups: RuleGroups.group(this.#store.listCampaignRules(campaignId)),
+            sceneStyles: this.#store.getCampaignSceneStyles(campaignId),
+          });
+          return;
+        }
+
         if (segments.length === 4 && segments[3] === Router.#Solo.Segment.Glossary) {
           if (method === Router.#Solo.Method.Get) {
             this.#requireCampaign(campaignId);
@@ -2201,9 +2236,7 @@ export class Router {
             );
             return;
           }
-          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
-            error: Router.#Solo.Messages.MethodNotAllowed,
-          });
+          this.#sendSoloMethodNotAllowed(response);
           return;
         }
 
@@ -2237,9 +2270,7 @@ export class Router {
             this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: entryId });
             return;
           }
-          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
-            error: Router.#Solo.Messages.MethodNotAllowed,
-          });
+          this.#sendSoloMethodNotAllowed(response);
           return;
         }
 
@@ -2285,9 +2316,7 @@ export class Router {
             );
             return;
           }
-          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
-            error: Router.#Solo.Messages.MethodNotAllowed,
-          });
+          this.#sendSoloMethodNotAllowed(response);
           return;
         }
 
@@ -2323,9 +2352,7 @@ export class Router {
             this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: npcId });
             return;
           }
-          this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
-            error: Router.#Solo.Messages.MethodNotAllowed,
-          });
+          this.#sendSoloMethodNotAllowed(response);
           return;
         }
 
@@ -2562,6 +2589,16 @@ export class Router {
       throw this.#createHttpError(404, `Campaign not found: ${campaignId}`);
     }
     return campaign;
+  }
+
+  /**
+   * @param {import('node:http').ServerResponse} response
+   * @returns {void}
+   */
+  #sendSoloMethodNotAllowed(response) {
+    this.#sendJson(response, Router.#Solo.Status.MethodNotAllowed, {
+      error: Router.#Solo.Messages.MethodNotAllowed,
+    });
   }
 
   /**

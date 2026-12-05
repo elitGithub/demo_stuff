@@ -39,6 +39,14 @@ export class WorldsApi {
     AfterParam: 'after',
   });
 
+  static Protocol = Object.freeze({
+    Method: 'GET',
+    Root: '/api',
+    Segment: 'protocol',
+    Defaults: 'defaults',
+    CampaignsSegment: 'campaigns',
+  });
+
   static EncounterNpcs = Object.freeze({
     Segment: 'encounter-npcs',
     DefaultLimit: 25,
@@ -415,6 +423,33 @@ export class WorldsApi {
       body: patch,
       signal,
     });
+  }
+
+  /**
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{groups: Array<object>, sceneStyles: Record<string, string>}>}
+   * @throws {Error}
+   */
+  async getProtocolDefaults({ signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Protocol.Method,
+      `${WorldsApi.Protocol.Root}/${WorldsApi.Protocol.Segment}/${WorldsApi.Protocol.Defaults}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{groups: Array<object>, sceneStyles: Record<string, string>}>}
+   * @throws {Error}
+   */
+  async getCampaignProtocol(campaignId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.Protocol.Method,
+      `${WorldsApi.Protocol.Root}/${WorldsApi.Protocol.CampaignsSegment}/${encodeURIComponent(campaignId)}/${WorldsApi.Protocol.Segment}`,
+      { signal },
+    );
   }
 
   /**

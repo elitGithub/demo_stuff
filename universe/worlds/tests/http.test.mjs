@@ -9115,6 +9115,93 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       );
     });
   });
+
+  describe('Campaign time roll odds on the campaign routes', () => {
+    const OddsHttp = Object.freeze({
+      Title: 'Clock Odds Campaign',
+      ChosenOdds: 6,
+      WizardOdds: 3,
+      OffOdds: 0,
+      NegativeOdds: -1,
+      FractionalOdds: 1.5,
+    });
+
+    it('POST /api/campaigns stores the given odds and the default when omitted', async () => {
+      const context = await startSoloHttpServer();
+
+      const chosen = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Post,
+        SoloHttp.Segments.Campaigns,
+        { title: OddsHttp.Title, timeRollOdds: OddsHttp.ChosenOdds },
+      );
+      const defaulted = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Post,
+        SoloHttp.Segments.Campaigns,
+        { title: OddsHttp.Title },
+      );
+
+      assert.equal(chosen.status, SoloHttp.Status.Created);
+      assert.equal(chosen.json.timeRollOdds, OddsHttp.ChosenOdds);
+      assert.equal(defaulted.status, SoloHttp.Status.Created);
+      assert.equal(defaulted.json.timeRollOdds, new RuleDefaults().timeRollOdds());
+    });
+
+    it('POST /api/campaigns refuses a negative time roll odds', async () => {
+      const context = await startSoloHttpServer();
+      const totalBefore = context.store.listCampaigns().total;
+
+      const refused = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Post,
+        SoloHttp.Segments.Campaigns,
+        { title: OddsHttp.Title, timeRollOdds: OddsHttp.NegativeOdds },
+      );
+
+      assert.equal(refused.status, SoloHttp.Status.BadRequest);
+      assert.equal(context.store.listCampaigns().total, totalBefore);
+    });
+
+    it('POST /api/campaigns/from-wizard stores the time roll odds', async () => {
+      const context = await startSoloHttpServer();
+
+      const created = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Post,
+        campaignRoute(SoloHttp.Segments.FromWizard),
+        { title: OddsHttp.Title, timeRollOdds: OddsHttp.WizardOdds },
+      );
+
+      assert.equal(created.status, SoloHttp.Status.Created);
+      assert.equal(created.json.campaign.timeRollOdds, OddsHttp.WizardOdds);
+      assert.equal(context.store.getCampaign(created.json.campaign.id).timeRollOdds, OddsHttp.WizardOdds);
+    });
+
+    it('PATCH /api/campaigns/:id sets the time roll odds and refuses a fractional one', async () => {
+      const context = await startSoloHttpServer();
+      const campaign = context.store.createCampaign({ title: OddsHttp.Title });
+
+      const set = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Patch,
+        campaignRoute(campaign.id),
+        { timeRollOdds: OddsHttp.OffOdds },
+      );
+      assert.equal(set.status, SoloHttp.Status.Ok);
+      assert.equal(set.json.timeRollOdds, OddsHttp.OffOdds);
+      assert.equal(context.store.getCampaign(campaign.id).timeRollOdds, OddsHttp.OffOdds);
+
+      const refused = await requestSoloJson(
+        context,
+        SoloHttp.Methods.Patch,
+        campaignRoute(campaign.id),
+        { timeRollOdds: OddsHttp.FractionalOdds },
+      );
+      assert.equal(refused.status, SoloHttp.Status.BadRequest);
+      assert.equal(context.store.getCampaign(campaign.id).timeRollOdds, OddsHttp.OffOdds);
+    });
+  });
 });
 
 const GeneratorHttp = Object.freeze({

@@ -26,6 +26,7 @@ import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
+import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
@@ -1469,8 +1470,8 @@ function buildVersionZeroDatabase(extraSql = '') {
     rawDb.exec(VERSION_ZERO_FIXTURE);
     rawDb.prepare(
       `INSERT INTO campaigns (id, title, scene_state_json, created_at, updated_at)
-       VALUES (?, 'Old Campaign', '{}', ?, ?)`,
-    ).run(VERSION_ZERO_CAMPAIGN_ID, VERSION_ZERO_TIMESTAMP, VERSION_ZERO_TIMESTAMP);
+       VALUES (?, 'Old Campaign', ?, ?, ?)`,
+    ).run(VERSION_ZERO_CAMPAIGN_ID, JSON.stringify(ClockStoreSuite.BaseSceneState), VERSION_ZERO_TIMESTAMP, VERSION_ZERO_TIMESTAMP);
     const insertCharacter = rawDb.prepare(
       `INSERT INTO characters (
         id, campaign_id, slug, name, tier, persona, voice_notes, avatar_token, avatar_initials, created_at, updated_at
@@ -1541,6 +1542,67 @@ const ProtocolCopySuite = Object.freeze({
   ReadSeqSql: 'SELECT local_change_seq FROM sync_meta WHERE id = 1',
   CountRulesSql: 'SELECT COUNT(*) AS total FROM campaign_rules',
 });
+
+const ClockStoreSuite = Object.freeze({
+  MemoryDb: ':memory:',
+  CampaignTitle: 'Clock Campaign',
+  OtherCampaignTitle: 'Other Clock Campaign',
+  WizardTitle: 'Clock Wizard Campaign',
+  LateAfternoon: 'late afternoon',
+  Midnight: 'midnight',
+  ClockText: '3pm',
+  EmptyText: '',
+  ChosenOdds: 7,
+  WizardOdds: 2,
+  OffOdds: 0,
+  BadOdds: Object.freeze([-1, 1.5, '4']),
+  OddsMessage: 'timeRollOdds must be a non-negative integer.',
+  TurnText: 'The lamps are lit.',
+  DropOddsSql: 'ALTER TABLE campaigns DROP COLUMN time_roll_odds',
+  SetSceneSql: 'UPDATE campaigns SET scene_state_json = ? WHERE id = ?',
+  SetSnapshotsSql: 'UPDATE turns SET scene_state_before_json = ?, scene_state_after_json = ? WHERE id = ?',
+  SetPreviousVersionSql: 'PRAGMA user_version = 3',
+  BaseSceneState: Object.freeze({
+    sceneNumber: 1,
+    day: 1,
+    timeLabel: TimeOfDay.label(TimeOfDay.Morning),
+    location: '',
+    sceneType: SceneType.Public,
+    presentIds: Object.freeze([]),
+    remoteIds: Object.freeze([]),
+    offscreenNotes: Object.freeze({}),
+    activeWalkOns: Object.freeze([]),
+  }),
+});
+
+/**
+ * @param {string} timeLabel
+ * @returns {Record<string, unknown>}
+ */
+function clockSceneState(timeLabel) {
+  return { ...ClockStoreSuite.BaseSceneState, timeLabel };
+}
+
+/**
+ * @param {string} beforeLabel
+ * @param {string} afterLabel
+ * @returns {Record<string, unknown>}
+ */
+function clockImportTurn(beforeLabel, afterLabel) {
+  return {
+    role: TurnRole.Assistant,
+    rawText: ClockStoreSuite.TurnText,
+    sceneNumber: ClockStoreSuite.BaseSceneState.sceneNumber,
+    sceneStateBefore: clockSceneState(beforeLabel),
+    sceneStateAfter: clockSceneState(afterLabel),
+    beats: [{
+      speakerType: SpeakerType.Narrator,
+      characterId: null,
+      speakerName: SpeakerType.label(SpeakerType.Narrator),
+      text: ClockStoreSuite.TurnText,
+    }],
+  };
+}
 
 /**
  * @param {SqliteStore} store
@@ -1637,8 +1699,8 @@ describe('SqliteStore schema upgrades', () => {
       rawDb.exec(schemaSql);
       rawDb.prepare(
         `INSERT INTO campaigns (id, title, scene_state_json, created_at, updated_at)
-         VALUES ('c-1', 'Kept', '{}', ?, ?)`,
-      ).run(VERSION_ZERO_TIMESTAMP, VERSION_ZERO_TIMESTAMP);
+         VALUES ('c-1', 'Kept', ?, ?, ?)`,
+      ).run(JSON.stringify(ClockStoreSuite.BaseSceneState), VERSION_ZERO_TIMESTAMP, VERSION_ZERO_TIMESTAMP);
     } finally {
       rawDb.close();
     }
@@ -1786,8 +1848,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
-    assert.equal(SchemaUpgrades.Latest, 3);
-    assert.deepEqual(SchemaUpgrades.steps.map((step) => step.version), [1, 2, 3]);
+    assert.equal(SchemaUpgrades.Latest, 4);
+    assert.deepEqual(SchemaUpgrades.steps.map((step) => step.version), [1, 2, 3, 4]);
     assert.equal(Object.isFrozen(SchemaUpgrades.steps), true);
 
     const reopened = new SqliteStore(dbPath);
@@ -1888,6 +1950,143 @@ describe('SqliteStore schema upgrades', () => {
       assert.equal(Number(inspector.prepare(suite.CountRulesSql).get().total), defaultRules.length);
     } finally {
       inspector.close();
+    }
+  });
+});
+
+describe('SqliteStore clock steps and time roll odds', () => {
+  it('stores a step for a new, a created and an updated time', () => {
+    const suite = ClockStoreSuite;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const created = store.createCampaign({ title: suite.CampaignTitle });
+      assert.equal(created.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Default));
+
+      const fromText = store.createCampaign({
+        title: suite.OtherCampaignTitle,
+        sceneState: { timeLabel: suite.LateAfternoon },
+      });
+      assert.equal(fromText.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Afternoon));
+      assert.equal(store.getCampaign(fromText.id).sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Afternoon));
+
+      const updated = store.updateCampaign(fromText.id, { sceneState: { timeLabel: suite.ClockText } });
+      assert.equal(updated.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+      assert.equal(store.getCampaign(fromText.id).sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+    } finally {
+      store.close();
+    }
+  });
+
+  it('stores a step for imported turn snapshots', () => {
+    const suite = ClockStoreSuite;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const imported = store.importTurns(campaign.id, [clockImportTurn(suite.Midnight, suite.EmptyText)]);
+      const [importedTurn] = imported;
+      const turn = store.getTurn(campaign.id, importedTurn.id);
+      assert.equal(turn.sceneStateBefore.timeLabel, TimeOfDay.label(TimeOfDay.Midnight));
+      assert.equal(turn.sceneStateAfter.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+    } finally {
+      store.close();
+    }
+  });
+
+  it('an upgrade from version 3 gives every campaign the default odds and reads every stored time as a step', () => {
+    const suite = ClockStoreSuite;
+    const { store: seeded, dbPath } = openEntryStore();
+    let first;
+    let second;
+    let imported;
+    let changeSeqBefore;
+    try {
+      first = seeded.createCampaign({ title: suite.CampaignTitle });
+      second = seeded.createCampaign({ title: suite.OtherCampaignTitle });
+      imported = seeded.importTurns(first.id, [
+        clockImportTurn(suite.BaseSceneState.timeLabel, suite.BaseSceneState.timeLabel),
+      ]);
+      changeSeqBefore = seeded.getLocalChangeSeq();
+    } finally {
+      seeded.close();
+    }
+    const [importedTurn] = imported;
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(suite.DropOddsSql);
+      const setScene = rawDb.prepare(suite.SetSceneSql);
+      setScene.run(JSON.stringify(clockSceneState(suite.LateAfternoon)), first.id);
+      setScene.run(JSON.stringify(clockSceneState(suite.EmptyText)), second.id);
+      rawDb.prepare(suite.SetSnapshotsSql).run(
+        JSON.stringify(clockSceneState(suite.Midnight)),
+        JSON.stringify(clockSceneState(suite.ClockText)),
+        importedTurn.id,
+      );
+      rawDb.exec(suite.SetPreviousVersionSql);
+    } finally {
+      rawDb.close();
+    }
+
+    const reopened = new SqliteStore(dbPath);
+    try {
+      const defaultOdds = new RuleDefaults().timeRollOdds();
+      assert.equal(reopened.getCampaign(first.id).timeRollOdds, defaultOdds);
+      assert.equal(reopened.getCampaign(second.id).timeRollOdds, defaultOdds);
+      assert.equal(reopened.getCampaign(first.id).sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Afternoon));
+      assert.equal(reopened.getCampaign(second.id).sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+      const turn = reopened.getTurn(first.id, importedTurn.id);
+      assert.equal(turn.sceneStateBefore.timeLabel, TimeOfDay.label(TimeOfDay.Midnight));
+      assert.equal(turn.sceneStateAfter.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+      assert.equal(reopened.getLocalChangeSeq(), changeSeqBefore);
+    } finally {
+      reopened.close();
+    }
+    assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
+  });
+
+  it('keeps the time roll odds per campaign on create, wizard create and update', () => {
+    const suite = ClockStoreSuite;
+    const defaultOdds = new RuleDefaults().timeRollOdds();
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const defaulted = store.createCampaign({ title: suite.CampaignTitle });
+      assert.equal(defaulted.timeRollOdds, defaultOdds);
+
+      const chosen = store.createCampaign({ title: suite.OtherCampaignTitle, timeRollOdds: suite.ChosenOdds });
+      assert.equal(chosen.timeRollOdds, suite.ChosenOdds);
+      assert.equal(store.getCampaign(chosen.id).timeRollOdds, suite.ChosenOdds);
+
+      const wizard = store.createCampaignFromWizard({ title: suite.WizardTitle, timeRollOdds: suite.WizardOdds }).campaign;
+      assert.equal(wizard.timeRollOdds, suite.WizardOdds);
+      assert.equal(store.getCampaign(wizard.id).timeRollOdds, suite.WizardOdds);
+
+      const updated = store.updateCampaign(chosen.id, { timeRollOdds: suite.OffOdds });
+      assert.equal(updated.timeRollOdds, suite.OffOdds);
+      assert.equal(store.getCampaign(chosen.id).timeRollOdds, suite.OffOdds);
+      assert.equal(store.getCampaign(defaulted.id).timeRollOdds, defaultOdds);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('refuses a negative, fractional or text time roll odds on create and update', () => {
+    const suite = ClockStoreSuite;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const kept = store.createCampaign({ title: suite.CampaignTitle, timeRollOdds: suite.ChosenOdds });
+      const totalBefore = store.listCampaigns().total;
+      const refusal = { name: RangeError.name, message: suite.OddsMessage };
+      for (const badOdds of suite.BadOdds) {
+        assert.throws(
+          () => store.createCampaign({ title: suite.OtherCampaignTitle, timeRollOdds: badOdds }),
+          refusal,
+        );
+        assert.throws(() => store.updateCampaign(kept.id, { timeRollOdds: badOdds }), refusal);
+      }
+      assert.equal(store.listCampaigns().total, totalBefore);
+      assert.equal(store.getCampaign(kept.id).timeRollOdds, suite.ChosenOdds);
+    } finally {
+      store.close();
     }
   });
 });

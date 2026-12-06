@@ -30,6 +30,7 @@ import { SceneStyle } from './enums/SceneStyle.mjs';
 import { SceneType } from './enums/SceneType.mjs';
 import { SpeakerType } from './enums/SpeakerType.mjs';
 import { SpendStage } from './enums/SpendStage.mjs';
+import { TimeOfDay } from './enums/TimeOfDay.mjs';
 import { TurnMode } from './enums/TurnMode.mjs';
 import { TurnRole } from './enums/TurnRole.mjs';
 
@@ -89,6 +90,7 @@ export class SqliteStore {
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
+      'timeRollOdds',
       'sceneState',
       'player',
       'cast',
@@ -97,6 +99,7 @@ export class SqliteStore {
       'openingEncounterNpcs',
       'openingTurns',
     ]),
+    TimeRollOddsField: 'timeRollOdds',
     MaxWizardOpeningTurns: 50,
     MaxWizardOpeningNpcs: 30,
     WizardOpeningTurnKeys: Object.freeze(['role', 'text']),
@@ -141,6 +144,7 @@ export class SqliteStore {
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
+      'timeRollOdds',
       'sceneState',
     ]),
     WizardCharacterOptionalFields: Object.freeze([
@@ -703,10 +707,15 @@ export class SqliteStore {
       : dto.scribeInterval;
     this.#validateNonNegativeInt(scribeInterval, 'scribeInterval');
 
+    const timeRollOdds = dto.timeRollOdds === undefined
+      ? this.#ruleDefaults.timeRollOdds()
+      : dto.timeRollOdds;
+    this.#validateNonNegativeInt(timeRollOdds, SqliteStore.Settings.TimeRollOddsField);
+
     const defaultSceneState = {
       sceneNumber: 1,
       day: 1,
-      timeLabel: 'Morning',
+      timeLabel: TimeOfDay.label(TimeOfDay.Default),
       location: '',
       sceneType: SceneType.Public,
       presentIds: [],
@@ -746,9 +755,9 @@ export class SqliteStore {
       this.#db.prepare(
         `INSERT INTO campaigns (
           id, title, premise, style_notes, player_character_id, scene_state_json,
-          encounter_public_odds, encounter_private_odds, scribe_interval,
+          encounter_public_odds, encounter_private_odds, scribe_interval, time_roll_odds,
           campaign_type, encounter_config_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         campaignId,
         title,
@@ -758,6 +767,7 @@ export class SqliteStore {
         encounterPublicOdds,
         encounterPrivateOdds,
         scribeInterval,
+        timeRollOdds,
         campaignType,
         encounterConfig.toJson(),
         now,
@@ -795,6 +805,7 @@ export class SqliteStore {
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
+      SqliteStore.Settings.TimeRollOddsField,
       'rules',
       'sceneStyles',
     ]);
@@ -878,13 +889,18 @@ export class SqliteStore {
         this.#validateNonNegativeInt(patch.scribeInterval, 'scribeInterval');
         scribeInterval = patch.scribeInterval;
       }
+      let timeRollOdds = existing.timeRollOdds;
+      if (patch.timeRollOdds !== undefined) {
+        this.#validateNonNegativeInt(patch.timeRollOdds, SqliteStore.Settings.TimeRollOddsField);
+        timeRollOdds = patch.timeRollOdds;
+      }
 
       const now = new Date().toISOString();
       this.#db.prepare(
         `UPDATE campaigns
          SET title = ?, premise = ?, style_notes = ?, player_character_id = ?,
              scene_state_json = ?, encounter_config_json = ?, encounter_public_odds = ?,
-             encounter_private_odds = ?, scribe_interval = ?, updated_at = ?
+             encounter_private_odds = ?, scribe_interval = ?, time_roll_odds = ?, updated_at = ?
          WHERE id = ?`,
       ).run(
         title,
@@ -896,6 +912,7 @@ export class SqliteStore {
         encounterPublicOdds,
         encounterPrivateOdds,
         scribeInterval,
+        timeRollOdds,
         now,
         campaignId,
       );
@@ -5363,7 +5380,7 @@ export class SqliteStore {
     return {
       sceneNumber: merged.sceneNumber,
       day: merged.day,
-      timeLabel: merged.timeLabel,
+      timeLabel: this.#stepLabel(merged.timeLabel),
       location: merged.location,
       sceneType: merged.sceneType,
       presentIds,
@@ -5378,15 +5395,25 @@ export class SqliteStore {
   /**
    * @param {string} rawJson
    * @returns {{sceneNumber: number, day: number, timeLabel: string, location: string, sceneType: string, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null}}
-   * @throws {SyntaxError}
+   * @throws {SyntaxError | TypeError}
    */
   #parseSceneState(rawJson) {
     const parsed = JSON.parse(rawJson);
     return {
       ...parsed,
+      timeLabel: this.#stepLabel(parsed.timeLabel),
       style: parsed.style === undefined ? SceneStyle.None : parsed.style,
       pinnedStyle: parsed.pinnedStyle === undefined ? null : parsed.pinnedStyle,
     };
+  }
+
+  /**
+   * @param {string} timeLabel
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  #stepLabel(timeLabel) {
+    return TimeOfDay.label(TimeOfDay.fromText(timeLabel));
   }
 
   /**
@@ -5440,6 +5467,7 @@ export class SqliteStore {
       encounterPublicOdds: Number(row.encounter_public_odds),
       encounterPrivateOdds: Number(row.encounter_private_odds),
       scribeInterval: Number(row.scribe_interval),
+      timeRollOdds: Number(row.time_roll_odds),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -5938,7 +5966,7 @@ export class SqliteStore {
    * @param {Record<string, unknown>} row
    * @param {Array<object>} beats
    * @returns {object}
-   * @throws {SyntaxError}
+   * @throws {SyntaxError | TypeError}
    */
   #mapTurn(row, beats) {
     return {

@@ -55,7 +55,9 @@ const Suite = Object.freeze({
   }),
   StyleKey: 'style',
   RenamedKey: 'mood',
+  ShippedTimeRollOdds: 4,
   Valid: Object.freeze({
+    TimeRollOdds: 2,
     Id: 'Z1',
     OtherId: 'Z2',
     Title: 'A title',
@@ -72,6 +74,7 @@ const Suite = Object.freeze({
     EmptyString: '',
     Spaces: '   ',
     NotAString: 7,
+    OddsText: '4',
     NotABoolean: 'yes',
     NotAnInteger: 1.5,
     Zero: 0,
@@ -234,6 +237,22 @@ describe('RuleDefaults refuses malformed files', () => {
     },
     { name: 'non-string title', content: { rules: [validEntry({ title: Suite.Bad.NotAString })] }, errorClass: TypeError },
     { name: 'non-string stage', content: { rules: [validEntry({ stages: [Suite.Bad.NotAString] })] }, errorClass: TypeError },
+    { name: 'time roll odds missing', content: { rules: [validEntry()] }, errorClass: TypeError },
+    {
+      name: 'time roll odds as text',
+      content: { rules: [validEntry()], timeRollOdds: Suite.Bad.OddsText },
+      errorClass: TypeError,
+    },
+    {
+      name: 'negative time roll odds',
+      content: { rules: [validEntry()], timeRollOdds: Suite.Bad.Negative },
+      errorClass: RangeError,
+    },
+    {
+      name: 'fractional time roll odds',
+      content: { rules: [validEntry()], timeRollOdds: Suite.Bad.NotAnInteger },
+      errorClass: RangeError,
+    },
   ]);
 
   for (const { name, content, errorClass } of malformed) {
@@ -246,15 +265,21 @@ describe('RuleDefaults refuses malformed files', () => {
 
   it('a valid temp file loads', () => {
     const rulesPath = writeRulesFile({
+      timeRollOdds: Suite.Valid.TimeRollOdds,
       rules: [validEntry(), validEntry({ id: Suite.Valid.OtherId, stages: [Suite.Valid.OtherStage], style: Suite.Valid.Style })],
     });
 
-    const list = new RuleDefaults({ rulesPath }).list();
+    const defaults = new RuleDefaults({ rulesPath });
 
     assert.deepEqual(
-      list.map((rule) => rule.ruleId),
+      defaults.list().map((rule) => rule.ruleId),
       [Suite.Valid.Id, Suite.Valid.OtherId],
     );
+    assert.equal(defaults.timeRollOdds(), Suite.Valid.TimeRollOdds);
+  });
+
+  it('the shipped file sets the time roll odds', () => {
+    assert.equal(new RuleDefaults().timeRollOdds(), Suite.ShippedTimeRollOdds);
   });
 
   it('refuses a bad options object and a bad path', () => {

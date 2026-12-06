@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   scribe_interval INTEGER NOT NULL DEFAULT 1 CHECK (scribe_interval >= 0),
   campaign_type TEXT NOT NULL DEFAULT 'ensemble' CHECK (campaign_type IN ('ensemble', 'solo')),
   encounter_config_json TEXT NOT NULL DEFAULT '{}',
+  time_roll_odds INTEGER NOT NULL DEFAULT 4 CHECK (time_roll_odds >= 0),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

@@ -18,9 +18,13 @@ export class RuleDefaults {
     KeysMessage: 'Every rule entry must have exactly the keys: ',
     KeysSeparator: ', ',
     DuplicateMessage: 'Rules file repeats a rule id: ',
+    MinimumTimeRollOdds: 0,
+    TimeRollOddsTypeMessage: 'Rules file must hold timeRollOdds as a number.',
+    TimeRollOddsRangeMessage: 'timeRollOdds must be a non-negative integer: ',
   });
 
   #rules;
+  #timeRollOdds;
 
   /**
    * @param {{rulesPath?: string}} [options]
@@ -79,6 +83,13 @@ export class RuleDefaults {
       seenIds.add(rule.ruleId);
       rules.push(rule);
     }
+    if (typeof parsed.timeRollOdds !== 'number') {
+      throw new TypeError(RuleDefaults.Settings.TimeRollOddsTypeMessage);
+    }
+    if (!Number.isInteger(parsed.timeRollOdds) || parsed.timeRollOdds < RuleDefaults.Settings.MinimumTimeRollOdds) {
+      throw new RangeError(`${RuleDefaults.Settings.TimeRollOddsRangeMessage}${String(parsed.timeRollOdds)}`);
+    }
+    this.#timeRollOdds = parsed.timeRollOdds;
     this.#rules = Object.freeze(rules);
   }
 
@@ -87,5 +98,12 @@ export class RuleDefaults {
    */
   list() {
     return this.#rules;
+  }
+
+  /**
+   * @returns {number}
+   */
+  timeRollOdds() {
+    return this.#timeRollOdds;
   }
 }

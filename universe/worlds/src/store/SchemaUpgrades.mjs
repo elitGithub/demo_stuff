@@ -3,7 +3,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 3;
+  static Latest = 4;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -11,6 +11,10 @@ export class SchemaUpgrades {
     SelectCampaignIdsSql: 'SELECT id FROM campaigns',
     SelectCampaignIdsWithoutRulesSql: `SELECT id FROM campaigns
       WHERE NOT EXISTS (SELECT 1 FROM campaign_rules WHERE campaign_rules.campaign_id = campaigns.id)`,
+    CampaignsTable: 'campaigns',
+    TimeRollOddsColumn: 'time_roll_odds',
+    AddTimeRollOddsSql: 'ALTER TABLE campaigns ADD COLUMN time_roll_odds INTEGER NOT NULL DEFAULT 4 CHECK (time_roll_odds >= 0)',
+    SetTimeRollOddsSql: 'UPDATE campaigns SET time_roll_odds = ?',
   });
 
   static steps = Object.freeze([
@@ -84,6 +88,22 @@ export class SchemaUpgrades {
         }
         for (const row of db.prepare(settings.SelectCampaignIdsSql).all()) {
           CampaignProtocolCopy.insertStyles(db, row.id, styleTexts, now);
+        }
+      },
+    }),
+    Object.freeze({
+      version: 4,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.TimeRollOddsColumn)) {
+          db.exec(settings.AddTimeRollOddsSql);
+          db.prepare(settings.SetTimeRollOddsSql).run(new RuleDefaults().timeRollOdds());
         }
       },
     }),

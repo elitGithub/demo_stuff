@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ZetaPlotCli } from '../scripts/import-zeta-plot.mjs';
+import { ZetaPlotImporter } from '../src/import/ZetaPlotImporter.mjs';
 import { ZetaPlotReader } from '../src/import/ZetaPlotReader.mjs';
 import { ZetaPlotStructurer } from '../src/import/ZetaPlotStructurer.mjs';
 import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
+import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { ScribeText } from '../src/scribe/ScribeText.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
@@ -14,8 +20,10 @@ import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
+import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
+import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 
 const Fixture = Object.freeze({
@@ -968,5 +976,691 @@ describe('ZetaPlotStructurer', () => {
     assert.equal(emptyFallback.wizardPayload.cast[0].present, true);
     assert.equal(emptyFallback.wizardPayload.cast[1].present, true);
     assert.equal(emptyFallback.warnings.some((warning) => warning.includes(StructurerFixture.WarnEmptyReplyFallback)), true);
+  });
+});
+
+const CliFixture = Object.freeze({
+  CliScriptRelativePath: '../scripts/import-zeta-plot.mjs',
+  SampleExportPath: '/tmp/sample-plot.json',
+  ExtraPositionalPath: '/tmp/extra-plot.json',
+  UnknownFlag: '--unknown-flag',
+  ModelValue: 'openrouter/test-model',
+  TitleValue: 'Custom Title',
+  PlayerNameValue: 'Rowan',
+  DbValue: '/tmp/custom.sqlite',
+  UsagePhrase: 'Usage:',
+  ImportFailedPrefix: 'Import failed:',
+  SecurityCheckPhrase: 'Security check failed',
+});
+
+const ImporterFixture = Object.freeze({
+  DbFileName: 'importer-test.sqlite',
+  MissingNestedDir: 'nested-missing',
+  WalSuffix: '-wal',
+  ShmSuffix: '-shm',
+  SecretsFileName: 'secrets.json',
+  ReplyLogFileName: 'model-replies.log',
+  SyncStateFileName: 'sync-state.json',
+  ConflictsDirName: 'conflicts',
+  ModelCacheFileName: 'openrouter-models-cache.json',
+  DefaultPort: 8768,
+  TestApiKey: 'sk-or-test-key-12345',
+  StoredDirectorModel: 'stored/director-model',
+  CliOverrideModel: 'override/director-model',
+  DefaultDirectorModel: 'nousresearch/hermes-4-405b',
+  StoredReplyReserve: 4200,
+  DefaultReplyReserve: 3000,
+  PartialDbSql: 'CREATE TABLE unrelated (id TEXT PRIMARY KEY);',
+  DuplicateErrorForceHint: '--force',
+  DuplicateErrorTitleHint: '--title',
+  ApiKeyMissingHint: 'API key',
+  WitnessIsolationHint: 'witness',
+  WalkOnTraveler: 'Traveler',
+  WalkOnGorv: 'Gorv',
+  WalkOnLaura: 'Laura',
+  OpeningTravelerLine: 'We ride at dawn.',
+  ChatGorvLine: 'Keep your coin ready.',
+  ChatLauraLine: 'The gate is locked.',
+  ChatUserNamedLine: 'Stand down, guards.',
+  StructuredAge: '26',
+  StructuredHair: 'Silver braid',
+  StructuredEyes: 'Amber',
+  StructuredFace: 'Sharp jawline with a faint scar',
+  StructuredFeatures: 'Wears a cracked royal signet',
+  PlayerAge: '24',
+  PlayerFace: 'Weathered brow',
+  PromptTokens120: 120,
+  CompletionTokens45: 45,
+  CostUsd: 0.0025,
+  FinishStop: 'stop',
+  OpenRouterOkStatus: 200,
+  PageLimit50: 50,
+  SceneStylesCount: 7,
+  TypeString: 'string',
+  SqlCountSpendForCampaign: 'SELECT COUNT(*) AS total FROM spend_log WHERE campaign_id = ?',
+  PlayerWithAppearanceReply: [
+    '<age>24</age>',
+    '<face>Weathered brow</face>',
+    '<personality_summary>Quiet salt-cliff courier.</personality_summary>',
+  ].join(StructurerConstants.Newline),
+  MirraWithAppearanceReply: [
+    '<age>26</age>',
+    '<hair>Silver braid</hair>',
+    '<eyes>Amber</eyes>',
+    '<face>Sharp jawline with a faint scar</face>',
+    '<features>Wears a cracked royal signet</features>',
+    '<body_build>Lean and scarred</body_build>',
+    '<personality_summary>Fiercely protective knight.</personality_summary>',
+    '<lorebook kind="want">Protect the princess at all costs.</lorebook>',
+  ].join(StructurerConstants.Newline),
+  KaelSimpleReply: '<personality_summary>Veteran scout watching the pass.</personality_summary>',
+});
+
+/**
+ * @param {string} tempDir
+ * @param {string | null} [envApiKey]
+ * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: null, logReplies: boolean, logRequests: boolean, replyLogPath: string, modelCachePath: string}>}
+ * @throws {TypeError}
+ */
+function buildTestConfig(tempDir, envApiKey = null) {
+  return Object.freeze({
+    port: ImporterFixture.DefaultPort,
+    rootDir: tempDir,
+    localDir: tempDir,
+    dbPath: path.join(tempDir, ImporterFixture.DbFileName),
+    secretsPath: path.join(tempDir, ImporterFixture.SecretsFileName),
+    syncStatePath: path.join(tempDir, ImporterFixture.SyncStateFileName),
+    conflictsDir: path.join(tempDir, ImporterFixture.ConflictsDirName),
+    envApiKey,
+    r2: null,
+    logReplies: true,
+    logRequests: true,
+    replyLogPath: path.join(tempDir, ImporterFixture.ReplyLogFileName),
+    modelCachePath: path.join(tempDir, ImporterFixture.ModelCacheFileName),
+  });
+}
+
+/**
+ * @param {readonly string[]} replies
+ * @returns {{fetchImpl: (url: string, init: object) => Promise<Response>, requests: object[]}}
+ */
+function createQueuedOpenRouterFetch(replies) {
+  const requests = [];
+  let cursor = 0;
+  /**
+   * @param {string} url
+   * @param {object} init
+   * @returns {Promise<Response>}
+   * @throws {TypeError}
+   */
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, init });
+    const content = cursor < replies.length ? replies[cursor] : Fixture.EmptyString;
+    cursor += 1;
+    const payload = {
+      choices: [
+        {
+          message: { content },
+          finish_reason: ImporterFixture.FinishStop,
+        },
+      ],
+      usage: {
+        prompt_tokens: ImporterFixture.PromptTokens120,
+        completion_tokens: ImporterFixture.CompletionTokens45,
+        cost: ImporterFixture.CostUsd,
+      },
+    };
+    return new Response(JSON.stringify(payload), { status: ImporterFixture.OpenRouterOkStatus });
+  };
+  return { fetchImpl, requests };
+}
+
+/**
+ * @param {string} tempDir
+ * @param {object} [overrides]
+ * @returns {string}
+ * @throws {Error}
+ */
+function writeTempPlotExport(tempDir, overrides = {}) {
+  const exportFilePath = path.join(tempDir, Fixture.ExportFileName);
+  fs.writeFileSync(exportFilePath, JSON.stringify(buildPlotEnvelope(overrides)), Fixture.EncodingUtf8);
+  return exportFilePath;
+}
+
+describe('ZetaPlotCli', () => {
+  it('validates flags, positional path, help, and rejects duplicates or missing values', () => {
+    const flag = ZetaPlotCli.Settings.Flag;
+
+    assert.throws(() => ZetaPlotCli.parseCliArgs(Fixture.NonArrayValue));
+    assert.throws(() => ZetaPlotCli.parseCliArgs([Fixture.InvalidNumber]));
+    assert.throws(() => ZetaPlotCli.parseCliArgs([]));
+    assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, CliFixture.UnknownFlag]));
+    assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, flag.Force, flag.Force]));
+    assert.throws(() => ZetaPlotCli.parseCliArgs([flag.Help, flag.HelpShort]));
+    assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, CliFixture.ExtraPositionalPath]));
+
+    for (const valueFlag of ZetaPlotCli.Settings.ValueFlags) {
+      assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, valueFlag]));
+      assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, valueFlag, Fixture.WhitespaceString]));
+      assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, valueFlag, flag.DryRun]));
+    }
+
+    const helpLong = ZetaPlotCli.parseCliArgs([flag.Help]);
+    assert.equal(helpLong.help, true);
+    assert.equal(helpLong.exportPath, null);
+
+    const helpShort = ZetaPlotCli.parseCliArgs([flag.HelpShort]);
+    assert.equal(helpShort.help, true);
+
+    const fullArgs = ZetaPlotCli.parseCliArgs([
+      CliFixture.SampleExportPath,
+      flag.WithHistory,
+      flag.NoParse,
+      flag.Solo,
+      flag.DryRun,
+      flag.Force,
+      flag.Model,
+      CliFixture.ModelValue,
+      flag.Title,
+      CliFixture.TitleValue,
+      flag.PlayerName,
+      CliFixture.PlayerNameValue,
+      flag.Db,
+      CliFixture.DbValue,
+    ]);
+    assert.equal(fullArgs.exportPath, CliFixture.SampleExportPath);
+    assert.equal(fullArgs.withHistory, true);
+    assert.equal(fullArgs.noParse, true);
+    assert.equal(fullArgs.solo, true);
+    assert.equal(fullArgs.dryRun, true);
+    assert.equal(fullArgs.force, true);
+    assert.equal(fullArgs.model, CliFixture.ModelValue);
+    assert.equal(fullArgs.title, CliFixture.TitleValue);
+    assert.equal(fullArgs.playerName, CliFixture.PlayerNameValue);
+    assert.equal(fullArgs.dbPath, CliFixture.DbValue);
+    assert.equal(fullArgs.help, false);
+  });
+
+  it('executes CLI entrypoint for help, containment rejection, and unknown-flag exit codes', (testContext) => {
+    const tempDir = createTempDir(testContext);
+    const cliPath = fileURLToPath(new URL(CliFixture.CliScriptRelativePath, import.meta.url));
+    const flag = ZetaPlotCli.Settings.Flag;
+
+    const helpRun = spawnSync(process.execPath, [cliPath, flag.Help], { encoding: Fixture.EncodingUtf8 });
+    assert.equal(helpRun.status, 0);
+    assert.equal(helpRun.stdout.includes(CliFixture.UsagePhrase), true);
+
+    const exportPath = writeTempPlotExport(tempDir);
+    const missingDbPath = path.join(tempDir, ImporterFixture.DbFileName);
+    const outsideRootProc = spawnSync(
+      process.execPath,
+      [cliPath, exportPath, flag.NoParse, flag.DryRun, flag.Db, missingDbPath],
+      { encoding: Fixture.EncodingUtf8 },
+    );
+    assert.equal(outsideRootProc.status, 1);
+    assert.equal(outsideRootProc.stderr.includes(CliFixture.ImportFailedPrefix), true);
+    assert.equal(outsideRootProc.stderr.includes(CliFixture.SecurityCheckPhrase), true);
+    assert.equal(fs.existsSync(missingDbPath), false);
+
+    const badRun = spawnSync(process.execPath, [cliPath, CliFixture.UnknownFlag], { encoding: Fixture.EncodingUtf8 });
+    assert.equal(badRun.status, 1);
+    assert.equal(badRun.stderr.includes(CliFixture.ImportFailedPrefix), true);
+  });
+});
+
+describe('ZetaPlotImporter', () => {
+  it('reads DB preflight without creating files and enforces duplicate/API-key gates before LLM calls', async (testContext) => {
+    const tempDir = createTempDir(testContext);
+    const missingNestedDbPath = path.join(tempDir, ImporterFixture.MissingNestedDir, ImporterFixture.DbFileName);
+
+    const missingPreflight = ZetaPlotImporter.readDbPreflight(missingNestedDbPath, Fixture.BaseTitle, true);
+    assert.deepEqual(missingPreflight, {
+      directorModel: null,
+      replyReserve: null,
+      duplicateExists: false,
+    });
+    assert.equal(fs.existsSync(path.dirname(missingNestedDbPath)), false);
+
+    const partialDbPath = path.join(tempDir, ImporterFixture.DbFileName);
+    const partialDb = new DatabaseSync(partialDbPath);
+    partialDb.exec(ImporterFixture.PartialDbSql);
+    partialDb.close();
+    const partialPreflight = ZetaPlotImporter.readDbPreflight(partialDbPath, Fixture.BaseTitle, true);
+    assert.deepEqual(partialPreflight, {
+      directorModel: null,
+      replyReserve: null,
+      duplicateExists: false,
+    });
+    fs.rmSync(partialDbPath);
+
+    const defaultResolution = ZetaPlotImporter.resolveModelAndReserve({
+      dbPath: missingNestedDbPath,
+      modelOverride: null,
+      title: Fixture.BaseTitle,
+      requireUniqueTitle: true,
+    });
+    assert.equal(defaultResolution.model, ImporterFixture.DefaultDirectorModel);
+    assert.equal(defaultResolution.replyReserve, ImporterFixture.DefaultReplyReserve);
+
+    const dbPath = path.join(tempDir, ImporterFixture.DbFileName);
+    const seedStore = new SqliteStore(dbPath);
+    seedStore.updateSettings({
+      models: { director: ImporterFixture.StoredDirectorModel },
+      replyReserve: ImporterFixture.StoredReplyReserve,
+    });
+    seedStore.createCampaign({ title: Fixture.BaseTitle });
+    seedStore.close();
+
+    const storedResolution = ZetaPlotImporter.resolveModelAndReserve({
+      dbPath,
+      modelOverride: null,
+      title: Fixture.BaseTitle,
+      requireUniqueTitle: false,
+    });
+    assert.equal(storedResolution.model, ImporterFixture.StoredDirectorModel);
+    assert.equal(storedResolution.replyReserve, ImporterFixture.StoredReplyReserve);
+
+    const overrideResolution = ZetaPlotImporter.resolveModelAndReserve({
+      dbPath,
+      modelOverride: ImporterFixture.CliOverrideModel,
+      title: Fixture.BaseTitle,
+      requireUniqueTitle: false,
+    });
+    assert.equal(overrideResolution.model, ImporterFixture.CliOverrideModel);
+
+    const exportPath = writeTempPlotExport(tempDir);
+    const { client, calls } = createQueuedClient([]);
+    const mtimeBefore = fs.statSync(dbPath).mtimeMs;
+    await assert.rejects(
+      () => ZetaPlotImporter.run({
+        exportPath,
+        dbPath,
+        allowedRoots: [tempDir],
+        client,
+      }),
+      (error) => (
+        error.message.includes(ImporterFixture.DuplicateErrorForceHint)
+        && error.message.includes(ImporterFixture.DuplicateErrorTitleHint)
+      ),
+    );
+    assert.equal(calls.length, 0);
+    assert.equal(fs.statSync(dbPath).mtimeMs, mtimeBefore);
+
+    const freshDbPath = path.join(tempDir, ImporterFixture.MissingNestedDir, ImporterFixture.DbFileName);
+    const emptyConfig = buildTestConfig(tempDir, null);
+    await assert.rejects(
+      () => ZetaPlotImporter.run({
+        exportPath,
+        dbPath: freshDbPath,
+        allowedRoots: [tempDir],
+        config: emptyConfig,
+      }),
+      (error) => error.message.includes(ImporterFixture.ApiKeyMissingHint),
+    );
+    assert.equal(fs.existsSync(freshDbPath), false);
+    assert.equal(fs.existsSync(path.dirname(freshDbPath)), false);
+  });
+
+  it('supports --dry-run without creating or mutating SQLite files while reading stored settings', async (testContext) => {
+    const tempDir = createTempDir(testContext);
+    const exportPath = writeTempPlotExport(tempDir);
+
+    const missingDbPath = path.join(tempDir, ImporterFixture.MissingNestedDir, ImporterFixture.DbFileName);
+    const offlineDry = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath: missingDbPath,
+      noParse: true,
+      dryRun: true,
+      allowedRoots: [tempDir],
+      config: buildTestConfig(tempDir, null),
+    });
+    assert.equal(offlineDry.dryRun, true);
+    assert.equal(offlineDry.parsedWithLlm, false);
+    assert.equal(offlineDry.model, null);
+    assert.equal(offlineDry.turnsImported, 1);
+    assert.equal(offlineDry.builderPayload.title, Fixture.BaseTitle);
+    assert.equal(fs.existsSync(missingDbPath), false);
+    assert.equal(fs.existsSync(path.dirname(missingDbPath)), false);
+
+    const existingDbPath = path.join(tempDir, ImporterFixture.DbFileName);
+    const setupStore = new SqliteStore(existingDbPath);
+    setupStore.updateSettings({
+      models: { director: ImporterFixture.StoredDirectorModel },
+      replyReserve: ImporterFixture.StoredReplyReserve,
+    });
+    setupStore.createCampaign({ title: Fixture.BaseTitle });
+    setupStore.close();
+
+    const mtimeBefore = fs.statSync(existingDbPath).mtimeMs;
+    const { client, calls } = createQueuedClient([
+      StructurerFixture.Call1ValidReply,
+      StructurerFixture.PlayerStructuredReply,
+      StructurerFixture.MirraStructuredReply,
+    ]);
+    const llmDry = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath: existingDbPath,
+      dryRun: true,
+      allowedRoots: [tempDir],
+      client,
+      config: buildTestConfig(tempDir, null),
+    });
+    assert.equal(llmDry.dryRun, true);
+    assert.equal(llmDry.parsedWithLlm, true);
+    assert.equal(llmDry.model, ImporterFixture.StoredDirectorModel);
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].model, ImporterFixture.StoredDirectorModel);
+    assert.equal(calls[0].maxTokens, ImporterFixture.StoredReplyReserve);
+    assert.equal(fs.statSync(existingDbPath).mtimeMs, mtimeBefore);
+    assert.equal(fs.existsSync(`${existingDbPath}${ImporterFixture.WalSuffix}`), false);
+    assert.equal(fs.existsSync(`${existingDbPath}${ImporterFixture.ShmSuffix}`), false);
+  });
+
+  it('imports ensemble plot-only campaign end-to-end with LLM structuring, Scribe filing, and spend log', async (testContext) => {
+    const tempDir = createTempDir(testContext);
+    const exportPath = writeTempPlotExport(tempDir, {
+      plot: {
+        characters: [
+          { name: Fixture.MirraName, description: Fixture.MirraDesc },
+          { name: StructurerFixture.KaelName, description: StructurerFixture.KaelDesc },
+        ],
+        opening: [
+          { speaker: Fixture.SpeakerNarrator, text: Fixture.OpeningLineOne },
+          { speaker: Fixture.SpeakerMirra, text: Fixture.OpeningLineTwo },
+          { speaker: ImporterFixture.WalkOnTraveler, text: ImporterFixture.OpeningTravelerLine },
+        ],
+      },
+    });
+
+    const config = buildTestConfig(tempDir, ImporterFixture.TestApiKey);
+    const { fetchImpl, requests } = createQueuedOpenRouterFetch([
+      StructurerFixture.Call1ValidReply,
+      ImporterFixture.PlayerWithAppearanceReply,
+      ImporterFixture.MirraWithAppearanceReply,
+      ImporterFixture.KaelSimpleReply,
+    ]);
+
+    const result = await ZetaPlotImporter.run({
+      exportPath,
+      allowedRoots: [tempDir],
+      config,
+      fetchImpl,
+    });
+
+    assert.equal(requests.length, 4);
+    assert.equal(result.dryRun, false);
+    assert.equal(result.campaignType, CampaignType.Ensemble);
+    assert.equal(result.title, Fixture.BaseTitle);
+    assert.equal(result.player, Fixture.PlayerNameFrost);
+    assert.equal(result.castCount, 2);
+    assert.equal(result.openingNpcCount, 0);
+    assert.equal(result.glossaryCount, 1);
+    assert.equal(result.lorebookEntryCount, 1);
+    assert.equal(result.turnsImported, 1);
+    assert.equal(result.withHistory, false);
+    assert.equal(result.parsedWithLlm, true);
+    assert.equal(result.model, ImporterFixture.DefaultDirectorModel);
+    assert.equal(result.replacedExisting, false);
+    assert.equal(result.dbPath, config.dbPath);
+
+    const verifyStore = new SqliteStore(config.dbPath);
+    testContext.after(() => {
+      verifyStore.close();
+    });
+
+    const campaign = verifyStore.getCampaign(result.campaignId);
+    assert.notEqual(campaign, null);
+    assert.equal(campaign.premise, StructurerFixture.StructuredPremise);
+    assert.equal(campaign.styleNotes, StructurerFixture.StructuredStyleNotes);
+    assert.equal(campaign.sceneState.location, StructurerFixture.SceneLocationGate);
+    assert.equal(campaign.sceneState.timeLabel, StructurerFixture.TimeLabelNoon);
+    assert.equal(campaign.sceneState.sceneType, SceneType.Private);
+
+    const rules = verifyStore.listCampaignRules(result.campaignId);
+    const sceneStyles = verifyStore.getCampaignSceneStyles(result.campaignId);
+    assert.equal(rules.length > 0, true);
+    assert.equal(Object.keys(sceneStyles).length, ImporterFixture.SceneStylesCount);
+
+    const characters = verifyStore.listCharacters(result.campaignId, { limit: ImporterFixture.PageLimit50 }).items;
+    assert.equal(characters.length, 3);
+    const playerRecord = characters.find((character) => character.isPlayer);
+    const mirraRecord = characters.find((character) => character.name === Fixture.MirraName);
+    const kaelRecord = characters.find((character) => character.name === StructurerFixture.KaelName);
+    assert.notEqual(playerRecord.scribeSubjectId, null);
+    assert.notEqual(mirraRecord.scribeSubjectId, null);
+    assert.notEqual(kaelRecord.scribeSubjectId, null);
+
+    assert.equal(mirraRecord.card.age, ImporterFixture.StructuredAge);
+    assert.equal(mirraRecord.card.hair, ImporterFixture.StructuredHair);
+    assert.equal(mirraRecord.card.eyes, ImporterFixture.StructuredEyes);
+    assert.equal(mirraRecord.card.face, ImporterFixture.StructuredFace);
+    assert.equal(mirraRecord.card.features, ImporterFixture.StructuredFeatures);
+    assert.equal(typeof mirraRecord.card.filedFactIds.face, ImporterFixture.TypeString);
+    assert.equal(typeof mirraRecord.card.filedFactIds.features, ImporterFixture.TypeString);
+    assert.equal(playerRecord.card.age, ImporterFixture.PlayerAge);
+    assert.equal(playerRecord.card.face, ImporterFixture.PlayerFace);
+    assert.equal(typeof playerRecord.card.filedFactIds.face, ImporterFixture.TypeString);
+    assert.deepEqual(kaelRecord.card.filedFactIds, {});
+
+    const mirraLorebook = verifyStore.listCardEntries(result.campaignId, mirraRecord.id);
+    assert.equal(mirraLorebook.items.length, 1);
+    assert.equal(verifyStore.listGlossaryEntries(result.campaignId).items.length, 1);
+
+    const turns = verifyStore.listTurns(result.campaignId, { limit: ImporterFixture.PageLimit50 }).items;
+    assert.equal(turns.length, 1);
+    assert.equal(turns[0].mode, TurnMode.Narrator);
+    assert.equal(turns[0].sceneNumber, 1);
+    assert.notEqual(turns[0].sceneStateBefore, null);
+    assert.notEqual(turns[0].sceneStateAfter, null);
+    assert.equal(turns[0].beats.length, 3);
+    assert.equal(turns[0].beats[0].speakerType, SpeakerType.Narrator);
+    assert.equal(turns[0].beats[0].characterId, null);
+    assert.equal(turns[0].beats[1].speakerType, SpeakerType.Character);
+    assert.equal(turns[0].beats[1].characterId, mirraRecord.id);
+    assert.equal(turns[0].beats[2].speakerType, SpeakerType.Character);
+    assert.equal(turns[0].beats[2].characterId, null);
+    assert.equal(turns[0].beats[2].speakerName, ImporterFixture.WalkOnTraveler);
+
+    const book = verifyStore.getScribeBook(result.campaignId);
+    assert.notEqual(book, null);
+    assert.equal(book.lastTurnSeq, 0);
+    assert.equal(book.dirty, true);
+    const replayed = ScribeReplay.run(JSON.parse(book.bookJson), []);
+    assert.equal(replayed.subjects.length, 3);
+    assert.equal(
+      replayed.facts.some((fact) => fact.subject === mirraRecord.scribeSubjectId && fact.text === ImporterFixture.StructuredFace),
+      true,
+    );
+
+    const inspectDb = new DatabaseSync(config.dbPath, { readOnly: true });
+    const spendRow = inspectDb.prepare(ImporterFixture.SqlCountSpendForCampaign).get(result.campaignId);
+    inspectDb.close();
+    assert.equal(Number(spendRow.total), 4);
+    assert.equal(fs.existsSync(config.replyLogPath), true);
+  });
+
+  it('imports --with-history offline with strict speaker precedence, witness isolation warning, and dirty book', async (testContext) => {
+    const tempDir = createTempDir(testContext);
+    const dbPath = path.join(tempDir, ImporterFixture.DbFileName);
+    const exportPath = writeTempPlotExport(tempDir, {
+      chat: {
+        completeHistory: true,
+        messages: [
+          {
+            sender: { type: Fixture.SenderTypeSystem },
+            messageTime: Fixture.ValidTimestampRaw,
+            contents: [{ type: Fixture.ContentTypeImage, url: Fixture.ImageUrlPlaceholder }],
+          },
+          {
+            sender: { type: Fixture.SenderTypeUser },
+            messageTime: Fixture.ValidTimestampRaw,
+            contents: [
+              {
+                type: Fixture.ContentTypeText,
+                position: Fixture.PositionRight,
+                speakerName: Fixture.EmptyString,
+                text: Fixture.ChatTextUser,
+              },
+            ],
+          },
+          {
+            sender: { type: Fixture.SenderTypeBot },
+            messageTime: Fixture.ValidTimestampRaw,
+            contents: [
+              {
+                type: Fixture.ContentTypeText,
+                position: Fixture.PositionNarrator,
+                speakerName: Fixture.EmptyString,
+                text: Fixture.OpeningLineOne,
+              },
+              {
+                type: Fixture.ContentTypeText,
+                position: Fixture.PositionLeft,
+                speakerName: ImporterFixture.WalkOnGorv,
+                text: ImporterFixture.ChatGorvLine,
+              },
+              {
+                type: Fixture.ContentTypeText,
+                position: Fixture.PositionLeft,
+                speakerName: ImporterFixture.WalkOnLaura,
+                text: ImporterFixture.ChatLauraLine,
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const result = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      withHistory: true,
+      noParse: true,
+      allowedRoots: [tempDir],
+      config: buildTestConfig(tempDir, null),
+    });
+
+    assert.equal(result.turnsImported, 2);
+    assert.equal(result.withHistory, true);
+    assert.equal(result.parsedWithLlm, false);
+    assert.equal(
+      result.warnings.some((warning) => warning.toLowerCase().includes(ImporterFixture.WitnessIsolationHint)),
+      true,
+    );
+
+    const store = new SqliteStore(dbPath);
+    testContext.after(() => {
+      store.close();
+    });
+    const characters = store.listCharacters(result.campaignId, { limit: ImporterFixture.PageLimit50 }).items;
+    const playerRecord = characters.find((character) => character.isPlayer);
+    const allCharacterIds = characters.map((character) => character.id).sort();
+
+    const turns = store.listTurns(result.campaignId, { limit: ImporterFixture.PageLimit50 }).items.sort((left, right) => left.seq - right.seq);
+    assert.equal(turns.length, 2);
+    assert.equal(turns[0].mode, TurnMode.Normal);
+    assert.equal(turns[0].role, TurnRole.User);
+    assert.equal(turns[0].beats[0].speakerType, SpeakerType.Player);
+    assert.equal(turns[0].beats[0].characterId, playerRecord.id);
+    assert.equal(turns[0].beats[0].speakerName, playerRecord.name);
+    assert.deepEqual([...turns[0].witnessIds].sort(), allCharacterIds);
+    assert.deepEqual([...turns[0].beats[0].witnessIds].sort(), allCharacterIds);
+
+    assert.equal(turns[1].role, TurnRole.Assistant);
+    assert.equal(turns[1].beats[0].speakerType, SpeakerType.Narrator);
+    assert.equal(turns[1].beats[0].characterId, null);
+    assert.equal(turns[1].beats[1].speakerType, SpeakerType.Character);
+    assert.equal(turns[1].beats[1].characterId, null);
+    assert.equal(turns[1].beats[1].speakerName, ImporterFixture.WalkOnGorv);
+    assert.equal(turns[1].beats[2].speakerType, SpeakerType.Character);
+    assert.equal(turns[1].beats[2].characterId, null);
+    assert.equal(turns[1].beats[2].speakerName, ImporterFixture.WalkOnLaura);
+    assert.deepEqual([...turns[1].witnessIds].sort(), allCharacterIds);
+
+    const book = store.getScribeBook(result.campaignId);
+    assert.notEqual(book, null);
+    assert.equal(book.dirty, true);
+
+    const noPlayerMapped = ZetaPlotImporter.mapTurnsForStore({
+      parsedPlot: {
+        openingBeats: [],
+        historyTurns: [
+          {
+            role: TurnRole.User,
+            createdAt: null,
+            beats: [
+              {
+                speakerName: ImporterFixture.WalkOnTraveler,
+                positionTag: Fixture.PositionRight,
+                text: ImporterFixture.ChatUserNamedLine,
+              },
+            ],
+          },
+        ],
+      },
+      withHistory: true,
+      campaign: { sceneState: { presentIds: [] } },
+      player: null,
+      cast: [],
+    });
+    assert.equal(noPlayerMapped.turnPayloads[0].beats[0].speakerType, SpeakerType.Player);
+    assert.equal(noPlayerMapped.turnPayloads[0].beats[0].characterId, null);
+    assert.equal(noPlayerMapped.turnPayloads[0].beats[0].speakerName, ImporterFixture.WalkOnTraveler);
+  });
+
+  it('imports --solo campaigns (structured and --no-parse) with encounter NPCs and no Scribe book, and supports --force', async (testContext) => {
+    const tempDir = createTempDir(testContext);
+    const dbPath = path.join(tempDir, ImporterFixture.DbFileName);
+    const exportPath = writeTempPlotExport(tempDir);
+
+    const offlineSolo = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      solo: true,
+      noParse: true,
+      allowedRoots: [tempDir],
+      config: buildTestConfig(tempDir, null),
+    });
+
+    assert.equal(offlineSolo.campaignType, CampaignType.Solo);
+    assert.equal(offlineSolo.castCount, 0);
+    assert.equal(offlineSolo.openingNpcCount, 1);
+    assert.equal(offlineSolo.replacedExisting, false);
+
+    const verifyStore = new SqliteStore(dbPath);
+    testContext.after(() => {
+      verifyStore.close();
+    });
+    assert.equal(verifyStore.getScribeBook(offlineSolo.campaignId), null);
+    assert.equal(verifyStore.listCharacters(offlineSolo.campaignId, { limit: ImporterFixture.PageLimit50 }).items.length, 1);
+    assert.equal(verifyStore.listAllEncounterNpcs(offlineSolo.campaignId).length, 1);
+
+    const { client: soloClient } = createQueuedClient([
+      StructurerFixture.Call1ValidReply,
+      StructurerFixture.PlayerStructuredReply,
+      StructurerFixture.SoloMirraValidReply,
+    ]);
+    const forcedSolo = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      solo: true,
+      force: true,
+      allowedRoots: [tempDir],
+      client: soloClient,
+      config: buildTestConfig(tempDir, null),
+    });
+
+    assert.equal(forcedSolo.replacedExisting, true);
+    assert.notEqual(forcedSolo.campaignId, offlineSolo.campaignId);
+    assert.equal(verifyStore.getCampaign(offlineSolo.campaignId), null);
+    assert.equal(verifyStore.listCampaigns({ limit: ImporterFixture.PageLimit50 }).items.length, 1);
+    assert.equal(verifyStore.getScribeBook(forcedSolo.campaignId), null);
+    const soloNpcs = verifyStore.listAllEncounterNpcs(forcedSolo.campaignId);
+    assert.equal(soloNpcs.length, 1);
+    assert.equal(soloNpcs[0].handle, StructurerFixture.SoloNpcExpectedHandle);
+    const soloTurns = verifyStore.listTurns(forcedSolo.campaignId, { limit: ImporterFixture.PageLimit50 }).items;
+    assert.equal(soloTurns[0].beats[1].speakerType, SpeakerType.Character);
+    assert.equal(soloTurns[0].beats[1].characterId, null);
+    assert.equal(soloTurns[0].beats[1].speakerName, Fixture.MirraName);
   });
 });

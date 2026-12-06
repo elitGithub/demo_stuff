@@ -56,6 +56,7 @@ export class CampaignModal {
     ForcedClearButton: 'campaign-forced-clear',
     PublicOddsInput: 'campaign-public-odds-input',
     PrivateOddsInput: 'campaign-private-odds-input',
+    TimeRollOddsInput: 'campaign-time-roll-odds-input',
     ScribeIntervalInput: 'campaign-scribe-interval-input',
     PlayerSelect: 'campaign-player-select',
     BuilderButton: 'campaign-open-builder-btn',
@@ -85,6 +86,7 @@ export class CampaignModal {
     FieldGroup: 'field-group',
     FieldLabel: 'field-label',
     FieldControl: 'field-control',
+    FieldControlLoading: 'field-control is-loading',
     RequiredMarker: 'required-marker',
     GridTwo: 'form-grid-two',
     AlertDanger: 'inline-alert is-danger',
@@ -125,6 +127,7 @@ export class CampaignModal {
     ForcedRelationPlaceholder: 'Optional baseline attitude for new encounters',
     PublicOddsLabel: 'Public odds (1/N, 0=off)',
     PrivateOddsLabel: 'Private odds (1/N, 0=off)',
+    TimeRollOddsLabel: 'Time roll (1/N, 0=off)',
     ScribeIntervalLabel: 'Scribe interval (0=manual)',
     PlayerLabel: 'Player character',
     PlayerNoneOption: '(None - Ensemble / Spectator)',
@@ -148,6 +151,7 @@ export class CampaignModal {
     TitleRequired: 'Title is required.',
     PublicOddsInvalid: 'Public encounter odds must be a non-negative integer.',
     PrivateOddsInvalid: 'Private encounter odds must be a non-negative integer.',
+    TimeRollOddsInvalid: 'Time roll odds must be a non-negative integer.',
     ScribeIntervalInvalid: 'Scribe interval must be a non-negative integer.',
     ForcedRelationLength: `Forced encounter relation must be at most ${CampaignModal.#Defaults.MaxForcedRelationLength} characters.`,
     ForcedRelationChars: 'Forced encounter relation must not contain <, >, or control characters.',
@@ -156,6 +160,16 @@ export class CampaignModal {
   static #DigitsPattern = /^\d+$/;
   static #ForbiddenPattern = /[\p{Cc}<>]/u;
   static #ScrollSelector = '.modal-card';
+  static #Empty = '';
+  static #MinOdds = 0;
+  static #DecimalRadix = 10;
+  static #NumberInput = Object.freeze({
+    Tag: 'input',
+    Type: 'number',
+    Min: '0',
+    Step: '1',
+    Event: 'input',
+  });
 
   #modalRoot;
   #documentRef;
@@ -191,7 +205,7 @@ export class CampaignModal {
   }
 
   /**
-   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>}>}} options
+   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>}} options
    * @returns {void}
    * @throws {TypeError}
    */
@@ -231,6 +245,7 @@ export class CampaignModal {
         encounterPrivateOdds: isEdit
           ? String(campaign.encounterPrivateOdds ?? CampaignModal.#Defaults.PrivateOdds)
           : String(settings?.privateOdds ?? CampaignModal.#Defaults.PrivateOdds),
+        timeRollOdds: isEdit ? String(campaign.timeRollOdds) : CampaignModal.#Empty,
         scribeInterval: initialScribeInterval,
         playerCharacterId: isEdit && typeof campaign.playerCharacterId === 'string'
           ? campaign.playerCharacterId
@@ -276,6 +291,9 @@ export class CampaignModal {
           loaded: protocol.sceneStyles[option.value],
           text: protocol.sceneStyles[option.value],
         }));
+        if (state.campaign === null) {
+          state.values.timeRollOdds = String(protocol.timeRollOdds);
+        }
         state.protocolPhase = CampaignModal.#ProtocolPhase.Loaded;
         this.#renderKeepingFocus();
       },
@@ -333,6 +351,8 @@ export class CampaignModal {
     const state = this.#state;
     const isEdit = state.campaign !== null;
     const isSolo = state.values.campaignType === CampaignModal.#CampaignType.Solo;
+    const timeRollReady = isEdit || state.protocolPhase === CampaignModal.#ProtocolPhase.Loaded;
+    const timeRollLoading = !isEdit && state.protocolPhase === CampaignModal.#ProtocolPhase.Loading;
 
     const backdrop = this.#documentRef.createElement('div');
     backdrop.className = CampaignModal.#Css.Backdrop;
@@ -515,45 +535,55 @@ export class CampaignModal {
     const oddsRow = this.#documentRef.createElement('div');
     oddsRow.className = CampaignModal.#Css.GridTwo;
 
-    const publicOddsInput = this.#documentRef.createElement('input');
-    publicOddsInput.id = CampaignModal.#Ids.PublicOddsInput;
-    publicOddsInput.type = 'number';
-    publicOddsInput.min = '0';
-    publicOddsInput.step = '1';
-    publicOddsInput.className = CampaignModal.#Css.FieldControl;
-    publicOddsInput.value = state.values.encounterPublicOdds;
-    publicOddsInput.disabled = state.busy;
-    publicOddsInput.addEventListener('input', () => {
-      state.values.encounterPublicOdds = publicOddsInput.value;
-    });
-    oddsRow.append(this.#createField(CampaignModal.#Text.PublicOddsLabel, publicOddsInput));
+    oddsRow.append(this.#createField(
+      CampaignModal.#Text.PublicOddsLabel,
+      this.#createNumberInput({
+        id: CampaignModal.#Ids.PublicOddsInput,
+        value: state.values.encounterPublicOdds,
+        disabled: state.busy,
+        onInput: (nextValue) => {
+          state.values.encounterPublicOdds = nextValue;
+        },
+      }),
+    ));
 
-    const privateOddsInput = this.#documentRef.createElement('input');
-    privateOddsInput.id = CampaignModal.#Ids.PrivateOddsInput;
-    privateOddsInput.type = 'number';
-    privateOddsInput.min = '0';
-    privateOddsInput.step = '1';
-    privateOddsInput.className = CampaignModal.#Css.FieldControl;
-    privateOddsInput.value = state.values.encounterPrivateOdds;
-    privateOddsInput.disabled = state.busy;
-    privateOddsInput.addEventListener('input', () => {
-      state.values.encounterPrivateOdds = privateOddsInput.value;
+    oddsRow.append(this.#createField(
+      CampaignModal.#Text.PrivateOddsLabel,
+      this.#createNumberInput({
+        id: CampaignModal.#Ids.PrivateOddsInput,
+        value: state.values.encounterPrivateOdds,
+        disabled: state.busy,
+        onInput: (nextValue) => {
+          state.values.encounterPrivateOdds = nextValue;
+        },
+      }),
+    ));
+
+    const timeRollOddsInput = this.#createNumberInput({
+      id: CampaignModal.#Ids.TimeRollOddsInput,
+      value: state.values.timeRollOdds,
+      disabled: state.busy || !timeRollReady,
+      onInput: (nextValue) => {
+        state.values.timeRollOdds = nextValue;
+      },
     });
-    oddsRow.append(this.#createField(CampaignModal.#Text.PrivateOddsLabel, privateOddsInput));
+    if (timeRollLoading) {
+      timeRollOddsInput.className = CampaignModal.#Css.FieldControlLoading;
+    }
+    oddsRow.append(this.#createField(CampaignModal.#Text.TimeRollOddsLabel, timeRollOddsInput));
 
     if (!isSolo) {
-      const scribeInput = this.#documentRef.createElement('input');
-      scribeInput.id = CampaignModal.#Ids.ScribeIntervalInput;
-      scribeInput.type = 'number';
-      scribeInput.min = '0';
-      scribeInput.step = '1';
-      scribeInput.className = CampaignModal.#Css.FieldControl;
-      scribeInput.value = state.values.scribeInterval;
-      scribeInput.disabled = state.busy;
-      scribeInput.addEventListener('input', () => {
-        state.values.scribeInterval = scribeInput.value;
-      });
-      oddsRow.append(this.#createField(CampaignModal.#Text.ScribeIntervalLabel, scribeInput));
+      oddsRow.append(this.#createField(
+        CampaignModal.#Text.ScribeIntervalLabel,
+        this.#createNumberInput({
+          id: CampaignModal.#Ids.ScribeIntervalInput,
+          value: state.values.scribeInterval,
+          disabled: state.busy,
+          onInput: (nextValue) => {
+            state.values.scribeInterval = nextValue;
+          },
+        }),
+      ));
     }
 
     body.append(oddsRow);
@@ -781,6 +811,19 @@ export class CampaignModal {
         return;
       }
 
+      const timeRollOdds = Number.parseInt(state.values.timeRollOdds, CampaignModal.#DecimalRadix);
+      if (
+        timeRollReady && (
+          !CampaignModal.#DigitsPattern.test(state.values.timeRollOdds.trim()) ||
+          !Number.isSafeInteger(timeRollOdds) ||
+          timeRollOdds < CampaignModal.#MinOdds
+        )
+      ) {
+        state.errorMessage = CampaignModal.#Errors.TimeRollOddsInvalid;
+        this.#renderKeepingFocus();
+        return;
+      }
+
       let scribeInterval = CampaignModal.#Defaults.SoloScribeInterval;
       if (isSolo) {
         scribeInterval = isEdit
@@ -807,6 +850,9 @@ export class CampaignModal {
         encounterPrivateOdds: privateOdds,
         scribeInterval,
       };
+      if (timeRollReady) {
+        payload.timeRollOdds = timeRollOdds;
+      }
       if (!isEdit) {
         payload.campaignType = state.values.campaignType;
         if (trimmedForcedRelation.length > 0) {
@@ -937,5 +983,24 @@ export class CampaignModal {
 
     group.append(label, controlElement);
     return group;
+  }
+
+  /**
+   * @param {{id: string, value: string, disabled: boolean, onInput: (value: string) => void}} options
+   * @returns {HTMLElement}
+   */
+  #createNumberInput({ id, value, disabled, onInput }) {
+    const input = this.#documentRef.createElement(CampaignModal.#NumberInput.Tag);
+    input.id = id;
+    input.type = CampaignModal.#NumberInput.Type;
+    input.min = CampaignModal.#NumberInput.Min;
+    input.step = CampaignModal.#NumberInput.Step;
+    input.className = CampaignModal.#Css.FieldControl;
+    input.value = value;
+    input.disabled = disabled;
+    input.addEventListener(CampaignModal.#NumberInput.Event, () => {
+      onInput(input.value);
+    });
+    return input;
   }
 }

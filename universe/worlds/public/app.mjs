@@ -1012,7 +1012,7 @@ export class WorldsApp {
           });
         },
         /**
-         * @param {{encounterPublicOdds: number, encounterPrivateOdds: number, encounterConfig: object}} patch
+         * @param {{encounterPublicOdds: number, encounterPrivateOdds: number, timeRollOdds: number, encounterConfig: object}} patch
          * @returns {Promise<void>}
          * @throws {Error}
          */

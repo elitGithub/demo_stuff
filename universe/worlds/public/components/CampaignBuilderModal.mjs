@@ -1,6 +1,7 @@
 import { ConfirmModal } from './ConfirmModal.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { TimeOfDayOptions } from './TimeOfDayOptions.mjs';
 
 export class CampaignBuilderModal {
   static #DraftStorageKey = 'worlds_campaign_builder_draft_v1';
@@ -88,6 +89,10 @@ export class CampaignBuilderModal {
     Object.freeze({ value: 'public', label: 'Public' }),
     Object.freeze({ value: 'private', label: 'Private' }),
   ]);
+
+  static #TimeLabelOptions = Object.freeze(
+    TimeOfDayOptions.Labels.map((timeLabel) => Object.freeze({ value: timeLabel, label: timeLabel })),
+  );
 
   static #ForcedRelationPresets = Object.freeze([
     'Hostile',
@@ -592,7 +597,6 @@ export class CampaignBuilderModal {
     LocationPlaceholder: 'Opening location',
     DayLabel: 'Day',
     TimeLabel: 'Time label',
-    TimeLabelPlaceholder: 'e.g. Morning, Dusk',
     VisibilityLabel: 'Visibility',
     OpeningModeLabel: 'Opening mode',
     GenerateOpening: 'Generate Opening',
@@ -891,7 +895,7 @@ export class CampaignBuilderModal {
       opening: {
         location: CampaignBuilderModal.#Empty,
         day: String(CampaignBuilderModal.#Defaults.DefaultDay),
-        timeLabel: CampaignBuilderModal.#Empty,
+        timeLabel: TimeOfDayOptions.Default,
         sceneType: CampaignBuilderModal.#SceneType.Public,
         mode: CampaignBuilderModal.#OpeningMode.Automatic,
         generated: false,
@@ -1643,7 +1647,7 @@ export class CampaignBuilderModal {
 
   /**
    * @param {{id: string, value: string, options: ReadonlyArray<{value: string, label: string}>, disabled: boolean, onChange: (value: string) => void}} config
-   * @returns {HTMLSelectElement}
+   * @returns {HTMLElement}
    */
   #createSelect({ id, value, options, disabled, onChange }) {
     const select = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Select);
@@ -2163,7 +2167,7 @@ export class CampaignBuilderModal {
                 day: typeof draft.opening.day === 'string' || Number.isInteger(draft.opening.day)
                   ? String(draft.opening.day)
                   : String(CampaignBuilderModal.#Defaults.DefaultDay),
-                timeLabel: typeof draft.opening.timeLabel === 'string' ? draft.opening.timeLabel : CampaignBuilderModal.#Empty,
+                timeLabel: TimeOfDayOptions.labelOrDefault(draft.opening.timeLabel),
                 sceneType: draft.opening.sceneType === CampaignBuilderModal.#SceneType.Private
                   ? CampaignBuilderModal.#SceneType.Private
                   : CampaignBuilderModal.#SceneType.Public,
@@ -4047,13 +4051,13 @@ export class CampaignBuilderModal {
         ),
         this.#createField(
           CampaignBuilderModal.#Text.TimeLabel,
-          this.#createTextControl({
+          this.#createSelect({
             id: CampaignBuilderModal.#Ids.OpeningTimeLabelInput,
             value: state.opening.timeLabel,
+            options: CampaignBuilderModal.#TimeLabelOptions,
             disabled: isBusy,
-            placeholder: CampaignBuilderModal.#Text.TimeLabelPlaceholder,
-            onInput: (nextVal) => {
-              state.opening.timeLabel = nextVal;
+            onChange: (nextTime) => {
+              state.opening.timeLabel = nextTime;
               this.#saveDraft();
             },
           }),
@@ -4480,7 +4484,7 @@ export class CampaignBuilderModal {
                 sceneState: {
                   location: state.opening.location.trim(),
                   day: dayNum,
-                  timeLabel: state.opening.timeLabel.trim(),
+                  timeLabel: state.opening.timeLabel,
                   sceneType: state.opening.sceneType,
                 },
                 cast: castPayload,

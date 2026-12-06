@@ -64,6 +64,13 @@ export const TimeOfDay = Object.freeze({
   },
 
   /**
+   * @returns {ReadonlyArray<string>}
+   */
+  labels() {
+    return Object.freeze(TimeOfDay.Order.map((value) => TimeOfDay.label(value)));
+  },
+
+  /**
    * @param {string} text
    * @returns {string}
    * @throws {TypeError}

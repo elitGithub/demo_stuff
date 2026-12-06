@@ -50,6 +50,7 @@ const Suite = Object.freeze({
     Object.freeze({ text: '', expected: TimeOfDay.Default }),
   ]),
   RejectedNames: Object.freeze(['late evening', '3pm', '', 'eve']),
+  StepLabels: Object.freeze(['Dawn', 'Morning', 'Noon', 'Afternoon', 'Dusk', 'Evening', 'Night', 'Midnight']),
 });
 
 /**
@@ -124,6 +125,12 @@ describe('TimeOfDay', () => {
 
   it('label throws on an unknown value', () => {
     assert.throws(() => TimeOfDay.label(Suite.UnknownValue), RangeError);
+  });
+
+  it('labels lists the eight step labels in order and is frozen', () => {
+    const labels = TimeOfDay.labels();
+    assert.deepEqual(labels, Suite.StepLabels);
+    assert.equal(Object.isFrozen(labels), true);
   });
 });
 

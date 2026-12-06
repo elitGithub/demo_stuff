@@ -17,6 +17,7 @@ import { EncountersTab } from '../public/components/EncountersTab.mjs';
 import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
 import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { LorebookSection } from '../public/components/LorebookSection.mjs';
+import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
@@ -29,6 +30,7 @@ import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
+import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
@@ -55,6 +57,7 @@ const HarnessDefaults = Object.freeze({
   Protocol: Object.freeze({
     groups: RuleGroups.group(new RuleDefaults().list()),
     sceneStyles: SceneStyle.Defaults,
+    timeRollOdds: new RuleDefaults().timeRollOdds(),
   }),
   ZeroBrainStatus: Object.freeze({
     covered: 0,
@@ -1011,6 +1014,7 @@ const BrowserCampaign = Object.freeze({
   title: 'Harbor Nights',
   premise: '',
   playerCharacterId: null,
+  timeRollOdds: HarnessDefaults.Protocol.timeRollOdds,
   sceneState: Object.freeze({
     sceneNumber: 1,
     day: 1,
@@ -1313,6 +1317,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/LorebookSection.mjs',
       'components/ModelCatalogView.mjs',
       'components/SceneStyleOptions.mjs',
+      'components/TimeOfDayOptions.mjs',
       ...BundledFontFiles,
       'index.html',
       'styles.css',
@@ -2563,6 +2568,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/components/GlossaryTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ModelCatalogView.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneStyleOptions.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/TimeOfDayOptions.mjs', 'application/javascript; charset=utf-8'],
     ];
     for (const [assetPath, expectedContentType] of staticAssets) {
       const assetRes = await fetch(`${started.url}${assetPath}`);
@@ -17319,6 +17325,7 @@ const SoloUiSuite = Object.freeze({
     LabelStanceFriendly: 'friendly',
     Seven: 7,
     Twenty: 20,
+    TimeRollOdds: 6,
     ExistingConfig: Object.freeze({
       species: Object.freeze([Object.freeze({ label: 'Elf', weight: 70 })]),
       genders: Object.freeze([Object.freeze({ label: 'Female', weight: 90 })]),
@@ -17441,6 +17448,7 @@ function buildSoloTestCampaign(campaignId, campaignType, overrides = {}) {
     campaignType,
     encounterPublicOdds: SoloUiSuite.Sample.Seven,
     encounterPrivateOdds: SoloUiSuite.Sample.Twenty,
+    timeRollOdds: SoloUiSuite.Sample.TimeRollOdds,
     scribeInterval: campaignType === SoloUiSuite.CampaignType.Solo
       ? SoloUiSuite.Sample.Zero
       : SoloUiSuite.Sample.ScribeDefault,
@@ -19105,6 +19113,7 @@ describe('In-Play Inspector Generators (GlossaryTab, EncountersTab, InspectorDra
     await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveApply).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
     assert.equal(savedConfigs.length, InspectorGeneratorUiSuite.One);
     assert.deepEqual(savedConfigs[InspectorGeneratorUiSuite.Zero].encounterConfig, InspectorGeneratorUiSuite.Sample.DerivedConfig);
+    assert.equal(savedConfigs[InspectorGeneratorUiSuite.Zero].timeRollOdds, soloCampaign.timeRollOdds);
     assert.equal(host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDerivePreview), null);
     assert.equal(
       host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersForcedInput).value,
@@ -21658,5 +21667,316 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
       caretOffset: AtLinesUiSuite.Fixture.Zero,
     });
     assert.equal(suggestionsBox.classList.contains(AtLinesUiSuite.Class.IsHidden), true);
+  });
+});
+
+const ClockUiSuite = Object.freeze({
+  Id: Object.freeze({
+    Drawer: '#inspector-drawer',
+    InspectorToggle: '#inspector-toggle-btn',
+    SceneTime: '#scene-time-input',
+    EncountersTimeRoll: '#encounters-time-roll-odds',
+    CampaignTimeRoll: '#campaign-time-roll-odds-input',
+  }),
+  Selector: Object.freeze({
+    Option: 'option',
+    Div: 'div',
+  }),
+  Tag: Object.freeze({
+    Select: 'SELECT',
+  }),
+  Label: Object.freeze({
+    SceneTab: 'Scene',
+    TimeRoll: 'Time roll (1/N, 0=off)',
+  }),
+  Message: Object.freeze({
+    TimeRollInvalid: 'Time roll odds must be a non-negative integer.',
+    LoadFailure: 'Defaults route is down.',
+  }),
+  Value: Object.freeze({
+    Empty: '',
+    ValidText: '9',
+    Valid: 9,
+    NotAStep: 'late evening',
+    TimeRollKey: 'timeRollOdds',
+    RefusedOdds: Object.freeze(['-1', '1.5', '']),
+    NotSteps: Object.freeze(['late evening', 'dusk', '', null, undefined]),
+  }),
+  Css: Object.freeze({
+    Loading: 'is-loading',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+  }),
+  StepLabels: TimeOfDay.labels(),
+  StepPairs: Object.freeze(TimeOfDay.labels().map((timeLabel) => [timeLabel, timeLabel])),
+});
+
+/**
+ * @param {object} selectElement
+ * @returns {Array<Array<string>>}
+ */
+function readOptionPairs(selectElement) {
+  return selectElement
+    .querySelectorAll(ClockUiSuite.Selector.Option)
+    .map((option) => [option.value, option.textContent]);
+}
+
+/**
+ * @param {(payload: object) => Promise<void>} onSave
+ * @returns {{modal: CampaignModal, modalRoot: object}}
+ * @throws {TypeError}
+ */
+function createClockCampaignModal(onSave) {
+  const { documentRef, createRootShell } = createFakeDomEnvironment();
+  const shell = createRootShell();
+  const modalRoot = shell.querySelector(SoloUiSuite.Id.ModalRoot);
+  const modal = new CampaignModal({
+    modalRoot,
+    documentRef,
+    onSave,
+    onRequestDelete: () => {},
+  });
+  return { modal, modalRoot };
+}
+
+/**
+ * @param {object} root
+ * @param {string} inputSelector
+ * @param {string} formSelector
+ * @param {string} text
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function submitWithValue(root, inputSelector, formSelector, text) {
+  const input = root.querySelector(inputSelector);
+  input.value = text;
+  await input.dispatchEvent(SoloUiSuite.Event.Input);
+  await root.querySelector(formSelector).dispatchEvent(SoloUiSuite.Event.Submit);
+}
+
+describe('Time of day choices and time roll odds in the browser', () => {
+  it('TimeOfDayOptions holds the eight step labels in order, Morning as the default, and maps any other value to it', () => {
+    assert.deepEqual(TimeOfDayOptions.Labels, ClockUiSuite.StepLabels);
+    assert.equal(Object.isFrozen(TimeOfDayOptions.Labels), true);
+    assert.equal(TimeOfDayOptions.Default, TimeOfDay.label(TimeOfDay.Default));
+    assert.equal(TimeOfDayOptions.labelOrDefault(TimeOfDay.label(TimeOfDay.Dusk)), TimeOfDay.label(TimeOfDay.Dusk));
+    for (const otherValue of ClockUiSuite.Value.NotSteps) {
+      assert.equal(TimeOfDayOptions.labelOrDefault(otherValue), TimeOfDayOptions.Default);
+    }
+  });
+
+  it('Inspector Scene time is a select of the eight steps that shows the saved step and saves the chosen one', async () => {
+    const patchBodies = [];
+    const harness = createBrowserHarness({
+      campaignPatchHandler: async (request) => {
+        patchBodies.push(request.body);
+        return {
+          status: ClockUiSuite.Status.Ok,
+          body: { ...BrowserCampaign, sceneState: { ...BrowserCampaign.sceneState, ...request.body.sceneState } },
+        };
+      },
+    });
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(ClockUiSuite.Id.Drawer);
+    await harness.shell.querySelector(ClockUiSuite.Id.InspectorToggle).dispatchEvent(SoloUiSuite.Event.Click);
+    await findButton(drawerEl, ClockUiSuite.Label.SceneTab).dispatchEvent(SoloUiSuite.Event.Click);
+
+    const timeSelect = drawerEl.querySelector(ClockUiSuite.Id.SceneTime);
+    assert.equal(timeSelect.tagName, ClockUiSuite.Tag.Select);
+    assert.deepEqual(readOptionPairs(timeSelect), ClockUiSuite.StepPairs);
+    assert.equal(timeSelect.value, BrowserCampaign.sceneState.timeLabel);
+
+    timeSelect.value = TimeOfDay.label(TimeOfDay.Evening);
+    await timeSelect.dispatchEvent(SoloUiSuite.Event.Change);
+    const sceneForm = drawerEl
+      .querySelectorAll(SoloUiSuite.Selector.Form)
+      .find((form) => form.querySelector(ClockUiSuite.Id.SceneTime) !== null);
+    await sceneForm.dispatchEvent(SoloUiSuite.Event.Submit);
+
+    assert.equal(patchBodies.length, SoloUiSuite.Sample.One);
+    assert.equal(patchBodies[SoloUiSuite.Sample.Zero].sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+    assert.equal(drawerEl.querySelector(ClockUiSuite.Id.SceneTime).value, TimeOfDay.label(TimeOfDay.Evening));
+  });
+
+  it('Builder opening time is a select of the eight steps that starts at Morning, takes the generated step and sends the chosen one', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
+    const { callbacks, calls } = createBuilderCallbacks();
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: null,
+      callbacks,
+    });
+    await navigateBuilderToStepFive(modal, modalRoot);
+
+    const startSelect = modalRoot.querySelector(BuilderUiSuite.Selector.OpeningTimeLabelInput);
+    assert.equal(startSelect.tagName, ClockUiSuite.Tag.Select);
+    assert.deepEqual(readOptionPairs(startSelect), ClockUiSuite.StepPairs);
+    assert.equal(startSelect.value, TimeOfDay.label(TimeOfDay.Default));
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+    assert.equal(calls.generateOpening.length, BuilderUiSuite.One);
+    const generatedSelect = modalRoot.querySelector(BuilderUiSuite.Selector.OpeningTimeLabelInput);
+    assert.equal(generatedSelect.value, BuilderUiSuite.Fixture.OpeningTimeLabel);
+
+    generatedSelect.value = TimeOfDay.label(TimeOfDay.Evening);
+    await generatedSelect.dispatchEvent(BuilderUiSuite.Event.Change);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    assert.equal(calls.createCampaignFromWizard.length, BuilderUiSuite.One);
+    assert.equal(
+      calls.createCampaignFromWizard[BuilderUiSuite.Zero].sceneState.timeLabel,
+      TimeOfDay.label(TimeOfDay.Evening),
+    );
+  });
+
+  it('Builder shows Morning for a resumed draft whose time is not a step', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(BuilderUiSuite.Selector.ModalRoot);
+    const memory = createMemoryStorage({
+      initialDraft: {
+        step: BuilderUiSuite.Five,
+        highestStep: BuilderUiSuite.Five,
+        campaignType: BuilderUiSuite.CampaignType.Solo,
+        scenario: { title: BuilderUiSuite.Fixture.ScenarioTitle },
+        opening: { timeLabel: ClockUiSuite.Value.NotAStep },
+      },
+    });
+    const { callbacks } = createBuilderCallbacks();
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: memory.storage,
+      callbacks,
+    });
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(BuilderUiSuite.Event.Click);
+
+    assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.OpeningTimeLabelInput).value, TimeOfDay.label(TimeOfDay.Default));
+  });
+
+  it('Encounters tab shows the campaign time roll odds, refuses a negative, fractional or empty value and saves a valid one', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(ClockUiSuite.Selector.Div);
+    const savedConfigs = [];
+    const tab = new EncountersTab({
+      documentRef,
+      callbacks: {
+        onSaveEncounterConfig: async (payload) => {
+          savedConfigs.push(payload);
+        },
+        onLoadMoreEncounterNpcs: async () => {},
+        onCreateEncounterNpc: async () => {},
+        onUpdateEncounterNpc: async () => {},
+        onRequestDeleteEncounterNpc: () => {},
+      },
+      requestRender: () => {
+        host.replaceChildren(tab.build());
+      },
+    });
+    const soloCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
+    tab.setCampaign(soloCampaign);
+
+    assert.equal(host.querySelector(ClockUiSuite.Id.EncountersTimeRoll).value, String(soloCampaign.timeRollOdds));
+    assert.equal(host.textContent.includes(ClockUiSuite.Label.TimeRoll), true);
+
+    for (const refusedText of ClockUiSuite.Value.RefusedOdds) {
+      await submitWithValue(host, ClockUiSuite.Id.EncountersTimeRoll, SoloUiSuite.Id.EncountersConfigForm, refusedText);
+      assert.equal(savedConfigs.length, SoloUiSuite.Sample.Zero);
+      assert.equal(host.textContent.includes(ClockUiSuite.Message.TimeRollInvalid), true);
+    }
+
+    await submitWithValue(
+      host,
+      ClockUiSuite.Id.EncountersTimeRoll,
+      SoloUiSuite.Id.EncountersConfigForm,
+      ClockUiSuite.Value.ValidText,
+    );
+    assert.equal(savedConfigs.length, SoloUiSuite.Sample.One);
+    assert.equal(savedConfigs[SoloUiSuite.Sample.Zero].timeRollOdds, ClockUiSuite.Value.Valid);
+  });
+
+  it('campaign window on edit shows the campaign time roll odds, refuses a negative, fractional or empty value and sends a valid one', async () => {
+    const savedPayloads = [];
+    const { modal, modalRoot } = createClockCampaignModal(async (payload) => {
+      savedPayloads.push(payload);
+    });
+    const campaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble);
+    modal.open({ campaign, settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+
+    const shownInput = modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll);
+    assert.equal(shownInput.value, String(campaign.timeRollOdds));
+    assert.equal(shownInput.disabled, false);
+    assert.equal(modalRoot.textContent.includes(ClockUiSuite.Label.TimeRoll), true);
+
+    for (const refusedText of ClockUiSuite.Value.RefusedOdds) {
+      await submitWithValue(modalRoot, ClockUiSuite.Id.CampaignTimeRoll, SoloUiSuite.Selector.Form, refusedText);
+      assert.equal(savedPayloads.length, SoloUiSuite.Sample.Zero);
+      assert.equal(modalRoot.textContent.includes(ClockUiSuite.Message.TimeRollInvalid), true);
+    }
+
+    await submitWithValue(
+      modalRoot,
+      ClockUiSuite.Id.CampaignTimeRoll,
+      SoloUiSuite.Selector.Form,
+      ClockUiSuite.Value.ValidText,
+    );
+    assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
+    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero].timeRollOdds, ClockUiSuite.Value.Valid);
+  });
+
+  it('campaign window on create waits for the defaults, then shows and sends their time roll odds; a failed load sends none', async () => {
+    const savedPayloads = [];
+    const { modal, modalRoot } = createClockCampaignModal(async (payload) => {
+      savedPayloads.push(payload);
+    });
+    const defaultsGate = createDeferred();
+    modal.open({ campaign: null, settings: null, loadProtocol: () => defaultsGate.promise });
+
+    const waitingInput = modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll);
+    assert.equal(waitingInput.value, ClockUiSuite.Value.Empty);
+    assert.equal(waitingInput.disabled, true);
+    assert.equal(waitingInput.classList.contains(ClockUiSuite.Css.Loading), true);
+
+    defaultsGate.resolve(HarnessDefaults.Protocol);
+    await waitUntil(() => modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll).disabled === false);
+    const loadedInput = modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll);
+    assert.equal(loadedInput.value, String(HarnessDefaults.Protocol.timeRollOdds));
+    assert.equal(loadedInput.classList.contains(ClockUiSuite.Css.Loading), false);
+
+    await submitWithValue(
+      modalRoot,
+      SoloUiSuite.Id.CampaignTitleInput,
+      SoloUiSuite.Selector.Form,
+      SoloUiSuite.Sample.TitleSolo,
+    );
+    assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
+    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero].timeRollOdds, HarnessDefaults.Protocol.timeRollOdds);
+
+    modal.open({
+      campaign: null,
+      settings: null,
+      loadProtocol: async () => {
+        throw new Error(ClockUiSuite.Message.LoadFailure);
+      },
+    });
+    await waitUntil(() => modalRoot.textContent.includes(ClockUiSuite.Message.LoadFailure));
+    const failedInput = modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll);
+    assert.equal(failedInput.value, ClockUiSuite.Value.Empty);
+    assert.equal(failedInput.disabled, true);
+    assert.equal(failedInput.classList.contains(ClockUiSuite.Css.Loading), false);
+
+    await submitWithValue(
+      modalRoot,
+      SoloUiSuite.Id.CampaignTitleInput,
+      SoloUiSuite.Selector.Form,
+      SoloUiSuite.Sample.TitleSolo,
+    );
+    assert.equal(savedPayloads.length, SoloUiSuite.Sample.Two);
+    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One], ClockUiSuite.Value.TimeRollKey), false);
   });
 });

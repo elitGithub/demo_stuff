@@ -5,6 +5,7 @@ import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
 import { SceneStyleOptions } from './SceneStyleOptions.mjs';
+import { TimeOfDayOptions } from './TimeOfDayOptions.mjs';
 
 export class InspectorDrawer {
   static #SceneTabId = 'scene';
@@ -62,6 +63,15 @@ export class InspectorDrawer {
   static #SceneStylePinId = 'scene-style-pin';
   static #SceneStyleKey = 'style';
   static #PinnedStyleKey = 'pinnedStyle';
+
+  static #SceneTime = Object.freeze({
+    SelectId: 'scene-time-input',
+    SelectTag: 'select',
+    OptionTag: 'option',
+    ControlClass: 'field-control',
+    ChangeEvent: 'change',
+    FieldLabel: 'Time label',
+  });
   static #MaxRepliesInputId = 'settings-max-replies';
   static #ReplyReserveInputId = 'settings-reply-reserve';
   static #SceneStyleTextareaIdPrefix = 'settings-scene-style-';
@@ -139,7 +149,7 @@ export class InspectorDrawer {
   #sceneDraft = {
     location: '',
     day: '1',
-    timeLabel: '',
+    timeLabel: TimeOfDayOptions.Default,
     sceneType: 'public',
   };
   #walkOnDraft = '';
@@ -416,7 +426,7 @@ export class InspectorDrawer {
       this.#sceneDraft = {
         location: typeof scene?.location === 'string' ? scene.location : '',
         day: Number.isInteger(scene?.day) ? String(scene.day) : '1',
-        timeLabel: typeof scene?.timeLabel === 'string' ? scene.timeLabel : '',
+        timeLabel: TimeOfDayOptions.labelOrDefault(scene?.timeLabel),
         sceneType: scene?.sceneType === 'private' ? 'private' : 'public',
       };
       this.#sceneError = '';
@@ -941,7 +951,7 @@ export class InspectorDrawer {
         const sceneState = this.#campaign.sceneState ?? {
           sceneNumber: 1,
           day: 1,
-          timeLabel: 'Morning',
+          timeLabel: TimeOfDayOptions.Default,
           location: '',
           sceneType: 'public',
           presentIds: [],
@@ -995,17 +1005,21 @@ export class InspectorDrawer {
         });
         timeRow.append(this.#buildField('Day', dayInput));
 
-        const timeInput = this.#documentRef.createElement('input');
-        timeInput.id = 'scene-time-input';
-        timeInput.type = 'text';
-        timeInput.className = 'field-control';
-        timeInput.value = this.#sceneDraft.timeLabel;
-        timeInput.disabled = this.#sceneSaving;
-        timeInput.placeholder = 'Morning / Evening';
-        timeInput.addEventListener('input', () => {
-          this.#sceneDraft.timeLabel = timeInput.value;
+        const timeSelect = this.#documentRef.createElement(InspectorDrawer.#SceneTime.SelectTag);
+        timeSelect.id = InspectorDrawer.#SceneTime.SelectId;
+        timeSelect.className = InspectorDrawer.#SceneTime.ControlClass;
+        timeSelect.disabled = this.#sceneSaving;
+        for (const timeLabel of TimeOfDayOptions.Labels) {
+          const timeOption = this.#documentRef.createElement(InspectorDrawer.#SceneTime.OptionTag);
+          timeOption.value = timeLabel;
+          timeOption.textContent = timeLabel;
+          timeSelect.append(timeOption);
+        }
+        timeSelect.value = this.#sceneDraft.timeLabel;
+        timeSelect.addEventListener(InspectorDrawer.#SceneTime.ChangeEvent, () => {
+          this.#sceneDraft.timeLabel = timeSelect.value;
         });
-        timeRow.append(this.#buildField('Time label', timeInput));
+        timeRow.append(this.#buildField(InspectorDrawer.#SceneTime.FieldLabel, timeSelect));
         sceneSection.append(timeRow);
 
         const typeGroup = this.#documentRef.createElement('div');

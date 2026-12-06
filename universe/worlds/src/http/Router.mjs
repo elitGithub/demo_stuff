@@ -727,6 +727,7 @@ export class Router {
         this.#sendJson(response, Router.#Solo.Status.Ok, {
           groups: RuleGroups.group(this.#ruleDefaults.list()),
           sceneStyles: this.#store.getSettings().sceneStyles,
+          timeRollOdds: this.#ruleDefaults.timeRollOdds(),
         });
         return;
       }

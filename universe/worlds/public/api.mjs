@@ -427,7 +427,7 @@ export class WorldsApi {
 
   /**
    * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{groups: Array<object>, sceneStyles: Record<string, string>}>}
+   * @returns {Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds: number}>}
    * @throws {Error}
    */
   async getProtocolDefaults({ signal = null } = {}) {

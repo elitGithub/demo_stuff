@@ -8889,14 +8889,14 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       return found;
     }
 
-    it('GET /api/protocol/defaults returns grouped defaults and the global style texts', async () => {
+    it('GET /api/protocol/defaults returns grouped defaults, the global style texts and the time roll odds', async () => {
       const context = await startSoloHttpServer();
       context.store.updateSettings({ sceneStyles: { [SceneStyle.Tension]: ProtocolHttp.GlobalTensionText } });
 
       const result = await requestSoloJson(context, SoloHttp.Methods.Get, ProtocolHttp.DefaultsPath);
 
       assert.equal(result.status, SoloHttp.Status.Ok);
-      const { groups, sceneStyles } = result.json;
+      const { groups, sceneStyles, timeRollOdds } = result.json;
       assert.equal(groups[SoloHttp.Values.Zero].key, RuleStage.Director);
       assert.equal(groups[SoloHttp.Values.Zero].label, ProtocolHttp.FirstGroupLabel);
       const allStages = groups.find((group) => group.key === ProtocolHttp.AllStagesKey);
@@ -8913,6 +8913,7 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       }
       assert.deepEqual(sceneStyles, context.store.getSettings().sceneStyles);
       assert.equal(sceneStyles[SceneStyle.Tension], ProtocolHttp.GlobalTensionText);
+      assert.equal(timeRollOdds, new RuleDefaults().timeRollOdds());
 
       const wrongMethod = await requestSoloJson(context, SoloHttp.Methods.Put, ProtocolHttp.DefaultsPath, {});
       assert.equal(wrongMethod.status, SoloHttp.Status.MethodNotAllowed);

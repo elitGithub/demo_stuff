@@ -11,6 +11,7 @@ import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
+import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
 const GeneratorFixture = Object.freeze({
@@ -184,6 +185,15 @@ const GeneratorFixture = Object.freeze({
     '<scene location="Pier Nine" day="-3" time_label="Dusk" scene_type="public"/>',
     '<opening>Tidewater rises against the mossy iron pilings.</opening>',
   ].join('\n'),
+  FreeTimeOpeningXml: [
+    '<scene location="Pier Nine" day="2" time_label="late evening" scene_type="public"/>',
+    '<opening>The last ferry rounds the breakwater.</opening>',
+  ].join(CampaignGeneratorService.Settings.Newline),
+  UnknownTimeOpeningXml: [
+    '<scene location="Pier Nine" day="2" time_label="3pm" scene_type="public"/>',
+    '<opening>The last ferry rounds the breakwater.</opening>',
+  ].join(CampaignGeneratorService.Settings.Newline),
+  OpeningTimeRule: 'The time_label value is exactly one of these times of day: Dawn, Morning, Noon, Afternoon, Dusk, Evening, Night, Midnight.',
   RolledNpcsXml: [
     '<npc_add handle="Merfolk Guard" name="Sera" species="Merfolk" gender="Female" age="Adult" role="Harbor Sentry" demeanor="Wary" status="Treading water beside the piling.">Iridescent teal scales and a bronze harpoon.</npc_add>',
   ].join('\n'),
@@ -527,6 +537,33 @@ describe('CampaignGeneratorService', () => {
       scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PlotIdea },
     });
     assert.equal(negativeDayOpening.day, GeneratorFixture.One);
+  });
+
+  it('maps the opening time onto a step and names the eight steps once in the opening prompt', async () => {
+    const { calls, service } = createHarness([
+      GeneratorFixture.FreeTimeOpeningXml,
+      GeneratorFixture.UnknownTimeOpeningXml,
+    ]);
+    const openingOptions = {
+      campaignType: CampaignType.Ensemble,
+      scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PlotIdea },
+    };
+
+    const freeTimeOpening = await service.generateOpening(openingOptions);
+    assert.equal(freeTimeOpening.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+    const unknownTimeOpening = await service.generateOpening(openingOptions);
+    assert.equal(unknownTimeOpening.timeLabel, TimeOfDay.label(TimeOfDay.Default));
+
+    assert.equal(CampaignGeneratorService.Settings.OpeningTimeRule, GeneratorFixture.OpeningTimeRule);
+    const openingSystem = calls[GeneratorFixture.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    assert.equal(
+      openingSystem
+        .split(CampaignGeneratorService.Settings.Newline)
+        .filter((line) => line === GeneratorFixture.OpeningTimeRule).length,
+      GeneratorFixture.One,
+    );
   });
 
   it('rolls encounter slots when customPrompt is blank, validates rolledSlots, honors customPrompt, and logs spend', async () => {

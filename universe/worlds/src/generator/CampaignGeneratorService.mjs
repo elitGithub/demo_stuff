@@ -14,6 +14,7 @@ import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 
 export class CampaignGeneratorService {
@@ -119,6 +120,13 @@ export class CampaignGeneratorService {
       Object.freeze({ tagName: 'age_bracket', configKey: 'ageBrackets' }),
       Object.freeze({ tagName: 'stance', configKey: 'stances' }),
     ]),
+    /**
+     * @returns {string}
+     */
+    get OpeningTimeRule() {
+      const steps = TimeOfDay.labels().join(CampaignGeneratorService.Settings.CommaSpace);
+      return `The time_label value is exactly one of these times of day: ${steps}.`;
+    },
     Messages: Object.freeze({
       OptionsNotObject: 'CampaignGeneratorService options must be a plain object.',
       InvalidStore: 'store must provide getSettings().',
@@ -887,6 +895,7 @@ export class CampaignGeneratorService {
       'Keep any player-authored text verbatim and only add world/NPC narration around or after it.',
       'Return structured XML tags:',
       '<scene location="..." day="1" time_label="Morning" scene_type="public"/>',
+      settings.OpeningTimeRule,
       '<opening>Evocative opening scene narration establishing place, mood, and immediate hook.</opening>',
     ];
     if (isSolo) {
@@ -932,7 +941,7 @@ export class CampaignGeneratorService {
     const day = Number.isSafeInteger(parsedDay) && parsedDay >= 1 ? parsedDay : settings.DefaultDay;
 
     const rawTimeLabel = this.#readSceneAttributeOrTag(sceneAttrs, rawReply, settings.Tag.TimeLabel);
-    const timeLabel = this.#sanitizeText(rawTimeLabel, EncounterNpcRoster.Settings.MaxFieldLength);
+    const timeLabel = TimeOfDay.label(TimeOfDay.fromText(rawTimeLabel));
 
     const rawSceneType = this.#readSceneAttributeOrTag(sceneAttrs, rawReply, settings.Tag.SceneType);
     const sceneType = rawSceneType.trim().toLowerCase() === SceneType.Private

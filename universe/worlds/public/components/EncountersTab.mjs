@@ -14,6 +14,8 @@ export class EncountersTab {
   static #DefaultGroupSizeMax = 3;
   static #DefaultPublicOdds = 8;
   static #DefaultPrivateOdds = 30;
+  static #MinOdds = 0;
+  static #DecimalRadix = 10;
   static #DefaultWeight = 10;
   static #MaxRegionNotesLength = 1000;
   static #MaxForcedRelationLength = 200;
@@ -66,6 +68,7 @@ export class EncountersTab {
     ForcedClear: 'encounters-forced-clear',
     PublicOddsInput: 'encounters-public-odds',
     PrivateOddsInput: 'encounters-private-odds',
+    TimeRollOddsInput: 'encounters-time-roll-odds',
     GroupMinInput: 'encounters-group-min',
     GroupMaxInput: 'encounters-group-max',
     RegionNotesInput: 'encounters-region-notes',
@@ -199,6 +202,7 @@ export class EncountersTab {
     Clear: 'Clear',
     PublicOddsLabel: 'Public odds (1 in N, 0 = off)',
     PrivateOddsLabel: 'Private odds (1 in N, 0 = off)',
+    TimeRollOddsLabel: 'Time roll (1/N, 0=off)',
     GroupMinLabel: 'Group size min',
     GroupMaxLabel: 'Group size max',
     RowLabelPlaceholder: 'Label',
@@ -250,6 +254,7 @@ export class EncountersTab {
     RequestRender: 'requestRender must be a function.',
     PublicOddsInvalid: 'Public encounter odds must be a non-negative integer.',
     PrivateOddsInvalid: 'Private encounter odds must be a non-negative integer.',
+    TimeRollOddsInvalid: 'Time roll odds must be a non-negative integer.',
     GroupMinInvalid: `Group size min must be an integer from ${EncountersTab.#MinGroupSize} to ${EncountersTab.#MaxGroupSize}.`,
     GroupMaxInvalid: `Group size max must be an integer from group size min to ${EncountersTab.#MaxGroupSize}.`,
     ForcedRelationLength: `Forced encounter relation must be at most ${EncountersTab.#MaxForcedRelationLength} characters.`,
@@ -380,13 +385,15 @@ export class EncountersTab {
    * @param {object | null} config
    * @param {string} publicOdds
    * @param {string} privateOdds
-   * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, groupSizeMin: string, groupSizeMax: string, regionNotes: string, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
+   * @param {string} timeRollOdds
+   * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, timeRollOdds: string, groupSizeMin: string, groupSizeMax: string, regionNotes: string, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
    */
-  static #draftFromConfig(config, publicOdds, privateOdds) {
+  static #draftFromConfig(config, publicOdds, privateOdds, timeRollOdds) {
     const draft = {
       forcedRelation: typeof config?.forcedRelation === 'string' ? config.forcedRelation : EncountersTab.#Empty,
       publicOdds,
       privateOdds,
+      timeRollOdds,
       groupSizeMin: String(config?.groupSizeMin ?? EncountersTab.#DefaultGroupSizeMin),
       groupSizeMax: String(config?.groupSizeMax ?? EncountersTab.#DefaultGroupSizeMax),
       regionNotes: typeof config?.regionNotes === 'string' ? config.regionNotes : EncountersTab.#Empty,
@@ -407,13 +414,14 @@ export class EncountersTab {
 
   /**
    * @param {object | null} campaign
-   * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, groupSizeMin: string, groupSizeMax: string, regionNotes: string, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
+   * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, timeRollOdds: string, groupSizeMin: string, groupSizeMax: string, regionNotes: string, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
    */
   static #draftFromCampaign(campaign) {
     return EncountersTab.#draftFromConfig(
       campaign?.encounterConfig ?? null,
       String(campaign?.encounterPublicOdds ?? EncountersTab.#DefaultPublicOdds),
       String(campaign?.encounterPrivateOdds ?? EncountersTab.#DefaultPrivateOdds),
+      campaign === null ? EncountersTab.#Empty : String(campaign.timeRollOdds),
     );
   }
 
@@ -753,6 +761,7 @@ export class EncountersTab {
                 this.#configDraft.privateOdds,
                 this.#campaign?.encounterPrivateOdds ?? EncountersTab.#DefaultPrivateOdds,
               );
+              const timeRollOdds = this.#parseValidOdds(this.#configDraft.timeRollOdds, this.#campaign.timeRollOdds);
 
               const appliedConfig = this.#derivedPreview;
               const version = this.#campaignVersion;
@@ -763,6 +772,7 @@ export class EncountersTab {
                 await this.#callbacks[EncountersTab.#Callback.SaveConfig]({
                   encounterPublicOdds: publicOdds,
                   encounterPrivateOdds: privateOdds,
+                  timeRollOdds,
                   encounterConfig: appliedConfig,
                 });
                 if (version !== this.#campaignVersion) {
@@ -772,6 +782,7 @@ export class EncountersTab {
                   appliedConfig,
                   String(publicOdds),
                   String(privateOdds),
+                  String(timeRollOdds),
                 );
                 this.#derivedPreview = null;
                 this.#deriveOpen = false;
@@ -876,6 +887,19 @@ export class EncountersTab {
           disabled: this.#configSaving,
           onInput: (nextValue) => {
             this.#configDraft.privateOdds = nextValue;
+            this.#configSuccess = EncountersTab.#Empty;
+          },
+        }),
+      ),
+      this.#buildField(
+        EncountersTab.#Text.TimeRollOddsLabel,
+        this.#buildNumberInput({
+          id: EncountersTab.#Ids.TimeRollOddsInput,
+          value: this.#configDraft.timeRollOdds,
+          min: EncountersTab.#MinOdds,
+          disabled: this.#configSaving,
+          onInput: (nextValue) => {
+            this.#configDraft.timeRollOdds = nextValue;
             this.#configSuccess = EncountersTab.#Empty;
           },
         }),
@@ -1087,6 +1111,17 @@ export class EncountersTab {
         return;
       }
 
+      const timeRollOddsText = this.#configDraft.timeRollOdds.trim();
+      const timeRollOdds = Number.parseInt(timeRollOddsText, EncountersTab.#DecimalRadix);
+      if (
+        !EncountersTab.#DigitsPattern.test(timeRollOddsText) ||
+        !Number.isSafeInteger(timeRollOdds) ||
+        timeRollOdds < EncountersTab.#MinOdds
+      ) {
+        failConfig(EncountersTab.#Errors.TimeRollOddsInvalid);
+        return;
+      }
+
       const minText = this.#configDraft.groupSizeMin.trim();
       const groupSizeMin = Number.parseInt(minText, 10);
       if (
@@ -1171,6 +1206,7 @@ export class EncountersTab {
         await this.#callbacks[EncountersTab.#Callback.SaveConfig]({
           encounterPublicOdds: publicOdds,
           encounterPrivateOdds: privateOdds,
+          timeRollOdds,
           encounterConfig,
         });
         if (version !== this.#campaignVersion) {
@@ -2068,7 +2104,7 @@ export class EncountersTab {
 
   /**
    * @param {{id: string, value: string, min: number, max?: number | null, disabled: boolean, onInput: (value: string) => void}} options
-   * @returns {HTMLInputElement}
+   * @returns {HTMLElement}
    */
   #buildNumberInput({ id, value, min, max = null, disabled, onInput }) {
     const input = this.#documentRef.createElement('input');

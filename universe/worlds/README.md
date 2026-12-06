@@ -227,6 +227,32 @@ Optional flags (each may be given once; a value may start with a dash unless it 
 
 Then start `node src/server.mjs` and open `http://127.0.0.1:8768`.
 
+## Importing a Zeta Plot Export
+
+The plot importer converts a raw `zeta-scribe-plot` v1 JSON export (which has no Scribe book) into a new Worlds campaign via the Campaign Builder (`createCampaignFromWizard`):
+
+```bash
+node scripts/import-zeta-plot.mjs <exportPath> [options]
+```
+
+- **Containment & preflight:** `<exportPath>` is required and must resolve inside `/var/www` via `fs.realpathSync`. Duplicate titles without `--force` and missing OpenRouter API keys fail before any LLM request or SQLite write.
+- **Default LLM structuring:** Unless `--no-parse` is passed, the importer structures `premise`, `styleNotes`, opening `sceneState`, `glossary`, 23-field character cards, and initial cast lorebook entries (or `openingEncounterNpcs` in `--solo` mode), returning any unmapped details or dropped items in `warnings`.
+- **Plot-only vs `--with-history`:** Without `--with-history`, `plot.opening[]` is imported as Turn 1 (`narrator` mode). With `--with-history`, all text entries in `chat.messages[]` are imported as `normal` turns with all non-archived characters listed as witnesses (a witness-isolation warning is added).
+- **Ensemble vs `--solo`:** Defaults to `ensemble` (with Scribe book subject sync and appearance filing); `--solo` creates a `solo` campaign with `openingEncounterNpcs` and no Scribe book.
+
+Flags (each may be given once):
+
+- `--with-history`: import `chat.messages[]` instead of `plot.opening[]`.
+- `--no-parse`: skip LLM structuring and use deterministic baseline mapping offline.
+- `--model <id>`: OpenRouter model ID for structuring (overrides stored Director model and `recommended-models.json` default).
+- `--solo`: create a `solo` campaign instead of `ensemble`.
+- `--title <name>`: override campaign title (default `plot.name`, clamped to 120 characters).
+- `--player-name <name>`: override or supply the player character's name (also substitutes `{{user}}` / `{user}` placeholders).
+- `--db <sqlitePath>`: target a custom SQLite path instead of `local/worlds.sqlite`.
+- `--force`: replace an existing campaign with the same title inside one transaction.
+- `--dry-run`: print the mapped summary, `builderPayload`, and `warnings` as JSON without creating or modifying SQLite.
+- `--help`, `-h`: print usage and exit `0`.
+
 ## Fonts
 
 The story text uses Literata, licensed under the SIL Open Font License 1.1 (the text is in `public/fonts/OFL.txt`), copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata). The files come from Fontsource `@fontsource-variable/literata` 5.3.0 via jsDelivr: weight-axis variable fonts, latin and latin-ext subsets, normal and italic. The interface uses the system font.

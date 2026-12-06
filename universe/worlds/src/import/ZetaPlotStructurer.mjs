@@ -685,7 +685,7 @@ export class ZetaPlotStructurer {
     );
     const glossary = [];
 
-    const validTimeLabels = TimeOfDay.Order.map((value) => TimeOfDay.label(value));
+    const validTimeLabels = TimeOfDay.labels();
     const plotSystemPrompt = [
       prompts.PlotSystemHeader,
       prompts.DoubleQuoteInstruction,

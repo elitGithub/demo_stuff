@@ -230,7 +230,7 @@ export class Director {
      * @returns {string}
      */
     get TimeRule() {
-      const steps = TimeOfDay.Order.map((value) => TimeOfDay.label(value)).join(Director.Settings.CommaSpaceSeparator);
+      const steps = TimeOfDay.labels().join(Director.Settings.CommaSpaceSeparator);
       return `Time: the clock in CURRENT SCENE STATE moves only forward, and only when the player's text moves it (cause player) or the story takes time: travel, sleep, a long wait (cause story). When it moves, write the new day and time of day in <scene> and add <time cause="player|story">{short reason}</time>; otherwise keep both as they are. Times of day, in order: ${steps}. After Midnight comes Dawn of the next day. In <activities> write how many things in this turn take time (walking somewhere, eating, haggling, a fight); talk alone counts 0.`;
     },
   });

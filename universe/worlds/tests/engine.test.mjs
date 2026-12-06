@@ -62,12 +62,15 @@ import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
+import { TimeCause } from '../src/store/enums/TimeCause.mjs';
+import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 import { AuthorityLine } from './support/AuthorityLine.mjs';
 import { CampaignRuleText } from './support/CampaignRuleText.mjs';
+import { ClockPromptText } from './support/ClockPromptText.mjs';
 import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 import { NarratorMessageShape } from './support/NarratorMessageShape.mjs';
 
@@ -6493,10 +6496,10 @@ const SCENE_WANTS_SUITE = Object.freeze({
     '- collette: Wants Frost to notice her.',
   ]),
   ExpectedPreferenceLines: Object.freeze(['- collette: Kinks: rope | Likes: candlelight']),
-  FirstSceneRuleNumber: 11,
-  PlayerAgencyNumber: 14,
-  PlayerAgencyNumberWithoutScene: 11,
-  ForcedNumber: 15,
+  FirstSceneRuleNumber: 12,
+  PlayerAgencyNumber: 15,
+  PlayerAgencyNumberWithoutScene: 12,
+  ForcedNumber: 16,
   PlayerAgencyStart: 'Player agency boundary:',
   ForcedStart: 'Forced encounter disposition:',
   BudgetWantLines: Object.freeze([
@@ -6578,6 +6581,47 @@ function hasNumberedRule(systemText, ruleNumber, ruleStart) {
   return systemText.split(Director.Settings.LineSeparator).some((line) => line.startsWith(`${ruleNumber}. ${ruleStart}`));
 }
 
+const DIRECTOR_CLOCK_SUITE = Object.freeze({
+  LineBreak: '\n',
+  EnsembleRuleNumber: 11,
+  DayOne: 1,
+  DayThree: 3,
+  EveningClock: Object.freeze({ day: 1, timeLabel: TimeOfDay.label(TimeOfDay.Evening) }),
+  AfternoonClock: Object.freeze({ day: 1, timeLabel: TimeOfDay.label(TimeOfDay.Afternoon) }),
+  EveningDayTwoClock: Object.freeze({ day: 2, timeLabel: TimeOfDay.label(TimeOfDay.Evening) }),
+  MidnightDayTwoClock: Object.freeze({ day: 2, timeLabel: TimeOfDay.label(TimeOfDay.Midnight) }),
+  NightScene: '<scene changed="no">Oak Bedroom | day 1 | Night | private</scene>',
+  SpacedEveningScene: '<scene changed="no">Oak Bedroom | day 1 |  evening  | private</scene>',
+  ClockTextScene: '<scene changed="no">Oak Bedroom | day 1 | 3pm | private</scene>',
+  TwilightScene: '<scene changed="no">Oak Bedroom | day 1 | Twilight | private</scene>',
+  NoTimeScene: '<scene changed="no">Oak Bedroom | day 2</scene>',
+  MorningScene: '<scene changed="no">Oak Bedroom | day 1 | Morning | private</scene>',
+  EveningScene: '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
+  NoDayScene: '<scene changed="no">Oak Bedroom |  | Night | private</scene>',
+  DawnDayThreeScene: '<scene changed="no">Oak Bedroom | day 3 | Dawn | private</scene>',
+  PlayerTime: '<time cause="player">They wait for nightfall.</time>',
+  StoryTime: '<time cause="story">The watch changes.</time>',
+  UnknownCauseTime: '<time cause="magic">A spell passes the hours.</time>',
+  PlayerReason: 'They wait for nightfall.',
+  StoryReason: 'The watch changes.',
+  ZeroActivities: '<activities>0</activities>',
+  OneActivity: '<activities>1</activities>',
+  ThreeActivities: '<activities>3</activities>',
+  SpacedThreeActivities: '<activities> 3 </activities>',
+  NegativeActivities: '<activities>-2</activities>',
+  WordActivities: '<activities>two</activities>',
+  FractionActivities: '<activities>1.5</activities>',
+  NoActivityCount: 0,
+  OneActivityCount: 1,
+  ThreeActivityCount: 3,
+  UntaggedReply: 'The Director forgot every tag.',
+  NoExtraLines: Object.freeze([]),
+  PresentSlugs: Object.freeze(['frost', 'lize']),
+  Directive: 'Let the evening pass.',
+  Narration: 'The candles burn low.',
+  PlayerText: 'We settle in and wait.',
+});
+
 describe('Director tagged parsing, styles, modes, and budgeted recent turns', () => {
   /**
    * @param {string} replyText
@@ -6620,6 +6664,26 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
       if (ownedFixture) {
         store.close();
       }
+    }
+  }
+
+  /**
+   * @param {ReadonlyArray<string>} replyLines
+   * @param {{day: number, timeLabel: string}} preClock
+   * @param {string} mode
+   * @returns {Promise<{result: object, calls: Array<object>}>}
+   * @throws {Error}
+   */
+  async function runClockDirector(replyLines, preClock, mode) {
+    const fixture = createWorldFixture();
+    try {
+      return await runDirectorWithReply(replyLines.join(DIRECTOR_CLOCK_SUITE.LineBreak), {
+        fixture,
+        preState: { ...fixture.campaign.sceneState, ...preClock },
+        mode,
+      });
+    } finally {
+      fixture.store.close();
     }
   }
 
@@ -7262,6 +7326,223 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
         );
       }
     }
+  });
+
+  it('reports a later clock with a player or a story cause and keeps the pre clock in the next state', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const { result: playerResult } = await runClockDirector(
+      [suite.NightScene, suite.PlayerTime],
+      suite.EveningClock,
+      TurnMode.Normal,
+    );
+    assert.deepEqual(playerResult.plan.clockReport, {
+      day: suite.DayOne,
+      timeOfDay: TimeOfDay.Night,
+      cause: TimeCause.Player,
+      reason: suite.PlayerReason,
+    });
+    assert.equal(playerResult.nextState.day, suite.DayOne);
+    assert.equal(playerResult.nextState.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+    const { result: storyResult } = await runClockDirector(
+      [suite.NightScene, suite.StoryTime],
+      suite.EveningClock,
+      TurnMode.Normal,
+    );
+    assert.deepEqual(storyResult.plan.clockReport, {
+      day: suite.DayOne,
+      timeOfDay: TimeOfDay.Night,
+      cause: TimeCause.Story,
+      reason: suite.StoryReason,
+    });
+  });
+
+  it('accepts a time of day written in another case with spaces', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const { result } = await runClockDirector(
+      [suite.SpacedEveningScene, suite.StoryTime],
+      suite.AfternoonClock,
+      TurnMode.Normal,
+    );
+    assert.deepEqual(result.plan.clockReport, {
+      day: suite.DayOne,
+      timeOfDay: TimeOfDay.Evening,
+      cause: TimeCause.Story,
+      reason: suite.StoryReason,
+    });
+  });
+
+  it('ignores a clock move without a time tag, a known cause, a known time or a later clock', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const replies = [
+      [suite.NightScene],
+      [suite.NightScene, suite.UnknownCauseTime],
+      [suite.ClockTextScene, suite.PlayerTime],
+      [suite.TwilightScene, suite.PlayerTime],
+      [suite.NoTimeScene, suite.PlayerTime],
+      [suite.MorningScene, suite.PlayerTime],
+      [suite.EveningScene, suite.PlayerTime],
+    ];
+    for (const replyLines of replies) {
+      const { result } = await runClockDirector(replyLines, suite.EveningClock, TurnMode.Normal);
+      assert.equal(result.plan.clockReport, null);
+      assert.equal(result.nextState.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+    }
+  });
+
+  it('ignores a later time of day on an earlier day', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const { result } = await runClockDirector(
+      [suite.NightScene, suite.PlayerTime],
+      suite.EveningDayTwoClock,
+      TurnMode.Normal,
+    );
+    assert.equal(result.plan.clockReport, null);
+  });
+
+  it('keeps the current day when the day part is empty', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const { result } = await runClockDirector(
+      [suite.NoDayScene, suite.PlayerTime],
+      suite.EveningClock,
+      TurnMode.Normal,
+    );
+    assert.deepEqual(result.plan.clockReport, {
+      day: suite.DayOne,
+      timeOfDay: TimeOfDay.Night,
+      cause: TimeCause.Player,
+      reason: suite.PlayerReason,
+    });
+  });
+
+  it('moves from Midnight of one day to Dawn of the next', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const { result } = await runClockDirector(
+      [suite.DawnDayThreeScene, suite.StoryTime],
+      suite.MidnightDayTwoClock,
+      TurnMode.Normal,
+    );
+    assert.deepEqual(result.plan.clockReport, {
+      day: suite.DayThree,
+      timeOfDay: TimeOfDay.Dawn,
+      cause: TimeCause.Story,
+      reason: suite.StoryReason,
+    });
+  });
+
+  it('counts the activities of a turn', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const cases = [
+      { lines: [suite.NightScene, suite.ZeroActivities], count: suite.NoActivityCount },
+      { lines: [suite.NightScene, suite.OneActivity], count: suite.OneActivityCount },
+      { lines: [suite.NightScene, suite.ThreeActivities], count: suite.ThreeActivityCount },
+      { lines: [suite.NightScene, suite.SpacedThreeActivities], count: suite.ThreeActivityCount },
+      { lines: [suite.NightScene], count: suite.NoActivityCount },
+      { lines: [suite.NightScene, suite.NegativeActivities], count: suite.NoActivityCount },
+      { lines: [suite.NightScene, suite.WordActivities], count: suite.NoActivityCount },
+      { lines: [suite.NightScene, suite.FractionActivities], count: suite.NoActivityCount },
+    ];
+    for (const { lines, count } of cases) {
+      const { result } = await runClockDirector(lines, suite.EveningClock, TurnMode.Normal);
+      assert.equal(result.plan.activityCount, count);
+    }
+  });
+
+  it('reports its own activity count on a narration turn, a reply without tags included', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const cases = [
+      { lines: [suite.NightScene, suite.ZeroActivities], count: suite.NoActivityCount },
+      { lines: [suite.NightScene], count: suite.NoActivityCount },
+      { lines: [suite.NightScene, suite.ThreeActivities], count: suite.ThreeActivityCount },
+    ];
+    for (const { lines, count } of cases) {
+      const { result } = await runClockDirector(lines, suite.EveningClock, TurnMode.Narrator);
+      assert.equal(result.plan.activityCount, count);
+    }
+    const { result: untaggedNarration } = await runClockDirector(
+      [suite.UntaggedReply],
+      suite.EveningClock,
+      TurnMode.Narrator,
+    );
+    assert.equal(untaggedNarration.plan.activityCount, suite.NoActivityCount);
+    assert.equal(untaggedNarration.plan.directorMissed, true);
+    assert.equal(untaggedNarration.plan.clockReport, null);
+  });
+
+  it('puts the time rule and the clock format lines in the Ensemble prompt once each', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const { calls } = await runClockDirector([suite.NightScene], suite.EveningClock, TurnMode.Normal);
+    const [directorCall] = calls;
+    const [systemMessage] = directorCall.payload.messages;
+    assert.equal(ClockPromptText.hasOnce(systemMessage.content, suite.EnsembleRuleNumber), true);
+  });
+});
+
+describe('Director clock report through TurnEngine', () => {
+  /**
+   * @param {ReadonlyArray<string>} extraLines
+   * @returns {Promise<{result: object, campaignState: object}>}
+   * @throws {Error}
+   */
+  async function runClockTurn(extraLines) {
+    const fixture = createWorldFixture();
+    const { store, campaign } = fixture;
+    try {
+      const directorText = [
+        buildTaggedDirectorPlan({
+          timeLabel: TimeOfDay.label(TimeOfDay.Night),
+          presentSlugs: DIRECTOR_CLOCK_SUITE.PresentSlugs,
+          pacing: Director.Settings.Pacing.NarratorOnly,
+          narratorDirective: DIRECTOR_CLOCK_SUITE.Directive,
+        }),
+        ...extraLines,
+      ].join(DIRECTOR_CLOCK_SUITE.LineBreak);
+      const { client } = createScriptedClient([
+        { text: directorText },
+        buildNarratorStreamEntry(DIRECTOR_CLOCK_SUITE.Narration),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: DIRECTOR_CLOCK_SUITE.PlayerText,
+        mode: TurnMode.Normal,
+      });
+      return { result, campaignState: store.getCampaign(campaign.id).sceneState };
+    } finally {
+      store.close();
+    }
+  }
+
+  it('stores a reported later clock in the campaign scene state and both turn snapshots', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const { result, campaignState } = await runClockTurn([suite.StoryTime]);
+    assert.deepEqual(result.plan.clockReport, {
+      day: suite.DayOne,
+      timeOfDay: TimeOfDay.Night,
+      cause: TimeCause.Story,
+      reason: suite.StoryReason,
+    });
+    assert.equal(result.sceneState.day, suite.DayOne);
+    const night = TimeOfDay.label(TimeOfDay.Night);
+    assert.equal(result.sceneState.timeLabel, night);
+    assert.equal(campaignState.timeLabel, night);
+    assert.equal(result.userTurn.sceneStateAfter.timeLabel, night);
+    assert.equal(result.assistantTurn.sceneStateAfter.timeLabel, night);
+    assert.equal(result.userTurn.sceneStateBefore.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+  });
+
+  it('keeps the clock when the Director moves it without a time tag', async () => {
+    const suite = DIRECTOR_CLOCK_SUITE;
+    const { result, campaignState } = await runClockTurn(suite.NoExtraLines);
+    assert.equal(result.plan.clockReport, null);
+    const evening = TimeOfDay.label(TimeOfDay.Evening);
+    assert.equal(result.sceneState.timeLabel, evening);
+    assert.equal(campaignState.timeLabel, evening);
+    assert.equal(result.assistantTurn.sceneStateAfter.timeLabel, evening);
   });
 });
 

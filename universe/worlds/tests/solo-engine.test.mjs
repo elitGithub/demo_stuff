@@ -30,11 +30,14 @@ import { RuleStage } from '../src/store/enums/RuleStage.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
+import { TimeCause } from '../src/store/enums/TimeCause.mjs';
+import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AuthorityLine } from './support/AuthorityLine.mjs';
 import { CampaignRuleText } from './support/CampaignRuleText.mjs';
+import { ClockPromptText } from './support/ClockPromptText.mjs';
 import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 import { NarratorMessageShape } from './support/NarratorMessageShape.mjs';
 
@@ -359,8 +362,8 @@ const Fixture = Object.freeze({
   ForcedRulePrefix: 'Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it:',
   NarratorForcedRulePrefix: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward',
   PlayerAgencyMarker: 'Player boundary (strict): Never write speech',
-  EnsemblePlayerAgencyRulePrefix: '11. Player agency boundary:',
-  EnsembleForcedRulePrefix: '12. Forced encounter disposition:',
+  EnsemblePlayerAgencyRulePrefix: '12. Player agency boundary:',
+  EnsembleForcedRulePrefix: '13. Forced encounter disposition:',
   SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
   SoloNarratorCanonRule: `6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.`,
   SoloNarratorAgencyRule: 'Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for the player character. Never make the player character, "you", a pronoun referring to the player character, or a part of the player character\'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by the player character. Only exception: a brief involuntary body state the scene forces on the player character (sweat, hard breathing, a racing heartbeat).',
@@ -4332,9 +4335,9 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectorPlayerLabelFallback: 'the player character',
     NarratorPlayerLabelFallback: 'the player character',
     DirectorRuleNinePrefix: '9. Player agency boundary:',
-    DirectorRuleElevenPrefix: '11. Player agency boundary:',
-    DirectorRuleTenPrefix: '10. Forced encounter disposition:',
-    DirectorRuleTenPrefixAny: '\n10. ',
+    DirectorRuleTwelvePrefix: '12. Player agency boundary:',
+    DirectorRuleElevenPrefix: '11. Forced encounter disposition:',
+    DirectorRuleElevenPrefixAny: '\n11. ',
     DirectorPerceptionBanRowan: 'Player agency boundary: Never direct the Narrator to write Rowan (the player character)\'s words, actions, choices, reactions, or thoughts, and never frame <situation>, <encounter>, or <narrator> through Rowan (the player character)\'s gaze or perception (never write "Rowan (the player character) notices/observes/spots" or "caught Rowan (the player character)\'s eye"). Describe only what exists in the environment and what NPCs do or say; treat the player\'s contribution as established canon without repeating or rephrasing it, and leave the next player choice open.',
     DirectorPerceptionBanFallback: 'Player agency boundary: Never direct the Narrator to write the player character\'s words, actions, choices, reactions, or thoughts, and never frame <situation>, <encounter>, or <narrator> through the player character\'s gaze or perception (never write "the player character notices/observes/spots" or "caught the player character\'s eye"). Describe only what exists in the environment and what NPCs do or say; treat the player\'s contribution as established canon without repeating or rephrasing it, and leave the next player choice open.',
     DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive naming how active NPCs verbally and physically engage with the scene (what they say, ask, or push on—never finished prose). NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
@@ -4429,7 +4432,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorNarratorTemplateSolo), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.OldNarratorTemplateFragment), false);
-      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleTenPrefixAny), false);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleElevenPrefixAny), false);
 
       await Director.planTurn(buildSoloPlanTurnOptions(
         {
@@ -4446,7 +4449,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       ));
       const namedWithForcedSystem = calls[1].payload.messages[0].content;
       assert.equal(namedWithForcedSystem.includes(AGENCY_SUITE.DirectorRuleNinePrefix), true);
-      assert.equal(namedWithForcedSystem.includes(AGENCY_SUITE.DirectorRuleTenPrefix), true);
+      assert.equal(namedWithForcedSystem.includes(AGENCY_SUITE.DirectorRuleElevenPrefix), true);
       assert.equal(namedWithForcedSystem.includes(Fixture.ForcedRelationAttracted), true);
 
       const noPlayerCampaign = {
@@ -4484,7 +4487,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         client: ensembleClient,
       }));
       const ensembleNamedSystem = ensembleCalls[0].payload.messages[0].content;
-      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleElevenPrefix), true);
+      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleTwelvePrefix), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorPerceptionBanRowan), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
@@ -4502,7 +4505,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         },
       ));
       const ensembleUnnamedSystem = ensembleCalls[1].payload.messages[0].content;
-      assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorRuleElevenPrefix), true);
+      assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorRuleTwelvePrefix), true);
       assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorPerceptionBanFallback), true);
       assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(ensembleUnnamedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
@@ -4891,5 +4894,67 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     } finally {
       ensembleWorld.store.close();
     }
+  });
+});
+
+describe('Solo Director clock report', () => {
+  const SOLO_CLOCK_SUITE = Object.freeze({
+    NoonScene: `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | Noon | ${SceneType.Public}</scene>`,
+    PlayerTime: '<time cause="player">They wait at the gate until noon.</time>',
+    PlayerReason: 'They wait at the gate until noon.',
+    TwoActivities: '<activities>2</activities>',
+    TwoActivityCount: 2,
+    DayOne: 1,
+    SoloRuleNumber: 10,
+  });
+
+  /**
+   * @param {ReadonlyArray<string>} replyLines
+   * @returns {Promise<{result: object, calls: Array<object>}>}
+   * @throws {Error}
+   */
+  async function runSoloClockDirector(replyLines) {
+    const soloWorld = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: replyLines.join(Fixture.LineSeparator) }],
+        soloWorld.store,
+      );
+      const result = await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: soloWorld.campaign,
+        player: soloWorld.player,
+        client,
+      }));
+      return { result, calls };
+    } finally {
+      soloWorld.store.close();
+    }
+  }
+
+  it('reports a later clock with a cause and counts activities on the Solo Director', async () => {
+    const suite = SOLO_CLOCK_SUITE;
+    const { result } = await runSoloClockDirector([suite.NoonScene, suite.PlayerTime, suite.TwoActivities]);
+    assert.deepEqual(result.plan.clockReport, {
+      day: suite.DayOne,
+      timeOfDay: TimeOfDay.Noon,
+      cause: TimeCause.Player,
+      reason: suite.PlayerReason,
+    });
+    assert.equal(result.plan.activityCount, suite.TwoActivityCount);
+    assert.equal(result.nextState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+  });
+
+  it('ignores a Solo clock move without a time tag', async () => {
+    const suite = SOLO_CLOCK_SUITE;
+    const { result } = await runSoloClockDirector([suite.NoonScene]);
+    assert.equal(result.plan.clockReport, null);
+  });
+
+  it('puts the time rule and the clock format lines in the Solo prompt once each', async () => {
+    const suite = SOLO_CLOCK_SUITE;
+    const { calls } = await runSoloClockDirector([suite.NoonScene]);
+    const [directorCall] = calls;
+    const [systemMessage] = directorCall.payload.messages;
+    assert.equal(ClockPromptText.hasOnce(systemMessage.content, suite.SoloRuleNumber), true);
   });
 });

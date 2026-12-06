@@ -4,8 +4,11 @@ import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { TimeCause } from '../store/enums/TimeCause.mjs';
+import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
+import { Clock } from './Clock.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
@@ -35,6 +38,8 @@ export class Director {
     NpcLeave: 'npc_leave',
     NpcStay: 'npc_stay',
     NpcReturn: 'npc_return',
+    Time: 'time',
+    Activities: 'activities',
   });
 
   static #AttrNames = Object.freeze({
@@ -54,6 +59,7 @@ export class Director {
     Role: 'role',
     Demeanor: 'demeanor',
     Status: 'status',
+    Cause: 'cause',
   });
 
   static #PacingModes = Object.freeze({
@@ -91,6 +97,8 @@ export class Director {
       Director.#TagNames.Narrator,
       Director.#TagNames.Direction,
       Director.#TagNames.Style,
+      Director.#TagNames.Time,
+      Director.#TagNames.Activities,
     ]),
     SoloRecognisedTags: Object.freeze([
       Director.#TagNames.Scene,
@@ -105,6 +113,8 @@ export class Director {
       Director.#TagNames.NpcLeave,
       Director.#TagNames.NpcStay,
       Director.#TagNames.NpcReturn,
+      Director.#TagNames.Time,
+      Director.#TagNames.Activities,
     ]),
     Attr: Director.#AttrNames,
     Pacing: Object.freeze({
@@ -135,6 +145,12 @@ export class Director {
       Absent: 'absent',
     }),
     ReactingPlayer: 'player',
+    ClockFormatLines: Object.freeze([
+      '<scene changed="yes|no">{place} | day {n} | {time of day} | public|private</scene>',
+      '<time cause="player|story">{short reason, only when the clock moves}</time>',
+      '<activities>{n}</activities>',
+    ]),
+    NoActivities: 0,
     ForbiddenKeys: Object.freeze(['__proto__', 'constructor', 'prototype']),
     HistoryMaxTurns: 8,
     GlossaryHaystackTurns: 4,
@@ -201,6 +217,21 @@ export class Director {
      */
     get DayValuePattern() {
       return /^(?:day\s+)?(\d+)$/i;
+    },
+
+    /**
+     * @returns {RegExp}
+     */
+    get ActivityCountPattern() {
+      return /^\d+$/;
+    },
+
+    /**
+     * @returns {string}
+     */
+    get TimeRule() {
+      const steps = TimeOfDay.Order.map((value) => TimeOfDay.label(value)).join(Director.Settings.CommaSpaceSeparator);
+      return `Time: the clock in CURRENT SCENE STATE moves only forward, and only when the player's text moves it (cause player) or the story takes time: travel, sleep, a long wait (cause story). When it moves, write the new day and time of day in <scene> and add <time cause="player|story">{short reason}</time>; otherwise keep both as they are. Times of day, in order: ${steps}. After Midnight comes Dawn of the next day. In <activities> write how many things in this turn take time (walking somewhere, eating, haggling, a fight); talk alone counts 0.`;
     },
   });
 
@@ -556,6 +587,7 @@ export class Director {
         '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive naming how active NPCs verbally and physically engage with the scene (what they say, ask, or push on—never finished prose). NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
         '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
         `9. ${playerAgencyRule}`,
+        `10. ${settings.TimeRule}`,
       ];
       if (forcedRelation.length > 0) {
         soloStrictRules.push(
@@ -576,7 +608,7 @@ export class Director {
         ...styleLines,
         '',
         'Required tagged output format:',
-        '<scene changed="yes|no">{place} | day {n} | {time label} | public|private</scene>',
+        ...settings.ClockFormatLines,
         '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
         '<input>player|narrator</input>',
         '<encounter accepted="yes|no">{brief}</encounter>',
@@ -785,6 +817,7 @@ export class Director {
         '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
         '9. When <scene changed="yes">, reset walk-ons unless explicitly carried over in <walkons enter="..."/>.',
         `10. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
+        `11. ${settings.TimeRule}`,
       ];
       /**
        * @param {boolean} withSceneWantRules
@@ -816,7 +849,7 @@ export class Director {
           ...styleLines,
           '',
           'Required tagged output format:',
-          '<scene changed="yes|no">{place} | day {n} | {time label} | public|private</scene>',
+          ...settings.ClockFormatLines,
           '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
           '<input>player|narrator</input>',
           '<present>{slug}, {slug}</present>',
@@ -986,8 +1019,6 @@ export class Director {
 
     let sceneChanged = false;
     let sceneNumber = preState.sceneNumber;
-    let day = preState.day;
-    let timeLabel = preState.timeLabel;
     let location = preState.location;
     let sceneType = preState.sceneType;
     let situation = settings.EmptyText;
@@ -1011,6 +1042,8 @@ export class Director {
     const npcLeaves = [];
     const npcStayHandles = [];
     const npcReturns = [];
+    let clockReport = null;
+    let activityCount = settings.NoActivities;
 
     if (directorMissed) {
       presentIds = [...preState.presentIds];
@@ -1049,6 +1082,8 @@ export class Director {
         }
       }
     } else {
+      let reportedDay = preState.day;
+      let reportedTime = null;
       const sceneTags = tagMap.get(settings.Tag.Scene);
       if (sceneTags.length > 0) {
         const sceneTag = sceneTags[0];
@@ -1064,19 +1099,39 @@ export class Director {
           const dayMatch = settings.DayValuePattern.exec(sceneParts[1]);
           if (dayMatch !== null) {
             const parsedDay = Number.parseInt(dayMatch[1], 10);
-            if (Number.isInteger(parsedDay) && parsedDay >= preState.day) {
-              day = parsedDay;
+            if (Number.isInteger(parsedDay)) {
+              reportedDay = parsedDay;
             }
           }
         }
-        if (sceneParts.length > 2 && sceneParts[2].length > 0) {
-          timeLabel = sceneParts[2];
+        if (sceneParts.length > 2) {
+          reportedTime = TimeOfDay.fromName(sceneParts[2]);
         }
         if (sceneParts.length > 3) {
           const lowerSceneType = sceneParts[3].toLowerCase();
           if (lowerSceneType === SceneType.Public || lowerSceneType === SceneType.Private) {
             sceneType = lowerSceneType;
           }
+        }
+      }
+
+      const [timeTag] = tagMap.get(settings.Tag.Time);
+      if (timeTag !== undefined && reportedTime !== null) {
+        const cause = TimeCause.fromName(Director.#readAttr(timeTag.attributes, settings.Attr.Cause));
+        const reportedClock = Object.freeze({ day: reportedDay, timeOfDay: reportedTime });
+        if (
+          cause !== null &&
+          Clock.compare(reportedClock, Clock.of(preState.day, preState.timeLabel)) > Clock.Settings.EqualComparison
+        ) {
+          clockReport = Object.freeze({ ...reportedClock, cause, reason: timeTag.body.trim() });
+        }
+      }
+
+      const [activityTag] = tagMap.get(settings.Tag.Activities);
+      if (activityTag !== undefined) {
+        const activityText = activityTag.body.trim();
+        if (settings.ActivityCountPattern.test(activityText)) {
+          activityCount = Number(activityText);
         }
       }
 
@@ -1510,8 +1565,6 @@ export class Director {
     const plan = Object.freeze({
       sceneChanged,
       location,
-      day,
-      timeLabel,
       sceneType,
       userInputKind,
       presentIds: Object.freeze([...presentIds]),
@@ -1528,6 +1581,8 @@ export class Director {
       responders: Object.freeze(responders),
       narratorDirective,
       directorMissed,
+      clockReport,
+      activityCount,
       style,
       npcAdds: Object.freeze(npcAdds),
       npcUpdates: Object.freeze(npcUpdates),
@@ -1538,8 +1593,8 @@ export class Director {
 
     const nextState = Object.freeze({
       sceneNumber,
-      day,
-      timeLabel,
+      day: preState.day,
+      timeLabel: preState.timeLabel,
       location,
       sceneType,
       presentIds: Object.freeze([...presentIds]),

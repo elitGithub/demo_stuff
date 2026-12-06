@@ -14,6 +14,7 @@ import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
 import { CharacterBrain } from './CharacterBrain.mjs';
+import { Clock } from './Clock.mjs';
 import { Director } from './Director.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { EncounterRoller } from './EncounterRoller.mjs';
@@ -1028,8 +1029,11 @@ export class TurnEngine {
       : campaign.sceneStyles[effectiveStyle];
     const narratorStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Narrator, effectiveStyle);
     const characterStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Character, effectiveStyle);
+    const nextClock = plan.clockReport === null ? Clock.of(preState.day, preState.timeLabel) : plan.clockReport;
     const nextState = Object.freeze({
       ...planResult.nextState,
+      day: nextClock.day,
+      timeLabel: Clock.timeLabel(nextClock),
       style: effectiveStyle,
       pinnedStyle: carriedPin,
     });

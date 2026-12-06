@@ -1741,3 +1741,147 @@ describe('ModelCatalog.contextLength', () => {
     assert.equal(mutatingFake.catalog.contextLength('ok/dropped'), null);
   });
 });
+
+const CAMPAIGN_AVAILABILITY_SUITE = Object.freeze({
+  CampaignAId: 'camp-a',
+  CampaignBId: 'camp-b',
+  MockCampaignId: 'camp-no-getter',
+  GlobalDirector: 'global/dir',
+  CampaignADirector: 'dead/dir',
+  CampaignBDirector: 'ok/dir',
+  UncheckedComposer: 'flaky/comp',
+  ZeroCalls: 0,
+  OneCall: 1,
+  EmptyCharacters: Object.freeze([]),
+  EmptyOverrides: Object.freeze([]),
+});
+
+describe('ModelAvailabilityService per-campaign scoping', () => {
+  it('checks slot changes against storedModels and scopes blockingMessage per campaign with mock fallback', async () => {
+    const suite = CAMPAIGN_AVAILABILITY_SUITE;
+    const fake = createFakeModelCatalog({
+      modelIds: [
+        suite.GlobalDirector,
+        suite.CampaignADirector,
+        suite.CampaignBDirector,
+        suite.UncheckedComposer,
+      ],
+      answerProvider: (modelId) => {
+        if (modelId === suite.CampaignADirector) {
+          return endpointsResponse(suite.ZeroCalls);
+        }
+        return undefined;
+      },
+    });
+    await fake.catalog.listModels();
+
+    const campaigns = new Map([
+      [
+        suite.CampaignAId,
+        {
+          id: suite.CampaignAId,
+          models: {
+            director: suite.CampaignADirector,
+            composer: suite.CampaignBDirector,
+            main: suite.CampaignBDirector,
+            recurring: suite.CampaignBDirector,
+            scribe: suite.CampaignBDirector,
+            brainRound: suite.CampaignBDirector,
+          },
+        },
+      ],
+      [
+        suite.CampaignBId,
+        {
+          id: suite.CampaignBId,
+          models: {
+            director: suite.CampaignBDirector,
+            composer: suite.CampaignBDirector,
+            main: suite.CampaignBDirector,
+            recurring: suite.CampaignBDirector,
+            scribe: suite.CampaignBDirector,
+            brainRound: suite.CampaignBDirector,
+          },
+        },
+      ],
+    ]);
+    const store = {
+      /**
+       * @returns {{models: Record<string, string>}}
+       */
+      getSettings() {
+        return {
+          models: {
+            director: suite.GlobalDirector,
+            composer: suite.GlobalDirector,
+            main: suite.GlobalDirector,
+            recurring: suite.GlobalDirector,
+            scribe: suite.GlobalDirector,
+            brainRound: suite.GlobalDirector,
+          },
+        };
+      },
+      /**
+       * @param {string} campaignId
+       * @returns {object | null}
+       */
+      getCampaign(campaignId) {
+        return campaigns.get(campaignId) ?? null;
+      },
+    };
+    const scribeService = {
+      /**
+       * @returns {ReadonlyArray<object>}
+       */
+      listAllCharacters() {
+        return suite.EmptyCharacters;
+      },
+    };
+    const service = new ModelAvailabilityService({
+      modelCatalog: fake.catalog,
+      store,
+      scribeService,
+    });
+
+    const requestsBefore = fake.providerRequests.length;
+    const unchangedCampaignCheck = await service.checkSlotChanges(
+      { director: suite.CampaignADirector },
+      { storedModels: campaigns.get(suite.CampaignAId).models },
+    );
+    assert.equal(fake.providerRequests.length, requestsBefore);
+    assert.deepEqual(unchangedCampaignCheck.refusals, suite.EmptyOverrides);
+
+    const changedCampaignCheck = await service.checkSlotChanges(
+      { director: suite.GlobalDirector },
+      { storedModels: campaigns.get(suite.CampaignAId).models },
+    );
+    assert.equal(fake.providerRequests.length, requestsBefore + suite.OneCall);
+    assert.deepEqual(changedCampaignCheck.refusals, suite.EmptyOverrides);
+
+    const blockedA = service.blockingMessage(suite.CampaignAId);
+    assert.notEqual(blockedA, null);
+    assert.equal(blockedA.includes(suite.CampaignADirector), true);
+    assert.equal(service.blockingMessage(suite.CampaignBId), null);
+
+    const mockStoreWithoutGetCampaign = {
+      /**
+       * @returns {{models: Record<string, string>}}
+       */
+      getSettings() {
+        return {
+          models: {
+            director: suite.CampaignADirector,
+          },
+        };
+      },
+    };
+    const mockService = new ModelAvailabilityService({
+      modelCatalog: fake.catalog,
+      store: mockStoreWithoutGetCampaign,
+      scribeService,
+    });
+    const fallbackBlocked = mockService.blockingMessage(suite.MockCampaignId);
+    assert.notEqual(fallbackBlocked, null);
+    assert.equal(fallbackBlocked.includes(suite.CampaignADirector), true);
+  });
+});

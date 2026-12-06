@@ -1,3 +1,4 @@
+import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { ModelAvailability } from './ModelAvailability.mjs';
 import { ModelCatalog } from './ModelCatalog.mjs';
 
@@ -48,16 +49,23 @@ export class ModelAvailabilityService {
 
   /**
    * @param {Record<string, string>} nextModels
-   * @param {{signal?: AbortSignal | null}} [options]
+   * @param {{signal?: AbortSignal | null, storedModels?: Record<string, string> | null}} [options]
    * @returns {Promise<{refusals: string[], warnings: string[]}>}
    * @throws {Error}
    */
-  async checkSlotChanges(nextModels, { signal = null } = {}) {
-    const storedModels = this.#store.getSettings().models;
+  async checkSlotChanges(nextModels, { signal = null, storedModels = null } = {}) {
+    const settings = CampaignModelSettings.Settings;
+    const baselineModels = storedModels !== null ? storedModels : this.#store.getSettings().models;
     const changedSlots = ModelAvailabilityService.#Slots
-      .filter((slotName) => typeof nextModels[slotName] === 'string')
+      .filter((slotName) => typeof nextModels[slotName] === settings.TypeNames.String)
       .map((slotName) => ({ slotName, modelId: nextModels[slotName].trim() }))
-      .filter((entry) => entry.modelId.length > 0 && entry.modelId !== storedModels[entry.slotName].trim());
+      .filter((entry) => {
+        const storedValue = baselineModels[entry.slotName];
+        const baselineId = typeof storedValue === settings.TypeNames.String
+          ? storedValue.trim()
+          : ModelAvailabilityService.#Message.EmptyText;
+        return entry.modelId.length > settings.Zero && entry.modelId !== baselineId;
+      });
 
     const outcomes = await Promise.all(changedSlots.map(async (entry) => {
       if (!ModelCatalog.isValidModelId(entry.modelId)) {
@@ -111,11 +119,15 @@ export class ModelAvailabilityService {
    * @throws {RangeError}
    */
   blockingMessage(campaignId, { slots = ModelAvailabilityService.TurnSlots, includeOverrides = true } = {}) {
+    const settings = CampaignModelSettings.Settings;
     const parts = [];
-    const models = this.#store.getSettings().models;
+    const models = CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models;
     for (const slotName of slots) {
-      const modelId = models[slotName];
-      if (modelId.length > 0 && this.#modelCatalog.modelStatus(modelId) === ModelAvailability.Unserved) {
+      const rawModelId = models[slotName];
+      const modelId = typeof rawModelId === settings.TypeNames.String
+        ? rawModelId
+        : ModelAvailabilityService.#Message.EmptyText;
+      if (modelId.length > settings.Zero && this.#modelCatalog.modelStatus(modelId) === ModelAvailability.Unserved) {
         parts.push(
           `the ${slotName} slot uses ${modelId}, which no OpenRouter provider serves (checked ${this.#modelCatalog.modelCheckedAt(modelId)})`,
         );

@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
   campaign_type TEXT NOT NULL DEFAULT 'ensemble' CHECK (campaign_type IN ('ensemble', 'solo')),
   encounter_config_json TEXT NOT NULL DEFAULT '{}',
   time_roll_odds INTEGER NOT NULL DEFAULT 4 CHECK (time_roll_odds >= 0),
+  models_json TEXT NOT NULL DEFAULT '{}',
+  sampling_json TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

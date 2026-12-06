@@ -4,6 +4,7 @@ import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { StorySlice } from '../engine/StorySlice.mjs';
 import { WitnessFilter } from '../engine/WitnessFilter.mjs';
 import { AbortError } from '../store/AbortError.mjs';
+import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { CoverageReason } from '../store/enums/CoverageReason.mjs';
@@ -192,17 +193,18 @@ export class BrainRoundService {
       throw new ConflictError(messages.NobodyCovered);
     }
     const appSettings = this.#store.getSettings();
-    const model = this.#requireModel(campaignId, appSettings.models, settings.Slot.BrainRound, messages.BrainModelMissing);
+    const resolvedSettings = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, appSettings);
+    const model = this.#requireModel(campaignId, resolvedSettings.models, settings.Slot.BrainRound, messages.BrainModelMissing);
     const maxTurns = appSettings.brainRoundTurns;
     const needsScribe = chosen.some((item) => !item.firstRound);
     const scribeModel = needsScribe
-      ? this.#requireModel(campaignId, appSettings.models, settings.Slot.Scribe, messages.ScribeModelMissing)
-      : appSettings.models[settings.Slot.Scribe].trim();
+      ? this.#requireModel(campaignId, resolvedSettings.models, settings.Slot.Scribe, messages.ScribeModelMissing)
+      : resolvedSettings.models[settings.Slot.Scribe].trim();
     if (this.#store.getRunningBrainRound(campaignId) !== null) {
       throw new ConflictError(SqliteStore.Settings.BrainMessages.RoundRunning);
     }
-    const roundSampling = appSettings.sampling[settings.Slot.BrainRound];
-    const summarySampling = appSettings.sampling[settings.Slot.Scribe];
+    const roundSampling = resolvedSettings.sampling[settings.Slot.BrainRound];
+    const summarySampling = resolvedSettings.sampling[settings.Slot.Scribe];
     const newest = this.#store.listTurns(campaignId, { limit: settings.NewestTurnLimit }).items;
     return Object.freeze({
       model,
@@ -237,16 +239,18 @@ export class BrainRoundService {
    */
   status(campaignId) {
     const settings = BrainRoundService.Settings;
-    if (this.#store.getCampaign(campaignId) === null) {
+    const campaign = this.#store.getCampaign(campaignId);
+    if (campaign === null) {
       throw BrainRoundService.#notFoundError();
     }
+    const resolvedModels = campaign.models !== undefined ? campaign.models : this.#store.getSettings().models;
     const { pending, needsReview } = this.#store.countBrainWaiting(campaignId);
     return Object.freeze({
       covered: this.#store.loadBrainCoverage(campaignId).filter((item) => item.covered).length,
       pending,
       needsReview,
       running: this.#store.getRunningBrainRound(campaignId) !== null,
-      modelConfigured: this.#store.getSettings().models[settings.Slot.BrainRound].trim().length > settings.Count.None,
+      modelConfigured: resolvedModels[settings.Slot.BrainRound].trim().length > settings.Count.None,
       lastRound: this.#store.getLastBrainRound(campaignId),
     });
   }

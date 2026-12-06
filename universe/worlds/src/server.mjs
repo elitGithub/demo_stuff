@@ -17,6 +17,7 @@ import { PedantService } from './scribe/PedantService.mjs';
 import { ScribeService } from './scribe/ScribeService.mjs';
 import { TurnEngine } from './engine/TurnEngine.mjs';
 import { AbortError } from './store/AbortError.mjs';
+import { CampaignModelSettings } from './store/CampaignModelSettings.mjs';
 import { SqliteStore } from './store/SqliteStore.mjs';
 import { R2Transport } from './sync/R2Transport.mjs';
 import { WorldSync } from './sync/WorldSync.mjs';
@@ -133,10 +134,13 @@ export class WorldsServer {
        * @returns {string[]}
        */
       const configuredIdsProvider = () => {
-        const slotModels = Object.values(activeStore.getSettings().models).filter((slotModel) => {
-          return slotModel.length > 0;
-        });
-        return [...new Set([...slotModels, ...activeStore.listModelOverrides()])];
+        const slotModels = Object.values(activeStore.getSettings().models)
+          .map((slotModel) => slotModel.trim())
+          .filter((slotModel) => slotModel.length > CampaignModelSettings.Settings.Zero);
+        const campaignModels = typeof activeStore.listAllCampaignModels === CampaignModelSettings.Settings.TypeNames.Function
+          ? activeStore.listAllCampaignModels()
+          : [];
+        return [...new Set([...slotModels, ...campaignModels, ...activeStore.listModelOverrides()])];
       };
       const activeModelCatalog = modelCatalog ?? new ModelCatalog({
         cachePath: resolvedConfig.modelCachePath,

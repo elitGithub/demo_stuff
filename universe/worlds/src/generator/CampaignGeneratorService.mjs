@@ -5,6 +5,7 @@ import { TagReader } from '../engine/TagReader.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { AbortError } from '../store/AbortError.mjs';
+import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
@@ -1180,16 +1181,17 @@ export class CampaignGeneratorService {
     }
 
     const storeSettings = this.#store.getSettings();
+    const resolvedSettings = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings);
     const trimmedOverride = typeof modelOverride === 'string' ? modelOverride.trim() : settings.EmptyText;
-    const directorSlot = typeof storeSettings.models?.director === 'string'
-      ? storeSettings.models.director.trim()
+    const directorSlot = typeof resolvedSettings.models?.director === 'string'
+      ? resolvedSettings.models.director.trim()
       : settings.EmptyText;
-    const resolvedModel = trimmedOverride.length > 0 ? trimmedOverride : directorSlot;
-    if (resolvedModel.length === 0) {
+    const resolvedModel = trimmedOverride.length > CampaignModelSettings.Settings.Zero ? trimmedOverride : directorSlot;
+    if (resolvedModel.length === CampaignModelSettings.Settings.Zero) {
       throw new Error(settings.Messages.MissingDirectorModel);
     }
 
-    const directorSampling = storeSettings.sampling.director;
+    const directorSampling = resolvedSettings.sampling.director;
     this.#modelCatalog.contextLength(resolvedModel);
     const completion = await this.#client.complete({
       model: resolvedModel,

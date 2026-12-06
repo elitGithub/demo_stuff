@@ -215,6 +215,24 @@ const GeneratorFixture = Object.freeze({
   SamplingFirst: Object.freeze({ temperature: 0, minP: 0.05 }),
   SamplingSecond: Object.freeze({ temperature: 0.45, minP: null }),
   OkStatus: 200,
+  PerCampaignSuite: Object.freeze({
+    GlobalModel: 'gen/global-dir',
+    CampaignAModel: 'gen/camp-a-dir',
+    CampaignBModel: 'gen/camp-b-dir',
+    GlobalSampling: Object.freeze({ temperature: 0.3, minP: null }),
+    CampaignASampling: Object.freeze({ temperature: 0.12, minP: 0.04 }),
+    CampaignBSampling: Object.freeze({ temperature: 0.95, minP: 0.14 }),
+    CampaignATitle: 'Gen Campaign A',
+    CampaignBTitle: 'Gen Campaign B',
+    MockCampaignId: 'mock-gen-camp',
+    Two: 2,
+    Four: 4,
+    Scenario: Object.freeze({
+      title: 'Gen Campaign A',
+      premise: 'Below the brass dikes, salvagers dredge star-iron.',
+      styleNotes: 'Focus on salvage laws and sea monsters.',
+    }),
+  }),
 });
 
 /**
@@ -780,5 +798,84 @@ describe('CampaignGeneratorService', () => {
     assert.equal(calls.length, GeneratorFixture.Two);
     assert.equal(calls[GeneratorFixture.One].payload.temperature, GeneratorFixture.SamplingSecond.temperature);
     assert.equal(Object.hasOwn(calls[GeneratorFixture.One].payload, GeneratorFixture.MinPKey), false);
+  });
+
+  it('uses global director settings when campaignId is null and isolated campaign settings per campaign', async () => {
+    const perSuite = GeneratorFixture.PerCampaignSuite;
+    const { store, calls, service } = createHarness([
+      GeneratorFixture.ScenarioXml,
+      GeneratorFixture.GlossaryXml,
+      GeneratorFixture.GlossaryXml,
+      GeneratorFixture.GlossaryXml,
+    ]);
+
+    store.updateSettings({
+      models: { director: perSuite.GlobalModel },
+      sampling: { director: perSuite.GlobalSampling },
+    });
+    const campA = store.createCampaign({
+      title: perSuite.CampaignATitle,
+      models: { director: perSuite.CampaignAModel },
+      sampling: { director: perSuite.CampaignASampling },
+    });
+    const campB = store.createCampaign({
+      title: perSuite.CampaignBTitle,
+      models: { director: perSuite.CampaignBModel },
+      sampling: { director: perSuite.CampaignBSampling },
+    });
+
+    await service.generateScenario({ plotIdea: GeneratorFixture.PlotIdea });
+    assert.equal(calls[GeneratorFixture.Zero].payload.model, perSuite.GlobalModel);
+    assert.equal(calls[GeneratorFixture.Zero].payload.temperature, perSuite.GlobalSampling.temperature);
+
+    await service.generateGlossary({ campaignId: campA.id, scenario: perSuite.Scenario });
+    assert.equal(calls[GeneratorFixture.One].payload.model, perSuite.CampaignAModel);
+    assert.equal(calls[GeneratorFixture.One].payload.temperature, perSuite.CampaignASampling.temperature);
+    assert.equal(calls[GeneratorFixture.One].payload.min_p, perSuite.CampaignASampling.minP);
+
+    await service.generateGlossary({ campaignId: campB.id, scenario: perSuite.Scenario });
+    assert.equal(calls[perSuite.Two].payload.model, perSuite.CampaignBModel);
+    assert.equal(calls[perSuite.Two].payload.temperature, perSuite.CampaignBSampling.temperature);
+    assert.equal(calls[perSuite.Two].payload.min_p, perSuite.CampaignBSampling.minP);
+
+    const mockCalls = [];
+    const mockStoreWithoutGetCampaign = {
+      /**
+       * @returns {{models: {director: string}, sampling: {director: {temperature: number, minP: null}}, replyReserve: number}}
+       */
+      getSettings() {
+        return {
+          models: { director: perSuite.GlobalModel },
+          sampling: { director: perSuite.GlobalSampling },
+          replyReserve: GeneratorFixture.Four * GeneratorFixture.WeightHundred,
+        };
+      },
+      /**
+       * @returns {number | null}
+       */
+      lowestCharsPerToken() {
+        return null;
+      },
+    };
+    const mockService = new CampaignGeneratorService({
+      store: mockStoreWithoutGetCampaign,
+      client: {
+        /**
+         * @param {object} options
+         * @returns {Promise<{text: string}>}
+         */
+        async complete(options) {
+          mockCalls.push(options);
+          return { text: GeneratorFixture.GlossaryXml };
+        },
+      },
+      modelCatalog: createFakeModelCatalog().catalog,
+    });
+    await mockService.generateGlossary({
+      campaignId: perSuite.MockCampaignId,
+      scenario: perSuite.Scenario,
+    });
+    assert.equal(mockCalls.length, GeneratorFixture.One);
+    assert.equal(mockCalls[GeneratorFixture.Zero].model, perSuite.GlobalModel);
   });
 });

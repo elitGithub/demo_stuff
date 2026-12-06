@@ -6,6 +6,7 @@ import { after, describe, it } from 'node:test';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
 import { RetryPolicy } from '../src/openrouter/RetryPolicy.mjs';
+import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 
@@ -2552,5 +2553,71 @@ describe('OpenRouterClient sampling parameters', () => {
       assert.equal(capturedPayloads[suite.ZeroIndex].min_p, sentMinP);
       assert.equal(capturedPayloads[suite.SecondIndex].min_p, sentMinP);
     }
+  });
+});
+
+const MODEL_SETTINGS_RESOLVE_SUITE = Object.freeze({
+  CampaignId: 'camp-mock',
+  GlobalDirector: 'global/dir',
+  CampaignDirector: 'campaign/dir',
+  GlobalTemp: 0.3,
+  CampaignTemp: 0.75,
+  CampaignMinP: 0.08,
+  NullCampaignId: null,
+});
+
+describe('CampaignModelSettings resolution and mock safety', () => {
+  it('resolves campaign models and sampling when present and falls back cleanly for null or mock stores', () => {
+    const suite = MODEL_SETTINGS_RESOLVE_SUITE;
+    const globalSettings = {
+      models: {
+        ...CampaignModelSettings.emptyModels(),
+        director: suite.GlobalDirector,
+      },
+      sampling: CampaignModelSettings.normalizeSampling({
+        director: { temperature: suite.GlobalTemp, minP: null },
+      }),
+    };
+    const mockWithoutGetCampaign = {
+      /**
+       * @returns {{models: Record<string, string>, sampling: Record<string, {temperature: number | null, minP: number | null}>}}
+       */
+      getSettings() {
+        return globalSettings;
+      },
+    };
+    const resolvedMock = CampaignModelSettings.resolveForCampaign(mockWithoutGetCampaign, suite.CampaignId);
+    assert.equal(resolvedMock.models.director, suite.GlobalDirector);
+    assert.equal(resolvedMock.sampling.director.temperature, suite.GlobalTemp);
+
+    const campaignStore = {
+      /**
+       * @returns {{models: Record<string, string>, sampling: Record<string, {temperature: number | null, minP: number | null}>}}
+       */
+      getSettings() {
+        return globalSettings;
+      },
+      /**
+       * @returns {object}
+       */
+      getCampaign() {
+        return {
+          id: suite.CampaignId,
+          models: {
+            ...CampaignModelSettings.emptyModels(),
+            director: suite.CampaignDirector,
+          },
+          sampling: CampaignModelSettings.normalizeSampling({
+            director: { temperature: suite.CampaignTemp, minP: suite.CampaignMinP },
+          }),
+        };
+      },
+    };
+    const resolvedNull = CampaignModelSettings.resolveForCampaign(campaignStore, suite.NullCampaignId);
+    assert.equal(resolvedNull.models.director, suite.GlobalDirector);
+    const resolvedCampaign = CampaignModelSettings.resolveForCampaign(campaignStore, suite.CampaignId);
+    assert.equal(resolvedCampaign.models.director, suite.CampaignDirector);
+    assert.equal(resolvedCampaign.sampling.director.temperature, suite.CampaignTemp);
+    assert.equal(resolvedCampaign.sampling.director.minP, suite.CampaignMinP);
   });
 });

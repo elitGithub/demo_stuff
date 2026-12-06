@@ -3882,8 +3882,8 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
     });
     const ensembleWorld = createEnsembleWorld();
     try {
-      soloWorld.store.updateSettings({
-        pedantEnabled: false,
+      soloWorld.store.updateSettings({ pedantEnabled: false });
+      soloWorld.store.updateCampaign(soloWorld.campaign.id, {
         models: {
           director: Fixture.ModelDirector,
           composer: Fixture.ModelComposer,
@@ -3892,8 +3892,8 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
           scribe: Fixture.EmptyText,
         },
       });
-      ensembleWorld.store.updateSettings({
-        pedantEnabled: false,
+      ensembleWorld.store.updateSettings({ pedantEnabled: false });
+      ensembleWorld.store.updateCampaign(ensembleWorld.campaign.id, {
         models: {
           director: Fixture.ModelDirector,
           composer: Fixture.ModelComposer,
@@ -4828,11 +4828,9 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
   it('passes the linked player name through TurnEngine into ensemble Narrator prompts', async () => {
     const ensembleWorld = createEnsembleWorld();
     try {
+      ensembleWorld.store.updateSettings({ pedantEnabled: false });
       ensembleWorld.store.updateCampaign(ensembleWorld.campaign.id, {
         playerCharacterId: ensembleWorld.player.id,
-      });
-      ensembleWorld.store.updateSettings({
-        pedantEnabled: false,
         models: {
           director: Fixture.ModelDirector,
           composer: Fixture.ModelComposer,
@@ -5046,7 +5044,7 @@ describe('Solo TurnEngine per-slot sampling forwarding', () => {
     const suite = SOLO_SAMPLING_SUITE;
     const soloWorld = createSoloWorld();
     try {
-      soloWorld.store.updateSettings({ sampling: samplingConfig });
+      soloWorld.store.updateCampaign(soloWorld.campaign.id, { sampling: samplingConfig });
       const { client, calls } = createScriptedOpenRouterClient(
         [{ text: suite.DirectorReply }, buildNarrationStream(Fixture.NarrationFour)],
         soloWorld.store,

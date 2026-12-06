@@ -4,6 +4,7 @@ import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { AbortError } from '../store/AbortError.mjs';
+import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { RuleStage } from '../store/enums/RuleStage.mjs';
@@ -549,7 +550,13 @@ export class TurnEngine {
     if (campaign === null) {
       throw new RangeError(`Campaign not found: ${campaignId}`);
     }
-    const settings = this.#store.getSettings();
+    const globalSettings = this.#store.getSettings();
+    const resolvedSettings = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, globalSettings);
+    const settings = {
+      ...globalSettings,
+      models: resolvedSettings.models,
+      sampling: resolvedSettings.sampling,
+    };
     const pageLimit = TurnEngine.Settings.DefaultPageLimit;
 
     const allCharacters = [];

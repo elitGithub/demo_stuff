@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CampaignRule } from './CampaignRule.mjs';
 import { CardEntryRules } from './CardEntryRules.mjs';
@@ -98,6 +99,8 @@ export class SqliteStore {
       'openingMessage',
       'openingEncounterNpcs',
       'openingTurns',
+      CampaignModelSettings.Settings.ModelsKey,
+      CampaignModelSettings.Settings.SamplingKey,
     ]),
     TimeRollOddsField: 'timeRollOdds',
     MaxWizardOpeningTurns: 50,
@@ -146,6 +149,8 @@ export class SqliteStore {
       'scribeInterval',
       'timeRollOdds',
       'sceneState',
+      CampaignModelSettings.Settings.ModelsKey,
+      CampaignModelSettings.Settings.SamplingKey,
     ]),
     WizardCharacterOptionalFields: Object.freeze([
       'aliases',
@@ -341,27 +346,24 @@ export class SqliteStore {
     FailRoundCharacterSql: 'UPDATE brain_round_characters SET state = ?, message = ?, spend_id = ?, finished_at = ? WHERE id = ?',
     BrainCastSql: 'FROM characters WHERE campaign_id = ? AND archived = 0 AND tier = ? AND is_player = 0',
     BrainCastOrderSql: 'ORDER BY name ASC, id ASC',
-    SamplingKey: 'sampling',
-    SamplingSlots: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']),
-    SamplingFields: Object.freeze({
-      Temperature: 'temperature',
-      MinP: 'minP',
-    }),
-    SamplingFieldKeys: Object.freeze(['temperature', 'minP']),
-    SamplingBounds: Object.freeze({
-      MinTemperature: 0,
-      MaxTemperature: 2,
-      MinPMin: 0,
-      MinPMax: 1,
-    }),
-    DefaultSampling: Object.freeze({
-      director: Object.freeze({ temperature: 0.3, minP: null }),
-      composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-      main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-      recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-      scribe: Object.freeze({ temperature: 0.2, minP: null }),
-      brainRound: Object.freeze({ temperature: 0.3, minP: null }),
-    }),
+    SelectAllCampaignModelsSql: 'SELECT models_json FROM campaigns',
+    InsertCampaignSql: `INSERT INTO campaigns (
+      id, title, premise, style_notes, player_character_id, scene_state_json,
+      encounter_public_odds, encounter_private_odds, scribe_interval, time_roll_odds,
+      campaign_type, encounter_config_json, models_json, sampling_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    UpdateCampaignSql: `UPDATE campaigns
+      SET title = ?, premise = ?, style_notes = ?, player_character_id = ?,
+          scene_state_json = ?, encounter_config_json = ?, encounter_public_odds = ?,
+          encounter_private_odds = ?, scribe_interval = ?, time_roll_odds = ?,
+          models_json = ?, sampling_json = ?, updated_at = ?
+      WHERE id = ?`,
+    SamplingKey: CampaignModelSettings.Settings.SamplingKey,
+    SamplingSlots: CampaignModelSettings.Settings.Slots,
+    SamplingFields: CampaignModelSettings.Settings.SamplingFields,
+    SamplingFieldKeys: CampaignModelSettings.Settings.SamplingFieldKeys,
+    SamplingBounds: CampaignModelSettings.Settings.SamplingBounds,
+    DefaultSampling: CampaignModelSettings.Settings.DefaultSampling,
     /**
      * @returns {RegExp}
      */
@@ -464,20 +466,9 @@ export class SqliteStore {
    * @throws {SyntaxError}
    */
   getSettings() {
-    const samplingDefaults = {};
-    for (const slotKey of SqliteStore.Settings.SamplingSlots) {
-      samplingDefaults[slotKey] = { ...SqliteStore.Settings.DefaultSampling[slotKey] };
-    }
     const defaults = {
-      models: {
-        director: '',
-        composer: '',
-        main: '',
-        recurring: '',
-        scribe: '',
-        brainRound: '',
-      },
-      sampling: samplingDefaults,
+      models: CampaignModelSettings.emptyModels(),
+      sampling: CampaignModelSettings.defaultSampling(),
       sceneStyles: { ...SceneStyle.Defaults },
       publicOdds: 8,
       privateOdds: 30,
@@ -491,42 +482,10 @@ export class SqliteStore {
     const rows = this.#db.prepare('SELECT key, value_json FROM settings').all();
     for (const row of rows) {
       const parsedValue = JSON.parse(row.value_json);
-      if (row.key === 'models' && parsedValue !== null && typeof parsedValue === 'object' && !Array.isArray(parsedValue)) {
-        defaults.models = {
-          director: typeof parsedValue.director === 'string' ? parsedValue.director : '',
-          composer: typeof parsedValue.composer === 'string' ? parsedValue.composer : '',
-          main: typeof parsedValue.main === 'string' ? parsedValue.main : '',
-          recurring: typeof parsedValue.recurring === 'string' ? parsedValue.recurring : '',
-          scribe: typeof parsedValue.scribe === 'string' ? parsedValue.scribe : '',
-          brainRound: typeof parsedValue.brainRound === 'string' ? parsedValue.brainRound : '',
-        };
-      } else if (row.key === SqliteStore.Settings.SamplingKey) {
-        if (CharacterCard.isPlainObject(parsedValue)) {
-          for (const slotKey of SqliteStore.Settings.SamplingSlots) {
-            const rawSlot = parsedValue[slotKey];
-            if (!CharacterCard.isPlainObject(rawSlot)) {
-              continue;
-            }
-            if (
-              this.#isValidSamplingValue(
-                rawSlot.temperature,
-                SqliteStore.Settings.SamplingBounds.MinTemperature,
-                SqliteStore.Settings.SamplingBounds.MaxTemperature,
-              )
-            ) {
-              defaults.sampling[slotKey].temperature = rawSlot.temperature === 0 ? 0 : rawSlot.temperature;
-            }
-            if (
-              this.#isValidSamplingValue(
-                rawSlot.minP,
-                SqliteStore.Settings.SamplingBounds.MinPMin,
-                SqliteStore.Settings.SamplingBounds.MinPMax,
-              )
-            ) {
-              defaults.sampling[slotKey].minP = rawSlot.minP === 0 ? 0 : rawSlot.minP;
-            }
-          }
-        }
+      if (row.key === CampaignModelSettings.Settings.ModelsKey) {
+        defaults.models = CampaignModelSettings.normalizeModels(parsedValue);
+      } else if (row.key === CampaignModelSettings.Settings.SamplingKey) {
+        defaults.sampling = CampaignModelSettings.normalizeSampling(parsedValue);
       } else if (row.key === 'sceneStyles') {
         defaults.sceneStyles = CampaignProtocolCopy.styleTextsFrom(parsedValue);
       } else if (Object.hasOwn(defaults, row.key)) {
@@ -558,7 +517,6 @@ export class SqliteStore {
       'replyReserve',
       'brainRoundTurns',
     ]);
-    const allowedModelSlots = new Set(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']);
     const editableStyleSet = new Set(SceneStyle.EditableValues);
     const patchEntries = Object.entries(patch);
     for (const [patchKey] of patchEntries) {
@@ -574,74 +532,15 @@ export class SqliteStore {
         if (patchValue === undefined) {
           continue;
         }
-        if (patchKey === 'models') {
-          if (patchValue === null || typeof patchValue !== 'object' || Array.isArray(patchValue)) {
-            throw new TypeError('models must be a plain object.');
+        if (patchKey === CampaignModelSettings.Settings.ModelsKey) {
+          const mergedModels = CampaignModelSettings.mergeModelsPatch(current.models, patchValue);
+          if (mergedModels.changed) {
+            updates.push([CampaignModelSettings.Settings.ModelsKey, JSON.stringify(mergedModels.models)]);
           }
-          const nextModels = { ...current.models };
-          let modelsChanged = false;
-          for (const [slotName, slotModel] of Object.entries(patchValue)) {
-            if (!allowedModelSlots.has(slotName)) {
-              throw new RangeError(`Unsupported model slot: ${slotName}`);
-            }
-            if (slotModel === undefined) {
-              continue;
-            }
-            if (typeof slotModel !== 'string') {
-              throw new TypeError(`Model slot ${slotName} must be a string.`);
-            }
-            nextModels[slotName] = slotModel.trim();
-            modelsChanged = true;
-          }
-          if (modelsChanged) {
-            updates.push(['models', JSON.stringify(nextModels)]);
-          }
-        } else if (patchKey === SqliteStore.Settings.SamplingKey) {
-          this.#assertPlainObject(
-            patchValue,
-            SqliteStore.Settings.SamplingKey,
-            SqliteStore.Settings.SamplingSlots,
-          );
-          const nextSampling = {};
-          for (const slotKey of SqliteStore.Settings.SamplingSlots) {
-            nextSampling[slotKey] = { ...current.sampling[slotKey] };
-          }
-          let samplingChanged = false;
-          for (const [slotName, slotPatch] of Object.entries(patchValue)) {
-            if (slotPatch === undefined) {
-              continue;
-            }
-            this.#assertPlainObject(
-              slotPatch,
-              `${SqliteStore.Settings.SamplingKey}.${slotName}`,
-              SqliteStore.Settings.SamplingFieldKeys,
-            );
-            for (const [fieldKey, fieldValue] of Object.entries(slotPatch)) {
-              if (fieldValue === undefined) {
-                continue;
-              }
-              const isTemperature = fieldKey === SqliteStore.Settings.SamplingFields.Temperature;
-              const minValue = isTemperature
-                ? SqliteStore.Settings.SamplingBounds.MinTemperature
-                : SqliteStore.Settings.SamplingBounds.MinPMin;
-              const maxValue = isTemperature
-                ? SqliteStore.Settings.SamplingBounds.MaxTemperature
-                : SqliteStore.Settings.SamplingBounds.MinPMax;
-              const fieldPath = `${SqliteStore.Settings.SamplingKey}.${slotName}.${fieldKey}`;
-              if (fieldValue !== null) {
-                if (typeof fieldValue !== 'number') {
-                  throw new TypeError(`${fieldPath} must be null or a number.`);
-                }
-                if (!Number.isFinite(fieldValue) || fieldValue < minValue || fieldValue > maxValue) {
-                  throw new RangeError(`${fieldPath} must be null or a finite number between ${minValue} and ${maxValue}.`);
-                }
-              }
-              nextSampling[slotName][fieldKey] = fieldValue === 0 ? 0 : fieldValue;
-              samplingChanged = true;
-            }
-          }
-          if (samplingChanged) {
-            updates.push([SqliteStore.Settings.SamplingKey, JSON.stringify(nextSampling)]);
+        } else if (patchKey === CampaignModelSettings.Settings.SamplingKey) {
+          const mergedSampling = CampaignModelSettings.mergeSamplingPatch(current.sampling, patchValue);
+          if (mergedSampling.changed) {
+            updates.push([CampaignModelSettings.Settings.SamplingKey, JSON.stringify(mergedSampling.sampling)]);
           }
         } else if (patchKey === 'sceneStyles') {
           if (
@@ -739,9 +638,10 @@ export class SqliteStore {
       ).all(validLimit + 1);
     }
 
+    const defaultSettings = this.getSettings();
     const hasMore = rows.length > validLimit;
     const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
-    const items = pageRows.map((row) => this.#mapCampaign(row));
+    const items = pageRows.map((row) => this.#mapCampaign(row, defaultSettings));
     const nextCursor = hasMore
       ? this.#encodeCursor({
           updatedAt: items[items.length - 1].updatedAt,
@@ -762,7 +662,7 @@ export class SqliteStore {
     if (row === undefined) {
       return null;
     }
-    return this.#mapCampaign(row);
+    return this.#mapCampaign(row, this.getSettings());
   }
 
   /**
@@ -849,17 +749,18 @@ export class SqliteStore {
       position: rule.position,
     }));
 
+    const models = dto.models === undefined
+      ? CampaignModelSettings.normalizeModels(settings.models)
+      : CampaignModelSettings.mergeModelsPatch(settings.models, dto.models).models;
+    const sampling = dto.sampling === undefined
+      ? CampaignModelSettings.normalizeSampling(settings.sampling)
+      : CampaignModelSettings.mergeSamplingPatch(settings.sampling, dto.sampling).sampling;
+
     const campaignId = randomUUID();
     const now = new Date().toISOString();
 
     return this.#runTransaction(() => {
-      this.#db.prepare(
-        `INSERT INTO campaigns (
-          id, title, premise, style_notes, player_character_id, scene_state_json,
-          encounter_public_odds, encounter_private_odds, scribe_interval, time_roll_odds,
-          campaign_type, encounter_config_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
+      this.#db.prepare(SqliteStore.Settings.InsertCampaignSql).run(
         campaignId,
         title,
         premise,
@@ -871,6 +772,8 @@ export class SqliteStore {
         timeRollOdds,
         campaignType,
         encounterConfig.toJson(),
+        JSON.stringify(models),
+        JSON.stringify(sampling),
         now,
         now,
       );
@@ -878,7 +781,7 @@ export class SqliteStore {
       CampaignProtocolCopy.insertStyles(this.#db, campaignId, settings.sceneStyles, now);
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
-      return this.#mapCampaign(insertedRow);
+      return this.#mapCampaign(insertedRow, settings);
     });
   }
 
@@ -909,6 +812,8 @@ export class SqliteStore {
       SqliteStore.Settings.TimeRollOddsField,
       'rules',
       'sceneStyles',
+      CampaignModelSettings.Settings.ModelsKey,
+      CampaignModelSettings.Settings.SamplingKey,
     ]);
     for (const patchKey of Object.keys(patch)) {
       if (!allowedKeys.has(patchKey)) {
@@ -921,7 +826,8 @@ export class SqliteStore {
       if (existingRow === undefined) {
         return null;
       }
-      const existing = this.#mapCampaign(existingRow);
+      const defaultSettings = this.getSettings();
+      const existing = this.#mapCampaign(existingRow, defaultSettings);
 
       let title = existing.title;
       if (patch.title !== undefined) {
@@ -995,15 +901,17 @@ export class SqliteStore {
         this.#validateNonNegativeInt(patch.timeRollOdds, SqliteStore.Settings.TimeRollOddsField);
         timeRollOdds = patch.timeRollOdds;
       }
+      let models = existing.models;
+      if (patch.models !== undefined) {
+        models = CampaignModelSettings.mergeModelsPatch(existing.models, patch.models).models;
+      }
+      let sampling = existing.sampling;
+      if (patch.sampling !== undefined) {
+        sampling = CampaignModelSettings.mergeSamplingPatch(existing.sampling, patch.sampling).sampling;
+      }
 
       const now = new Date().toISOString();
-      this.#db.prepare(
-        `UPDATE campaigns
-         SET title = ?, premise = ?, style_notes = ?, player_character_id = ?,
-             scene_state_json = ?, encounter_config_json = ?, encounter_public_odds = ?,
-             encounter_private_odds = ?, scribe_interval = ?, time_roll_odds = ?, updated_at = ?
-         WHERE id = ?`,
-      ).run(
+      this.#db.prepare(SqliteStore.Settings.UpdateCampaignSql).run(
         title,
         premise,
         styleNotes,
@@ -1014,6 +922,8 @@ export class SqliteStore {
         encounterPrivateOdds,
         scribeInterval,
         timeRollOdds,
+        JSON.stringify(models),
+        JSON.stringify(sampling),
         now,
         campaignId,
       );
@@ -1064,7 +974,7 @@ export class SqliteStore {
       }
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
-      return this.#mapCampaign(updatedRow);
+      return this.#mapCampaign(updatedRow, defaultSettings);
     });
   }
 
@@ -1096,6 +1006,25 @@ export class SqliteStore {
       'SELECT DISTINCT model_override FROM characters WHERE archived = 0 AND model_override IS NOT NULL',
     ).all();
     return rows.map((row) => row.model_override);
+  }
+
+  /**
+   * @returns {string[]}
+   * @throws {SyntaxError}
+   */
+  listAllCampaignModels() {
+    const rows = this.#db.prepare(SqliteStore.Settings.SelectAllCampaignModelsSql).all();
+    const modelIds = new Set();
+    for (const row of rows) {
+      const normalized = CampaignModelSettings.normalizeModels(JSON.parse(row.models_json));
+      for (const slotKey of CampaignModelSettings.Settings.Slots) {
+        const trimmed = normalized[slotKey].trim();
+        if (trimmed.length > CampaignModelSettings.Settings.Zero) {
+          modelIds.add(trimmed);
+        }
+      }
+    }
+    return [...modelIds];
   }
 
   /**
@@ -5552,10 +5481,11 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} row
+   * @param {{models: Record<string, string>, sampling: Record<string, {temperature: number | null, minP: number | null}>}} defaultSettings
    * @returns {object}
    * @throws {TypeError | RangeError | SyntaxError}
    */
-  #mapCampaign(row) {
+  #mapCampaign(row, defaultSettings) {
     return {
       id: row.id,
       title: row.title,
@@ -5569,6 +5499,8 @@ export class SqliteStore {
       encounterPrivateOdds: Number(row.encounter_private_odds),
       scribeInterval: Number(row.scribe_interval),
       timeRollOdds: Number(row.time_roll_odds),
+      models: CampaignModelSettings.normalizeModels(JSON.parse(row.models_json), defaultSettings.models),
+      sampling: CampaignModelSettings.normalizeSampling(JSON.parse(row.sampling_json), defaultSettings.sampling),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -6090,21 +6022,6 @@ export class SqliteStore {
       createdAt: row.created_at,
       beats,
     };
-  }
-
-  /**
-   * @param {unknown} value
-   * @param {number} minValue
-   * @param {number} maxValue
-   * @returns {boolean}
-   */
-  #isValidSamplingValue(value, minValue, maxValue) {
-    return value === null || (
-      typeof value === 'number' &&
-      Number.isFinite(value) &&
-      value >= minValue &&
-      value <= maxValue
-    );
   }
 
   /**

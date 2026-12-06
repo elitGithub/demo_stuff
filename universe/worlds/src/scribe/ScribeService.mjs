@@ -1,6 +1,7 @@
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { AbortError } from '../store/AbortError.mjs';
+import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
@@ -787,7 +788,7 @@ export class ScribeService {
     const model = await this.#resolveModel(campaignId);
     const storeSettings = this.#store.getSettings();
     const replyReserve = storeSettings.replyReserve;
-    const scribeSampling = storeSettings.sampling.scribe;
+    const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings).sampling.scribe;
     const settings = ScribeService.Settings;
     const analyzerSettings = ScribeAnalyzer.Settings;
 
@@ -995,7 +996,7 @@ export class ScribeService {
       loaded.premise,
     );
 
-    const scribeSampling = this.#store.getSettings().sampling.scribe;
+    const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId).sampling.scribe;
     const completion = await this.#client.complete({
       model,
       messages: [
@@ -1409,7 +1410,7 @@ export class ScribeService {
     if (this.#modelProvider !== null) {
       resolved = await this.#modelProvider({ stage: SpendStage.Scribe, campaignId });
     } else {
-      resolved = this.#store.getSettings().models.scribe;
+      resolved = CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models.scribe;
     }
     if (typeof resolved !== 'string' || resolved.trim().length === 0) {
       throw new Error('Scribe model is not configured.');

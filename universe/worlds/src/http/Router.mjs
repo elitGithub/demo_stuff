@@ -10,6 +10,7 @@ import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
+import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { RuleDefaults } from '../store/RuleDefaults.mjs';
@@ -29,7 +30,7 @@ export class Router {
   static #AllowedMethods = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
   static #MutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
   static #MemorySections = new Set(['subjects', 'facts', 'relations', 'threads', 'rulings']);
-  static #ModelSlots = new Set(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']);
+  static #ModelSlots = CampaignModelSettings.Settings.SlotSet;
   static #SettingsAllowedKeys = Object.freeze([
     'models',
     'sampling',
@@ -115,6 +116,7 @@ export class Router {
       EncounterConfig: 'encounterConfig',
     }),
     Label: Object.freeze({
+      Campaign: 'campaign',
       Wizard: 'wizard',
       WizardPlayer: 'wizardPlayer',
       WizardCast: 'wizardCast',
@@ -122,6 +124,8 @@ export class Router {
       GlossaryEntry: 'glossaryEntry',
       EncounterNpc: 'encounterNpc',
     }),
+    Zero: 0,
+    Space: ' ',
     ActiveTrueDigit: '1',
     ActiveTrueWord: 'true',
     ActiveFalseDigit: '0',
@@ -138,6 +142,8 @@ export class Router {
       'campaignType',
       'encounterConfig',
       'ruleSwitches',
+      CampaignModelSettings.Settings.ModelsKey,
+      CampaignModelSettings.Settings.SamplingKey,
     ]),
     Status: Object.freeze({
       Ok: 200,
@@ -160,6 +166,38 @@ export class Router {
       SceneStateNotObject: 'sceneState must be a plain object.',
       ScenePinnedStyleInvalid: 'sceneState.pinnedStyle must be null or a valid SceneStyle.',
       SceneStyleInvalid: 'sceneState.style must be a valid SceneStyle.',
+      SceneCharacterIdInvalid: 'sceneState character IDs must be non-empty strings.',
+      PlayerCharacterIdInvalid: 'playerCharacterId must be null or a non-empty string.',
+      ArchivedPlayerCharacter: 'Cannot set archived character as playerCharacterId.',
+      ModelsNotObject: 'models must be an object.',
+      /**
+       * @param {string} characterId
+       * @returns {string}
+       */
+      characterNotInCampaign(characterId) {
+        return `Character does not belong to campaign: ${characterId}`;
+      },
+      /**
+       * @param {string} campaignId
+       * @returns {string}
+       */
+      campaignNotFound(campaignId) {
+        return `Campaign not found: ${campaignId}`;
+      },
+      /**
+       * @param {string} slotName
+       * @returns {string}
+       */
+      unknownModelSlot(slotName) {
+        return `models.${slotName} is not a model slot.`;
+      },
+      /**
+       * @param {string} slotName
+       * @returns {string}
+       */
+      slotModelNotString(slotName) {
+        return `models.${slotName} must be a string.`;
+      },
       /**
        * @param {number} maxLength
        * @returns {string}
@@ -665,25 +703,9 @@ export class Router {
               }
             }
 
-            let warnings = [];
-            if (body.models !== undefined) {
-              if (body.models === null || typeof body.models !== 'object' || Array.isArray(body.models)) {
-                throw this.#createHttpError(400, 'models must be an object.');
-              }
-              for (const [slotName, slotModel] of Object.entries(body.models)) {
-                if (!Router.#ModelSlots.has(slotName)) {
-                  throw this.#createHttpError(400, `models.${slotName} is not a model slot.`);
-                }
-                if (typeof slotModel !== 'string') {
-                  throw this.#createHttpError(400, `models.${slotName} must be a string.`);
-                }
-              }
-              const slotChecks = await this.#modelAvailability.checkSlotChanges(body.models, { signal });
-              if (slotChecks.refusals.length > 0) {
-                throw this.#createHttpError(400, slotChecks.refusals.join(' '));
-              }
-              warnings = slotChecks.warnings;
-            }
+            const warnings = body.models !== undefined
+              ? await this.#validateAndCheckSlotModels(body.models, { signal })
+              : [];
 
             const settingsPatch = {};
             for (const [patchKey, patchValue] of Object.entries(body)) {
@@ -945,18 +967,27 @@ export class Router {
           this.#sendJson(response, 200, this.#store.listCampaigns({ limit, after }));
           return;
         }
-        if (method === 'POST') {
-          const body = await Security.readJsonBody(request);
-          this.#assertAllowedKeys(
-            body,
-            Router.#Solo.CampaignCreateKeys,
-            'campaign',
-          );
-          if (body.sceneState !== undefined) {
-            this.#assertNewCampaignSceneState(body.sceneState);
-          }
-          const created = this.#store.createCampaign(body);
-          this.#sendJson(response, 201, created);
+        if (method === Router.#Solo.Method.Post) {
+          await this.#runWithAbortController(request, response, async (signal) => {
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(
+              body,
+              Router.#Solo.CampaignCreateKeys,
+              Router.#Solo.Label.Campaign,
+            );
+            if (body.sceneState !== undefined) {
+              this.#assertNewCampaignSceneState(body.sceneState);
+            }
+            const warnings = body.models !== undefined
+              ? await this.#validateAndCheckSlotModels(body.models, { signal })
+              : null;
+            const created = this.#store.createCampaign(body);
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Created,
+              warnings !== null ? { ...created, warnings } : created,
+            );
+          });
           return;
         }
         this.#sendJson(response, 405, { error: 'Method not allowed.' });
@@ -972,90 +1003,99 @@ export class Router {
           this.#sendMethodNotAllowed(response);
           return;
         }
-        const body = await Security.readJsonBody(request);
-        this.#assertAllowedKeys(body, SqliteStore.Settings.WizardAllowedKeys, Router.#Solo.Label.Wizard);
-        if (body.sceneState !== undefined) {
-          this.#assertNewCampaignSceneState(body.sceneState);
-          this.#assertSceneStateStyles(body.sceneState);
-        }
-        if (body.player !== undefined && body.player !== null) {
-          if (typeof body.player !== 'object' || Array.isArray(body.player)) {
-            throw this.#createHttpError(
-              Router.#Solo.Status.BadRequest,
-              Router.#Solo.Messages.WizardPlayerNotObject,
-            );
+        await this.#runWithAbortController(request, response, async (signal) => {
+          const body = await Security.readJsonBody(request);
+          this.#assertAllowedKeys(body, SqliteStore.Settings.WizardAllowedKeys, Router.#Solo.Label.Wizard);
+          if (body.sceneState !== undefined) {
+            this.#assertNewCampaignSceneState(body.sceneState);
+            this.#assertSceneStateStyles(body.sceneState);
           }
-          this.#assertAllowedKeys(body.player, SqliteStore.Settings.WizardPlayerKeys, Router.#Solo.Label.WizardPlayer);
-          this.#assertCharacterIdentity(body.player);
-        }
-        if (body.cast !== undefined) {
-          if (!Array.isArray(body.cast)) {
-            throw this.#createHttpError(
-              Router.#Solo.Status.BadRequest,
-              Router.#Solo.Messages.WizardCastNotArray,
-            );
-          }
-          for (const castItem of body.cast) {
-            if (castItem === null || typeof castItem !== 'object' || Array.isArray(castItem)) {
+          if (body.player !== undefined && body.player !== null) {
+            if (typeof body.player !== 'object' || Array.isArray(body.player)) {
               throw this.#createHttpError(
                 Router.#Solo.Status.BadRequest,
-                Router.#Solo.Messages.WizardCastItemNotObject,
+                Router.#Solo.Messages.WizardPlayerNotObject,
               );
             }
-            this.#assertAllowedKeys(castItem, SqliteStore.Settings.WizardCastKeys, Router.#Solo.Label.WizardCast);
-            this.#assertCharacterIdentity(castItem);
-            if (castItem.lorebookEntries !== undefined) {
-              if (!Array.isArray(castItem.lorebookEntries)) {
+            this.#assertAllowedKeys(body.player, SqliteStore.Settings.WizardPlayerKeys, Router.#Solo.Label.WizardPlayer);
+            this.#assertCharacterIdentity(body.player);
+          }
+          if (body.cast !== undefined) {
+            if (!Array.isArray(body.cast)) {
+              throw this.#createHttpError(
+                Router.#Solo.Status.BadRequest,
+                Router.#Solo.Messages.WizardCastNotArray,
+              );
+            }
+            for (const castItem of body.cast) {
+              if (castItem === null || typeof castItem !== 'object' || Array.isArray(castItem)) {
                 throw this.#createHttpError(
                   Router.#Solo.Status.BadRequest,
-                  Router.#Solo.Messages.WizardLorebookNotArray,
+                  Router.#Solo.Messages.WizardCastItemNotObject,
                 );
               }
-              for (const lorebookEntry of castItem.lorebookEntries) {
-                if (lorebookEntry === null || typeof lorebookEntry !== 'object' || Array.isArray(lorebookEntry)) {
+              this.#assertAllowedKeys(castItem, SqliteStore.Settings.WizardCastKeys, Router.#Solo.Label.WizardCast);
+              this.#assertCharacterIdentity(castItem);
+              if (castItem.lorebookEntries !== undefined) {
+                if (!Array.isArray(castItem.lorebookEntries)) {
                   throw this.#createHttpError(
                     Router.#Solo.Status.BadRequest,
-                    Router.#Solo.Messages.WizardLorebookItemNotObject,
+                    Router.#Solo.Messages.WizardLorebookNotArray,
                   );
                 }
-                this.#assertAllowedKeys(
-                  lorebookEntry,
-                  SqliteStore.Settings.WizardLorebookEntryKeys,
-                  Router.#Solo.Label.WizardLorebookEntry,
-                );
-                if (!EntryKind.AllValues.includes(lorebookEntry.kind)) {
-                  throw this.#createHttpError(
-                    Router.#Solo.Status.BadRequest,
-                    SqliteStore.Settings.EntryMessages.UnknownKind,
+                for (const lorebookEntry of castItem.lorebookEntries) {
+                  if (lorebookEntry === null || typeof lorebookEntry !== 'object' || Array.isArray(lorebookEntry)) {
+                    throw this.#createHttpError(
+                      Router.#Solo.Status.BadRequest,
+                      Router.#Solo.Messages.WizardLorebookItemNotObject,
+                    );
+                  }
+                  this.#assertAllowedKeys(
+                    lorebookEntry,
+                    SqliteStore.Settings.WizardLorebookEntryKeys,
+                    Router.#Solo.Label.WizardLorebookEntry,
                   );
+                  if (!EntryKind.AllValues.includes(lorebookEntry.kind)) {
+                    throw this.#createHttpError(
+                      Router.#Solo.Status.BadRequest,
+                      SqliteStore.Settings.EntryMessages.UnknownKind,
+                    );
+                  }
+                  CardEntryRules.checkText(lorebookEntry.text);
+                  CardEntryRules.checkAbout(lorebookEntry.kind, lorebookEntry.about);
                 }
-                CardEntryRules.checkText(lorebookEntry.text);
-                CardEntryRules.checkAbout(lorebookEntry.kind, lorebookEntry.about);
               }
             }
           }
-        }
-        const created = this.#store.createCampaignFromWizard(body);
-        let characters = created.characters;
-        if (created.campaign.campaignType === CampaignType.Ensemble && characters.length > 0) {
-          characters = this.#store.runTransaction(() => {
-            const firstPass = created.characters.map((character) => {
-              return this.#syncCharacterInBook(created.campaign.id, character, CharacterCard.empty());
-            });
-            if (this.#store.getScribeBook(created.campaign.id) === null) {
-              return firstPass;
-            }
-            return firstPass.map((character) => {
-              if (character.scribeSubjectId !== null) {
-                return character;
+          const warnings = body.models !== undefined
+            ? await this.#validateAndCheckSlotModels(body.models, { signal })
+            : null;
+          const created = this.#store.createCampaignFromWizard(body);
+          let characters = created.characters;
+          if (created.campaign.campaignType === CampaignType.Ensemble && characters.length > Router.#Solo.Zero) {
+            characters = this.#store.runTransaction(() => {
+              const firstPass = created.characters.map((character) => {
+                return this.#syncCharacterInBook(created.campaign.id, character, CharacterCard.empty());
+              });
+              if (this.#store.getScribeBook(created.campaign.id) === null) {
+                return firstPass;
               }
-              return this.#syncCharacterInBook(created.campaign.id, character, CharacterCard.empty());
+              return firstPass.map((character) => {
+                if (character.scribeSubjectId !== null) {
+                  return character;
+                }
+                return this.#syncCharacterInBook(created.campaign.id, character, CharacterCard.empty());
+              });
             });
-          });
-        }
-        this.#sendJson(response, Router.#Solo.Status.Created, {
-          ...created,
-          characters,
+          }
+          const payload = {
+            ...created,
+            characters,
+          };
+          if (warnings !== null) {
+            payload.warnings = warnings;
+          }
+          this.#sendJson(response, Router.#Solo.Status.Created, payload);
         });
         return;
       }
@@ -1064,82 +1104,112 @@ export class Router {
         const campaignId = segments[2];
 
         if (segments.length === 3) {
-          if (method === 'PATCH') {
-            const body = await Security.readJsonBody(request);
-            this.#requireCampaign(campaignId);
-            if (Object.hasOwn(body, Router.#Solo.Field.CampaignType)) {
-              throw this.#createHttpError(
-                Router.#Solo.Status.BadRequest,
-                SqliteStore.Settings.SoloMessages.CampaignTypeImmutable,
-              );
-            }
-            if (
-              body.sceneState !== undefined ||
-              body.playerCharacterId !== undefined ||
-              body[Router.#Solo.Field.EncounterConfig] !== undefined
-            ) {
-              this.#requireIdleCampaign(campaignId);
-            }
-            if (body.sceneState !== undefined) {
-              this.#assertSceneStateStyles(body.sceneState);
-              const idsToCheck = [];
-              if (Array.isArray(body.sceneState.presentIds)) {
-                idsToCheck.push(...body.sceneState.presentIds);
+          if (method === Router.#Solo.Method.Patch) {
+            await this.#runWithAbortController(request, response, async (signal) => {
+              const body = await Security.readJsonBody(request);
+              const existingCampaign = this.#requireCampaign(campaignId);
+              if (Object.hasOwn(body, Router.#Solo.Field.CampaignType)) {
+                throw this.#createHttpError(
+                  Router.#Solo.Status.BadRequest,
+                  SqliteStore.Settings.SoloMessages.CampaignTypeImmutable,
+                );
               }
-              if (Array.isArray(body.sceneState.remoteIds)) {
-                idsToCheck.push(...body.sceneState.remoteIds);
-              }
-              for (const charId of idsToCheck) {
-                if (typeof charId !== 'string' || charId.trim().length === 0) {
-                  throw this.#createHttpError(400, 'sceneState character IDs must be non-empty strings.');
-                }
-                const character = this.#store.getCharacter(campaignId, charId);
-                if (character === null) {
-                  throw this.#createHttpError(400, `Character does not belong to campaign: ${charId}`);
-                }
-              }
-            }
-            if (body.playerCharacterId !== undefined) {
               if (
-                body.playerCharacterId !== null &&
-                (typeof body.playerCharacterId !== 'string' || body.playerCharacterId.trim().length === 0)
+                body.sceneState !== undefined ||
+                body.playerCharacterId !== undefined ||
+                body[Router.#Solo.Field.EncounterConfig] !== undefined
               ) {
-                throw this.#createHttpError(400, 'playerCharacterId must be null or a non-empty string.');
+                this.#requireIdleCampaign(campaignId);
               }
-            }
-            const updated = body.playerCharacterId === undefined
-              ? this.#store.updateCampaign(campaignId, body)
-              : this.#store.runTransaction(() => {
-                  const allCharacters = this.#scribeService.listAllCharacters(campaignId);
-                  if (body.playerCharacterId !== null) {
-                    const targetCharacter = this.#store.getCharacter(campaignId, body.playerCharacterId);
-                    if (targetCharacter === null) {
-                      throw this.#createHttpError(400, `Character does not belong to campaign: ${body.playerCharacterId}`);
-                    }
-                    if (targetCharacter.archived === true) {
-                      throw this.#createHttpError(400, 'Cannot set archived character as playerCharacterId.');
-                    }
-                    for (const character of allCharacters) {
-                      if (character.isPlayer === true && character.id !== targetCharacter.id) {
-                        this.#store.updateCharacter(campaignId, character.id, { isPlayer: false });
-                      }
-                    }
-                    if (!targetCharacter.isPlayer) {
-                      this.#store.updateCharacter(campaignId, targetCharacter.id, { isPlayer: true });
-                    }
-                  } else {
-                    for (const character of allCharacters) {
-                      if (character.isPlayer === true) {
-                        this.#store.updateCharacter(campaignId, character.id, { isPlayer: false });
-                      }
-                    }
+              if (body.sceneState !== undefined) {
+                this.#assertSceneStateStyles(body.sceneState);
+                const idsToCheck = [];
+                if (Array.isArray(body.sceneState.presentIds)) {
+                  idsToCheck.push(...body.sceneState.presentIds);
+                }
+                if (Array.isArray(body.sceneState.remoteIds)) {
+                  idsToCheck.push(...body.sceneState.remoteIds);
+                }
+                for (const charId of idsToCheck) {
+                  if (typeof charId !== 'string' || charId.trim().length === Router.#Solo.Zero) {
+                    throw this.#createHttpError(
+                      Router.#Solo.Status.BadRequest,
+                      Router.#Solo.Messages.SceneCharacterIdInvalid,
+                    );
                   }
-                  return this.#store.updateCampaign(campaignId, body);
-                });
-            if (updated === null) {
-              throw this.#createHttpError(404, `Campaign not found: ${campaignId}`);
-            }
-            this.#sendJson(response, 200, updated);
+                  const character = this.#store.getCharacter(campaignId, charId);
+                  if (character === null) {
+                    throw this.#createHttpError(
+                      Router.#Solo.Status.BadRequest,
+                      Router.#Solo.Messages.characterNotInCampaign(charId),
+                    );
+                  }
+                }
+              }
+              if (body.playerCharacterId !== undefined) {
+                if (
+                  body.playerCharacterId !== null &&
+                  (typeof body.playerCharacterId !== 'string' || body.playerCharacterId.trim().length === Router.#Solo.Zero)
+                ) {
+                  throw this.#createHttpError(
+                    Router.#Solo.Status.BadRequest,
+                    Router.#Solo.Messages.PlayerCharacterIdInvalid,
+                  );
+                }
+              }
+              const warnings = body.models !== undefined
+                ? await this.#validateAndCheckSlotModels(body.models, {
+                    signal,
+                    storedModels: existingCampaign.models,
+                  })
+                : null;
+              const updated = body.playerCharacterId === undefined
+                ? this.#store.updateCampaign(campaignId, body)
+                : this.#store.runTransaction(() => {
+                    const allCharacters = this.#scribeService.listAllCharacters(campaignId);
+                    if (body.playerCharacterId !== null) {
+                      const targetCharacter = this.#store.getCharacter(campaignId, body.playerCharacterId);
+                      if (targetCharacter === null) {
+                        throw this.#createHttpError(
+                          Router.#Solo.Status.BadRequest,
+                          Router.#Solo.Messages.characterNotInCampaign(body.playerCharacterId),
+                        );
+                      }
+                      if (targetCharacter.archived === true) {
+                        throw this.#createHttpError(
+                          Router.#Solo.Status.BadRequest,
+                          Router.#Solo.Messages.ArchivedPlayerCharacter,
+                        );
+                      }
+                      for (const character of allCharacters) {
+                        if (character.isPlayer === true && character.id !== targetCharacter.id) {
+                          this.#store.updateCharacter(campaignId, character.id, { isPlayer: false });
+                        }
+                      }
+                      if (!targetCharacter.isPlayer) {
+                        this.#store.updateCharacter(campaignId, targetCharacter.id, { isPlayer: true });
+                      }
+                    } else {
+                      for (const character of allCharacters) {
+                        if (character.isPlayer === true) {
+                          this.#store.updateCharacter(campaignId, character.id, { isPlayer: false });
+                        }
+                      }
+                    }
+                    return this.#store.updateCampaign(campaignId, body);
+                  });
+              if (updated === null) {
+                throw this.#createHttpError(
+                  Router.#Solo.Status.NotFound,
+                  Router.#Solo.Messages.campaignNotFound(campaignId),
+                );
+              }
+              this.#sendJson(
+                response,
+                Router.#Solo.Status.Ok,
+                warnings !== null ? { ...updated, warnings } : updated,
+              );
+            });
             return;
           }
           if (method === 'DELETE') {
@@ -2507,7 +2577,14 @@ export class Router {
         ? body.modelOverride.trim()
         : Router.#Generator.EmptyText;
       const isOverride = trimmedOverride.length > 0;
-      const modelId = isOverride ? trimmedOverride : this.#store.getSettings().models.director;
+      const defaultDirectorModel = (
+        campaign !== null &&
+        campaign.models !== undefined &&
+        typeof campaign.models.director === CampaignModelSettings.Settings.TypeNames.String
+      )
+        ? campaign.models.director
+        : this.#store.getSettings().models.director;
+      const modelId = isOverride ? trimmedOverride : defaultDirectorModel;
       const availability = await this.#modelAvailability.checkResolvedModel(modelId, { isOverride, signal });
       if (!availability.ok) {
         throw this.#createHttpError(availability.statusCode, availability.message);
@@ -2570,6 +2647,40 @@ export class Router {
       activeEncounterNpcs,
       mode,
     });
+  }
+
+  /**
+   * @param {unknown} modelsPayload
+   * @param {{signal: AbortSignal, storedModels?: Record<string, string> | null}} options
+   * @returns {Promise<string[]>}
+   * @throws {Error}
+   */
+  async #validateAndCheckSlotModels(modelsPayload, { signal, storedModels = null }) {
+    if (!CharacterCard.isPlainObject(modelsPayload)) {
+      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.ModelsNotObject);
+    }
+    for (const [slotName, slotModel] of Object.entries(modelsPayload)) {
+      if (!Router.#ModelSlots.has(slotName)) {
+        throw this.#createHttpError(
+          Router.#Solo.Status.BadRequest,
+          Router.#Solo.Messages.unknownModelSlot(slotName),
+        );
+      }
+      if (typeof slotModel !== CampaignModelSettings.Settings.TypeNames.String) {
+        throw this.#createHttpError(
+          Router.#Solo.Status.BadRequest,
+          Router.#Solo.Messages.slotModelNotString(slotName),
+        );
+      }
+    }
+    const slotChecks = await this.#modelAvailability.checkSlotChanges(modelsPayload, { signal, storedModels });
+    if (slotChecks.refusals.length > Router.#Solo.Zero) {
+      throw this.#createHttpError(
+        Router.#Solo.Status.BadRequest,
+        slotChecks.refusals.join(Router.#Solo.Space),
+      );
+    }
+    return slotChecks.warnings;
   }
 
   /**

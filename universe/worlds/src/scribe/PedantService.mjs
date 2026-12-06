@@ -1,5 +1,6 @@
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { AbortError } from '../store/AbortError.mjs';
+import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { FindingKind } from '../store/enums/FindingKind.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
@@ -129,7 +130,7 @@ export class PedantService {
     }
     const rawModel = this.#modelProvider !== null
       ? await this.#modelProvider({ stage: SpendStage.Pedant, campaignId })
-      : this.#store.getSettings().models.scribe;
+      : CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models.scribe;
     if (typeof rawModel !== 'string' || rawModel.trim().length === 0) {
       throw new Error('Pedant model is not configured.');
     }
@@ -285,7 +286,7 @@ export class PedantService {
 
     const storeSettings = this.#store.getSettings();
     const replyReserve = storeSettings.replyReserve;
-    const scribeSampling = storeSettings.sampling.scribe;
+    const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings).sampling.scribe;
     const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(model);
     const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model });
     const budget = RequestBudget.create({ contextLength, replyReserve, charsPerToken });

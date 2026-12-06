@@ -17470,7 +17470,9 @@ describe('BrainRoundService status', () => {
       assert.equal(finished.running, false);
       assert.deepEqual(finished.lastRound, context.store.getLastBrainRound(context.campaign.id));
 
-      context.store.updateSettings({ models: { [BrainRoundService.Settings.Slot.BrainRound]: suite.BlankModel } });
+      context.store.updateCampaign(context.campaign.id, {
+        models: { [BrainRoundService.Settings.Slot.BrainRound]: suite.BlankModel },
+      });
       assert.equal(context.service.status(context.campaign.id).modelConfigured, false);
     });
   });
@@ -19334,7 +19336,7 @@ describe('TurnEngine per-slot sampling forwarding', () => {
           presentIds: [fixture.frost.id, fixture.lize.id, fixture.collette.id],
         },
       });
-      fixture.store.updateSettings({ sampling: samplingConfig });
+      fixture.store.updateCampaign(fixture.campaign.id, { sampling: samplingConfig });
 
       const { client, calls } = createScriptedClient(
         [
@@ -20401,6 +20403,187 @@ describe('Ensemble Narrator walk-on beat splitting', () => {
       } finally {
         truncatedFixture.store.close();
       }
+    }
+  });
+});
+
+const PER_CAMPAIGN_ENGINE_SUITE = Object.freeze({
+  CampaignBTitle: 'Ashen Vale Beta',
+  GlobalModels: Object.freeze({
+    director: 'global/dir',
+    composer: 'global/comp',
+    main: 'global/main',
+    recurring: 'global/rec',
+    scribe: 'global/scribe',
+    brainRound: 'global/brain',
+  }),
+  CampaignAModels: Object.freeze({
+    director: 'camp-a/dir',
+    composer: 'camp-a/comp',
+    main: 'camp-a/main',
+    recurring: 'camp-a/rec',
+  }),
+  CampaignBModels: Object.freeze({
+    director: 'camp-b/dir',
+    composer: 'camp-b/comp',
+    main: 'camp-b/main',
+    recurring: 'camp-b/rec',
+  }),
+  CampaignASampling: Object.freeze({
+    director: Object.freeze({ temperature: 0.1, minP: 0.02 }),
+    composer: Object.freeze({ temperature: 0.85, minP: 0.09 }),
+    main: Object.freeze({ temperature: 0.72, minP: 0.05 }),
+    recurring: Object.freeze({ temperature: 0.9, minP: 0.11 }),
+  }),
+  CampaignBSampling: Object.freeze({
+    director: Object.freeze({ temperature: 0.45, minP: null }),
+    composer: Object.freeze({ temperature: 0, minP: null }),
+    main: Object.freeze({ temperature: 1.05, minP: 0.15 }),
+    recurring: Object.freeze({ temperature: 0.65, minP: null }),
+  }),
+  DirectorReply: [
+    '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
+    '<situation>Quiet watch.</situation>',
+    '<input>player</input>',
+    '<present>frost, lize</present>',
+    '<remote></remote>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>group_banter</pacing>',
+    '<narrator>Describe the room.</narrator>',
+    '<direction to="lize" reacting="player" length="short">React to Frost checking the door.</direction>',
+    '<style>none</style>',
+  ].join('\n'),
+  DirectorReplyB: [
+    '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
+    '<situation>Quiet watch.</situation>',
+    '<input>player</input>',
+    '<present>frost-b, lize-b</present>',
+    '<remote></remote>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>group_banter</pacing>',
+    '<narrator>Describe the room.</narrator>',
+    '<direction to="lize-b" reacting="player" length="short">React to Frost checking the door.</direction>',
+    '<style>none</style>',
+  ].join('\n'),
+  NarrationText: 'Rain taps the shutters.',
+  LizeThoughts: 'Stay ready.',
+  LizeReply: '*Lize nods.* All clear.',
+  UserText: 'Frost checks the door.',
+  FrostSlug: 'frost-b',
+  FrostName: 'Frost',
+  LizeSlug: 'lize-b',
+  LizeName: 'Lize',
+  MinPKey: 'min_p',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  EmptyRolls: Object.freeze([]),
+});
+
+describe('Per-campaign models and sampling in TurnEngine', () => {
+  it('runs Campaign A and Campaign B with isolated models and sampling even after global settings change', async () => {
+    const suite = PER_CAMPAIGN_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      fixture.store.updateCampaign(fixture.campaign.id, {
+        playerCharacterId: fixture.frost.id,
+        sceneState: {
+          ...fixture.campaign.sceneState,
+          presentIds: [fixture.frost.id, fixture.lize.id],
+        },
+        models: suite.CampaignAModels,
+        sampling: suite.CampaignASampling,
+      });
+
+      const campB = fixture.store.createCampaign({
+        title: suite.CampaignBTitle,
+        encounterPublicOdds: suite.Zero,
+        encounterPrivateOdds: suite.Zero,
+        timeRollOdds: suite.Zero,
+        models: suite.CampaignBModels,
+        sampling: suite.CampaignBSampling,
+      });
+      const frostB = fixture.store.createCharacter(campB.id, {
+        slug: suite.FrostSlug,
+        name: suite.FrostName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      const lizeB = fixture.store.createCharacter(campB.id, {
+        slug: suite.LizeSlug,
+        name: suite.LizeName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      fixture.store.updateCampaign(campB.id, {
+        playerCharacterId: frostB.id,
+        sceneState: {
+          ...campB.sceneState,
+          presentIds: [frostB.id, lizeB.id],
+        },
+      });
+
+      fixture.store.updateSettings({ models: suite.GlobalModels });
+
+      const firstRun = createScriptedClient(
+        [
+          { text: suite.DirectorReply },
+          buildNarratorStreamEntry(suite.NarrationText),
+          buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+        ],
+        { store: fixture.store },
+      );
+      const engineA = new TurnEngine({
+        store: fixture.store,
+        client: firstRun.client,
+        scribeService: new ScribeService({ store: fixture.store }),
+        random: RandomSequence.of(suite.EmptyRolls),
+        modelCatalog: createContextCatalog(),
+      });
+      await engineA.runTurn({ campaignId: fixture.campaign.id, text: suite.UserText });
+
+      assert.equal(firstRun.calls.length, suite.Three);
+      assert.equal(firstRun.calls[suite.Zero].payload.model, suite.CampaignAModels.director);
+      assert.equal(firstRun.calls[suite.Zero].payload.temperature, suite.CampaignASampling.director.temperature);
+      assert.equal(firstRun.calls[suite.Zero].payload.min_p, suite.CampaignASampling.director.minP);
+      assert.equal(firstRun.calls[suite.One].payload.model, suite.CampaignAModels.composer);
+      assert.equal(firstRun.calls[suite.One].payload.temperature, suite.CampaignASampling.composer.temperature);
+      assert.equal(firstRun.calls[suite.One].payload.min_p, suite.CampaignASampling.composer.minP);
+      assert.equal(firstRun.calls[suite.Two].payload.model, suite.CampaignAModels.main);
+      assert.equal(firstRun.calls[suite.Two].payload.temperature, suite.CampaignASampling.main.temperature);
+      assert.equal(firstRun.calls[suite.Two].payload.min_p, suite.CampaignASampling.main.minP);
+
+      const secondRun = createScriptedClient(
+        [
+          { text: suite.DirectorReplyB },
+          buildNarratorStreamEntry(suite.NarrationText),
+          buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+        ],
+        { store: fixture.store },
+      );
+      const engineB = new TurnEngine({
+        store: fixture.store,
+        client: secondRun.client,
+        scribeService: new ScribeService({ store: fixture.store }),
+        random: RandomSequence.of(suite.EmptyRolls),
+        modelCatalog: createContextCatalog(),
+      });
+      await engineB.runTurn({ campaignId: campB.id, text: suite.UserText });
+
+      assert.equal(secondRun.calls.length, suite.Three);
+      assert.equal(secondRun.calls[suite.Zero].payload.model, suite.CampaignBModels.director);
+      assert.equal(secondRun.calls[suite.Zero].payload.temperature, suite.CampaignBSampling.director.temperature);
+      assert.equal(Object.hasOwn(secondRun.calls[suite.Zero].payload, suite.MinPKey), false);
+      assert.equal(secondRun.calls[suite.One].payload.model, suite.CampaignBModels.composer);
+      assert.equal(secondRun.calls[suite.One].payload.temperature, suite.Zero);
+      assert.equal(secondRun.calls[suite.Two].payload.model, suite.CampaignBModels.main);
+      assert.equal(secondRun.calls[suite.Two].payload.temperature, suite.CampaignBSampling.main.temperature);
+      assert.equal(secondRun.calls[suite.Two].payload.min_p, suite.CampaignBSampling.main.minP);
+    } finally {
+      fixture.store.close();
     }
   });
 });

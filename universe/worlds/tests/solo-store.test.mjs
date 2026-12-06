@@ -20,6 +20,7 @@ const tempDirs = [];
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
+  ExpectedSchemaLatest: 5,
   TempPrefix: 'worlds-solo-store-test-',
   V1DbName: 'v1-legacy.sqlite',
   Timestamp: '2026-11-30T10:00:00.000Z',
@@ -456,7 +457,7 @@ describe('Schema v1 to v2 upgrade', () => {
     }
 
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
-    assert.equal(SchemaUpgrades.Latest, 4);
+    assert.equal(SchemaUpgrades.Latest, Fixture.ExpectedSchemaLatest);
 
     const rawDb = new DatabaseSync(dbPath);
     try {
@@ -1376,6 +1377,84 @@ describe('createCampaignFromWizard atomicity and validation', () => {
 
       assert.equal(store.listCampaigns({ limit: 50 }).total, 0);
       assert.equal(store.getLocalChangeSeq(), initialSeq);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const SOLO_MODEL_SETTINGS_SUITE = Object.freeze({
+  SoloTitleA: 'Solo Frontier A',
+  SoloTitleB: 'Solo Frontier B',
+  WizardSoloTitle: 'Wizard Solo C',
+  GlobalModels: Object.freeze({
+    director: 'solo-global/dir',
+    composer: 'solo-global/comp',
+    main: 'solo-global/main',
+    recurring: 'solo-global/rec',
+    scribe: 'solo-global/scribe',
+    brainRound: 'solo-global/brain',
+  }),
+  SoloAModelOverride: Object.freeze({
+    director: 'solo-a/dir',
+    composer: 'solo-a/comp',
+  }),
+  SoloASamplingOverride: Object.freeze({
+    director: Object.freeze({ temperature: 0.25, minP: 0.04 }),
+    composer: Object.freeze({ temperature: 0.9, minP: null }),
+  }),
+  WizardComposerModel: 'solo-wizard/comp',
+  WizardComposerSampling: Object.freeze({ temperature: 0.88, minP: 0.09 }),
+  BadModelPatch: Object.freeze({ unknownSlot: 'ok/model' }),
+  BadSamplingPatch: Object.freeze({ director: Object.freeze({ temperature: 3 }) }),
+});
+
+describe('Solo per-campaign models and sampling', () => {
+  it('snapshots defaults, supports solo create and wizard overrides, and rejects invalid patches', () => {
+    const suite = SOLO_MODEL_SETTINGS_SUITE;
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      store.updateSettings({ models: suite.GlobalModels });
+      const soloA = store.createCampaign({
+        title: suite.SoloTitleA,
+        campaignType: CampaignType.Solo,
+        models: suite.SoloAModelOverride,
+        sampling: suite.SoloASamplingOverride,
+      });
+      const soloB = store.createCampaign({
+        title: suite.SoloTitleB,
+        campaignType: CampaignType.Solo,
+      });
+      assert.equal(soloA.models.director, suite.SoloAModelOverride.director);
+      assert.equal(soloA.models.composer, suite.SoloAModelOverride.composer);
+      assert.equal(soloA.models.scribe, suite.GlobalModels.scribe);
+      assert.deepEqual(soloA.sampling.director, suite.SoloASamplingOverride.director);
+      assert.deepEqual(soloA.sampling.composer, suite.SoloASamplingOverride.composer);
+      assert.deepEqual(soloB.models, suite.GlobalModels);
+
+      const wizardResult = store.createCampaignFromWizard({
+        campaignType: CampaignType.Solo,
+        title: suite.WizardSoloTitle,
+        models: { composer: suite.WizardComposerModel },
+        sampling: { composer: suite.WizardComposerSampling },
+      });
+      assert.equal(wizardResult.campaign.models.composer, suite.WizardComposerModel);
+      assert.equal(wizardResult.campaign.models.director, suite.GlobalModels.director);
+      assert.deepEqual(wizardResult.campaign.sampling.composer, suite.WizardComposerSampling);
+
+      assert.throws(
+        () => store.createCampaignFromWizard({
+          campaignType: CampaignType.Solo,
+          title: suite.WizardSoloTitle,
+          models: suite.BadModelPatch,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateCampaign(soloB.id, { sampling: suite.BadSamplingPatch }),
+        RangeError,
+      );
+      assert.deepEqual(store.getCampaign(soloB.id).models, suite.GlobalModels);
     } finally {
       store.close();
     }

@@ -1,4 +1,5 @@
 import { AbortError } from '../store/AbortError.mjs';
+import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ScribeAnalyzer } from './ScribeAnalyzer.mjs';
@@ -212,13 +213,13 @@ export class MuseService {
     }
     const rawModel = this.#modelProvider !== null
       ? await this.#modelProvider({ stage: SpendStage.Muse, campaignId })
-      : this.#store.getSettings().models.scribe;
+      : CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models.scribe;
     if (typeof rawModel !== 'string' || rawModel.trim().length === 0) {
       throw new Error('Muse model is not configured.');
     }
     const model = rawModel.trim();
 
-    const scribeSampling = this.#store.getSettings().sampling.scribe;
+    const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId).sampling.scribe;
     const completion = await this.#client.complete({
       model,
       messages: [

@@ -35,7 +35,7 @@
 }
 
 :root {
-  --bg-canvas: #0f131a;
+  --bg-canvas: #0b0f16;
   --bg-surface: #171d27;
   --bg-surface-elevated: #1e2634;
   --bg-surface-hover: #252f40;
@@ -51,13 +51,13 @@
   --bg-modal-solid: #1a212e;
   --bg-modal-glass: rgba(26, 33, 46, 0.96);
 
-  --border-subtle: #2a3446;
-  --border-strong: #3d4b63;
+  --border-subtle: #344359;
+  --border-strong: #4d617f;
   --border-accent: #5882c1;
 
-  --text-primary: #eef2f8;
-  --text-secondary: #b6c2d6;
-  --text-muted: #8896ae;
+  --text-primary: #f8fafc;
+  --text-secondary: #d6dfed;
+  --text-muted: #aebbd0;
   --text-inverse: #0d1219;
 
   --accent-primary: #6699e6;
@@ -581,7 +581,7 @@ textarea.field-control {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   color: var(--text-muted);
 }
 
@@ -697,7 +697,7 @@ textarea.field-control {
 }
 
 .beat-speaker {
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   font-weight: 700;
   color: var(--text-secondary);
   margin-bottom: var(--space-1);
@@ -705,8 +705,8 @@ textarea.field-control {
 
 .beat-text {
   font-family: var(--font-serif);
-  font-size: 1.0625rem;
-  line-height: 1.68;
+  font-size: 1.1875rem;
+  line-height: 1.72;
   color: var(--text-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -714,7 +714,7 @@ textarea.field-control {
 
 .beat-action {
   font-style: italic;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .beat-thoughts-toggle {
@@ -747,8 +747,8 @@ textarea.field-control {
   border-left: 3px solid var(--border-accent);
   background-color: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: 0.875rem;
-  line-height: 1.5;
+  font-size: 0.9375rem;
+  line-height: 1.58;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

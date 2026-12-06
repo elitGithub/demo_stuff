@@ -1,12 +1,15 @@
+import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 4;
+  static Latest = 5;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
+    ModelsKey: CampaignModelSettings.Settings.ModelsKey,
+    SamplingKey: CampaignModelSettings.Settings.SamplingKey,
     SelectSettingSql: 'SELECT value_json FROM settings WHERE key = ?',
     SelectCampaignIdsSql: 'SELECT id FROM campaigns',
     SelectCampaignIdsWithoutRulesSql: `SELECT id FROM campaigns
@@ -15,6 +18,12 @@ export class SchemaUpgrades {
     TimeRollOddsColumn: 'time_roll_odds',
     AddTimeRollOddsSql: 'ALTER TABLE campaigns ADD COLUMN time_roll_odds INTEGER NOT NULL DEFAULT 4 CHECK (time_roll_odds >= 0)',
     SetTimeRollOddsSql: 'UPDATE campaigns SET time_roll_odds = ?',
+    ModelsColumn: 'models_json',
+    SamplingColumn: 'sampling_json',
+    AddModelsJsonSql: "ALTER TABLE campaigns ADD COLUMN models_json TEXT NOT NULL DEFAULT '{}'",
+    AddSamplingJsonSql: "ALTER TABLE campaigns ADD COLUMN sampling_json TEXT NOT NULL DEFAULT '{}'",
+    BackfillModelsJsonSql: "UPDATE campaigns SET models_json = ? WHERE models_json = '{}'",
+    BackfillSamplingJsonSql: "UPDATE campaigns SET sampling_json = ? WHERE sampling_json = '{}'",
   });
 
   static steps = Object.freeze([
@@ -105,6 +114,34 @@ export class SchemaUpgrades {
           db.exec(settings.AddTimeRollOddsSql);
           db.prepare(settings.SetTimeRollOddsSql).run(new RuleDefaults().timeRollOdds());
         }
+      },
+    }),
+    Object.freeze({
+      version: 5,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.ModelsColumn)) {
+          db.exec(settings.AddModelsJsonSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.SamplingColumn)) {
+          db.exec(settings.AddSamplingJsonSql);
+        }
+        const modelsRow = db.prepare(settings.SelectSettingSql).get(settings.ModelsKey);
+        const samplingRow = db.prepare(settings.SelectSettingSql).get(settings.SamplingKey);
+        const normalizedModels = CampaignModelSettings.normalizeModels(
+          modelsRow === undefined ? null : JSON.parse(modelsRow.value_json),
+        );
+        const normalizedSampling = CampaignModelSettings.normalizeSampling(
+          samplingRow === undefined ? null : JSON.parse(samplingRow.value_json),
+        );
+        db.prepare(settings.BackfillModelsJsonSql).run(JSON.stringify(normalizedModels));
+        db.prepare(settings.BackfillSamplingJsonSql).run(JSON.stringify(normalizedSampling));
       },
     }),
   ]);

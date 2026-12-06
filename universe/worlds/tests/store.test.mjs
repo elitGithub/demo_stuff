@@ -1850,9 +1850,13 @@ describe('SqliteStore schema upgrades', () => {
     } finally {
       store.close();
     }
+    const expectedSchema = Object.freeze({
+      LatestVersion: 5,
+      Steps: Object.freeze([1, 2, 3, 4, 5]),
+    });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
-    assert.equal(SchemaUpgrades.Latest, 4);
-    assert.deepEqual(SchemaUpgrades.steps.map((step) => step.version), [1, 2, 3, 4]);
+    assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
+    assert.deepEqual(SchemaUpgrades.steps.map((step) => step.version), expectedSchema.Steps);
     assert.equal(Object.isFrozen(SchemaUpgrades.steps), true);
 
     const reopened = new SqliteStore(dbPath);
@@ -8501,6 +8505,238 @@ describe('SqliteStore per-slot sampling settings', () => {
       } finally {
         reopened.close();
       }
+    }
+  });
+});
+
+const CAMPAIGN_MODEL_SETTINGS_SUITE = Object.freeze({
+  MemoryDb: ':memory:',
+  TempPrefix: 'worlds-store-campaign-models-',
+  DbName: 'v4-upgrade.sqlite',
+  DropModelsSql: 'ALTER TABLE campaigns DROP COLUMN models_json',
+  DropSamplingSql: 'ALTER TABLE campaigns DROP COLUMN sampling_json',
+  DeleteSettingsSql: 'DELETE FROM settings WHERE key IN (?, ?)',
+  SetVersionFourSql: 'PRAGMA user_version = 4',
+  ModelsKey: 'models',
+  SamplingKey: 'sampling',
+  CampaignATitle: 'Campaign Alpha',
+  CampaignBTitle: 'Campaign Beta',
+  CampaignCTitle: 'Campaign Gamma',
+  WizardTitle: 'Wizard Campaign',
+  BulkTitlePrefix: 'Bulk Campaign ',
+  BulkCount: 55,
+  PageLimit: 50,
+  ExtraModelA: 'bulk/model-a',
+  ExtraModelB: 'bulk/model-b',
+  InitialGlobalModels: Object.freeze({
+    director: 'global/dir-1',
+    composer: 'global/comp-1',
+    main: 'global/main-1',
+    recurring: 'global/rec-1',
+    scribe: 'global/scribe-1',
+    brainRound: 'global/brain-1',
+  }),
+  InitialGlobalSampling: Object.freeze({
+    director: Object.freeze({ temperature: 0.4, minP: 0.05 }),
+    composer: Object.freeze({ temperature: 0.8, minP: 0.08 }),
+    main: Object.freeze({ temperature: 0.75, minP: 0.07 }),
+    recurring: Object.freeze({ temperature: 0.72, minP: 0.06 }),
+    scribe: Object.freeze({ temperature: 0.15, minP: null }),
+    brainRound: Object.freeze({ temperature: 0.25, minP: 0.02 }),
+  }),
+  NextGlobalModels: Object.freeze({
+    director: 'global/dir-2',
+    composer: 'global/comp-2',
+  }),
+  NextGlobalSampling: Object.freeze({
+    director: Object.freeze({ temperature: 0.55, minP: null }),
+  }),
+  CampaignAModelPatch: Object.freeze({
+    director: 'camp-a/dir',
+    scribe: '  camp-a/scribe  ',
+  }),
+  CampaignAModelTrimmedScribe: 'camp-a/scribe',
+  CampaignASamplingPatch: Object.freeze({
+    director: Object.freeze({ temperature: 0, minP: 0.12 }),
+    composer: Object.freeze({ temperature: 1.1, minP: null }),
+  }),
+  CampaignACreatedDirector: 'created-a/dir',
+  WizardDirector: 'wizard/dir',
+  WizardSamplingDirector: Object.freeze({ temperature: 0.1, minP: 0.03 }),
+  ZeroValue: 0,
+  OneValue: 1,
+  LastBulkIndex: 54,
+  BadModelTypePatches: Object.freeze([
+    Object.freeze({ models: null }),
+    Object.freeze({ models: [] }),
+    Object.freeze({ models: { director: 123 } }),
+  ]),
+  BadModelRangePatches: Object.freeze([
+    Object.freeze({ models: { unknownSlot: 'ok/model' } }),
+  ]),
+});
+
+describe('Per-campaign models and sampling isolation', () => {
+  it('upgrades v4 campaigns with and without global settings rows cleanly into isolated snapshots', () => {
+    const suite = CAMPAIGN_MODEL_SETTINGS_SUITE;
+    for (const seedGlobalRows of [true, false]) {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+      tempDirs.push(tempDir);
+      const dbPath = path.join(tempDir, suite.DbName);
+      const seedStore = new SqliteStore(dbPath);
+      let firstCampaignId;
+      let secondCampaignId;
+      let seqBefore;
+      try {
+        if (seedGlobalRows) {
+          seedStore.updateSettings({
+            models: suite.InitialGlobalModels,
+            sampling: suite.InitialGlobalSampling,
+          });
+        }
+        firstCampaignId = seedStore.createCampaign({ title: suite.CampaignATitle }).id;
+        secondCampaignId = seedStore.createCampaign({ title: suite.CampaignBTitle }).id;
+        seqBefore = seedStore.getLocalChangeSeq();
+      } finally {
+        seedStore.close();
+      }
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.exec(suite.DropModelsSql);
+        rawDb.exec(suite.DropSamplingSql);
+        if (!seedGlobalRows) {
+          rawDb.prepare(suite.DeleteSettingsSql).run(suite.ModelsKey, suite.SamplingKey);
+        }
+        rawDb.exec(suite.SetVersionFourSql);
+      } finally {
+        rawDb.close();
+      }
+
+      const upgraded = new SqliteStore(dbPath);
+      try {
+        assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
+        assert.equal(upgraded.getLocalChangeSeq(), seqBefore);
+        const firstAfter = upgraded.getCampaign(firstCampaignId);
+        const secondAfter = upgraded.getCampaign(secondCampaignId);
+        const expectedModels = seedGlobalRows
+          ? suite.InitialGlobalModels
+          : Object.fromEntries(BrainSettings.SlotKeys.map((slotKey) => [slotKey, BrainSettings.Blank]));
+        const expectedSampling = seedGlobalRows ? suite.InitialGlobalSampling : SAMPLING_STORE_SUITE.Defaults;
+        assert.deepEqual(firstAfter.models, expectedModels);
+        assert.deepEqual(firstAfter.sampling, expectedSampling);
+        assert.deepEqual(secondAfter.models, expectedModels);
+        assert.deepEqual(secondAfter.sampling, expectedSampling);
+
+        upgraded.updateCampaign(firstCampaignId, {
+          models: { director: suite.CampaignAModelPatch.director },
+        });
+        assert.equal(upgraded.getCampaign(firstCampaignId).models.director, suite.CampaignAModelPatch.director);
+        assert.equal(upgraded.getCampaign(secondCampaignId).models.director, expectedModels.director);
+        assert.equal(upgraded.getSettings().models.director, expectedModels.director);
+      } finally {
+        upgraded.close();
+      }
+    }
+  });
+
+  it('snapshots defaults on create, isolates campaign edits from other campaigns and globals, and validates patches', () => {
+    const suite = CAMPAIGN_MODEL_SETTINGS_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      store.updateSettings({
+        models: suite.InitialGlobalModels,
+        sampling: suite.InitialGlobalSampling,
+      });
+
+      const campA = store.createCampaign({ title: suite.CampaignATitle });
+      const campB = store.createCampaign({ title: suite.CampaignBTitle });
+      assert.deepEqual(campA.models, suite.InitialGlobalModels);
+      assert.deepEqual(campA.sampling, suite.InitialGlobalSampling);
+      assert.deepEqual(campB.models, suite.InitialGlobalModels);
+      assert.deepEqual(campB.sampling, suite.InitialGlobalSampling);
+
+      const updatedA = store.updateCampaign(campA.id, {
+        models: suite.CampaignAModelPatch,
+        sampling: suite.CampaignASamplingPatch,
+      });
+      assert.equal(updatedA.models.director, suite.CampaignAModelPatch.director);
+      assert.equal(updatedA.models.scribe, suite.CampaignAModelTrimmedScribe);
+      assert.equal(updatedA.models.composer, suite.InitialGlobalModels.composer);
+      assert.deepEqual(updatedA.sampling.director, suite.CampaignASamplingPatch.director);
+      assert.deepEqual(updatedA.sampling.composer, suite.CampaignASamplingPatch.composer);
+      assert.deepEqual(updatedA.sampling.main, suite.InitialGlobalSampling.main);
+
+      assert.deepEqual(store.getCampaign(campB.id).models, suite.InitialGlobalModels);
+      assert.deepEqual(store.getCampaign(campB.id).sampling, suite.InitialGlobalSampling);
+      assert.deepEqual(store.getSettings().models, suite.InitialGlobalModels);
+      assert.deepEqual(store.getSettings().sampling, suite.InitialGlobalSampling);
+
+      store.updateSettings({
+        models: suite.NextGlobalModels,
+        sampling: suite.NextGlobalSampling,
+      });
+      assert.equal(store.getCampaign(campA.id).models.director, suite.CampaignAModelPatch.director);
+      assert.equal(store.getCampaign(campB.id).models.director, suite.InitialGlobalModels.director);
+
+      const campC = store.createCampaign({ title: suite.CampaignCTitle });
+      assert.equal(campC.models.director, suite.NextGlobalModels.director);
+      assert.equal(campC.models.composer, suite.NextGlobalModels.composer);
+      assert.deepEqual(campC.sampling.director, suite.NextGlobalSampling.director);
+
+      const overrideCamp = store.createCampaign({
+        title: suite.CampaignATitle,
+        models: { director: suite.CampaignACreatedDirector },
+        sampling: { director: suite.WizardSamplingDirector },
+      });
+      assert.equal(overrideCamp.models.director, suite.CampaignACreatedDirector);
+      assert.equal(overrideCamp.models.composer, suite.NextGlobalModels.composer);
+      assert.deepEqual(overrideCamp.sampling.director, suite.WizardSamplingDirector);
+
+      const wizardResult = store.createCampaignFromWizard({
+        title: suite.WizardTitle,
+        models: { director: suite.WizardDirector },
+        sampling: { director: suite.WizardSamplingDirector },
+      });
+      assert.equal(wizardResult.campaign.models.director, suite.WizardDirector);
+      assert.deepEqual(wizardResult.campaign.sampling.director, suite.WizardSamplingDirector);
+
+      for (const badPatch of [...suite.BadModelTypePatches, ...SAMPLING_STORE_SUITE.TypeErrors]) {
+        assert.throws(() => store.createCampaign({ title: suite.CampaignATitle, ...badPatch }), TypeError);
+        assert.throws(() => store.updateCampaign(campB.id, badPatch), TypeError);
+      }
+      for (const badPatch of [...suite.BadModelRangePatches, ...SAMPLING_STORE_SUITE.RangeErrors]) {
+        assert.throws(() => store.createCampaign({ title: suite.CampaignATitle, ...badPatch }), RangeError);
+        assert.throws(() => store.updateCampaign(campB.id, badPatch), RangeError);
+      }
+      assert.deepEqual(store.getCampaign(campB.id).models, suite.InitialGlobalModels);
+      assert.deepEqual(store.getCampaign(campB.id).sampling, suite.InitialGlobalSampling);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('collects deduplicated campaign models past the 50-campaign page cap via listAllCampaignModels', () => {
+    const suite = CAMPAIGN_MODEL_SETTINGS_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      for (let index = suite.ZeroValue; index < suite.BulkCount; index += suite.OneValue) {
+        const models = index === suite.ZeroValue
+          ? { director: suite.ExtraModelA, scribe: suite.ExtraModelA }
+          : (index === suite.LastBulkIndex ? { director: suite.ExtraModelB } : undefined);
+        store.createCampaign({
+          title: `${suite.BulkTitlePrefix}${index}`,
+          models,
+        });
+      }
+      const firstPage = store.listCampaigns({ limit: suite.PageLimit });
+      assert.equal(firstPage.items.length, suite.PageLimit);
+      const allModels = store.listAllCampaignModels();
+      assert.equal(allModels.includes(suite.ExtraModelA), true);
+      assert.equal(allModels.includes(suite.ExtraModelB), true);
+      assert.equal(new Set(allModels).size, allModels.length);
+    } finally {
+      store.close();
     }
   });
 });

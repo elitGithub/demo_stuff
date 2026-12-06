@@ -3326,7 +3326,7 @@ describe('Model availability over HTTP', () => {
     });
     await context.fake.catalog.listModels();
     const campaignId = await createCampaignId(context);
-    context.store.updateSettings({
+    context.store.updateCampaign(campaignId, {
       models: { director: 'ok/dir', composer: 'ok/comp', main: 'ok/main', recurring: 'ok/rec', scribe: 'ok/scribe' },
     });
     const frost = (await send(context, 'POST', `/api/campaigns/${campaignId}/characters`, {
@@ -3364,6 +3364,22 @@ describe('Model availability over HTTP', () => {
   });
 
   describe('turn and memory block (rulings 6, 10, 11, 12)', () => {
+    const ModelBlockConst = Object.freeze({
+      PatchMethod: 'PATCH',
+      PostMethod: 'POST',
+      CampaignsBasePath: '/api/campaigns/',
+      OkModel: 'ok/model',
+      DeadModel: 'dead/model',
+      FlakyModel: 'flaky/model',
+      NeverSeenModel: 'never/seen',
+      ListDeadModel: 'list/dead',
+      ListDeadPaddedModel: 'list/dead  ',
+      TypedDeadModel: 'typed/dead',
+      TypedServedModel: 'typed/served',
+      MemoryUpdateSuffix: '/memory/update',
+      ConflictStatus: 409,
+      OkStatus: 200,
+    });
     const blockedStatuses = [
       ['POST', 'turns', { text: 'Hello.' }],
       ['POST', 'turns/regenerate', {}],
@@ -3425,8 +3441,14 @@ describe('Model availability over HTTP', () => {
       });
       await context.fake.catalog.listModels();
       const { campaignId } = await seedCampaign(context);
-      context.store.updateSettings({
-        models: { director: 'ok/model', composer: 'ok/model', main: 'dead/model', recurring: 'ok/model', scribe: 'flaky/model' },
+      context.store.updateCampaign(campaignId, {
+        models: {
+          director: ModelBlockConst.OkModel,
+          composer: ModelBlockConst.OkModel,
+          main: ModelBlockConst.DeadModel,
+          recurring: ModelBlockConst.OkModel,
+          scribe: ModelBlockConst.FlakyModel,
+        },
       });
       const expected = `Refused: the main slot uses dead/model, which no OpenRouter provider serves (checked ${context.fake.catalog.modelCheckedAt('dead/model')}). Change it in Settings or the character window.`;
 
@@ -3442,8 +3464,14 @@ describe('Model availability over HTTP', () => {
       const badTell = await send(context, 'POST', `/api/campaigns/${campaignId}/memory/tell`, { action: 'preview' });
       assert.equal(badTell.status, 400);
 
-      context.store.updateSettings({
-        models: { director: 'ok/model', composer: 'ok/model', main: 'ok/model', recurring: 'ok/model', scribe: 'dead/model' },
+      context.store.updateCampaign(campaignId, {
+        models: {
+          director: ModelBlockConst.OkModel,
+          composer: ModelBlockConst.OkModel,
+          main: ModelBlockConst.OkModel,
+          recurring: ModelBlockConst.OkModel,
+          scribe: ModelBlockConst.DeadModel,
+        },
       });
       const scribeBlocked = await send(context, 'POST', `/api/campaigns/${campaignId}/memory/update`, {});
       assert.equal(scribeBlocked.status, 409);
@@ -3459,8 +3487,14 @@ describe('Model availability over HTTP', () => {
       });
       await context.fake.catalog.listModels();
       const { campaignId } = await seedCampaign(context);
-      context.store.updateSettings({
-        models: { director: 'ok/model', composer: 'ok/model', main: 'ok/model', recurring: 'ok/model', scribe: 'ok/model' },
+      context.store.updateCampaign(campaignId, {
+        models: {
+          director: ModelBlockConst.OkModel,
+          composer: ModelBlockConst.OkModel,
+          main: ModelBlockConst.OkModel,
+          recurring: ModelBlockConst.OkModel,
+          scribe: ModelBlockConst.OkModel,
+        },
       });
       const maya = context.store.createCharacter(campaignId, {
         slug: 'maya', name: 'Maya', tier: CharacterTier.Main, avatarToken: AvatarToken.Rose, modelOverride: 'dead/model',
@@ -3487,8 +3521,14 @@ describe('Model availability over HTTP', () => {
       await context.fake.catalog.listModels();
       const { campaignId } = await seedCampaign(context);
 
-      context.store.updateSettings({
-        models: { director: 'ok/model', composer: 'ok/model', main: 'ok/model', recurring: 'ok/model', scribe: 'ok/model' },
+      context.store.updateCampaign(campaignId, {
+        models: {
+          director: ModelBlockConst.OkModel,
+          composer: ModelBlockConst.OkModel,
+          main: ModelBlockConst.OkModel,
+          recurring: ModelBlockConst.OkModel,
+          scribe: ModelBlockConst.OkModel,
+        },
       });
       for (const status of await statusesFor(context, campaignId)) {
         assert.notEqual(status, 409);
@@ -3502,8 +3542,14 @@ describe('Model availability over HTTP', () => {
       assert.ok(startedTurn.headers.get('content-type').includes('text/event-stream'));
       await startedTurn.text();
 
-      context.store.updateSettings({
-        models: { director: 'flaky/model', composer: 'never/seen', main: 'ok/model', recurring: 'ok/model', scribe: 'ok/model' },
+      context.store.updateCampaign(campaignId, {
+        models: {
+          director: ModelBlockConst.FlakyModel,
+          composer: ModelBlockConst.NeverSeenModel,
+          main: ModelBlockConst.OkModel,
+          recurring: ModelBlockConst.OkModel,
+          scribe: ModelBlockConst.OkModel,
+        },
       });
       for (const status of await statusesFor(context, campaignId)) {
         assert.notEqual(status, 409);
@@ -3517,7 +3563,7 @@ describe('Model availability over HTTP', () => {
       });
       await context.fake.catalog.listModels();
       const { campaignId } = await seedCampaign(context);
-      context.store.updateSettings({
+      context.store.updateCampaign(campaignId, {
         models: {
           ...Object.fromEntries(BrainHttp.OldSlots.map((slotKey) => [slotKey, BrainHttp.OkModel])),
           [BrainHttp.BrainSlot]: BrainHttp.DeadModel,
@@ -3528,7 +3574,7 @@ describe('Model availability over HTTP', () => {
         assert.notEqual(status, BrainHttp.Status.Conflict);
       }
 
-      context.store.updateSettings({ models: { [BrainHttp.MainSlot]: BrainHttp.DeadMain } });
+      context.store.updateCampaign(campaignId, { models: { [BrainHttp.MainSlot]: BrainHttp.DeadMain } });
       const mainRefusalPrefix = [
         BrainHttp.RefusedPrefix,
         BrainHttp.MainSlot,
@@ -3552,13 +3598,24 @@ describe('Model availability over HTTP', () => {
       await context.fake.catalog.listModels();
       assert.equal(context.fake.catalog.modelCheckedAt('dead/model'), null);
       const { campaignId } = await seedCampaign(context);
-      context.store.updateSettings({
-        models: { director: 'dead/model', composer: 'dead/model', main: 'dead/model', recurring: 'dead/model', scribe: 'dead/model' },
+      context.store.updateCampaign(campaignId, {
+        models: {
+          director: ModelBlockConst.DeadModel,
+          composer: ModelBlockConst.DeadModel,
+          main: ModelBlockConst.DeadModel,
+          recurring: ModelBlockConst.DeadModel,
+          scribe: ModelBlockConst.DeadModel,
+        },
       });
       for (const status of await statusesFor(context, campaignId)) {
         assert.notEqual(status, 409);
       }
-      const saved = await send(context, 'PUT', '/api/settings', { models: { main: 'typed/dead' } });
+      const saved = await send(
+        context,
+        ModelBlockConst.PatchMethod,
+        `${ModelBlockConst.CampaignsBasePath}${campaignId}`,
+        { models: { main: ModelBlockConst.TypedDeadModel } },
+      );
       assert.equal(saved.status, 200);
       assert.deepEqual(saved.json.warnings, []);
       assert.equal(context.fake.catalog.modelStatus('dead/model'), null);
@@ -3571,10 +3628,21 @@ describe('Model availability over HTTP', () => {
       });
       await context.fake.catalog.listModels();
       const { campaignId } = await seedCampaign(context);
-      context.store.updateSettings({
-        models: { director: 'dead/model', composer: 'dead/model', main: 'dead/model', recurring: 'dead/model', scribe: 'dead/model' },
+      context.store.updateCampaign(campaignId, {
+        models: {
+          director: ModelBlockConst.DeadModel,
+          composer: ModelBlockConst.DeadModel,
+          main: ModelBlockConst.DeadModel,
+          recurring: ModelBlockConst.DeadModel,
+          scribe: ModelBlockConst.DeadModel,
+        },
       });
-      const saved = await send(context, 'PUT', '/api/settings', { models: { main: 'typed/served' } });
+      const saved = await send(
+        context,
+        ModelBlockConst.PatchMethod,
+        `${ModelBlockConst.CampaignsBasePath}${campaignId}`,
+        { models: { main: ModelBlockConst.TypedServedModel } },
+      );
       assert.equal(saved.status, 200);
       assert.equal(context.fake.catalog.modelStatus('typed/served'), ModelAvailability.Served);
       assert.equal(context.fake.catalog.modelStatus('dead/model'), null);
@@ -3593,23 +3661,55 @@ describe('Model availability over HTTP', () => {
       });
       await context.fake.catalog.listModels();
       const { campaignId } = await seedCampaign(context);
-      context.store.updateSettings({
-        models: { director: 'ok/model', composer: 'ok/model', main: 'list/dead', recurring: 'ok/model', scribe: 'ok/model' },
+      context.store.updateCampaign(campaignId, {
+        models: {
+          director: ModelBlockConst.OkModel,
+          composer: ModelBlockConst.OkModel,
+          main: ModelBlockConst.ListDeadModel,
+          recurring: ModelBlockConst.OkModel,
+          scribe: ModelBlockConst.OkModel,
+        },
       });
       assert.equal((await send(context, 'POST', `/api/campaigns/${campaignId}/memory/update`, {})).status, 409);
 
       flipped = true;
-      const resaved = await send(context, 'PUT', '/api/settings', { models: { main: 'list/dead  ' } });
-      assert.equal(resaved.status, 200);
+      const campaignPatchPath = `${ModelBlockConst.CampaignsBasePath}${campaignId}`;
+      const resaved = await send(
+        context,
+        ModelBlockConst.PatchMethod,
+        campaignPatchPath,
+        { models: { main: ModelBlockConst.ListDeadPaddedModel } },
+      );
+      assert.equal(resaved.status, ModelBlockConst.OkStatus);
       const unchangedStillBlocked = await send(context, 'POST', `/api/campaigns/${campaignId}/memory/update`, {});
-      assert.equal(unchangedStillBlocked.status, 409);
+      assert.equal(unchangedStillBlocked.status, ModelBlockConst.ConflictStatus);
 
-      const moved = await send(context, 'PUT', '/api/settings', { models: { main: 'ok/model' } });
-      assert.equal(moved.status, 200);
-      const reselected = await send(context, 'PUT', '/api/settings', { models: { main: 'list/dead' } });
-      assert.equal(reselected.status, 200);
-      assert.equal(context.fake.catalog.modelStatus('list/dead'), ModelAvailability.Served);
-      assert.notEqual((await send(context, 'POST', `/api/campaigns/${campaignId}/memory/update`, {})).status, 409);
+      const moved = await send(
+        context,
+        ModelBlockConst.PatchMethod,
+        campaignPatchPath,
+        { models: { main: ModelBlockConst.OkModel } },
+      );
+      assert.equal(moved.status, ModelBlockConst.OkStatus);
+      const reselected = await send(
+        context,
+        ModelBlockConst.PatchMethod,
+        campaignPatchPath,
+        { models: { main: ModelBlockConst.ListDeadModel } },
+      );
+      assert.equal(reselected.status, ModelBlockConst.OkStatus);
+      assert.equal(context.fake.catalog.modelStatus(ModelBlockConst.ListDeadModel), ModelAvailability.Served);
+      assert.notEqual(
+        (
+          await send(
+            context,
+            ModelBlockConst.PostMethod,
+            `${ModelBlockConst.CampaignsBasePath}${campaignId}${ModelBlockConst.MemoryUpdateSuffix}`,
+            {},
+          )
+        ).status,
+        ModelBlockConst.ConflictStatus,
+      );
     });
   });
 });
@@ -4176,7 +4276,7 @@ describe('At-lines turn preview and multi-beat HTTP flow', () => {
     const inFlightEvents = await readAllSseEvents(inFlightTurnRes);
     assert.equal(inFlightEvents.at(-AT_HTTP.One).event, AT_HTTP.EventDone);
 
-    context.store.updateSettings({
+    context.store.updateCampaign(context.campaign.id, {
       models: { ...AT_HTTP.Models, director: AT_HTTP.DeadModel },
     });
     assert.equal(context.fakeCatalog.catalog.modelStatus(AT_HTTP.DeadModel), ModelAvailability.Unserved);
@@ -7339,13 +7439,13 @@ describe('Brain routes and WorldsApi brain methods', () => {
     assertBrainError(await roundPost(campaign.id), suite.Status.Conflict, messages.NobodyCovered);
 
     addBrainTurns(context.store, context.world, suite.TurnCount);
-    context.store.updateSettings({ models: { [BrainSlotName.BrainRound]: suite.BlankModel } });
+    context.store.updateCampaign(campaign.id, { models: { [BrainSlotName.BrainRound]: suite.BlankModel } });
     assertBrainError(await roundPost(campaign.id), suite.Status.Conflict, messages.BrainModelMissing);
-    context.store.updateSettings({ models: { [BrainSlotName.BrainRound]: suite.DeadBrain } });
+    context.store.updateCampaign(campaign.id, { models: { [BrainSlotName.BrainRound]: suite.DeadBrain } });
     const unserved = await roundPost(campaign.id);
     assert.equal(unserved.status, suite.Status.Conflict);
     assert.equal(unserved.json.error.startsWith(suite.Messages.UnservedBrainPrefix), true);
-    context.store.updateSettings({ models: { [BrainSlotName.BrainRound]: suite.OkBrain } });
+    context.store.updateCampaign(campaign.id, { models: { [BrainSlotName.BrainRound]: suite.OkBrain } });
 
     const lizeEvents = await runRoundEvents(context, campaign.id, { characterIds: [lize.id] });
     assert.equal(lizeEvents.at(suite.Last).event, BrainRoundEvent.Done);
@@ -7363,14 +7463,14 @@ describe('Brain routes and WorldsApi brain methods', () => {
     assert.equal(acceptedAll.status, suite.Status.Ok);
 
     addBrainTurns(context.store, context.world, suite.TurnCount);
-    context.store.updateSettings({ models: { [BrainSlotName.Scribe]: suite.BlankModel } });
+    context.store.updateCampaign(campaign.id, { models: { [BrainSlotName.Scribe]: suite.BlankModel } });
     assertBrainError(
       await roundPost(campaign.id, { characterIds: [lize.id] }),
       suite.Status.Conflict,
       messages.ScribeModelMissing,
     );
     assertBrainError(await roundPost(campaign.id), suite.Status.Conflict, messages.ScribeModelMissing);
-    context.store.updateSettings({ models: { [BrainSlotName.Scribe]: suite.Models[BrainSlotName.Scribe] } });
+    context.store.updateCampaign(campaign.id, { models: { [BrainSlotName.Scribe]: suite.Models[BrainSlotName.Scribe] } });
 
     const opened = context.store.createBrainRound(campaign.id, {
       model: suite.OkBrain,
@@ -8769,7 +8869,7 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
     });
     context.store.updateCampaign(solo.id, { playerCharacterId: player.id });
 
-    context.store.updateSettings({
+    context.store.updateCampaign(solo.id, {
       models: {
         ...SoloHttp.Models,
         main: SoloHttp.DeadModels.Main,
@@ -8805,7 +8905,7 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
     assert.notEqual(regenDone, undefined);
     assert.equal(regenDone.data.encounterNpcs.length, SoloHttp.Values.Zero);
 
-    context.store.updateSettings({
+    context.store.updateCampaign(solo.id, {
       models: {
         ...SoloHttp.Models,
         director: SoloHttp.DeadModels.Director,
@@ -8819,7 +8919,7 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
     );
     assert.equal(blockedByDirector.status, SoloHttp.Status.Conflict);
 
-    context.store.updateSettings({
+    context.store.updateCampaign(solo.id, {
       models: {
         ...SoloHttp.Models,
         composer: SoloHttp.DeadModels.Composer,
@@ -9908,5 +10008,373 @@ describe('Per-slot sampling HTTP settings API', () => {
     assert.equal(afterBadRes.status, BrainHttp.Status.Ok);
     const afterBadJson = await afterBadRes.json();
     assert.deepEqual(afterBadJson.sampling, clearJson.sampling);
+  });
+});
+
+const PER_CAMPAIGN_HTTP_SUITE = Object.freeze({
+  ApiKey: 'sk-test-per-campaign-http',
+  CampaignsPath: '/api/campaigns',
+  WizardPath: '/api/campaigns/from-wizard',
+  OpenRouterPrefix: 'https://openrouter.ai/',
+  EndpointsSuffix: '/endpoints',
+  FetchMethodName: 'fetch',
+  EmptyModelsListJson: '{"data":[]}',
+  EndpointServedJson: '{"data":{"endpoints":[{"name":"Provider"}]}}',
+  EndpointEmptyJson: '{"data":{"endpoints":[]}}',
+  PathSeparator: '/',
+  TurnsSegment: 'turns',
+  GenerateGlossarySuffix: '/generator/glossary',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  MethodGet: 'GET',
+  WarningsKey: 'warnings',
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusBadRequest: 400,
+  StatusConflict: 409,
+  Zero: 0,
+  One: 1,
+  BulkCount: 55,
+  LastBulkIndex: 54,
+  BulkPrefix: 'Bulk Campaign ',
+  GlobalDirector: 'ok/global-dir',
+  OkDirector: 'ok/camp-dir',
+  OkComposer: 'ok/camp-comp',
+  FlakyDirector: 'flaky/camp-dir',
+  DeadDirector: 'dead/unserved-dir',
+  UnlistedPastFiftyModel: 'custom/past-fifty-model',
+  CampaignATitle: 'HTTP Alpha',
+  CampaignBTitle: 'HTTP Beta',
+  WizardTitle: 'HTTP Wizard',
+  BadTurnStopped: 'stopped',
+  TurnText: 'Hello there.',
+  FrostSlug: 'frost',
+  FrostName: 'Frost',
+  GlossaryXml: '<entry term="Tide Bell" aliases="" always_active="no">Harbor warning bell.</entry>',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  DirectorPromptText: 'Focus on salvage.',
+  GlobalSampling: Object.freeze({ director: Object.freeze({ temperature: 0.3, minP: null }) }),
+  CampaignASampling: Object.freeze({ director: Object.freeze({ temperature: 0.15, minP: 0.04 }) }),
+  CampaignBSampling: Object.freeze({ director: Object.freeze({ temperature: 0.9, minP: 0.12 }) }),
+  BadModelPayloads: Object.freeze([
+    Object.freeze({ models: null }),
+    Object.freeze({ models: [] }),
+    Object.freeze({ models: { unknownSlot: 'ok/global-dir' } }),
+    Object.freeze({ models: { director: 123 } }),
+    Object.freeze({ models: { director: 'dead/unserved-dir' } }),
+    Object.freeze({ sampling: { director: { temperature: 9 } } }),
+  ]),
+});
+
+describe('Per-campaign models and sampling HTTP API', () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @param {{clientHandlers?: Array<unknown>}} [options]
+   * @returns {Promise<{store: SqliteStore, started: {url: string, csrfToken: string}, headers: Record<string, string>, fake: ReturnType<typeof createFakeModelCatalog>, calls: Array<object>}>}
+   * @throws {Error}
+   */
+  async function startPerCampaignServer({ clientHandlers = [] } = {}) {
+    const suite = PER_CAMPAIGN_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.GlobalDirector,
+        composer: suite.OkComposer,
+        main: suite.OkComposer,
+        recurring: suite.OkComposer,
+        scribe: suite.OkComposer,
+        brainRound: suite.OkComposer,
+      },
+      sampling: suite.GlobalSampling,
+      pedantEnabled: false,
+    });
+    const { client, calls } = createScriptedOpenRouterClient(clientHandlers, { store });
+    const fake = createFakeModelCatalog({
+      modelIds: [suite.GlobalDirector, suite.OkDirector, suite.OkComposer, suite.DeadDirector, suite.FlakyDirector],
+      /**
+       * @param {string} modelId
+       * @returns {Response | undefined}
+       */
+      answerProvider: (modelId) => {
+        if (modelId === suite.DeadDirector) {
+          return emptyEndpointsResponse();
+        }
+        if (modelId === suite.FlakyDirector) {
+          return serverErrorResponse();
+        }
+        return undefined;
+      },
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+    return { store, started, headers, fake, calls };
+  }
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} method
+   * @param {string} routePath
+   * @param {unknown} [body]
+   * @returns {Promise<{status: number, json: any}>}
+   * @throws {Error}
+   * @throws {SyntaxError}
+   */
+  async function sendJson(context, method, routePath, body = undefined) {
+    const response = await fetch(`${context.started.url}${routePath}`, {
+      method,
+      headers: context.headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: response.status, json: await response.json() };
+  }
+
+  it('supports POST, wizard, and PATCH per-campaign models/sampling, diffs against campaign models, rejects bad payloads, and skips idle lock', async () => {
+    const suite = PER_CAMPAIGN_HTTP_SUITE;
+    const gate = createGate();
+    const directorStarted = createGate();
+    const context = await startPerCampaignServer({
+      clientHandlers: [
+        async () => {
+          directorStarted.open();
+          await gate.promise;
+          return new Response(
+            JSON.stringify({ error: { message: suite.BadTurnStopped } }),
+            { status: suite.StatusBadRequest },
+          );
+        },
+      ],
+    });
+    await context.fake.catalog.listModels();
+
+    const createBad = await sendJson(context, suite.MethodPost, suite.CampaignsPath, {
+      title: suite.CampaignATitle,
+      models: { director: suite.DeadDirector },
+    });
+    assert.equal(createBad.status, suite.StatusBadRequest);
+
+    const wizardBad = await sendJson(context, suite.MethodPost, suite.WizardPath, {
+      title: suite.WizardTitle,
+      models: { director: suite.DeadDirector },
+    });
+    assert.equal(wizardBad.status, suite.StatusBadRequest);
+    assert.equal(context.store.listCampaigns().total, suite.Zero);
+
+    const createdA = await sendJson(context, suite.MethodPost, suite.CampaignsPath, {
+      title: suite.CampaignATitle,
+      models: { director: suite.FlakyDirector },
+      sampling: suite.CampaignASampling,
+    });
+    assert.equal(createdA.status, suite.StatusCreated);
+    assert.equal(createdA.json.models.director, suite.FlakyDirector);
+    assert.deepEqual(createdA.json.sampling.director, suite.CampaignASampling.director);
+    assert.equal(createdA.json.warnings.length > suite.Zero, true);
+
+    const wizardB = await sendJson(context, suite.MethodPost, suite.WizardPath, {
+      title: suite.WizardTitle,
+      models: { director: suite.OkDirector },
+      sampling: suite.CampaignBSampling,
+    });
+    assert.equal(wizardB.status, suite.StatusCreated);
+    assert.equal(wizardB.json.campaign.models.director, suite.OkDirector);
+    assert.deepEqual(wizardB.json.campaign.sampling.director, suite.CampaignBSampling.director);
+    assert.equal(Array.isArray(wizardB.json.warnings), true);
+
+    const samplingOnlyPatch = await sendJson(
+      context,
+      suite.MethodPatch,
+      `${suite.CampaignsPath}${suite.PathSeparator}${createdA.json.id}`,
+      { sampling: suite.CampaignBSampling },
+    );
+    assert.equal(samplingOnlyPatch.status, suite.StatusOk);
+    assert.equal(Object.hasOwn(samplingOnlyPatch.json, suite.WarningsKey), false);
+    assert.deepEqual(samplingOnlyPatch.json.sampling.director, suite.CampaignBSampling.director);
+    assert.deepEqual(context.store.getSettings().sampling.director, suite.GlobalSampling.director);
+
+    for (const badPayload of suite.BadModelPayloads) {
+      const rejected = await sendJson(
+        context,
+        suite.MethodPatch,
+        `${suite.CampaignsPath}${suite.PathSeparator}${createdA.json.id}`,
+        badPayload,
+      );
+      assert.equal(rejected.status, suite.StatusBadRequest);
+    }
+    assert.equal(context.store.getCampaign(createdA.json.id).models.director, suite.FlakyDirector);
+
+    context.store.updateCampaign(createdA.json.id, { models: { director: suite.DeadDirector } });
+    const requestsBeforeUnchanged = context.fake.providerRequests.length;
+    const unchangedDeadOnCampaign = await sendJson(
+      context,
+      suite.MethodPatch,
+      `${suite.CampaignsPath}${suite.PathSeparator}${createdA.json.id}`,
+      { models: { director: suite.DeadDirector, composer: suite.OkComposer } },
+    );
+    assert.equal(unchangedDeadOnCampaign.status, suite.StatusOk);
+    assert.equal(context.fake.providerRequests.length, requestsBeforeUnchanged);
+
+    context.store.updateCampaign(createdA.json.id, { models: { director: suite.OkDirector } });
+    const frost = context.store.createCharacter(createdA.json.id, {
+      slug: suite.FrostSlug,
+      name: suite.FrostName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Slate,
+    });
+    context.store.updateCampaign(createdA.json.id, {
+      playerCharacterId: frost.id,
+      sceneState: {
+        ...context.store.getCampaign(createdA.json.id).sceneState,
+        presentIds: [frost.id],
+      },
+    });
+    const inFlightTurn = fetch(
+      `${context.started.url}${suite.CampaignsPath}${suite.PathSeparator}${createdA.json.id}${suite.PathSeparator}${suite.TurnsSegment}`,
+      {
+        method: suite.MethodPost,
+        headers: context.headers,
+        body: JSON.stringify({ text: suite.TurnText, mode: TurnMode.Normal }),
+      },
+    );
+    await directorStarted.promise;
+
+    const busyModelPatch = await sendJson(
+      context,
+      suite.MethodPatch,
+      `${suite.CampaignsPath}${suite.PathSeparator}${createdA.json.id}`,
+      { models: { composer: suite.OkComposer }, sampling: suite.CampaignASampling },
+    );
+    assert.equal(busyModelPatch.status, suite.StatusOk);
+    assert.deepEqual(busyModelPatch.json.sampling.director, suite.CampaignASampling.director);
+
+    gate.open();
+    const turnResponse = await inFlightTurn;
+    await turnResponse.text();
+  });
+
+  it('scopes campaign generator routes to the campaign director model and includes campaigns past row 50 in catalog provider', async (testContext) => {
+    const suite = PER_CAMPAIGN_HTTP_SUITE;
+    const context = await startPerCampaignServer({
+      clientHandlers: [{ text: suite.GlossaryXml }],
+    });
+    await context.fake.catalog.listModels();
+
+    const deadCampaign = context.store.createCampaign({
+      title: suite.CampaignATitle,
+      models: { director: suite.DeadDirector },
+    });
+    const blockedGenerator = await sendJson(
+      context,
+      suite.MethodPost,
+      `${suite.CampaignsPath}${suite.PathSeparator}${deadCampaign.id}${suite.GenerateGlossarySuffix}`,
+      { guidance: suite.DirectorPromptText },
+    );
+    assert.equal(blockedGenerator.status, suite.StatusConflict);
+
+    const okCampaign = context.store.createCampaign({
+      title: suite.CampaignBTitle,
+      models: { director: suite.OkDirector },
+      sampling: suite.CampaignASampling,
+    });
+    const okGenerator = await sendJson(
+      context,
+      suite.MethodPost,
+      `${suite.CampaignsPath}${suite.PathSeparator}${okCampaign.id}${suite.GenerateGlossarySuffix}`,
+      { guidance: suite.DirectorPromptText },
+    );
+    assert.equal(okGenerator.status, suite.StatusOk);
+    assert.equal(context.calls.length, suite.One);
+    assert.equal(context.calls[suite.Zero].payload.model, suite.OkDirector);
+    assert.equal(context.calls[suite.Zero].payload.temperature, suite.CampaignASampling.director.temperature);
+    assert.equal(context.calls[suite.Zero].payload.min_p, suite.CampaignASampling.director.minP);
+
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const bulkStore = new SqliteStore(env.config.dbPath);
+    for (let index = suite.Zero; index < suite.BulkCount; index += suite.One) {
+      const models = index === suite.LastBulkIndex
+        ? { director: suite.UnlistedPastFiftyModel }
+        : undefined;
+      bulkStore.createCampaign({
+        title: `${suite.BulkPrefix}${index}`,
+        models,
+      });
+    }
+    const fetchedUrls = [];
+    const originalFetch = globalThis.fetch;
+    testContext.mock.method(
+      globalThis,
+      suite.FetchMethodName,
+      /**
+       * @param {string | URL | Request} input
+       * @param {RequestInit} [init]
+       * @returns {Promise<Response>}
+       * @throws {Error}
+       */
+      async (input, init) => {
+        const url = String(input);
+        if (url.startsWith(suite.OpenRouterPrefix)) {
+          fetchedUrls.push(url);
+          if (url.endsWith(suite.EndpointsSuffix)) {
+            const payload = url.includes(suite.UnlistedPastFiftyModel)
+              ? suite.EndpointServedJson
+              : suite.EndpointEmptyJson;
+            return new Response(payload, {
+              status: suite.StatusOk,
+              headers: { [suite.ContentTypeHeader]: suite.JsonMime },
+            });
+          }
+          return new Response(suite.EmptyModelsListJson, {
+            status: suite.StatusOk,
+            headers: { [suite.ContentTypeHeader]: suite.JsonMime },
+          });
+        }
+        return originalFetch(input, init);
+      },
+    );
+    const bulkServer = await WorldsServer.create({
+      config: env.config,
+      store: bulkStore,
+      publicDir: env.publicDir,
+    });
+    cleanups.push(async () => {
+      await bulkServer.stop();
+      bulkStore.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    await bulkServer.modelCatalog.listModels({ refresh: true });
+    assert.equal(
+      fetchedUrls.some((url) => url.includes(suite.UnlistedPastFiftyModel)),
+      true,
+    );
+    assert.equal(
+      bulkServer.modelCatalog.modelStatus(suite.UnlistedPastFiftyModel),
+      ModelAvailability.Served,
+    );
   });
 });

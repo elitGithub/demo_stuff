@@ -39,7 +39,10 @@ export class WorldsApp {
   static #BrainTabId = 'brain';
   static #GlossaryTabId = 'glossary';
   static #EncountersTabId = 'encounters';
-  static #SoloCampaignType = 'solo';
+  static #CampaignType = Object.freeze({
+    Solo: 'solo',
+    Ensemble: 'ensemble',
+  });
   static #BrainPageSize = 25;
   static #BrainRequestLimit = 50;
   static #BrainRefreshEvents = Object.freeze(['character_done', 'done']);
@@ -1321,6 +1324,11 @@ export class WorldsApp {
     this.#memorySection = 'subjects';
     this.#memoryQuery = '';
     const activeCampaign = this.#getActiveCampaign();
+    this.#chatView.setCampaignType(
+      activeCampaign !== null && this.#isSoloCampaign(activeCampaign)
+        ? WorldsApp.#CampaignType.Solo
+        : WorldsApp.#CampaignType.Ensemble,
+    );
     this.#chatView.setCampaignActive(activeCampaign !== null);
     this.#composerBar.setCampaignActive(activeCampaign !== null);
     this.#composerBar.clearPreview();
@@ -2130,7 +2138,7 @@ export class WorldsApp {
       ? this.#modelCatalog.openrouter.map((entry) => entry.id)
       : [];
     this.#campaignBuilderModal.open({
-      defaultCampaignType: WorldsApp.#SoloCampaignType,
+      defaultCampaignType: WorldsApp.#CampaignType.Solo,
       settings: this.#settings,
       modelOptions,
     });
@@ -2141,7 +2149,7 @@ export class WorldsApp {
    * @returns {boolean}
    */
   #isSoloCampaign(campaign = this.#getActiveCampaign()) {
-    return campaign !== null && campaign.campaignType === WorldsApp.#SoloCampaignType;
+    return campaign !== null && campaign.campaignType === WorldsApp.#CampaignType.Solo;
   }
 
   /**

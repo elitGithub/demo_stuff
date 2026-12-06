@@ -19,6 +19,7 @@ import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
+import { NarratorBeatSplitter } from '../src/engine/NarratorBeatSplitter.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
 import { ReplyStream } from '../src/engine/ReplyStream.mjs';
@@ -18996,10 +18997,11 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   RightLine: 'RIGHT: Rain ticks against the streaked glass as the back door swings shut. A server in a stained apron sets two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he says, nodding toward the corner booth.',
   SoloOutputFormat: '8. Output format: Output ONLY <narration>...</narration> with nothing outside the tags:',
   SoloNarrationShape: '<narration>your in-scene response: NPC dialogue in double quotes, actions, and world reactions</narration>',
-  EnsembleRuleOne: '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when walk-ons or bystanders are present or engaged, have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration.',
+  EnsembleRuleOne: '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when a walk-on or unnamed NPC speaks or takes a distinct beat, start a new line with @Name: (using a short role or name like @Slaver: or @Barkeep:) and have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration. Start a new line with @: to return to scene narration.',
   EnsembleRuleTwo: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
+  EnsembleRuleFive: '5. Style: Write continuous third-person book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats); no static scenery paragraph that stops the action.',
   EnsembleOutputFormat: '6. Output format: Output ONLY <narration>...</narration> with nothing outside the tags:',
-  EnsembleNarrationShape: '<narration>your in-scene response: scene prose and walk-on dialogue in double quotes</narration>',
+  EnsembleNarrationShape: '<narration>your in-scene response: scene prose, with @Name: on a new line for walk-on beats and @: to return to scene narration</narration>',
   ForcedLineFrost: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward Frost unless the player explicitly overrides it: Wary.',
   SoloCueFrost: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where Frost acts next.',
   EnsembleCueFrost: 'Ground the scene and voice any active walk-ons in dialogue; leave named cast replies and Frost\'s next action open.',
@@ -19212,6 +19214,7 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
     for (const expectedText of [
       suite.EnsembleRuleOne,
       suite.EnsembleRuleTwo,
+      suite.EnsembleRuleFive,
       suite.BoundaryFrost,
       suite.EnsembleOutputFormat,
       suite.EnsembleNarrationShape,
@@ -19663,6 +19666,741 @@ describe('Solo book prose & Ensemble cast isolation', () => {
       );
     } finally {
       budgetFixture.store.close();
+    }
+  });
+});
+
+describe('NarratorBeatSplitter', () => {
+  const BEAT_SPLITTER_SUITE = Object.freeze({
+    EmptyText: '',
+    SingleCharStep: 1,
+    FirstIndex: 0,
+    SecondIndex: 1,
+    ThirdIndex: 2,
+    BaseBeatIndexFive: 5,
+    MaxLabelLength: 80,
+    OverMaxLabelLength: 81,
+    TwoBeats: 2,
+    ThreeBeats: 3,
+    ZeroCount: 0,
+    OneCount: 1,
+    SlaverName: 'Slaver',
+    SlaverLowerName: 'slaver',
+    SlaverSlug: 'slaver',
+    BarkeepName: 'Barkeep',
+    BarkeepSlug: 'barkeep',
+    PunctuationLabel: '---',
+    WalkOnSlug: 'walk-on',
+    LabelChar: 'a',
+    NarratorName: SpeakerType.label(SpeakerType.Narrator),
+    NarratorSlug: 'narrator',
+    StreamedMultiBeatText: 'Rain falls across the yard.\n@Slaver: "Move along."\n@: The gate clangs shut.',
+    StreamedBeatZeroText: 'Rain falls across the yard.',
+    StreamedBeatOneText: '"Move along."',
+    StreamedBeatTwoText: 'The gate clangs shut.',
+    CrlfPartOne: 'Torchlight flickers.\r',
+    CrlfPartTwo: '\n@Slaver:\r\n"Halt."\r\n@:\r\nWind rises.',
+    StandaloneCrDirective: '@Slaver\r: hi',
+    LeadingSlaverText: '@Slaver: "Step forward."\n@: Chains rattle.',
+    NarratorVariantText: 'First beat.\n@Slaver: "Stop."\n@narrator: Second beat.\n@Barkeep: "Ale?"\n@NARRATOR: Third beat.',
+    NarratorVariantTwo: 'Second beat.',
+    BarkeepText: '"Ale?"',
+    NarratorVariantThree: 'Third beat.',
+    EmptyDirectivesOnly: '@Slaver:\n\n@:',
+    SameSpeakerConsecutive: '@Slaver: First.\n@slaver: Second.',
+    SameSpeakerExpected: 'First.\nSecond.',
+    InlineAndBlankAfterColon: '@Slaver:   \n"Move."',
+    InlineQuotedMove: '"Move."',
+    MidLineAtSignText: 'foo@bar: baz\ncontact admin@house: now',
+    NoColonSuffix: ' trailing',
+    ColonSuffix: ': "Exact length."',
+    ExactLengthExpected: '"Exact length."',
+    PartialNoColonText: 'First.\n@NoColon',
+    PartialNoColonExpected: 'First.\n@NoColon',
+    TrailingCrCases: Object.freeze([
+      Object.freeze({ input: 'Hello\r', expected: 'Hello' }),
+      Object.freeze({ input: 'Hello\n  \r', expected: 'Hello' }),
+      Object.freeze({ input: '@NoColon\r', expected: '@NoColon' }),
+    ]),
+    PunctuationBeatText: '@---: "Who goes there?"',
+    PunctuationExpected: '"Who goes there?"',
+    WhitespacePattern: /^\s*$/,
+    BadOptionsList: Object.freeze([null, [], 'invalid', 42, new Date()]),
+    BadTypeBaseIndices: Object.freeze([null, '0', true]),
+    BadRangeBaseIndices: Object.freeze([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]),
+    BadChunks: Object.freeze([null, undefined, 42, {}]),
+  });
+
+  /**
+   * @param {string} text
+   * @param {{baseBeatIndex?: number, chunkSize?: number}} [options]
+   * @returns {{deltas: ReadonlyArray<object>, finish: object, byBeatIndex: Map<number, string>}}
+   * @throws {Error}
+   */
+  function streamBeatSplitter(text, { baseBeatIndex = BEAT_SPLITTER_SUITE.FirstIndex, chunkSize = BEAT_SPLITTER_SUITE.SingleCharStep } = {}) {
+    const splitter = new NarratorBeatSplitter({ baseBeatIndex });
+    const deltas = [];
+    for (let offset = BEAT_SPLITTER_SUITE.FirstIndex; offset < text.length; offset += chunkSize) {
+      const slice = text.slice(offset, offset + chunkSize);
+      const emitted = splitter.push(slice);
+      assert.equal(Object.isFrozen(emitted), true);
+      for (const packet of emitted) {
+        assert.equal(Object.isFrozen(packet), true);
+        assert.equal(packet.delta.length > BEAT_SPLITTER_SUITE.ZeroCount, true);
+        assert.equal(BEAT_SPLITTER_SUITE.WhitespacePattern.test(packet.delta) && !deltas.some((prior) => prior.beatIndex === packet.beatIndex), false);
+        deltas.push(packet);
+      }
+    }
+    const finish = splitter.finish();
+    assert.equal(Object.isFrozen(finish), true);
+    assert.equal(Object.isFrozen(finish.deltas), true);
+    assert.equal(Object.isFrozen(finish.beats), true);
+    for (const packet of finish.deltas) {
+      assert.equal(Object.isFrozen(packet), true);
+      deltas.push(packet);
+    }
+    const byBeatIndex = new Map();
+    for (const packet of deltas) {
+      const priorText = byBeatIndex.get(packet.beatIndex);
+      byBeatIndex.set(packet.beatIndex, (priorText === undefined ? BEAT_SPLITTER_SUITE.EmptyText : priorText) + packet.delta);
+    }
+    return { deltas, finish, byBeatIndex };
+  }
+
+  it('freezes the class and Settings and splits 1-char streamed directives with delta-to-beat parity', () => {
+    const suite = BEAT_SPLITTER_SUITE;
+    assert.equal(Object.isFrozen(NarratorBeatSplitter), true);
+    assert.equal(Object.isFrozen(NarratorBeatSplitter.Settings), true);
+    assert.equal(Object.isFrozen(NarratorBeatSplitter.Settings.LineState), true);
+
+    const { finish, byBeatIndex } = streamBeatSplitter(suite.StreamedMultiBeatText);
+    assert.equal(finish.beats.length, suite.ThreeBeats);
+    assert.equal(finish.nextBeatIndex, suite.ThreeBeats);
+    for (const beat of finish.beats) {
+      assert.equal(Object.isFrozen(beat), true);
+      assert.equal(byBeatIndex.get(beat.beatIndex), beat.text);
+    }
+
+    assert.deepEqual(finish.beats[suite.FirstIndex], {
+      beatIndex: suite.FirstIndex,
+      speakerType: SpeakerType.Narrator,
+      slug: suite.NarratorSlug,
+      speakerName: suite.NarratorName,
+      text: suite.StreamedBeatZeroText,
+    });
+    assert.deepEqual(finish.beats[suite.SecondIndex], {
+      beatIndex: suite.SecondIndex,
+      speakerType: SpeakerType.Character,
+      slug: suite.SlaverSlug,
+      speakerName: suite.SlaverName,
+      text: suite.StreamedBeatOneText,
+    });
+    assert.deepEqual(finish.beats[suite.ThirdIndex], {
+      beatIndex: suite.ThirdIndex,
+      speakerType: SpeakerType.Narrator,
+      slug: suite.NarratorSlug,
+      speakerName: suite.NarratorName,
+      text: suite.StreamedBeatTwoText,
+    });
+  });
+
+  it('normalizes CRLF across chunk boundaries and does not split on standalone CR before colon', () => {
+    const suite = BEAT_SPLITTER_SUITE;
+    const splitter = new NarratorBeatSplitter();
+    const firstPackets = splitter.push(suite.CrlfPartOne);
+    const secondPackets = splitter.push(suite.CrlfPartTwo);
+    const finish = splitter.finish();
+
+    const combinedByIndex = new Map();
+    for (const packet of [...firstPackets, ...secondPackets, ...finish.deltas]) {
+      const priorText = combinedByIndex.get(packet.beatIndex);
+      combinedByIndex.set(packet.beatIndex, (priorText === undefined ? suite.EmptyText : priorText) + packet.delta);
+    }
+
+    assert.equal(finish.beats.length, suite.ThreeBeats);
+    assert.equal(combinedByIndex.get(suite.FirstIndex), finish.beats[suite.FirstIndex].text);
+    assert.equal(combinedByIndex.get(suite.SecondIndex), finish.beats[suite.SecondIndex].text);
+    assert.equal(combinedByIndex.get(suite.ThirdIndex), finish.beats[suite.ThirdIndex].text);
+
+    const standalone = streamBeatSplitter(suite.StandaloneCrDirective);
+    assert.equal(standalone.finish.beats.length, suite.OneCount);
+    assert.equal(standalone.finish.beats[suite.FirstIndex].speakerType, SpeakerType.Narrator);
+    assert.equal(standalone.finish.beats[suite.FirstIndex].text, suite.StandaloneCrDirective);
+
+    for (const trailingCase of suite.TrailingCrCases) {
+      const trailingResult = streamBeatSplitter(trailingCase.input);
+      assert.equal(trailingResult.finish.beats.length, suite.OneCount);
+      assert.equal(trailingResult.finish.beats[suite.FirstIndex].text, trailingCase.expected);
+      assert.equal(trailingResult.byBeatIndex.get(suite.FirstIndex), trailingCase.expected);
+    }
+  });
+
+  it('handles leading directives, @Narrator: case variants, empty directives, and same-speaker merges', () => {
+    const suite = BEAT_SPLITTER_SUITE;
+    const leading = streamBeatSplitter(suite.LeadingSlaverText);
+    assert.equal(leading.finish.beats.length, suite.TwoBeats);
+    assert.equal(leading.finish.beats[suite.FirstIndex].beatIndex, suite.FirstIndex);
+    assert.equal(leading.finish.beats[suite.FirstIndex].speakerName, suite.SlaverName);
+    assert.equal(leading.finish.beats[suite.SecondIndex].speakerType, SpeakerType.Narrator);
+
+    const variants = streamBeatSplitter(suite.NarratorVariantText);
+    assert.equal(variants.finish.beats[suite.ThirdIndex].speakerType, SpeakerType.Narrator);
+    assert.equal(variants.finish.beats[suite.ThirdIndex].text, suite.NarratorVariantTwo);
+    assert.equal(variants.finish.beats[variants.finish.beats.length - suite.OneCount].speakerType, SpeakerType.Narrator);
+    assert.equal(variants.finish.beats[variants.finish.beats.length - suite.OneCount].text, suite.NarratorVariantThree);
+
+    const emptyOnly = streamBeatSplitter(suite.EmptyDirectivesOnly, { baseBeatIndex: suite.BaseBeatIndexFive });
+    assert.equal(emptyOnly.deltas.length, suite.ZeroCount);
+    assert.equal(emptyOnly.finish.beats.length, suite.ZeroCount);
+    assert.equal(emptyOnly.finish.nextBeatIndex, suite.BaseBeatIndexFive);
+
+    const sameSpeaker = streamBeatSplitter(suite.SameSpeakerConsecutive);
+    assert.equal(sameSpeaker.finish.beats.length, suite.OneCount);
+    assert.equal(sameSpeaker.finish.beats[suite.FirstIndex].speakerName, suite.SlaverName);
+    assert.equal(sameSpeaker.finish.beats[suite.FirstIndex].text, suite.SameSpeakerExpected);
+    assert.equal(sameSpeaker.byBeatIndex.get(suite.FirstIndex), suite.SameSpeakerExpected);
+
+    const blankInline = streamBeatSplitter(suite.InlineAndBlankAfterColon);
+    assert.equal(blankInline.finish.beats.length, suite.OneCount);
+    assert.equal(blankInline.finish.beats[suite.FirstIndex].text, suite.InlineQuotedMove);
+    assert.equal(blankInline.byBeatIndex.get(suite.FirstIndex), suite.InlineQuotedMove);
+  });
+
+  it('ignores mid-line @ tokens, enforces 80-char label ceiling without stalling, and flushes partial @ at EOF', () => {
+    const suite = BEAT_SPLITTER_SUITE;
+    const midLine = streamBeatSplitter(suite.MidLineAtSignText);
+    assert.equal(midLine.finish.beats.length, suite.OneCount);
+    assert.equal(midLine.finish.beats[suite.FirstIndex].speakerType, SpeakerType.Narrator);
+    assert.equal(midLine.finish.beats[suite.FirstIndex].text, suite.MidLineAtSignText);
+
+    const exactLabel = suite.LabelChar.repeat(suite.MaxLabelLength);
+    const exactDirective = `${NarratorBeatSplitter.Settings.AtSign}${exactLabel}${suite.ColonSuffix}`;
+    const exactResult = streamBeatSplitter(exactDirective);
+    assert.equal(exactResult.finish.beats.length, suite.OneCount);
+    assert.equal(exactResult.finish.beats[suite.FirstIndex].speakerType, SpeakerType.Character);
+    assert.equal(exactResult.finish.beats[suite.FirstIndex].speakerName, exactLabel);
+    assert.equal(exactResult.finish.beats[suite.FirstIndex].text, suite.ExactLengthExpected);
+
+    const overMaxPrefix = `${NarratorBeatSplitter.Settings.AtSign}${suite.LabelChar.repeat(suite.OverMaxLabelLength)}`;
+    const liveSplitter = new NarratorBeatSplitter();
+    const flushedMidStream = liveSplitter.push(overMaxPrefix);
+    assert.equal(flushedMidStream.length, suite.OneCount);
+    assert.equal(flushedMidStream[suite.FirstIndex].speakerType, SpeakerType.Narrator);
+    assert.equal(flushedMidStream[suite.FirstIndex].delta, overMaxPrefix);
+    const suffixDeltas = liveSplitter.push(suite.NoColonSuffix);
+    assert.equal(suffixDeltas[suite.FirstIndex].delta, suite.NoColonSuffix);
+    const liveFinish = liveSplitter.finish();
+    assert.equal(liveFinish.beats[suite.FirstIndex].text, `${overMaxPrefix}${suite.NoColonSuffix}`);
+
+    const partialResult = streamBeatSplitter(suite.PartialNoColonText);
+    assert.equal(partialResult.finish.beats.length, suite.OneCount);
+    assert.equal(partialResult.finish.beats[suite.FirstIndex].text, suite.PartialNoColonExpected);
+    assert.equal(partialResult.byBeatIndex.get(suite.FirstIndex), suite.PartialNoColonExpected);
+
+    const punctuationResult = streamBeatSplitter(suite.PunctuationBeatText);
+    assert.equal(punctuationResult.finish.beats[suite.FirstIndex].slug, suite.WalkOnSlug);
+    assert.equal(punctuationResult.finish.beats[suite.FirstIndex].speakerName, suite.PunctuationLabel);
+    assert.equal(punctuationResult.finish.beats[suite.FirstIndex].text, suite.PunctuationExpected);
+  });
+
+  it('matches parse() with streaming, enforces finish() idempotency, and rejects invalid arguments', () => {
+    const suite = BEAT_SPLITTER_SUITE;
+    const streamed = streamBeatSplitter(suite.StreamedMultiBeatText, { baseBeatIndex: suite.BaseBeatIndexFive });
+    const parsed = NarratorBeatSplitter.parse(suite.StreamedMultiBeatText, { baseBeatIndex: suite.BaseBeatIndexFive });
+    assert.deepEqual(parsed, streamed.finish.beats);
+
+    const splitter = new NarratorBeatSplitter({ baseBeatIndex: suite.BaseBeatIndexFive });
+    splitter.push(suite.PartialNoColonText);
+    const firstFinish = splitter.finish();
+    const secondFinish = splitter.finish();
+    assert.equal(firstFinish.deltas.length, suite.OneCount);
+    assert.equal(secondFinish.deltas.length, suite.ZeroCount);
+    assert.deepEqual(secondFinish.beats, firstFinish.beats);
+    assert.equal(secondFinish.nextBeatIndex, firstFinish.nextBeatIndex);
+    assert.throws(() => splitter.push(suite.LabelChar), Error);
+
+    for (const badOptions of suite.BadOptionsList) {
+      assert.throws(() => new NarratorBeatSplitter(badOptions), TypeError);
+    }
+    for (const badTypeIndex of suite.BadTypeBaseIndices) {
+      assert.throws(() => new NarratorBeatSplitter({ baseBeatIndex: badTypeIndex }), TypeError);
+    }
+    for (const badRangeIndex of suite.BadRangeBaseIndices) {
+      assert.throws(() => new NarratorBeatSplitter({ baseBeatIndex: badRangeIndex }), RangeError);
+    }
+    for (const badChunk of suite.BadChunks) {
+      const freshSplitter = new NarratorBeatSplitter();
+      assert.throws(() => freshSplitter.push(badChunk), TypeError);
+      assert.throws(() => NarratorBeatSplitter.parse(badChunk), TypeError);
+    }
+  });
+});
+
+describe('Ensemble Narrator walk-on beat splitting', () => {
+  const WALK_ON_SUITE = Object.freeze({
+    UserTurnText: 'Frost steps into the courtyard.',
+    NarratorDirective: 'Set the courtyard scene and have the slaver speak.',
+    LizeGoal: 'React to the slaver.',
+    SlaverName: 'Slaver',
+    SlaverSlug: 'slaver',
+    OpeningNarration: 'Iron chains rattle near the wagon.',
+    SlaverLine: '"Keep your eyes down, traveler."',
+    ClosingNarration: 'Wind whips dust across the stones.',
+    CombinedWalkOnNarration: 'Iron chains rattle near the wagon.\n@Slaver: "Keep your eyes down, traveler."\n@: Wind whips dust across the stones.',
+    MidStreamErrorNarration: 'Iron chains rattle near the wagon.\n@Slaver: "Keep your eyes down."',
+    MidStreamSlaverLine: '"Keep your eyes down."',
+    MidStreamErrorMessage: 'Upstream connection dropped',
+    OutsideTagNarrationRaw: '<narration>   </narration>\n@Slaver: "Keep your eyes down, traveler."',
+    MultiBlockNarrationRaw: '<narration>Scene opens.</narration>\n<narration>@Slaver: "Move!"</narration>',
+    MultiBlockSceneText: 'Scene opens.',
+    MultiBlockSlaverText: '"Move!"',
+    TruncatedOpenTagRaw: '<narration>He looks at <',
+    TruncatedOpenTagExpected: 'He looks at <',
+    LengthFinishReason: 'length',
+    BareDirectivesNarration: '@Slaver:\n@:',
+    SoloWalkOnNarration: 'The lantern swings.\n@Slaver: "Halt there."',
+    LizeThoughts: 'Stay ready.',
+    LizeReply: '"He sounds impatient," *Lize murmurs.*',
+    SoloReply: 'Rain settles over the cobbles.',
+    SoloTitle: 'Solo Walk-On Guard',
+    SoloPremise: 'A lone traveler.',
+    SoloLocation: 'North Gate',
+    SoloTimeLabel: 'Morning',
+    SoloPlayerName: 'Frost',
+    SoloPlayerSlug: 'frost',
+    MemoryDbPath: ':memory:',
+    MiniModel: 'openai/gpt-4.1-mini',
+    MainModel: 'openai/gpt-4.1',
+    EmptyRolls: Object.freeze([]),
+    StreamChunkSize: 3,
+    ZeroIndex: 0,
+    OneIndex: 1,
+    TwoIndex: 2,
+    ThreeIndex: 3,
+    FourIndex: 4,
+    LizeBrainCallIndex: 2,
+    LizeBrainAfterErrorIndex: 2,
+    EmptyText: '',
+  });
+
+  /**
+   * @param {string} narratorDirective
+   * @param {boolean} withResponder
+   * @param {{lize: {slug: string}, frost: {slug: string}}} fixture
+   * @returns {string}
+   */
+  function buildWalkOnDirectorPlan(narratorDirective, withResponder, fixture) {
+    return buildTaggedDirectorPlan({
+      presentSlugs: [fixture.frost.slug, fixture.lize.slug],
+      remoteSlugs: [],
+      pacing: withResponder ? Director.Settings.Pacing.FocusedOne : Director.Settings.Pacing.NarratorOnly,
+      narratorDirective,
+      responders: withResponder
+        ? [{ slug: fixture.lize.slug, beatGoal: WALK_ON_SUITE.LizeGoal, length: Director.Settings.Length.Short }]
+        : [],
+    });
+  }
+
+  it('splits streamed walk-on beats in Ensemble TurnEngine without beatIndex collision and feeds CharacterBrain this_turn', async () => {
+    const suite = WALK_ON_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      fixture.store.updateCampaign(fixture.campaign.id, {
+        playerCharacterId: fixture.frost.id,
+        sceneState: {
+          ...fixture.campaign.sceneState,
+          presentIds: [fixture.frost.id, fixture.lize.id],
+        },
+      });
+      const { client, calls } = createScriptedClient([
+        { text: buildWalkOnDirectorPlan(suite.NarratorDirective, true, fixture) },
+        buildNarratorStreamEntry(suite.CombinedWalkOnNarration, { chunkSize: suite.StreamChunkSize }),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply, chunkSize: suite.StreamChunkSize }),
+      ], { store: fixture.store });
+      const engine = new TurnEngine({
+        store: fixture.store,
+        client,
+        scribeService: new ScribeService({ store: fixture.store }),
+        random: RandomSequence.of(suite.EmptyRolls),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const events = [];
+      const result = await engine.runTurn({
+        campaignId: fixture.campaign.id,
+        text: suite.UserTurnText,
+        emit: (eventPayload) => {
+          events.push(eventPayload);
+        },
+      });
+
+      const beatDeltas = events.filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta);
+      const deltasByIndex = new Map();
+      for (const deltaEvent of beatDeltas) {
+        const { beatIndex, speakerType, slug, speakerName, delta } = deltaEvent.data;
+        const entry = deltasByIndex.get(beatIndex);
+        if (entry === undefined) {
+          deltasByIndex.set(beatIndex, { speakerType, slug, speakerName, text: delta });
+        } else {
+          entry.text += delta;
+        }
+      }
+
+      assert.equal(deltasByIndex.size, suite.FourIndex);
+      assert.deepEqual(deltasByIndex.get(suite.ZeroIndex), {
+        speakerType: SpeakerType.Narrator,
+        slug: TurnEngine.Settings.NarratorSlug,
+        speakerName: SpeakerType.label(SpeakerType.Narrator),
+        text: suite.OpeningNarration,
+      });
+      assert.deepEqual(deltasByIndex.get(suite.OneIndex), {
+        speakerType: SpeakerType.Character,
+        slug: suite.SlaverSlug,
+        speakerName: suite.SlaverName,
+        text: suite.SlaverLine,
+      });
+      assert.deepEqual(deltasByIndex.get(suite.TwoIndex), {
+        speakerType: SpeakerType.Narrator,
+        slug: TurnEngine.Settings.NarratorSlug,
+        speakerName: SpeakerType.label(SpeakerType.Narrator),
+        text: suite.ClosingNarration,
+      });
+      assert.deepEqual(deltasByIndex.get(suite.ThreeIndex), {
+        speakerType: SpeakerType.Character,
+        slug: fixture.lize.slug,
+        speakerName: fixture.lize.name,
+        text: suite.LizeReply,
+      });
+
+      assert.equal(result.assistantTurn.beats.length, suite.FourIndex);
+      assert.equal(result.assistantTurn.beats[suite.ZeroIndex].speakerType, SpeakerType.Narrator);
+      assert.equal(result.assistantTurn.beats[suite.OneIndex].speakerType, SpeakerType.Character);
+      assert.equal(result.assistantTurn.beats[suite.OneIndex].characterId, null);
+      assert.equal(result.assistantTurn.beats[suite.OneIndex].speakerName, suite.SlaverName);
+      assert.equal(result.assistantTurn.beats[suite.OneIndex].text, suite.SlaverLine);
+      assert.equal(result.assistantTurn.beats[suite.TwoIndex].speakerType, SpeakerType.Narrator);
+      assert.equal(result.assistantTurn.beats[suite.ThreeIndex].characterId, fixture.lize.id);
+
+      const lizeUserPrompt = NarratorMessageShape.finalUserContent(calls[suite.LizeBrainCallIndex].payload.messages);
+      const lizeThisTurn = TagReader.read(lizeUserPrompt, CharacterBrain.Settings.Tag.ThisTurn)[suite.ZeroIndex].body;
+      assert.equal(
+        lizeThisTurn.includes(`${SpeakerType.label(SpeakerType.Narrator)}${SpeakerLabel.Settings.Separator}${suite.OpeningNarration}`),
+        true,
+      );
+      assert.equal(
+        lizeThisTurn.includes(`${suite.SlaverName}${SpeakerLabel.Settings.Separator}${suite.SlaverLine}`),
+        true,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('splits outside-tag fallback narration when streamed narration tag is whitespace-only and rejects bare directives as empty', async () => {
+    const suite = WALK_ON_SUITE;
+    const fallbackFixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      fallbackFixture.store.updateCampaign(fallbackFixture.campaign.id, {
+        playerCharacterId: fallbackFixture.frost.id,
+        sceneState: {
+          ...fallbackFixture.campaign.sceneState,
+          presentIds: [fallbackFixture.frost.id, fallbackFixture.lize.id],
+        },
+      });
+      const { client } = createScriptedClient([
+        { text: buildWalkOnDirectorPlan(suite.NarratorDirective, false, fallbackFixture) },
+        { type: CLIENT_STREAM_ENTRY, text: suite.OutsideTagNarrationRaw, chunkSize: suite.StreamChunkSize },
+      ], { store: fallbackFixture.store });
+      const engine = new TurnEngine({
+        store: fallbackFixture.store,
+        client,
+        scribeService: new ScribeService({ store: fallbackFixture.store }),
+        random: RandomSequence.of(suite.EmptyRolls),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: fallbackFixture.campaign.id,
+        text: suite.UserTurnText,
+      });
+
+      assert.equal(result.assistantTurn.beats.length, suite.OneIndex);
+      assert.equal(result.assistantTurn.beats[suite.ZeroIndex].speakerType, SpeakerType.Character);
+      assert.equal(result.assistantTurn.beats[suite.ZeroIndex].characterId, null);
+      assert.equal(result.assistantTurn.beats[suite.ZeroIndex].speakerName, suite.SlaverName);
+      assert.equal(result.assistantTurn.beats[suite.ZeroIndex].text, suite.SlaverLine);
+    } finally {
+      fallbackFixture.store.close();
+    }
+
+    const bareFixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      bareFixture.store.updateCampaign(bareFixture.campaign.id, {
+        playerCharacterId: bareFixture.frost.id,
+        sceneState: {
+          ...bareFixture.campaign.sceneState,
+          presentIds: [bareFixture.frost.id, bareFixture.lize.id],
+        },
+      });
+      const { client } = createScriptedClient([
+        { text: buildWalkOnDirectorPlan(suite.NarratorDirective, true, bareFixture) },
+        buildNarratorStreamEntry(suite.BareDirectivesNarration, { chunkSize: suite.StreamChunkSize }),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+      ], { store: bareFixture.store });
+      const engine = new TurnEngine({
+        store: bareFixture.store,
+        client,
+        scribeService: new ScribeService({ store: bareFixture.store }),
+        random: RandomSequence.of(suite.EmptyRolls),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const events = [];
+      const result = await engine.runTurn({
+        campaignId: bareFixture.campaign.id,
+        text: suite.UserTurnText,
+        emit: (eventPayload) => {
+          events.push(eventPayload);
+        },
+      });
+
+      const warnings = events.filter((event) => event.event === TurnEngine.Settings.Event.Warning);
+      assert.equal(warnings.some((warning) => warning.data.message === TurnEngine.Settings.NarratorEmptyText), true);
+      assert.equal(result.assistantTurn.beats.length, suite.OneIndex);
+      assert.equal(result.assistantTurn.beats[suite.ZeroIndex].characterId, bareFixture.lize.id);
+      const lizeDeltas = events.filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta);
+      assert.equal(lizeDeltas[suite.ZeroIndex].data.beatIndex, suite.ZeroIndex);
+    } finally {
+      bareFixture.store.close();
+    }
+  });
+
+  it('advances nextStreamBeatIndex past partial split beats after mid-stream Narrator error', async () => {
+    const suite = WALK_ON_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      fixture.store.updateCampaign(fixture.campaign.id, {
+        playerCharacterId: fixture.frost.id,
+        sceneState: {
+          ...fixture.campaign.sceneState,
+          presentIds: [fixture.frost.id, fixture.lize.id],
+        },
+      });
+      const { client } = createScriptedClient([
+        { text: buildWalkOnDirectorPlan(suite.NarratorDirective, true, fixture) },
+        buildNarratorStreamEntry(suite.MidStreamErrorNarration, {
+          chunkSize: suite.StreamChunkSize,
+          midStreamError: suite.MidStreamErrorMessage,
+        }),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply, chunkSize: suite.StreamChunkSize }),
+      ], { store: fixture.store });
+      const engine = new TurnEngine({
+        store: fixture.store,
+        client,
+        scribeService: new ScribeService({ store: fixture.store }),
+        random: RandomSequence.of(suite.EmptyRolls),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const events = [];
+      const result = await engine.runTurn({
+        campaignId: fixture.campaign.id,
+        text: suite.UserTurnText,
+        emit: (eventPayload) => {
+          events.push(eventPayload);
+        },
+      });
+
+      const beatDeltas = events.filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta);
+      const narratorIndices = new Set(
+        beatDeltas
+          .filter((event) => event.data.speakerName !== fixture.lize.name)
+          .map((event) => event.data.beatIndex),
+      );
+      const lizeIndices = new Set(
+        beatDeltas
+          .filter((event) => event.data.speakerName === fixture.lize.name)
+          .map((event) => event.data.beatIndex),
+      );
+
+      assert.deepEqual([...narratorIndices], [suite.ZeroIndex, suite.OneIndex]);
+      assert.deepEqual([...lizeIndices], [suite.LizeBrainAfterErrorIndex]);
+      assert.equal(result.assistantTurn.beats.length, suite.OneIndex);
+      assert.equal(result.assistantTurn.beats[suite.ZeroIndex].characterId, fixture.lize.id);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('leaves Solo Narrator @Name: lines untouched as a single Narrator beat', async () => {
+    const suite = WALK_ON_SUITE;
+    const store = new SqliteStore(suite.MemoryDbPath);
+    try {
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: suite.MiniModel,
+          composer: suite.MainModel,
+          main: suite.MainModel,
+          recurring: suite.MiniModel,
+          scribe: suite.MiniModel,
+        },
+      });
+      const soloCampaign = store.createCampaign({
+        title: suite.SoloTitle,
+        campaignType: CampaignType.Solo,
+        premise: suite.SoloPremise,
+        encounterPublicOdds: suite.ZeroIndex,
+        encounterPrivateOdds: suite.ZeroIndex,
+        timeRollOdds: NO_TIME_ROLL_ODDS,
+        sceneState: {
+          sceneNumber: suite.OneIndex,
+          day: suite.OneIndex,
+          timeLabel: suite.SoloTimeLabel,
+          location: suite.SoloLocation,
+          sceneType: SceneType.Public,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+      const player = store.createCharacter(soloCampaign.id, {
+        slug: suite.SoloPlayerSlug,
+        name: suite.SoloPlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+      });
+      store.updateCampaign(soloCampaign.id, { playerCharacterId: player.id });
+
+      const { client } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [suite.SoloPlayerSlug],
+            remoteSlugs: [],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.NarratorDirective,
+            responders: [],
+          }),
+        },
+        buildNarratorStreamEntry(suite.SoloWalkOnNarration, { chunkSize: suite.StreamChunkSize }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        random: RandomSequence.of(suite.EmptyRolls),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const events = [];
+      const result = await engine.runTurn({
+        campaignId: soloCampaign.id,
+        text: suite.UserTurnText,
+        emit: (eventPayload) => {
+          events.push(eventPayload);
+        },
+      });
+
+      const beatDeltas = events.filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta);
+      assert.equal(beatDeltas.every((event) => event.data.beatIndex === suite.ZeroIndex), true);
+      assert.equal(beatDeltas.map((event) => event.data.delta).join(suite.EmptyText), suite.SoloWalkOnNarration);
+      assert.equal(result.assistantTurn.beats.length, suite.OneIndex);
+      assert.equal(result.assistantTurn.beats[suite.ZeroIndex].speakerType, SpeakerType.Narrator);
+      assert.equal(result.assistantTurn.beats[suite.ZeroIndex].text, suite.SoloWalkOnNarration);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('persists identical split beats for multiple narration blocks and trailing truncated tag across emit and non-emit runs', async () => {
+    const suite = WALK_ON_SUITE;
+    const emitModes = [true, false];
+
+    for (const withEmit of emitModes) {
+      const multiFixture = createWorldFixture({ pedantEnabled: false });
+      try {
+        multiFixture.store.updateCampaign(multiFixture.campaign.id, {
+          playerCharacterId: multiFixture.frost.id,
+          sceneState: {
+            ...multiFixture.campaign.sceneState,
+            presentIds: [multiFixture.frost.id, multiFixture.lize.id],
+          },
+        });
+        const { client } = createScriptedClient([
+          { text: buildWalkOnDirectorPlan(suite.NarratorDirective, false, multiFixture) },
+          { type: CLIENT_STREAM_ENTRY, text: suite.MultiBlockNarrationRaw, chunkSize: suite.StreamChunkSize },
+        ], { store: multiFixture.store });
+        const engine = new TurnEngine({
+          store: multiFixture.store,
+          client,
+          scribeService: new ScribeService({ store: multiFixture.store }),
+          random: RandomSequence.of(suite.EmptyRolls),
+          modelCatalog: createContextCatalog(),
+        });
+        const emitted = [];
+        const result = await engine.runTurn({
+          campaignId: multiFixture.campaign.id,
+          text: suite.UserTurnText,
+          emit: withEmit
+            ? (eventPayload) => {
+                emitted.push(eventPayload);
+              }
+            : null,
+        });
+
+        assert.equal(result.assistantTurn.beats.length, suite.TwoIndex);
+        assert.equal(result.assistantTurn.beats[suite.ZeroIndex].speakerType, SpeakerType.Narrator);
+        assert.equal(result.assistantTurn.beats[suite.ZeroIndex].text, suite.MultiBlockSceneText);
+        assert.equal(result.assistantTurn.beats[suite.OneIndex].speakerType, SpeakerType.Character);
+        assert.equal(result.assistantTurn.beats[suite.OneIndex].speakerName, suite.SlaverName);
+        assert.equal(result.assistantTurn.beats[suite.OneIndex].text, suite.MultiBlockSlaverText);
+      } finally {
+        multiFixture.store.close();
+      }
+
+      const truncatedFixture = createWorldFixture({ pedantEnabled: false });
+      try {
+        truncatedFixture.store.updateCampaign(truncatedFixture.campaign.id, {
+          playerCharacterId: truncatedFixture.frost.id,
+          sceneState: {
+            ...truncatedFixture.campaign.sceneState,
+            presentIds: [truncatedFixture.frost.id, truncatedFixture.lize.id],
+          },
+        });
+        const { client } = createScriptedClient([
+          { text: buildWalkOnDirectorPlan(suite.NarratorDirective, false, truncatedFixture) },
+          {
+            type: CLIENT_STREAM_ENTRY,
+            text: suite.TruncatedOpenTagRaw,
+            finishReason: suite.LengthFinishReason,
+            chunkSize: suite.StreamChunkSize,
+          },
+        ], { store: truncatedFixture.store });
+        const engine = new TurnEngine({
+          store: truncatedFixture.store,
+          client,
+          scribeService: new ScribeService({ store: truncatedFixture.store }),
+          random: RandomSequence.of(suite.EmptyRolls),
+          modelCatalog: createContextCatalog(),
+        });
+        const emitted = [];
+        const result = await engine.runTurn({
+          campaignId: truncatedFixture.campaign.id,
+          text: suite.UserTurnText,
+          emit: withEmit
+            ? (eventPayload) => {
+                emitted.push(eventPayload);
+              }
+            : null,
+        });
+
+        assert.equal(result.assistantTurn.beats.length, suite.OneIndex);
+        assert.equal(result.assistantTurn.beats[suite.ZeroIndex].speakerType, SpeakerType.Narrator);
+        assert.equal(result.assistantTurn.beats[suite.ZeroIndex].text, suite.TruncatedOpenTagExpected);
+      } finally {
+        truncatedFixture.store.close();
+      }
     }
   });
 });

@@ -22,6 +22,7 @@ import { PlayerBeatKind } from './enums/PlayerBeatKind.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { Narrator } from './Narrator.mjs';
+import { NarratorBeatSplitter } from './NarratorBeatSplitter.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
@@ -520,6 +521,22 @@ export class TurnEngine {
     if (emit !== null) {
       await emit({ event, data });
     }
+  }
+
+  /**
+   * @param {((payload: {event: string, data: unknown}) => void | Promise<void>) | null} emit
+   * @param {{beatIndex: number, speakerType: string, slug: string, speakerName: string, delta: string}} packet
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #emitBeatDelta(emit, packet) {
+    await this.#emitEvent(emit, TurnEngine.Settings.Event.BeatDelta, {
+      beatIndex: packet.beatIndex,
+      speakerType: packet.speakerType,
+      slug: packet.slug,
+      speakerName: packet.speakerName,
+      delta: packet.delta,
+    });
   }
 
   /**
@@ -1532,6 +1549,9 @@ export class TurnEngine {
       const narratorStreamIndex = nextStreamBeatIndex;
       let narratorEmittedDelta = false;
       let narratorResult = null;
+      const beatSplitter = profile.usesCharacterBrains
+        ? new NarratorBeatSplitter({ baseBeatIndex: nextStreamBeatIndex })
+        : null;
       try {
         narratorResult = await Narrator.narrate({
           ...narratorPayload,
@@ -1544,8 +1564,15 @@ export class TurnEngine {
           onDelta: emit === null
             ? null
             : async (delta) => {
+                if (beatSplitter !== null) {
+                  for (const packet of beatSplitter.push(delta)) {
+                    narratorEmittedDelta = true;
+                    await this.#emitBeatDelta(emit, packet);
+                  }
+                  return;
+                }
                 narratorEmittedDelta = true;
-                await this.#emitEvent(emit, engineSettings.Event.BeatDelta, {
+                await this.#emitBeatDelta(emit, {
                   beatIndex: narratorStreamIndex,
                   speakerType: SpeakerType.Narrator,
                   slug: engineSettings.NarratorSlug,
@@ -1556,7 +1583,11 @@ export class TurnEngine {
         });
       } catch (narratorError) {
         this.#rethrowIfAborted(narratorError, signal);
-        if (narratorEmittedDelta) {
+        if (beatSplitter !== null) {
+          if (narratorEmittedDelta) {
+            nextStreamBeatIndex = Math.max(nextStreamBeatIndex, beatSplitter.finish().nextBeatIndex);
+          }
+        } else if (narratorEmittedDelta) {
           nextStreamBeatIndex += 1;
         }
         const errorMessage = narratorError instanceof Error ? narratorError.message : String(narratorError);
@@ -1572,7 +1603,46 @@ export class TurnEngine {
         if (typeof narratorResult.spendId === 'string' && narratorResult.spendId.length > 0) {
           collectedSpendIds.add(narratorResult.spendId);
         }
-        if (narratorResult.narration.length === 0) {
+        if (beatSplitter !== null) {
+          const splitFinish = beatSplitter.finish();
+          if (emit !== null) {
+            for (const packet of splitFinish.deltas) {
+              await this.#emitBeatDelta(emit, packet);
+            }
+          }
+          const finalizedBeats = narratorResult.narration.trim().length > 0
+            ? NarratorBeatSplitter.parse(narratorResult.narration, { baseBeatIndex: nextStreamBeatIndex })
+            : [];
+          if (finalizedBeats.length === 0) {
+            nextStreamBeatIndex = Math.max(nextStreamBeatIndex, splitFinish.nextBeatIndex);
+            failureReasons.push(engineSettings.NarratorEmptyText);
+            await this.#emitEvent(emit, engineSettings.Event.Warning, {
+              stage: SpendStage.Composer,
+              message: engineSettings.NarratorEmptyText,
+            });
+          } else {
+            nextStreamBeatIndex = Math.max(
+              splitFinish.nextBeatIndex,
+              finalizedBeats[finalizedBeats.length - NarratorBeatSplitter.Settings.IndexStep].beatIndex +
+                NarratorBeatSplitter.Settings.IndexStep,
+            );
+            if (narratorResult.truncated) {
+              anyTruncated = true;
+            }
+            for (const splitBeat of finalizedBeats) {
+              const persistedBeat = {
+                speakerType: splitBeat.speakerType,
+                characterId: null,
+                speakerName: splitBeat.speakerName,
+                text: splitBeat.text,
+                witnessIds: witnessIdsList,
+                mindPacket: null,
+              };
+              assistantBeats.push(persistedBeat);
+              earlierBoxes.push(SpeakerLabel.line(persistedBeat, TurnRole.Assistant, false));
+            }
+          }
+        } else if (narratorResult.narration.length === 0) {
           if (narratorEmittedDelta) {
             nextStreamBeatIndex += 1;
           }

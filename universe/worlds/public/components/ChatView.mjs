@@ -12,14 +12,88 @@ export class ChatView {
   static #NarratorName = 'Narrator';
   static #EncounterText = '*(Encounter)*';
   static #EmptyText = '';
+  static #Space = ' ';
+  static #CampaignType = Object.freeze({
+    Solo: 'solo',
+    Ensemble: 'ensemble',
+  });
+  static #CampaignTypeStringError = 'campaignType must be a string.';
+  static #UnknownCampaignTypePrefix = 'Unknown campaignType: ';
   static #PendingHeader = 'Pending turn';
   static #PendingEncounterHeader = 'Pending turn · Encounter';
   static #OocPrefix = 'OOC: ';
   static #OocPillClass = 'turn-ooc-pill';
   static #TurnHeaderClass = 'turn-header';
+  static #TurnCardClass = 'turn-card';
+  static #BeatCardClass = 'beat-card';
+  static #BeatCardContinuationClass = 'beat-card-continuation';
+  static #TurnRoleUserClass = 'turn-role-user';
+  static #TurnRoleAssistantClass = 'turn-role-assistant';
+  static #TurnStreamingClass = 'turn-streaming';
+  static #TurnMetaClass = 'turn-meta';
+  static #TurnActionsClass = 'turn-actions';
   static #BeatListClass = 'beat-list';
   static #StreamingUserCardClass = 'turn-card turn-role-user turn-streaming';
-  static #Tag = Object.freeze({ Article: 'article', Div: 'div', Span: 'span' });
+  static #StreamingAssistantCardClass = 'turn-card turn-role-assistant turn-streaming';
+  static #TagPillClass = 'tag-pill';
+  static #TagPillWarningClass = 'tag-pill is-warning';
+  static #InlineEditorClass = 'inline-editor';
+  static #FieldGroupClass = 'field-group';
+  static #FieldLabelClass = 'field-label';
+  static #FieldControlClass = 'field-control';
+  static #InlineAlertDangerClass = 'inline-alert is-danger';
+  static #ActionRowEndClass = 'action-row-end';
+  static #ButtonGhostCompactClass = 'btn btn-ghost btn-compact';
+  static #ButtonSecondaryCompactClass = 'btn btn-secondary btn-compact';
+  static #ButtonSecondaryLoadingClass = 'btn btn-secondary btn-compact is-loading';
+  static #ButtonPrimaryCompactClass = 'btn btn-primary btn-compact';
+  static #ButtonPrimaryLoadingClass = 'btn btn-primary btn-compact is-loading';
+  static #ButtonDangerCompactClass = 'btn is-danger btn-compact';
+  static #DataTurnIdAttr = 'data-turn-id';
+  static #DataBeatIdAttr = 'data-beat-id';
+  static #RoleAttr = 'role';
+  static #AlertRole = 'alert';
+  static #ForAttr = 'for';
+  static #EditBeatSelectIdPrefix = 'edit-beat-select-';
+  static #EditButtonText = 'Edit';
+  static #CancelButtonText = 'Cancel';
+  static #SaveButtonText = 'Save';
+  static #SavingButtonText = 'Saving...';
+  static #RegenerateButtonText = 'Regenerate';
+  static #DeleteButtonText = 'Delete';
+  static #BeatToEditLabel = 'Beat to edit';
+  static #EmptyEditErrorText = 'Edited text must not be empty.';
+  static #NarratorModeLabel = 'Narrator';
+  static #EncounterModeLabel = 'Encounter';
+  static #TruncatedLabel = 'Truncated at model length limit';
+  static #PlayerDisplayName = 'Player';
+  static #SeqPrefix = '#';
+  static #SceneSeparator = ' · Scene ';
+  static #BeatOptionPrefix = 'Beat ';
+  static #BeatOptionSeparator = ': ';
+  static #ButtonType = 'button';
+  static #SubmitType = 'submit';
+  static #Zero = 0;
+  static #One = 1;
+  static #Two = 2;
+  static #EditTextareaRows = 4;
+  static #Event = Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Input: 'input',
+    Submit: 'submit',
+  });
+  static #Tag = Object.freeze({
+    Article: 'article',
+    Div: 'div',
+    Span: 'span',
+    Form: 'form',
+    Label: 'label',
+    Select: 'select',
+    Option: 'option',
+    Textarea: 'textarea',
+    Button: 'button',
+  });
   static #ThoughtsToggleClass = 'beat-thoughts-toggle';
   static #ThoughtsPanelClass = 'beat-thoughts';
   static #ThoughtsToggleIdPrefix = 'beat-thoughts-toggle-';
@@ -39,6 +113,7 @@ export class ChatView {
   #onRequestDelete;
 
   #hasCampaign = false;
+  #campaignType = ChatView.#CampaignType.Ensemble;
   #turns = [];
   #totalTurns = 0;
   #nextCursor = null;
@@ -50,12 +125,14 @@ export class ChatView {
   #streamingState = null;
   #streamingBeatElements = new Map();
   #streamingListElement = null;
+  #streamingPlaceholderList = null;
 
   #editingTurnId = null;
   #editingBeatId = null;
-  #editingText = '';
+  #editingBeatIndex = null;
+  #editingText = ChatView.#EmptyText;
   #savingEdit = false;
-  #editError = '';
+  #editError = ChatView.#EmptyText;
   #actionBusy = false;
 
   /**
@@ -94,17 +171,45 @@ export class ChatView {
   }
 
   /**
+   * @param {string | null | undefined} campaignType
+   * @returns {void}
+   * @throws {TypeError | RangeError}
+   */
+  setCampaignType(campaignType) {
+    let normalized = ChatView.#CampaignType.Ensemble;
+    if (campaignType !== null && campaignType !== undefined) {
+      if (typeof campaignType !== 'string') {
+        throw new TypeError(ChatView.#CampaignTypeStringError);
+      }
+      const trimmed = campaignType.trim();
+      if (trimmed === ChatView.#CampaignType.Solo) {
+        normalized = ChatView.#CampaignType.Solo;
+      } else if (trimmed !== ChatView.#EmptyText && trimmed !== ChatView.#CampaignType.Ensemble) {
+        throw new RangeError(`${ChatView.#UnknownCampaignTypePrefix}${trimmed}`);
+      }
+    }
+    if (normalized !== this.#campaignType) {
+      this.#campaignType = normalized;
+      this.render();
+    }
+  }
+
+  /**
    * @param {boolean} hasCampaign
    * @returns {void}
    */
   setCampaignActive(hasCampaign) {
     this.#hasCampaign = Boolean(hasCampaign);
     if (!this.#hasCampaign) {
+      this.#campaignType = ChatView.#CampaignType.Ensemble;
       this.#turns = [];
-      this.#totalTurns = 0;
+      this.#totalTurns = ChatView.#Zero;
       this.#nextCursor = null;
       this.#streamingState = null;
-      this.#editingTurnId = null;
+      this.#streamingBeatElements = new Map();
+      this.#streamingListElement = null;
+      this.#streamingPlaceholderList = null;
+      this.#clearEditState();
       this.#expandedThoughts.clear();
     }
     this.render();
@@ -143,8 +248,7 @@ export class ChatView {
     this.#totalTurns = Number.isInteger(total) ? total : ascending.length;
     this.#nextCursor = nextCursor ?? null;
     this.#loadingEarlier = false;
-    this.#editingTurnId = null;
-    this.#editError = '';
+    this.#clearEditState();
     this.#expandedThoughts.clear();
     this.render();
     this.#scrollToBottom();
@@ -208,8 +312,10 @@ export class ChatView {
     previewBeats = null,
     regenerating = false,
   } = {}) {
-    this.#editingTurnId = null;
+    this.#clearEditState();
     this.#streamingBeatElements = new Map();
+    this.#streamingListElement = null;
+    this.#streamingPlaceholderList = null;
     this.#streamingState = {
       regenerating: Boolean(regenerating),
       userText,
@@ -230,23 +336,44 @@ export class ChatView {
    * @returns {void}
    */
   appendStreamDelta(deltaPacket) {
-    if (this.#streamingState === null || deltaPacket === null || typeof deltaPacket !== 'object') {
+    if (!this.#hasCampaign || this.#streamingState === null || deltaPacket === null || typeof deltaPacket !== 'object') {
       return;
     }
-    const beatIndex = Number.isInteger(deltaPacket.beatIndex) ? deltaPacket.beatIndex : 0;
-    const deltaText = typeof deltaPacket.delta === 'string' ? deltaPacket.delta : '';
+    const beatIndex = Number.isInteger(deltaPacket.beatIndex) ? deltaPacket.beatIndex : ChatView.#Zero;
+    const deltaText = typeof deltaPacket.delta === 'string' ? deltaPacket.delta : ChatView.#EmptyText;
     let beatEntry = this.#streamingState.beats[beatIndex];
     if (beatEntry === undefined) {
       beatEntry = {
         beatIndex,
-        speakerType: deltaPacket.speakerType || 'narrator',
-        slug: deltaPacket.slug || 'narrator',
-        speakerName: deltaPacket.speakerName || 'Narrator',
+        speakerType: deltaPacket.speakerType || ChatView.#NarratorType,
+        slug: deltaPacket.slug || ChatView.#NarratorType,
+        speakerName: deltaPacket.speakerName || ChatView.#NarratorName,
         text: deltaText,
       };
       this.#streamingState.beats[beatIndex] = beatEntry;
 
-      if (this.#streamingListElement !== null && this.#documentRef !== null) {
+      if (this.#campaignType === ChatView.#CampaignType.Ensemble) {
+        if (this.#streamingPlaceholderList !== null && this.#documentRef !== null) {
+          const rendered = this.#createBeatRow({
+            speakerType: beatEntry.speakerType,
+            characterId: null,
+            slug: beatEntry.slug,
+            speakerName: beatEntry.speakerName,
+            text: beatEntry.text,
+          });
+          this.#streamingBeatElements.set(beatIndex, rendered.textElement);
+          this.#streamingPlaceholderList.append(rendered.rowElement);
+          this.#streamingPlaceholderList = null;
+        } else if (this.#documentRef !== null) {
+          const continuationCard = this.#createStreamingAssistantCard(beatEntry, {
+            isContinuation: true,
+            headerText: null,
+          });
+          this.#container.append(continuationCard);
+        } else {
+          this.render();
+        }
+      } else if (this.#streamingListElement !== null && this.#documentRef !== null) {
         const rendered = this.#createBeatRow({
           speakerType: beatEntry.speakerType,
           characterId: null,
@@ -280,16 +407,17 @@ export class ChatView {
     this.#streamingState = null;
     this.#streamingBeatElements = new Map();
     this.#streamingListElement = null;
+    this.#streamingPlaceholderList = null;
 
     if (wasRegenerating) {
-      if (this.#turns.length >= 2) {
-        this.#turns = [...this.#turns.slice(0, -2), userTurn, assistantTurn];
+      if (this.#turns.length >= ChatView.#Two) {
+        this.#turns = [...this.#turns.slice(ChatView.#Zero, -ChatView.#Two), userTurn, assistantTurn];
       } else {
         this.#turns = [userTurn, assistantTurn];
       }
     } else {
       this.#turns = [...this.#turns, userTurn, assistantTurn];
-      this.#totalTurns += 2;
+      this.#totalTurns += ChatView.#Two;
     }
     this.render();
     this.#scrollToBottom();
@@ -302,6 +430,7 @@ export class ChatView {
     this.#streamingState = null;
     this.#streamingBeatElements = new Map();
     this.#streamingListElement = null;
+    this.#streamingPlaceholderList = null;
     this.render();
   }
 
@@ -315,11 +444,7 @@ export class ChatView {
     }
     this.#turns = this.#turns.map((turn) => (turn.id === updatedTurn.id ? updatedTurn : turn));
     if (this.#editingTurnId === updatedTurn.id) {
-      this.#editingTurnId = null;
-      this.#editingBeatId = null;
-      this.#editingText = '';
-      this.#savingEdit = false;
-      this.#editError = '';
+      this.#clearEditState();
     }
     this.render();
   }
@@ -328,13 +453,13 @@ export class ChatView {
    * @returns {void}
    */
   removeLastTurnPair() {
-    if (this.#turns.length >= 2) {
-      this.#turns = this.#turns.slice(0, -2);
+    if (this.#turns.length >= ChatView.#Two) {
+      this.#turns = this.#turns.slice(ChatView.#Zero, -ChatView.#Two);
     } else {
       this.#turns = [];
     }
-    this.#totalTurns = Math.max(0, this.#totalTurns - 2);
-    this.#editingTurnId = null;
+    this.#totalTurns = Math.max(ChatView.#Zero, this.#totalTurns - ChatView.#Two);
+    this.#clearEditState();
     this.render();
   }
 
@@ -348,6 +473,7 @@ export class ChatView {
 
     this.#streamingBeatElements = new Map();
     this.#streamingListElement = null;
+    this.#streamingPlaceholderList = null;
 
     const nodes = [];
 
@@ -418,260 +544,136 @@ export class ChatView {
       previousVisibleTurn !== null &&
       previousVisibleTurn.role === ChatView.#UserRole;
 
+    const isEnsemble = this.#campaignType === ChatView.#CampaignType.Ensemble;
+
     for (const turn of visibleTurns) {
-      const turnCard = this.#documentRef.createElement('article');
-      turnCard.className = `turn-card turn-role-${turn.role === 'user' ? 'user' : 'assistant'}`;
-      turnCard.setAttribute('data-turn-id', String(turn.id));
+      const roleClass = turn.role === ChatView.#UserRole
+        ? ChatView.#TurnRoleUserClass
+        : ChatView.#TurnRoleAssistantClass;
+      const beats = Array.isArray(turn.beats) && turn.beats.length > ChatView.#Zero
+        ? turn.beats
+        : [{
+            id: null,
+            speakerType: turn.role === ChatView.#UserRole ? ChatView.#PlayerType : ChatView.#NarratorType,
+            characterId: null,
+            speakerName: turn.role === ChatView.#UserRole ? ChatView.#PlayerDisplayName : ChatView.#NarratorName,
+            text: turn.rawText ?? ChatView.#EmptyText,
+          }];
+      const showTurnActions =
+        canRegenerateOrDeleteLast &&
+        turn.id === lastVisibleTurn.id &&
+        this.#streamingState === null;
 
-      const header = this.#documentRef.createElement('div');
-      header.className = 'turn-header';
-
-      const metaLeft = this.#documentRef.createElement('div');
-      metaLeft.className = 'turn-meta';
-
-      const seqSpan = this.#documentRef.createElement('span');
-      seqSpan.textContent = `#${turn.seq} · Scene ${turn.sceneNumber}`;
-      metaLeft.append(seqSpan);
-
-      if (turn.mode === 'narrator' || turn.mode === 'encounter') {
-        const modePill = this.#documentRef.createElement('span');
-        modePill.className = turn.mode === 'encounter' ? 'tag-pill is-warning' : 'tag-pill';
-        modePill.textContent = turn.mode === 'encounter' ? 'Encounter' : 'Narrator';
-        metaLeft.append(modePill);
-      }
-
-      if (turn.truncated === true) {
-        const truncatedPill = this.#documentRef.createElement('span');
-        truncatedPill.className = 'tag-pill is-warning';
-        truncatedPill.textContent = 'Truncated at model length limit';
-        metaLeft.append(truncatedPill);
-      }
-
-      const editTrigger = this.#documentRef.createElement('button');
-      editTrigger.type = 'button';
-      editTrigger.className = 'btn btn-ghost btn-compact';
-      editTrigger.textContent = 'Edit';
-      editTrigger.disabled = this.#streamingState !== null || this.#actionBusy;
-      editTrigger.addEventListener('click', () => {
-        const beats = Array.isArray(turn.beats) ? turn.beats : [];
-        const firstBeat = beats[0] ?? null;
-        this.#editingTurnId = turn.id;
-        this.#editingBeatId = firstBeat?.id ?? null;
-        this.#editingText = firstBeat?.text ?? turn.rawText ?? '';
-        this.#editError = '';
-        this.render();
-      });
-
-      header.append(metaLeft, editTrigger);
-      turnCard.append(header);
-
-      if (turn.role === 'user' && typeof turn.oocNudge === 'string' && turn.oocNudge.trim().length > 0) {
-        const oocPill = this.#documentRef.createElement('div');
-        oocPill.className = 'turn-ooc-pill';
-        oocPill.textContent = `OOC: ${turn.oocNudge}`;
-        turnCard.append(oocPill);
-      }
-
-      if (this.#editingTurnId === turn.id) {
-        const editorForm = this.#documentRef.createElement('form');
-        editorForm.className = 'inline-editor';
-        const beats = Array.isArray(turn.beats) ? turn.beats : [];
-
-        if (beats.length > 1) {
-          const beatGroup = this.#documentRef.createElement('div');
-          beatGroup.className = 'field-group';
-          const beatLabel = this.#documentRef.createElement('label');
-          beatLabel.className = 'field-label';
-          beatLabel.setAttribute('for', `edit-beat-select-${turn.id}`);
-          beatLabel.textContent = 'Beat to edit';
-
-          const beatSelect = this.#documentRef.createElement('select');
-          beatSelect.id = `edit-beat-select-${turn.id}`;
-          beatSelect.className = 'field-control';
-          beatSelect.disabled = this.#savingEdit;
-          for (let beatIdx = 0; beatIdx < beats.length; beatIdx += 1) {
-            const beatItem = beats[beatIdx];
-            const option = this.#documentRef.createElement('option');
-            option.value = beatItem.id;
-            option.textContent = `Beat ${beatIdx + 1}: ${beatItem.speakerName}`;
-            beatSelect.append(option);
+      if (isEnsemble) {
+        for (let beatIndex = ChatView.#Zero; beatIndex < beats.length; beatIndex += ChatView.#One) {
+          const beat = beats[beatIndex];
+          const beatCard = this.#documentRef.createElement(ChatView.#Tag.Article);
+          const cardClasses = [ChatView.#TurnCardClass, ChatView.#BeatCardClass];
+          if (beatIndex > ChatView.#Zero) {
+            cardClasses.push(ChatView.#BeatCardContinuationClass);
           }
-          beatSelect.value = this.#editingBeatId ?? beats[0].id;
-          beatSelect.addEventListener('change', () => {
-            this.#editingBeatId = beatSelect.value;
-            const selectedBeat = beats.find((entry) => entry.id === beatSelect.value);
-            this.#editingText = selectedBeat?.text ?? '';
+          cardClasses.push(roleClass);
+          beatCard.className = cardClasses.join(ChatView.#Space);
+          beatCard.setAttribute(ChatView.#DataTurnIdAttr, String(turn.id));
+          beatCard.setAttribute(ChatView.#DataBeatIdAttr, beat.id ?? ChatView.#EmptyText);
+
+          const header = this.#documentRef.createElement(ChatView.#Tag.Div);
+          header.className = ChatView.#TurnHeaderClass;
+          let metaLeft = null;
+          if (beatIndex === ChatView.#Zero) {
+            metaLeft = this.#createTurnMeta(turn);
+          } else {
+            metaLeft = this.#documentRef.createElement(ChatView.#Tag.Div);
+            metaLeft.className = ChatView.#TurnMetaClass;
+          }
+          const editTrigger = this.#createEditButton(() => {
+            this.#editingTurnId = turn.id;
+            this.#editingBeatId = beat.id ?? null;
+            this.#editingBeatIndex = beatIndex;
+            this.#editingText = beat.text ?? ChatView.#EmptyText;
+            this.#editError = ChatView.#EmptyText;
             this.render();
           });
-          beatGroup.append(beatLabel, beatSelect);
-          editorForm.append(beatGroup);
-        }
+          header.append(metaLeft, editTrigger);
+          beatCard.append(header);
 
-        const editArea = this.#documentRef.createElement('textarea');
-        editArea.rows = 4;
-        editArea.className = 'field-control';
-        editArea.value = this.#editingText;
-        editArea.disabled = this.#savingEdit;
-        editArea.addEventListener('input', () => {
-          this.#editingText = editArea.value;
-        });
-        editorForm.append(editArea);
-
-        if (this.#editError.length > 0) {
-          const errorBox = this.#documentRef.createElement('div');
-          errorBox.className = 'inline-alert is-danger';
-          errorBox.setAttribute('role', 'alert');
-          errorBox.textContent = this.#editError;
-          editorForm.append(errorBox);
-        }
-
-        const editorButtons = this.#documentRef.createElement('div');
-        editorButtons.className = 'action-row-end';
-
-        const cancelEditBtn = this.#documentRef.createElement('button');
-        cancelEditBtn.type = 'button';
-        cancelEditBtn.className = 'btn btn-secondary btn-compact';
-        cancelEditBtn.textContent = 'Cancel';
-        cancelEditBtn.disabled = this.#savingEdit;
-        cancelEditBtn.addEventListener('click', () => {
-          if (!this.#savingEdit) {
-            this.#editingTurnId = null;
-            this.#editError = '';
-            this.render();
-          }
-        });
-
-        const saveEditBtn = this.#documentRef.createElement('button');
-        saveEditBtn.type = 'submit';
-        saveEditBtn.className = this.#savingEdit ? 'btn btn-primary btn-compact is-loading' : 'btn btn-primary btn-compact';
-        saveEditBtn.textContent = this.#savingEdit ? 'Saving...' : 'Save';
-        saveEditBtn.disabled = this.#savingEdit;
-
-        editorButtons.append(cancelEditBtn, saveEditBtn);
-        editorForm.append(editorButtons);
-
-        editorForm.addEventListener('submit', async (event) => {
-          event.preventDefault();
-          if (this.#savingEdit) {
-            return;
-          }
-          if (this.#editingText.trim().length === 0) {
-            this.#editError = 'Edited text must not be empty.';
-            this.render();
-            return;
-          }
-          this.#savingEdit = true;
-          this.#editError = '';
-          this.render();
-          try {
-            await this.#onSaveEdit(turn.id, {
-              text: this.#editingText,
-              beatId: this.#editingBeatId,
-            });
-          } catch (saveError) {
-            this.#editError = ErrorText.of(saveError);
-          } finally {
-            if (this.#savingEdit) {
-              this.#savingEdit = false;
-              this.render();
+          if (beatIndex === ChatView.#Zero && turn.role === ChatView.#UserRole) {
+            const oocPill = this.#createOocPill(turn.oocNudge);
+            if (oocPill !== null) {
+              beatCard.append(oocPill);
             }
           }
-        });
 
-        turnCard.append(editorForm);
-      } else {
-        const beatList = this.#documentRef.createElement('div');
-        beatList.className = 'beat-list';
-        const beats = Array.isArray(turn.beats) && turn.beats.length > 0
-          ? turn.beats
-          : [{
-              speakerType: turn.role === 'user' ? 'player' : 'narrator',
-              characterId: null,
-              speakerName: turn.role === 'user' ? 'Player' : 'Narrator',
-              text: turn.rawText ?? '',
-            }];
+          if (this.#editingTurnId === turn.id && this.#editingBeatIndex === beatIndex) {
+            beatCard.append(this.#createInlineEditor(turn, beats, false));
+          } else {
+            const beatList = this.#documentRef.createElement(ChatView.#Tag.Div);
+            beatList.className = ChatView.#BeatListClass;
+            beatList.append(this.#createCommittedBeatRow(beat).rowElement);
+            beatCard.append(beatList);
+          }
 
-        for (const beat of beats) {
-          const hasThoughts =
-            beat.speakerType === ChatView.#CharacterType &&
-            typeof beat.id === 'string' &&
-            beat.id.trim().length > 0 &&
-            beat.mindPacket !== null &&
-            typeof beat.mindPacket === 'object' &&
-            typeof beat.mindPacket.thoughts === 'string' &&
-            beat.mindPacket.thoughts.trim().length > 0;
-          const renderedBeat = this.#createBeatRow({
-            speakerType: beat.speakerType,
-            characterId: beat.characterId ?? null,
-            slug: null,
-            speakerName: beat.speakerName,
-            text: beat.text,
-            beatId: hasThoughts ? beat.id : null,
-            thoughtsText: hasThoughts ? beat.mindPacket.thoughts.trim() : '',
-          });
-          beatList.append(renderedBeat.rowElement);
+          if (showTurnActions && beatIndex === beats.length - ChatView.#One) {
+            beatCard.append(this.#createTurnActionBar());
+          }
+
+          nodes.push(beatCard);
         }
-        turnCard.append(beatList);
-      }
+      } else {
+        const turnCard = this.#documentRef.createElement(ChatView.#Tag.Article);
+        turnCard.className = `${ChatView.#TurnCardClass}${ChatView.#Space}${roleClass}`;
+        turnCard.setAttribute(ChatView.#DataTurnIdAttr, String(turn.id));
 
-      if (canRegenerateOrDeleteLast && turn.id === lastVisibleTurn.id && this.#streamingState === null) {
-        const actionBar = this.#documentRef.createElement('div');
-        actionBar.className = 'turn-actions';
-
-        const regenBtn = this.#documentRef.createElement('button');
-        regenBtn.type = 'button';
-        regenBtn.className = this.#actionBusy ? 'btn btn-secondary btn-compact is-loading' : 'btn btn-secondary btn-compact';
-        regenBtn.textContent = 'Regenerate';
-        regenBtn.disabled = this.#actionBusy;
-        regenBtn.addEventListener('click', () => {
-          if (!this.#actionBusy) {
-            void this.#onRegenerate();
-          }
+        const header = this.#documentRef.createElement(ChatView.#Tag.Div);
+        header.className = ChatView.#TurnHeaderClass;
+        const metaLeft = this.#createTurnMeta(turn);
+        const editTrigger = this.#createEditButton(() => {
+          const firstBeat = beats[ChatView.#Zero];
+          this.#editingTurnId = turn.id;
+          this.#editingBeatId = firstBeat.id ?? null;
+          this.#editingBeatIndex = ChatView.#Zero;
+          this.#editingText = firstBeat.text ?? turn.rawText ?? ChatView.#EmptyText;
+          this.#editError = ChatView.#EmptyText;
+          this.render();
         });
+        header.append(metaLeft, editTrigger);
+        turnCard.append(header);
 
-        const deleteBtn = this.#documentRef.createElement('button');
-        deleteBtn.type = 'button';
-        deleteBtn.className = 'btn is-danger btn-compact';
-        deleteBtn.textContent = 'Delete';
-        deleteBtn.disabled = this.#actionBusy;
-        deleteBtn.addEventListener('click', () => {
-          if (!this.#actionBusy) {
-            this.#onRequestDelete();
+        if (turn.role === ChatView.#UserRole) {
+          const oocPill = this.#createOocPill(turn.oocNudge);
+          if (oocPill !== null) {
+            turnCard.append(oocPill);
           }
-        });
+        }
 
-        actionBar.append(regenBtn, deleteBtn);
-        turnCard.append(actionBar);
+        if (this.#editingTurnId === turn.id) {
+          turnCard.append(this.#createInlineEditor(turn, beats, beats.length > ChatView.#One));
+        } else {
+          const beatList = this.#documentRef.createElement(ChatView.#Tag.Div);
+          beatList.className = ChatView.#BeatListClass;
+          for (const beat of beats) {
+            beatList.append(this.#createCommittedBeatRow(beat).rowElement);
+          }
+          turnCard.append(beatList);
+        }
+
+        if (showTurnActions) {
+          turnCard.append(this.#createTurnActionBar());
+        }
+
+        nodes.push(turnCard);
       }
-
-      nodes.push(turnCard);
     }
 
     if (this.#streamingState !== null) {
       const streamState = this.#streamingState;
+      const userHeaderText = streamState.mode === ChatView.#EncounterMode
+        ? ChatView.#PendingEncounterHeader
+        : ChatView.#PendingHeader;
+
       if (!streamState.regenerating) {
-        const previewUserCard = this.#documentRef.createElement(ChatView.#Tag.Article);
-        previewUserCard.className = ChatView.#StreamingUserCardClass;
-
-        const userHeader = this.#documentRef.createElement(ChatView.#Tag.Div);
-        userHeader.className = ChatView.#TurnHeaderClass;
-        const userMeta = this.#documentRef.createElement(ChatView.#Tag.Span);
-        userMeta.textContent = streamState.mode === ChatView.#EncounterMode
-          ? ChatView.#PendingEncounterHeader
-          : ChatView.#PendingHeader;
-        userHeader.append(userMeta);
-        previewUserCard.append(userHeader);
-
-        if (typeof streamState.oocNudge === 'string' && streamState.oocNudge.trim().length > 0) {
-          const oocPill = this.#documentRef.createElement(ChatView.#Tag.Div);
-          oocPill.className = ChatView.#OocPillClass;
-          oocPill.textContent = `${ChatView.#OocPrefix}${streamState.oocNudge}`;
-          previewUserCard.append(oocPill);
-        }
-
-        const userBeatList = this.#documentRef.createElement(ChatView.#Tag.Div);
-        userBeatList.className = ChatView.#BeatListClass;
-        if (Array.isArray(streamState.previewBeats) && streamState.previewBeats.length > 0) {
+        const previewRows = [];
+        if (Array.isArray(streamState.previewBeats) && streamState.previewBeats.length > ChatView.#Zero) {
           for (const beat of streamState.previewBeats) {
             const speakerType = beat.kind === ChatView.#BeatKindNarration
               ? ChatView.#NarratorType
@@ -686,10 +688,10 @@ export class ChatView {
               text: beat.text,
               plainText: true,
             });
-            userBeatList.append(renderedBeat.rowElement);
+            previewRows.push(renderedBeat.rowElement);
           }
         } else {
-          const fallbackText = streamState.userText.trim().length > 0
+          const fallbackText = streamState.userText.trim().length > ChatView.#Zero
             ? streamState.userText
             : streamState.mode === ChatView.#EncounterMode
               ? ChatView.#EncounterText
@@ -702,45 +704,115 @@ export class ChatView {
             text: fallbackText,
             plainText: true,
           });
-          userBeatList.append(userRendered.rowElement);
+          previewRows.push(userRendered.rowElement);
         }
-        previewUserCard.append(userBeatList);
-        nodes.push(previewUserCard);
+
+        if (isEnsemble) {
+          for (let rowIndex = ChatView.#Zero; rowIndex < previewRows.length; rowIndex += ChatView.#One) {
+            const previewCard = this.#documentRef.createElement(ChatView.#Tag.Article);
+            const cardClasses = [ChatView.#TurnCardClass, ChatView.#BeatCardClass];
+            if (rowIndex > ChatView.#Zero) {
+              cardClasses.push(ChatView.#BeatCardContinuationClass);
+            }
+            cardClasses.push(ChatView.#TurnRoleUserClass, ChatView.#TurnStreamingClass);
+            previewCard.className = cardClasses.join(ChatView.#Space);
+
+            if (rowIndex === ChatView.#Zero) {
+              previewCard.append(this.#createStreamingHeader(userHeaderText));
+              const oocPill = this.#createOocPill(streamState.oocNudge);
+              if (oocPill !== null) {
+                previewCard.append(oocPill);
+              }
+            }
+
+            const userBeatList = this.#documentRef.createElement(ChatView.#Tag.Div);
+            userBeatList.className = ChatView.#BeatListClass;
+            userBeatList.append(previewRows[rowIndex]);
+            previewCard.append(userBeatList);
+            nodes.push(previewCard);
+          }
+        } else {
+          const previewUserCard = this.#documentRef.createElement(ChatView.#Tag.Article);
+          previewUserCard.className = ChatView.#StreamingUserCardClass;
+          previewUserCard.append(this.#createStreamingHeader(userHeaderText));
+
+          const oocPill = this.#createOocPill(streamState.oocNudge);
+          if (oocPill !== null) {
+            previewUserCard.append(oocPill);
+          }
+
+          const userBeatList = this.#documentRef.createElement(ChatView.#Tag.Div);
+          userBeatList.className = ChatView.#BeatListClass;
+          userBeatList.append(...previewRows);
+          previewUserCard.append(userBeatList);
+          nodes.push(previewUserCard);
+        }
       }
 
-      const previewAssistantCard = this.#documentRef.createElement('article');
-      previewAssistantCard.className = 'turn-card turn-role-assistant turn-streaming';
-
-      const assistantHeader = this.#documentRef.createElement('div');
-      assistantHeader.className = 'turn-header';
-      const assistantMeta = this.#documentRef.createElement('span');
-      assistantMeta.textContent = streamState.regenerating
+      const assistantHeaderText = streamState.regenerating
         ? ChatView.#RegeneratingHeaderText
         : ChatView.#StreamingHeaderText;
-      assistantHeader.append(assistantMeta);
-      previewAssistantCard.append(assistantHeader);
 
-      const streamList = this.#documentRef.createElement('div');
-      streamList.className = 'beat-list';
-      this.#streamingListElement = streamList;
-
-      for (const beatEntry of streamState.beats) {
-        if (beatEntry === undefined) {
-          continue;
+      if (isEnsemble) {
+        const activeBeats = [];
+        for (const beatEntry of streamState.beats) {
+          if (beatEntry !== undefined) {
+            activeBeats.push(beatEntry);
+          }
         }
-        const renderedBeat = this.#createBeatRow({
-          speakerType: beatEntry.speakerType,
-          characterId: null,
-          slug: beatEntry.slug,
-          speakerName: beatEntry.speakerName,
-          text: beatEntry.text,
-        });
-        this.#streamingBeatElements.set(beatEntry.beatIndex, renderedBeat.textElement);
-        streamList.append(renderedBeat.rowElement);
-      }
 
-      previewAssistantCard.append(streamList);
-      nodes.push(previewAssistantCard);
+        if (activeBeats.length === ChatView.#Zero) {
+          const placeholderCard = this.#documentRef.createElement(ChatView.#Tag.Article);
+          placeholderCard.className = [
+            ChatView.#TurnCardClass,
+            ChatView.#BeatCardClass,
+            ChatView.#TurnRoleAssistantClass,
+            ChatView.#TurnStreamingClass,
+          ].join(ChatView.#Space);
+          placeholderCard.append(this.#createStreamingHeader(assistantHeaderText));
+
+          const placeholderList = this.#documentRef.createElement(ChatView.#Tag.Div);
+          placeholderList.className = ChatView.#BeatListClass;
+          this.#streamingPlaceholderList = placeholderList;
+          placeholderCard.append(placeholderList);
+          nodes.push(placeholderCard);
+        } else {
+          for (let position = ChatView.#Zero; position < activeBeats.length; position += ChatView.#One) {
+            nodes.push(
+              this.#createStreamingAssistantCard(activeBeats[position], {
+                isContinuation: position > ChatView.#Zero,
+                headerText: position === ChatView.#Zero ? assistantHeaderText : null,
+              }),
+            );
+          }
+        }
+      } else {
+        const previewAssistantCard = this.#documentRef.createElement(ChatView.#Tag.Article);
+        previewAssistantCard.className = ChatView.#StreamingAssistantCardClass;
+        previewAssistantCard.append(this.#createStreamingHeader(assistantHeaderText));
+
+        const streamList = this.#documentRef.createElement(ChatView.#Tag.Div);
+        streamList.className = ChatView.#BeatListClass;
+        this.#streamingListElement = streamList;
+
+        for (const beatEntry of streamState.beats) {
+          if (beatEntry === undefined) {
+            continue;
+          }
+          const renderedBeat = this.#createBeatRow({
+            speakerType: beatEntry.speakerType,
+            characterId: null,
+            slug: beatEntry.slug,
+            speakerName: beatEntry.speakerName,
+            text: beatEntry.text,
+          });
+          this.#streamingBeatElements.set(beatEntry.beatIndex, renderedBeat.textElement);
+          streamList.append(renderedBeat.rowElement);
+        }
+
+        previewAssistantCard.append(streamList);
+        nodes.push(previewAssistantCard);
+      }
     }
 
     this.#container.replaceChildren(...nodes);
@@ -858,6 +930,314 @@ export class ChatView {
     }
     rowElement.append(avatarElement, bodyElement);
     return { rowElement, textElement };
+  }
+
+  /**
+   * @returns {void}
+   */
+  #clearEditState() {
+    this.#editingTurnId = null;
+    this.#editingBeatId = null;
+    this.#editingBeatIndex = null;
+    this.#editingText = ChatView.#EmptyText;
+    this.#savingEdit = false;
+    this.#editError = ChatView.#EmptyText;
+  }
+
+  /**
+   * @param {object} turn
+   * @returns {HTMLElement}
+   */
+  #createTurnMeta(turn) {
+    const metaLeft = this.#documentRef.createElement(ChatView.#Tag.Div);
+    metaLeft.className = ChatView.#TurnMetaClass;
+
+    const seqSpan = this.#documentRef.createElement(ChatView.#Tag.Span);
+    seqSpan.textContent = `${ChatView.#SeqPrefix}${turn.seq}${ChatView.#SceneSeparator}${turn.sceneNumber}`;
+    metaLeft.append(seqSpan);
+
+    if (turn.mode === ChatView.#NarratorType || turn.mode === ChatView.#EncounterMode) {
+      const modePill = this.#documentRef.createElement(ChatView.#Tag.Span);
+      modePill.className = turn.mode === ChatView.#EncounterMode
+        ? ChatView.#TagPillWarningClass
+        : ChatView.#TagPillClass;
+      modePill.textContent = turn.mode === ChatView.#EncounterMode
+        ? ChatView.#EncounterModeLabel
+        : ChatView.#NarratorModeLabel;
+      metaLeft.append(modePill);
+    }
+
+    if (turn.truncated === true) {
+      const truncatedPill = this.#documentRef.createElement(ChatView.#Tag.Span);
+      truncatedPill.className = ChatView.#TagPillWarningClass;
+      truncatedPill.textContent = ChatView.#TruncatedLabel;
+      metaLeft.append(truncatedPill);
+    }
+
+    return metaLeft;
+  }
+
+  /**
+   * @param {() => void} onClick
+   * @returns {HTMLElement}
+   */
+  #createEditButton(onClick) {
+    const editTrigger = this.#documentRef.createElement(ChatView.#Tag.Button);
+    editTrigger.type = ChatView.#ButtonType;
+    editTrigger.className = ChatView.#ButtonGhostCompactClass;
+    editTrigger.textContent = ChatView.#EditButtonText;
+    editTrigger.disabled = this.#streamingState !== null || this.#actionBusy || this.#savingEdit;
+    editTrigger.addEventListener(ChatView.#Event.Click, () => {
+      if (this.#streamingState !== null || this.#actionBusy || this.#savingEdit) {
+        return;
+      }
+      onClick();
+    });
+    return editTrigger;
+  }
+
+  /**
+   * @param {string | null | undefined} oocNudge
+   * @returns {HTMLElement | null}
+   */
+  #createOocPill(oocNudge) {
+    if (typeof oocNudge !== 'string' || oocNudge.trim().length === ChatView.#Zero) {
+      return null;
+    }
+    const oocPill = this.#documentRef.createElement(ChatView.#Tag.Div);
+    oocPill.className = ChatView.#OocPillClass;
+    oocPill.textContent = `${ChatView.#OocPrefix}${oocNudge}`;
+    return oocPill;
+  }
+
+  /**
+   * @param {object} turn
+   * @param {Array<object>} beats
+   * @param {boolean} showBeatPicker
+   * @returns {HTMLElement}
+   */
+  #createInlineEditor(turn, beats, showBeatPicker) {
+    const editorForm = this.#documentRef.createElement(ChatView.#Tag.Form);
+    editorForm.className = ChatView.#InlineEditorClass;
+
+    if (showBeatPicker) {
+      const beatGroup = this.#documentRef.createElement(ChatView.#Tag.Div);
+      beatGroup.className = ChatView.#FieldGroupClass;
+      const beatLabel = this.#documentRef.createElement(ChatView.#Tag.Label);
+      beatLabel.className = ChatView.#FieldLabelClass;
+      beatLabel.setAttribute(ChatView.#ForAttr, `${ChatView.#EditBeatSelectIdPrefix}${turn.id}`);
+      beatLabel.textContent = ChatView.#BeatToEditLabel;
+
+      const beatSelect = this.#documentRef.createElement(ChatView.#Tag.Select);
+      beatSelect.id = `${ChatView.#EditBeatSelectIdPrefix}${turn.id}`;
+      beatSelect.className = ChatView.#FieldControlClass;
+      beatSelect.disabled = this.#savingEdit;
+      for (let beatIdx = ChatView.#Zero; beatIdx < beats.length; beatIdx += ChatView.#One) {
+        const beatItem = beats[beatIdx];
+        const option = this.#documentRef.createElement(ChatView.#Tag.Option);
+        option.value = beatItem.id;
+        option.textContent = `${ChatView.#BeatOptionPrefix}${beatIdx + ChatView.#One}${ChatView.#BeatOptionSeparator}${beatItem.speakerName}`;
+        beatSelect.append(option);
+      }
+      beatSelect.value = this.#editingBeatId ?? beats[ChatView.#Zero].id;
+      beatSelect.addEventListener(ChatView.#Event.Change, () => {
+        this.#editingBeatId = beatSelect.value;
+        const selectedIndex = beats.findIndex((entry) => entry.id === beatSelect.value);
+        this.#editingBeatIndex = selectedIndex >= ChatView.#Zero ? selectedIndex : ChatView.#Zero;
+        const selectedBeat = beats[this.#editingBeatIndex];
+        this.#editingText = selectedBeat?.text ?? ChatView.#EmptyText;
+        this.render();
+      });
+      beatGroup.append(beatLabel, beatSelect);
+      editorForm.append(beatGroup);
+    }
+
+    const editArea = this.#documentRef.createElement(ChatView.#Tag.Textarea);
+    editArea.rows = ChatView.#EditTextareaRows;
+    editArea.className = ChatView.#FieldControlClass;
+    editArea.value = this.#editingText;
+    editArea.disabled = this.#savingEdit;
+    editArea.addEventListener(ChatView.#Event.Input, () => {
+      this.#editingText = editArea.value;
+    });
+    editorForm.append(editArea);
+
+    if (this.#editError.length > ChatView.#Zero) {
+      const errorBox = this.#documentRef.createElement(ChatView.#Tag.Div);
+      errorBox.className = ChatView.#InlineAlertDangerClass;
+      errorBox.setAttribute(ChatView.#RoleAttr, ChatView.#AlertRole);
+      errorBox.textContent = this.#editError;
+      editorForm.append(errorBox);
+    }
+
+    const editorButtons = this.#documentRef.createElement(ChatView.#Tag.Div);
+    editorButtons.className = ChatView.#ActionRowEndClass;
+
+    const cancelEditBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+    cancelEditBtn.type = ChatView.#ButtonType;
+    cancelEditBtn.className = ChatView.#ButtonSecondaryCompactClass;
+    cancelEditBtn.textContent = ChatView.#CancelButtonText;
+    cancelEditBtn.disabled = this.#savingEdit;
+    cancelEditBtn.addEventListener(ChatView.#Event.Click, () => {
+      if (!this.#savingEdit) {
+        this.#clearEditState();
+        this.render();
+      }
+    });
+
+    const saveEditBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+    saveEditBtn.type = ChatView.#SubmitType;
+    saveEditBtn.className = this.#savingEdit
+      ? ChatView.#ButtonPrimaryLoadingClass
+      : ChatView.#ButtonPrimaryCompactClass;
+    saveEditBtn.textContent = this.#savingEdit
+      ? ChatView.#SavingButtonText
+      : ChatView.#SaveButtonText;
+    saveEditBtn.disabled = this.#savingEdit;
+
+    editorButtons.append(cancelEditBtn, saveEditBtn);
+    editorForm.append(editorButtons);
+
+    editorForm.addEventListener(ChatView.#Event.Submit, async (event) => {
+      event.preventDefault();
+      if (this.#savingEdit) {
+        return;
+      }
+      if (this.#editingText.trim().length === ChatView.#Zero) {
+        this.#editError = ChatView.#EmptyEditErrorText;
+        this.render();
+        return;
+      }
+      this.#savingEdit = true;
+      this.#editError = ChatView.#EmptyText;
+      this.render();
+      try {
+        await this.#onSaveEdit(turn.id, {
+          text: this.#editingText,
+          beatId: this.#editingBeatId,
+        });
+        if (this.#savingEdit) {
+          this.#clearEditState();
+          this.render();
+        }
+      } catch (saveError) {
+        if (this.#savingEdit) {
+          this.#editError = ErrorText.of(saveError);
+          this.#savingEdit = false;
+          this.render();
+        }
+      }
+    });
+
+    return editorForm;
+  }
+
+  /**
+   * @param {object} beat
+   * @returns {{rowElement: HTMLElement, textElement: HTMLElement}}
+   */
+  #createCommittedBeatRow(beat) {
+    const hasThoughts =
+      beat.speakerType === ChatView.#CharacterType &&
+      typeof beat.id === 'string' &&
+      beat.id.trim().length > ChatView.#Zero &&
+      beat.mindPacket !== null &&
+      typeof beat.mindPacket === 'object' &&
+      typeof beat.mindPacket.thoughts === 'string' &&
+      beat.mindPacket.thoughts.trim().length > ChatView.#Zero;
+    return this.#createBeatRow({
+      speakerType: beat.speakerType,
+      characterId: beat.characterId ?? null,
+      slug: null,
+      speakerName: beat.speakerName,
+      text: beat.text,
+      beatId: hasThoughts ? beat.id : null,
+      thoughtsText: hasThoughts ? beat.mindPacket.thoughts.trim() : ChatView.#EmptyText,
+    });
+  }
+
+  /**
+   * @returns {HTMLElement}
+   */
+  #createTurnActionBar() {
+    const actionBar = this.#documentRef.createElement(ChatView.#Tag.Div);
+    actionBar.className = ChatView.#TurnActionsClass;
+
+    const regenBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+    regenBtn.type = ChatView.#ButtonType;
+    regenBtn.className = this.#actionBusy
+      ? ChatView.#ButtonSecondaryLoadingClass
+      : ChatView.#ButtonSecondaryCompactClass;
+    regenBtn.textContent = ChatView.#RegenerateButtonText;
+    regenBtn.disabled = this.#actionBusy;
+    regenBtn.addEventListener(ChatView.#Event.Click, () => {
+      if (!this.#actionBusy) {
+        void this.#onRegenerate();
+      }
+    });
+
+    const deleteBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+    deleteBtn.type = ChatView.#ButtonType;
+    deleteBtn.className = ChatView.#ButtonDangerCompactClass;
+    deleteBtn.textContent = ChatView.#DeleteButtonText;
+    deleteBtn.disabled = this.#actionBusy;
+    deleteBtn.addEventListener(ChatView.#Event.Click, () => {
+      if (!this.#actionBusy) {
+        this.#onRequestDelete();
+      }
+    });
+
+    actionBar.append(regenBtn, deleteBtn);
+    return actionBar;
+  }
+
+  /**
+   * @param {string} headerText
+   * @returns {HTMLElement}
+   */
+  #createStreamingHeader(headerText) {
+    const header = this.#documentRef.createElement(ChatView.#Tag.Div);
+    header.className = ChatView.#TurnHeaderClass;
+    const meta = this.#documentRef.createElement(ChatView.#Tag.Span);
+    meta.textContent = headerText;
+    header.append(meta);
+    return header;
+  }
+
+  /**
+   * @param {{beatIndex: number, speakerType: string, slug: string, speakerName: string, text: string}} beatEntry
+   * @param {{isContinuation: boolean, headerText: string | null}} options
+   * @returns {HTMLElement}
+   */
+  #createStreamingAssistantCard(beatEntry, { isContinuation, headerText }) {
+    const card = this.#documentRef.createElement(ChatView.#Tag.Article);
+    const cardClasses = [
+      ChatView.#TurnCardClass,
+      ChatView.#BeatCardClass,
+    ];
+    if (isContinuation) {
+      cardClasses.push(ChatView.#BeatCardContinuationClass);
+    }
+    cardClasses.push(ChatView.#TurnRoleAssistantClass, ChatView.#TurnStreamingClass);
+    card.className = cardClasses.join(ChatView.#Space);
+
+    if (headerText !== null) {
+      card.append(this.#createStreamingHeader(headerText));
+    }
+
+    const beatList = this.#documentRef.createElement(ChatView.#Tag.Div);
+    beatList.className = ChatView.#BeatListClass;
+    const renderedBeat = this.#createBeatRow({
+      speakerType: beatEntry.speakerType,
+      characterId: null,
+      slug: beatEntry.slug,
+      speakerName: beatEntry.speakerName,
+      text: beatEntry.text,
+    });
+    this.#streamingBeatElements.set(beatEntry.beatIndex, renderedBeat.textElement);
+    beatList.append(renderedBeat.rowElement);
+    card.append(beatList);
+    return card;
   }
 
   /**

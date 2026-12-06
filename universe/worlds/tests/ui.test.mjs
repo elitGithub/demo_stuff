@@ -126,11 +126,48 @@ const UiConstants = Object.freeze({
     SavingStatus: 'Saving...',
     SavedSuccess: 'Settings saved.',
   }),
-  ThoughtsText: Object.freeze({
-    ButtonLabel: 'Thoughts',
-    TogglePrefix: 'beat-thoughts-toggle-',
-    PanelPrefix: 'beat-thoughts-panel-',
-  }),
+    ThoughtsText: Object.freeze({
+      ButtonLabel: 'Thoughts',
+      TogglePrefix: 'beat-thoughts-toggle-',
+      PanelPrefix: 'beat-thoughts-panel-',
+    }),
+    ReplyCards: Object.freeze({
+      Selector: Object.freeze({
+        TurnStreaming: '.turn-streaming',
+        TurnCard: '.turn-card',
+        BeatSpeaker: '.beat-speaker',
+        BeatText: '.beat-text',
+        BeatAction: '.beat-action',
+        BeatThoughtsToggle: '.beat-thoughts-toggle',
+        BeatThoughts: '.beat-thoughts',
+      }),
+      Class: Object.freeze({
+        TurnRoleAssistant: 'turn-role-assistant',
+        BeatThoughts: 'beat-thoughts',
+      }),
+      Speaker: Object.freeze({
+        Narrator: 'Narrator',
+        Lize: 'Lize',
+        Yumi: 'Yumi',
+      }),
+      Text: Object.freeze({
+        PierNarration: 'Salt spray drifted across the pier.',
+        WatchDockPrefix: 'Watch the dock,',
+        KeepDaggerHidden: 'Keep my dagger hidden.',
+        LizeLine: '"Watch the dock," Lize murmured.',
+        LizeAction: 'Lize murmured.',
+        YumiLine: 'Yumi nodded slowly. "I see them."',
+        YumiAction: 'Yumi nodded slowly.',
+        LizeTense: 'Lize looks tense.',
+      }),
+      Count: Object.freeze({
+        Zero: 0,
+        One: 1,
+        Two: 2,
+        Three: 3,
+        Four: 4,
+      }),
+    }),
   HttpMethod: Object.freeze({
     Put: 'PUT',
   }),
@@ -1621,6 +1658,9 @@ const ComposerUiSuite = Object.freeze({
     PreviewSpeaker: '.composer-preview-speaker',
     TurnStreaming: '.turn-streaming',
     TurnCard: '.turn-card',
+    TurnHeader: '.turn-header',
+    InlineEditor: '.inline-editor',
+    EditBeatSelectTurnTwo: '#edit-beat-select-turn-2',
     BeatSpeaker: '.beat-speaker',
     BeatText: '.beat-text',
     BeatAction: '.beat-action',
@@ -1636,10 +1676,13 @@ const ComposerUiSuite = Object.freeze({
     IsLoading: 'is-loading',
     IsWarning: 'is-warning',
     IsDanger: 'is-danger',
+    TurnRoleUser: 'turn-role-user',
+    BeatCardContinuation: 'beat-card-continuation',
   }),
   Attr: Object.freeze({
     AriaExpanded: 'aria-expanded',
     AriaControls: 'aria-controls',
+    DataTurnId: 'data-turn-id',
     True: 'true',
     False: 'false',
     PreviewId: 'composer-preview',
@@ -1658,6 +1701,7 @@ const ComposerUiSuite = Object.freeze({
   Label: Object.freeze({
     Send: 'Send',
     Stop: 'Stop',
+    Edit: 'Edit',
     Encounter: 'Encounter',
     PreviewToggle: 'Preview',
     EmptyPreviewAlert: 'Write a message before previewing.',
@@ -1716,6 +1760,7 @@ const ComposerUiSuite = Object.freeze({
     DraftTwo: 'He',
     EmptyText: '',
     NarrationKey: 'narration',
+    TurnTwoId: 'turn-2',
     Zero: 0,
     One: 1,
     Two: 2,
@@ -1786,9 +1831,12 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
         },
       ],
     });
-    const multiCard = chatContainer.querySelector(ComposerUiSuite.Selector.TurnStreaming);
+    const streamingUserCards = chatContainer
+      .querySelectorAll(ComposerUiSuite.Selector.TurnStreaming)
+      .filter((card) => card.classList.contains(ComposerUiSuite.Class.TurnRoleUser));
+    assert.equal(streamingUserCards.length, ComposerUiSuite.Fixture.Five);
     assert.deepEqual(
-      multiCard.querySelectorAll(ComposerUiSuite.Selector.BeatSpeaker).map((node) => node.textContent),
+      streamingUserCards.map((card) => card.querySelector(ComposerUiSuite.Selector.BeatSpeaker).textContent),
       [
         ComposerUiSuite.Label.Narrator,
         ComposerUiSuite.Label.Frost,
@@ -1798,7 +1846,7 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
       ],
     );
     assert.deepEqual(
-      multiCard.querySelectorAll(ComposerUiSuite.Selector.BeatText).map((node) => node.textContent),
+      streamingUserCards.map((card) => card.querySelector(ComposerUiSuite.Selector.BeatText).textContent),
       [
         ComposerUiSuite.Fixture.BeatNarrationText,
         ComposerUiSuite.Fixture.BeatPlayerAsterisks,
@@ -1807,8 +1855,15 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
         ComposerUiSuite.Fixture.BeatBartenderText,
       ],
     );
-    assert.equal(multiCard.querySelectorAll(ComposerUiSuite.Selector.BeatAction).length, ComposerUiSuite.Fixture.Zero);
-    assert.equal(multiCard.querySelectorAll(ComposerUiSuite.Selector.BeatNarration).length, ComposerUiSuite.Fixture.Zero);
+    assert.notEqual(streamingUserCards[ComposerUiSuite.Fixture.Zero].querySelector(ComposerUiSuite.Selector.TurnHeader), null);
+    for (const continuationCard of streamingUserCards.slice(ComposerUiSuite.Fixture.One)) {
+      assert.equal(continuationCard.classList.contains(ComposerUiSuite.Class.BeatCardContinuation), true);
+      assert.equal(continuationCard.querySelector(ComposerUiSuite.Selector.TurnHeader), null);
+    }
+    for (const previewCard of streamingUserCards) {
+      assert.equal(previewCard.querySelectorAll(ComposerUiSuite.Selector.BeatAction).length, ComposerUiSuite.Fixture.Zero);
+      assert.equal(previewCard.querySelectorAll(ComposerUiSuite.Selector.BeatNarration).length, ComposerUiSuite.Fixture.Zero);
+    }
     chatView.clearStreaming();
 
     chatView.startStreaming({
@@ -1921,10 +1976,11 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
       ],
     });
 
-    const renderedTurns = chatContainer.querySelectorAll('.turn-card');
-    assert.equal(renderedTurns.length, 2);
+    const renderedTurns = chatContainer.querySelectorAll(ComposerUiSuite.Selector.TurnCard);
+    assert.equal(renderedTurns.length, ComposerUiSuite.Fixture.Three);
     assert.equal(renderedTurns[0].getAttribute('data-turn-id'), 'turn-1');
     assert.equal(renderedTurns[1].getAttribute('data-turn-id'), 'turn-2');
+    assert.equal(renderedTurns[ComposerUiSuite.Fixture.Two].getAttribute(ComposerUiSuite.Attr.DataTurnId), ComposerUiSuite.Fixture.TurnTwoId);
     assert.equal(chatContainer.querySelectorAll('img').length, 0);
     assert.equal(chatContainer.querySelectorAll('script').length, 0);
     assert.ok(chatContainer.textContent.includes(xssImg));
@@ -1945,13 +2001,11 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     assert.ok(chatContainer.textContent.includes(xssScript));
     chatView.clearStreaming();
 
-    const editButtons = chatContainer.querySelectorAll('button').filter((btn) => btn.textContent === 'Edit');
-    await editButtons[1].dispatchEvent('click');
-    const beatSelect = chatContainer.querySelector('#edit-beat-select-turn-2');
-    assert.notEqual(beatSelect, null);
-    beatSelect.value = 'beat-2';
-    await beatSelect.dispatchEvent('change');
-    const editorForm = chatContainer.querySelector('.inline-editor');
+    const editButtons = chatContainer.querySelectorAll(ComposerUiSuite.Selector.Button).filter((btn) => btn.textContent === ComposerUiSuite.Label.Edit);
+    assert.equal(editButtons.length, ComposerUiSuite.Fixture.Three);
+    await editButtons[ComposerUiSuite.Fixture.Two].dispatchEvent(ComposerUiSuite.Event.Click);
+    assert.equal(chatContainer.querySelector(ComposerUiSuite.Selector.EditBeatSelectTurnTwo), null);
+    const editorForm = chatContainer.querySelector(ComposerUiSuite.Selector.InlineEditor);
     const editorButtons = findAllButtonLabels(editorForm);
     assert.deepEqual(editorButtons, ['Cancel', 'Save']);
     const editArea = editorForm.querySelector('textarea');
@@ -2663,16 +2717,20 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
     await composerInput.dispatchEvent('input');
     await sendButton.dispatchEvent('click');
 
-    const deadlineMs = Date.now() + 3000;
+    const deadlineMs = Date.now() + ComposerUiSuite.Fixture.AbortTimeoutMs;
     while (
       Date.now() < deadlineMs &&
-      (sendButton.textContent !== 'Send' || shell.querySelector('#chat-view').querySelectorAll('.turn-card').length < 2)
+      (sendButton.textContent !== ComposerUiSuite.Label.Send ||
+        shell.querySelector(ComposerUiSuite.Selector.ChatView).querySelectorAll(ComposerUiSuite.Selector.TurnCard).length < ComposerUiSuite.Fixture.Three)
     ) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, ComposerUiSuite.Fixture.AbortPollMs));
     }
 
-    assert.equal(sendButton.textContent, 'Send');
-    assert.equal(shell.querySelector('#chat-view').querySelectorAll('.turn-card').length, 2);
+    assert.equal(sendButton.textContent, ComposerUiSuite.Label.Send);
+    assert.equal(
+      shell.querySelector(ComposerUiSuite.Selector.ChatView).querySelectorAll(ComposerUiSuite.Selector.TurnCard).length,
+      ComposerUiSuite.Fixture.Three,
+    );
     assert.ok(shell.querySelector('#chat-view').textContent.includes('Gull cries echoed.'));
     assert.ok(shell.querySelector('#chat-view').textContent.includes('Over here, Frost.'));
     assert.equal(shell.querySelector('#chat-view').textContent.includes('Stay alert.'), false);
@@ -2696,7 +2754,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
     assert.equal(sendButton.textContent, ComposerUiSuite.Label.Send);
     assert.equal(
       shell.querySelector(ComposerUiSuite.Selector.ChatView).querySelectorAll(ComposerUiSuite.Selector.TurnCard).length,
-      ComposerUiSuite.Fixture.Two,
+      ComposerUiSuite.Fixture.Three,
     );
     assert.ok(composerBar.textContent.includes(ComposerUiSuite.Label.TurnStoppedNotice));
 
@@ -4899,12 +4957,28 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
 
       await stepEntered[3].promise;
       await waitUntil(() => phaseBanner.textContent === 'Yumi is replying...');
-      const streamingText = chatContainer
-        .querySelectorAll('.turn-streaming')
-        .find((card) => card.classList.contains('turn-role-assistant')).textContent;
-      assert.ok(streamingText.includes('Salt spray drifted across the pier.'));
-      assert.ok(streamingText.includes('Watch the dock,'));
-      assert.equal(streamingText.includes('Keep my dagger hidden.'), false);
+      const streamingAssistantCards = chatContainer
+        .querySelectorAll(UiConstants.ReplyCards.Selector.TurnStreaming)
+        .filter((card) => card.classList.contains(UiConstants.ReplyCards.Class.TurnRoleAssistant));
+      assert.equal(streamingAssistantCards.length, UiConstants.ReplyCards.Count.Two);
+      assert.equal(
+        streamingAssistantCards[UiConstants.ReplyCards.Count.Zero].querySelector(UiConstants.ReplyCards.Selector.BeatSpeaker).textContent,
+        UiConstants.ReplyCards.Speaker.Narrator,
+      );
+      assert.ok(
+        streamingAssistantCards[UiConstants.ReplyCards.Count.Zero].textContent.includes(UiConstants.ReplyCards.Text.PierNarration),
+      );
+      assert.equal(
+        streamingAssistantCards[UiConstants.ReplyCards.Count.One].querySelector(UiConstants.ReplyCards.Selector.BeatSpeaker).textContent,
+        UiConstants.ReplyCards.Speaker.Lize,
+      );
+      assert.ok(
+        streamingAssistantCards[UiConstants.ReplyCards.Count.One].textContent.includes(UiConstants.ReplyCards.Text.WatchDockPrefix),
+      );
+      assert.equal(
+        streamingAssistantCards.some((card) => card.textContent.includes(UiConstants.ReplyCards.Text.KeepDaggerHidden)),
+        false,
+      );
       assert.equal(chatContainer.querySelectorAll('.beat-thoughts-toggle').length, 0);
       stepGates[3].resolve(
         createSseModelResponse(
@@ -4923,31 +4997,44 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     }
     await waitUntil(() => sendButton.textContent === 'Send');
 
-    const turnCards = chatContainer.querySelectorAll('.turn-card');
-    assert.equal(turnCards.length, 2);
-    const assistantCard = turnCards[1];
-    const beatRows = assistantCard.querySelectorAll('.beat-row');
-    assert.equal(beatRows.length, 3);
+    const turnCards = chatContainer.querySelectorAll(UiConstants.ReplyCards.Selector.TurnCard);
+    assert.equal(turnCards.length, UiConstants.ReplyCards.Count.Four);
+    const assistantCards = turnCards.slice(UiConstants.ReplyCards.Count.One);
     assert.deepEqual(
-      beatRows.map((row) => row.querySelector('.beat-speaker').textContent),
-      ['Narrator', 'Lize', 'Yumi'],
-    );
-    assert.deepEqual(
-      beatRows.map((row) => row.querySelector('.beat-text').textContent),
+      assistantCards.map((card) => card.querySelector(UiConstants.ReplyCards.Selector.BeatSpeaker).textContent),
       [
-        'Salt spray drifted across the pier.',
-        '"Watch the dock," Lize murmured.',
-        'Yumi nodded slowly. "I see them."',
+        UiConstants.ReplyCards.Speaker.Narrator,
+        UiConstants.ReplyCards.Speaker.Lize,
+        UiConstants.ReplyCards.Speaker.Yumi,
       ],
     );
     assert.deepEqual(
-      beatRows.map((row) => row.querySelectorAll('.beat-action').map((span) => span.textContent)),
-      [[], ['Lize murmured.'], ['Yumi nodded slowly.']],
+      assistantCards.map((card) => card.querySelector(UiConstants.ReplyCards.Selector.BeatText).textContent),
+      [
+        UiConstants.ReplyCards.Text.PierNarration,
+        UiConstants.ReplyCards.Text.LizeLine,
+        UiConstants.ReplyCards.Text.YumiLine,
+      ],
+    );
+    assert.deepEqual(
+      assistantCards.map((card) => card.querySelectorAll(UiConstants.ReplyCards.Selector.BeatAction).map((span) => span.textContent)),
+      [
+        [],
+        [UiConstants.ReplyCards.Text.LizeAction],
+        [UiConstants.ReplyCards.Text.YumiAction],
+      ],
     );
 
-    assert.equal(beatRows[0].querySelector('.beat-thoughts-toggle'), null);
-    const lizeToggle = beatRows[1].querySelector('.beat-thoughts-toggle');
-    const yumiToggle = beatRows[2].querySelector('.beat-thoughts-toggle');
+    assert.equal(
+      assistantCards[UiConstants.ReplyCards.Count.Zero].querySelector(UiConstants.ReplyCards.Selector.BeatThoughtsToggle),
+      null,
+    );
+    const lizeToggle = assistantCards[UiConstants.ReplyCards.Count.One].querySelector(
+      UiConstants.ReplyCards.Selector.BeatThoughtsToggle,
+    );
+    const yumiToggle = assistantCards[UiConstants.ReplyCards.Count.Two].querySelector(
+      UiConstants.ReplyCards.Selector.BeatThoughtsToggle,
+    );
     assert.notEqual(lizeToggle, null);
     assert.notEqual(yumiToggle, null);
     assert.equal(lizeToggle.textContent, UiConstants.ThoughtsText.ButtonLabel);
@@ -4968,11 +5055,26 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     assert.notEqual(thoughtsPanel, null);
     assert.equal(thoughtsPanel.className, 'beat-thoughts');
     assert.equal(thoughtsPanel.textContent, 'Keep my dagger hidden.');
-    const refreshedRows = chatContainer.querySelectorAll('.turn-card')[1].querySelectorAll('.beat-row');
-    assert.equal(refreshedRows[1].querySelector('.beat-text').textContent, '"Watch the dock," Lize murmured.');
-    assert.equal(refreshedRows[1].querySelector('.beat-text').textContent.includes('Keep my dagger hidden.'), false);
-    assert.equal(refreshedRows[2].querySelector('.beat-thoughts-toggle').getAttribute('aria-expanded'), 'false');
-    assert.equal(chatContainer.textContent.includes('Lize looks tense.'), false);
+    const refreshedAssistantCards = chatContainer
+      .querySelectorAll(UiConstants.ReplyCards.Selector.TurnCard)
+      .slice(UiConstants.ReplyCards.Count.One);
+    assert.equal(
+      refreshedAssistantCards[UiConstants.ReplyCards.Count.One].querySelector(UiConstants.ReplyCards.Selector.BeatText).textContent,
+      UiConstants.ReplyCards.Text.LizeLine,
+    );
+    assert.equal(
+      refreshedAssistantCards[UiConstants.ReplyCards.Count.One]
+        .querySelector(UiConstants.ReplyCards.Selector.BeatText)
+        .textContent.includes(UiConstants.ReplyCards.Text.KeepDaggerHidden),
+      false,
+    );
+    assert.equal(
+      refreshedAssistantCards[UiConstants.ReplyCards.Count.Two]
+        .querySelector(UiConstants.ReplyCards.Selector.BeatThoughtsToggle)
+        .getAttribute(UiConstants.AriaAttribute.Expanded),
+      UiConstants.AriaAttribute.False,
+    );
+    assert.equal(chatContainer.textContent.includes(UiConstants.ReplyCards.Text.LizeTense), false);
 
     await reopenedToggle.dispatchEvent('click');
     const collapsedToggle = chatContainer.querySelector(`#${UiConstants.ThoughtsText.TogglePrefix}${lizeBeatId}`);
@@ -20442,6 +20544,7 @@ const AtLinesUiSuite = Object.freeze({
   Class: Object.freeze({
     IsHidden: 'is-hidden',
     IsDanger: 'is-danger',
+    TurnRoleUser: 'turn-role-user',
   }),
   Attr: Object.freeze({
     DataPrefix: 'data-prefix',
@@ -20660,6 +20763,7 @@ const AtLinesUiSuite = Object.freeze({
     Two: 2,
     Three: 3,
     Five: 5,
+    Seven: 7,
     ExpectedSoloChipCount: 27,
     ShortWaitMs: 25,
     WaitTimeoutMs: 4000,
@@ -21598,10 +21702,12 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     assert.equal(turnPosts[AtLinesUiSuite.Fixture.Zero].body.oocNudge, null);
     assert.equal(Object.hasOwn(turnPosts[AtLinesUiSuite.Fixture.Zero].body, AtLinesUiSuite.Fixture.NarrationKey), false);
 
-    const streamingUserCard = chatContainer.querySelector(AtLinesUiSuite.Selector.TurnStreaming);
-    assert.notEqual(streamingUserCard, null);
+    const streamingUserCards = chatContainer
+      .querySelectorAll(AtLinesUiSuite.Selector.TurnStreaming)
+      .filter((card) => card.classList.contains(AtLinesUiSuite.Class.TurnRoleUser));
+    assert.equal(streamingUserCards.length, AtLinesUiSuite.Fixture.Five);
     assert.deepEqual(
-      streamingUserCard.querySelectorAll(AtLinesUiSuite.Selector.BeatSpeaker).map((node) => node.textContent),
+      streamingUserCards.map((card) => card.querySelector(AtLinesUiSuite.Selector.BeatSpeaker).textContent),
       [
         AtLinesUiSuite.Fixture.FrostName,
         AtLinesUiSuite.Label.NarratorSpeaker,
@@ -21611,7 +21717,7 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
       ],
     );
     assert.deepEqual(
-      streamingUserCard.querySelectorAll(AtLinesUiSuite.Selector.BeatText).map((node) => node.textContent),
+      streamingUserCards.map((card) => card.querySelector(AtLinesUiSuite.Selector.BeatText).textContent),
       [...AtLinesUiSuite.Fixture.FiveLineSegments],
     );
 
@@ -21619,14 +21725,15 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
     await waitUntil(
       () => (
         sendButton.textContent === AtLinesUiSuite.Label.Send &&
-        chatContainer.querySelectorAll(AtLinesUiSuite.Selector.TurnCard).length === AtLinesUiSuite.Fixture.Two
+        chatContainer.querySelectorAll(AtLinesUiSuite.Selector.TurnCard).length === AtLinesUiSuite.Fixture.Seven
       ),
       AtLinesUiSuite.Fixture.WaitTimeoutMs,
     );
 
-    const committedUserCard = chatContainer.querySelectorAll(AtLinesUiSuite.Selector.TurnUser)[AtLinesUiSuite.Fixture.Zero];
+    const committedUserCards = chatContainer.querySelectorAll(AtLinesUiSuite.Selector.TurnUser);
+    assert.equal(committedUserCards.length, AtLinesUiSuite.Fixture.Five);
     assert.deepEqual(
-      committedUserCard.querySelectorAll(AtLinesUiSuite.Selector.BeatSpeaker).map((node) => node.textContent),
+      committedUserCards.map((card) => card.querySelector(AtLinesUiSuite.Selector.BeatSpeaker).textContent),
       [
         AtLinesUiSuite.Fixture.FrostName,
         AtLinesUiSuite.Label.NarratorSpeaker,
@@ -21636,7 +21743,7 @@ describe('@ lines suggestion strip, debounced preview, and live WorldsServer int
       ],
     );
     assert.deepEqual(
-      committedUserCard.querySelectorAll(AtLinesUiSuite.Selector.BeatText).map((node) => node.textContent),
+      committedUserCards.map((card) => card.querySelector(AtLinesUiSuite.Selector.BeatText).textContent),
       [...AtLinesUiSuite.Fixture.FiveLineSegments],
     );
     assert.ok(chatContainer.textContent.includes(AtLinesUiSuite.Fixture.NarrationReplyText));
@@ -22205,5 +22312,827 @@ describe('Settings per-slot Temperature and Min P UI', () => {
         assert.equal(documentRef.activeElement, restoredInput);
       }
     }
+  });
+});
+
+const EnsembleBeatCardsUiSuite = Object.freeze({
+  CampaignType: Object.freeze({
+    Ensemble: 'ensemble',
+    Solo: 'solo',
+    PaddedSolo: '  solo  ',
+    PaddedEnsemble: '  ensemble  ',
+    Invalid: 'duo',
+    InvalidNumber: 42,
+  }),
+  Selector: Object.freeze({
+    ChatView: '#chat-view',
+    CampaignSelect: '#campaign-select',
+    TurnCard: '.turn-card',
+    TurnMeta: '.turn-meta',
+    TurnHeader: '.turn-header',
+    TurnOocPill: '.turn-ooc-pill',
+    TurnStreaming: '.turn-streaming',
+    BeatRow: '.beat-row',
+    BeatSpeaker: '.beat-speaker',
+    BeatText: '.beat-text',
+    ThoughtsToggle: '.beat-thoughts-toggle',
+    InlineEditor: '.inline-editor',
+    InlineAlertDanger: '.inline-alert',
+    Textarea: 'textarea',
+    Select: 'select',
+    Button: 'button',
+    SoloBeatSelectTurnTwo: '#edit-beat-select-turn-ens-2',
+    SoloBeatSelectCampSolo: '#edit-beat-select-turn-solo-multi',
+  }),
+  Class: Object.freeze({
+    BeatCard: 'beat-card',
+    BeatCardContinuation: 'beat-card-continuation',
+    TurnRoleUser: 'turn-role-user',
+    TurnRoleAssistant: 'turn-role-assistant',
+  }),
+  Attr: Object.freeze({
+    DataTurnId: 'data-turn-id',
+    DataBeatId: 'data-beat-id',
+    SubmitType: 'submit',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+  Label: Object.freeze({
+    Edit: 'Edit',
+    Cancel: 'Cancel',
+    Save: 'Save',
+    Regenerate: 'Regenerate',
+    Delete: 'Delete',
+    Narrator: 'Narrator',
+    Slaver: 'Slaver',
+    Mirra: 'Mirra',
+    Frost: 'Frost',
+    Truncated: 'Truncated at model length limit',
+    Replying: 'Replying...',
+  }),
+  Id: Object.freeze({
+    EnsembleCampaign: 'camp-1',
+    SoloCampaign: 'camp-2',
+    TurnOne: 'turn-ens-1',
+    TurnTwo: 'turn-ens-2',
+    TurnSoloMulti: 'turn-solo-multi',
+    BeatUserZero: 'beat-u-0',
+    BeatUserOne: 'beat-u-1',
+    BeatMirra: 'beat-mirra',
+    BeatSoloOne: 'beat-s-1',
+    BeatSoloTwo: 'beat-s-2',
+    MirraChar: 'char-mirra',
+  }),
+  Route: Object.freeze({
+    Campaigns: '/api/campaigns',
+    CampOneTurns: '/api/campaigns/camp-1/turns',
+    CampTwoTurns: '/api/campaigns/camp-2/turns',
+    CampOneCharacters: '/api/campaigns/camp-1/characters',
+    CampTwoCharacters: '/api/campaigns/camp-2/characters',
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+  }),
+  Sample: Object.freeze({
+    Empty: '',
+    OocText: 'Keep tension sharp.',
+    UserLeadText: 'I step into the yard.',
+    UserNarrationText: 'Chains rattle along the stones.',
+    NarratorText: 'Rain lashes the courtyard.',
+    SlaverText: '"Keep moving!"',
+    MirraText: '"Stay close to the wall."',
+    MirraThoughts: 'Watch the gate guard.',
+    EditedMirraText: '"Move toward the shadow."',
+    EditedSoloSecondText: 'Edited second solo beat.',
+    SaveFailureMessage: 'Network save error.',
+    SlaverSlug: 'slaver',
+    MirraSlug: 'mirra',
+    NarratorSlug: 'narrator',
+    StreamDeltaOne: 'Rain ',
+    StreamDeltaTwo: 'falls.',
+    StreamSlaverDelta: '"Halt!"',
+    StreamMirraDeltaOne: '"Wait',
+    StreamMirraDeltaTwo: ' here."',
+    SoloTitle: 'Ashfen Solo',
+    TurnMetaPrefixOne: '#1 · Scene 1',
+    TurnMetaPrefixTwo: '#2 · Scene 1',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+  }),
+});
+
+/**
+ * @returns {{chatView: ChatView, chatContainer: object, savedEdits: Array<object>, saveModeRef: {mode: string}}}
+ */
+function createEnsembleBeatChatHarness() {
+  const { documentRef, createRootShell } = createFakeDomEnvironment();
+  const shell = createRootShell();
+  const chatContainer = shell.querySelector(EnsembleBeatCardsUiSuite.Selector.ChatView);
+  const savedEdits = [];
+  const saveModeRef = { mode: EnsembleBeatCardsUiSuite.Sample.Empty };
+  const chatView = new ChatView({
+    container: chatContainer,
+    documentRef,
+    onLoadEarlier: async () => {},
+    onRegenerate: async () => {},
+    onSaveEdit: async (turnId, payload) => {
+      savedEdits.push({ turnId, payload });
+      if (saveModeRef.mode === EnsembleBeatCardsUiSuite.Sample.SaveFailureMessage) {
+        throw new Error(EnsembleBeatCardsUiSuite.Sample.SaveFailureMessage);
+      }
+    },
+    onRequestDelete: () => {},
+  });
+  return { chatView, chatContainer, savedEdits, saveModeRef };
+}
+
+describe('Ensemble separate beat cards vs Solo single-card ChatView & WorldsApp', () => {
+  it('validates setCampaignType inputs and resets campaignType to ensemble on setCampaignActive(false)', () => {
+    const { chatView, chatContainer } = createEnsembleBeatChatHarness();
+    chatView.setCampaignActive(true);
+    chatView.setCampaignType(EnsembleBeatCardsUiSuite.CampaignType.Solo);
+    chatView.setCampaignType(EnsembleBeatCardsUiSuite.CampaignType.PaddedSolo);
+    chatView.setCampaignType(EnsembleBeatCardsUiSuite.CampaignType.PaddedEnsemble);
+    chatView.setCampaignType(null);
+    chatView.setCampaignType(undefined);
+    chatView.setCampaignType(EnsembleBeatCardsUiSuite.Sample.Empty);
+
+    assert.throws(
+      () => chatView.setCampaignType(EnsembleBeatCardsUiSuite.CampaignType.Invalid),
+      RangeError,
+    );
+    assert.throws(
+      () => chatView.setCampaignType(EnsembleBeatCardsUiSuite.CampaignType.InvalidNumber),
+      TypeError,
+    );
+    assert.throws(
+      () => chatView.setCampaignType({}),
+      TypeError,
+    );
+
+    chatView.setCampaignType(EnsembleBeatCardsUiSuite.CampaignType.Solo);
+    chatView.setCampaignActive(false);
+    chatView.setCampaignActive(true);
+    chatView.setTurnsPage({
+      total: EnsembleBeatCardsUiSuite.Sample.One,
+      nextCursor: null,
+      items: [
+        {
+          id: EnsembleBeatCardsUiSuite.Id.TurnTwo,
+          seq: EnsembleBeatCardsUiSuite.Sample.One,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          sceneNumber: EnsembleBeatCardsUiSuite.Sample.One,
+          rawText: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+          beats: [
+            {
+              id: null,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Narrator,
+              text: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+            },
+            {
+              id: null,
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Slaver,
+              text: EnsembleBeatCardsUiSuite.Sample.SlaverText,
+            },
+          ],
+        },
+      ],
+    });
+    const resetCards = chatContainer.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard);
+    assert.equal(resetCards.length, EnsembleBeatCardsUiSuite.Sample.Two);
+    assert.equal(resetCards[EnsembleBeatCardsUiSuite.Sample.Zero].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCard), true);
+    assert.equal(resetCards[EnsembleBeatCardsUiSuite.Sample.One].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), true);
+  });
+
+  it('renders separate beat cards in Ensemble with header on beat 0, actions on final beat, and direct Edit for null-id beats', async () => {
+    const { chatView, chatContainer, savedEdits, saveModeRef } = createEnsembleBeatChatHarness();
+    chatView.setCampaignActive(true);
+    chatView.setTurnsPage({
+      total: EnsembleBeatCardsUiSuite.Sample.Two,
+      nextCursor: null,
+      items: [
+        {
+          id: EnsembleBeatCardsUiSuite.Id.TurnOne,
+          seq: EnsembleBeatCardsUiSuite.Sample.One,
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          sceneNumber: EnsembleBeatCardsUiSuite.Sample.One,
+          oocNudge: EnsembleBeatCardsUiSuite.Sample.OocText,
+          rawText: EnsembleBeatCardsUiSuite.Sample.UserLeadText,
+          beats: [
+            {
+              id: EnsembleBeatCardsUiSuite.Id.BeatUserZero,
+              speakerType: SpeakerType.Player,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Frost,
+              text: EnsembleBeatCardsUiSuite.Sample.UserLeadText,
+            },
+            {
+              id: EnsembleBeatCardsUiSuite.Id.BeatUserOne,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Narrator,
+              text: EnsembleBeatCardsUiSuite.Sample.UserNarrationText,
+            },
+          ],
+        },
+        {
+          id: EnsembleBeatCardsUiSuite.Id.TurnTwo,
+          seq: EnsembleBeatCardsUiSuite.Sample.Two,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Narrator,
+          sceneNumber: EnsembleBeatCardsUiSuite.Sample.One,
+          truncated: true,
+          rawText: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+          beats: [
+            {
+              id: null,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Narrator,
+              text: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+            },
+            {
+              id: null,
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Slaver,
+              text: EnsembleBeatCardsUiSuite.Sample.SlaverText,
+            },
+            {
+              id: null,
+              speakerType: SpeakerType.Character,
+              characterId: EnsembleBeatCardsUiSuite.Id.MirraChar,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Mirra,
+              text: EnsembleBeatCardsUiSuite.Sample.MirraText,
+            },
+          ],
+        },
+      ],
+    });
+
+    const allCards = chatContainer.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard);
+    assert.equal(allCards.length, EnsembleBeatCardsUiSuite.Sample.Five);
+    for (const card of allCards) {
+      assert.equal(card.classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCard), true);
+    }
+
+    const userCards = allCards.slice(EnsembleBeatCardsUiSuite.Sample.Zero, EnsembleBeatCardsUiSuite.Sample.Two);
+    assert.equal(userCards[EnsembleBeatCardsUiSuite.Sample.Zero].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), false);
+    assert.equal(userCards[EnsembleBeatCardsUiSuite.Sample.One].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), true);
+    assert.notEqual(userCards[EnsembleBeatCardsUiSuite.Sample.Zero].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnOocPill), null);
+    assert.equal(userCards[EnsembleBeatCardsUiSuite.Sample.One].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnOocPill), null);
+    assert.ok(
+      userCards[EnsembleBeatCardsUiSuite.Sample.Zero]
+        .querySelector(EnsembleBeatCardsUiSuite.Selector.TurnMeta)
+        .textContent.includes(EnsembleBeatCardsUiSuite.Sample.TurnMetaPrefixOne),
+    );
+    assert.equal(
+      userCards[EnsembleBeatCardsUiSuite.Sample.One].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnMeta).textContent,
+      EnsembleBeatCardsUiSuite.Sample.Empty,
+    );
+
+    const assistantCards = allCards.slice(EnsembleBeatCardsUiSuite.Sample.Two);
+    assert.equal(assistantCards.length, EnsembleBeatCardsUiSuite.Sample.Three);
+    assert.deepEqual(
+      assistantCards.map((card) => card.querySelector(EnsembleBeatCardsUiSuite.Selector.BeatSpeaker).textContent),
+      [
+        EnsembleBeatCardsUiSuite.Label.Narrator,
+        EnsembleBeatCardsUiSuite.Label.Slaver,
+        EnsembleBeatCardsUiSuite.Label.Mirra,
+      ],
+    );
+    assert.equal(assistantCards[EnsembleBeatCardsUiSuite.Sample.Zero].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), false);
+    assert.equal(assistantCards[EnsembleBeatCardsUiSuite.Sample.One].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), true);
+    assert.equal(assistantCards[EnsembleBeatCardsUiSuite.Sample.Two].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), true);
+    assert.ok(
+      assistantCards[EnsembleBeatCardsUiSuite.Sample.Zero]
+        .querySelector(EnsembleBeatCardsUiSuite.Selector.TurnMeta)
+        .textContent.includes(EnsembleBeatCardsUiSuite.Sample.TurnMetaPrefixTwo),
+    );
+    assert.ok(
+      assistantCards[EnsembleBeatCardsUiSuite.Sample.Zero]
+        .querySelector(EnsembleBeatCardsUiSuite.Selector.TurnMeta)
+        .textContent.includes(EnsembleBeatCardsUiSuite.Label.Truncated),
+    );
+    assert.equal(
+      assistantCards[EnsembleBeatCardsUiSuite.Sample.One].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnMeta).textContent,
+      EnsembleBeatCardsUiSuite.Sample.Empty,
+    );
+    assert.equal(
+      assistantCards[EnsembleBeatCardsUiSuite.Sample.Two].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnMeta).textContent,
+      EnsembleBeatCardsUiSuite.Sample.Empty,
+    );
+    assert.equal(
+      assistantCards[EnsembleBeatCardsUiSuite.Sample.Zero].getAttribute(EnsembleBeatCardsUiSuite.Attr.DataBeatId),
+      EnsembleBeatCardsUiSuite.Sample.Empty,
+    );
+
+    for (let cardIndex = EnsembleBeatCardsUiSuite.Sample.Zero; cardIndex < EnsembleBeatCardsUiSuite.Sample.Four; cardIndex += EnsembleBeatCardsUiSuite.Sample.One) {
+      assert.equal(hasButtonWithText(allCards[cardIndex], EnsembleBeatCardsUiSuite.Label.Regenerate), false);
+      assert.equal(hasButtonWithText(allCards[cardIndex], EnsembleBeatCardsUiSuite.Label.Delete), false);
+    }
+    assert.equal(hasButtonWithText(allCards[EnsembleBeatCardsUiSuite.Sample.Four], EnsembleBeatCardsUiSuite.Label.Regenerate), true);
+    assert.equal(hasButtonWithText(allCards[EnsembleBeatCardsUiSuite.Sample.Four], EnsembleBeatCardsUiSuite.Label.Delete), true);
+
+    const mirraEditButton = assistantCards[EnsembleBeatCardsUiSuite.Sample.Two]
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.Button)
+      .find((button) => button.textContent === EnsembleBeatCardsUiSuite.Label.Edit);
+    await mirraEditButton.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Click);
+
+    const editingCards = chatContainer.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard).slice(EnsembleBeatCardsUiSuite.Sample.Two);
+    assert.equal(editingCards[EnsembleBeatCardsUiSuite.Sample.Zero].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor), null);
+    assert.equal(editingCards[EnsembleBeatCardsUiSuite.Sample.One].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor), null);
+    const mirraEditor = editingCards[EnsembleBeatCardsUiSuite.Sample.Two].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor);
+    assert.notEqual(mirraEditor, null);
+    assert.equal(chatContainer.querySelector(EnsembleBeatCardsUiSuite.Selector.SoloBeatSelectTurnTwo), null);
+    assert.deepEqual(findAllButtonLabels(mirraEditor), [
+      EnsembleBeatCardsUiSuite.Label.Cancel,
+      EnsembleBeatCardsUiSuite.Label.Save,
+    ]);
+
+    const mirraTextarea = mirraEditor.querySelector(EnsembleBeatCardsUiSuite.Selector.Textarea);
+    mirraTextarea.value = EnsembleBeatCardsUiSuite.Sample.EditedMirraText;
+    await mirraTextarea.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Input);
+
+    saveModeRef.mode = EnsembleBeatCardsUiSuite.Sample.SaveFailureMessage;
+    await mirraEditor.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Submit);
+    const failedEditor = chatContainer
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard)
+      .at(-EnsembleBeatCardsUiSuite.Sample.One)
+      .querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor);
+    assert.notEqual(failedEditor, null);
+    assert.equal(
+      failedEditor.querySelector(EnsembleBeatCardsUiSuite.Selector.InlineAlertDanger).textContent,
+      EnsembleBeatCardsUiSuite.Sample.SaveFailureMessage,
+    );
+    const retrySaveButton = failedEditor
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.Button)
+      .find((button) => button.type === EnsembleBeatCardsUiSuite.Attr.SubmitType);
+    assert.equal(retrySaveButton.disabled, false);
+    assert.equal(retrySaveButton.textContent, EnsembleBeatCardsUiSuite.Label.Save);
+
+    saveModeRef.mode = EnsembleBeatCardsUiSuite.Sample.Empty;
+    await failedEditor.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Submit);
+    assert.equal(chatContainer.querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor), null);
+    assert.deepEqual(savedEdits.at(-EnsembleBeatCardsUiSuite.Sample.One), {
+      turnId: EnsembleBeatCardsUiSuite.Id.TurnTwo,
+      payload: {
+        text: EnsembleBeatCardsUiSuite.Sample.EditedMirraText,
+        beatId: null,
+      },
+    });
+
+    const editAfterSave = chatContainer
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard)
+      .at(-EnsembleBeatCardsUiSuite.Sample.One)
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.Button)
+      .find((button) => button.textContent === EnsembleBeatCardsUiSuite.Label.Edit);
+    await editAfterSave.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Click);
+    assert.notEqual(chatContainer.querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor), null);
+    chatView.setCampaignActive(false);
+    chatView.setCampaignActive(true);
+    assert.equal(chatContainer.querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor), null);
+  });
+
+  it('streams Ensemble assistant beats into separate cards for 0->1->2 and sparse first beatIndex 1 with mid-stream render', () => {
+    const { chatView, chatContainer } = createEnsembleBeatChatHarness();
+    chatView.setCampaignActive(true);
+    chatView.startStreaming({
+      userSpeakerType: SpeakerType.Player,
+      userSpeakerName: EnsembleBeatCardsUiSuite.Label.Frost,
+      userText: EnsembleBeatCardsUiSuite.Sample.UserLeadText,
+    });
+
+    const initialAssistant = chatContainer
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnStreaming)
+      .filter((card) => card.classList.contains(EnsembleBeatCardsUiSuite.Class.TurnRoleAssistant));
+    assert.equal(initialAssistant.length, EnsembleBeatCardsUiSuite.Sample.One);
+    assert.equal(
+      initialAssistant[EnsembleBeatCardsUiSuite.Sample.Zero].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnHeader).textContent,
+      EnsembleBeatCardsUiSuite.Label.Replying,
+    );
+
+    chatView.appendStreamDelta({
+      beatIndex: EnsembleBeatCardsUiSuite.Sample.Zero,
+      speakerType: SpeakerType.Narrator,
+      slug: EnsembleBeatCardsUiSuite.Sample.NarratorSlug,
+      speakerName: EnsembleBeatCardsUiSuite.Label.Narrator,
+      delta: EnsembleBeatCardsUiSuite.Sample.StreamDeltaOne,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: EnsembleBeatCardsUiSuite.Sample.Zero,
+      speakerType: SpeakerType.Narrator,
+      slug: EnsembleBeatCardsUiSuite.Sample.NarratorSlug,
+      speakerName: EnsembleBeatCardsUiSuite.Label.Narrator,
+      delta: EnsembleBeatCardsUiSuite.Sample.StreamDeltaTwo,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: EnsembleBeatCardsUiSuite.Sample.One,
+      speakerType: SpeakerType.Character,
+      slug: EnsembleBeatCardsUiSuite.Sample.SlaverSlug,
+      speakerName: EnsembleBeatCardsUiSuite.Label.Slaver,
+      delta: EnsembleBeatCardsUiSuite.Sample.StreamSlaverDelta,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: EnsembleBeatCardsUiSuite.Sample.Two,
+      speakerType: SpeakerType.Character,
+      slug: EnsembleBeatCardsUiSuite.Sample.MirraSlug,
+      speakerName: EnsembleBeatCardsUiSuite.Label.Mirra,
+      delta: EnsembleBeatCardsUiSuite.Sample.StreamMirraDeltaOne,
+    });
+
+    const sequentialCards = chatContainer
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnStreaming)
+      .filter((card) => card.classList.contains(EnsembleBeatCardsUiSuite.Class.TurnRoleAssistant));
+    assert.equal(sequentialCards.length, EnsembleBeatCardsUiSuite.Sample.Three);
+    assert.deepEqual(
+      sequentialCards.map((card) => card.querySelector(EnsembleBeatCardsUiSuite.Selector.BeatSpeaker).textContent),
+      [
+        EnsembleBeatCardsUiSuite.Label.Narrator,
+        EnsembleBeatCardsUiSuite.Label.Slaver,
+        EnsembleBeatCardsUiSuite.Label.Mirra,
+      ],
+    );
+    assert.equal(sequentialCards[EnsembleBeatCardsUiSuite.Sample.Zero].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), false);
+    assert.equal(sequentialCards[EnsembleBeatCardsUiSuite.Sample.One].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), true);
+    assert.equal(sequentialCards[EnsembleBeatCardsUiSuite.Sample.Two].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), true);
+    assert.notEqual(sequentialCards[EnsembleBeatCardsUiSuite.Sample.Zero].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnHeader), null);
+    assert.equal(sequentialCards[EnsembleBeatCardsUiSuite.Sample.One].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnHeader), null);
+    assert.equal(sequentialCards[EnsembleBeatCardsUiSuite.Sample.Two].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnHeader), null);
+    chatView.clearStreaming();
+
+    chatView.startStreaming({
+      userSpeakerType: SpeakerType.Player,
+      userSpeakerName: EnsembleBeatCardsUiSuite.Label.Frost,
+      userText: EnsembleBeatCardsUiSuite.Sample.UserLeadText,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: EnsembleBeatCardsUiSuite.Sample.One,
+      speakerType: SpeakerType.Character,
+      slug: EnsembleBeatCardsUiSuite.Sample.MirraSlug,
+      speakerName: EnsembleBeatCardsUiSuite.Label.Mirra,
+      delta: EnsembleBeatCardsUiSuite.Sample.StreamMirraDeltaOne,
+    });
+    const sparseFirstCards = chatContainer
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnStreaming)
+      .filter((card) => card.classList.contains(EnsembleBeatCardsUiSuite.Class.TurnRoleAssistant));
+    assert.equal(sparseFirstCards.length, EnsembleBeatCardsUiSuite.Sample.One);
+    assert.equal(
+      sparseFirstCards[EnsembleBeatCardsUiSuite.Sample.Zero].querySelector(EnsembleBeatCardsUiSuite.Selector.BeatSpeaker).textContent,
+      EnsembleBeatCardsUiSuite.Label.Mirra,
+    );
+
+    chatView.appendStreamDelta({
+      beatIndex: EnsembleBeatCardsUiSuite.Sample.Two,
+      speakerType: SpeakerType.Character,
+      slug: EnsembleBeatCardsUiSuite.Sample.SlaverSlug,
+      speakerName: EnsembleBeatCardsUiSuite.Label.Slaver,
+      delta: EnsembleBeatCardsUiSuite.Sample.StreamSlaverDelta,
+    });
+    chatView.setActionBusy(true);
+    chatView.appendStreamDelta({
+      beatIndex: EnsembleBeatCardsUiSuite.Sample.One,
+      speakerType: SpeakerType.Character,
+      slug: EnsembleBeatCardsUiSuite.Sample.MirraSlug,
+      speakerName: EnsembleBeatCardsUiSuite.Label.Mirra,
+      delta: EnsembleBeatCardsUiSuite.Sample.StreamMirraDeltaTwo,
+    });
+
+    const reconstructedCards = chatContainer
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnStreaming)
+      .filter((card) => card.classList.contains(EnsembleBeatCardsUiSuite.Class.TurnRoleAssistant));
+    assert.equal(reconstructedCards.length, EnsembleBeatCardsUiSuite.Sample.Two);
+    assert.equal(
+      reconstructedCards[EnsembleBeatCardsUiSuite.Sample.Zero].querySelector(EnsembleBeatCardsUiSuite.Selector.BeatText).textContent,
+      `${EnsembleBeatCardsUiSuite.Sample.StreamMirraDeltaOne}${EnsembleBeatCardsUiSuite.Sample.StreamMirraDeltaTwo}`,
+    );
+    assert.notEqual(reconstructedCards[EnsembleBeatCardsUiSuite.Sample.Zero].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnHeader), null);
+    assert.equal(reconstructedCards[EnsembleBeatCardsUiSuite.Sample.One].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCardContinuation), true);
+    assert.equal(reconstructedCards[EnsembleBeatCardsUiSuite.Sample.One].querySelector(EnsembleBeatCardsUiSuite.Selector.TurnHeader), null);
+  });
+
+  it('keeps single-card layout and beat selector in Solo mode and switches layout in WorldsApp', async () => {
+    const { chatView, chatContainer, savedEdits } = createEnsembleBeatChatHarness();
+    chatView.setCampaignActive(true);
+    chatView.setCampaignType(EnsembleBeatCardsUiSuite.CampaignType.Solo);
+    chatView.setTurnsPage({
+      total: EnsembleBeatCardsUiSuite.Sample.One,
+      nextCursor: null,
+      items: [
+        {
+          id: EnsembleBeatCardsUiSuite.Id.TurnSoloMulti,
+          seq: EnsembleBeatCardsUiSuite.Sample.One,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Narrator,
+          sceneNumber: EnsembleBeatCardsUiSuite.Sample.One,
+          rawText: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+          beats: [
+            {
+              id: EnsembleBeatCardsUiSuite.Id.BeatSoloOne,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Narrator,
+              text: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+            },
+            {
+              id: EnsembleBeatCardsUiSuite.Id.BeatSoloTwo,
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Mirra,
+              text: EnsembleBeatCardsUiSuite.Sample.MirraText,
+            },
+          ],
+        },
+      ],
+    });
+
+    const soloCards = chatContainer.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard);
+    assert.equal(soloCards.length, EnsembleBeatCardsUiSuite.Sample.One);
+    assert.equal(soloCards[EnsembleBeatCardsUiSuite.Sample.Zero].classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCard), false);
+    assert.equal(soloCards[EnsembleBeatCardsUiSuite.Sample.Zero].querySelectorAll(EnsembleBeatCardsUiSuite.Selector.BeatRow).length, EnsembleBeatCardsUiSuite.Sample.Two);
+
+    const soloEditButton = soloCards[EnsembleBeatCardsUiSuite.Sample.Zero]
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.Button)
+      .find((button) => button.textContent === EnsembleBeatCardsUiSuite.Label.Edit);
+    await soloEditButton.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Click);
+    const beatSelect = chatContainer.querySelector(EnsembleBeatCardsUiSuite.Selector.SoloBeatSelectCampSolo);
+    assert.notEqual(beatSelect, null);
+    beatSelect.value = EnsembleBeatCardsUiSuite.Id.BeatSoloTwo;
+    await beatSelect.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Change);
+    const soloEditor = chatContainer.querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor);
+    const soloTextarea = soloEditor.querySelector(EnsembleBeatCardsUiSuite.Selector.Textarea);
+    soloTextarea.value = EnsembleBeatCardsUiSuite.Sample.EditedSoloSecondText;
+    await soloTextarea.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Input);
+    await soloEditor.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Submit);
+    assert.deepEqual(savedEdits, [
+      {
+        turnId: EnsembleBeatCardsUiSuite.Id.TurnSoloMulti,
+        payload: {
+          text: EnsembleBeatCardsUiSuite.Sample.EditedSoloSecondText,
+          beatId: EnsembleBeatCardsUiSuite.Id.BeatSoloTwo,
+        },
+      },
+    ]);
+
+    chatView.startStreaming({
+      userSpeakerType: SpeakerType.Player,
+      userSpeakerName: EnsembleBeatCardsUiSuite.Label.Frost,
+      userText: EnsembleBeatCardsUiSuite.Sample.UserLeadText,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: EnsembleBeatCardsUiSuite.Sample.Zero,
+      speakerType: SpeakerType.Narrator,
+      slug: EnsembleBeatCardsUiSuite.Sample.NarratorSlug,
+      speakerName: EnsembleBeatCardsUiSuite.Label.Narrator,
+      delta: EnsembleBeatCardsUiSuite.Sample.StreamDeltaOne,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: EnsembleBeatCardsUiSuite.Sample.One,
+      speakerType: SpeakerType.Character,
+      slug: EnsembleBeatCardsUiSuite.Sample.MirraSlug,
+      speakerName: EnsembleBeatCardsUiSuite.Label.Mirra,
+      delta: EnsembleBeatCardsUiSuite.Sample.StreamMirraDeltaOne,
+    });
+    const soloStreamingCards = chatContainer
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnStreaming)
+      .filter((card) => card.classList.contains(EnsembleBeatCardsUiSuite.Class.TurnRoleAssistant));
+    assert.equal(soloStreamingCards.length, EnsembleBeatCardsUiSuite.Sample.One);
+    assert.equal(soloStreamingCards[EnsembleBeatCardsUiSuite.Sample.Zero].querySelectorAll(EnsembleBeatCardsUiSuite.Selector.BeatRow).length, EnsembleBeatCardsUiSuite.Sample.Two);
+
+    const ensembleCampaign = {
+      ...BrowserCampaign,
+      id: EnsembleBeatCardsUiSuite.Id.EnsembleCampaign,
+      campaignType: EnsembleBeatCardsUiSuite.CampaignType.Ensemble,
+    };
+    const soloCampaign = {
+      ...BrowserCampaign,
+      id: EnsembleBeatCardsUiSuite.Id.SoloCampaign,
+      title: EnsembleBeatCardsUiSuite.Sample.SoloTitle,
+      campaignType: EnsembleBeatCardsUiSuite.CampaignType.Solo,
+    };
+    const multiBeatTurn = {
+      id: EnsembleBeatCardsUiSuite.Id.TurnSoloMulti,
+      seq: EnsembleBeatCardsUiSuite.Sample.One,
+      role: TurnRole.Assistant,
+      mode: TurnMode.Narrator,
+      sceneNumber: EnsembleBeatCardsUiSuite.Sample.One,
+      rawText: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+      beats: [
+        {
+          id: EnsembleBeatCardsUiSuite.Id.BeatSoloOne,
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: EnsembleBeatCardsUiSuite.Label.Narrator,
+          text: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+        },
+        {
+          id: EnsembleBeatCardsUiSuite.Id.BeatSoloTwo,
+          speakerType: SpeakerType.Character,
+          characterId: null,
+          speakerName: EnsembleBeatCardsUiSuite.Label.Slaver,
+          text: EnsembleBeatCardsUiSuite.Sample.SlaverText,
+        },
+        {
+          id: EnsembleBeatCardsUiSuite.Id.BeatMirra,
+          speakerType: SpeakerType.Character,
+          characterId: null,
+          speakerName: EnsembleBeatCardsUiSuite.Label.Mirra,
+          text: EnsembleBeatCardsUiSuite.Sample.MirraText,
+        },
+      ],
+    };
+
+    const { app, shell } = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === EnsembleBeatCardsUiSuite.Method.Get && request.path === EnsembleBeatCardsUiSuite.Route.Campaigns) {
+          return { status: EnsembleBeatCardsUiSuite.Status.Ok, body: buildPage([ensembleCampaign, soloCampaign]) };
+        }
+        if (request.method === EnsembleBeatCardsUiSuite.Method.Get && request.path === EnsembleBeatCardsUiSuite.Route.CampOneTurns) {
+          return { status: EnsembleBeatCardsUiSuite.Status.Ok, body: buildPage([multiBeatTurn]) };
+        }
+        if (request.method === EnsembleBeatCardsUiSuite.Method.Get && request.path === EnsembleBeatCardsUiSuite.Route.CampTwoTurns) {
+          return { status: EnsembleBeatCardsUiSuite.Status.Ok, body: buildPage([multiBeatTurn]) };
+        }
+        if (request.method === EnsembleBeatCardsUiSuite.Method.Get && request.path === EnsembleBeatCardsUiSuite.Route.CampOneCharacters) {
+          return { status: EnsembleBeatCardsUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        if (request.method === EnsembleBeatCardsUiSuite.Method.Get && request.path === EnsembleBeatCardsUiSuite.Route.CampTwoCharacters) {
+          return { status: EnsembleBeatCardsUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+    await app.init();
+
+    const appChat = shell.querySelector(EnsembleBeatCardsUiSuite.Selector.ChatView);
+    const campaignSelect = shell.querySelector(EnsembleBeatCardsUiSuite.Selector.CampaignSelect);
+    assert.equal(appChat.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard).length, EnsembleBeatCardsUiSuite.Sample.Three);
+
+    campaignSelect.value = EnsembleBeatCardsUiSuite.Id.SoloCampaign;
+    await campaignSelect.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Change);
+    await waitUntil(() => appChat.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard).length === EnsembleBeatCardsUiSuite.Sample.One);
+    assert.equal(appChat.querySelector(EnsembleBeatCardsUiSuite.Selector.TurnCard).classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCard), false);
+
+    campaignSelect.value = EnsembleBeatCardsUiSuite.Id.EnsembleCampaign;
+    await campaignSelect.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Change);
+    await waitUntil(() => appChat.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard).length === EnsembleBeatCardsUiSuite.Sample.Three);
+    assert.equal(appChat.querySelector(EnsembleBeatCardsUiSuite.Selector.TurnCard).classList.contains(EnsembleBeatCardsUiSuite.Class.BeatCard), true);
+  });
+
+  it('blocks Edit buttons during an in-flight save and syncs editingBeatIndex on Solo beat selector change', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const chatContainer = shell.querySelector(EnsembleBeatCardsUiSuite.Selector.ChatView);
+    const savedEdits = [];
+    let pendingGate = null;
+    const chatView = new ChatView({
+      container: chatContainer,
+      documentRef,
+      onLoadEarlier: async () => {},
+      onRegenerate: async () => {},
+      onSaveEdit: async (turnId, payload) => {
+        savedEdits.push({ turnId, payload });
+        if (pendingGate !== null) {
+          await pendingGate.promise;
+        }
+      },
+      onRequestDelete: () => {},
+    });
+    chatView.setCampaignActive(true);
+    chatView.setTurnsPage({
+      total: EnsembleBeatCardsUiSuite.Sample.One,
+      nextCursor: null,
+      items: [
+        {
+          id: EnsembleBeatCardsUiSuite.Id.TurnTwo,
+          seq: EnsembleBeatCardsUiSuite.Sample.One,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Narrator,
+          sceneNumber: EnsembleBeatCardsUiSuite.Sample.One,
+          rawText: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+          beats: [
+            {
+              id: EnsembleBeatCardsUiSuite.Id.BeatSoloOne,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Narrator,
+              text: EnsembleBeatCardsUiSuite.Sample.NarratorText,
+            },
+            {
+              id: EnsembleBeatCardsUiSuite.Id.BeatSoloTwo,
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Slaver,
+              text: EnsembleBeatCardsUiSuite.Sample.SlaverText,
+            },
+            {
+              id: EnsembleBeatCardsUiSuite.Id.BeatMirra,
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: EnsembleBeatCardsUiSuite.Label.Mirra,
+              text: EnsembleBeatCardsUiSuite.Sample.MirraText,
+            },
+          ],
+        },
+      ],
+    });
+
+    const cards = chatContainer.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard);
+    const firstEditButton = cards[EnsembleBeatCardsUiSuite.Sample.Zero]
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.Button)
+      .find((button) => button.textContent === EnsembleBeatCardsUiSuite.Label.Edit);
+    await firstEditButton.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Click);
+
+    const firstEditor = chatContainer
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard)[EnsembleBeatCardsUiSuite.Sample.Zero]
+      .querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor);
+    const firstTextarea = firstEditor.querySelector(EnsembleBeatCardsUiSuite.Selector.Textarea);
+    firstTextarea.value = EnsembleBeatCardsUiSuite.Sample.EditedMirraText;
+    await firstTextarea.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Input);
+
+    pendingGate = createDeferred();
+    const savePromise = firstEditor.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Submit);
+
+    const busyCards = chatContainer.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard);
+    const secondEditButton = busyCards[EnsembleBeatCardsUiSuite.Sample.One]
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.Button)
+      .find((button) => button.textContent === EnsembleBeatCardsUiSuite.Label.Edit);
+    const thirdEditButton = busyCards[EnsembleBeatCardsUiSuite.Sample.Two]
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.Button)
+      .find((button) => button.textContent === EnsembleBeatCardsUiSuite.Label.Edit);
+    assert.equal(secondEditButton.disabled, true);
+    assert.equal(thirdEditButton.disabled, true);
+
+    await thirdEditButton.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Click);
+    const cardsDuringSave = chatContainer.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard);
+    assert.notEqual(
+      cardsDuringSave[EnsembleBeatCardsUiSuite.Sample.Zero].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor),
+      null,
+    );
+    assert.equal(
+      cardsDuringSave[EnsembleBeatCardsUiSuite.Sample.One].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor),
+      null,
+    );
+    assert.equal(
+      cardsDuringSave[EnsembleBeatCardsUiSuite.Sample.Two].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor),
+      null,
+    );
+
+    pendingGate.resolve();
+    pendingGate = null;
+    await savePromise;
+    assert.equal(chatContainer.querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor), null);
+    assert.equal(savedEdits.length, EnsembleBeatCardsUiSuite.Sample.One);
+    assert.equal(
+      savedEdits[EnsembleBeatCardsUiSuite.Sample.Zero].payload.beatId,
+      EnsembleBeatCardsUiSuite.Id.BeatSoloOne,
+    );
+
+    chatView.setCampaignType(EnsembleBeatCardsUiSuite.CampaignType.Solo);
+    const soloCard = chatContainer.querySelector(EnsembleBeatCardsUiSuite.Selector.TurnCard);
+    const soloEditBtn = soloCard
+      .querySelectorAll(EnsembleBeatCardsUiSuite.Selector.Button)
+      .find((button) => button.textContent === EnsembleBeatCardsUiSuite.Label.Edit);
+    await soloEditBtn.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Click);
+
+    const beatSelect = chatContainer.querySelector(EnsembleBeatCardsUiSuite.Selector.Select);
+    beatSelect.value = EnsembleBeatCardsUiSuite.Id.BeatSoloTwo;
+    await beatSelect.dispatchEvent(EnsembleBeatCardsUiSuite.Event.Change);
+
+    chatView.setCampaignType(EnsembleBeatCardsUiSuite.CampaignType.Ensemble);
+    const ensembleCardsAfterSync = chatContainer.querySelectorAll(EnsembleBeatCardsUiSuite.Selector.TurnCard);
+    assert.equal(
+      ensembleCardsAfterSync[EnsembleBeatCardsUiSuite.Sample.Zero].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor),
+      null,
+    );
+    assert.notEqual(
+      ensembleCardsAfterSync[EnsembleBeatCardsUiSuite.Sample.One].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor),
+      null,
+    );
+    assert.equal(
+      ensembleCardsAfterSync[EnsembleBeatCardsUiSuite.Sample.Two].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor),
+      null,
+    );
   });
 });

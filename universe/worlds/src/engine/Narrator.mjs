@@ -190,11 +190,11 @@ export class Narrator {
           '7. Direction: Treat <direction> as a beat brief for this turn, not prose to echo or continue.',
         ]
       : [
-          '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when walk-ons or bystanders are present or engaged, have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration.',
+          '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when a walk-on or unnamed NPC speaks or takes a distinct beat, start a new line with @Name: (using a short role or name like @Slaver: or @Barkeep:) and have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration. Start a new line with @: to return to scene narration.',
           ensembleCastBoundaryRule,
           `3. ${playerOwnershipRule}`,
           `4. Canon: Treat any ${SpeakerLabel.PlayerNarratorName}: lines in <this_turn> as established narrator facts.`,
-          '5. Style: Write in third-person narrative prose with inline double-quoted ("...") dialogue for walk-ons and non-cast NPCs; no static scenery paragraph that stops the action.',
+          '5. Style: Write continuous third-person book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats); no static scenery paragraph that stops the action.',
         ];
     if (trimmedForcedRelation.length > 0) {
       rulesLines.push(
@@ -211,7 +211,7 @@ export class Narrator {
     } else {
       rulesLines.push(
         `6. Output format: Output ONLY <${settings.Tag.Narration}>...</${settings.Tag.Narration}> with nothing outside the tags:`,
-        `<${settings.Tag.Narration}>your in-scene response: scene prose and walk-on dialogue in double quotes</${settings.Tag.Narration}>`,
+        `<${settings.Tag.Narration}>your in-scene response: scene prose, with @Name: on a new line for walk-on beats and @: to return to scene narration</${settings.Tag.Narration}>`,
       );
     }
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));

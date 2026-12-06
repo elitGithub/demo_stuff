@@ -77,6 +77,10 @@ export class TurnEngine {
     SoloSceneSituationPrefix: 'Situation: ',
     SoloArrivedPrefix: 'Encounter NPCs arriving: ',
     SoloLeftPrefix: 'Encounter NPCs leaving: ',
+    NarrationMinimumActivities: 1,
+    ClockLinePrefix: 'The clock moves to ',
+    ClockLineDayInfix: ' of day ',
+    ClockLineSuffix: ' this turn.',
     EmptyGlossaryEntries: Object.freeze([]),
     EmptyEncounterNpcs: Object.freeze([]),
     HistoryTag: CharacterBrain.Settings.Tag.History,
@@ -1022,6 +1026,36 @@ export class TurnEngine {
     const { plan } = planResult;
     this.#throwIfAborted(signal);
 
+    const nextParticipantSet = new Set([...planResult.nextState.presentIds, ...planResult.nextState.remoteIds]);
+    const convertUnmarkedToNarrator =
+      effectiveMode === TurnMode.Narrator ||
+      playerChar === null ||
+      (plan.userInputKind === Director.Settings.InputKind.NarratorDirection && !nextParticipantSet.has(playerChar.id));
+
+    const resolvedBeats = existingUserTurn === null
+      ? parsedBeats.map((beat) => {
+          if (!beat.explicit && beat.kind === PlayerBeatKind.Player && convertUnmarkedToNarrator) {
+            return Object.freeze({
+              kind: PlayerBeatKind.Narration,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: engineSettings.NarratorLabel,
+              text: beat.text,
+              explicit: false,
+            });
+          }
+          return beat;
+        })
+      : null;
+
+    if (
+      existingUserTurn === null &&
+      effectiveMode !== TurnMode.Encounter &&
+      resolvedBeats.every((beat) => beat.speakerType === SpeakerType.Narrator)
+    ) {
+      effectiveMode = TurnMode.Narrator;
+    }
+
     const carriedPin = plan.sceneChanged ? null : preState.pinnedStyle;
     const effectiveStyle = carriedPin !== null ? carriedPin : plan.style;
     const styleText = effectiveStyle === SceneStyle.None
@@ -1029,7 +1063,19 @@ export class TurnEngine {
       : campaign.sceneStyles[effectiveStyle];
     const narratorStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Narrator, effectiveStyle);
     const characterStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Character, effectiveStyle);
-    const nextClock = plan.clockReport === null ? Clock.of(preState.day, preState.timeLabel) : plan.clockReport;
+    const preClock = Clock.of(preState.day, preState.timeLabel);
+    const activityCount = effectiveMode === TurnMode.Narrator
+      ? Math.max(plan.activityCount, engineSettings.NarrationMinimumActivities)
+      : plan.activityCount;
+    const rolledClock = Clock.advance(preClock, Clock.rollSteps({
+      count: activityCount,
+      odds: campaign.timeRollOdds,
+      random: this.#random,
+    }));
+    const nextClock = Clock.later(rolledClock, plan.clockReport === null ? preClock : plan.clockReport);
+    const clockLine = Clock.compare(nextClock, preClock) > Clock.Settings.EqualComparison
+      ? `${engineSettings.ClockLinePrefix}${Clock.timeLabel(nextClock)}${engineSettings.ClockLineDayInfix}${nextClock.day}${engineSettings.ClockLineSuffix}`
+      : engineSettings.EmptyText;
     const nextState = Object.freeze({
       ...planResult.nextState,
       day: nextClock.day,
@@ -1075,39 +1121,9 @@ export class TurnEngine {
       }
     }
 
-    const nextParticipantSet = new Set([...nextState.presentIds, ...nextState.remoteIds]);
     const arrivingSet = plan.sceneChanged
       ? new Set()
       : new Set([...nextParticipantSet].filter((characterId) => !preParticipantSet.has(characterId)));
-
-    const convertUnmarkedToNarrator =
-      effectiveMode === TurnMode.Narrator ||
-      playerChar === null ||
-      (plan.userInputKind === Director.Settings.InputKind.NarratorDirection && !nextParticipantSet.has(playerChar.id));
-
-    const resolvedBeats = existingUserTurn === null
-      ? parsedBeats.map((beat) => {
-          if (!beat.explicit && beat.kind === PlayerBeatKind.Player && convertUnmarkedToNarrator) {
-            return Object.freeze({
-              kind: PlayerBeatKind.Narration,
-              speakerType: SpeakerType.Narrator,
-              characterId: null,
-              speakerName: engineSettings.NarratorLabel,
-              text: beat.text,
-              explicit: false,
-            });
-          }
-          return beat;
-        })
-      : null;
-
-    if (
-      existingUserTurn === null &&
-      effectiveMode !== TurnMode.Encounter &&
-      resolvedBeats.every((beat) => beat.speakerType === SpeakerType.Narrator)
-    ) {
-      effectiveMode = TurnMode.Narrator;
-    }
 
     const userHasPlayerBeat = existingUserTurn === null
       ? resolvedBeats.some((beat) => beat.speakerType === SpeakerType.Player)
@@ -1276,6 +1292,7 @@ export class TurnEngine {
           historyMessages: Narrator.Settings.EmptyHistoryMessages,
           thisTurn: userTurnText,
           styleText,
+          clockLine,
           direction: narratorDirection,
           forcedRelation,
           ruleLines: narratorRuleLines,
@@ -1347,6 +1364,7 @@ export class TurnEngine {
                 historyMessages: Narrator.Settings.EmptyHistoryMessages,
                 thisTurn: userTurnText,
                 styleText,
+                clockLine,
                 direction: narratorDirection,
                 forcedRelation,
                 ruleLines: narratorRuleLines,
@@ -1376,6 +1394,7 @@ export class TurnEngine {
           historyMessages: Narrator.Settings.EmptyHistoryMessages,
           thisTurn: userTurnText,
           styleText,
+          clockLine,
           direction: narratorDirection,
           forcedRelation,
           ruleLines: narratorRuleLines,
@@ -1402,6 +1421,7 @@ export class TurnEngine {
           historyMessages: soloHistoryWindow.messages,
           thisTurn: userTurnText,
           styleText,
+          clockLine,
           direction: narratorDirection,
           forcedRelation,
           ruleLines: narratorRuleLines,
@@ -1441,6 +1461,7 @@ export class TurnEngine {
               historyMessages,
               thisTurn: userTurnText,
               styleText,
+              clockLine,
               direction: narratorDirection,
               forcedRelation,
               ruleLines: narratorRuleLines,
@@ -1473,6 +1494,7 @@ export class TurnEngine {
           historyMessages: narratorContext.historyMessages,
           thisTurn: userTurnText,
           styleText,
+          clockLine,
           direction: narratorDirection,
           forcedRelation,
           ruleLines: narratorRuleLines,
@@ -1627,6 +1649,7 @@ export class TurnEngine {
               history: historyText,
               thisTurn: characterThisTurn,
               styleText,
+              clockLine,
               ruleLines: characterRuleLines,
               styleRuleLines: characterStyleRuleLines,
               overruleLines,
@@ -1660,6 +1683,7 @@ export class TurnEngine {
           history: brainContext.history,
           thisTurn: characterThisTurn,
           styleText,
+          clockLine,
           ruleLines: characterRuleLines,
           styleRuleLines: characterStyleRuleLines,
           overruleLines,

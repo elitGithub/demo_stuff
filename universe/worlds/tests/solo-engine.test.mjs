@@ -40,11 +40,13 @@ import { CampaignRuleText } from './support/CampaignRuleText.mjs';
 import { ClockPromptText } from './support/ClockPromptText.mjs';
 import { HistoryMessageText } from './support/HistoryMessageText.mjs';
 import { NarratorMessageShape } from './support/NarratorMessageShape.mjs';
+import { RandomSequence } from './support/RandomSequence.mjs';
 
 const Fixture = Object.freeze({
   EmptyText: '',
   BlankSpaces: '   ',
   LineSeparator: '\n',
+  NoTimeRollOdds: 0,
   DoubleHyphen: '--',
   EnsembleSlots: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']),
   SoloSlots: Object.freeze(['director', 'composer']),
@@ -391,23 +393,6 @@ const Fixture = Object.freeze({
 });
 
 /**
- * @param {ReadonlyArray<number>} sequence
- * @returns {() => number}
- * @throws {Error}
- */
-function createRandomSequence(sequence) {
-  let cursor = 0;
-  return () => {
-    if (cursor >= sequence.length) {
-      throw new Error(`Random sequence exhausted at index ${cursor}.`);
-    }
-    const nextValue = sequence[cursor];
-    cursor += 1;
-    return nextValue;
-  };
-}
-
-/**
  * @param {Partial<Record<string, unknown>>} [overrides]
  * @returns {object}
  */
@@ -595,13 +580,15 @@ function createForbiddenSoloServices() {
 }
 
 /**
- * @param {{withPlayer?: boolean, publicOdds?: number, privateOdds?: number, encounterConfig?: object, models?: Partial<Record<string, string>>}} [options]
+ * @param {{withPlayer?: boolean, publicOdds?: number, privateOdds?: number, timeRollOdds?: number, encounterConfig?: object, models?: Partial<Record<string, string>>}} [options]
  * @returns {{store: SqliteStore, campaign: object, player: object | null, throwingScribe: object, throwingPedant: object}}
+ * @throws {Error}
  */
 function createSoloWorld({
   withPlayer = true,
   publicOdds = 0,
   privateOdds = 0,
+  timeRollOdds = Fixture.NoTimeRollOdds,
   encounterConfig = Fixture.SoloEncounterConfig,
   models = {},
 } = {}) {
@@ -615,6 +602,7 @@ function createSoloWorld({
     encounterConfig,
     encounterPublicOdds: publicOdds,
     encounterPrivateOdds: privateOdds,
+    timeRollOdds,
     sceneState: {
       sceneNumber: 1,
       day: 1,
@@ -667,6 +655,7 @@ function createEnsembleWorld() {
     campaignType: CampaignType.Ensemble,
     premise: Fixture.CampaignPremise,
     styleNotes: Fixture.CampaignStyleNotes,
+    timeRollOdds: Fixture.NoTimeRollOdds,
     sceneState: {
       sceneNumber: 1,
       day: 1,
@@ -908,7 +897,7 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
       publicOdds: 4,
       privateOdds: 10,
       encounterConfig: Fixture.SoloEncounterConfig,
-      random: createRandomSequence([0.25]),
+      random: RandomSequence.of([0.25]),
     });
     assert.equal(missedNormalRoll.triggered, false);
     assert.deepEqual(missedNormalRoll.slots, []);
@@ -922,7 +911,7 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
       publicOdds: 4,
       privateOdds: 10,
       encounterConfig: configInstance,
-      random: createRandomSequence([
+      random: RandomSequence.of([
         0.24,
         0.5,
         0.85,
@@ -966,7 +955,7 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
       publicOdds: 0,
       privateOdds: 0,
       encounterConfig: Fixture.EmptyTraitConfig,
-      random: createRandomSequence([0.5, 0.0]),
+      random: RandomSequence.of([0.5, 0.0]),
     });
     assert.deepEqual(forcedEnemy, {
       triggered: true,
@@ -986,7 +975,7 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
       publicOdds: 0,
       privateOdds: 0,
       encounterConfig: Fixture.EmptyTraitConfig,
-      random: createRandomSequence([0.0, 0.4]),
+      random: RandomSequence.of([0.0, 0.4]),
     });
     assert.equal(forcedFriendly.stance, Fixture.StanceFriendly);
 
@@ -996,7 +985,7 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
       publicOdds: 0,
       privateOdds: 0,
       encounterConfig: Fixture.EmptyTraitConfig,
-      random: createRandomSequence([0.0, 0.8]),
+      random: RandomSequence.of([0.0, 0.8]),
     });
     assert.equal(forcedChatter.stance, Fixture.StanceChatter);
 
@@ -1006,7 +995,7 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
       publicOdds: 2,
       privateOdds: 10,
       absentCast: [],
-      random: createRandomSequence([0.1, 0.5, 0.1]),
+      random: RandomSequence.of([0.1, 0.5, 0.1]),
     });
     assert.equal(ensembleRoll.plausibilityRequired, true);
     assert.equal(ensembleRoll.stance, Fixture.StanceEnemy);
@@ -2332,7 +2321,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
         client,
         scribeService: throwingScribe,
         pedantService: throwingPedant,
-        random: createRandomSequence([0.0, 0.5, 0.2, 0.1, 0.1, 0.1, 0.8, 0.95, 0.8]),
+        random: RandomSequence.of([0.0, 0.5, 0.2, 0.1, 0.1, 0.1, 0.8, 0.95, 0.8]),
         modelCatalog: createCatalogStub(),
       });
 
@@ -3693,7 +3682,7 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
       publicOdds: 1,
       privateOdds: 10,
       encounterConfig: forcedConfig,
-      random: createRandomSequence([0.0, 0.0, 0.0, 0.0, 0.0]),
+      random: RandomSequence.of([0.0, 0.0, 0.0, 0.0, 0.0]),
     });
     assert.equal(normalRoll.triggered, true);
     assert.equal(normalRoll.plausibilityRequired, true);
@@ -3706,7 +3695,7 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
       publicOdds: 0,
       privateOdds: 0,
       encounterConfig: forcedConfig,
-      random: createRandomSequence([0.0, 0.9, 0.95, 0.9]),
+      random: RandomSequence.of([0.0, 0.9, 0.95, 0.9]),
     });
     assert.equal(encounterRoll.triggered, true);
     assert.equal(encounterRoll.forced, true);
@@ -4906,6 +4895,12 @@ describe('Solo Director clock report', () => {
     TwoActivityCount: 2,
     DayOne: 1,
     SoloRuleNumber: 10,
+    SituationLine: `<situation>${Fixture.SituationBridgeFour}</situation>`,
+    PacingLine: `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+    NarratorLine: `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+    NoTimeTag: Object.freeze([]),
+    NoDraws: Object.freeze([]),
+    NoonLine: 'The clock moves to Noon of day 1 this turn.',
   });
 
   /**
@@ -4925,6 +4920,46 @@ describe('Solo Director clock report', () => {
         player: soloWorld.player,
         client,
       }));
+      return { result, calls };
+    } finally {
+      soloWorld.store.close();
+    }
+  }
+
+  /**
+   * @param {ReadonlyArray<string>} timeLines
+   * @returns {Promise<{result: object, calls: Array<object>}>}
+   * @throws {Error}
+   */
+  async function runSoloClockTurn(timeLines) {
+    const suite = SOLO_CLOCK_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      const directorReply = [
+        suite.NoonScene,
+        suite.SituationLine,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        suite.PacingLine,
+        suite.NarratorLine,
+        ...timeLines,
+      ].join(Fixture.LineSeparator);
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: directorReply }, buildNarrationStream(Fixture.NarrationFour)],
+        soloWorld.store,
+      );
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        random: RandomSequence.of(suite.NoDraws),
+        modelCatalog: createCatalogStub(),
+      });
+      const result = await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: Fixture.PlayerActionFourApproaching,
+      });
       return { result, calls };
     } finally {
       soloWorld.store.close();
@@ -4956,5 +4991,21 @@ describe('Solo Director clock report', () => {
     const [directorCall] = calls;
     const [systemMessage] = directorCall.payload.messages;
     assert.equal(ClockPromptText.hasOnce(systemMessage.content, suite.SoloRuleNumber), true);
+  });
+
+  it('gives the Solo Narrator the clock line before the tone block when the clock moves', async () => {
+    const suite = SOLO_CLOCK_SUITE;
+    const { result, calls } = await runSoloClockTurn([suite.PlayerTime]);
+    const [, narratorCall] = calls;
+    assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Noon));
+    assert.equal(ClockPromptText.hasLineBeforeTone(narratorCall.payload.messages, suite.NoonLine), true);
+  });
+
+  it('gives the Solo Narrator no clock block when the clock stays', async () => {
+    const suite = SOLO_CLOCK_SUITE;
+    const { result, calls } = await runSoloClockTurn(suite.NoTimeTag);
+    const [, narratorCall] = calls;
+    assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+    assert.equal(ClockPromptText.hasNoBlock(narratorCall.payload.messages), true);
   });
 });

@@ -3,6 +3,7 @@ import { CharacterCard } from '../store/CharacterCard.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
+import { Clock } from './Clock.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
 import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
@@ -27,6 +28,7 @@ export class CharacterBrain {
       History: 'history',
       ThisTurn: 'this_turn',
       Portrayal: 'portrayal',
+      Clock: Clock.Settings.BlockTag,
       ToneAndStyle: ToneBlock.Settings.BlockTag,
       PlayerNote: 'player_note',
       Direction: 'direction',
@@ -167,7 +169,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, length: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, length: string, beatGoal: string}}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
    */
@@ -187,6 +189,7 @@ export class CharacterBrain {
       history = settings.EmptyText,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
+      clockLine = settings.EmptyText,
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
@@ -224,6 +227,7 @@ export class CharacterBrain {
     const trimmedHistory = ArgumentCheck.requireString(history, 'history').trim();
     const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, 'thisTurn').trim();
     const trimmedStyleText = ArgumentCheck.requireString(styleText, 'styleText').trim();
+    const trimmedClockLine = ArgumentCheck.requireString(clockLine, Clock.Settings.LineField).trim();
     const trimmedPlayerNote = ArgumentCheck.requireString(playerNote, 'playerNote').trim();
 
     if (!CharacterBrain.#isPlainObject(direction)) {
@@ -287,6 +291,7 @@ export class CharacterBrain {
     userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.ThisTurn, trimmedThisTurn));
     const portrayalValue = CharacterCard.requestValue(parsedCard.characterNote).trim();
     userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.Portrayal, portrayalValue));
+    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.Clock, trimmedClockLine));
     userSections.push(...TagBlock.wrapIfAny(
       settings.Tag.ToneAndStyle,
       ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
@@ -303,7 +308,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, length: string, beatGoal: string}, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -323,6 +328,7 @@ export class CharacterBrain {
       history = settings.EmptyText,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
+      clockLine = settings.EmptyText,
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
@@ -349,6 +355,7 @@ export class CharacterBrain {
       history,
       thisTurn,
       styleText,
+      clockLine,
       ruleLines,
       styleRuleLines,
       overruleLines,

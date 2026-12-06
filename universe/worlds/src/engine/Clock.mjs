@@ -12,6 +12,8 @@ export class Clock {
     CountMessage: 'count must be a non-negative integer: ',
     OddsMessage: 'odds must be a non-negative integer: ',
     RandomMessage: 'random must be a function.',
+    BlockTag: 'clock',
+    LineField: 'clockLine',
   });
 
   /**

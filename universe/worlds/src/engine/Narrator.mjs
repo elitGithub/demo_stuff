@@ -3,6 +3,7 @@ import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
+import { Clock } from './Clock.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
 import { ReplyStream } from './ReplyStream.mjs';
@@ -25,6 +26,7 @@ export class Narrator {
       ActiveEncounters: 'active_encounters',
       StoryState: 'story_state',
       ThisTurn: 'this_turn',
+      Clock: Clock.Settings.BlockTag,
       ToneAndStyle: ToneBlock.Settings.BlockTag,
       Direction: 'direction',
       Narration: 'narration',
@@ -56,7 +58,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>}} [options]
    * @returns {ReadonlyArray<Readonly<{role: string, content: string}>>}
    * @throws {TypeError | RangeError}
    */
@@ -78,6 +80,7 @@ export class Narrator {
       historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
+      clockLine = settings.EmptyText,
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
       ruleLines = TagBlock.Settings.NoLines,
@@ -144,6 +147,7 @@ export class Narrator {
     }
     const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, 'thisTurn').trim();
     const trimmedStyleText = ArgumentCheck.requireString(styleText, 'styleText').trim();
+    const trimmedClockLine = ArgumentCheck.requireString(clockLine, Clock.Settings.LineField).trim();
     const trimmedDirection = ArgumentCheck.requireString(direction, 'direction').trim();
     const trimmedForcedRelation = ArgumentCheck.requireString(forcedRelation, 'forcedRelation').trim();
 
@@ -219,6 +223,7 @@ export class Narrator {
       }
     }
     userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.ThisTurn, trimmedThisTurn));
+    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.Clock, trimmedClockLine));
     userSections.push(...TagBlock.wrapIfAny(
       settings.Tag.ToneAndStyle,
       ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
@@ -246,7 +251,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, model: string, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -268,6 +273,7 @@ export class Narrator {
       historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
+      clockLine = settings.EmptyText,
       direction = settings.EmptyText,
       forcedRelation = settings.EmptyText,
       ruleLines = TagBlock.Settings.NoLines,
@@ -296,6 +302,7 @@ export class Narrator {
       historyMessages,
       thisTurn,
       styleText,
+      clockLine,
       direction,
       forcedRelation,
       ruleLines,

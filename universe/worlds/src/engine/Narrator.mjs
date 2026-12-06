@@ -36,11 +36,14 @@ export class Narrator {
     RoleAssistant: TurnRole.Assistant,
     OpeningLeadIn: HistoryWindow.Settings.OpeningLeadIn,
     EmptyHistoryMessages: Object.freeze([]),
+    EmptyCastNames: Object.freeze([]),
     LineSeparator: '\n',
     SectionSeparator: '\n\n',
     EmptyText: '',
     DefaultPlayerLabel: 'the player character',
     PlayerNameTypeError: 'playerName must be null or a string.',
+    CastNamesTypeError: 'castNames must be an array of strings.',
+    CastNameSeparator: ', ',
     UnclosedNarrationPattern: /<narration(?=\s|\/|>|$)/i,
   });
 
@@ -58,8 +61,8 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>, thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>}} [options]
-   * @returns {ReadonlyArray<Readonly<{role: string, content: string}>>}
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[]}} [options]
+   * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
   static buildMessages(options = {}) {
@@ -86,6 +89,7 @@ export class Narrator {
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
+      castNames = settings.EmptyCastNames,
     } = options;
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
@@ -94,6 +98,12 @@ export class Narrator {
     RuleLines.requireLines(ruleLines);
     RuleLines.requireLines(styleRuleLines);
     RuleLines.requireLines(overruleLines);
+    if (!Array.isArray(castNames) || castNames.some((entry) => typeof entry !== 'string')) {
+      throw new TypeError(settings.CastNamesTypeError);
+    }
+    const normalizedCastNames = castNames
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
     CampaignType.label(campaignType);
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError(settings.PlayerNameTypeError);
@@ -166,11 +176,14 @@ export class Narrator {
       systemSections.push(TagBlock.wrap(settings.Tag.Player, [playerHeader, trimmedPlayerSummary]));
     }
 
+    const ensembleCastBoundaryRule = normalizedCastNames.length > 0
+      ? `2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (${normalizedCastNames.join(settings.CastNameSeparator)})—they have their own turns right after yours. Never use @Name: for them.`
+      : '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.';
     const rulesLines = isSolo
       ? [
           `1. Role & division of labor: You narrate the world, environment, active NPCs, and walk-ons. The player controls ${playerRef}.`,
           `2. ${playerOwnershipRule}`,
-          '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
+          '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, weave their spoken dialogue in double quotes ("...") directly into continuous third-person book prose (for example, "Another curiosity," she says, tilting her head as the chain clanks). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
           '4. Describing the scene: Pair action and dialogue with concrete sensory detail of the current moment (light, sound, movement, spatial cues); no static scenery paragraph that stops the action.',
           `5. Handing off the turn: End at a natural point where ${playerShort} can respond, act, or decide next. Never supply that choice or action.`,
           `6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.`,
@@ -178,7 +191,7 @@ export class Narrator {
         ]
       : [
           '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when walk-ons or bystanders are present or engaged, have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration.',
-          '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
+          ensembleCastBoundaryRule,
           `3. ${playerOwnershipRule}`,
           `4. Canon: Treat any ${SpeakerLabel.PlayerNarratorName}: lines in <this_turn> as established narrator facts.`,
           '5. Style: Write in third-person narrative prose with inline double-quoted ("...") dialogue for walk-ons and non-cast NPCs; no static scenery paragraph that stops the action.',
@@ -251,7 +264,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -279,6 +292,7 @@ export class Narrator {
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
+      castNames = settings.EmptyCastNames,
       model,
       temperature = null,
       minP = null,
@@ -310,6 +324,7 @@ export class Narrator {
       ruleLines,
       styleRuleLines,
       overruleLines,
+      castNames,
     });
 
     const { raw, visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({

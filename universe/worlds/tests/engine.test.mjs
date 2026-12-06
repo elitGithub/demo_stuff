@@ -4497,7 +4497,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     RuleThirteenPrefix: '13. Forced encounter disposition:',
     EnsembleRuleFourPlaceNative: '<walkons enter="..."/>',
     EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
-    EnsembleNarratorAmbience: 'concise 1-2 sentence beat brief whenever ambience, setting details, location transitions, arrivals, or walk-on actions enrich the turn (leave empty only on tight rapid 1-on-1 exchanges)',
+    EnsembleNarratorAmbience: 'concise 1-2 sentence beat brief ONLY for ambience, setting details, location transitions, arrivals, or walk-on actions (leave empty on tight rapid 1-on-1 exchanges); NEVER put named cast reactions, posture, or dialogue here—those belong strictly in <direction>',
     EnsembleNarratorNoQuotes: 'NEVER write quoted dialogue ("...") or finished prose',
     DirectorReply: [
       '<scene changed="no">Slaver Hall | day 1 | Morning | public</scene>',
@@ -4694,7 +4694,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
       const expectedInner =
         suite.RainDrums +
         settings.ParagraphSeparator +
-        HistoryMessageText.speakerLine(fixture.lize.name, suite.LizeSoaked);
+        suite.LizeSoaked;
       assert.deepEqual(wrappedResult.messages, [
         { role: TurnRole.User, content: settings.OpeningLeadIn },
         { role: TurnRole.Assistant, content: HistoryMessageText.narration(expectedInner) },
@@ -11957,6 +11957,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     SceneStylesHeading: 'Scene styles for <style>:',
     DirectorRuleId: 'D2',
     NarratorRuleId: 'N4',
+    SoloOnlyDirectorId: 'D10',
+    SoloOnlyNarratorId: 'N14',
     CharacterRuleId: 'C8',
     SharedRuleId: 'W1',
     StyleRuleId: 'T1',
@@ -13463,13 +13465,23 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       const onWorld = openRulesWorld();
       try {
         const coreRules = onWorld.store.listCampaignRules(onWorld.campaign.id).filter((rule) => rule.style === null);
+        const soloOnlyDirectorText = CampaignRuleText.of(onWorld.store, onWorld.campaign.id, RULES_SUITE.SoloOnlyDirectorId);
+        const soloOnlyNarratorText = CampaignRuleText.of(onWorld.store, onWorld.campaign.id, RULES_SUITE.SoloOnlyNarratorId);
         const { engine, calls } = openRulesEngine(onWorld, buildRulesHandlers(onWorld, {}));
         await engine.runTurn({ campaignId: onWorld.campaign.id, text: RULES_SUITE.PlayerText });
         assert.equal(calls.length, RULES_SUITE.StageOrder.length);
         calls.forEach((callRecord, callIndex) => {
           const stage = RULES_SUITE.StageOrder[callIndex];
+          const promptText = combinedPromptText(callRecord);
           for (const rule of coreRules) {
-            assert.equal(combinedPromptText(callRecord).includes(rule.text), rule.stages.includes(stage));
+            const expectedIncluded = rule.stages.includes(stage) && !RuleLines.Settings.SoloOnlyIds.has(rule.ruleId);
+            assert.equal(promptText.includes(rule.text), expectedIncluded);
+          }
+          if (stage === RuleStage.Director) {
+            assert.equal(promptText.includes(soloOnlyDirectorText), false);
+          }
+          if (stage === RuleStage.Narrator) {
+            assert.equal(promptText.includes(soloOnlyNarratorText), false);
           }
         });
       } finally {
@@ -13582,7 +13594,9 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         return;
       }
       const sectionSettings = stage === RuleStage.Character ? CharacterBrain.Settings : Narrator.Settings;
-      const coreLines = RuleLines.core(world.store.listCampaignRules(world.campaign.id), stage);
+      const coreLines = RuleLines.core(world.store.listCampaignRules(world.campaign.id), stage, {
+        campaignType: CampaignType.Ensemble,
+      });
       const expectedBlocks = [
         TagBlock.wrap(RuleLines.Settings.BlockTag, coreLines),
         TagBlock.wrap(PlayerOverrules.Settings.BlockTag, [line]),
@@ -18976,7 +18990,7 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   BoundaryFrost: 'Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for Frost (the player character). Never make Frost, "you", a pronoun referring to Frost, or a part of Frost\'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by Frost. Only exception: a brief involuntary body state the scene forces on Frost (sweat, hard breathing, a racing heartbeat).',
   SoloRoleLine: 'You are the Game Master and voice of every non-player character in an ongoing solo adult fiction roleplay. Bring active NPCs to life through spoken dialogue, reactions, and actions woven with concrete scene prose; the player controls the player character.',
   EnsembleRoleLine: 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.',
-  SoloRuleThree: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
+  SoloRuleThree: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, weave their spoken dialogue in double quotes ("...") directly into continuous third-person book prose (for example, "Another curiosity," she says, tilting her head as the chain clanks). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
   SoloRuleSix: `6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.`,
   WrongFrost: 'WRONG: As Frost steps inside, Frost\'s eyes scan the booth. "Must be closing soon," Frost muses.',
   RightLine: 'RIGHT: Rain ticks against the streaked glass as the back door swings shut. A server in a stained apron sets two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he says, nodding toward the corner booth.',
@@ -19369,5 +19383,286 @@ describe('TurnEngine per-slot sampling forwarding', () => {
     assert.equal(Object.hasOwn(secondCalls[suite.MainIndex].payload, suite.MinPKey), false);
     assert.equal(secondCalls[suite.RecurringIndex].payload.temperature, suite.SecondCase.recurring.temperature);
     assert.equal(secondCalls[suite.RecurringIndex].payload.min_p, suite.SecondCase.recurring.minP);
+  });
+});
+
+describe('Solo book prose & Ensemble cast isolation', () => {
+  const ISOLATION_EMPTY_ARRAY = Object.freeze([]);
+  const ISOLATION_BLANK_ARRAY = Object.freeze(['   ']);
+  const ISOLATION_NOT_ARRAY = 'Lize';
+  const ISOLATION_NON_STRING_ARRAY = Object.freeze(['Lize', 42]);
+  const ISOLATION_SOLO_OPTIONS_STRING = 'solo';
+  const ISOLATION_SUITE = Object.freeze({
+    CampaignId: 'isolation-campaign',
+    Premise: 'A stormy crossroads inn.',
+    Model: 'openai/gpt-4.1',
+    ReplyReserve: 3000,
+    DirectorRuleD1: 'D1',
+    DirectorRuleD10: 'D10',
+    NarratorRuleN1: 'N1',
+    NarratorRuleN14: 'N14',
+    InvalidCampaignType: 'invalid',
+    EmptyOptions: Object.freeze({}),
+    RetainedOptionsCases: Object.freeze([
+      Object.freeze({ campaignType: CampaignType.Solo }),
+      Object.freeze({ campaignType: null }),
+      Object.freeze({}),
+      undefined,
+    ]),
+    BadOptionsCases: Object.freeze([null, ISOLATION_EMPTY_ARRAY, ISOLATION_SOLO_OPTIONS_STRING]),
+    EmptyCastNameCases: Object.freeze([ISOLATION_EMPTY_ARRAY, ISOLATION_BLANK_ARRAY]),
+    InvalidCastNameCases: Object.freeze([ISOLATION_NOT_ARRAY, ISOLATION_NON_STRING_ARRAY]),
+    PlayerIdOverrides: Object.freeze([undefined, null]),
+    EmptyCastNames: ISOLATION_EMPTY_ARRAY,
+    MixedCastNames: Object.freeze(['Lize', '  Collette  ', '   ']),
+    NonStringCastNames: ISOLATION_NON_STRING_ARRAY,
+    GenericCastBoundary: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
+    ScopedCastBoundary: '2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (Lize, Collette)—they have their own turns right after yours. Never use @Name: for them.',
+    ExpectedTurnCastBoundary: '2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (Lize, Viola)—they have their own turns right after yours. Never use @Name: for them.',
+    FrostBoundaryToken: 'named cast members (Frost',
+    EnsembleCastBoundaryPrefix: '2. Cast boundary:',
+    PlayerTurnText: 'Frost glances around the room.',
+    DirectorDirective: 'Settle the room before anyone speaks.',
+    NarrationText: 'The hearth pops softly.',
+    LizeThoughts: 'Keep watch.',
+    LizeReply: '"Rain is picking up," *Lize says.*',
+    StreamedCastNarration: 'The lantern swings.',
+    EmptyRandomRolls: ISOLATION_EMPTY_ARRAY,
+    SystemIndex: 0,
+    DirectorIndex: 0,
+    ComposerIndex: 1,
+    CallCountOne: 1,
+    CallCountThree: 3,
+    ZeroCount: 0,
+    BudgetHeadroomTokens: 1,
+    OverflowMessagePattern: /Mandatory prompt exceeds context budget for Narrator/,
+    LongCastSuffix: ' of the Northern Watch',
+    LongCastRepeat: 30,
+  });
+
+  /**
+   * @param {Record<string, unknown>} [overrides]
+   * @returns {Record<string, unknown>}
+   */
+  function buildIsolationNarratorOptions(overrides = ISOLATION_SUITE.EmptyOptions) {
+    return {
+      campaign: { id: ISOLATION_SUITE.CampaignId, premise: ISOLATION_SUITE.Premise },
+      playerName: null,
+      ...overrides,
+    };
+  }
+
+  /**
+   * @param {readonly {slug: string}[]} presentChars
+   * @param {readonly {slug: string}[]} remoteChars
+   * @param {readonly {slug: string}[]} responderChars
+   * @returns {string}
+   */
+  function buildIsolationDirectorReply(presentChars, remoteChars, responderChars) {
+    return buildTaggedDirectorPlan({
+      presentSlugs: presentChars.map((character) => character.slug),
+      remoteSlugs: remoteChars.map((character) => character.slug),
+      pacing: Director.Settings.Pacing.FocusedOne,
+      narratorDirective: ISOLATION_SUITE.DirectorDirective,
+      responders: responderChars.map((character) => ({
+        slug: character.slug,
+        beatGoal: ISOLATION_SUITE.DirectorDirective,
+        length: Director.Settings.Length.Short,
+      })),
+    });
+  }
+
+  it('filters D10 and N14 only for Ensemble in RuleLines.core and validates options and campaignType', () => {
+    const suite = ISOLATION_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const rules = fixture.store.listCampaignRules(fixture.campaign.id);
+      const d1Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.DirectorRuleD1);
+      const d10Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.DirectorRuleD10);
+      const n1Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.NarratorRuleN1);
+      const n14Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.NarratorRuleN14);
+
+      const ensembleDirector = RuleLines.core(rules, RuleStage.Director, { campaignType: CampaignType.Ensemble });
+      const ensembleNarrator = RuleLines.core(rules, RuleStage.Narrator, { campaignType: CampaignType.Ensemble });
+      assert.equal(ensembleDirector.some((line) => line.includes(d1Text)), true);
+      assert.equal(ensembleDirector.some((line) => line.includes(d10Text)), false);
+      assert.equal(ensembleNarrator.some((line) => line.includes(n1Text)), true);
+      assert.equal(ensembleNarrator.some((line) => line.includes(n14Text)), false);
+
+      for (const options of suite.RetainedOptionsCases) {
+        const directorLines = RuleLines.core(rules, RuleStage.Director, options);
+        const narratorLines = RuleLines.core(rules, RuleStage.Narrator, options);
+        assert.equal(directorLines.some((line) => line.includes(d10Text)), true);
+        assert.equal(narratorLines.some((line) => line.includes(n14Text)), true);
+      }
+
+      assert.throws(
+        () => RuleLines.core(rules, RuleStage.Director, { campaignType: suite.InvalidCampaignType }),
+        RangeError,
+      );
+      for (const badOptions of suite.BadOptionsCases) {
+        assert.throws(() => RuleLines.core(rules, RuleStage.Director, badOptions), TypeError);
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('renders scoped castNames in Ensemble Rule 2, forwards via narrate, ignores in Solo, and rejects invalid castNames', async () => {
+    const suite = ISOLATION_SUITE;
+    const scopedMessages = Narrator.buildMessages(buildIsolationNarratorOptions({
+      campaignType: CampaignType.Ensemble,
+      castNames: suite.MixedCastNames,
+    }));
+    const scopedSystem = scopedMessages[suite.SystemIndex].content;
+    assert.equal(scopedSystem.includes(suite.ScopedCastBoundary), true);
+    assert.equal(scopedSystem.includes(suite.GenericCastBoundary), false);
+
+    for (const emptyCastNames of suite.EmptyCastNameCases) {
+      const genericMessages = Narrator.buildMessages(buildIsolationNarratorOptions({
+        campaignType: CampaignType.Ensemble,
+        castNames: emptyCastNames,
+      }));
+      assert.equal(genericMessages[suite.SystemIndex].content.includes(suite.GenericCastBoundary), true);
+    }
+
+    const soloMessages = Narrator.buildMessages(buildIsolationNarratorOptions({
+      campaignType: CampaignType.Solo,
+      castNames: suite.MixedCastNames,
+    }));
+    assert.equal(soloMessages[suite.SystemIndex].content.includes(suite.EnsembleCastBoundaryPrefix), false);
+
+    for (const invalidCastNames of suite.InvalidCastNameCases) {
+      assert.throws(
+        () => Narrator.buildMessages(buildIsolationNarratorOptions({ castNames: invalidCastNames })),
+        TypeError,
+      );
+    }
+
+    const { client, calls } = createScriptedClient([
+      buildNarratorStreamEntry(suite.StreamedCastNarration),
+    ]);
+    await Narrator.narrate({
+      ...buildIsolationNarratorOptions({
+        campaignType: CampaignType.Ensemble,
+        castNames: suite.MixedCastNames,
+      }),
+      model: suite.Model,
+      replyReserve: suite.ReplyReserve,
+      client,
+    });
+    assert.equal(calls.length, suite.CallCountOne);
+    assert.equal(calls[suite.SystemIndex].payload.messages[suite.SystemIndex].content.includes(suite.ScopedCastBoundary), true);
+
+    await assert.rejects(
+      () => Narrator.narrate({
+        ...buildIsolationNarratorOptions({
+          campaignType: CampaignType.Ensemble,
+          castNames: suite.NonStringCastNames,
+        }),
+        model: suite.Model,
+        replyReserve: suite.ReplyReserve,
+        client,
+      }),
+      TypeError,
+    );
+  });
+
+  it('excludes D10/N14 and player characters in Ensemble TurnEngine while accounting for castNames in budget assembly', async () => {
+    const suite = ISOLATION_SUITE;
+    for (const playerCharacterIdOverride of suite.PlayerIdOverrides) {
+      const fixture = createWorldFixture({ pedantEnabled: false });
+      try {
+        const d10Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.DirectorRuleD10);
+        const n14Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.NarratorRuleN14);
+        fixture.store.updateCampaign(fixture.campaign.id, {
+          ...(playerCharacterIdOverride === undefined ? suite.EmptyOptions : { playerCharacterId: playerCharacterIdOverride }),
+          sceneState: {
+            ...fixture.campaign.sceneState,
+            presentIds: [fixture.frost.id, fixture.lize.id],
+            remoteIds: [fixture.viola.id],
+          },
+        });
+
+        const { client, calls } = createScriptedClient([
+          { text: buildIsolationDirectorReply([fixture.frost, fixture.lize], [fixture.viola], [fixture.lize]) },
+          buildNarratorStreamEntry(suite.NarrationText),
+          buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+        ], { store: fixture.store });
+        const engine = new TurnEngine({
+          store: fixture.store,
+          client,
+          scribeService: new ScribeService({ store: fixture.store }),
+          random: RandomSequence.of(suite.EmptyRandomRolls),
+          modelCatalog: createContextCatalog(),
+        });
+        await engine.runTurn({
+          campaignId: fixture.campaign.id,
+          text: suite.PlayerTurnText,
+        });
+
+        assert.equal(calls.length, suite.CallCountThree);
+        const directorSystem = calls[suite.DirectorIndex].payload.messages[suite.SystemIndex].content;
+        const narratorSystem = calls[suite.ComposerIndex].payload.messages[suite.SystemIndex].content;
+        assert.equal(directorSystem.includes(d10Text), false);
+        assert.equal(narratorSystem.includes(n14Text), false);
+        assert.equal(narratorSystem.includes(suite.ExpectedTurnCastBoundary), true);
+        assert.equal(narratorSystem.includes(suite.FrostBoundaryToken), false);
+      } finally {
+        fixture.store.close();
+      }
+    }
+
+    const budgetFixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const longSuffix = suite.LongCastSuffix.repeat(suite.LongCastRepeat);
+      const longLizeName = `${budgetFixture.lize.name}${longSuffix}`;
+      budgetFixture.store.updateCharacter(budgetFixture.campaign.id, budgetFixture.lize.id, { name: longLizeName });
+      budgetFixture.store.updateCampaign(budgetFixture.campaign.id, {
+        sceneState: {
+          ...budgetFixture.campaign.sceneState,
+          presentIds: [budgetFixture.frost.id, budgetFixture.lize.id],
+        },
+      });
+      const updatedCampaign = budgetFixture.store.getCampaign(budgetFixture.campaign.id);
+      const composerModel = budgetFixture.store.getSettings().models.composer;
+      const replyReserve = budgetFixture.store.getSettings().replyReserve;
+      const campaignRules = budgetFixture.store.listCampaignRules(budgetFixture.campaign.id);
+      const narratorRuleLines = RuleLines.core(campaignRules, RuleStage.Narrator, {
+        campaignType: CampaignType.Ensemble,
+      });
+      const baseNarratorMessages = Narrator.buildMessages({
+        campaign: updatedCampaign,
+        playerName: budgetFixture.frost.name,
+        thisTurn: `${budgetFixture.frost.name}: ${suite.PlayerTurnText}`,
+        direction: suite.DirectorDirective,
+        ruleLines: narratorRuleLines,
+      });
+      const charsPerToken = RequestBudget.charsPerToken({ store: budgetFixture.store, model: composerModel });
+      const probeBudget = RequestBudget.create({ contextLength: null, replyReserve, charsPerToken });
+      const baseTokens = baseNarratorMessages.reduce((sum, message) => sum + probeBudget.estimate(message.content), suite.ZeroCount);
+      const tightComposerContext = baseTokens + replyReserve + suite.BudgetHeadroomTokens;
+
+      const { client } = createScriptedClient([
+        { text: buildIsolationDirectorReply([budgetFixture.frost, budgetFixture.lize], suite.EmptyCastNames, [budgetFixture.lize]) },
+      ]);
+      const budgetEngine = new TurnEngine({
+        store: budgetFixture.store,
+        client,
+        scribeService: new ScribeService({ store: budgetFixture.store }),
+        random: RandomSequence.of(suite.EmptyRandomRolls),
+        modelCatalog: createContextCatalog({ [composerModel]: tightComposerContext }),
+      });
+
+      await assert.rejects(
+        () => budgetEngine.runTurn({
+          campaignId: budgetFixture.campaign.id,
+          text: suite.PlayerTurnText,
+        }),
+        (error) => error instanceof Error && suite.OverflowMessagePattern.test(error.message),
+      );
+    } finally {
+      budgetFixture.store.close();
+    }
   });
 });

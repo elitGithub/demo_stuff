@@ -329,7 +329,9 @@ export class HistoryWindow {
             : trimmedText;
           isNarrationBeat = true;
         } else if (beat.text.trim().length > 0) {
-          beatText = SpeakerLabel.line(beat, turn.role, false);
+          beatText = wrapAllAssistantBeats && !onlyNarratorAssistant
+            ? beat.text.trim()
+            : SpeakerLabel.line(beat, turn.role, false);
         }
         if (beatText.length === 0) {
           continue;

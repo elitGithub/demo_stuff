@@ -4332,7 +4332,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1-2 sentence <narrator> action/beat brief naming what active NPCs want, do, or press on plus key environmental beats—NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
     DirectorSituationTemplate: '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
     DirectorNarratorTemplateSolo: '<narrator>{concise 1-2 sentence action/beat brief for the Narrator: what active NPCs want, do, or press on plus key environmental beats; NPC and world beats only, never the player character\'s choices or actions; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
-    DirectorNarratorTemplateEnsemble: '<narrator>{concise 1-2 sentence beat brief whenever ambience, setting details, location transitions, arrivals, or walk-on actions enrich the turn (leave empty only on tight rapid 1-on-1 exchanges); NPC and world beats only, never the player character\'s choices or actions; never direct named cast dialogue here; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    DirectorNarratorTemplateEnsemble: '<narrator>{concise 1-2 sentence beat brief ONLY for ambience, setting details, location transitions, arrivals, or walk-on actions (leave empty on tight rapid 1-on-1 exchanges); NEVER put named cast reactions, posture, or dialogue here—those belong strictly in <direction>; NPC and world beats only, never the player character\'s choices or actions; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     OldNarratorTemplateFragment: 'about environment and NPCs only',
     HardBoundaryPrefix: 'HARD BOUNDARY',
     OldRestateFragment: 'Only restate',
@@ -4354,7 +4354,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     RoleDivisionRuleFrost: '1. Role & division of labor: You narrate the world, environment, active NPCs, and walk-ons. The player controls Frost (the player character).',
     DirectionRule: '7. Direction: Treat <direction> as a beat brief for this turn, not prose to echo or continue.',
     HandOffRuleFrost: '5. Handing off the turn: End at a natural point where Frost can respond, act, or decide next. Never supply that choice or action.',
-    SpeakingRule: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, have them speak and react naturally in character using double quotes ("..."). Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
+    SpeakingRule: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, weave their spoken dialogue in double quotes ("...") directly into continuous third-person book prose (for example, "Another curiosity," she says, tilting her head as the chain clanks). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
     SoloDirectionCueFrost: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where Frost acts next.',
     SoloDirectionCueLong: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where Archduke Maximilian of Frosthold acts next.',
     SoloDirectionCueFallback: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where the player character acts next.',
@@ -5114,6 +5114,8 @@ describe('Solo Narrator history wrapping and Director place-native guard', () =>
     OneCount: 1,
     ZeroCount: 0,
     NestedNarration: '<narration>\n<narration>',
+    DirectorRuleD10Id: 'D10',
+    NarratorRuleN14Id: 'N14',
   });
 
   it('includes place-native npc_add allowance and no-quotes guard in Solo Director.planTurn', async () => {
@@ -5184,13 +5186,21 @@ describe('Solo Narrator history wrapping and Director place-native guard', () =>
       });
 
       assert.equal(calls.length, suite.CallCount);
+      const directorSystem = calls[suite.DirectorIndex].payload.messages[suite.SystemIndex].content;
       const narratorMessages = calls[suite.ComposerIndex].payload.messages;
+      const narratorSystem = narratorMessages[suite.SystemIndex].content;
+      const d10Text = CampaignRuleText.of(soloWorld.store, soloWorld.campaign.id, suite.DirectorRuleD10Id);
+      const n14Text = CampaignRuleText.of(soloWorld.store, soloWorld.campaign.id, suite.NarratorRuleN14Id);
+      assert.equal(directorSystem.includes(d10Text), true);
+      assert.equal(narratorSystem.includes(n14Text), true);
+
       NarratorMessageShape.assertAlternates(narratorMessages);
       const historyMessages = NarratorMessageShape.history(narratorMessages);
       const assistantHistory = historyMessages.find((entry) => entry.role === TurnRole.Assistant);
       assert.ok(assistantHistory);
       assert.equal(assistantHistory.content.includes(suite.ImportedNarratorText), true);
-      assert.equal(assistantHistory.content.includes(suite.ImportedCharLine), true);
+      assert.equal(assistantHistory.content.includes(suite.ImportedCharText), true);
+      assert.equal(assistantHistory.content.includes(suite.ImportedCharLine), false);
       assert.equal(assistantHistory.content.includes(suite.NestedNarration), false);
       assert.equal(
         TagReader.read(assistantHistory.content, Narrator.Settings.Tag.Narration).length,

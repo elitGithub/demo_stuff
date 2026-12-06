@@ -860,7 +860,7 @@ export class Director {
           '<walkons enter="{name}, {name}" leave="{name}"/>',
           '<encounter accepted="yes|no">{brief}</encounter>',
           '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
-          '<narrator>{concise 1-2 sentence beat brief whenever ambience, setting details, location transitions, arrivals, or walk-on actions enrich the turn (leave empty only on tight rapid 1-on-1 exchanges); NPC and world beats only, never the player character\'s choices or actions; never direct named cast dialogue here; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+          '<narrator>{concise 1-2 sentence beat brief ONLY for ambience, setting details, location transitions, arrivals, or walk-on actions (leave empty on tight rapid 1-on-1 exchanges); NEVER put named cast reactions, posture, or dialogue here—those belong strictly in <direction>; NPC and world beats only, never the player character\'s choices or actions; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
           '<direction to="{slug}" reacting="{slug or player}" length="short|medium|long">{beat goal, data that matters}</direction>',
           '<style>{name}</style>',
         ].join(settings.LineSeparator);

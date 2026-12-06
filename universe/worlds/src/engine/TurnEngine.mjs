@@ -988,9 +988,9 @@ export class TurnEngine {
       }),
     });
 
-    const directorRuleLines = RuleLines.core(campaign.rules, RuleStage.Director);
-    const narratorRuleLines = RuleLines.core(campaign.rules, RuleStage.Narrator);
-    const characterRuleLines = RuleLines.core(campaign.rules, RuleStage.Character);
+    const directorRuleLines = RuleLines.core(campaign.rules, RuleStage.Director, { campaignType: profile.type });
+    const narratorRuleLines = RuleLines.core(campaign.rules, RuleStage.Narrator, { campaignType: profile.type });
+    const characterRuleLines = RuleLines.core(campaign.rules, RuleStage.Character, { campaignType: profile.type });
     const overruleLines = PlayerOverrules.lines(scribeState);
 
     const collectedSpendIds = new Set();
@@ -1452,6 +1452,26 @@ export class TurnEngine {
           plan.encounterBrief,
         ].filter((part) => part.trim().length > 0).join(engineSettings.LineSeparator);
 
+        const seenCastNames = new Set();
+        const ensembleCastNames = [];
+        for (const participantId of [...nextState.presentIds, ...nextState.remoteIds]) {
+          const participantChar = nonArchivedById.get(participantId);
+          if (
+            participantChar === undefined ||
+            participantChar.id === campaign.playerCharacterId ||
+            participantChar.isPlayer === true
+          ) {
+            continue;
+          }
+          const trimmedCastName = typeof participantChar.name === 'string'
+            ? participantChar.name.trim()
+            : engineSettings.EmptyText;
+          if (trimmedCastName.length > 0 && !seenCastNames.has(trimmedCastName)) {
+            seenCastNames.add(trimmedCastName);
+            ensembleCastNames.push(trimmedCastName);
+          }
+        }
+
         const narratorContext = this.#assembleBudgetedContext({
           roleLabel: SpeakerType.label(SpeakerType.Narrator),
           model: composerModel,
@@ -1471,6 +1491,7 @@ export class TurnEngine {
               ruleLines: narratorRuleLines,
               styleRuleLines: narratorStyleRuleLines,
               overruleLines,
+              castNames: ensembleCastNames,
             });
           },
           scribeState,
@@ -1504,6 +1525,7 @@ export class TurnEngine {
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
           overruleLines,
+          castNames: ensembleCastNames,
         };
       }
 

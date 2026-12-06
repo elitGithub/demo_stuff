@@ -4,6 +4,12 @@ import { ReplyStatus } from './ReplyStatus.mjs';
 import { RetryPolicy } from './RetryPolicy.mjs';
 
 export class OpenRouterClient {
+  static Settings = Object.freeze({
+    MinPMin: 0,
+    MinPMax: 1,
+    MinPError: 'minP must be a finite number between 0 and 1.',
+  });
+
   #replyLog;
   #logRequests;
   #apiKeyProvider;
@@ -116,7 +122,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: Array<{role: string, content: string}>, temperature?: number | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @returns {Promise<Readonly<{text: string, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
@@ -273,7 +279,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: Array<{role: string, content: string}>, temperature?: number | null, maxTokens?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, maxTokens?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @returns {Promise<Readonly<{text: string, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
@@ -682,9 +688,9 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {Record<string, unknown>} requestOptions
+   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {boolean} isStream
-   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, max_tokens?: number, response_format?: Record<string, unknown>}}>}
+   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, max_tokens?: number, response_format?: Record<string, unknown>}}>}
    * @throws {Error}
    */
   async #prepareRequest(requestOptions, isStream) {
@@ -696,6 +702,7 @@ export class OpenRouterClient {
       model,
       messages,
       temperature,
+      minP,
       maxTokens,
       responseFormat,
       onDelta = null,
@@ -744,6 +751,16 @@ export class OpenRouterClient {
         throw new RangeError('temperature must be a non-negative finite number.');
       }
     }
+    if (minP !== undefined && minP !== null) {
+      if (
+        typeof minP !== 'number' ||
+        !Number.isFinite(minP) ||
+        minP < OpenRouterClient.Settings.MinPMin ||
+        minP > OpenRouterClient.Settings.MinPMax
+      ) {
+        throw new RangeError(OpenRouterClient.Settings.MinPError);
+      }
+    }
     if (maxTokens !== undefined && maxTokens !== null) {
       if (!Number.isInteger(maxTokens) || maxTokens <= 0) {
         throw new RangeError('maxTokens must be a positive integer.');
@@ -785,6 +802,9 @@ export class OpenRouterClient {
     };
     if (temperature !== undefined && temperature !== null) {
       payload.temperature = temperature;
+    }
+    if (minP !== undefined && minP !== null) {
+      payload.min_p = minP;
     }
     if (maxTokens !== undefined && maxTokens !== null) {
       payload.max_tokens = maxTokens;
@@ -1099,5 +1119,9 @@ export class OpenRouterClient {
     }
 
     return replacement;
+  }
+
+  static {
+    Object.freeze(this);
   }
 }

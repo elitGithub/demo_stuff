@@ -2445,3 +2445,112 @@ describe('OpenRouterClient request log', () => {
     }
   });
 });
+
+const SAMPLING_SUITE = Object.freeze({
+  ApiKey: 'sk-or-sampling-test',
+  Model: 'openrouter/sampling-model',
+  Messages: Object.freeze([{ role: 'user', content: 'Hello' }]),
+  ReplyText: 'Sampling ok',
+  StreamChunk: 'data: {"choices":[{"delta":{"content":"Sampling ok"},"finish_reason":"stop"}]}\n\n',
+  StatusOk: 200,
+  EventStreamHeaders: Object.freeze({ 'Content-Type': 'text/event-stream; charset=utf-8' }),
+  InvalidMinPValues: Object.freeze([-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY, '0.05']),
+  OmittedMinPValues: Object.freeze([null, undefined]),
+  SentMinPValues: Object.freeze([0, 0.06]),
+  MinPField: 'min_p',
+  ZeroCalls: 0,
+  ZeroIndex: 0,
+  SecondIndex: 1,
+  Increment: 1,
+});
+
+describe('OpenRouterClient sampling parameters', () => {
+  it('rejects invalid minP values on complete() and stream() without calling fetch', async () => {
+    const suite = SAMPLING_SUITE;
+    let fetchCalls = suite.ZeroCalls;
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      fetchImpl: async () => {
+        fetchCalls += suite.Increment;
+        return createCompletionResponse(suite.ReplyText);
+      },
+    });
+
+    for (const invalidMinP of suite.InvalidMinPValues) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Composer,
+          minP: invalidMinP,
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => client.stream({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Composer,
+          minP: invalidMinP,
+        }),
+        RangeError,
+      );
+    }
+    assert.equal(fetchCalls, suite.ZeroCalls);
+  });
+
+  it('omits min_p when null or undefined and sends min_p including 0 on both complete() and stream()', async () => {
+    const suite = SAMPLING_SUITE;
+    const capturedPayloads = [];
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      fetchImpl: async (url, init) => {
+        const parsed = JSON.parse(init.body);
+        capturedPayloads.push(parsed);
+        if (parsed.stream) {
+          return new Response(createChunkedStream([suite.StreamChunk]), {
+            status: suite.StatusOk,
+            headers: suite.EventStreamHeaders,
+          });
+        }
+        return createCompletionResponse(suite.ReplyText);
+      },
+    });
+
+    for (const omittedMinP of suite.OmittedMinPValues) {
+      capturedPayloads.length = suite.ZeroCalls;
+      await client.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Director,
+        minP: omittedMinP,
+      });
+      await client.stream({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        minP: omittedMinP,
+      });
+      assert.equal(Object.hasOwn(capturedPayloads[suite.ZeroIndex], suite.MinPField), false);
+      assert.equal(Object.hasOwn(capturedPayloads[suite.SecondIndex], suite.MinPField), false);
+    }
+
+    for (const sentMinP of suite.SentMinPValues) {
+      capturedPayloads.length = suite.ZeroCalls;
+      await client.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Director,
+        minP: sentMinP,
+      });
+      await client.stream({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        minP: sentMinP,
+      });
+      assert.equal(capturedPayloads[suite.ZeroIndex].min_p, sentMinP);
+      assert.equal(capturedPayloads[suite.SecondIndex].min_p, sentMinP);
+    }
+  });
+});

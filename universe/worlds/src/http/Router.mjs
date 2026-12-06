@@ -30,6 +30,21 @@ export class Router {
   static #MutatingMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
   static #MemorySections = new Set(['subjects', 'facts', 'relations', 'threads', 'rulings']);
   static #ModelSlots = new Set(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']);
+  static #SettingsAllowedKeys = Object.freeze([
+    'models',
+    'sampling',
+    'sceneStyles',
+    'publicOdds',
+    'privateOdds',
+    'scribeInterval',
+    'pedantEnabled',
+    'dailyWarnUsd',
+    'maxRepliesPerCharacter',
+    'replyReserve',
+    'brainRoundTurns',
+    'openRouterApiKey',
+  ]);
+  static #SettingsContextLabel = 'settings';
   static #NewCharacterName = 'The new character';
   static #CampaignBusyMessage = 'Something else is running for this campaign. Try again when it has finished.';
   static #Entry = Object.freeze({
@@ -613,20 +628,8 @@ export class Router {
             const body = await Security.readJsonBody(request);
             this.#assertAllowedKeys(
               body,
-              [
-                'models',
-                'sceneStyles',
-                'publicOdds',
-                'privateOdds',
-                'scribeInterval',
-                'pedantEnabled',
-                'dailyWarnUsd',
-                'maxRepliesPerCharacter',
-                'replyReserve',
-                'brainRoundTurns',
-                'openRouterApiKey',
-              ],
-              'settings',
+              Router.#SettingsAllowedKeys,
+              Router.#SettingsContextLabel,
             );
 
             const hasApiKeyField = Object.hasOwn(body, 'openRouterApiKey');

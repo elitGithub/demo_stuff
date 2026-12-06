@@ -341,6 +341,27 @@ export class SqliteStore {
     FailRoundCharacterSql: 'UPDATE brain_round_characters SET state = ?, message = ?, spend_id = ?, finished_at = ? WHERE id = ?',
     BrainCastSql: 'FROM characters WHERE campaign_id = ? AND archived = 0 AND tier = ? AND is_player = 0',
     BrainCastOrderSql: 'ORDER BY name ASC, id ASC',
+    SamplingKey: 'sampling',
+    SamplingSlots: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']),
+    SamplingFields: Object.freeze({
+      Temperature: 'temperature',
+      MinP: 'minP',
+    }),
+    SamplingFieldKeys: Object.freeze(['temperature', 'minP']),
+    SamplingBounds: Object.freeze({
+      MinTemperature: 0,
+      MaxTemperature: 2,
+      MinPMin: 0,
+      MinPMax: 1,
+    }),
+    DefaultSampling: Object.freeze({
+      director: Object.freeze({ temperature: 0.3, minP: null }),
+      composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+      main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+      recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+      scribe: Object.freeze({ temperature: 0.2, minP: null }),
+      brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+    }),
     /**
      * @returns {RegExp}
      */
@@ -439,10 +460,14 @@ export class SqliteStore {
   }
 
   /**
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number}}
    * @throws {SyntaxError}
    */
   getSettings() {
+    const samplingDefaults = {};
+    for (const slotKey of SqliteStore.Settings.SamplingSlots) {
+      samplingDefaults[slotKey] = { ...SqliteStore.Settings.DefaultSampling[slotKey] };
+    }
     const defaults = {
       models: {
         director: '',
@@ -452,6 +477,7 @@ export class SqliteStore {
         scribe: '',
         brainRound: '',
       },
+      sampling: samplingDefaults,
       sceneStyles: { ...SceneStyle.Defaults },
       publicOdds: 8,
       privateOdds: 30,
@@ -474,6 +500,33 @@ export class SqliteStore {
           scribe: typeof parsedValue.scribe === 'string' ? parsedValue.scribe : '',
           brainRound: typeof parsedValue.brainRound === 'string' ? parsedValue.brainRound : '',
         };
+      } else if (row.key === SqliteStore.Settings.SamplingKey) {
+        if (CharacterCard.isPlainObject(parsedValue)) {
+          for (const slotKey of SqliteStore.Settings.SamplingSlots) {
+            const rawSlot = parsedValue[slotKey];
+            if (!CharacterCard.isPlainObject(rawSlot)) {
+              continue;
+            }
+            if (
+              this.#isValidSamplingValue(
+                rawSlot.temperature,
+                SqliteStore.Settings.SamplingBounds.MinTemperature,
+                SqliteStore.Settings.SamplingBounds.MaxTemperature,
+              )
+            ) {
+              defaults.sampling[slotKey].temperature = rawSlot.temperature === 0 ? 0 : rawSlot.temperature;
+            }
+            if (
+              this.#isValidSamplingValue(
+                rawSlot.minP,
+                SqliteStore.Settings.SamplingBounds.MinPMin,
+                SqliteStore.Settings.SamplingBounds.MinPMax,
+              )
+            ) {
+              defaults.sampling[slotKey].minP = rawSlot.minP === 0 ? 0 : rawSlot.minP;
+            }
+          }
+        }
       } else if (row.key === 'sceneStyles') {
         defaults.sceneStyles = CampaignProtocolCopy.styleTextsFrom(parsedValue);
       } else if (Object.hasOwn(defaults, row.key)) {
@@ -485,8 +538,8 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} patch
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number}}
-   * @throws {Error}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number}}
+   * @throws {TypeError | RangeError | SyntaxError}
    */
   updateSettings(patch) {
     if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
@@ -494,6 +547,7 @@ export class SqliteStore {
     }
     const allowedKeys = new Set([
       'models',
+      SqliteStore.Settings.SamplingKey,
       'sceneStyles',
       'publicOdds',
       'privateOdds',
@@ -541,6 +595,53 @@ export class SqliteStore {
           }
           if (modelsChanged) {
             updates.push(['models', JSON.stringify(nextModels)]);
+          }
+        } else if (patchKey === SqliteStore.Settings.SamplingKey) {
+          this.#assertPlainObject(
+            patchValue,
+            SqliteStore.Settings.SamplingKey,
+            SqliteStore.Settings.SamplingSlots,
+          );
+          const nextSampling = {};
+          for (const slotKey of SqliteStore.Settings.SamplingSlots) {
+            nextSampling[slotKey] = { ...current.sampling[slotKey] };
+          }
+          let samplingChanged = false;
+          for (const [slotName, slotPatch] of Object.entries(patchValue)) {
+            if (slotPatch === undefined) {
+              continue;
+            }
+            this.#assertPlainObject(
+              slotPatch,
+              `${SqliteStore.Settings.SamplingKey}.${slotName}`,
+              SqliteStore.Settings.SamplingFieldKeys,
+            );
+            for (const [fieldKey, fieldValue] of Object.entries(slotPatch)) {
+              if (fieldValue === undefined) {
+                continue;
+              }
+              const isTemperature = fieldKey === SqliteStore.Settings.SamplingFields.Temperature;
+              const minValue = isTemperature
+                ? SqliteStore.Settings.SamplingBounds.MinTemperature
+                : SqliteStore.Settings.SamplingBounds.MinPMin;
+              const maxValue = isTemperature
+                ? SqliteStore.Settings.SamplingBounds.MaxTemperature
+                : SqliteStore.Settings.SamplingBounds.MinPMax;
+              const fieldPath = `${SqliteStore.Settings.SamplingKey}.${slotName}.${fieldKey}`;
+              if (fieldValue !== null) {
+                if (typeof fieldValue !== 'number') {
+                  throw new TypeError(`${fieldPath} must be null or a number.`);
+                }
+                if (!Number.isFinite(fieldValue) || fieldValue < minValue || fieldValue > maxValue) {
+                  throw new RangeError(`${fieldPath} must be null or a finite number between ${minValue} and ${maxValue}.`);
+                }
+              }
+              nextSampling[slotName][fieldKey] = fieldValue === 0 ? 0 : fieldValue;
+              samplingChanged = true;
+            }
+          }
+          if (samplingChanged) {
+            updates.push([SqliteStore.Settings.SamplingKey, JSON.stringify(nextSampling)]);
           }
         } else if (patchKey === 'sceneStyles') {
           if (
@@ -5993,8 +6094,23 @@ export class SqliteStore {
 
   /**
    * @param {unknown} value
+   * @param {number} minValue
+   * @param {number} maxValue
+   * @returns {boolean}
+   */
+  #isValidSamplingValue(value, minValue, maxValue) {
+    return value === null || (
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value >= minValue &&
+      value <= maxValue
+    );
+  }
+
+  /**
+   * @param {unknown} value
    * @param {string} label
-   * @param {ReadonlyArray<string> | null} allowedKeys
+   * @param {readonly string[] | null} allowedKeys
    * @returns {void}
    * @throws {TypeError | RangeError}
    */

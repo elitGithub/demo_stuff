@@ -9792,3 +9792,121 @@ describe('Duplicate character name HTTP guards', () => {
     assert.equal(postOtherCampaign.status, NameHttp.StatusCreated);
   });
 });
+
+describe('Per-slot sampling HTTP settings API', () => {
+  const SamplingHttp = Object.freeze({
+    ApiKey: 'sk-test-sampling-http',
+    ExpectedDefaults: Object.freeze({
+      director: Object.freeze({ temperature: 0.3, minP: null }),
+      composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+      main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+      recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+      scribe: Object.freeze({ temperature: 0.2, minP: null }),
+      brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+    }),
+    PartialPatch: Object.freeze({
+      sampling: Object.freeze({
+        composer: Object.freeze({ temperature: 0.85 }),
+        director: Object.freeze({ minP: 0.04 }),
+      }),
+    }),
+    ClearPatch: Object.freeze({
+      sampling: Object.freeze({
+        composer: Object.freeze({ minP: null }),
+      }),
+    }),
+    UpdatedComposerTemp: 0.85,
+    UpdatedDirectorMinP: 0.04,
+    CsrfHeader: 'x-worlds-csrf',
+    ContentTypeHeader: 'content-type',
+    JsonMime: 'application/json',
+    InvalidPayloads: Object.freeze([
+      { sampling: null },
+      { sampling: { unknownSlot: { temperature: 0.5 } } },
+      { sampling: { composer: { topP: 0.9 } } },
+      { sampling: { composer: { temperature: 2.5 } } },
+      { sampling: { composer: { temperature: -0.1 } } },
+      { sampling: { composer: { minP: 1.2 } } },
+      { sampling: { composer: { minP: -0.05 } } },
+      { sampling: { composer: { minP: '0.06' } } },
+    ]),
+  });
+
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  it('returns sampling defaults on GET /api/settings, saves partial/null updates, and rejects invalid sampling with 400', async () => {
+    const env = createTempEnvironment({ envApiKey: SamplingHttp.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const { client } = createScriptedOpenRouterClient([], {
+      store,
+      apiKeyProvider: () => SamplingHttp.ApiKey,
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: createFakeModelCatalog().catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const headers = {
+      origin: started.url,
+      [SamplingHttp.CsrfHeader]: started.csrfToken,
+      [SamplingHttp.ContentTypeHeader]: SamplingHttp.JsonMime,
+    };
+
+    const initialRes = await fetch(`${started.url}${BrainHttp.SettingsPath}`);
+    assert.equal(initialRes.status, BrainHttp.Status.Ok);
+    const initialJson = await initialRes.json();
+    assert.deepEqual(initialJson.sampling, SamplingHttp.ExpectedDefaults);
+
+    const partialRes = await fetch(`${started.url}${BrainHttp.SettingsPath}`, {
+      method: BrainHttp.MethodPut,
+      headers,
+      body: JSON.stringify(SamplingHttp.PartialPatch),
+    });
+    assert.equal(partialRes.status, BrainHttp.Status.Ok);
+    const partialJson = await partialRes.json();
+    assert.equal(partialJson.sampling.composer.temperature, SamplingHttp.UpdatedComposerTemp);
+    assert.equal(partialJson.sampling.composer.minP, SamplingHttp.ExpectedDefaults.composer.minP);
+    assert.equal(partialJson.sampling.director.temperature, SamplingHttp.ExpectedDefaults.director.temperature);
+    assert.equal(partialJson.sampling.director.minP, SamplingHttp.UpdatedDirectorMinP);
+    assert.deepEqual(partialJson.sampling.main, SamplingHttp.ExpectedDefaults.main);
+
+    const clearRes = await fetch(`${started.url}${BrainHttp.SettingsPath}`, {
+      method: BrainHttp.MethodPut,
+      headers,
+      body: JSON.stringify(SamplingHttp.ClearPatch),
+    });
+    assert.equal(clearRes.status, BrainHttp.Status.Ok);
+    const clearJson = await clearRes.json();
+    assert.equal(clearJson.sampling.composer.temperature, SamplingHttp.UpdatedComposerTemp);
+    assert.equal(clearJson.sampling.composer.minP, null);
+
+    for (const invalidPayload of SamplingHttp.InvalidPayloads) {
+      const badRes = await fetch(`${started.url}${BrainHttp.SettingsPath}`, {
+        method: BrainHttp.MethodPut,
+        headers,
+        body: JSON.stringify(invalidPayload),
+      });
+      assert.equal(badRes.status, BrainHttp.Status.BadRequest);
+    }
+
+    const afterBadRes = await fetch(`${started.url}${BrainHttp.SettingsPath}`);
+    assert.equal(afterBadRes.status, BrainHttp.Status.Ok);
+    const afterBadJson = await afterBadRes.json();
+    assert.deepEqual(afterBadJson.sampling, clearJson.sampling);
+  });
+});

@@ -132,6 +132,9 @@ describe('SqliteStore settings and campaigns', () => {
       const defaults = store.getSettings();
       assert.deepEqual(defaults, {
         models: Object.fromEntries(BrainSettings.SlotKeys.map((slotKey) => [slotKey, BrainSettings.Blank])),
+        sampling: Object.fromEntries(
+          Object.entries(SAMPLING_STORE_SUITE.Defaults).map(([slotKey, slotValues]) => [slotKey, { ...slotValues }]),
+        ),
         sceneStyles: { ...SceneStyle.Defaults },
         publicOdds: 8,
         privateOdds: 30,
@@ -8378,6 +8381,126 @@ describe('SqliteStore brain rounds: changed turns', () => {
       assert.equal(Object.isFrozen(undelivered), true);
     } finally {
       store.close();
+    }
+  });
+});
+
+const SAMPLING_STORE_SUITE = Object.freeze({
+  Defaults: Object.freeze({
+    director: Object.freeze({ temperature: 0.3, minP: null }),
+    composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+    main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+    recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+    scribe: Object.freeze({ temperature: 0.2, minP: null }),
+    brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+  }),
+  SamplingKey: 'sampling',
+  UpdatedComposerTemp: 0.85,
+  ZeroValue: 0,
+  TypeErrors: Object.freeze([
+    { sampling: null },
+    { sampling: [] },
+    { sampling: 'bad' },
+    { sampling: Object.create({ director: { temperature: 0.4 } }) },
+    { sampling: { composer: null } },
+    { sampling: { composer: [] } },
+    { sampling: { composer: 'bad' } },
+    { sampling: { composer: Object.create({ temperature: 0.4 }) } },
+    { sampling: { composer: { temperature: '0.7' } } },
+    { sampling: { composer: { minP: '0.1' } } },
+  ]),
+  RangeErrors: Object.freeze([
+    { sampling: { unknownSlot: { temperature: 0.5 } } },
+    { sampling: { composer: { topP: 0.9 } } },
+    { sampling: { composer: { temperature: 2.1 } } },
+    { sampling: { composer: { temperature: -0.1 } } },
+    { sampling: { composer: { temperature: Number.NaN } } },
+    { sampling: { composer: { minP: 1.1 } } },
+    { sampling: { composer: { minP: -0.01 } } },
+    { sampling: { composer: { minP: Number.POSITIVE_INFINITY } } },
+  ]),
+  MalformedRows: Object.freeze([
+    JSON.stringify('bad-non-object'),
+    JSON.stringify({ director: { temperature: 99, minP: 'bad' }, composer: null }),
+  ]),
+});
+
+describe('SqliteStore per-slot sampling settings', () => {
+  it('preserves partial slot updates, persists null clears and zero values, and keeps no-op seq stable', () => {
+    const store = new SqliteStore(BrainSettings.MemoryDb);
+    try {
+      const seqStart = store.getLocalChangeSeq();
+      const noOpEmpty = store.updateSettings({ sampling: {} });
+      assert.deepEqual(noOpEmpty.sampling.composer, SAMPLING_STORE_SUITE.Defaults.composer);
+      assert.equal(store.getLocalChangeSeq(), seqStart);
+
+      const noOpUndefined = store.updateSettings({ sampling: { composer: { temperature: undefined } } });
+      assert.deepEqual(noOpUndefined.sampling.composer, SAMPLING_STORE_SUITE.Defaults.composer);
+      assert.equal(store.getLocalChangeSeq(), seqStart);
+
+      const partialUpdate = store.updateSettings({
+        sampling: { composer: { temperature: SAMPLING_STORE_SUITE.UpdatedComposerTemp } },
+      });
+      assert.equal(partialUpdate.sampling.composer.temperature, SAMPLING_STORE_SUITE.UpdatedComposerTemp);
+      assert.equal(partialUpdate.sampling.composer.minP, SAMPLING_STORE_SUITE.Defaults.composer.minP);
+      assert.deepEqual(partialUpdate.sampling.director, SAMPLING_STORE_SUITE.Defaults.director);
+      assert.deepEqual(partialUpdate.sampling.main, SAMPLING_STORE_SUITE.Defaults.main);
+      const seqAfterPartial = store.getLocalChangeSeq();
+      assert.ok(seqAfterPartial > seqStart);
+
+      const clearedAndZero = store.updateSettings({
+        sampling: {
+          composer: { minP: null },
+          director: { temperature: SAMPLING_STORE_SUITE.ZeroValue, minP: SAMPLING_STORE_SUITE.ZeroValue },
+        },
+      });
+      assert.equal(clearedAndZero.sampling.composer.temperature, SAMPLING_STORE_SUITE.UpdatedComposerTemp);
+      assert.equal(clearedAndZero.sampling.composer.minP, null);
+      assert.equal(clearedAndZero.sampling.director.temperature, SAMPLING_STORE_SUITE.ZeroValue);
+      assert.equal(clearedAndZero.sampling.director.minP, SAMPLING_STORE_SUITE.ZeroValue);
+
+      const reloaded = store.getSettings();
+      assert.deepEqual(reloaded.sampling, clearedAndZero.sampling);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects invalid sampling types, keys, and ranges without bumping change seq, and heals malformed stored rows', () => {
+    const store = new SqliteStore(BrainSettings.MemoryDb);
+    try {
+      const seqBefore = store.getLocalChangeSeq();
+      for (const badTypePatch of SAMPLING_STORE_SUITE.TypeErrors) {
+        assert.throws(() => store.updateSettings(badTypePatch), TypeError);
+      }
+      for (const badRangePatch of SAMPLING_STORE_SUITE.RangeErrors) {
+        assert.throws(() => store.updateSettings(badRangePatch), RangeError);
+      }
+      assert.equal(store.getLocalChangeSeq(), seqBefore);
+    } finally {
+      store.close();
+    }
+
+    for (const malformedJson of SAMPLING_STORE_SUITE.MalformedRows) {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), BrainSettings.TempPrefix));
+      tempDirs.push(tempDir);
+      const dbPath = path.join(tempDir, BrainSettings.DbName);
+      const seedStore = new SqliteStore(dbPath);
+      seedStore.close();
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.prepare(BrainSettings.InsertSettingSql).run(SAMPLING_STORE_SUITE.SamplingKey, malformedJson);
+      } finally {
+        rawDb.close();
+      }
+      const reopened = new SqliteStore(dbPath);
+      try {
+        const settings = reopened.getSettings();
+        assert.deepEqual(settings.sampling.director, SAMPLING_STORE_SUITE.Defaults.director);
+        assert.deepEqual(settings.sampling.composer, SAMPLING_STORE_SUITE.Defaults.composer);
+      } finally {
+        reopened.close();
+      }
     }
   });
 });

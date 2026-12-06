@@ -2,7 +2,7 @@
 
 Spec: `docs/superpowers/specs/2026-12-06-rp-tuning-wave-1-design.md` (approved 2026-12-06)
 Ledger: `docs/RP-TUNING-LEDGER.md`
-Status: draft for operator approval
+Status: approved by the operator 2026-12-06
 
 Three tasks, one commit per task. Each task is built by a fresh implementer subagent (with mandatory pre-completion code-law self-audit), attacked by a fresh adversarial reviewer subagent, verified by the orchestrator, and handed off for operator commit before starting the next task.
 

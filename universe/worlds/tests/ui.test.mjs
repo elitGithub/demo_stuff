@@ -934,6 +934,14 @@ function buildBrowserSettings() {
       scribe: 'vendor/model-005',
       brainRound: 'vendor/model-006',
     },
+    sampling: {
+      director: { temperature: 0.3, minP: null },
+      composer: { temperature: 0.7, minP: 0.06 },
+      main: { temperature: 0.7, minP: 0.06 },
+      recurring: { temperature: 0.7, minP: 0.06 },
+      scribe: { temperature: 0.2, minP: null },
+      brainRound: { temperature: 0.3, minP: null },
+    },
     sceneStyles: { ...SceneStyle.Defaults },
     publicOdds: 8,
     privateOdds: 30,
@@ -21978,5 +21986,224 @@ describe('Time of day choices and time roll odds in the browser', () => {
     );
     assert.equal(savedPayloads.length, SoloUiSuite.Sample.Two);
     assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One], ClockUiSuite.Value.TimeRollKey), false);
+  });
+});
+
+const SamplingUiSuite = Object.freeze({
+  SlotKeys: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']),
+  Defaults: Object.freeze({
+    director: Object.freeze({ temperature: 0.3, minP: null }),
+    composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+    main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+    recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+    scribe: Object.freeze({ temperature: 0.2, minP: null }),
+    brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+  }),
+  IdPrefix: Object.freeze({
+    Temperature: '#settings-temp-',
+    MinP: '#settings-minp-',
+  }),
+  ButtonId: Object.freeze({
+    ApplyDefaults: '#settings-apply-defaults',
+    Cancel: '#settings-cancel',
+  }),
+  Selector: Object.freeze({
+    Form: 'form',
+    GridTwo: 'form-grid-two',
+    DangerAlert: 'is-danger',
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Put: 'PUT',
+  }),
+  Path: Object.freeze({
+    Settings: '/api/settings',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+  Attrs: Object.freeze({
+    InputType: 'number',
+    TempMin: '0',
+    TempMax: '2',
+    TempStep: '0.05',
+    TempPlaceholder: 'Blank = default',
+    MinPMin: '0',
+    MinPMax: '1',
+    MinPStep: '0.01',
+    MinPPlaceholder: 'Blank = omit',
+  }),
+  Slot: Object.freeze({
+    Director: 'director',
+    Composer: 'composer',
+  }),
+  Values: Object.freeze({
+    Empty: '',
+    EditedDirectorTempText: '0.45',
+    EditedDirectorTempNum: 0.45,
+    EditedDirectorMinPText: '0.05',
+    EditedDirectorMinPNum: 0.05,
+    ZeroText: '0',
+    InvalidTemps: Object.freeze(['-0.1', '2.1', '0x1', '1e1', 'NaN']),
+    InvalidMinPs: Object.freeze(['-0.01', '1.05', '0x1', '1e-1', 'Infinity']),
+    CatalogCount: 2,
+    ZeroCount: 0,
+    OneCount: 1,
+    TwoCount: 2,
+    FirstIndex: 0,
+    DangerCount: 1,
+  }),
+  ErrorMessage: Object.freeze({
+    CatalogDown: 'OpenRouter is unreachable.',
+  }),
+});
+
+describe('Settings per-slot Temperature and Min P UI', () => {
+  it('renders prefilled per-slot Temperature and Min P, rejects invalid inputs, saves edits and null clears, and keeps sampling on Apply suggested defaults', async () => {
+    const harness = createBrowserHarness();
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(UiConstants.BrainUi.DrawerSelector);
+    await findButton(drawerEl, UiConstants.DrawerTab.Settings).dispatchEvent(SamplingUiSuite.Event.Click);
+    await waitUntil(() => (
+      harness.requests.filter(
+        (request) => request.method === SamplingUiSuite.Method.Get && request.path === SamplingUiSuite.Path.Settings,
+      ).length >= SamplingUiSuite.Values.TwoCount
+    ));
+    await settleApp();
+    await waitUntil(() => drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.Temperature}${SamplingUiSuite.Slot.Director}`) !== null);
+
+    for (const slotKey of SamplingUiSuite.SlotKeys) {
+      const tempInput = drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.Temperature}${slotKey}`);
+      const minPInput = drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${slotKey}`);
+      assert.notEqual(tempInput, null);
+      assert.notEqual(minPInput, null);
+      assert.equal(tempInput.type, SamplingUiSuite.Attrs.InputType);
+      assert.equal(tempInput.min, SamplingUiSuite.Attrs.TempMin);
+      assert.equal(tempInput.max, SamplingUiSuite.Attrs.TempMax);
+      assert.equal(tempInput.step, SamplingUiSuite.Attrs.TempStep);
+      assert.equal(tempInput.placeholder, SamplingUiSuite.Attrs.TempPlaceholder);
+      assert.equal(minPInput.type, SamplingUiSuite.Attrs.InputType);
+      assert.equal(minPInput.min, SamplingUiSuite.Attrs.MinPMin);
+      assert.equal(minPInput.max, SamplingUiSuite.Attrs.MinPMax);
+      assert.equal(minPInput.step, SamplingUiSuite.Attrs.MinPStep);
+      assert.equal(minPInput.placeholder, SamplingUiSuite.Attrs.MinPPlaceholder);
+
+      const expectedSlot = SamplingUiSuite.Defaults[slotKey];
+      assert.equal(tempInput.value, String(expectedSlot.temperature));
+      assert.equal(minPInput.value, expectedSlot.minP === null ? SamplingUiSuite.Values.Empty : String(expectedSlot.minP));
+      assert.equal(tempInput.parentNode.parentNode.className, SamplingUiSuite.Selector.GridTwo);
+      assert.equal(tempInput.parentNode.parentNode, minPInput.parentNode.parentNode);
+    }
+
+    const putCallsBefore = harness.requests.filter(
+      (request) => request.method === SamplingUiSuite.Method.Put && request.path === SamplingUiSuite.Path.Settings,
+    );
+    assert.equal(putCallsBefore.length, SamplingUiSuite.Values.ZeroCount);
+
+    for (const badTemp of SamplingUiSuite.Values.InvalidTemps) {
+      const tempInput = drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.Temperature}${SamplingUiSuite.Slot.Director}`);
+      tempInput.value = badTemp;
+      await tempInput.dispatchEvent(SamplingUiSuite.Event.Input);
+      await drawerEl.querySelector(SamplingUiSuite.Selector.Form).dispatchEvent(SamplingUiSuite.Event.Submit);
+      const putAfterBad = harness.requests.filter(
+        (request) => request.method === SamplingUiSuite.Method.Put && request.path === SamplingUiSuite.Path.Settings,
+      );
+      assert.equal(putAfterBad.length, SamplingUiSuite.Values.ZeroCount, badTemp);
+      assert.equal(listAlertTexts(drawerEl, SamplingUiSuite.Selector.DangerAlert).length, SamplingUiSuite.Values.DangerCount, badTemp);
+    }
+
+    const restoredDirectorTemp = drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.Temperature}${SamplingUiSuite.Slot.Director}`);
+    restoredDirectorTemp.value = SamplingUiSuite.Values.EditedDirectorTempText;
+    await restoredDirectorTemp.dispatchEvent(SamplingUiSuite.Event.Input);
+
+    for (const badMinP of SamplingUiSuite.Values.InvalidMinPs) {
+      const minPInput = drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Composer}`);
+      minPInput.value = badMinP;
+      await minPInput.dispatchEvent(SamplingUiSuite.Event.Input);
+      await drawerEl.querySelector(SamplingUiSuite.Selector.Form).dispatchEvent(SamplingUiSuite.Event.Submit);
+      const putAfterBad = harness.requests.filter(
+        (request) => request.method === SamplingUiSuite.Method.Put && request.path === SamplingUiSuite.Path.Settings,
+      );
+      assert.equal(putAfterBad.length, SamplingUiSuite.Values.ZeroCount, badMinP);
+      assert.equal(listAlertTexts(drawerEl, SamplingUiSuite.Selector.DangerAlert).length, SamplingUiSuite.Values.DangerCount, badMinP);
+    }
+
+    const directorMinPInput = drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Director}`);
+    directorMinPInput.value = SamplingUiSuite.Values.EditedDirectorMinPText;
+    await directorMinPInput.dispatchEvent(SamplingUiSuite.Event.Input);
+
+    const composerMinPInput = drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Composer}`);
+    composerMinPInput.value = SamplingUiSuite.Values.Empty;
+    await composerMinPInput.dispatchEvent(SamplingUiSuite.Event.Input);
+
+    await drawerEl.querySelector(SamplingUiSuite.ButtonId.ApplyDefaults).dispatchEvent(SamplingUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.Temperature}${SamplingUiSuite.Slot.Director}`).value,
+      SamplingUiSuite.Values.EditedDirectorTempText,
+    );
+    assert.equal(
+      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Director}`).value,
+      SamplingUiSuite.Values.EditedDirectorMinPText,
+    );
+    assert.equal(
+      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Composer}`).value,
+      SamplingUiSuite.Values.Empty,
+    );
+
+    await drawerEl.querySelector(SamplingUiSuite.Selector.Form).dispatchEvent(SamplingUiSuite.Event.Submit);
+    const putCalls = harness.requests.filter(
+      (request) => request.method === SamplingUiSuite.Method.Put && request.path === SamplingUiSuite.Path.Settings,
+    );
+    assert.equal(putCalls.length, SamplingUiSuite.Values.OneCount);
+    const savedSampling = putCalls[SamplingUiSuite.Values.FirstIndex].body.sampling;
+    assert.equal(savedSampling.director.temperature, SamplingUiSuite.Values.EditedDirectorTempNum);
+    assert.equal(savedSampling.director.minP, SamplingUiSuite.Values.EditedDirectorMinPNum);
+    assert.equal(savedSampling.composer.temperature, SamplingUiSuite.Defaults.composer.temperature);
+    assert.equal(savedSampling.composer.minP, null);
+    assert.equal(savedSampling.scribe.minP, null);
+
+    const dirtyDirectorMinP = drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Director}`);
+    dirtyDirectorMinP.value = SamplingUiSuite.Values.ZeroText;
+    await dirtyDirectorMinP.dispatchEvent(SamplingUiSuite.Event.Input);
+    await drawerEl.querySelector(SamplingUiSuite.ButtonId.Cancel).dispatchEvent(SamplingUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Director}`).value,
+      SamplingUiSuite.Values.EditedDirectorMinPText,
+    );
+  });
+
+  it('preserves focus on Temperature and Min P fields across async catalog updates via FocusKeeper', () => {
+    const { drawer, drawerEl, documentRef } = createDrawerHarness();
+    const fieldIds = [
+      `${SamplingUiSuite.IdPrefix.Temperature}${SamplingUiSuite.Slot.Composer}`,
+      `${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Composer}`,
+    ];
+    const updates = [
+      /**
+       * @returns {void}
+       */
+      () => drawer.setModelCatalogLoading(true),
+      /**
+       * @returns {void}
+       */
+      () => drawer.setModelCatalog(buildCatalog(SamplingUiSuite.Values.CatalogCount)),
+      /**
+       * @returns {void}
+       */
+      () => drawer.setModelCatalogError(SamplingUiSuite.ErrorMessage.CatalogDown),
+    ];
+
+    for (const applyUpdate of updates) {
+      for (const fieldSelector of fieldIds) {
+        const beforeInput = drawerEl.querySelector(fieldSelector);
+        beforeInput.focus();
+        applyUpdate();
+        const restoredInput = drawerEl.querySelector(fieldSelector);
+        assert.notEqual(restoredInput, beforeInput);
+        assert.equal(documentRef.activeElement, restoredInput);
+      }
+    }
   });
 });

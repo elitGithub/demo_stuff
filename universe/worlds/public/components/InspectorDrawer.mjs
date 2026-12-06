@@ -54,6 +54,47 @@ export class InspectorDrawer {
     { key: 'brainRound', label: 'Brain round model' },
   ]);
 
+  static #SamplingSlotDefaults = Object.freeze({
+    director: Object.freeze({ temperature: 0.3, minP: null }),
+    composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+    main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+    recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
+    scribe: Object.freeze({ temperature: 0.2, minP: null }),
+    brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+  });
+
+  static #SamplingFields = Object.freeze({
+    Temperature: 'temperature',
+    MinP: 'minP',
+  });
+
+  static #SamplingInputIdPrefix = Object.freeze({
+    Temperature: 'settings-temp-',
+    MinP: 'settings-minp-',
+  });
+
+  static #SamplingBounds = Object.freeze({
+    MinTemperature: 0,
+    MaxTemperature: 2,
+    TemperatureStep: '0.05',
+    MinPMin: 0,
+    MinPMax: 1,
+    MinPStep: '0.01',
+  });
+
+  static #SamplingLabels = Object.freeze({
+    Temperature: 'Temperature',
+    MinP: 'Min P',
+    TemperaturePlaceholder: 'Blank = default',
+    MinPPlaceholder: 'Blank = omit',
+    GridClass: 'form-grid-two',
+    NumberInputType: 'number',
+    ControlClass: 'field-control',
+    InputEvent: 'input',
+  });
+
+  static #DecimalNumberPattern = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
+
   static #SceneStylesHeading = 'Scene styles (defaults for new campaigns)';
 
   static #StyleNone = 'none';
@@ -236,6 +277,7 @@ export class InspectorDrawer {
     prefilledDefaults: false,
     draft: {
       models: { director: '', composer: '', main: '', recurring: '', scribe: '', brainRound: '' },
+      sampling: InspectorDrawer.#buildSamplingDraft(null),
       sceneStyles: Object.fromEntries(
         SceneStyleOptions.map((styleOpt) => [styleOpt.value, '']),
       ),
@@ -695,6 +737,7 @@ export class InspectorDrawer {
         scribe: settings.models.scribe,
         brainRound: settings.models.brainRound,
       },
+      sampling: InspectorDrawer.#buildSamplingDraft(settings?.sampling),
       sceneStyles: nextSceneStyles,
       publicOdds: String(settings.publicOdds),
       privateOdds: String(settings.privateOdds),
@@ -2601,7 +2644,49 @@ export class InspectorDrawer {
             }
           });
 
-          slotGroup.append(this.#buildField(slot.label, slotInput), slotSelect);
+          const samplingGrid = this.#documentRef.createElement('div');
+          samplingGrid.className = InspectorDrawer.#SamplingLabels.GridClass;
+
+          const tempInput = this.#buildSamplingInput({
+            id: `${InspectorDrawer.#SamplingInputIdPrefix.Temperature}${slot.key}`,
+            min: InspectorDrawer.#SamplingBounds.MinTemperature,
+            max: InspectorDrawer.#SamplingBounds.MaxTemperature,
+            step: InspectorDrawer.#SamplingBounds.TemperatureStep,
+            placeholder: InspectorDrawer.#SamplingLabels.TemperaturePlaceholder,
+            value: draft.sampling[slot.key][InspectorDrawer.#SamplingFields.Temperature],
+            disabled: busy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onInput: (nextValue) => {
+              draft.sampling[slot.key][InspectorDrawer.#SamplingFields.Temperature] = nextValue;
+            },
+          });
+
+          const minPInput = this.#buildSamplingInput({
+            id: `${InspectorDrawer.#SamplingInputIdPrefix.MinP}${slot.key}`,
+            min: InspectorDrawer.#SamplingBounds.MinPMin,
+            max: InspectorDrawer.#SamplingBounds.MinPMax,
+            step: InspectorDrawer.#SamplingBounds.MinPStep,
+            placeholder: InspectorDrawer.#SamplingLabels.MinPPlaceholder,
+            value: draft.sampling[slot.key][InspectorDrawer.#SamplingFields.MinP],
+            disabled: busy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onInput: (nextValue) => {
+              draft.sampling[slot.key][InspectorDrawer.#SamplingFields.MinP] = nextValue;
+            },
+          });
+
+          samplingGrid.append(
+            this.#buildField(InspectorDrawer.#SamplingLabels.Temperature, tempInput),
+            this.#buildField(InspectorDrawer.#SamplingLabels.MinP, minPInput),
+          );
+
+          slotGroup.append(this.#buildField(slot.label, slotInput), slotSelect, samplingGrid);
           settingsForm.append(slotGroup);
           slotPickers.push({ slotKey: slot.key, selectElement: slotSelect });
         }
@@ -2925,8 +3010,42 @@ export class InspectorDrawer {
             dailyWarnUsd = parsedWarn;
           }
 
+          const sampling = {};
+          for (const slot of InspectorDrawer.#ModelSlots) {
+            const slotDraft = draft.sampling[slot.key];
+            const tempResult = InspectorDrawer.#parseSamplingInput(
+              slotDraft[InspectorDrawer.#SamplingFields.Temperature],
+              slot.label,
+              InspectorDrawer.#SamplingLabels.Temperature,
+              InspectorDrawer.#SamplingBounds.MinTemperature,
+              InspectorDrawer.#SamplingBounds.MaxTemperature,
+            );
+            if (!tempResult.ok) {
+              this.#settingsData.error = tempResult.error;
+              this.render();
+              return;
+            }
+            const minPResult = InspectorDrawer.#parseSamplingInput(
+              slotDraft[InspectorDrawer.#SamplingFields.MinP],
+              slot.label,
+              InspectorDrawer.#SamplingLabels.MinP,
+              InspectorDrawer.#SamplingBounds.MinPMin,
+              InspectorDrawer.#SamplingBounds.MinPMax,
+            );
+            if (!minPResult.ok) {
+              this.#settingsData.error = minPResult.error;
+              this.render();
+              return;
+            }
+            sampling[slot.key] = {
+              [InspectorDrawer.#SamplingFields.Temperature]: tempResult.value,
+              [InspectorDrawer.#SamplingFields.MinP]: minPResult.value,
+            };
+          }
+
           const patch = {
             models: { ...draft.models },
+            sampling,
             sceneStyles: { ...draft.sceneStyles },
             publicOdds,
             privateOdds,
@@ -3305,5 +3424,80 @@ export class InspectorDrawer {
       },
       returnFocusId: refreshReturn.returnFocusId,
     });
+  }
+
+  /**
+   * @param {Record<string, {temperature?: unknown, minP?: unknown}> | null | undefined} rawSampling
+   * @returns {Record<string, {temperature: string, minP: string}>}
+   */
+  static #buildSamplingDraft(rawSampling = null) {
+    const result = {};
+    for (const slot of InspectorDrawer.#ModelSlots) {
+      const slotDefaults = InspectorDrawer.#SamplingSlotDefaults[slot.key];
+      const rawSlot = rawSampling !== null && typeof rawSampling === 'object' ? rawSampling[slot.key] : null;
+      const tempValue = rawSlot !== null && typeof rawSlot === 'object' && rawSlot[InspectorDrawer.#SamplingFields.Temperature] !== undefined
+        ? rawSlot[InspectorDrawer.#SamplingFields.Temperature]
+        : slotDefaults.temperature;
+      const minPValue = rawSlot !== null && typeof rawSlot === 'object' && rawSlot[InspectorDrawer.#SamplingFields.MinP] !== undefined
+        ? rawSlot[InspectorDrawer.#SamplingFields.MinP]
+        : slotDefaults.minP;
+      result[slot.key] = {
+        [InspectorDrawer.#SamplingFields.Temperature]: typeof tempValue === 'number' && Number.isFinite(tempValue) ? String(tempValue) : '',
+        [InspectorDrawer.#SamplingFields.MinP]: typeof minPValue === 'number' && Number.isFinite(minPValue) ? String(minPValue) : '',
+      };
+    }
+    return result;
+  }
+
+  /**
+   * @param {{id: string, min: number, max: number, step: string, placeholder: string, value: string, disabled: boolean, onInput: (value: string) => void}} options
+   * @returns {HTMLInputElement}
+   */
+  #buildSamplingInput({ id, min, max, step, placeholder, value, disabled, onInput }) {
+    const input = this.#documentRef.createElement('input');
+    input.id = id;
+    input.type = InspectorDrawer.#SamplingLabels.NumberInputType;
+    input.min = String(min);
+    input.max = String(max);
+    input.step = step;
+    input.className = InspectorDrawer.#SamplingLabels.ControlClass;
+    input.placeholder = placeholder;
+    input.value = value;
+    input.disabled = disabled;
+    input.addEventListener(InspectorDrawer.#SamplingLabels.InputEvent, () => {
+      onInput(input.value);
+    });
+    return input;
+  }
+
+  /**
+   * @param {string} rawValue
+   * @param {string} slotLabel
+   * @param {string} fieldLabel
+   * @param {number} minValue
+   * @param {number} maxValue
+   * @returns {{ok: boolean, value: number | null, error: string}}
+   */
+  static #parseSamplingInput(rawValue, slotLabel, fieldLabel, minValue, maxValue) {
+    const trimmed = rawValue.trim();
+    if (trimmed.length === 0) {
+      return { ok: true, value: null, error: '' };
+    }
+    if (!InspectorDrawer.#DecimalNumberPattern.test(trimmed)) {
+      return {
+        ok: false,
+        value: null,
+        error: `${slotLabel} ${fieldLabel} must be blank or a number between ${minValue} and ${maxValue}.`,
+      };
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < minValue || parsed > maxValue) {
+      return {
+        ok: false,
+        value: null,
+        error: `${slotLabel} ${fieldLabel} must be blank or a number between ${minValue} and ${maxValue}.`,
+      };
+    }
+    return { ok: true, value: parsed === 0 ? 0 : parsed, error: '' };
   }
 }

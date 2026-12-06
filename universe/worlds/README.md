@@ -151,6 +151,7 @@ These model IDs are the only model list kept in the repository, and they are use
 Additional configurable settings in the **Settings** tab:
 
 - **Narrator model** (stored under slot key `composer`), **Director model**, **Main character model**, **Recurring character model**, **Scribe / Pedant / Muse model**, and **Brain round model** (stored under slot key `brainRound`; blank on an existing database until saved, and a round refuses to start while it is blank).
+- **Per-slot sampling** (`sampling`): each of the six model slots has **Temperature** (`0` to `2`) and **Min P** (`0` to `1`) fields. Defaults are `director` (`0.3`, blank), `composer` (`0.7`, `0.06`), `main` (`0.7`, `0.06`), `recurring` (`0.7`, `0.06`), `scribe` (`0.2`, blank), and `brainRound` (`0.3`, blank). Leaving either field blank stores `null` and omits `temperature` or `min_p` from OpenRouter requests.
 - **Turns a brain round reads in full** (`brainRoundTurns`, a whole number of at least `10`, default `50`).
 - **Replies per character per turn** (`maxRepliesPerCharacter`, integer `1` to `5`, default `1`).
 - **Reply length cap (tokens)** (`replyReserve`, integer `>= 1`, default `3000`).

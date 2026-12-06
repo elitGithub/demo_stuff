@@ -723,6 +723,25 @@ export class WorldsApp {
           }
           this.#renderTopBar();
         },
+        /**
+         * @param {string} campaignId
+         * @param {{models: Record<string, string>, sampling: Record<string, {temperature: number | null, minP: number | null}>}} patch
+         * @returns {Promise<{warnings: Array<string>}>}
+         * @throws {Error}
+         */
+        onSaveCampaignModels: async (campaignId, patch) => {
+          const response = await this.#api.updateCampaign(campaignId, patch);
+          const { warnings = [], ...cleanCampaign } = response;
+          const cleanWarnings = Array.isArray(warnings) ? warnings : [];
+          this.#campaigns = this.#campaigns.map((entry) => {
+            return entry.id === cleanCampaign.id ? cleanCampaign : entry;
+          });
+          if (this.#activeCampaignId === cleanCampaign.id) {
+            this.#inspectorDrawer.setCampaign(cleanCampaign, { resetDraft: true, skipEncounterLoad: true });
+          }
+          this.#inspectorDrawer.setSettingsWarnings(cleanWarnings);
+          return { warnings: cleanWarnings };
+        },
         onRefreshModels: () => this.#loadModels(true),
         /**
          * @returns {Promise<void>}

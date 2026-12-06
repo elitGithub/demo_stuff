@@ -52,7 +52,12 @@ const UnusedApi = Object.freeze({});
 const HarnessDefaults = Object.freeze({
   BrainRefreshDebounceMs: 0,
   OkStatus: 200,
+  MatchGroupIndex: 1,
+  SecondCampaignId: 'camp-2',
+  SecondCampaignTitle: 'Second',
+  ModelsKey: 'models',
   BrainStatusRoute: /^GET \/api\/campaigns\/camp-[12]\/brain$/,
+  CampaignPatchRoute: /^PATCH \/api\/campaigns\/(camp-[12])$/,
   ProtocolRoute: /^GET \/api\/(?:protocol\/defaults|campaigns\/camp-[12]\/protocol)$/,
   Protocol: Object.freeze({
     groups: RuleGroups.group(new RuleDefaults().list()),
@@ -1116,7 +1121,10 @@ function listAlertTexts(root, levelClass) {
 function createBrowserHarness({
   catalogHandler = () => ({ status: 200, body: buildCatalog(2) }),
   refreshHandler = () => ({ status: 200, body: buildCatalog(2) }),
-  settingsPutHandler = (request) => ({ status: 200, body: { ...request.body, warnings: [] } }),
+  settingsPutHandler = (request) => ({
+    status: HarnessDefaults.OkStatus,
+    body: { ...buildBrowserSettings(), ...request.body, warnings: [] },
+  }),
   campaignPatchHandler = null,
   characterHandler = (request) => ({ status: 200, body: { id: 'char-1', slug: 'maya', name: 'Maya', isPlayer: false, warnings: [], ...request.body } }),
   characterGetHandler = () => ({ status: 200, body: buildCharacter() }),
@@ -1184,9 +1192,24 @@ function createBrowserHarness({
       if (routeKey === 'GET /api/campaigns') {
         return jsonResponse(200, buildPage(secondCampaign ? [BrowserCampaign, { ...BrowserCampaign, id: 'camp-2', title: 'Second' }] : [BrowserCampaign]));
       }
-      if (campaignPatchHandler !== null && /^PATCH \/api\/campaigns\/camp-[12]$/.test(routeKey)) {
-        const answer = await campaignPatchHandler(record);
-        return jsonResponse(answer.status, answer.body);
+      const campaignPatchMatch = HarnessDefaults.CampaignPatchRoute.exec(routeKey);
+      if (campaignPatchMatch !== null) {
+        if (campaignPatchHandler !== null) {
+          const answer = await campaignPatchHandler(record);
+          return jsonResponse(answer.status, answer.body);
+        }
+        const baseCampaign = campaignPatchMatch[HarnessDefaults.MatchGroupIndex] === HarnessDefaults.SecondCampaignId && secondCampaign
+          ? {
+              ...BrowserCampaign,
+              id: HarnessDefaults.SecondCampaignId,
+              title: HarnessDefaults.SecondCampaignTitle,
+            }
+          : BrowserCampaign;
+        const mergedCampaign = { ...baseCampaign, ...record.body };
+        if (record.body !== null && Object.hasOwn(record.body, HarnessDefaults.ModelsKey)) {
+          mergedCampaign.warnings = [];
+        }
+        return jsonResponse(HarnessDefaults.OkStatus, mergedCampaign);
       }
       if (routeKey === 'GET /api/campaigns/camp-1/characters') {
         return jsonResponse(200, buildPage(castItems));
@@ -3767,39 +3790,48 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
 
   it('shows a settings save warning in the Settings tab and keeps it when the drawer closes, until the next save', async () => {
     const warningText = 'The director slot model vendor/model-001 could not be checked: timed out after 10 seconds.';
-    let putCount = 0;
+    let patchCount = UiConstants.ReplyCards.Count.Zero;
     const harness = createBrowserHarness({
-      settingsPutHandler: (request) => {
-        putCount += 1;
-        return { status: 200, body: { ...request.body, warnings: putCount === 1 ? [warningText] : [] } };
+      campaignPatchHandler: (request) => {
+        patchCount += UiConstants.ReplyCards.Count.One;
+        return {
+          status: HarnessDefaults.OkStatus,
+          body: {
+            ...BrowserCampaign,
+            ...request.body,
+            warnings: patchCount === UiConstants.ReplyCards.Count.One ? [warningText] : [],
+          },
+        };
       },
     });
     const { shell } = harness;
     await harness.app.init();
-    const drawerEl = shell.querySelector('#inspector-drawer');
-    await findButton(drawerEl, 'Settings').dispatchEvent('click');
+    const drawerEl = shell.querySelector(UiConstants.BrainUi.DrawerSelector);
+    await findButton(drawerEl, UiConstants.DrawerTab.Settings).dispatchEvent(SamplingUiSuite.Event.Click);
     await waitUntil(() => listMetaTexts(drawerEl).includes('OpenRouter models: 2 · Cached 2026-11-25T12:00:00.000Z'));
 
-    await drawerEl.querySelector('form').dispatchEvent('submit');
-    assert.deepEqual(listAlertTexts(drawerEl, 'is-warning'), [warningText]);
-    assert.ok(drawerEl.textContent.includes('Settings saved.'));
-    const firstPut = harness.requests.find((request) => request.method === 'PUT');
-    assert.equal(firstPut.headers['X-Worlds-CSRF'], 'ui-test-csrf');
+    await drawerEl.querySelector(UiConstants.BrainUi.FormSelector).dispatchEvent(UiConstants.BrainUi.Event.Submit);
+    assert.deepEqual(listAlertTexts(drawerEl, SamplingUiSuite.Selector.WarningAlert), [warningText]);
+    assert.ok(drawerEl.textContent.includes(UiConstants.SettingsText.SavedSuccess));
+    const firstPatch = harness.requests.find((request) => request.method === SamplingUiSuite.Method.Patch);
+    assert.equal(firstPatch.headers[SamplingUiSuite.Header.Csrf], SamplingUiSuite.Header.TestCsrf);
+    const firstPut = harness.requests.find((request) => request.method === UiConstants.HttpMethod.Put);
+    assert.equal(firstPut.headers[SamplingUiSuite.Header.Csrf], SamplingUiSuite.Header.TestCsrf);
 
-    await drawerEl.querySelector('form').dispatchEvent('submit');
-    assert.deepEqual(listAlertTexts(drawerEl, 'is-warning'), []);
+    await drawerEl.querySelector(UiConstants.BrainUi.FormSelector).dispatchEvent(UiConstants.BrainUi.Event.Submit);
+    assert.deepEqual(listAlertTexts(drawerEl, SamplingUiSuite.Selector.WarningAlert), []);
 
-    putCount = 0;
-    await drawerEl.querySelector('form').dispatchEvent('submit');
-    assert.deepEqual(listAlertTexts(drawerEl, 'is-warning'), [warningText]);
-    const toggleButton = shell.querySelector('#inspector-toggle-btn');
-    await toggleButton.dispatchEvent('click');
-    await toggleButton.dispatchEvent('click');
-    assert.deepEqual(listAlertTexts(drawerEl, 'is-warning'), [warningText]);
+    patchCount = UiConstants.ReplyCards.Count.Zero;
+    await drawerEl.querySelector(UiConstants.BrainUi.FormSelector).dispatchEvent(UiConstants.BrainUi.Event.Submit);
+    assert.deepEqual(listAlertTexts(drawerEl, SamplingUiSuite.Selector.WarningAlert), [warningText]);
+    const toggleButton = shell.querySelector(SamplingUiSuite.Selector.DrawerToggle);
+    await toggleButton.dispatchEvent(SamplingUiSuite.Event.Click);
+    await toggleButton.dispatchEvent(SamplingUiSuite.Event.Click);
+    assert.deepEqual(listAlertTexts(drawerEl, SamplingUiSuite.Selector.WarningAlert), [warningText]);
 
-    putCount = 1;
-    await drawerEl.querySelector('form').dispatchEvent('submit');
-    assert.deepEqual(listAlertTexts(drawerEl, 'is-warning'), []);
+    patchCount = UiConstants.ReplyCards.Count.One;
+    await drawerEl.querySelector(UiConstants.BrainUi.FormSelector).dispatchEvent(UiConstants.BrainUi.Event.Submit);
+    assert.deepEqual(listAlertTexts(drawerEl, SamplingUiSuite.Selector.WarningAlert), []);
     assert.deepEqual(harness.unexpected, []);
   });
 
@@ -3826,15 +3858,25 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     const warningText = 'The director slot model vendor/model-001 could not be checked: HTTP 500.';
     let nextWarnings = [warningText];
     const harness = createBrowserHarness({
+      campaignPatchHandler: (request) => ({
+        status: HarnessDefaults.OkStatus,
+        body: {
+          ...BrowserCampaign,
+          ...request.body,
+          warnings: nextWarnings,
+        },
+      }),
       settingsPutHandler: (request) => {
         const isClear = request.body.openRouterApiKey === null;
         return {
-          status: 200,
+          status: HarnessDefaults.OkStatus,
           body: {
             ...buildBrowserSettings(),
             ...request.body,
-            apiKey: isClear ? { configured: false, source: 'none' } : { configured: true, source: 'secrets' },
-            dailyWarnUsd: isClear ? 0 : null,
+            apiKey: isClear
+              ? { configured: false, source: SamplingUiSuite.ApiKeySource.None }
+              : { configured: true, source: SamplingUiSuite.ApiKeySource.Secrets },
+            dailyWarnUsd: isClear ? UiConstants.ReplyCards.Count.Zero : null,
             warnings: nextWarnings,
           },
         };
@@ -3842,27 +3884,27 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     });
     const { shell } = harness;
     await harness.app.init();
-    const drawerEl = shell.querySelector('#inspector-drawer');
-    const spendBanner = shell.querySelector('#spend-warning-banner');
-    await findButton(drawerEl, 'Settings').dispatchEvent('click');
+    const drawerEl = shell.querySelector(UiConstants.BrainUi.DrawerSelector);
+    const spendBanner = shell.querySelector(SamplingUiSuite.Selector.SpendBanner);
+    await findButton(drawerEl, UiConstants.DrawerTab.Settings).dispatchEvent(SamplingUiSuite.Event.Click);
     await waitUntil(() => listMetaTexts(drawerEl).includes('OpenRouter models: 2 · Cached 2026-11-25T12:00:00.000Z'));
 
-    await drawerEl.querySelector('form').dispatchEvent('submit');
-    assert.deepEqual(listAlertTexts(drawerEl, 'is-warning'), [warningText]);
-    assert.equal(spendBanner.classList.contains('is-hidden'), true);
+    await drawerEl.querySelector(UiConstants.BrainUi.FormSelector).dispatchEvent(UiConstants.BrainUi.Event.Submit);
+    assert.deepEqual(listAlertTexts(drawerEl, SamplingUiSuite.Selector.WarningAlert), [warningText]);
+    assert.equal(spendBanner.classList.contains(SamplingUiSuite.Selector.HiddenClass), true);
 
     nextWarnings = [];
-    await findButton(drawerEl, 'Clear saved key').dispatchEvent('click');
-    const putRequests = harness.requests.filter((request) => request.method === 'PUT');
-    assert.equal(putRequests.length, 2);
-    assert.equal(putRequests[1].body.openRouterApiKey, null);
-    assert.deepEqual(listAlertTexts(drawerEl, 'is-warning'), [warningText]);
+    await findButton(drawerEl, SamplingUiSuite.ButtonLabel.ClearSavedKey).dispatchEvent(SamplingUiSuite.Event.Click);
+    const putRequests = harness.requests.filter((request) => request.method === UiConstants.HttpMethod.Put);
+    assert.equal(putRequests.length, UiConstants.ReplyCards.Count.Two);
+    assert.equal(putRequests[UiConstants.ReplyCards.Count.One].body.openRouterApiKey, null);
+    assert.deepEqual(listAlertTexts(drawerEl, SamplingUiSuite.Selector.WarningAlert), [warningText]);
     assert.ok(drawerEl.textContent.includes('Saved key override cleared.'));
     assert.ok(drawerEl.textContent.includes('Not configured'));
-    assert.equal(spendBanner.classList.contains('is-hidden'), false);
+    assert.equal(spendBanner.classList.contains(SamplingUiSuite.Selector.HiddenClass), false);
 
-    await drawerEl.querySelector('form').dispatchEvent('submit');
-    assert.deepEqual(listAlertTexts(drawerEl, 'is-warning'), []);
+    await drawerEl.querySelector(UiConstants.BrainUi.FormSelector).dispatchEvent(UiConstants.BrainUi.Event.Submit);
+    assert.deepEqual(listAlertTexts(drawerEl, SamplingUiSuite.Selector.WarningAlert), []);
     assert.deepEqual(harness.unexpected, []);
   });
 
@@ -3871,9 +3913,17 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     const characterWarnings = ['First character warning.', 'Second character warning.'];
     let settingsWarned = true;
     const harness = createBrowserHarness({
+      campaignPatchHandler: (request) => ({
+        status: HarnessDefaults.OkStatus,
+        body: {
+          ...BrowserCampaign,
+          ...request.body,
+          warnings: settingsWarned ? settingsWarnings : [],
+        },
+      }),
       settingsPutHandler: (request) => ({
-        status: 200,
-        body: { ...request.body, warnings: settingsWarned ? settingsWarnings : [] },
+        status: HarnessDefaults.OkStatus,
+        body: { ...buildBrowserSettings(), ...request.body, warnings: [] },
       }),
       characterHandler: (request) => ({
         status: 200,
@@ -22114,17 +22164,39 @@ const SamplingUiSuite = Object.freeze({
     ApplyDefaults: '#settings-apply-defaults',
     Cancel: '#settings-cancel',
   }),
+  ButtonLabel: Object.freeze({
+    ClearSavedKey: 'Clear saved key',
+    UseDefaults: 'Use defaults',
+  }),
   Selector: Object.freeze({
     Form: 'form',
     GridTwo: 'form-grid-two',
     DangerAlert: 'is-danger',
+    WarningAlert: 'is-warning',
+    DrawerToggle: '#inspector-toggle-btn',
+    SpendBanner: '#spend-warning-banner',
+    HiddenClass: 'is-hidden',
+  }),
+  Header: Object.freeze({
+    Csrf: 'X-Worlds-CSRF',
+    TestCsrf: 'ui-test-csrf',
+  }),
+  ApiKeySource: Object.freeze({
+    None: 'none',
+    Secrets: 'secrets',
   }),
   Method: Object.freeze({
     Get: 'GET',
     Put: 'PUT',
+    Patch: 'PATCH',
   }),
   Path: Object.freeze({
     Settings: '/api/settings',
+    CampaignOne: '/api/campaigns/camp-1',
+  }),
+  FieldKey: Object.freeze({
+    Models: 'models',
+    Sampling: 'sampling',
   }),
   Event: Object.freeze({
     Click: 'click',
@@ -22168,7 +22240,7 @@ const SamplingUiSuite = Object.freeze({
 });
 
 describe('Settings per-slot Temperature and Min P UI', () => {
-  it('renders prefilled per-slot Temperature and Min P, rejects invalid inputs, saves edits and null clears, and keeps sampling on Apply suggested defaults', async () => {
+  it('renders prefilled per-slot Temperature and Min P, rejects invalid inputs, saves edits and null clears, and fills from global defaults on Use defaults', async () => {
     const harness = createBrowserHarness();
     await harness.app.init();
     const drawerEl = harness.shell.querySelector(UiConstants.BrainUi.DrawerSelector);
@@ -22204,9 +22276,13 @@ describe('Settings per-slot Temperature and Min P UI', () => {
       assert.equal(tempInput.parentNode.parentNode, minPInput.parentNode.parentNode);
     }
 
+    const patchCallsBefore = harness.requests.filter(
+      (request) => request.method === SamplingUiSuite.Method.Patch && request.path === SamplingUiSuite.Path.CampaignOne,
+    );
     const putCallsBefore = harness.requests.filter(
       (request) => request.method === SamplingUiSuite.Method.Put && request.path === SamplingUiSuite.Path.Settings,
     );
+    assert.equal(patchCallsBefore.length, SamplingUiSuite.Values.ZeroCount);
     assert.equal(putCallsBefore.length, SamplingUiSuite.Values.ZeroCount);
 
     for (const badTemp of SamplingUiSuite.Values.InvalidTemps) {
@@ -22214,9 +22290,13 @@ describe('Settings per-slot Temperature and Min P UI', () => {
       tempInput.value = badTemp;
       await tempInput.dispatchEvent(SamplingUiSuite.Event.Input);
       await drawerEl.querySelector(SamplingUiSuite.Selector.Form).dispatchEvent(SamplingUiSuite.Event.Submit);
+      const patchAfterBad = harness.requests.filter(
+        (request) => request.method === SamplingUiSuite.Method.Patch && request.path === SamplingUiSuite.Path.CampaignOne,
+      );
       const putAfterBad = harness.requests.filter(
         (request) => request.method === SamplingUiSuite.Method.Put && request.path === SamplingUiSuite.Path.Settings,
       );
+      assert.equal(patchAfterBad.length, SamplingUiSuite.Values.ZeroCount, badTemp);
       assert.equal(putAfterBad.length, SamplingUiSuite.Values.ZeroCount, badTemp);
       assert.equal(listAlertTexts(drawerEl, SamplingUiSuite.Selector.DangerAlert).length, SamplingUiSuite.Values.DangerCount, badTemp);
     }
@@ -22230,9 +22310,13 @@ describe('Settings per-slot Temperature and Min P UI', () => {
       minPInput.value = badMinP;
       await minPInput.dispatchEvent(SamplingUiSuite.Event.Input);
       await drawerEl.querySelector(SamplingUiSuite.Selector.Form).dispatchEvent(SamplingUiSuite.Event.Submit);
+      const patchAfterBad = harness.requests.filter(
+        (request) => request.method === SamplingUiSuite.Method.Patch && request.path === SamplingUiSuite.Path.CampaignOne,
+      );
       const putAfterBad = harness.requests.filter(
         (request) => request.method === SamplingUiSuite.Method.Put && request.path === SamplingUiSuite.Path.Settings,
       );
+      assert.equal(patchAfterBad.length, SamplingUiSuite.Values.ZeroCount, badMinP);
       assert.equal(putAfterBad.length, SamplingUiSuite.Values.ZeroCount, badMinP);
       assert.equal(listAlertTexts(drawerEl, SamplingUiSuite.Selector.DangerAlert).length, SamplingUiSuite.Values.DangerCount, badMinP);
     }
@@ -22245,26 +22329,18 @@ describe('Settings per-slot Temperature and Min P UI', () => {
     composerMinPInput.value = SamplingUiSuite.Values.Empty;
     await composerMinPInput.dispatchEvent(SamplingUiSuite.Event.Input);
 
-    await drawerEl.querySelector(SamplingUiSuite.ButtonId.ApplyDefaults).dispatchEvent(SamplingUiSuite.Event.Click);
-    assert.equal(
-      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.Temperature}${SamplingUiSuite.Slot.Director}`).value,
-      SamplingUiSuite.Values.EditedDirectorTempText,
-    );
-    assert.equal(
-      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Director}`).value,
-      SamplingUiSuite.Values.EditedDirectorMinPText,
-    );
-    assert.equal(
-      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Composer}`).value,
-      SamplingUiSuite.Values.Empty,
-    );
-
     await drawerEl.querySelector(SamplingUiSuite.Selector.Form).dispatchEvent(SamplingUiSuite.Event.Submit);
+    const patchCalls = harness.requests.filter(
+      (request) => request.method === SamplingUiSuite.Method.Patch && request.path === SamplingUiSuite.Path.CampaignOne,
+    );
     const putCalls = harness.requests.filter(
       (request) => request.method === SamplingUiSuite.Method.Put && request.path === SamplingUiSuite.Path.Settings,
     );
+    assert.equal(patchCalls.length, SamplingUiSuite.Values.OneCount);
     assert.equal(putCalls.length, SamplingUiSuite.Values.OneCount);
-    const savedSampling = putCalls[SamplingUiSuite.Values.FirstIndex].body.sampling;
+    assert.equal(Object.hasOwn(putCalls[SamplingUiSuite.Values.FirstIndex].body, SamplingUiSuite.FieldKey.Models), false);
+    assert.equal(Object.hasOwn(putCalls[SamplingUiSuite.Values.FirstIndex].body, SamplingUiSuite.FieldKey.Sampling), false);
+    const savedSampling = patchCalls[SamplingUiSuite.Values.FirstIndex].body.sampling;
     assert.equal(savedSampling.director.temperature, SamplingUiSuite.Values.EditedDirectorTempNum);
     assert.equal(savedSampling.director.minP, SamplingUiSuite.Values.EditedDirectorMinPNum);
     assert.equal(savedSampling.composer.temperature, SamplingUiSuite.Defaults.composer.temperature);
@@ -22278,6 +22354,28 @@ describe('Settings per-slot Temperature and Min P UI', () => {
     assert.equal(
       drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Director}`).value,
       SamplingUiSuite.Values.EditedDirectorMinPText,
+    );
+
+    const useDefaultsBtn = drawerEl.querySelector(SamplingUiSuite.ButtonId.ApplyDefaults);
+    assert.equal(useDefaultsBtn.textContent, SamplingUiSuite.ButtonLabel.UseDefaults);
+    await useDefaultsBtn.dispatchEvent(SamplingUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.Temperature}${SamplingUiSuite.Slot.Director}`).value,
+      String(SamplingUiSuite.Defaults.director.temperature),
+    );
+    assert.equal(
+      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Director}`).value,
+      SamplingUiSuite.Values.Empty,
+    );
+    assert.equal(
+      drawerEl.querySelector(`${SamplingUiSuite.IdPrefix.MinP}${SamplingUiSuite.Slot.Composer}`).value,
+      String(SamplingUiSuite.Defaults.composer.minP),
+    );
+    assert.equal(
+      harness.requests.filter(
+        (request) => request.method === SamplingUiSuite.Method.Patch && request.path === SamplingUiSuite.Path.CampaignOne,
+      ).length,
+      SamplingUiSuite.Values.OneCount,
     );
   });
 
@@ -23133,6 +23231,783 @@ describe('Ensemble separate beat cards vs Solo single-card ChatView & WorldsApp'
     assert.equal(
       ensembleCardsAfterSync[EnsembleBeatCardsUiSuite.Sample.Two].querySelector(EnsembleBeatCardsUiSuite.Selector.InlineEditor),
       null,
+    );
+  });
+});
+
+const PerCampaignSettingsUiSuite = Object.freeze({
+  Heading: Object.freeze({
+    NoCampaign: 'Models & Defaults',
+    Campaign: 'Campaign models & sampling (this campaign only)',
+    GlobalEditor: 'Global model & sampling defaults (for new campaigns)',
+  }),
+  ButtonLabel: Object.freeze({
+    ApplySuggestedDefaults: 'Apply suggested defaults',
+    UseDefaults: 'Use defaults',
+    UseCatalogDefaults: 'Use catalog defaults',
+    GlobalEditor: 'Global default editor',
+    BackToCampaign: 'Back to campaign settings',
+    RefreshModels: 'Refresh OpenRouter models',
+    Save: 'Save',
+    SaveGlobal: 'Save global defaults',
+    Cancel: 'Cancel',
+    ClearSavedKey: 'Clear saved key',
+  }),
+  Message: Object.freeze({
+    SettingsSaved: 'Settings saved.',
+    GlobalSaved: 'Global defaults saved.',
+    KeyCleared: 'Saved key override cleared.',
+    RefusedModel: 'Model vendor/blocked is not available on OpenRouter.',
+    CatalogDown: 'OpenRouter is unreachable.',
+    CampaignOneWarning: 'Campaign A director slot could not be checked.',
+  }),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    ToggleBtn: '#inspector-toggle-btn',
+    CampaignSelect: '#campaign-select',
+    SettingsTab: 'Settings',
+    Form: 'form',
+    HeadingThree: 'h3',
+    WarningAlert: 'is-warning',
+    DangerAlert: 'is-danger',
+    SuccessAlert: 'is-success',
+    PublicOddsInput: '#settings-public-odds',
+    ApiKeyInput: '#settings-api-key',
+    ApplyDefaultsBtn: '#settings-apply-defaults',
+    GlobalEditorBtn: '#settings-global-defaults-editor',
+    BackToCampaignBtn: '#settings-back-to-campaign',
+    CancelBtn: '#settings-cancel',
+    SaveBtn: '#settings-save',
+    ModelDirector: '#settings-model-director',
+    ModelComposer: '#settings-model-composer',
+    ModelScribe: '#settings-model-scribe',
+    TempDirector: '#settings-temp-director',
+    MinPComposer: '#settings-minp-composer',
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Put: 'PUT',
+    Patch: 'PATCH',
+  }),
+  Route: Object.freeze({
+    Campaigns: '/api/campaigns',
+    Settings: '/api/settings',
+    CampaignOne: '/api/campaigns/camp-1',
+    CampaignTwo: '/api/campaigns/camp-2',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+    BadRequest: 400,
+  }),
+  CampaignId: Object.freeze({
+    One: 'camp-1',
+    Two: 'camp-2',
+    Legacy: 'camp-legacy',
+  }),
+  CampaignTitle: Object.freeze({
+    Legacy: 'Legacy Fixture',
+  }),
+  Slot: Object.freeze({
+    Director: 'director',
+    Composer: 'composer',
+    Scribe: 'scribe',
+  }),
+  FieldKey: Object.freeze({
+    Models: 'models',
+    Sampling: 'sampling',
+    Warnings: 'warnings',
+    PublicOdds: 'publicOdds',
+    OpenRouterApiKey: 'openRouterApiKey',
+  }),
+  ApiKeySource: Object.freeze({
+    Secrets: 'secrets',
+    None: 'none',
+  }),
+  Models: Object.freeze({
+    GlobalDirector: 'global/director-1',
+    GlobalComposer: 'global/composer-1',
+    GlobalBlank: '',
+    GlobalEditedDirector: 'global/edited-director',
+    GlobalEditedComposer: 'global/edited-composer',
+    CampOneDirector: 'camp1/director-a',
+    CampOneComposer: 'camp1/composer-a',
+    CampOneEditedDirector: 'camp1/director-updated',
+    CampOneEditedComposer: 'camp1/composer-updated',
+    CampOneUnsavedDirector: 'camp1/unsaved-director',
+    CampTwoDirector: 'camp2/director-b',
+    CampTwoComposer: 'camp2/composer-b',
+    CatalogDefault: 'vendor/model-000',
+    BlockedModel: 'vendor/blocked',
+  }),
+  Sampling: Object.freeze({
+    GlobalDirectorTemp: 0.25,
+    GlobalComposerMinP: 0.04,
+    GlobalEditedDirectorTemp: 0.15,
+    GlobalEditedDirectorTempText: '0.15',
+    GlobalEditedComposerMinP: 0.09,
+    GlobalEditedComposerMinPText: '0.09',
+    CampOneDirectorTemp: 0.55,
+    CampOneDirectorTempText: '0.55',
+    CampOneComposerMinP: 0.12,
+    CampOneComposerMinPText: '0.12',
+    CampOneEditedTemp: 0.4,
+    CampOneEditedTempText: '0.4',
+    CampOneEditedMinP: 0.08,
+    CampOneEditedMinPText: '0.08',
+    CampTwoDirectorTemp: 0.85,
+    CampTwoDirectorTempText: '0.85',
+    CampTwoComposerMinP: 0.18,
+    CampTwoComposerMinPText: '0.18',
+    BuiltInDirectorTempText: '0.3',
+    BuiltInComposerMinPText: '0.06',
+    InvalidTemp: '2.9',
+  }),
+  Count: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    CatalogSize: 3,
+    PublicOddsEdited: 12,
+    PublicOddsEditedText: '12',
+    DefaultDay: 1,
+  }),
+});
+
+/**
+ * @returns {{globalSettings: object, campaignsState: Map<string, object>, harness: {app: WorldsApp, shell: object, documentRef: object, requests: Array<object>, unexpected: Array<string>}}}
+ */
+function createPerCampaignHarness() {
+  const baseSettings = buildBrowserSettings();
+  let globalSettings = {
+    ...baseSettings,
+    models: {
+      ...baseSettings.models,
+      [PerCampaignSettingsUiSuite.Slot.Director]: PerCampaignSettingsUiSuite.Models.GlobalDirector,
+      [PerCampaignSettingsUiSuite.Slot.Composer]: PerCampaignSettingsUiSuite.Models.GlobalComposer,
+      [PerCampaignSettingsUiSuite.Slot.Scribe]: PerCampaignSettingsUiSuite.Models.GlobalBlank,
+    },
+    sampling: {
+      ...baseSettings.sampling,
+      [PerCampaignSettingsUiSuite.Slot.Director]: {
+        temperature: PerCampaignSettingsUiSuite.Sampling.GlobalDirectorTemp,
+        minP: null,
+      },
+      [PerCampaignSettingsUiSuite.Slot.Composer]: {
+        temperature: baseSettings.sampling.composer.temperature,
+        minP: PerCampaignSettingsUiSuite.Sampling.GlobalComposerMinP,
+      },
+    },
+    apiKey: { configured: true, source: PerCampaignSettingsUiSuite.ApiKeySource.Secrets },
+  };
+  const campaignsState = new Map([
+    [
+      PerCampaignSettingsUiSuite.CampaignId.One,
+      {
+        ...BrowserCampaign,
+        id: PerCampaignSettingsUiSuite.CampaignId.One,
+        models: {
+          ...baseSettings.models,
+          [PerCampaignSettingsUiSuite.Slot.Director]: PerCampaignSettingsUiSuite.Models.CampOneDirector,
+          [PerCampaignSettingsUiSuite.Slot.Composer]: PerCampaignSettingsUiSuite.Models.CampOneComposer,
+        },
+        sampling: {
+          ...baseSettings.sampling,
+          [PerCampaignSettingsUiSuite.Slot.Director]: {
+            temperature: PerCampaignSettingsUiSuite.Sampling.CampOneDirectorTemp,
+            minP: null,
+          },
+          [PerCampaignSettingsUiSuite.Slot.Composer]: {
+            temperature: baseSettings.sampling.composer.temperature,
+            minP: PerCampaignSettingsUiSuite.Sampling.CampOneComposerMinP,
+          },
+        },
+      },
+    ],
+    [
+      PerCampaignSettingsUiSuite.CampaignId.Two,
+      {
+        ...BrowserCampaign,
+        id: PerCampaignSettingsUiSuite.CampaignId.Two,
+        title: HarnessDefaults.SecondCampaignTitle,
+        models: {
+          ...baseSettings.models,
+          [PerCampaignSettingsUiSuite.Slot.Director]: PerCampaignSettingsUiSuite.Models.CampTwoDirector,
+          [PerCampaignSettingsUiSuite.Slot.Composer]: PerCampaignSettingsUiSuite.Models.CampTwoComposer,
+        },
+        sampling: {
+          ...baseSettings.sampling,
+          [PerCampaignSettingsUiSuite.Slot.Director]: {
+            temperature: PerCampaignSettingsUiSuite.Sampling.CampTwoDirectorTemp,
+            minP: null,
+          },
+          [PerCampaignSettingsUiSuite.Slot.Composer]: {
+            temperature: baseSettings.sampling.composer.temperature,
+            minP: PerCampaignSettingsUiSuite.Sampling.CampTwoComposerMinP,
+          },
+        },
+      },
+    ],
+  ]);
+
+  const harness = createBrowserHarness({
+    secondCampaign: true,
+    /**
+     * @param {object} request
+     * @returns {{status: number, body: object} | null}
+     */
+    routeOverride: (request) => {
+      if (request.method === PerCampaignSettingsUiSuite.Method.Get && request.path === PerCampaignSettingsUiSuite.Route.Campaigns) {
+        return {
+          status: PerCampaignSettingsUiSuite.Status.Ok,
+          body: buildPage([
+            campaignsState.get(PerCampaignSettingsUiSuite.CampaignId.One),
+            campaignsState.get(PerCampaignSettingsUiSuite.CampaignId.Two),
+          ]),
+        };
+      }
+      if (request.method === PerCampaignSettingsUiSuite.Method.Get && request.path === PerCampaignSettingsUiSuite.Route.Settings) {
+        return { status: PerCampaignSettingsUiSuite.Status.Ok, body: globalSettings };
+      }
+      if (request.method === PerCampaignSettingsUiSuite.Method.Put && request.path === PerCampaignSettingsUiSuite.Route.Settings) {
+        const isKeyClear = request.body?.[PerCampaignSettingsUiSuite.FieldKey.OpenRouterApiKey] === null;
+        globalSettings = {
+          ...globalSettings,
+          ...request.body,
+          apiKey: isKeyClear
+            ? { configured: false, source: PerCampaignSettingsUiSuite.ApiKeySource.None }
+            : globalSettings.apiKey,
+          warnings: [],
+        };
+        return { status: PerCampaignSettingsUiSuite.Status.Ok, body: globalSettings };
+      }
+      if (request.method === PerCampaignSettingsUiSuite.Method.Patch && request.path === PerCampaignSettingsUiSuite.Route.CampaignOne) {
+        if (request.body?.models?.[PerCampaignSettingsUiSuite.Slot.Director] === PerCampaignSettingsUiSuite.Models.BlockedModel) {
+          return {
+            status: PerCampaignSettingsUiSuite.Status.BadRequest,
+            body: { error: PerCampaignSettingsUiSuite.Message.RefusedModel },
+          };
+        }
+        const existing = campaignsState.get(PerCampaignSettingsUiSuite.CampaignId.One);
+        const updated = {
+          ...existing,
+          ...request.body,
+        };
+        campaignsState.set(PerCampaignSettingsUiSuite.CampaignId.One, updated);
+        return {
+          status: PerCampaignSettingsUiSuite.Status.Ok,
+          body: {
+            ...updated,
+            warnings: [PerCampaignSettingsUiSuite.Message.CampaignOneWarning],
+          },
+        };
+      }
+      if (request.method === PerCampaignSettingsUiSuite.Method.Patch && request.path === PerCampaignSettingsUiSuite.Route.CampaignTwo) {
+        const existing = campaignsState.get(PerCampaignSettingsUiSuite.CampaignId.Two);
+        const updated = {
+          ...existing,
+          ...request.body,
+        };
+        campaignsState.set(PerCampaignSettingsUiSuite.CampaignId.Two, updated);
+        return {
+          status: PerCampaignSettingsUiSuite.Status.Ok,
+          body: { ...updated, warnings: [] },
+        };
+      }
+      return null;
+    },
+  });
+
+  return { globalSettings, campaignsState, harness };
+}
+
+describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', () => {
+  it('saves campaign models/sampling to PATCH, omits them from PUT /api/settings, strips warnings, and isolates campaigns', async () => {
+    const { campaignsState, harness } = createPerCampaignHarness();
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PerCampaignSettingsUiSuite.Selector.Drawer);
+    await findButton(drawerEl, PerCampaignSettingsUiSuite.Selector.SettingsTab).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    await settleApp();
+
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      PerCampaignSettingsUiSuite.Heading.Campaign,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ApplyDefaultsBtn).textContent,
+      PerCampaignSettingsUiSuite.ButtonLabel.UseDefaults,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).textContent,
+      PerCampaignSettingsUiSuite.ButtonLabel.GlobalEditor,
+    );
+    assert.notEqual(findButton(drawerEl, PerCampaignSettingsUiSuite.ButtonLabel.RefreshModels), undefined);
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.CampOneDirector,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector).value,
+      PerCampaignSettingsUiSuite.Sampling.CampOneDirectorTempText,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.MinPComposer).value,
+      PerCampaignSettingsUiSuite.Sampling.CampOneComposerMinPText,
+    );
+
+    const directorInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector);
+    directorInput.value = PerCampaignSettingsUiSuite.Models.CampOneEditedDirector;
+    await directorInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    const composerInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelComposer);
+    composerInput.value = PerCampaignSettingsUiSuite.Models.CampOneEditedComposer;
+    await composerInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    const tempInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector);
+    tempInput.value = PerCampaignSettingsUiSuite.Sampling.CampOneEditedTempText;
+    await tempInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    const minPInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.MinPComposer);
+    minPInput.value = PerCampaignSettingsUiSuite.Sampling.CampOneEditedMinPText;
+    await minPInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    const pubOddsInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.PublicOddsInput);
+    pubOddsInput.value = PerCampaignSettingsUiSuite.Count.PublicOddsEditedText;
+    await pubOddsInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).dispatchEvent(PerCampaignSettingsUiSuite.Event.Submit);
+
+    const patchRequests = harness.requests.filter(
+      (request) => request.method === PerCampaignSettingsUiSuite.Method.Patch && request.path === PerCampaignSettingsUiSuite.Route.CampaignOne,
+    );
+    const putRequests = harness.requests.filter(
+      (request) => request.method === PerCampaignSettingsUiSuite.Method.Put && request.path === PerCampaignSettingsUiSuite.Route.Settings,
+    );
+    assert.equal(patchRequests.length, PerCampaignSettingsUiSuite.Count.One);
+    assert.equal(putRequests.length, PerCampaignSettingsUiSuite.Count.One);
+
+    const patchBody = patchRequests[PerCampaignSettingsUiSuite.Count.Zero].body;
+    assert.equal(patchBody.models[PerCampaignSettingsUiSuite.Slot.Director], PerCampaignSettingsUiSuite.Models.CampOneEditedDirector);
+    assert.equal(patchBody.models[PerCampaignSettingsUiSuite.Slot.Composer], PerCampaignSettingsUiSuite.Models.CampOneEditedComposer);
+    assert.equal(patchBody.sampling[PerCampaignSettingsUiSuite.Slot.Director].temperature, PerCampaignSettingsUiSuite.Sampling.CampOneEditedTemp);
+    assert.equal(patchBody.sampling[PerCampaignSettingsUiSuite.Slot.Composer].minP, PerCampaignSettingsUiSuite.Sampling.CampOneEditedMinP);
+
+    const putBody = putRequests[PerCampaignSettingsUiSuite.Count.Zero].body;
+    assert.equal(Object.hasOwn(putBody, PerCampaignSettingsUiSuite.FieldKey.Models), false);
+    assert.equal(Object.hasOwn(putBody, PerCampaignSettingsUiSuite.FieldKey.Sampling), false);
+    assert.equal(putBody[PerCampaignSettingsUiSuite.FieldKey.PublicOdds], PerCampaignSettingsUiSuite.Count.PublicOddsEdited);
+
+    assert.deepEqual(
+      listAlertTexts(drawerEl, PerCampaignSettingsUiSuite.Selector.WarningAlert),
+      [PerCampaignSettingsUiSuite.Message.CampaignOneWarning],
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.CampOneEditedDirector,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector).value,
+      PerCampaignSettingsUiSuite.Sampling.CampOneEditedTempText,
+    );
+    assert.equal(
+      Object.hasOwn(campaignsState.get(PerCampaignSettingsUiSuite.CampaignId.One), PerCampaignSettingsUiSuite.FieldKey.Warnings),
+      false,
+    );
+
+    const campaignSelect = harness.shell.querySelector(PerCampaignSettingsUiSuite.Selector.CampaignSelect);
+    campaignSelect.value = PerCampaignSettingsUiSuite.CampaignId.Two;
+    await campaignSelect.dispatchEvent(PerCampaignSettingsUiSuite.Event.Change);
+    await waitUntil(
+      () => drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value === PerCampaignSettingsUiSuite.Models.CampTwoDirector,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelComposer).value,
+      PerCampaignSettingsUiSuite.Models.CampTwoComposer,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector).value,
+      PerCampaignSettingsUiSuite.Sampling.CampTwoDirectorTempText,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.MinPComposer).value,
+      PerCampaignSettingsUiSuite.Sampling.CampTwoComposerMinPText,
+    );
+
+    campaignSelect.value = PerCampaignSettingsUiSuite.CampaignId.One;
+    await campaignSelect.dispatchEvent(PerCampaignSettingsUiSuite.Event.Change);
+    await waitUntil(
+      () => drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value === PerCampaignSettingsUiSuite.Models.CampOneEditedDirector,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector).value,
+      PerCampaignSettingsUiSuite.Sampling.CampOneEditedTempText,
+    );
+  });
+
+  it('edits global defaults in Global default editor without touching campaign A, and Use defaults reads updated globals without auto-saving', async () => {
+    const { harness } = createPerCampaignHarness();
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PerCampaignSettingsUiSuite.Selector.Drawer);
+    await findButton(drawerEl, PerCampaignSettingsUiSuite.Selector.SettingsTab).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    await settleApp();
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      PerCampaignSettingsUiSuite.Heading.GlobalEditor,
+    );
+    assert.equal(drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.PublicOddsInput), null);
+    assert.equal(drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ApiKeyInput), null);
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.SaveBtn).textContent,
+      PerCampaignSettingsUiSuite.ButtonLabel.SaveGlobal,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.GlobalDirector,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector).value,
+      String(PerCampaignSettingsUiSuite.Sampling.GlobalDirectorTemp),
+    );
+
+    const globalDirectorInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector);
+    globalDirectorInput.value = PerCampaignSettingsUiSuite.Models.GlobalEditedDirector;
+    await globalDirectorInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    const globalComposerInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelComposer);
+    globalComposerInput.value = PerCampaignSettingsUiSuite.Models.GlobalEditedComposer;
+    await globalComposerInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    const globalTempInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector);
+    globalTempInput.value = PerCampaignSettingsUiSuite.Sampling.GlobalEditedDirectorTempText;
+    await globalTempInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    const globalMinPInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.MinPComposer);
+    globalMinPInput.value = PerCampaignSettingsUiSuite.Sampling.GlobalEditedComposerMinPText;
+    await globalMinPInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).dispatchEvent(PerCampaignSettingsUiSuite.Event.Submit);
+
+    const patchAfterGlobalSave = harness.requests.filter((request) => request.method === PerCampaignSettingsUiSuite.Method.Patch);
+    const putAfterGlobalSave = harness.requests.filter((request) => request.method === PerCampaignSettingsUiSuite.Method.Put);
+    assert.equal(patchAfterGlobalSave.length, PerCampaignSettingsUiSuite.Count.Zero);
+    assert.equal(putAfterGlobalSave.length, PerCampaignSettingsUiSuite.Count.One);
+    assert.equal(
+      putAfterGlobalSave[PerCampaignSettingsUiSuite.Count.Zero].body.models[PerCampaignSettingsUiSuite.Slot.Director],
+      PerCampaignSettingsUiSuite.Models.GlobalEditedDirector,
+    );
+    assert.equal(
+      putAfterGlobalSave[PerCampaignSettingsUiSuite.Count.Zero].body.sampling[PerCampaignSettingsUiSuite.Slot.Director].temperature,
+      PerCampaignSettingsUiSuite.Sampling.GlobalEditedDirectorTemp,
+    );
+    assert.deepEqual(
+      listAlertTexts(drawerEl, PerCampaignSettingsUiSuite.Selector.SuccessAlert),
+      [PerCampaignSettingsUiSuite.Message.GlobalSaved],
+    );
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.BackToCampaignBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      PerCampaignSettingsUiSuite.Heading.Campaign,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.CampOneDirector,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector).value,
+      PerCampaignSettingsUiSuite.Sampling.CampOneDirectorTempText,
+    );
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ApplyDefaultsBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.GlobalEditedDirector,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelComposer).value,
+      PerCampaignSettingsUiSuite.Models.GlobalEditedComposer,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelScribe).value,
+      PerCampaignSettingsUiSuite.Models.CatalogDefault,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector).value,
+      PerCampaignSettingsUiSuite.Sampling.GlobalEditedDirectorTempText,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.MinPComposer).value,
+      PerCampaignSettingsUiSuite.Sampling.GlobalEditedComposerMinPText,
+    );
+    assert.equal(
+      harness.requests.filter((request) => request.method === PerCampaignSettingsUiSuite.Method.Patch).length,
+      PerCampaignSettingsUiSuite.Count.Zero,
+    );
+  });
+
+  it('supports Use catalog defaults, rejects invalid sampling, and discards unsaved global draft on Cancel in Global default editor', async () => {
+    const { harness } = createPerCampaignHarness();
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PerCampaignSettingsUiSuite.Selector.Drawer);
+    await findButton(drawerEl, PerCampaignSettingsUiSuite.Selector.SettingsTab).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    await settleApp();
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    const applyCatalogBtn = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ApplyDefaultsBtn);
+    assert.equal(applyCatalogBtn.textContent, PerCampaignSettingsUiSuite.ButtonLabel.UseCatalogDefaults);
+    await applyCatalogBtn.dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.CatalogDefault,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector).value,
+      PerCampaignSettingsUiSuite.Sampling.BuiltInDirectorTempText,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.MinPComposer).value,
+      PerCampaignSettingsUiSuite.Sampling.BuiltInComposerMinPText,
+    );
+
+    const badTempInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector);
+    badTempInput.value = PerCampaignSettingsUiSuite.Sampling.InvalidTemp;
+    await badTempInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).dispatchEvent(PerCampaignSettingsUiSuite.Event.Submit);
+    assert.equal(
+      harness.requests.filter((request) => request.method === PerCampaignSettingsUiSuite.Method.Put).length,
+      PerCampaignSettingsUiSuite.Count.Zero,
+    );
+    assert.equal(
+      listAlertTexts(drawerEl, PerCampaignSettingsUiSuite.Selector.DangerAlert).length,
+      PerCampaignSettingsUiSuite.Count.One,
+    );
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.CancelBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      PerCampaignSettingsUiSuite.Heading.Campaign,
+    );
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.GlobalDirector,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.TempDirector).value,
+      String(PerCampaignSettingsUiSuite.Sampling.GlobalDirectorTemp),
+    );
+  });
+
+  it('preserves campaign draft and warnings on Clear saved key, and resets editingGlobalDefaults on drawer close/reopen and campaign switch without wiping warnings', async () => {
+    const { harness } = createPerCampaignHarness();
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PerCampaignSettingsUiSuite.Selector.Drawer);
+    await findButton(drawerEl, PerCampaignSettingsUiSuite.Selector.SettingsTab).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    await settleApp();
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).dispatchEvent(PerCampaignSettingsUiSuite.Event.Submit);
+    assert.deepEqual(
+      listAlertTexts(drawerEl, PerCampaignSettingsUiSuite.Selector.WarningAlert),
+      [PerCampaignSettingsUiSuite.Message.CampaignOneWarning],
+    );
+
+    const unsavedDirector = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector);
+    unsavedDirector.value = PerCampaignSettingsUiSuite.Models.CampOneUnsavedDirector;
+    await unsavedDirector.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+
+    await findButton(drawerEl, PerCampaignSettingsUiSuite.ButtonLabel.ClearSavedKey).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    assert.deepEqual(
+      listAlertTexts(drawerEl, PerCampaignSettingsUiSuite.Selector.SuccessAlert),
+      [PerCampaignSettingsUiSuite.Message.KeyCleared],
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.CampOneUnsavedDirector,
+    );
+    assert.deepEqual(
+      listAlertTexts(drawerEl, PerCampaignSettingsUiSuite.Selector.WarningAlert),
+      [PerCampaignSettingsUiSuite.Message.CampaignOneWarning],
+    );
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      PerCampaignSettingsUiSuite.Heading.GlobalEditor,
+    );
+
+    const toggleButton = harness.shell.querySelector(PerCampaignSettingsUiSuite.Selector.ToggleBtn);
+    await toggleButton.dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    await toggleButton.dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      PerCampaignSettingsUiSuite.Heading.Campaign,
+    );
+    assert.deepEqual(
+      listAlertTexts(drawerEl, PerCampaignSettingsUiSuite.Selector.WarningAlert),
+      [PerCampaignSettingsUiSuite.Message.CampaignOneWarning],
+    );
+
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    const campaignSelect = harness.shell.querySelector(PerCampaignSettingsUiSuite.Selector.CampaignSelect);
+    campaignSelect.value = PerCampaignSettingsUiSuite.CampaignId.Two;
+    await campaignSelect.dispatchEvent(PerCampaignSettingsUiSuite.Event.Change);
+    await waitUntil(
+      () => drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent === PerCampaignSettingsUiSuite.Heading.Campaign,
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.CampTwoDirector,
+    );
+    assert.deepEqual(
+      listAlertTexts(drawerEl, PerCampaignSettingsUiSuite.Selector.WarningAlert),
+      [PerCampaignSettingsUiSuite.Message.CampaignOneWarning],
+    );
+  });
+
+  it('aborts PUT /api/settings on PATCH 400 model refusal, falls back cleanly on legacy fixture campaigns, preserves FocusKeeper focus, and keeps no-campaign mode intact', async () => {
+    const { campaignsState, harness } = createPerCampaignHarness();
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(PerCampaignSettingsUiSuite.Selector.Drawer);
+    await findButton(drawerEl, PerCampaignSettingsUiSuite.Selector.SettingsTab).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    await settleApp();
+
+    const blockedInput = drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector);
+    blockedInput.value = PerCampaignSettingsUiSuite.Models.BlockedModel;
+    await blockedInput.dispatchEvent(PerCampaignSettingsUiSuite.Event.Input);
+    await drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).dispatchEvent(PerCampaignSettingsUiSuite.Event.Submit);
+
+    assert.equal(
+      harness.requests.filter((request) => request.method === PerCampaignSettingsUiSuite.Method.Patch).length,
+      PerCampaignSettingsUiSuite.Count.One,
+    );
+    assert.equal(
+      harness.requests.filter((request) => request.method === PerCampaignSettingsUiSuite.Method.Put).length,
+      PerCampaignSettingsUiSuite.Count.Zero,
+    );
+    assert.deepEqual(
+      listAlertTexts(drawerEl, PerCampaignSettingsUiSuite.Selector.DangerAlert),
+      [PerCampaignSettingsUiSuite.Message.RefusedModel],
+    );
+    assert.equal(
+      drawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      PerCampaignSettingsUiSuite.Models.BlockedModel,
+    );
+    assert.equal(
+      campaignsState.get(PerCampaignSettingsUiSuite.CampaignId.One).models[PerCampaignSettingsUiSuite.Slot.Director],
+      PerCampaignSettingsUiSuite.Models.CampOneDirector,
+    );
+
+    const { drawer: legacyDrawer, drawerEl: legacyDrawerEl, documentRef: legacyDoc } = createDrawerHarness();
+    legacyDrawer.setCampaign({
+      id: PerCampaignSettingsUiSuite.CampaignId.Legacy,
+      title: PerCampaignSettingsUiSuite.CampaignTitle.Legacy,
+      sceneState: { ...BrowserCampaign.sceneState, day: PerCampaignSettingsUiSuite.Count.DefaultDay },
+    });
+    assert.equal(
+      legacyDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      PerCampaignSettingsUiSuite.Heading.Campaign,
+    );
+    assert.equal(
+      legacyDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ModelDirector).value,
+      buildBrowserSettings().models[PerCampaignSettingsUiSuite.Slot.Director],
+    );
+
+    const catalogUpdates = [
+      /**
+       * @returns {void}
+       */
+      () => legacyDrawer.setModelCatalogLoading(true),
+      /**
+       * @returns {void}
+       */
+      () => legacyDrawer.setModelCatalog(buildCatalog(PerCampaignSettingsUiSuite.Count.CatalogSize)),
+      /**
+       * @returns {void}
+       */
+      () => legacyDrawer.setModelCatalogError(PerCampaignSettingsUiSuite.Message.CatalogDown),
+    ];
+    const campaignSelectors = [
+      PerCampaignSettingsUiSuite.Selector.ModelDirector,
+      PerCampaignSettingsUiSuite.Selector.TempDirector,
+      PerCampaignSettingsUiSuite.Selector.MinPComposer,
+      PerCampaignSettingsUiSuite.Selector.ApplyDefaultsBtn,
+      PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn,
+    ];
+    for (const applyUpdate of catalogUpdates) {
+      for (const selector of campaignSelectors) {
+        const beforeElement = legacyDrawerEl.querySelector(selector);
+        beforeElement.focus();
+        applyUpdate();
+        const restoredElement = legacyDrawerEl.querySelector(selector);
+        assert.notEqual(restoredElement, beforeElement, selector);
+        assert.equal(legacyDoc.activeElement, restoredElement, selector);
+      }
+    }
+
+    await legacyDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    for (const applyUpdate of catalogUpdates) {
+      const backBefore = legacyDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.BackToCampaignBtn);
+      backBefore.focus();
+      applyUpdate();
+      const backAfter = legacyDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.BackToCampaignBtn);
+      assert.notEqual(backAfter, backBefore);
+      assert.equal(legacyDoc.activeElement, backAfter);
+    }
+
+    const noCampaignHarness = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === PerCampaignSettingsUiSuite.Method.Get && request.path === PerCampaignSettingsUiSuite.Route.Campaigns) {
+          return { status: PerCampaignSettingsUiSuite.Status.Ok, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+    await noCampaignHarness.app.init();
+    const noCampDrawerEl = noCampaignHarness.shell.querySelector(PerCampaignSettingsUiSuite.Selector.Drawer);
+    await findButton(noCampDrawerEl, PerCampaignSettingsUiSuite.Selector.SettingsTab).dispatchEvent(PerCampaignSettingsUiSuite.Event.Click);
+    await settleApp();
+
+    assert.equal(
+      noCampDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.HeadingThree).textContent,
+      PerCampaignSettingsUiSuite.Heading.NoCampaign,
+    );
+    assert.equal(
+      noCampDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ApplyDefaultsBtn).textContent,
+      PerCampaignSettingsUiSuite.ButtonLabel.ApplySuggestedDefaults,
+    );
+    assert.equal(noCampDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.GlobalEditorBtn), null);
+    assert.notEqual(noCampDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.PublicOddsInput), null);
+    assert.notEqual(noCampDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.ApiKeyInput), null);
+
+    await noCampDrawerEl.querySelector(PerCampaignSettingsUiSuite.Selector.Form).dispatchEvent(PerCampaignSettingsUiSuite.Event.Submit);
+    const noCampPutRequests = noCampaignHarness.requests.filter(
+      (request) => request.method === PerCampaignSettingsUiSuite.Method.Put && request.path === PerCampaignSettingsUiSuite.Route.Settings,
+    );
+    assert.equal(noCampPutRequests.length, PerCampaignSettingsUiSuite.Count.One);
+    assert.equal(
+      Object.hasOwn(noCampPutRequests[PerCampaignSettingsUiSuite.Count.Zero].body, PerCampaignSettingsUiSuite.FieldKey.Models),
+      true,
+    );
+    assert.equal(
+      Object.hasOwn(noCampPutRequests[PerCampaignSettingsUiSuite.Count.Zero].body, PerCampaignSettingsUiSuite.FieldKey.Sampling),
+      true,
+    );
+    assert.deepEqual(
+      listAlertTexts(noCampDrawerEl, PerCampaignSettingsUiSuite.Selector.SuccessAlert),
+      [PerCampaignSettingsUiSuite.Message.SettingsSaved],
     );
   });
 });

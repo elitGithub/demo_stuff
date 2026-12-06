@@ -264,48 +264,107 @@ export class HistoryWindow {
   }
 
   /**
-   * @param {{turns: readonly object[], maxTurns: number, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includeSceneHeaders?: boolean, awayBeatMode?: string, wrapAssistantNarration?: boolean}} [options]
-   * @returns {Readonly<{messages: ReadonlyArray<Readonly<{role: string, content: string}>>, tokens: number, turnCount: number}>}
+   * @param {string} body
+   * @returns {string}
+   */
+  static #wrapNarration(body) {
+    const settings = HistoryWindow.Settings;
+    return `<${settings.NarrationTag}>${settings.LineSeparator}${body}${settings.LineSeparator}</${settings.NarrationTag}>`;
+  }
+
+  /**
+   * @param {{turns: readonly object[], maxTurns: number, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includeSceneHeaders?: boolean, awayBeatMode?: string, wrapAssistantNarration?: boolean, onlyNarratorAssistant?: boolean, wrapAllAssistantBeats?: boolean}} [options]
+   * @returns {Readonly<{messages: readonly Readonly<{role: string, content: string}>[], tokens: number, turnCount: number}>}
    * @throws {TypeError | RangeError}
    */
   static buildMessages(options = {}) {
     const { turns, maxTurns, budget, usedTokens, includeSceneHeaders, awayBeatMode } =
       HistoryWindow.#readOptions(options);
-    const { wrapAssistantNarration = true } = options;
+    const {
+      wrapAssistantNarration = true,
+      onlyNarratorAssistant = false,
+      wrapAllAssistantBeats = false,
+    } = options;
     if (typeof wrapAssistantNarration !== 'boolean') {
       throw new TypeError('wrapAssistantNarration must be a boolean.');
+    }
+    if (typeof onlyNarratorAssistant !== 'boolean') {
+      throw new TypeError('onlyNarratorAssistant must be a boolean.');
+    }
+    if (typeof wrapAllAssistantBeats !== 'boolean') {
+      throw new TypeError('wrapAllAssistantBeats must be a boolean.');
     }
 
     const settings = HistoryWindow.Settings;
     const renderedTurns = [];
     for (const turn of HistoryWindow.#collectTurns(turns, awayBeatMode, true)) {
-      const isAssistantTurn = turn.role === TurnRole.Assistant;
-      const renderedBeats = [];
+      if (turn.role === TurnRole.User) {
+        const renderedBeats = [];
+        for (const beat of turn.beats) {
+          if (beat.text.trim().length > 0) {
+            renderedBeats.push(SpeakerLabel.line(beat, turn.role, false));
+          }
+        }
+        if (renderedBeats.length > 0) {
+          renderedTurns.push({
+            items: [{ role: TurnRole.User, content: renderedBeats.join(settings.LineSeparator) }],
+            sceneNumber: turn.sceneNumber,
+            sceneStateAfter: turn.sceneStateAfter,
+          });
+        }
+        continue;
+      }
+
+      const turnItems = [];
+      const rawParts = [];
       for (const beat of turn.beats) {
-        if (isAssistantTurn && beat.speakerType === SpeakerType.Narrator) {
+        let isNarrationBeat = false;
+        let beatText = settings.EmptyText;
+        if (beat.speakerType === SpeakerType.Narrator) {
           const trimmedText = beat.text.trim();
           const narrationTags = TagReader.read(trimmedText, settings.NarrationTag);
-          const body = narrationTags.length === 1 &&
+          beatText = narrationTags.length === 1 &&
             TagReader.outside(trimmedText, [settings.NarrationTag]).length === 0
             ? narrationTags[0].body.trim()
             : trimmedText;
-          if (body.length > 0) {
-            renderedBeats.push(
-              wrapAssistantNarration
-                ? `<${settings.NarrationTag}>${settings.LineSeparator}${body}${settings.LineSeparator}</${settings.NarrationTag}>`
-                : body,
-            );
-          }
+          isNarrationBeat = true;
         } else if (beat.text.trim().length > 0) {
-          renderedBeats.push(SpeakerLabel.line(beat, turn.role, false));
+          beatText = SpeakerLabel.line(beat, turn.role, false);
+        }
+        if (beatText.length === 0) {
+          continue;
+        }
+        if (onlyNarratorAssistant) {
+          if (isNarrationBeat) {
+            turnItems.push({
+              role: TurnRole.Assistant,
+              content: wrapAssistantNarration ? HistoryWindow.#wrapNarration(beatText) : beatText,
+            });
+          } else {
+            turnItems.push({ role: TurnRole.User, content: beatText });
+          }
+        } else if (wrapAllAssistantBeats && wrapAssistantNarration) {
+          rawParts.push(beatText);
+        } else {
+          rawParts.push(
+            isNarrationBeat && wrapAssistantNarration ? HistoryWindow.#wrapNarration(beatText) : beatText,
+          );
         }
       }
-      if (renderedBeats.length > 0) {
+      if (!onlyNarratorAssistant && rawParts.length > 0) {
+        const joined = rawParts.join(settings.ParagraphSeparator);
+        turnItems.push({
+          role: TurnRole.Assistant,
+          content: wrapAllAssistantBeats && wrapAssistantNarration
+            ? HistoryWindow.#wrapNarration(joined)
+            : joined,
+        });
+      }
+      if (turnItems.length > 0) {
         renderedTurns.push({
-          role: turn.role,
+          items: turnItems,
           sceneNumber: turn.sceneNumber,
           sceneStateAfter: turn.sceneStateAfter,
-          content: renderedBeats.join(isAssistantTurn ? settings.ParagraphSeparator : settings.LineSeparator),
         });
       }
     }
@@ -320,22 +379,25 @@ export class HistoryWindow {
       const mergedMessages = [];
       const sliceItems = candidateTurns.slice(startIndex);
       for (let sliceIndex = 0; sliceIndex < sliceItems.length; sliceIndex += 1) {
-        const item = sliceItems[sliceIndex];
-        let content = item.content;
-        if (includeSceneHeaders && Number.isInteger(item.sceneNumber) && item.sceneNumber !== lastSceneNumber) {
-          const headerLine = HistoryWindow.#formatSceneHeader(item.sceneNumber, item.sceneStateAfter);
-          lastSceneNumber = item.sceneNumber;
-          if (sliceIndex === 0 && item.role === TurnRole.Assistant) {
-            leadingHeader = headerLine;
-          } else {
-            content = headerLine + settings.LineSeparator + content;
+        const turnEntry = sliceItems[sliceIndex];
+        for (let subIndex = 0; subIndex < turnEntry.items.length; subIndex += 1) {
+          const subItem = turnEntry.items[subIndex];
+          let content = subItem.content;
+          if (subIndex === 0 && includeSceneHeaders && Number.isInteger(turnEntry.sceneNumber) && turnEntry.sceneNumber !== lastSceneNumber) {
+            const headerLine = HistoryWindow.#formatSceneHeader(turnEntry.sceneNumber, turnEntry.sceneStateAfter);
+            lastSceneNumber = turnEntry.sceneNumber;
+            if (sliceIndex === 0 && subIndex === 0 && subItem.role === TurnRole.Assistant) {
+              leadingHeader = headerLine;
+            } else {
+              content = headerLine + settings.LineSeparator + content;
+            }
           }
-        }
-        const lastMessage = mergedMessages[mergedMessages.length - 1];
-        if (lastMessage !== undefined && lastMessage.role === item.role) {
-          lastMessage.content += settings.ParagraphSeparator + content;
-        } else {
-          mergedMessages.push({ role: item.role, content });
+          const lastMessage = mergedMessages[mergedMessages.length - 1];
+          if (lastMessage !== undefined && lastMessage.role === subItem.role) {
+            lastMessage.content += settings.ParagraphSeparator + content;
+          } else {
+            mergedMessages.push({ role: subItem.role, content });
+          }
         }
       }
       if (mergedMessages[0].role === TurnRole.Assistant) {

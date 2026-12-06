@@ -794,6 +794,7 @@ export class TurnEngine {
         includeSceneHeaders: false,
         awayBeatMode,
         wrapAssistantNarration: true,
+        onlyNarratorAssistant: true,
       });
       return {
         glossaryText,
@@ -1410,6 +1411,7 @@ export class TurnEngine {
           usedTokens: TurnEngine.#estimateMessagesTokens(narratorBudget, withGlossaryMessages),
           includeSceneHeaders: profile.crossSceneNarratorHistory,
           wrapAssistantNarration: true,
+          wrapAllAssistantBeats: true,
         });
 
         narratorPayload = {

@@ -4329,10 +4329,10 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectorRuleElevenPrefixAny: '\n11. ',
     DirectorPerceptionBanRowan: 'Player agency boundary: Never direct the Narrator to write Rowan (the player character)\'s words, actions, choices, reactions, or thoughts, and never frame <situation>, <encounter>, or <narrator> through Rowan (the player character)\'s gaze or perception (never write "Rowan (the player character) notices/observes/spots" or "caught Rowan (the player character)\'s eye"). Describe only what exists in the environment and what NPCs do or say; treat the player\'s contribution as established canon without repeating or rephrasing it, and leave the next player choice open.',
     DirectorPerceptionBanFallback: 'Player agency boundary: Never direct the Narrator to write the player character\'s words, actions, choices, reactions, or thoughts, and never frame <situation>, <encounter>, or <narrator> through the player character\'s gaze or perception (never write "the player character notices/observes/spots" or "caught the player character\'s eye"). Describe only what exists in the environment and what NPCs do or say; treat the player\'s contribution as established canon without repeating or rephrasing it, and leave the next player choice open.',
-    DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concrete <narrator> directive naming how active NPCs verbally and physically engage with the scene (what they say, ask, or push on—never finished prose). NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+    DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1-2 sentence <narrator> action/beat brief naming what active NPCs want, do, or press on plus key environmental beats—NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
     DirectorSituationTemplate: '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
-    DirectorNarratorTemplateSolo: '<narrator>{brief instructions for the Narrator: what active NPCs say, ask, or do to engage the player, plus key environmental beats; NPC and world beats only, never the player character\'s choices or actions; not finished prose}</narrator>',
-    DirectorNarratorTemplateEnsemble: '<narrator>{brief instructions for the Narrator: scene grounding, arrivals, and what walk-ons or non-cast NPCs say or do to engage the scene; NPC and world beats only, never the player character\'s choices or actions; never direct named cast dialogue here; not finished prose}</narrator>',
+    DirectorNarratorTemplateSolo: '<narrator>{concise 1-2 sentence action/beat brief for the Narrator: what active NPCs want, do, or press on plus key environmental beats; NPC and world beats only, never the player character\'s choices or actions; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    DirectorNarratorTemplateEnsemble: '<narrator>{concise 1-2 sentence beat brief whenever ambience, setting details, location transitions, arrivals, or walk-on actions enrich the turn (leave empty only on tight rapid 1-on-1 exchanges); NPC and world beats only, never the player character\'s choices or actions; never direct named cast dialogue here; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     OldNarratorTemplateFragment: 'about environment and NPCs only',
     HardBoundaryPrefix: 'HARD BOUNDARY',
     OldRestateFragment: 'Only restate',
@@ -5084,5 +5084,124 @@ describe('Solo TurnEngine per-slot sampling forwarding', () => {
     assert.equal(secondCalls[suite.DirectorIndex].payload.min_p, suite.SecondCase.director.minP);
     assert.equal(secondCalls[suite.ComposerIndex].payload.temperature, suite.ZeroValue);
     assert.equal(Object.hasOwn(secondCalls[suite.ComposerIndex].payload, suite.MinPKey), false);
+  });
+});
+
+describe('Solo Narrator history wrapping and Director place-native guard', () => {
+  const SOLO_GUARD_SUITE = Object.freeze({
+    PlaceNativeRuleFragment: 'When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place',
+    NoExternalArrivalFragment: 'Otherwise, do not invent unprompted external arrivals.',
+    NoQuotesFragment: 'NEVER write quoted dialogue ("...") or finished prose',
+    ImportedNarratorText: 'Morning light slants across the flagstones.',
+    ImportedCharText: 'You woke up early today.',
+    ImportedCharSpeaker: 'Lyra',
+    ImportedCharLine: 'Lyra: You woke up early today.',
+    UserTurnText: 'Rowan steps toward the doorway.',
+    DirectorReply: [
+      `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+      `<situation>${Fixture.SituationBridgeFour}</situation>`,
+      Fixture.InputPlayerTag,
+      Fixture.EncounterNoTag,
+      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+      `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+    ].join(Fixture.LineSeparator),
+    NoDraws: Object.freeze([]),
+    SceneOne: 1,
+    CallCount: 2,
+    DirectorIndex: 0,
+    ComposerIndex: 1,
+    SystemIndex: 0,
+    OneCount: 1,
+    ZeroCount: 0,
+    NestedNarration: '<narration>\n<narration>',
+  });
+
+  it('includes place-native npc_add allowance and no-quotes guard in Solo Director.planTurn', async () => {
+    const suite = SOLO_GUARD_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: suite.DirectorReply }],
+        soloWorld.store,
+      );
+      await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: soloWorld.campaign,
+        player: soloWorld.player,
+        client,
+      }));
+      const systemPrompt = calls[suite.DirectorIndex].payload.messages[suite.SystemIndex].content;
+      assert.equal(systemPrompt.includes(suite.PlaceNativeRuleFragment), true);
+      assert.equal(systemPrompt.includes(suite.NoExternalArrivalFragment), true);
+      assert.equal(systemPrompt.includes(suite.NoQuotesFragment), true);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
+  it('wraps imported opening Character beats inside a single <narration> tag for Solo Narrator via wrapAllAssistantBeats', async () => {
+    const suite = SOLO_GUARD_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      soloWorld.store.importTurns(soloWorld.campaign.id, [
+        {
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: suite.ImportedCharText,
+          sceneNumber: suite.SceneOne,
+          witnessIds: [soloWorld.player.id],
+          beats: [
+            {
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: Fixture.SpeakerNarrator,
+              text: suite.ImportedNarratorText,
+            },
+            {
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: suite.ImportedCharSpeaker,
+              text: suite.ImportedCharText,
+            },
+          ],
+        },
+      ]);
+
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: suite.DirectorReply }, buildNarrationStream(Fixture.NarrationFour)],
+        soloWorld.store,
+      );
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        random: RandomSequence.of(suite.NoDraws),
+        modelCatalog: createCatalogStub(),
+      });
+      await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: suite.UserTurnText,
+      });
+
+      assert.equal(calls.length, suite.CallCount);
+      const narratorMessages = calls[suite.ComposerIndex].payload.messages;
+      NarratorMessageShape.assertAlternates(narratorMessages);
+      const historyMessages = NarratorMessageShape.history(narratorMessages);
+      const assistantHistory = historyMessages.find((entry) => entry.role === TurnRole.Assistant);
+      assert.ok(assistantHistory);
+      assert.equal(assistantHistory.content.includes(suite.ImportedNarratorText), true);
+      assert.equal(assistantHistory.content.includes(suite.ImportedCharLine), true);
+      assert.equal(assistantHistory.content.includes(suite.NestedNarration), false);
+      assert.equal(
+        TagReader.read(assistantHistory.content, Narrator.Settings.Tag.Narration).length,
+        suite.OneCount,
+      );
+      assert.equal(
+        TagReader.outside(assistantHistory.content, [Narrator.Settings.Tag.Narration]).trim().length,
+        suite.ZeroCount,
+      );
+    } finally {
+      soloWorld.store.close();
+    }
   });
 });

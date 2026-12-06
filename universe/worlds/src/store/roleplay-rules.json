@@ -1,7 +1,7 @@
 {
   "timeRollOdds": 4,
   "rules": [
-    { "id": "D1", "title": "No unrolled events", "stages": ["director"], "style": null, "text": "Bring in no new event either (noises, omens, alarms, quakes, flickering lights, messages, attacks) unless the encounter roll triggered or the player brought it in." },
+    { "id": "D1", "title": "No unrolled events", "stages": ["director"], "style": null, "text": "Bring in no unrolled external event (alarms, quakes, ambushes, flickering lights, surprise messages, attacks) unless the encounter roll triggered or the player brought it in; people who naturally belong to the current place (such as a shopkeeper, barkeep, or slaver) may be present." },
     { "id": "D2", "title": "Every turn moves", "stages": ["director"], "style": null, "text": "Every turn moves something: a choice, a reaction, a reveal, a small change. If the scene is stuck in the same exchange, direct a beat that breaks it." },
     { "id": "D3", "title": "Do not rush", "stages": ["director"], "style": null, "text": "Change scene or skip time only when the input gives a clear reason. Let conversations and emotional moments finish." },
     { "id": "D4", "title": "Do not drag", "stages": ["director"], "style": null, "text": "Once an event, outing or intimate sequence has concluded, move on instead of restarting or padding it." },

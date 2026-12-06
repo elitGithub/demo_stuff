@@ -24,6 +24,7 @@ const Suite = Object.freeze({
     'K1', 'K2', 'V1', 'I1', 'I2', 'X1',
   ]),
   Texts: Object.freeze({
+    D1: 'Bring in no unrolled external event (alarms, quakes, ambushes, flickering lights, surprise messages, attacks) unless the encounter roll triggered or the player brought it in; people who naturally belong to the current place (such as a shopkeeper, barkeep, or slaver) may be present.',
     D7: "The plot comes from the characters' and the player's choices, the people present, rolled encounters and the campaign's hooks: no single path the player must take, no stock events (a jealousy scene, nursing someone, accidental contact) as filler.",
     C3: 'Take initiative from your own goals: raise topics, make plans, test people, act, so the player has something to answer, without deciding anything for the player.',
     D9: 'When the scene goes quiet or circles, push: a present NPC acts on their wants, or an unused hook comes in as conflict. Leave the player free to answer.',

@@ -3285,14 +3285,14 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
       const turnOneAssistant = store.listTurns(campaign.id).items.find((turn) => turn.seq === AT_SUITE.SeqTwo);
       const lizeBeat = turnOneAssistant.beats.find((beat) => beat.speakerName === fixture.lize.name);
       const assistantHistoryMessage = historyMessages.find((message) => message.role === TurnRole.Assistant);
+      assert.equal(assistantHistoryMessage.content.includes(lizeBeat.text), false);
       assert.equal(
-        TagReader.outside(assistantHistoryMessage.content, [Narrator.Settings.Tag.Narration])
-          .includes(HistoryMessageText.speakerLine(lizeBeat.speakerName, lizeBeat.text)),
-        true,
+        TagReader.outside(assistantHistoryMessage.content, [Narrator.Settings.Tag.Narration]).trim().length,
+        AT_SUITE.IndexZero,
       );
+      assert.equal(assistantHistoryMessage.content.includes(AT_SUITE.NarratorSettle), true);
       assert.equal(
-        TagReader.read(assistantHistoryMessage.content, Narrator.Settings.Tag.Narration)
-          .every((tag) => !tag.body.includes(lizeBeat.text)),
+        turnTwoNarratorFinalUser.includes(HistoryMessageText.speakerLine(lizeBeat.speakerName, lizeBeat.text)),
         true,
       );
 
@@ -4452,6 +4452,351 @@ describe('HistoryWindow.buildMessages', () => {
         () => HistoryWindow.buildMessages({ ...baseOptions, awayBeatMode: suite.BadAwayMode }),
         RangeError,
       );
+    } finally {
+      fixture.store.close();
+    }
+  });
+});
+
+describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience guard', () => {
+  const HYGIENE_SUITE = Object.freeze({
+    MaxTurns: 10,
+    SceneOne: 1,
+    ZeroCount: 0,
+    OneCount: 1,
+    TwoCount: 2,
+    OneToken: 1,
+    FirstIndex: 0,
+    SecondIndex: 1,
+    BadFlag: 'yes',
+    DayOne: 1,
+    LocationHall: 'Slaver Hall',
+    MorningLabel: 'Morning',
+    PrincessGreeting: 'You woke up early today.',
+    RainDrums: 'Rain drums on the roof.',
+    LizeSoaked: "You're soaked.",
+    FrostStep: 'I step inside.',
+    BlankText: '   ',
+    BlankNarration: '<narration>   </narration>',
+    WrappedRainDrums: '<narration>Rain drums on the roof.</narration>',
+    NarrationOpenTag: '<narration>',
+    NestedNarration: '<narration>\n<narration>',
+    SceneHeaderLineOne: '[Scene #1: Slaver Hall | Day 1, Morning]',
+    EmptyMessages: Object.freeze([]),
+    EmptyTurns: Object.freeze([]),
+    IdleEncounterRoll: Object.freeze({
+      triggered: false,
+      forced: false,
+      plausibilityRequired: false,
+      targetKind: null,
+      stance: null,
+    }),
+    DirectorModel: 'openai/gpt-4.1-mini',
+    ForcedRelationWary: 'wary',
+    RuleTwelvePrefix: '12. Player agency boundary:',
+    RuleThirteenPrefix: '13. Forced encounter disposition:',
+    EnsembleRuleFourPlaceNative: '<walkons enter="..."/>',
+    EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
+    EnsembleNarratorAmbience: 'concise 1-2 sentence beat brief whenever ambience, setting details, location transitions, arrivals, or walk-on actions enrich the turn (leave empty only on tight rapid 1-on-1 exchanges)',
+    EnsembleNarratorNoQuotes: 'NEVER write quoted dialogue ("...") or finished prose',
+    DirectorReply: [
+      '<scene changed="no">Slaver Hall | day 1 | Morning | public</scene>',
+      '<situation>Rain drums outside the hall.</situation>',
+      '<input>player</input>',
+      '<present>frost, lize</present>',
+      '<remote></remote>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator>The lantern flickers.</narrator>',
+      '<direction to="lize" reacting="player" length="short">React</direction>',
+      '<style>none</style>',
+    ].join(HistoryWindow.Settings.LineSeparator),
+  });
+
+  it('keeps Character-only opening assistant turn in role user with zero assistant messages when onlyNarratorAssistant is true', () => {
+    const suite = HYGIENE_SUITE;
+    const settings = HistoryWindow.Settings;
+    const fixture = createWorldFixture();
+    try {
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [historyBeat(SpeakerType.Character, fixture.lize, suite.PrincessGreeting)],
+          witnessIds,
+          sceneNumber: suite.SceneOne,
+        }),
+      ]);
+      const result = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+        onlyNarratorAssistant: true,
+      });
+
+      assert.deepEqual(result.messages, [
+        { role: TurnRole.User, content: HistoryMessageText.speakerLine(fixture.lize.name, suite.PrincessGreeting) },
+      ]);
+      assert.equal(result.messages.some((entry) => entry.role === TurnRole.Assistant), false);
+      assert.equal(result.messages[suite.FirstIndex].content.includes(settings.OpeningLeadIn), false);
+      assert.equal(result.turnCount, suite.OneCount);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('splits mixed Narrator and Character beats cleanly, preserves single scene headers, drops whole turns atomically, and skips blank turns when onlyNarratorAssistant is true', () => {
+    const suite = HYGIENE_SUITE;
+    const settings = HistoryWindow.Settings;
+    const fixture = createWorldFixture();
+    try {
+      const witnessIds = [fixture.frost.id];
+      const sceneStateAfter = {
+        location: suite.LocationHall,
+        day: suite.DayOne,
+        timeLabel: suite.MorningLabel,
+      };
+      const mixedThenUserTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [
+            historyBeat(SpeakerType.Narrator, null, suite.RainDrums),
+            historyBeat(SpeakerType.Character, fixture.lize, suite.LizeSoaked),
+          ],
+          witnessIds,
+          sceneNumber: suite.SceneOne,
+        }),
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.FrostStep)],
+          witnessIds,
+          sceneNumber: suite.SceneOne,
+        }),
+      ]).map((turn) => ({ ...turn, sceneStateAfter }));
+
+      const withHeaders = HistoryWindow.buildMessages({
+        turns: mixedThenUserTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+        includeSceneHeaders: true,
+        onlyNarratorAssistant: true,
+      });
+      const expectedNarration = HistoryMessageText.narration(suite.RainDrums);
+      const lizeLine = HistoryMessageText.speakerLine(fixture.lize.name, suite.LizeSoaked);
+      const frostLine = HistoryMessageText.speakerLine(fixture.frost.name, suite.FrostStep);
+      assert.deepEqual(withHeaders.messages, [
+        { role: TurnRole.User, content: suite.SceneHeaderLineOne + settings.LineSeparator + settings.OpeningLeadIn },
+        { role: TurnRole.Assistant, content: expectedNarration },
+        { role: TurnRole.User, content: lizeLine + settings.ParagraphSeparator + frostLine },
+      ]);
+      assert.equal(withHeaders.turnCount, suite.TwoCount);
+      const combinedWithHeaders = withHeaders.messages.map((entry) => entry.content).join(settings.LineSeparator);
+      assert.equal(combinedWithHeaders.split(suite.SceneHeaderLineOne).length - suite.OneCount, suite.OneCount);
+
+      const assistantTurn = mixedThenUserTurns.find((turn) => turn.role === TurnRole.Assistant);
+      const charBeat = assistantTurn.beats.find((beat) => beat.speakerType === SpeakerType.Character);
+      const narratorBeat = assistantTurn.beats.find((beat) => beat.speakerType === SpeakerType.Narrator);
+      const charFirstMixedTurn = [
+        {
+          ...assistantTurn,
+          beats: [
+            { ...charBeat, seq: suite.OneCount },
+            { ...narratorBeat, seq: suite.TwoCount },
+          ],
+        },
+      ];
+      const charFirstResult = HistoryWindow.buildMessages({
+        turns: charFirstMixedTurn,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+        includeSceneHeaders: true,
+        onlyNarratorAssistant: true,
+      });
+      assert.deepEqual(charFirstResult.messages, [
+        { role: TurnRole.User, content: suite.SceneHeaderLineOne + settings.LineSeparator + lizeLine },
+        { role: TurnRole.Assistant, content: expectedNarration },
+      ]);
+      assert.equal(
+        charFirstResult.messages.some((entry) => entry.content.includes(settings.OpeningLeadIn)),
+        false,
+      );
+
+      const tightLimit =
+        settings.OpeningLeadIn.length +
+        expectedNarration.length +
+        lizeLine.length +
+        settings.ParagraphSeparator.length +
+        frostLine.length +
+        settings.ParagraphSeparator.length -
+        suite.OneToken;
+      const tightBudgetResult = HistoryWindow.buildMessages({
+        turns: mixedThenUserTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(tightLimit),
+        onlyNarratorAssistant: true,
+      });
+      assert.deepEqual(tightBudgetResult.messages, [{ role: TurnRole.User, content: frostLine }]);
+      assert.equal(tightBudgetResult.turnCount, suite.OneCount);
+
+      const whitespaceFixture = createWorldFixture();
+      try {
+        const allWhitespaceTurns = seedHistoryTurns(whitespaceFixture, [
+          historyTurnRow({
+            role: TurnRole.Assistant,
+            beats: [
+              historyBeat(SpeakerType.Narrator, null, suite.BlankNarration),
+              historyBeat(SpeakerType.Character, whitespaceFixture.lize, suite.BlankText),
+            ],
+            witnessIds: [whitespaceFixture.frost.id],
+            sceneNumber: suite.SceneOne,
+          }),
+        ]);
+        const whitespaceResult = HistoryWindow.buildMessages({
+          turns: allWhitespaceTurns,
+          maxTurns: suite.MaxTurns,
+          budget: createHistoryBudget(null),
+          onlyNarratorAssistant: true,
+        });
+        assert.deepEqual(whitespaceResult.messages, suite.EmptyMessages);
+        assert.equal(whitespaceResult.tokens, suite.ZeroCount);
+        assert.equal(whitespaceResult.turnCount, suite.ZeroCount);
+      } finally {
+        whitespaceFixture.store.close();
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('wraps multi-beat Solo opening turns once with wrapAllAssistantBeats and rejects non-boolean flags', () => {
+    const suite = HYGIENE_SUITE;
+    const settings = HistoryWindow.Settings;
+    const fixture = createWorldFixture();
+    try {
+      const witnessIds = [fixture.frost.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [
+            historyBeat(SpeakerType.Narrator, null, suite.WrappedRainDrums),
+            historyBeat(SpeakerType.Character, fixture.lize, suite.LizeSoaked),
+          ],
+          witnessIds,
+          sceneNumber: suite.SceneOne,
+        }),
+      ]);
+      const wrappedResult = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+        wrapAllAssistantBeats: true,
+      });
+      const expectedInner =
+        suite.RainDrums +
+        settings.ParagraphSeparator +
+        HistoryMessageText.speakerLine(fixture.lize.name, suite.LizeSoaked);
+      assert.deepEqual(wrappedResult.messages, [
+        { role: TurnRole.User, content: settings.OpeningLeadIn },
+        { role: TurnRole.Assistant, content: HistoryMessageText.narration(expectedInner) },
+      ]);
+      const assistantMessage = wrappedResult.messages[suite.SecondIndex];
+      assert.equal(assistantMessage.content.includes(suite.NestedNarration), false);
+      assert.equal(TagReader.read(assistantMessage.content, settings.NarrationTag).length, suite.OneCount);
+      assert.equal(
+        TagReader.outside(assistantMessage.content, [settings.NarrationTag]).trim().length,
+        suite.ZeroCount,
+      );
+
+      const unwrappedResult = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+        wrapAssistantNarration: false,
+        wrapAllAssistantBeats: true,
+      });
+      assert.deepEqual(unwrappedResult.messages, [
+        { role: TurnRole.User, content: settings.OpeningLeadIn },
+        { role: TurnRole.Assistant, content: expectedInner },
+      ]);
+      assert.equal(unwrappedResult.messages[suite.SecondIndex].content.includes(suite.NarrationOpenTag), false);
+
+      const baseOptions = {
+        turns: storedTurns,
+        maxTurns: suite.MaxTurns,
+        budget: createHistoryBudget(null),
+      };
+      assert.throws(
+        () => HistoryWindow.buildMessages({ ...baseOptions, onlyNarratorAssistant: suite.BadFlag }),
+        TypeError,
+      );
+      assert.throws(
+        () => HistoryWindow.buildMessages({ ...baseOptions, wrapAllAssistantBeats: suite.BadFlag }),
+        TypeError,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('includes place-native walkons allowance, ambience guidance, and no-quotes guard in Ensemble Director.planTurn while preserving rules 12 and 13', async () => {
+    const suite = HYGIENE_SUITE;
+    const fixture = createWorldFixture();
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const { client, calls } = createScriptedClient(
+        [{ text: suite.DirectorReply }, { text: suite.DirectorReply }],
+        store,
+      );
+      const unforcedCampaign = {
+        ...campaign,
+        encounterConfig: {
+          ...campaign.encounterConfig,
+          forcedRelation: HistoryWindow.Settings.EmptyText,
+        },
+      };
+      await Director.planTurn({
+        campaign: unforcedCampaign,
+        characters: [frost, lize],
+        preState: unforcedCampaign.sceneState,
+        recentTurns: suite.EmptyTurns,
+        turnInput: suite.FrostStep,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.DirectorModel,
+        client,
+      });
+
+      const unforcedSystem = calls[suite.FirstIndex].payload.messages[suite.FirstIndex].content;
+      assert.equal(unforcedSystem.includes(suite.EnsembleRuleFourPlaceNative), true);
+      assert.equal(unforcedSystem.includes(suite.EnsembleRuleFourNoExternal), true);
+      assert.equal(unforcedSystem.includes(suite.EnsembleNarratorAmbience), true);
+      assert.equal(unforcedSystem.includes(suite.EnsembleNarratorNoQuotes), true);
+      assert.equal(unforcedSystem.includes(suite.RuleTwelvePrefix), true);
+      assert.equal(unforcedSystem.includes(suite.RuleThirteenPrefix), false);
+
+      const forcedCampaign = {
+        ...campaign,
+        encounterConfig: {
+          ...campaign.encounterConfig,
+          forcedRelation: suite.ForcedRelationWary,
+        },
+      };
+      await Director.planTurn({
+        campaign: forcedCampaign,
+        characters: [frost, lize],
+        preState: forcedCampaign.sceneState,
+        recentTurns: suite.EmptyTurns,
+        turnInput: suite.FrostStep,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.DirectorModel,
+        client,
+      });
+
+      const forcedSystem = calls[suite.SecondIndex].payload.messages[suite.FirstIndex].content;
+      assert.equal(forcedSystem.includes(suite.RuleTwelvePrefix), true);
+      assert.equal(forcedSystem.includes(suite.RuleThirteenPrefix), true);
+      assert.equal(forcedSystem.includes(suite.ForcedRelationWary), true);
     } finally {
       fixture.store.close();
     }

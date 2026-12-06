@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
@@ -24,6 +25,7 @@ import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
+import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
@@ -8555,6 +8557,352 @@ describe('Player overrules in the Scribe', () => {
     try {
       store.updateCampaign(campaign.id, { premise: OverruleSuite.BlankPremise });
       assertNoPremise(await updateOnce({ store, campaign }));
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRoundService', () => {
+  const SamplingSuite = Object.freeze({
+    MinPKey: 'min_p',
+    Zero: 0,
+    FirstIndex: 0,
+    SecondIndex: 1,
+    LastIndex: -1,
+    TwoCalls: 2,
+    ThreeCalls: 3,
+    FirstTurn: 1,
+    SecondTurn: 2,
+    SingleCount: 1,
+    RoundInitialTurns: SqliteStore.Settings.BrainRoundTurnsMin,
+    RoundNextTurnStart: SqliteStore.Settings.BrainRoundTurnsMin + 1,
+    RoundExtraTurns: SqliteStore.Settings.BrainRoundTurnsMin + 2,
+    SecondRoundStart: 2 * SqliteStore.Settings.BrainRoundTurnsMin + 3,
+    BrainModel: 'openai/gpt-4.1',
+    ScribeModel: 'openai/gpt-4.1-mini',
+    TellInstruction: 'The harbor lantern is broken.',
+    TellReply: '=== FACTS\nRowan | trait | carries a brass key\n',
+    SummaryReply: '<summary>Mara guarded the harbor ledger.</summary>',
+    RoundNoneReply: '<none/>',
+    ThreadId: 'T1',
+    ThreadText: 'Mara promised to inspect the harbor lock.',
+    MuseReply: 'LINE: @: A watch bell rings near the harbor lock.',
+    ScribeCaseOne: Object.freeze({ temperature: 0, minP: 0.07 }),
+    ScribeCaseTwo: Object.freeze({ temperature: 0.25, minP: null }),
+    PedantMuseCaseOne: Object.freeze({ temperature: 0, minP: null }),
+    PedantMuseCaseTwo: Object.freeze({ temperature: 0.15, minP: 0 }),
+    BrainCaseOne: Object.freeze({
+      brainRound: Object.freeze({ temperature: 0, minP: 0.09 }),
+      scribe: Object.freeze({ temperature: 0.18, minP: null }),
+    }),
+    BrainCaseTwo: Object.freeze({
+      brainRound: Object.freeze({ temperature: 0.45, minP: null }),
+      scribe: Object.freeze({ temperature: 0, minP: 0.03 }),
+    }),
+    EmptyList: Object.freeze([]),
+    EmptyTurnSummary: Object.freeze({
+      readFromSeq: null,
+      readToSeq: null,
+      readTurns: 0,
+      summarisedTurns: 0,
+      skippedTurns: 0,
+      droppedTags: 0,
+      truncated: false,
+      spendId: null,
+    }),
+  });
+
+  /**
+   * @param {object} payload
+   * @param {number} expectedTemperature
+   * @param {number | null} expectedMinP
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertPayloadSampling(payload, expectedTemperature, expectedMinP) {
+    assert.equal(payload.temperature, expectedTemperature);
+    if (expectedMinP === null) {
+      assert.equal(Object.hasOwn(payload, SamplingSuite.MinPKey), false);
+    } else {
+      assert.equal(payload.min_p, expectedMinP);
+    }
+  }
+
+  it('forwards scribe sampling on ScribeService story, repair retry, and tellPreview calls', async () => {
+    const { store, campaign, rowan, mara, vesper, corin } = createBudgetCampaign();
+    try {
+      seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
+      importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: SamplingSuite.FirstTurn,
+        count: SamplingSuite.SingleCount,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+      store.updateSettings({ sampling: { scribe: SamplingSuite.ScribeCaseOne } });
+
+      const firstBatch = createFakeClient([
+        BudgetSuite.Garbage,
+        factReplyFor(BudgetSuite.KeptTag),
+        SamplingSuite.TellReply,
+      ]);
+      const firstScribe = new ScribeService({ store, client: firstBatch.client });
+      await firstScribe.updateMemory({ campaignId: campaign.id });
+      await firstScribe.tellPreview({ campaignId: campaign.id, instruction: SamplingSuite.TellInstruction });
+
+      assert.equal(firstBatch.calls.length, SamplingSuite.ThreeCalls);
+      for (const callPayload of firstBatch.calls) {
+        assertPayloadSampling(
+          callPayload,
+          SamplingSuite.ScribeCaseOne.temperature,
+          SamplingSuite.ScribeCaseOne.minP,
+        );
+      }
+
+      importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: SamplingSuite.SecondTurn,
+        count: SamplingSuite.SingleCount,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+      store.updateSettings({ sampling: { scribe: SamplingSuite.ScribeCaseTwo } });
+
+      const secondBatch = createFakeClient([
+        factReplyFor(BudgetSuite.KeptTag),
+        SamplingSuite.TellReply,
+      ]);
+      const secondScribe = new ScribeService({ store, client: secondBatch.client });
+      await secondScribe.updateMemory({ campaignId: campaign.id });
+      await secondScribe.tellPreview({ campaignId: campaign.id, instruction: SamplingSuite.TellInstruction });
+
+      assert.equal(secondBatch.calls.length, SamplingSuite.TwoCalls);
+      for (const callPayload of secondBatch.calls) {
+        assertPayloadSampling(
+          callPayload,
+          SamplingSuite.ScribeCaseTwo.temperature,
+          SamplingSuite.ScribeCaseTwo.minP,
+        );
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('forwards scribe sampling on PedantService and MuseService calls including 0 and null', async () => {
+    const { store, campaign, rowan, mara, vesper, corin } = createBudgetCampaign();
+    try {
+      seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
+      const imported = importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: SamplingSuite.FirstTurn,
+        count: SamplingSuite.SecondTurn,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+      const loaded = new ScribeService({ store }).loadState(campaign.id);
+      loaded.log.entries.push({
+        sequence: loaded.log.nextSequence,
+        kind: ScribeLogCore.Kind.Operator,
+        origin: ScribeLogCore.Origin.Operator,
+        messageIds: [...SamplingSuite.EmptyList],
+        operations: [
+          {
+            type: ScribeAnswer.Type.ThreadOpen,
+            thread: SamplingSuite.ThreadId,
+            text: SamplingSuite.ThreadText,
+            cite: null,
+            position: SamplingSuite.Zero,
+          },
+        ],
+        withdrawn: false,
+      });
+      loaded.log.nextThread += SamplingSuite.SingleCount;
+      loaded.log.nextSequence += SamplingSuite.SingleCount;
+      loaded.log.revision += SamplingSuite.SingleCount;
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: SamplingSuite.Zero,
+        dirty: false,
+      });
+      const replyTurn = store.getTurn(campaign.id, imported.at(SamplingSuite.LastIndex).id);
+
+      store.updateSettings({ sampling: { scribe: SamplingSuite.PedantMuseCaseOne } });
+      const firstBatch = createFakeClient([BudgetSuite.PedantNone, SamplingSuite.MuseReply]);
+      const firstScribe = new ScribeService({ store });
+      await new PedantService({ store, client: firstBatch.client, scribeService: firstScribe }).checkTurn({
+        campaignId: campaign.id,
+        turn: replyTurn,
+      });
+      await new MuseService({ store, client: firstBatch.client, scribeService: firstScribe }).suggestDevelopment({
+        campaignId: campaign.id,
+      });
+
+      assert.equal(firstBatch.calls.length, SamplingSuite.TwoCalls);
+      assertPayloadSampling(
+        firstBatch.calls[SamplingSuite.FirstIndex],
+        SamplingSuite.PedantMuseCaseOne.temperature,
+        SamplingSuite.PedantMuseCaseOne.minP,
+      );
+      assertPayloadSampling(
+        firstBatch.calls[SamplingSuite.SecondIndex],
+        SamplingSuite.PedantMuseCaseOne.temperature,
+        SamplingSuite.PedantMuseCaseOne.minP,
+      );
+
+      store.updateSettings({ sampling: { scribe: SamplingSuite.PedantMuseCaseTwo } });
+      const secondBatch = createFakeClient([BudgetSuite.PedantNone, SamplingSuite.MuseReply]);
+      const secondScribe = new ScribeService({ store });
+      await new PedantService({ store, client: secondBatch.client, scribeService: secondScribe }).checkTurn({
+        campaignId: campaign.id,
+        turn: replyTurn,
+      });
+      await new MuseService({ store, client: secondBatch.client, scribeService: secondScribe }).suggestDevelopment({
+        campaignId: campaign.id,
+      });
+
+      assert.equal(secondBatch.calls.length, SamplingSuite.TwoCalls);
+      assertPayloadSampling(
+        secondBatch.calls[SamplingSuite.FirstIndex],
+        SamplingSuite.PedantMuseCaseTwo.temperature,
+        SamplingSuite.PedantMuseCaseTwo.minP,
+      );
+      assertPayloadSampling(
+        secondBatch.calls[SamplingSuite.SecondIndex],
+        SamplingSuite.PedantMuseCaseTwo.temperature,
+        SamplingSuite.PedantMuseCaseTwo.minP,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('forwards brainRound and scribe sampling in BrainRoundService round and summary calls', async () => {
+    const { store, campaign, rowan, mara } = createSeededCampaign({ scribeModel: SamplingSuite.ScribeModel });
+    try {
+      store.updateSettings({
+        models: {
+          brainRound: SamplingSuite.BrainModel,
+          scribe: SamplingSuite.ScribeModel,
+        },
+        brainRoundTurns: SamplingSuite.RoundInitialTurns,
+      });
+      const modelAvailability = {
+        /**
+         * @returns {null}
+         */
+        blockingMessage() {
+          return null;
+        },
+      };
+      const scribeService = new ScribeService({ store });
+      const modelCatalog = createCatalogStub(null);
+
+      importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: SamplingSuite.FirstTurn,
+        count: SamplingSuite.RoundInitialTurns,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+      const initialPlanner = new BrainRoundService({
+        store,
+        client: createFakeClient(SamplingSuite.EmptyList).client,
+        scribeService,
+        modelCatalog,
+        modelAvailability,
+      });
+      const initialPlan = initialPlanner.plan({ campaignId: campaign.id, characterIds: [mara.id] });
+      const openedRound = store.createBrainRound(campaign.id, initialPlan);
+      for (const row of openedRound.rows) {
+        store.startBrainRoundCharacter(row.id);
+        store.finishBrainRoundCharacter(row.id, {
+          ...SamplingSuite.EmptyTurnSummary,
+          proposals: SamplingSuite.EmptyList,
+        });
+      }
+      store.endBrainRound(openedRound.round.id, RoundState.Done);
+
+      importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: SamplingSuite.RoundNextTurnStart,
+        count: SamplingSuite.RoundExtraTurns,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+      store.updateSettings({ sampling: SamplingSuite.BrainCaseOne });
+
+      const firstClient = createFakeClient([SamplingSuite.SummaryReply, SamplingSuite.RoundNoneReply], { store });
+      const firstService = new BrainRoundService({
+        store,
+        client: firstClient.client,
+        scribeService,
+        modelCatalog,
+        modelAvailability,
+      });
+      const firstPlan = firstService.plan({ campaignId: campaign.id, characterIds: [mara.id] });
+      assert.deepEqual(firstPlan.roundSampling, SamplingSuite.BrainCaseOne.brainRound);
+      assert.deepEqual(firstPlan.summarySampling, SamplingSuite.BrainCaseOne.scribe);
+
+      await firstService.run({ campaignId: campaign.id, characterIds: [mara.id] });
+      assert.equal(firstClient.calls.length, SamplingSuite.TwoCalls);
+      assertPayloadSampling(
+        firstClient.calls[SamplingSuite.FirstIndex],
+        SamplingSuite.BrainCaseOne.scribe.temperature,
+        SamplingSuite.BrainCaseOne.scribe.minP,
+      );
+      assertPayloadSampling(
+        firstClient.calls[SamplingSuite.SecondIndex],
+        SamplingSuite.BrainCaseOne.brainRound.temperature,
+        SamplingSuite.BrainCaseOne.brainRound.minP,
+      );
+
+      importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: SamplingSuite.SecondRoundStart,
+        count: SamplingSuite.RoundExtraTurns,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+      store.updateSettings({ sampling: SamplingSuite.BrainCaseTwo });
+
+      const secondClient = createFakeClient([SamplingSuite.SummaryReply, SamplingSuite.RoundNoneReply], { store });
+      const secondService = new BrainRoundService({
+        store,
+        client: secondClient.client,
+        scribeService,
+        modelCatalog,
+        modelAvailability,
+      });
+      const secondPlan = secondService.plan({ campaignId: campaign.id, characterIds: [mara.id] });
+      assert.deepEqual(secondPlan.roundSampling, SamplingSuite.BrainCaseTwo.brainRound);
+      assert.deepEqual(secondPlan.summarySampling, SamplingSuite.BrainCaseTwo.scribe);
+
+      await secondService.run({ campaignId: campaign.id, characterIds: [mara.id] });
+      assert.equal(secondClient.calls.length, SamplingSuite.TwoCalls);
+      assertPayloadSampling(
+        secondClient.calls[SamplingSuite.FirstIndex],
+        SamplingSuite.BrainCaseTwo.scribe.temperature,
+        SamplingSuite.BrainCaseTwo.scribe.minP,
+      );
+      assertPayloadSampling(
+        secondClient.calls[SamplingSuite.SecondIndex],
+        SamplingSuite.BrainCaseTwo.brainRound.temperature,
+        SamplingSuite.BrainCaseTwo.brainRound.minP,
+      );
     } finally {
       store.close();
     }

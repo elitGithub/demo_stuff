@@ -211,6 +211,9 @@ const GeneratorFixture = Object.freeze({
   FinishReason: 'stop',
   ContentTypeHeader: 'content-type',
   JsonMime: 'application/json',
+  MinPKey: 'min_p',
+  SamplingFirst: Object.freeze({ temperature: 0, minP: 0.05 }),
+  SamplingSecond: Object.freeze({ temperature: 0.45, minP: null }),
   OkStatus: 200,
 });
 
@@ -758,5 +761,24 @@ describe('CampaignGeneratorService', () => {
       cast: [firstCast, secondCast],
     });
     assert.equal(created.characters.length, GeneratorFixture.Three);
+  });
+
+  it('forwards configured director sampling values including 0 and null to client.complete', async () => {
+    const { store, calls, service } = createHarness([
+      GeneratorFixture.ScenarioXml,
+      GeneratorFixture.ScenarioXml,
+    ]);
+
+    store.updateSettings({ sampling: { director: GeneratorFixture.SamplingFirst } });
+    await service.generateScenario({ plotIdea: GeneratorFixture.PlotIdea });
+    assert.equal(calls.length, GeneratorFixture.One);
+    assert.equal(calls[GeneratorFixture.Zero].payload.temperature, GeneratorFixture.Zero);
+    assert.equal(calls[GeneratorFixture.Zero].payload.min_p, GeneratorFixture.SamplingFirst.minP);
+
+    store.updateSettings({ sampling: { director: GeneratorFixture.SamplingSecond } });
+    await service.generateScenario({ plotIdea: GeneratorFixture.PlotIdea });
+    assert.equal(calls.length, GeneratorFixture.Two);
+    assert.equal(calls[GeneratorFixture.One].payload.temperature, GeneratorFixture.SamplingSecond.temperature);
+    assert.equal(Object.hasOwn(calls[GeneratorFixture.One].payload, GeneratorFixture.MinPKey), false);
   });
 });

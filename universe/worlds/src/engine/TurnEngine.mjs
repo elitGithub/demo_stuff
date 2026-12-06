@@ -1013,6 +1013,8 @@ export class TurnEngine {
       priorSituation,
       model: directorModel,
       client: this.#client,
+      temperature: settings.sampling.director.temperature,
+      minP: settings.sampling.director.minP,
       signal,
       budget: directorBudget,
       replyReserve: settings.replyReserve,
@@ -1510,6 +1512,8 @@ export class TurnEngine {
         narratorResult = await Narrator.narrate({
           ...narratorPayload,
           model: composerModel,
+          temperature: settings.sampling.composer.temperature,
+          minP: settings.sampling.composer.minP,
           replyReserve: settings.replyReserve,
           client: this.#client,
           signal,
@@ -1673,6 +1677,9 @@ export class TurnEngine {
           historyCharacterId: character.id,
           historyMaxTurns,
         });
+        const brainSampling = character.tier === CharacterTier.Recurring
+          ? settings.sampling.recurring
+          : settings.sampling.main;
         brainResult = await CharacterBrain.reply({
           campaign,
           character,
@@ -1690,6 +1697,8 @@ export class TurnEngine {
           playerNote,
           direction: brainDirection,
           model: brainModel,
+          temperature: brainSampling.temperature,
+          minP: brainSampling.minP,
           replyReserve: settings.replyReserve,
           client: this.#client,
           signal,

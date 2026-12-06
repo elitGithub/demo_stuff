@@ -157,8 +157,8 @@ export class BrainRoundService {
   }
 
   /**
-   * @param {{campaignId: string, characterIds?: ReadonlyArray<string> | null}} options
-   * @returns {Readonly<{model: string, scribeModel: string, maxTurns: number, replyReserve: number, toSeq: number, characters: ReadonlyArray<Readonly<{characterId: string, name: string, fromSeq: number, firstRound: boolean, newTurns: number, draft: boolean}>>, needsScribe: boolean}>}
+   * @param {{campaignId: string, characterIds?: readonly string[] | null}} options
+   * @returns {Readonly<{model: string, scribeModel: string, maxTurns: number, replyReserve: number, roundSampling: Readonly<{temperature: number | null, minP: number | null}>, summarySampling: Readonly<{temperature: number | null, minP: number | null}>, toSeq: number, characters: readonly Readonly<{characterId: string, name: string, fromSeq: number, firstRound: boolean, newTurns: number, draft: boolean}>[], needsScribe: boolean}>}
    * @throws {Error}
    */
   plan({ campaignId, characterIds = null }) {
@@ -201,12 +201,22 @@ export class BrainRoundService {
     if (this.#store.getRunningBrainRound(campaignId) !== null) {
       throw new ConflictError(SqliteStore.Settings.BrainMessages.RoundRunning);
     }
+    const roundSampling = appSettings.sampling[settings.Slot.BrainRound];
+    const summarySampling = appSettings.sampling[settings.Slot.Scribe];
     const newest = this.#store.listTurns(campaignId, { limit: settings.NewestTurnLimit }).items;
     return Object.freeze({
       model,
       scribeModel,
       maxTurns,
       replyReserve: appSettings.replyReserve,
+      roundSampling: Object.freeze({
+        temperature: roundSampling.temperature,
+        minP: roundSampling.minP,
+      }),
+      summarySampling: Object.freeze({
+        temperature: summarySampling.temperature,
+        minP: summarySampling.minP,
+      }),
       toSeq: newest.length === settings.Count.None ? settings.EmptySeq : newest[settings.Index.First].seq,
       characters: Object.freeze(chosen.map((item) => Object.freeze({
         characterId: item.characterId,
@@ -514,6 +524,8 @@ export class BrainRoundService {
           const result = await this.#client.complete({
             model: planned.model,
             messages: [...request.messages],
+            temperature: planned.roundSampling.temperature,
+            minP: planned.roundSampling.minP,
             maxTokens: planned.replyReserve,
             stage: SpendStage.Mind,
             campaignId,
@@ -671,14 +683,16 @@ export class BrainRoundService {
   }
 
   /**
-   * @param {{planned: {scribeModel: string, replyReserve: number}, campaignId: string, name: string, turns: ReadonlyArray<object>, signal: AbortSignal | null}} options
-   * @returns {Promise<{lines: ReadonlyArray<string>, spendId: string | null}>}
+   * @param {{planned: {scribeModel: string, replyReserve: number, summarySampling: Readonly<{temperature: number | null, minP: number | null}>}, campaignId: string, name: string, turns: readonly object[], signal: AbortSignal | null}} options
+   * @returns {Promise<{lines: readonly string[], spendId: string | null}>}
    * @throws {Error}
    */
   async #summarise({ planned, campaignId, name, turns, signal }) {
     const result = await this.#client.complete({
       model: planned.scribeModel,
       messages: [...this.#summaryMessages(name, turns)],
+      temperature: planned.summarySampling.temperature,
+      minP: planned.summarySampling.minP,
       maxTokens: planned.replyReserve,
       stage: SpendStage.Scribe,
       campaignId,

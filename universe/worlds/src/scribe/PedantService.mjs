@@ -283,7 +283,9 @@ export class PedantService {
       return sections.join(analyzerSettings.BlankLine);
     };
 
-    const replyReserve = this.#store.getSettings().replyReserve;
+    const storeSettings = this.#store.getSettings();
+    const replyReserve = storeSettings.replyReserve;
+    const scribeSampling = storeSettings.sampling.scribe;
     const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(model);
     const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model });
     const budget = RequestBudget.create({ contextLength, replyReserve, charsPerToken });
@@ -334,6 +336,8 @@ export class PedantService {
         { role: 'system', content: PedantService.Prompt },
         { role: 'user', content: buildUserPrompt(selectedRecent, selectedSince) },
       ],
+      temperature: scribeSampling.temperature,
+      minP: scribeSampling.minP,
       maxTokens: replyReserve,
       stage: SpendStage.Pedant,
       campaignId,

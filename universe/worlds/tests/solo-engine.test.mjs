@@ -5009,3 +5009,80 @@ describe('Solo Director clock report', () => {
     assert.equal(ClockPromptText.hasNoBlock(narratorCall.payload.messages), true);
   });
 });
+
+describe('Solo TurnEngine per-slot sampling forwarding', () => {
+  const SOLO_SAMPLING_SUITE = Object.freeze({
+    UserTurnText: 'Rowan checks the shuttered gatehouse.',
+    DirectorReply: [
+      `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+      `<situation>${Fixture.SituationBridgeFour}</situation>`,
+      Fixture.InputPlayerTag,
+      Fixture.EncounterNoTag,
+      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+      `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+    ].join(Fixture.LineSeparator),
+    MinPKey: 'min_p',
+    CallCount: 2,
+    DirectorIndex: 0,
+    ComposerIndex: 1,
+    ZeroValue: 0,
+    NoDraws: Object.freeze([]),
+    FirstCase: Object.freeze({
+      director: Object.freeze({ temperature: 0, minP: null }),
+      composer: Object.freeze({ temperature: 0.9, minP: 0 }),
+    }),
+    SecondCase: Object.freeze({
+      director: Object.freeze({ temperature: 0.35, minP: 0.05 }),
+      composer: Object.freeze({ temperature: 0, minP: null }),
+    }),
+  });
+
+  /**
+   * @param {Readonly<{director: Readonly<{temperature: number | null, minP: number | null}>, composer: Readonly<{temperature: number | null, minP: number | null}>}>} samplingConfig
+   * @returns {Promise<readonly {payload: object}[]>}
+   * @throws {Error}
+   */
+  async function runSoloSamplingTurn(samplingConfig) {
+    const suite = SOLO_SAMPLING_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      soloWorld.store.updateSettings({ sampling: samplingConfig });
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: suite.DirectorReply }, buildNarrationStream(Fixture.NarrationFour)],
+        soloWorld.store,
+      );
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        random: RandomSequence.of(suite.NoDraws),
+        modelCatalog: createCatalogStub(),
+      });
+      await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: suite.UserTurnText,
+      });
+      return calls;
+    } finally {
+      soloWorld.store.close();
+    }
+  }
+
+  it('forwards custom director and composer sampling including 0 and null', async () => {
+    const suite = SOLO_SAMPLING_SUITE;
+    const firstCalls = await runSoloSamplingTurn(suite.FirstCase);
+    assert.equal(firstCalls.length, suite.CallCount);
+    assert.equal(firstCalls[suite.DirectorIndex].payload.temperature, suite.ZeroValue);
+    assert.equal(Object.hasOwn(firstCalls[suite.DirectorIndex].payload, suite.MinPKey), false);
+    assert.equal(firstCalls[suite.ComposerIndex].payload.temperature, suite.FirstCase.composer.temperature);
+    assert.equal(firstCalls[suite.ComposerIndex].payload.min_p, suite.ZeroValue);
+
+    const secondCalls = await runSoloSamplingTurn(suite.SecondCase);
+    assert.equal(secondCalls.length, suite.CallCount);
+    assert.equal(secondCalls[suite.DirectorIndex].payload.temperature, suite.SecondCase.director.temperature);
+    assert.equal(secondCalls[suite.DirectorIndex].payload.min_p, suite.SecondCase.director.minP);
+    assert.equal(secondCalls[suite.ComposerIndex].payload.temperature, suite.ZeroValue);
+    assert.equal(Object.hasOwn(secondCalls[suite.ComposerIndex].payload, suite.MinPKey), false);
+  });
+});

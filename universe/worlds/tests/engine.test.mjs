@@ -14775,6 +14775,8 @@ describe('BrainRoundService plan', () => {
       scribeModel: suite.ScribeModel,
       maxTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
       replyReserve: DEFAULT_REPLY_RESERVE,
+      roundSampling: { ...SqliteStore.Settings.DefaultSampling.brainRound },
+      summarySampling: { ...SqliteStore.Settings.DefaultSampling.scribe },
       toSeq: suite.FewTurns,
       characters: [
         {
@@ -18907,5 +18909,120 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
     assert.equal(streamedDeltas.join(''), result.narration);
     assert.equal(result.narration, suite.StreamedNarration);
     assert.equal(streamedDeltas.length > 1, true);
+  });
+});
+
+describe('TurnEngine per-slot sampling forwarding', () => {
+  const SAMPLING_LINE_SEPARATOR = '\n';
+  const SAMPLING_SUITE = Object.freeze({
+    UserTurnText: 'Frost steps into camp and asks who checked the wagons.',
+    DirectorReply: [
+      '<scene changed="no">Campfire | day 1 | Evening | private</scene>',
+      '<situation>Lize and Collette are beside the campfire.</situation>',
+      '<input>player</input>',
+      '<present>frost, lize, collette</present>',
+      '<remote></remote>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>group_banter</pacing>',
+      '<narrator>The fire pops in the evening breeze.</narrator>',
+      '<direction to="lize" reacting="player" length="short">Answer Frost about the wagons.</direction>',
+      '<direction to="collette" reacting="lize" length="short">Add a quick remark.</direction>',
+      '<style>banter</style>',
+    ].join(SAMPLING_LINE_SEPARATOR),
+    NarrationText: 'Sparks drift upward from the oak logs as evening settles over the clearing.',
+    LizeThoughts: 'Keep it brief.',
+    LizeReply: '"I checked the axles before dusk," *Lize says, tapping her ledger.*',
+    ColletteThoughts: 'Lighten the mood.',
+    ColletteReply: '"And the stew pot is still intact," *Collette calls out.*',
+    MinPKey: 'min_p',
+    CallCount: 4,
+    DirectorIndex: 0,
+    ComposerIndex: 1,
+    MainIndex: 2,
+    RecurringIndex: 3,
+    ZeroValue: 0,
+    EmptyRandomRolls: Object.freeze([]),
+    FirstCase: Object.freeze({
+      director: Object.freeze({ temperature: 0, minP: null }),
+      composer: Object.freeze({ temperature: 0.85, minP: 0 }),
+      main: Object.freeze({ temperature: 0.65, minP: 0.12 }),
+      recurring: Object.freeze({ temperature: 1.15, minP: 0.04 }),
+    }),
+    SecondCase: Object.freeze({
+      director: Object.freeze({ temperature: 0.4, minP: 0.08 }),
+      composer: Object.freeze({ temperature: 0, minP: null }),
+      main: Object.freeze({ temperature: 0, minP: null }),
+      recurring: Object.freeze({ temperature: 0.9, minP: 0.15 }),
+    }),
+  });
+
+  /**
+   * @param {Readonly<{director: Readonly<{temperature: number | null, minP: number | null}>, composer: Readonly<{temperature: number | null, minP: number | null}>, main: Readonly<{temperature: number | null, minP: number | null}>, recurring: Readonly<{temperature: number | null, minP: number | null}>}>} samplingConfig
+   * @returns {Promise<readonly {payload: object}[]>}
+   * @throws {Error}
+   */
+  async function runEnsembleSamplingTurn(samplingConfig) {
+    const suite = SAMPLING_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      fixture.store.updateCampaign(fixture.campaign.id, {
+        playerCharacterId: fixture.frost.id,
+        sceneState: {
+          ...fixture.campaign.sceneState,
+          presentIds: [fixture.frost.id, fixture.lize.id, fixture.collette.id],
+        },
+      });
+      fixture.store.updateSettings({ sampling: samplingConfig });
+
+      const { client, calls } = createScriptedClient(
+        [
+          { text: suite.DirectorReply },
+          buildNarratorStreamEntry(suite.NarrationText),
+          buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+          buildBrainStreamEntry({ thoughts: suite.ColletteThoughts, reply: suite.ColletteReply }),
+        ],
+        { store: fixture.store },
+      );
+      const scribeService = new ScribeService({ store: fixture.store });
+      const engine = new TurnEngine({
+        store: fixture.store,
+        client,
+        scribeService,
+        random: RandomSequence.of(suite.EmptyRandomRolls),
+        modelCatalog: createContextCatalog(),
+      });
+      await engine.runTurn({
+        campaignId: fixture.campaign.id,
+        text: suite.UserTurnText,
+      });
+      return calls;
+    } finally {
+      fixture.store.close();
+    }
+  }
+
+  it('forwards distinct director, composer, main, and recurring sampling including 0 and null', async () => {
+    const suite = SAMPLING_SUITE;
+    const firstCalls = await runEnsembleSamplingTurn(suite.FirstCase);
+    assert.equal(firstCalls.length, suite.CallCount);
+    assert.equal(firstCalls[suite.DirectorIndex].payload.temperature, suite.ZeroValue);
+    assert.equal(Object.hasOwn(firstCalls[suite.DirectorIndex].payload, suite.MinPKey), false);
+    assert.equal(firstCalls[suite.ComposerIndex].payload.temperature, suite.FirstCase.composer.temperature);
+    assert.equal(firstCalls[suite.ComposerIndex].payload.min_p, suite.ZeroValue);
+    assert.equal(firstCalls[suite.MainIndex].payload.temperature, suite.FirstCase.main.temperature);
+    assert.equal(firstCalls[suite.MainIndex].payload.min_p, suite.FirstCase.main.minP);
+    assert.equal(firstCalls[suite.RecurringIndex].payload.temperature, suite.FirstCase.recurring.temperature);
+    assert.equal(firstCalls[suite.RecurringIndex].payload.min_p, suite.FirstCase.recurring.minP);
+
+    const secondCalls = await runEnsembleSamplingTurn(suite.SecondCase);
+    assert.equal(secondCalls.length, suite.CallCount);
+    assert.equal(secondCalls[suite.DirectorIndex].payload.temperature, suite.SecondCase.director.temperature);
+    assert.equal(secondCalls[suite.DirectorIndex].payload.min_p, suite.SecondCase.director.minP);
+    assert.equal(secondCalls[suite.ComposerIndex].payload.temperature, suite.ZeroValue);
+    assert.equal(Object.hasOwn(secondCalls[suite.ComposerIndex].payload, suite.MinPKey), false);
+    assert.equal(secondCalls[suite.MainIndex].payload.temperature, suite.ZeroValue);
+    assert.equal(Object.hasOwn(secondCalls[suite.MainIndex].payload, suite.MinPKey), false);
+    assert.equal(secondCalls[suite.RecurringIndex].payload.temperature, suite.SecondCase.recurring.temperature);
+    assert.equal(secondCalls[suite.RecurringIndex].payload.min_p, suite.SecondCase.recurring.minP);
   });
 });

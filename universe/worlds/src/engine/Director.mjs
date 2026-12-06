@@ -312,7 +312,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: ReadonlyArray<object>, preState: object, recentTurns?: ReadonlyArray<object>, turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: ReadonlyArray<string>, glossaryEntries?: ReadonlyArray<object>, wantLines?: ReadonlyArray<{slug: string, text: string}>, preferenceLines?: ReadonlyArray<{slug: string, text: string}>, ruleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, encounterNpcs?: ReadonlyArray<object>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -342,6 +342,8 @@ export class Director {
       priorSituation = settings.EmptyText,
       model,
       client,
+      temperature = null,
+      minP = null,
       signal = null,
       maxResponders = null,
       replyReserve = null,
@@ -996,6 +998,8 @@ export class Director {
     const completion = await client.complete({
       model: normalizedModel,
       messages,
+      temperature,
+      minP,
       ...(replyReserve === null ? {} : { maxTokens: replyReserve }),
       stage: SpendStage.Director,
       campaignId: campaign.id,

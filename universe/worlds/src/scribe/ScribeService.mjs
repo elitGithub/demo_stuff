@@ -785,7 +785,9 @@ export class ScribeService {
     }
 
     const model = await this.#resolveModel(campaignId);
-    const replyReserve = this.#store.getSettings().replyReserve;
+    const storeSettings = this.#store.getSettings();
+    const replyReserve = storeSettings.replyReserve;
+    const scribeSampling = storeSettings.sampling.scribe;
     const settings = ScribeService.Settings;
     const analyzerSettings = ScribeAnalyzer.Settings;
 
@@ -850,6 +852,8 @@ export class ScribeService {
           { role: 'system', content: ScribeAnalyzer.StoryPrompt },
           { role: 'user', content: batchPrompt },
         ],
+        temperature: scribeSampling.temperature,
+        minP: scribeSampling.minP,
         maxTokens: replyReserve,
         stage: SpendStage.Scribe,
         campaignId,
@@ -881,6 +885,8 @@ export class ScribeService {
               { role: 'system', content: ScribeAnalyzer.StoryPrompt },
               { role: 'user', content: buildRepairPrompt(batchPrompt, repairOutput) },
             ],
+            temperature: scribeSampling.temperature,
+            minP: scribeSampling.minP,
             maxTokens: replyReserve,
             stage: SpendStage.Scribe,
             campaignId,
@@ -989,12 +995,15 @@ export class ScribeService {
       loaded.premise,
     );
 
+    const scribeSampling = this.#store.getSettings().sampling.scribe;
     const completion = await this.#client.complete({
       model,
       messages: [
         { role: 'system', content: ScribeAnalyzer.NotesPrompt },
         { role: 'user', content: userPrompt },
       ],
+      temperature: scribeSampling.temperature,
+      minP: scribeSampling.minP,
       stage: SpendStage.Scribe,
       campaignId,
       signal,

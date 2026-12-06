@@ -218,12 +218,15 @@ export class MuseService {
     }
     const model = rawModel.trim();
 
+    const scribeSampling = this.#store.getSettings().sampling.scribe;
     const completion = await this.#client.complete({
       model,
       messages: [
         { role: 'system', content: MuseService.SuggestPrompt },
         { role: 'user', content: MuseService.suggestInput(now, chosen, messages) },
       ],
+      temperature: scribeSampling.temperature,
+      minP: scribeSampling.minP,
       stage: SpendStage.Muse,
       campaignId,
       signal,

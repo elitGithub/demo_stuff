@@ -1189,6 +1189,7 @@ export class CampaignGeneratorService {
       throw new Error(settings.Messages.MissingDirectorModel);
     }
 
+    const directorSampling = storeSettings.sampling.director;
     this.#modelCatalog.contextLength(resolvedModel);
     const completion = await this.#client.complete({
       model: resolvedModel,
@@ -1196,6 +1197,8 @@ export class CampaignGeneratorService {
         { role: settings.RoleSystem, content: systemPrompt },
         { role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) },
       ],
+      temperature: directorSampling.temperature,
+      minP: directorSampling.minP,
       maxTokens: storeSettings.replyReserve,
       stage: SpendStage.Director,
       campaignId,

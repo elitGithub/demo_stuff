@@ -11,11 +11,23 @@ export class ReplyStream {
   });
 
   /**
-   * @param {{model: string, messages: ReadonlyArray<object>, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, stage: string, campaignId: string, splitterOptions: {visibleTag: string, hiddenTags?: readonly string[]}}} options
+   * @param {{model: string, messages: readonly object[], temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, stage: string, campaignId: string, splitterOptions: {visibleTag: string, hiddenTags?: readonly string[]}}} options
    * @returns {Promise<Readonly<{raw: string, visible: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | AbortError}
    */
-  static async run({ model, messages, replyReserve, client, signal, onDelta, stage, campaignId, splitterOptions }) {
+  static async run({
+    model,
+    messages,
+    temperature = null,
+    minP = null,
+    replyReserve,
+    client,
+    signal,
+    onDelta,
+    stage,
+    campaignId,
+    splitterOptions,
+  }) {
     const settings = ReplyStream.Settings;
 
     const trimmedModel = ArgumentCheck.requireNonEmptyString(model, settings.ModelField);
@@ -36,6 +48,8 @@ export class ReplyStream {
     const streamResult = await client.stream({
       model: trimmedModel,
       messages,
+      temperature,
+      minP,
       maxTokens: replyReserve,
       stage,
       campaignId,

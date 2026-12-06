@@ -144,6 +144,7 @@ export class ZetaPlotReader {
       PathOutsideRootsSuffix: '" resolves outside allowed root directories.',
       QuotedErrorJoiner: '": ',
       ClosingQuotePeriod: '".',
+      Period: '.',
       TextMustBeString: 'text must be a string.',
       LimitMustBeNonNegativeInteger: 'limit must be a non-negative integer.',
       PlayerNameMustBeStringOrNull: 'playerName must be a string or null.',
@@ -226,6 +227,7 @@ export class ZetaPlotReader {
    * @param {string} suffix
    * @param {number} maxLength
    * @returns {string}
+   * @throws {TypeError | RangeError}
    */
   static #appendSuffixWithinLimit(baseText, suffix, maxLength) {
     const settings = ZetaPlotReader.Settings;
@@ -243,6 +245,7 @@ export class ZetaPlotReader {
    * @param {string[]} warnings
    * @param {string} roleLabel
    * @returns {string}
+   * @throws {TypeError | RangeError}
    */
   static #guardNarratorName(name, suffix, warnings, roleLabel) {
     const settings = ZetaPlotReader.Settings;
@@ -293,6 +296,7 @@ export class ZetaPlotReader {
    * @param {string | null} playerName
    * @param {{hadUnresolved: boolean}} tracker
    * @returns {string}
+   * @throws {TypeError}
    */
   static #substituteText(text, playerName, tracker) {
     const result = ZetaPlotReader.replaceUserPlaceholder(text, playerName);
@@ -307,6 +311,7 @@ export class ZetaPlotReader {
    * @param {string | null} playerName
    * @param {{hadUnresolved: boolean}} tracker
    * @returns {string}
+   * @throws {TypeError}
    */
   static #readOptionalText(value, playerName, tracker) {
     const settings = ZetaPlotReader.Settings;
@@ -498,7 +503,7 @@ export class ZetaPlotReader {
       throw new Error(`${messages.InvalidFormatPrefix}${settings.ExpectedFormat}${messages.ClosingQuotePeriod}`);
     }
     if (parsed.version !== settings.ExpectedVersion) {
-      throw new Error(`${messages.InvalidVersionPrefix}${settings.ExpectedVersion}.`);
+      throw new Error(`${messages.InvalidVersionPrefix}${settings.ExpectedVersion}${messages.Period}`);
     }
     if (!ZetaPlotReader.#isRecord(parsed.plot)) {
       throw new Error(messages.PlotMustBeObject);

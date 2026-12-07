@@ -10387,3 +10387,76 @@ describe('PedantService sanity guards', () => {
   });
 });
 
+const ScribePromptHygieneSuite = Object.freeze({
+  SuiteName: 'ScribeAnalyzer anti-bloat prompt hygiene',
+  Tests: Object.freeze({
+    StoryPrompt: 'StoryPrompt enforces anti-bloat trait, condition, decision rule, examples, and Rule 2 while dropping permissive wording',
+    NotesPrompt: 'NotesPrompt enforces anti-bloat trait and condition constraints while dropping old permissive wording',
+    FrozenSettings: 'PromptLines and NotesPromptLines remain frozen settings arrays',
+  }),
+  StoryRequired: Object.freeze([
+    '  trait (a lasting personality habit, taste, fear or preference shown repeatedly or stated as how they always are — never a one-off reaction, single-turn action, offer, threat, haggling line, or quoted speech)',
+    '  condition (a material passing state that persists beyond the current exchange: wounds, injuries, illness, bindings or shackles, intoxication, or a notable current outfit — never fleeting expressions, blushes, moods, postures, or poetic surface marks)',
+    'Yes: it is a fact. No, it is a material passing state that lasts beyond this exchange: it is a condition. It is a fleeting detail, reaction, or something that happened: omit it from FACTS.',
+    '  Mirelle | condition | flushed cheeks, raw mark at her wrist       (fleeting surface detail: omit)',
+    '  Isolde | appearance | her cloak slips from one shoulder            (one moment: omit)',
+    '  Mirelle | trait | tells Halvard to turn down the post              (one reaction: not a trait)',
+    '  Mirelle | trait | quotes three hundred gold for the captive        (one-off dialogue or offer: omit)',
+    '  Halvard | relation to Kira | she slapped him                       (an event, not a standing relation)',
+    '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, a lasting wound, or a changed relation.',
+  ]),
+  StoryForbidden: Object.freeze([
+    'flushed cheeks, hair in disarray      (passing: condition)',
+    'a mood)',
+    'No, it will fade: it is a condition.',
+  ]),
+  NotesRequired: Object.freeze([
+    '  trait (a lasting personality habit, taste, fear or preference — never a one-off reaction, single-turn action, or quoted speech)',
+    '  condition (a material passing state that lasts beyond one exchange: wounds, illness, bindings, intoxication, or notable outfit — never fleeting expressions or moods)',
+  ]),
+  NotesForbidden: Object.freeze([
+    '  trait (a lasting habit, taste, fear or preference)',
+    '  condition (a passing state that will be gone in days)',
+  ]),
+});
+
+describe(ScribePromptHygieneSuite.SuiteName, () => {
+  /**
+   * @param {string} promptText
+   * @param {ReadonlyArray<string>} requiredLines
+   * @param {ReadonlyArray<string>} forbiddenLines
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertPromptHygiene(promptText, requiredLines, forbiddenLines) {
+    for (const requiredLine of requiredLines) {
+      assert.equal(promptText.includes(requiredLine), true, requiredLine);
+    }
+    for (const forbiddenLine of forbiddenLines) {
+      assert.equal(promptText.includes(forbiddenLine), false, forbiddenLine);
+    }
+  }
+
+  it(ScribePromptHygieneSuite.Tests.StoryPrompt, () => {
+    assertPromptHygiene(
+      ScribeAnalyzer.StoryPrompt,
+      ScribePromptHygieneSuite.StoryRequired,
+      ScribePromptHygieneSuite.StoryForbidden,
+    );
+  });
+
+  it(ScribePromptHygieneSuite.Tests.NotesPrompt, () => {
+    assertPromptHygiene(
+      ScribeAnalyzer.NotesPrompt,
+      ScribePromptHygieneSuite.NotesRequired,
+      ScribePromptHygieneSuite.NotesForbidden,
+    );
+  });
+
+  it(ScribePromptHygieneSuite.Tests.FrozenSettings, () => {
+    for (const lines of [ScribeAnalyzer.Settings.PromptLines, ScribeAnalyzer.Settings.NotesPromptLines]) {
+      assert.equal(Object.isFrozen(lines), true);
+    }
+  });
+});
+

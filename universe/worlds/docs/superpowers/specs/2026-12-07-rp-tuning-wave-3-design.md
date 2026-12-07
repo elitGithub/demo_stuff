@@ -34,9 +34,8 @@ Wave 1 fixed sampling, Narrator history bleed, and place-native walk-ons; Wave 2
 ### 1. Switchable Default Rules & Positive Rewrite (`src/store/roleplay-rules.json`, `src/store/RuleDefaults.mjs`)
 
 #### `src/store/RuleDefaults.mjs`
-- Add `'enabled'` to `RuleDefaults.Settings.EntryKeys` (`Object.freeze(['id', 'title', 'stages', 'style', 'text', 'enabled'])`) — or validate `entry.enabled` as a required boolean (`typeof entry.enabled === 'boolean'`, throwing `TypeError` otherwise; `CampaignRule` already validates `enabled` is boolean).
-- Pass `enabled: entry.enabled` into `new CampaignRule({ ... })` instead of hardcoded `enabled: true`.
-- `SqliteStore.createCampaign` (`SqliteStore.mjs:848`) already computes `enabled: ruleSwitches[rule.ruleId] ?? rule.enabled`, so new campaigns and `GET /api/protocol/defaults` automatically pick up each rule's default `enabled` state with zero changes to `CampaignRule` or `CampaignProtocolCopy`.
+- Add `'enabled'` to `RuleDefaults.Settings.EntryKeys` (`Object.freeze(['id', 'title', 'stages', 'style', 'text', 'enabled'])`) and pass `enabled: entry.enabled` into `new CampaignRule({ ... })` (which throws `RangeError` when `'enabled'` is missing from `EntryKeys` and `TypeError` when `entry.enabled` is not a boolean).
+- `SqliteStore.createCampaign` (`SqliteStore.mjs:748`) already computes `enabled: ruleSwitches[rule.ruleId] ?? rule.enabled`, so new campaigns and `GET /api/protocol/defaults` automatically pick up each rule's default `enabled` state with zero changes to `CampaignRule` or `CampaignProtocolCopy`.
 - Keep all existing rule IDs (`D1`–`D10`, `N1`–`N14`, `C1`–`C12`, `W1`, `T1`–`T3`, `E1`–`E6`, `B1`–`B4`, `K1`–`K2`, `V1`, `I1`–`I2`, `X1`) and add `C13` (`Asterisk actions`, `stages: ['character']`, `style: null`, `enabled: false`) so existing rule IDs never break and campaigns can toggle `*asterisk*` RP formatting on demand.
 
 #### `src/store/roleplay-rules.json` — Default-Enabled vs Opt-In Split & Positive Phrasing
@@ -102,9 +101,12 @@ Wave 1 fixed sampling, Narrator history bleed, and place-native walk-ons; Wave 2
   ```
   Player agency: Direct only the world, environment, and NPCs—leave ${playerLabel}'s dialogue, choices, actions, and inner thoughts to the player. You may refer to ${playerLabel} naturally as the target of NPC attention, speech, or events, and always leave the next player move open.
   ```
-- **Add explicit "Yes, and" collaborative improv guidance:**
-  - Solo `soloStrictRules[0]` (`:583`): strengthen Rule 1 to lead with **"Yes, and" compliance**: accept the player's stated actions, tone, framing, introduced characters, player narration, and OOC nudge immediately as canon, and direct active NPCs and the world to build forward on them with concrete reactions, counter-offers, or hooks.
-  - Ensemble `ensembleStrictRules`: include an explicit **"Yes, and"** rule (e.g., inside Rule 10 / or as a concise lead rule, keeping existing `ClockPromptText` rule-number invariants or updating tests cleanly — note: check `ClockPromptText` test assertions! Keeping `settings.TimeRule` at Solo Rule 10 and Ensemble Rule 11 preserves existing `ClockPromptText` rule numbers cleanly if "Yes, and" is woven into Solo Rule 1 and added right after `playerAgencyRule` or folded into `playerAgencyRule` / Ensemble Rule 12! Even cleaner: weave "Yes, and" into Solo Rule 1 AND add a dedicated Ensemble `"Yes, and"` rule right next to `playerAgencyRule` AFTER Rule 11 so Solo Rule 10 and Ensemble Rule 11 stay unchanged!).
+- **Add explicit "Yes, and" collaborative improv guidance (exact text & numbering):**
+  - Solo `soloStrictRules[0]` (`:583`, exact text):
+    `1. Complete "Yes, and" compliance: the player's stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, counter-offers, or fresh hooks—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.`
+  - Ensemble `buildEnsemblePrompt` (`:835`, placed **immediately after** `playerAgencyRule`, before `Forced encounter disposition:`):
+    `${numberedRules.length + 1}. Collaborative "Yes, and": Accept the player's stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, counter-moves, or fresh hooks.`
+    - Preserves Ensemble Rule 11 (`TimeRule`), `FirstSceneRuleNumber: 12`, `PlayerAgencyNumber: 15` (with `SceneWantRules`), and `PlayerAgencyNumberWithoutScene: 12`; shifts only `Forced encounter disposition` (`16` -> `17` with `SceneWantRules`, `13` -> `14` without).
 - **Add 2-line `WRONG`/`RIGHT` `<narrator>` brief example in BOTH Solo (`:618`) and Ensemble (`:863`) `systemPrompt` right below the `<narrator>` format line:**
   - Solo example:
     - `WRONG <narrator>: Marisol braces against the table as her skirt rides up. "Make it quick," she laughs, "I want my coffee before nine."`
@@ -121,92 +123,93 @@ Wave 1 fixed sampling, Narrator history bleed, and place-native walk-ons; Wave 2
 - **Lead BOTH Solo and Ensemble `<rules>` with explicit "Yes, and" collaborative momentum:**
   - Solo Rule 1: `1. Role & "Yes, and": You bring the world, active NPCs, and walk-ons to life while the player controls ${playerRef}. Embrace "yes, and"—accept what the player just introduced, build directly on their momentum with lively NPC dialogue, reactions, or fresh hooks, and move the scene forward.`
   - Solo Rule 2: `2. ${playerOwnershipRule}`
-  - Solo Rule 3: Keep Wave 2's continuous third-person book prose guidance (framed positively: weave double-quoted dialogue directly into continuous third-person book prose).
+  - Solo Rule 3 (`Narrator.mjs:186`): keep Wave 2's book-prose guidance verbatim (`3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, weave their spoken dialogue in double quotes ("...") directly into continuous third-person book prose (for example, "Another curiosity," she says, tilting her head as the chain clanks). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.`).
   - Solo `WRONG`/`RIGHT` example (`:206-207`): keep crisp and aligned with the plain-language agency rule.
   - Ensemble Rule 1: `1. Role & "Yes, and": Embrace "yes, and"—accept what the player just introduced and ground the scene with concrete sensory detail and lively walk-on NPCs. When a walk-on or unnamed NPC speaks or takes a distinct beat, start a new line with @Name: (such as @Slaver: or @Barkeep:) and weave their double-quoted ("...") dialogue into third-person book prose; start a new line with @: to return to scene narration.`
   - Ensemble Rule 2: Keep Wave 2's scoped cast boundary (`castNames`).
   - Ensemble Rule 3: `3. ${playerOwnershipRule}`
-  - Ensemble Rule 5 (`Style`): Keep positive continuous third-person book prose + `@Name:`/`@:` rule.
+  - Ensemble Rule 5 (`Narrator.mjs:197`): keep Wave 2's book-prose + `@Name:`/`@:` rule verbatim.
 - **Update `<direction>` final positive steering cue (`Narrator.mjs:244-246`, F7 Option A):**
   - Solo: `Yes, and: build directly on ${playerShort}'s latest move with active NPC dialogue, physical reactions, and world consequences, then stop at a crisp opening for ${playerShort}.`
   - Ensemble: `Yes, and: build directly on ${playerShort}'s latest move with vivid scene texture and active walk-on dialogue, leaving named cast replies and ${playerShort}'s next move open.`
 
 #### `src/engine/CharacterBrain.mjs`
-- **Update system role line & `<rules>` (`CharacterBrain.mjs:240-284`, F4 + F6):**
-  - Lead with **"Yes, and"** + continuous third-person book prose (no mandatory `*asterisks*`), allowing campaign rules (`C13`) to enable `*asterisk*` RP styling if desired:
-    1. `Play "yes, and" in character: accept what just happened and build the scene forward—even when ${characterName} resists, challenges, or sets terms, give a vivid reaction, counter-move, or hook that invites the next beat.`
-    2. `Write ${characterName}'s spoken dialogue in "double quotes" woven naturally into continuous third-person book prose (for example, "Nine," she says, setting the brush down on the wet stone), unless <campaign_rules> ask for *asterisk* actions. Keep actions in third person.`
-    3. `Write only ${characterName}'s own speech, actions, and private thoughts; leave ${trimmedPlayerName} and every other character to their own turns.` (or generic when `trimmedPlayerName` is empty.)
-    4. `Act only on what is in your story state and what you witnessed.`
-    5. (When `lorebookLines.length > 0`): `Your lorebook is what you have come to feel, believe and want. Let it colour what you say and do rather than reciting it.`
-    6. Output shape (`<thoughts>`, `<reply>`, `<next>` — unchanged tags!).
+- **Update system role line & `<rules>` (`CharacterBrain.mjs:240-284`, F4 + F6 — keep `rulesLines` unnumbered, preserving `SHAPE_RULE_LINE`):**
+  - `Play "yes, and" in character: accept what just happened and build the scene forward—even when ${characterName} resists, challenges, or sets terms, give a vivid reaction, counter-move, or hook that invites the next beat.`
+  - `Write ${characterName}'s spoken dialogue in "double quotes" woven naturally into continuous third-person book prose (for example, "Nine," she says, setting the brush down on the wet stone), unless <campaign_rules> ask for *asterisk* actions. Keep actions in third person.`
+  - `boundaryLine`:
+    - When `trimmedPlayerName.length > 0`: `Write only ${characterName}'s own speech, actions, and private thoughts; leave ${trimmedPlayerName} and every other character to their own turns.`
+    - When `trimmedPlayerName.length === 0`: `Write only ${characterName}'s own speech, actions, and private thoughts; leave every other character to their own turns.`
+  - `Act only on what is in your story state and what you witnessed.`
+  - (When `lorebookLines.length > 0`): keep `CharacterBrain.Settings.LorebookRule` (`'Your lorebook is what you have come to feel, believe and want. Let it colour what you say and do; do not recite it.'`).
+  - Output shape (`Start directly with <thoughts>...`, `<thoughts>`, `<reply>`, `<next>` — unchanged!).
 - **Update `<direction>` final positive steering cue (`CharacterBrain.mjs:300-302`, F7 Option A):**
-  - Append a crisp 1-sentence positive cue after `trimmedBeatGoal` (same newline pattern as `Narrator.mjs:247-250`):
-    - `Yes, and: react directly to what just happened in ${characterName}'s voice and give ${playerCueTarget} a vivid beat to play off.` (where `playerCueTarget` is `trimmedPlayerName` if non-empty, else `'the scene'`).
+  - Build `directionCue = \`Yes, and: react directly to what just happened in ${characterName}'s voice and give ${playerCueTarget} a vivid beat to play off.\`` (where `playerCueTarget` is `trimmedPlayerName` if non-empty, else `'the scene'`).
+  - `directionBody = trimmedBeatGoal.length > 0 ? [trimmedBeatGoal, directionCue].join(settings.LineSeparator) : directionCue` (matching `Narrator.mjs:247-250`).
 
 ---
 
 ### 3. `CharacterBrain` Native Multi-Turn Chat History (Ledger #6, F5 Option A)
 
 #### `src/engine/WitnessFilter.mjs`
-- Extend `WitnessFilter.selectWitnessedBeats({ turns, characterId, maxTurns })`:
-  - Preserve `sceneStateAfter` on each returned turn object (`turn.sceneStateAfter ?? null`, shallow-safe) if needed, and on each returned beat preserve `mindPacket` **ONLY when `beat.characterId === characterId`** (for every other beat, set `mindPacket: null`)!
-  - Specifically, copy only `{ thoughts, next }` strings from `beat.mindPacket` when `beat.characterId === characterId && beat.mindPacket !== null && typeof beat.mindPacket === 'object'` (frozen `{ thoughts, next }`, or `null` when absent).
-  - Security/isolation guarantee: another character's private `<thoughts>` can **never** pass through `WitnessFilter`, even if both characters witnessed the same turn!
-  - Check existing `WitnessFilter` tests in `tests/engine.test.mjs:599-730` — update only if any test uses exact-key `deepEqual` on beats (we will check exact assertions in the plan).
+- Extend `WitnessFilter.selectWitnessedBeats({ turns, characterId, maxTurns, includeOwnMindPacket = false })`:
+  - Validate `typeof includeOwnMindPacket === 'boolean'` (`TypeError` otherwise).
+  - When `includeOwnMindPacket === false` (default): preserve 100% existing output shape (omitting `mindPacket` so `tests/engine.test.mjs:689`, `BrainRoundService.#witnessedTurns`, and `HistoryWindow.build` are completely unaffected).
+  - When `includeOwnMindPacket === true` (used only by `HistoryWindow.buildMessages({ characterId })`):
+    - Preserve `sceneStateAfter` on each returned turn object (`turn.sceneStateAfter ?? null`).
+    - On each returned beat where `beat.characterId === characterId && beat.mindPacket !== null && typeof beat.mindPacket === 'object'`, attach `mindPacket: Object.freeze({ thoughts: typeof beat.mindPacket.thoughts === 'string' ? beat.mindPacket.thoughts : '', next: typeof beat.mindPacket.next === 'string' ? beat.mindPacket.next : null })`; on every other beat (or when `beat.mindPacket` is absent), attach `mindPacket: null`.
+    - Defense-in-depth guarantee: another character's private `<thoughts>` can **never** pass through `WitnessFilter`.
+
+#### New Shared Helper: `src/engine/HistoryMessages.mjs`
+- One frozen static class (`static { Object.freeze(this); }`) shared by BOTH `Narrator.mjs` and `CharacterBrain.mjs` (eliminating verbatim duplication across classes):
+  - `HistoryMessages.normalize(historyMessages, { openingLeadIn, sectionSeparator })`: validates `Array.isArray(historyMessages)`, plain-object entries, valid `TurnRole.label(role)`, string `content`, drops blank entries, merges consecutive same-role entries with `sectionSeparator`, and prepends `{ role: TurnRole.User, content: openingLeadIn }` if the first entry has `role === TurnRole.Assistant`; returns a mutable array of `{ role, content }` ready for trailing-`user` merge.
+  - `HistoryMessages.appendFinalUser(normalizedHistory, finalUserContent, { sectionSeparator })`: if the last entry in `normalizedHistory` has `role === TurnRole.User`, pops it and prepends `lastEntry.content + sectionSeparator + finalUserContent`; returns frozen `{ historyMessages, finalUserContent }`.
 
 #### `src/engine/HistoryWindow.mjs` (`buildMessages`)
-- Extend `HistoryWindow.buildMessages(options = {})` with an optional `characterId = null` parameter (validating `characterId === null` or non-empty trimmed string, throwing `TypeError`/`RangeError` matching `HistoryWindow.build`):
-  - When `characterId === null`: existing Solo & Ensemble Narrator behavior is 100% unchanged!
+- Extend `HistoryWindow.buildMessages(options = {})` with optional `characterId = null`:
+  - Validate `characterId`: `null` or non-empty trimmed string (`TypeError` / `RangeError`, matching `HistoryWindow.build`).
+  - Conflict guard: when `characterId !== null`, throw `RangeError` if `onlyNarratorAssistant === true` or `wrapAllAssistantBeats === true` (Narrator-only flags are mutually exclusive with `characterId` mode).
+  - When `characterId === null`: existing Solo & Ensemble Narrator behavior is 100% unchanged.
   - When `characterId !== null` (`CharacterBrain` mode):
-    - Select witnessed turns via `WitnessFilter.selectWitnessedBeats({ turns, characterId: trimmedCharacterId, maxTurns: turns.length || 1 })` (Wait: pass `maxTurns` AFTER filtering empty beats, OR pass `maxTurns: Math.max(turns.length, 1)` into `WitnessFilter` and let `renderedTurns.slice(-maxTurns)` apply `maxTurns` consistently after dropping empty beats — ensuring empty-text beats never eat a turn slot!).
+    - Uses `WitnessFilter.selectWitnessedBeats({ turns, characterId: trimmedCharacterId, maxTurns: Math.max(turns.length, 1), includeOwnMindPacket: true })` (ignoring `awayBeatMode`, matching `HistoryWindow.build`, because `WitnessFilter` already isolates `@Mirra:` away beats to `[mirra.id]` via `TurnEngine.mjs:1176`).
+    - Validates `typeof turn.role === 'string'` + `TurnRole.label(turn.role)` and skips malformed/non-string beats (`typeof beat.speakerName === 'string' && typeof beat.text === 'string'`), matching `#collectTurns`.
     - For each witnessed turn (in `seq` order):
-      - If `turn.role === TurnRole.User`: render all non-empty witnessed beats via `SpeakerLabel.line(beat, turn.role, false)` into a `TurnRole.User` item (Wait: what if the player authored a `@Mirra:` beat inside a `TurnRole.User` turn? In a user turn, player-authored beats are input from the user, so keeping `TurnRole.User` for `turn.role === TurnRole.User` is consistent and clear!).
+      - If `turn.role === TurnRole.User`: render all non-empty witnessed beats via `SpeakerLabel.line(beat, turn.role, false)` into a `TurnRole.User` item.
       - If `turn.role === TurnRole.Assistant`: emit each non-empty witnessed beat in beat order:
         - If `beat.speakerType === SpeakerType.Character && beat.characterId === trimmedCharacterId` (**this character's own prior beat**):
-          - Format as `TurnRole.Assistant` message content (F5 Option A):
-            - Extract trimmed `thoughts` and `next` from `beat.mindPacket` when present.
-            - If `beat.mindPacket !== null`: build XML block:
-              ```xml
-              <thoughts>...</thoughts>
-              <reply>...</reply>
-              <next>...</next>
-              ```
-              (omitting `<thoughts>` only if `thoughts` is empty string; setting `<next>none</next>` when `mindPacket.next` is `null` or empty!).
-            - Else (`beat.mindPacket === null`, e.g., imported opening beat or edited legacy beat without `mindPacket`): wrap as `<reply>${trimmedText}</reply>` (avoiding fabricated `<thoughts>` while keeping clean `<reply>` XML format continuity!).
+          - Format as `TurnRole.Assistant` content (F5 Option A):
+            - When `beat.mindPacket !== null`: build XML block with `<thoughts>...</thoughts>` (omitted only if `thoughts.trim()` is empty), `<reply>${trimmedText}</reply>`, and `<next>${trimmedNext || 'none'}</next>` joined by `LineSeparator`.
+            - When `beat.mindPacket === null` (e.g., imported opening beat or edited legacy beat): wrap as `<reply>${trimmedText}</reply>`.
         - Else (Narrator beat, walk-on beat with `characterId: null`, or another named cast member's beat):
-          - Format via `SpeakerLabel.line(beat, turn.role, false)` into a `TurnRole.User` item!
-    - Reuse the exact same `candidateTurns.slice(-maxTurns)`, oldest-first whole-turn budget trimming, consecutive same-role merging (`ParagraphSeparator`), leading-assistant `[Scene opens.]` user lead-in, and trailing-`user` `ParagraphSeparator` merge allowance!
-    - Result: strict `[user, assistant, user, assistant, ...]` alternation where ONLY `characterId`'s own beats are `assistant` messages and every witnessed beat from Frost, Narrator, Slaver, or other cast members appears in `user` messages!
+          - Format via `SpeakerLabel.line(beat, turn.role, false)` into a `TurnRole.User` item.
+    - Drop turns that produce zero items, then apply `renderedTurns.slice(-maxTurns)`, oldest-first whole-turn budget trimming, consecutive same-role merging (`ParagraphSeparator`), leading-assistant `[Scene opens.]` lead-in, and trailing-`user` `ParagraphSeparator` merge allowance.
 
 #### `src/engine/CharacterBrain.mjs` (`buildMessages` & `reply`)
-- Accept `historyMessages = settings.EmptyHistoryMessages` (`readonly Readonly<{role: string, content: string}>[]`, default `Object.freeze([])`) alongside legacy `history = settings.EmptyText` (for backward compatibility with direct unit tests that still pass `history: '...'`; validate `historyMessages` with the exact same role/content normalization logic as `Narrator.mjs:132-157` — extract a shared frozen helper `src/engine/HistoryMessages.mjs` reused by BOTH `Narrator.mjs` and `CharacterBrain.mjs` so there is ZERO verbatim duplication across classes per workspace code laws!).
-- When `historyMessages` is non-empty:
-  - Normalize, merge consecutive same-role messages, prepend `OpeningLeadIn` (`'[Scene opens.]'`) if the first history message is `assistant`, and if the last history message is `user`, merge it onto the front of `finalUserContent` separated by `SectionSeparator` (`'\n\n'`), matching `Narrator.buildMessages`!
-  - Omit `<history>` from `userSections` when `historyMessages` is used (if legacy `history` string is passed with empty `historyMessages`, still wrap `<history>` for full backward compatibility!).
-- Return frozen `[systemMessage, ...normalizedHistory, finalUserMessage]`.
+- Accept `historyMessages = settings.EmptyHistoryMessages` (`readonly Readonly<{role: string, content: string}>[]`, default `Object.freeze([])`) alongside legacy `history = settings.EmptyText`.
+- Normalize via `HistoryMessages.normalize(...)` and merge any trailing `user` entry into `finalUserContent` via `HistoryMessages.appendFinalUser(...)`.
+- Wrap `<history>` in `userSections` **only when `normalizedHistory.length === 0 && trimmedHistory.length > 0`** (full backward compatibility for legacy callers while emitting clean native multi-turn messages whenever `historyMessages` is supplied).
+- Return frozen `[systemMessage, ...mergedHistoryMessages, finalUserMessage]`.
 - Forward `historyMessages` through `CharacterBrain.reply(...)` -> `CharacterBrain.buildMessages(...)`.
 
 #### `src/engine/TurnEngine.mjs` (`#assembleBudgetedContext` & `CharacterBrain` call)
 - In `#assembleBudgetedContext` (`TurnEngine.mjs:812-828`):
   - When `historyMode === engineSettings.HistoryMode.Messages`:
-    - If `historyCharacterId !== null` (`CharacterBrain` call): call `HistoryWindow.buildMessages({ turns: historyTurns, characterId: historyCharacterId, maxTurns: historyMaxTurns, budget, usedTokens: TurnEngine.#estimateMessagesTokens(budget, withSliceMessages), includeSceneHeaders: false, awayBeatMode })`.
-    - Else (`Narrator` Ensemble call): keep existing `onlyNarratorAssistant: true, wrapAssistantNarration: true`.
+    - If `historyCharacterId !== null` (`CharacterBrain` call): call `HistoryWindow.buildMessages({ turns: historyTurns, characterId: historyCharacterId, maxTurns: historyMaxTurns, budget, usedTokens: TurnEngine.#estimateMessagesTokens(budget, withSliceMessages), includeSceneHeaders: false })`.
+    - Else (`Narrator` Ensemble call): keep existing `onlyNarratorAssistant: true, wrapAssistantNarration: true, awayBeatMode`.
 - In `TurnEngine`'s `CharacterBrain` stage (`TurnEngine.mjs:1742-1805`):
   - Pass `historyMode: engineSettings.HistoryMode.Messages` to `#assembleBudgetedContext`.
   - Pass `historyMessages` (instead of `history`) to `CharacterBrain.buildMessages` inside the budget callback and to `CharacterBrain.reply(...)`.
-  - Note on `storyState` / `thisTurn` budget accounting: `#assembleBudgetedContext` already measures `mandatoryMessages`, `withSliceMessages`, and `HistoryWindow.buildMessages` with `TurnEngine.#estimateMessagesTokens`, so multi-turn `CharacterBrain` budgeting works accurately out of the box!
 
 ---
 
 ### 4. Edit Campaign: Manual "Reset Rules to Defaults" (F3 Option A)
 
-#### `src/store/SqliteStore.mjs` (`updateCampaign` `patch.rules`)
-- Currently (`SqliteStore.mjs:1044-1054`), `updateCampaign` runs `UPDATE campaign_rules ... WHERE campaign_id = ? AND rule_id = ?` and throws `RangeError(RuleUnknown)` if `changes === 0`.
-- Change: If `Number(result.changes) === SqliteStore.Settings.NoRows`:
-  - Check whether `ruleEdit.ruleId` exists in `this.#ruleDefaults.list()`.
-  - If found (e.g., an older campaign resetting to defaults that now include `C13`), insert the rule into `campaign_rules` using `CampaignProtocolCopy.insertRules` (with the requested `enabled ?? defaultRule.enabled` and `trimmedText ?? defaultRule.text`, and `position: defaultRule.position`)!
-  - If NOT found in `this.#ruleDefaults.list()`, still throw `RangeError(`${messages.RuleUnknown}${ruleEdit.ruleId}`)`!
+#### `src/store/SqliteStore.mjs` (`updateCampaign` `patch.rules` & `SelectCampaignRulesSql`)
+- Update `SelectCampaignRulesSql` (`SqliteStore.mjs:189-192`) to `ORDER BY position, rule_id` so newly inserted default rules sharing a `position` sort deterministically.
+- In `updateCampaign` (`SqliteStore.mjs:954-964`): if `Number(result.changes) === SqliteStore.Settings.NoRows`:
+  - Look up `defaultRule = this.#ruleDefaults.list().find((candidate) => candidate.ruleId === ruleEdit.ruleId)`.
+  - If found (e.g., an older campaign resetting to defaults that now include `C13`), insert the rule into `campaign_rules` using `CampaignProtocolCopy.insertRules` with `enabled: ruleEdit.enabled ?? defaultRule.enabled`, `text: trimmedText ?? defaultRule.text`, and `position: defaultRule.position`.
+  - If NOT found in `this.#ruleDefaults.list()`, throw `RangeError(`${messages.RuleUnknown}${ruleEdit.ruleId}`)` as before.
 - Zero automatic DB migration on startup; existing campaigns stay untouched until explicitly reset and saved.
 
 #### `public/components/CampaignModal.mjs` & `public/app.mjs` & `public/styles.css`
@@ -214,15 +217,21 @@ Wave 1 fixed sampling, Narrator history bleed, and place-native walk-ons; Wave 2
   - Pass `loadDefaultProtocol: () => this.#api.getProtocolDefaults()` alongside `loadProtocol: () => this.#api.getCampaignProtocol(campaign.id)` when opening `CampaignModal` in Edit mode.
 - In `public/components/CampaignModal.mjs`:
   - Accept optional `loadDefaultProtocol = null` in `open(...)` (validate `null` or `function`).
-  - Track `resettingRules: false` and `resetRulesError: ''` in modal state (cleared on open/close/save).
-  - In Edit mode (`isEdit && state.protocolPhase === Loaded && typeof state.loadDefaultProtocol === 'function'`), render a **Reset rules to defaults** secondary compact button (`id="campaign-reset-rules-btn"`, disabled while `state.busy || state.resettingRules`, showing `'Loading defaults...'` while pending per screen laws) at the top of the `Rules` section, plus an inline danger alert if loading defaults fails.
+  - Track `loadedRulesById = new Map()`, `resettingRules: false`, and `resetRulesError: ''` in modal state (cleared on open/close/save).
+  - When `loadProtocol()` resolves (`CampaignModal.mjs:280-299`), snapshot `state.loadedRulesById` mapping each originally loaded `rule.ruleId` -> `rule` (immutable baseline so repeated Reset clicks and edit-then-revert comparisons always diff cleanly against the campaign's persisted snapshot).
+  - Add an optional `headerAction` node to `#createProtocolSection` (`CampaignModal.mjs:933-957`) so the `Rules` heading and button sit together in `.protocol-section-header`.
+  - In Edit mode (`isEdit && state.protocolPhase === Loaded && typeof state.loadDefaultProtocol === 'function'`), render a **Reset rules to defaults** secondary compact button (`id="campaign-reset-rules-btn"`, disabled while `state.busy || state.resettingRules`, showing `'Loading defaults...'` while pending per screen laws) in `.protocol-section-header`, plus an inline danger alert if loading defaults fails.
+  - Disable rule checkboxes/textareas and `Save` (and guard `if (state.busy || state.resettingRules) { return; }` in the submit handler) while `state.resettingRules === true`.
   - Clicking **Reset rules to defaults**:
-    - Calls `await state.loadDefaultProtocol()` (`GET /api/protocol/defaults`).
-    - Updates `state.groups` in the modal draft from the returned default groups:
-      - For every rule in the returned defaults: sets `enabled = defaultRule.enabled` and `text = defaultRule.text`, while keeping `entry.rule` pointing to the campaign's previously loaded rule snapshot (or `{ ...defaultRule, isNewFromDefaults: true }` if the campaign did not have that rule ID yet, such as `C13`) so that **Save** detects every changed/new rule and sends it in `payload.rules`!
-      - Never mutates the database until the user clicks **Save** (Cancel discards cleanly; screen law compliant!).
-    - In submit (`CampaignModal.mjs:877-895`): when `entry.isNewFromDefaults === true`, include `{ ruleId: entry.rule.ruleId, enabled: entry.enabled, text: trimmedText }` in `changedRules`.
-    - Only updates **Rules** (does NOT clobber `sceneStyles` or `timeRollOdds` when resetting rules!).
+    - Guards `if (state.busy || state.resettingRules) { return; }`, sets `state.resettingRules = true`, clears `state.resetRulesError`, renders.
+    - Awaits `state.loadDefaultProtocol()`; immediately checks `if (this.#state !== state) { return; }` on both resolve and reject (stale-session safety if modal was closed or reopened mid-flight).
+    - Rebuilds `state.groups` from the returned default groups:
+      - For each `defaultRule`, looks up `persistedRule = state.loadedRulesById.get(defaultRule.ruleId) ?? null`.
+      - Creates `{ rule: persistedRule ?? defaultRule, enabled: defaultRule.enabled, text: defaultRule.text, isNewFromDefaults: persistedRule === null }`.
+      - Preserves any persisted rule in `state.loadedRulesById` that was not present in the returned default groups (appended to its group unchanged).
+    - Never mutates the database until the user clicks **Save** (`Cancel` discards cleanly).
+    - Leaves `sceneStyles` and `timeRollOdds` untouched.
+  - In submit (`CampaignModal.mjs:877-895`): for each entry in `state.groups`, compute `enabledChanged = entry.enabled !== entry.rule.enabled` and `textChanged = trimmedText !== entry.rule.text`. When `entry.isNewFromDefaults === true`, push `{ ruleId: entry.rule.ruleId, enabled: entry.enabled, text: trimmedText }` into `changedRules`; otherwise preserve existing diff logic.
 - In `public/styles.css`:
   - Style `.protocol-section-header` (flex row with heading left, `Reset rules to defaults` button right, wrapping cleanly phone-first) using existing tokens only (no raw colors, no inline styles).
 
@@ -231,19 +240,19 @@ Wave 1 fixed sampling, Narrator history bleed, and place-native walk-ons; Wave 2
 ## Existing Test Collisions & Required Updates
 
 1. **`tests/rule-defaults.test.mjs`:**
-   - Update `RuleDefaults` schema tests for the new `enabled` boolean key on every entry in `roleplay-rules.json` (`validEntry` includes `enabled: true`, test non-boolean `enabled` throws `TypeError`, missing `enabled` throws `RangeError`).
+   - Update `RuleDefaults` schema tests for the required `enabled` boolean key on every entry in `roleplay-rules.json` (`validEntry` includes `enabled: true`, non-boolean `enabled` throws `TypeError`, missing `enabled` throws `RangeError`).
    - Update `Suite.ExpectedIds` to include `'C13'`, update `Suite.Texts` for the rewritten positive rule texts, and assert the exact default-enabled vs opt-in (`enabled: false`) split.
 2. **`tests/engine.test.mjs` & `tests/solo-engine.test.mjs`:**
-   - Update `NARRATOR_DIALOGUE_SUITE` (`BoundaryFrost`, `SoloRoleLine`, `EnsembleRoleLine`, `EnsembleRuleOne`, `SoloCueFrost`, `EnsembleCueFrost`, `InvoluntaryException`/`BodyPartWording` assertions replaced by plain-language agency + "Yes, and" assertions).
-   - Update `Director` prompt assertions (`playerAgencyRule`, Solo Rule 1, Ensemble `"Yes, and"`, `WRONG`/`RIGHT` `<narrator>` brief examples).
-   - Update `CharacterBrain` tests that previously asserted `messages.length === 2`, `<history>` XML blob in `TurnEngine`, or mandatory `*asterisk*` action rule (`CharacterBrain.mjs:272`).
-   - Check `WitnessFilter` tests (`tests/engine.test.mjs:599-730`) for `mindPacket` field on returned beats (only populated on own beats, `null` on others).
-   - Check `RuleLines` / `TurnEngine` campaign-rules prompt tests that assert default-enabled rules (note: `D1` is now `enabled: false` by default, while `D2`, `D5`, `D6`, `D7`, `D9`, `D10`, `N6`, `N7`, `N12`, `N13`, `N14`, `C2`, `C3`, `C4`, `C7`, `C8`, `W1` are `enabled: true`).
+   - `NARRATOR_DIALOGUE_SUITE` (`tests/engine.test.mjs:18964-19240`): update `BoundaryFrost`, `EnsembleRuleOne`, `SoloCueFrost`, `EnsembleCueFrost`, and replace strict grammatical-subject assertions (`InvoluntaryException`, `BodyPartWording`) with plain-language agency + `"Yes, and"` assertions.
+   - `SCENE_WANTS_SUITE` (`tests/engine.test.mjs:6850-6855, 7473-7480, 7503, 10694`), `HYGIENE_SUITE` (`tests/engine.test.mjs:4497-4498, 4775-4799`), and `AGENCY_SUITE` (`tests/solo-engine.test.mjs:4326-4329, 4416-4502`): update `playerAgencyRule` prefix (`'Player agency:'`), Solo Rule 1, Ensemble `"Yes, and"` rule, `ForcedNumber` (`16` -> `17` / `RuleThirteenPrefix` `13.` -> `14.`), and `WRONG`/`RIGHT` `<narrator>` brief examples.
+   - `CharacterBrain` tests (`tests/engine.test.mjs:3300-3301, 3360-3363, 8855, 8965, 8973, 12711, 12715`): update `TurnEngine` tests expecting `<history>` XML blob / `messages[1]` for native multi-turn `historyMessages`, update `boundaryLine` + prose rule + non-empty `<direction>` cue assertions (empty `beatGoal` now emits the `"Yes, and"` cue).
+   - Campaign-rules prompt tests (`tests/engine.test.mjs:13478, 19485-19495` and `tests/solo-engine.test.mjs:3146`): filter expected rules by `rule.enabled`, and update `SOLO_RULES_SUITE` / `ISOLATION_SUITE` rule IDs where `D1`/`N1`/`N4` are now `enabled: false` by default (`D2`/`N6`/`N12` remain `enabled: true`).
 3. **`tests/store.test.mjs` & `tests/http.test.mjs`:**
-   - Update any tests asserting all 55 rules default to `enabled: true` on new campaigns to assert the new default-enabled set (and `C13` present with `enabled: false`).
-   - Add tests for `SqliteStore.updateCampaign` upserting a newly introduced default rule (`C13`) while still rejecting bogus unknown rule IDs.
+   - Update `tests/store.test.mjs:1874, 1922, 2126-2135` and `tests/http.test.mjs:9082-9093` where tests previously assumed every shipped rule defaulted to `enabled: true` (`D1` is now `enabled: false` by default, and `C13` is present with `enabled: false`).
+   - Add tests for `SqliteStore.updateCampaign` upserting a missing default rule (`C13`) while still throwing `RangeError` for unknown rule IDs.
 4. **`tests/ui.test.mjs`:**
-   - Verify `CampaignModal` Edit mode tests for **Reset rules to defaults** (loading state, error handling, updating draft enabled/text + adding missing default rules like `C13`, Cancel discarding, Save persisting changed rules via `PATCH /api/campaigns/:id`, leaving `sceneStyles` untouched).
+   - Update `tests/ui.test.mjs:18788` (create-mode checkboxes match each rule's default `enabled` state instead of all `true`).
+   - Add `CampaignModal` Edit-mode tests for **Reset rules to defaults** (loading state + disabled Save/inputs, error alert on failure, stale-session guard when modal closes mid-flight, updating draft `enabled`/`text` + inserting missing `C13` with `isNewFromDefaults: true`, repeated Reset clicks, Cancel discarding, Save persisting via `PATCH /api/campaigns/:id`, leaving `sceneStyles` and `timeRollOdds` untouched).
 
 ---
 

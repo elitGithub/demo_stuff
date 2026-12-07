@@ -4,7 +4,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 5;
+  static Latest = 6;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -24,6 +24,8 @@ export class SchemaUpgrades {
     AddSamplingJsonSql: "ALTER TABLE campaigns ADD COLUMN sampling_json TEXT NOT NULL DEFAULT '{}'",
     BackfillModelsJsonSql: "UPDATE campaigns SET models_json = ? WHERE models_json = '{}'",
     BackfillSamplingJsonSql: "UPDATE campaigns SET sampling_json = ? WHERE sampling_json = '{}'",
+    SecretPremiseColumn: 'secret_premise',
+    AddSecretPremiseSql: "ALTER TABLE campaigns ADD COLUMN secret_premise TEXT NOT NULL DEFAULT ''",
   });
 
   static steps = Object.freeze([
@@ -142,6 +144,21 @@ export class SchemaUpgrades {
         );
         db.prepare(settings.BackfillModelsJsonSql).run(JSON.stringify(normalizedModels));
         db.prepare(settings.BackfillSamplingJsonSql).run(JSON.stringify(normalizedSampling));
+      },
+    }),
+    Object.freeze({
+      version: 6,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.SecretPremiseColumn)) {
+          db.exec(settings.AddSecretPremiseSql);
+        }
       },
     }),
   ]);

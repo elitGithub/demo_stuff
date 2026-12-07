@@ -57,6 +57,9 @@ export class SqliteStore {
     BinaryFlagPattern: /^[01]$/,
     NarratorSpeakerName: 'Narrator',
     EmptyJsonArray: '[]',
+    EmptyText: '',
+    SecretPremiseKey: 'secretPremise',
+    SecretPremiseStringError: 'secretPremise must be a string.',
     GlossaryCursorKeys: Object.freeze(['alwaysActive', 'position', 'id']),
     EncounterNpcCursorKeys: Object.freeze(['active', 'introducedTurnSeq', 'id']),
     GlossaryAllowedKeys: Object.freeze(['term', 'aliases', 'definition', 'alwaysActive']),
@@ -86,6 +89,7 @@ export class SqliteStore {
       'campaignType',
       'title',
       'premise',
+      'secretPremise',
       'styleNotes',
       'encounterConfig',
       'encounterPublicOdds',
@@ -142,6 +146,7 @@ export class SqliteStore {
     WizardCampaignFields: Object.freeze([
       'campaignType',
       'premise',
+      'secretPremise',
       'styleNotes',
       'encounterConfig',
       'encounterPublicOdds',
@@ -350,12 +355,12 @@ export class SqliteStore {
     BrainCastOrderSql: 'ORDER BY name ASC, id ASC',
     SelectAllCampaignModelsSql: 'SELECT models_json FROM campaigns',
     InsertCampaignSql: `INSERT INTO campaigns (
-      id, title, premise, style_notes, player_character_id, scene_state_json,
+      id, title, premise, secret_premise, style_notes, player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, time_roll_odds,
       campaign_type, encounter_config_json, models_json, sampling_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignSql: `UPDATE campaigns
-      SET title = ?, premise = ?, style_notes = ?, player_character_id = ?,
+      SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, player_character_id = ?,
           scene_state_json = ?, encounter_config_json = ?, encounter_public_odds = ?,
           encounter_private_odds = ?, scribe_interval = ?, time_roll_odds = ?,
           models_json = ?, sampling_json = ?, updated_at = ?
@@ -682,6 +687,10 @@ export class SqliteStore {
     if (typeof premise !== 'string') {
       throw new TypeError('premise must be a string.');
     }
+    const secretPremise = dto.secretPremise === undefined ? SqliteStore.Settings.EmptyText : dto.secretPremise;
+    if (typeof secretPremise !== 'string') {
+      throw new TypeError(SqliteStore.Settings.SecretPremiseStringError);
+    }
     const styleNotes = dto.styleNotes === undefined ? '' : dto.styleNotes;
     if (typeof styleNotes !== 'string') {
       throw new TypeError('styleNotes must be a string.');
@@ -766,6 +775,7 @@ export class SqliteStore {
         campaignId,
         title,
         premise,
+        secretPremise,
         styleNotes,
         JSON.stringify(sceneState),
         encounterPublicOdds,
@@ -804,6 +814,7 @@ export class SqliteStore {
     const allowedKeys = new Set([
       'title',
       'premise',
+      SqliteStore.Settings.SecretPremiseKey,
       'styleNotes',
       'playerCharacterId',
       'sceneState',
@@ -842,6 +853,13 @@ export class SqliteStore {
           throw new TypeError('premise must be a string.');
         }
         premise = patch.premise;
+      }
+      let secretPremise = existing.secretPremise;
+      if (patch.secretPremise !== undefined) {
+        if (typeof patch.secretPremise !== 'string') {
+          throw new TypeError(SqliteStore.Settings.SecretPremiseStringError);
+        }
+        secretPremise = patch.secretPremise;
       }
       let styleNotes = existing.styleNotes;
       if (patch.styleNotes !== undefined) {
@@ -916,6 +934,7 @@ export class SqliteStore {
       this.#db.prepare(SqliteStore.Settings.UpdateCampaignSql).run(
         title,
         premise,
+        secretPremise,
         styleNotes,
         playerCharacterId,
         JSON.stringify(sceneState),
@@ -5524,6 +5543,7 @@ export class SqliteStore {
       id: row.id,
       title: row.title,
       premise: row.premise,
+      secretPremise: row.secret_premise,
       styleNotes: row.style_notes,
       playerCharacterId: row.player_character_id,
       sceneState: this.#parseSceneState(row.scene_state_json),

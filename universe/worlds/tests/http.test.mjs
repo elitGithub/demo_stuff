@@ -10689,3 +10689,152 @@ describe(DISMISS_ALL_FINDINGS_HTTP_SUITE.SuiteName, () => {
     await turnResponse.text();
   });
 });
+
+const SECRET_PREMISE_HTTP_SUITE = Object.freeze({
+  SuiteName: 'Campaign secretPremise HTTP API',
+  TestRoundTripAndValidation: 'accepts and persists secretPremise on POST, wizard, and PATCH, and returns 400 on non-string values',
+  ApiKey: 'sk-test-secret-premise-http',
+  OkDirector: 'ok/camp-dir',
+  OkComposer: 'ok/camp-comp',
+  CampaignsPath: '/api/campaigns',
+  WizardPath: '/api/campaigns/from-wizard',
+  PathSeparator: '/',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  CampaignTitle: 'Secret Premise Campaign',
+  WizardTitle: 'Secret Premise Wizard',
+  PublicPremise: 'Public harbor docks.',
+  InitialSecretPremise: 'Hidden smugglers tunnel.\nLine two.',
+  PatchedSecretPremise: 'Updated secret premise.',
+  WizardSecretPremise: 'Wizard hidden truth.\nSecond line.',
+  Zero: 0,
+  InvalidSecretPremises: Object.freeze([42, null, Object.freeze({ nested: true }), Object.freeze(['a'])]),
+  Status: Object.freeze({
+    Ok: 200,
+    Created: 201,
+    BadRequest: 400,
+  }),
+});
+
+describe(SECRET_PREMISE_HTTP_SUITE.SuiteName, () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} method
+   * @param {string} routePath
+   * @param {unknown} payload
+   * @returns {Promise<{status: number, json: Record<string, unknown>}>}
+   * @throws {Error}
+   */
+  async function sendJsonRequest(context, method, routePath, payload) {
+    const response = await fetch(`${context.started.url}${routePath}`, {
+      method,
+      headers: context.headers,
+      body: JSON.stringify(payload),
+    });
+    return { status: response.status, json: await response.json() };
+  }
+
+  it(SECRET_PREMISE_HTTP_SUITE.TestRoundTripAndValidation, async () => {
+    const suite = SECRET_PREMISE_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.OkDirector,
+        composer: suite.OkComposer,
+        main: suite.OkComposer,
+        recurring: suite.OkComposer,
+        scribe: suite.OkComposer,
+        brainRound: suite.OkComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const fake = createFakeModelCatalog({
+      modelIds: [suite.OkDirector, suite.OkComposer],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const context = {
+      started,
+      headers: {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      },
+    };
+
+    const created = await sendJsonRequest(context, suite.MethodPost, suite.CampaignsPath, {
+      title: suite.CampaignTitle,
+      premise: suite.PublicPremise,
+      secretPremise: suite.InitialSecretPremise,
+    });
+    assert.equal(created.status, suite.Status.Created);
+    assert.equal(created.json.secretPremise, suite.InitialSecretPremise);
+    assert.equal(store.getCampaign(created.json.id).secretPremise, suite.InitialSecretPremise);
+
+    const patchPath = `${suite.CampaignsPath}${suite.PathSeparator}${created.json.id}`;
+    const patched = await sendJsonRequest(context, suite.MethodPatch, patchPath, {
+      secretPremise: suite.PatchedSecretPremise,
+    });
+    assert.equal(patched.status, suite.Status.Ok);
+    assert.equal(patched.json.secretPremise, suite.PatchedSecretPremise);
+    assert.equal(store.getCampaign(created.json.id).secretPremise, suite.PatchedSecretPremise);
+
+    const wizardCreated = await sendJsonRequest(context, suite.MethodPost, suite.WizardPath, {
+      title: suite.WizardTitle,
+      premise: suite.PublicPremise,
+      secretPremise: suite.WizardSecretPremise,
+    });
+    assert.equal(wizardCreated.status, suite.Status.Created);
+    assert.equal(wizardCreated.json.campaign.secretPremise, suite.WizardSecretPremise);
+    assert.equal(store.getCampaign(wizardCreated.json.campaign.id).secretPremise, suite.WizardSecretPremise);
+
+    const campaignCountBeforeBad = store.listCampaigns().total;
+    for (const badSecret of suite.InvalidSecretPremises) {
+      const badCreate = await sendJsonRequest(context, suite.MethodPost, suite.CampaignsPath, {
+        title: suite.CampaignTitle,
+        secretPremise: badSecret,
+      });
+      assert.equal(badCreate.status, suite.Status.BadRequest);
+
+      const badPatch = await sendJsonRequest(context, suite.MethodPatch, patchPath, {
+        secretPremise: badSecret,
+      });
+      assert.equal(badPatch.status, suite.Status.BadRequest);
+
+      const badWizard = await sendJsonRequest(context, suite.MethodPost, suite.WizardPath, {
+        title: suite.WizardTitle,
+        secretPremise: badSecret,
+      });
+      assert.equal(badWizard.status, suite.Status.BadRequest);
+    }
+    assert.equal(store.listCampaigns().total, campaignCountBeforeBad);
+    assert.equal(store.getCampaign(created.json.id).secretPremise, suite.PatchedSecretPremise);
+    assert.equal(campaignCountBeforeBad > suite.Zero, true);
+  });
+});

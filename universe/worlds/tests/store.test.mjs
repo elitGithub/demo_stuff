@@ -1865,8 +1865,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 5,
-      Steps: Object.freeze([1, 2, 3, 4, 5]),
+      LatestVersion: 6,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -8963,6 +8963,129 @@ describe(DISMISS_ALL_FINDINGS_STORE_SUITE.SuiteName, () => {
       for (const badId of suite.InvalidCampaignIds) {
         assert.throws(() => store.dismissAllOpenFindings(badId), RangeError);
       }
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const SECRET_PREMISE_STORE_SUITE = Object.freeze({
+  SuiteName: 'SqliteStore secretPremise persistence and v6 upgrade',
+  TestUpgrade: 'upgrades a v5 database to v6 with secret_premise, preserves premise, defaults secretPremise to empty, and does not bump local_change_seq',
+  TestCrud: 'persists multiline secretPremise on create, update, and wizard create, defaults omitted values, preserves on unrelated patch, and rejects non-strings',
+  MemoryDb: ':memory:',
+  TempPrefix: 'worlds-store-secret-premise-',
+  DbName: 'v5-upgrade.sqlite',
+  DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
+  SetVersionFiveSql: 'PRAGMA user_version = 5',
+  ExpectedLatest: 6,
+  EmptyText: '',
+  Newline: '\n',
+  CampaignTitle: 'Lantern Harbor',
+  OtherCampaignTitle: 'Omitted Secret',
+  WizardTitle: 'Wizard Secret',
+  PublicPremise: 'A quiet harbor town.',
+  SecretPremiseLineOne: 'The harbormaster runs a smuggling ring.',
+  SecretPremiseLineTwo: 'Only the player knows the signal.',
+  UpdatedSecretPremise: 'Line one updated.\nLine two updated.',
+  UpdatedStyleNotes: 'Tense noir.',
+  WizardSecretPremise: 'Wizard hidden line 1.\nWizard hidden line 2.',
+  InvalidValues: Object.freeze([123, null, Object.freeze({}), Object.freeze([]), true]),
+});
+
+describe(SECRET_PREMISE_STORE_SUITE.SuiteName, () => {
+  it(SECRET_PREMISE_STORE_SUITE.TestUpgrade, () => {
+    const suite = SECRET_PREMISE_STORE_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    const seedStore = new SqliteStore(dbPath);
+    let campaignId;
+    let seqBefore;
+    try {
+      campaignId = seedStore.createCampaign({
+        title: suite.CampaignTitle,
+        premise: suite.PublicPremise,
+      }).id;
+      seqBefore = seedStore.getLocalChangeSeq();
+    } finally {
+      seedStore.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(suite.DropSecretPremiseSql);
+      rawDb.exec(suite.SetVersionFiveSql);
+    } finally {
+      rawDb.close();
+    }
+
+    const upgraded = new SqliteStore(dbPath);
+    try {
+      assert.equal(readUserVersion(dbPath), suite.ExpectedLatest);
+      assert.equal(upgraded.getLocalChangeSeq(), seqBefore);
+      const campaign = upgraded.getCampaign(campaignId);
+      assert.equal(campaign.premise, suite.PublicPremise);
+      assert.equal(campaign.secretPremise, suite.EmptyText);
+    } finally {
+      upgraded.close();
+    }
+  });
+
+  it(SECRET_PREMISE_STORE_SUITE.TestCrud, () => {
+    const suite = SECRET_PREMISE_STORE_SUITE;
+    const multilineSecret = `${suite.SecretPremiseLineOne}${suite.Newline}${suite.SecretPremiseLineTwo}`;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const createdWithSecret = store.createCampaign({
+        title: suite.CampaignTitle,
+        premise: suite.PublicPremise,
+        secretPremise: multilineSecret,
+      });
+      assert.equal(createdWithSecret.secretPremise, multilineSecret);
+      assert.equal(store.getCampaign(createdWithSecret.id).secretPremise, multilineSecret);
+
+      const createdOmitted = store.createCampaign({ title: suite.OtherCampaignTitle });
+      assert.equal(createdOmitted.secretPremise, suite.EmptyText);
+      assert.equal(store.getCampaign(createdOmitted.id).secretPremise, suite.EmptyText);
+
+      const patchedStyleOnly = store.updateCampaign(createdWithSecret.id, {
+        styleNotes: suite.UpdatedStyleNotes,
+      });
+      assert.equal(patchedStyleOnly.secretPremise, multilineSecret);
+
+      const patchedSecret = store.updateCampaign(createdWithSecret.id, {
+        secretPremise: suite.UpdatedSecretPremise,
+      });
+      assert.equal(patchedSecret.secretPremise, suite.UpdatedSecretPremise);
+      assert.equal(store.getCampaign(createdWithSecret.id).secretPremise, suite.UpdatedSecretPremise);
+
+      const wizardCreated = store.createCampaignFromWizard({
+        title: suite.WizardTitle,
+        premise: suite.PublicPremise,
+        secretPremise: suite.WizardSecretPremise,
+      });
+      assert.equal(wizardCreated.campaign.secretPremise, suite.WizardSecretPremise);
+      assert.equal(store.getCampaign(wizardCreated.campaign.id).secretPremise, suite.WizardSecretPremise);
+
+      const wizardOmitted = store.createCampaignFromWizard({ title: suite.OtherCampaignTitle });
+      assert.equal(wizardOmitted.campaign.secretPremise, suite.EmptyText);
+
+      for (const badValue of suite.InvalidValues) {
+        assert.throws(
+          () => store.createCampaign({ title: suite.CampaignTitle, secretPremise: badValue }),
+          TypeError,
+        );
+        assert.throws(
+          () => store.updateCampaign(createdWithSecret.id, { secretPremise: badValue }),
+          TypeError,
+        );
+        assert.throws(
+          () => store.createCampaignFromWizard({ title: suite.WizardTitle, secretPremise: badValue }),
+          TypeError,
+        );
+      }
+      assert.equal(store.getCampaign(createdWithSecret.id).secretPremise, suite.UpdatedSecretPremise);
     } finally {
       store.close();
     }

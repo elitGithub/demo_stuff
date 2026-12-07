@@ -146,6 +146,7 @@ export class Router {
     CampaignCreateKeys: Object.freeze([
       'title',
       'premise',
+      'secretPremise',
       'styleNotes',
       'encounterPublicOdds',
       'encounterPrivateOdds',

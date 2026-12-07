@@ -6,6 +6,7 @@ import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
+import { StorySlice } from '../src/engine/StorySlice.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { CardFiling } from '../src/scribe/CardFiling.mjs';
 import { MuseService } from '../src/scribe/MuseService.mjs';
@@ -4961,7 +4962,7 @@ describe('Card filing into the book', () => {
         ['eyes', true, 0, null, false, null],
         ['build', true, 0, null, false, null],
         ['appearance', false, 0, null, false, null],
-        ['feature', false, 0, null, false, null],
+        ['feature', false, 0, null, true, null],
       ],
     );
     assert.deepEqual(card.filedFactIds, {
@@ -10695,6 +10696,325 @@ describe(SCRIBE_HYGIENE_GUARD_SUITE.SuiteName, () => {
       });
       assert.equal(preview.operations.length, suite.One);
       assert.equal(preview.operations[suite.Zero].category, ScribeService.Settings.TraitCategory);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const CARD_HIDDEN_FEATURES_SUITE = Object.freeze({
+  SuiteName: 'CardFiling hidden features real-flow isolation',
+  TestLeakAndSliceIsolation: 'keeps card-filed features in owner StorySlice, hides them from other cast on Turn 1, and triggers PedantService LEAKS on premature mention',
+  TestReEditLegacyAndPublicFeatures: 'replaces a tracked legacy public card feature with hidden true while preserving untracked public story features',
+  HiddenFeatures: 'hidden rune tattoos under armor',
+  OldTrackedFeatures: 'silver wrist brand',
+  UpdatedFeatures: 'crimson sigil beneath the collar',
+  PublicStoryFeature: 'iron cloak pin',
+  UserTurnText: 'Mara steps into the lantern light.',
+  CorinLeakLine: 'I see your hidden rune tattoos under armor clearly enough.',
+  AssistantRawText: 'Corin speaks softly.',
+  PublicStoryAssistantText: 'Mara fastens an iron cloak pin.',
+  SituationText: 'Standing watch in the courtyard.',
+  LeakFactId: 'F1',
+  FeatureCategory: 'feature',
+  EmptyText: '',
+  Zero: 0,
+  One: 1,
+  ReplyReserve: 2000,
+  CharsPerToken: 3,
+  PedantLeakReply: [
+    '=== LEAKS',
+    'F1 | Corin | I see your hidden rune tattoos under armor clearly enough.',
+  ].join('\n'),
+  DoesNotKnowPattern: /Corin does not know F1/,
+});
+
+describe(CARD_HIDDEN_FEATURES_SUITE.SuiteName, () => {
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @param {ReadonlyArray<object>} characters
+   * @returns {void}
+   * @throws {Error}
+   */
+  function seedCharacterSubjects(store, campaignId, characters) {
+    const log = ScribeLogCore.create();
+    let state = ScribeReplay.run(log, []);
+    for (const character of characters) {
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: character.scribeSubjectId,
+        name: character.name,
+        aliases: character.aliases,
+      });
+      state = ScribeReplay.run(log, []);
+    }
+    store.saveScribeBook(campaignId, {
+      bookJson: JSON.stringify(log),
+      lastTurnSeq: CARD_HIDDEN_FEATURES_SUITE.Zero,
+      dirty: false,
+    });
+  }
+
+  /**
+   * @param {{state: object, campaign: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, presentSubjectIds: ReadonlyArray<string>}} options
+   * @returns {Readonly<{text: string, tokens: number}>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  function buildViewerSlice({ state, campaign, viewer, presentSubjectIds }) {
+    const suite = CARD_HIDDEN_FEATURES_SUITE;
+    const unboundedBudget = RequestBudget.create({
+      contextLength: null,
+      replyReserve: suite.ReplyReserve,
+      charsPerToken: suite.CharsPerToken,
+    });
+    const publicScene = {
+      location: campaign.sceneState.location,
+      day: campaign.sceneState.day,
+      timeLabel: campaign.sceneState.timeLabel,
+      sceneType: SceneType.Public,
+      situation: suite.SituationText,
+    };
+    return StorySlice.build({
+      state,
+      viewer,
+      scene: publicScene,
+      presentSubjectIds,
+      budget: unboundedBudget,
+    });
+  }
+
+  it(CARD_HIDDEN_FEATURES_SUITE.TestLeakAndSliceIsolation, async () => {
+    const suite = CARD_HIDDEN_FEATURES_SUITE;
+    const { store, campaign, rowan, mara, vesper, corin } = createSeededCampaign();
+    try {
+      seedCharacterSubjects(store, campaign.id, [rowan, mara, vesper, corin]);
+      const scribeService = new ScribeService({ store });
+
+      const filedCard = scribeService.fileCardAppearance({
+        campaignId: campaign.id,
+        subjectId: mara.scribeSubjectId,
+        before: mara.card,
+        after: CharacterCard.fromObject({ features: suite.HiddenFeatures }),
+      });
+      store.updateCharacter(campaign.id, mara.id, { card: filedCard });
+
+      const loaded = scribeService.loadState(campaign.id);
+      const presentSubjectIds = [rowan.scribeSubjectId, mara.scribeSubjectId, corin.scribeSubjectId];
+
+      const maraSlice = buildViewerSlice({
+        state: loaded.state,
+        campaign,
+        viewer: { omniscient: false, subjectId: mara.scribeSubjectId, characterId: mara.id },
+        presentSubjectIds,
+      });
+      assert.equal(maraSlice.text.includes(suite.HiddenFeatures), true);
+
+      const corinSlice = buildViewerSlice({
+        state: loaded.state,
+        campaign,
+        viewer: { omniscient: false, subjectId: corin.scribeSubjectId, characterId: corin.id },
+        presentSubjectIds,
+      });
+      assert.equal(corinSlice.text.includes(suite.HiddenFeatures), false);
+
+      const turnOne = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserTurnText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserTurnText,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.AssistantRawText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: suite.CorinLeakLine,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id, corin.id],
+          remoteIds: [],
+        },
+      });
+
+      let capturedPedantPrompt = suite.EmptyText;
+      const { client } = createFakeClient([
+        (payload) => {
+          capturedPedantPrompt = payload.messages[suite.One].content;
+          return suite.PedantLeakReply;
+        },
+      ], { store });
+
+      const pedantService = new PedantService({ store, client, scribeService });
+      assert.equal(pedantService.isRestricted(loaded.state, loaded.state.facts[suite.Zero]), true);
+
+      const savedFindings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: turnOne.assistantTurn,
+      });
+
+      assert.match(capturedPedantPrompt, suite.DoesNotKnowPattern);
+      assert.equal(savedFindings.length, suite.One);
+      assert.equal(savedFindings[suite.Zero].kind, FindingKind.SecretLeak);
+      assert.equal(savedFindings[suite.Zero].speakerCharacterId, corin.id);
+      assert.equal(savedFindings[suite.Zero].factId, suite.LeakFactId);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(CARD_HIDDEN_FEATURES_SUITE.TestReEditLegacyAndPublicFeatures, () => {
+    const suite = CARD_HIDDEN_FEATURES_SUITE;
+    const { store, campaign, rowan, mara, vesper, corin } = createSeededCampaign();
+    try {
+      seedCharacterSubjects(store, campaign.id, [rowan, mara, vesper, corin]);
+      const scribeService = new ScribeService({ store });
+
+      const legacyLoaded = scribeService.loadState(campaign.id);
+      const legacyEntry = ScribeLogCore.rule(legacyLoaded.log, legacyLoaded.state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: mara.scribeSubjectId,
+        category: suite.FeatureCategory,
+        target: null,
+        text: suite.OldTrackedFeatures,
+        hidden: false,
+        cite: null,
+        position: CardFiling.CardPosition,
+      });
+      const legacyTrackedFactId = legacyEntry.operations[suite.Zero].fact;
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(legacyLoaded.log),
+        lastTurnSeq: suite.Zero,
+        dirty: false,
+      });
+
+      const storyPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserTurnText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserTurnText,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PublicStoryAssistantText,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: mara.name,
+            text: suite.PublicStoryAssistantText,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id, corin.id],
+          remoteIds: [],
+        },
+      });
+
+      const storyLoaded = scribeService.loadState(campaign.id);
+      const sceneOps = scribeService.synthesizeSceneOperations(
+        storyLoaded.turns,
+        new Map([
+          [rowan.id, rowan],
+          [mara.id, mara],
+          [corin.id, corin],
+        ]),
+      );
+      ScribeLogCore.append(
+        storyLoaded.log,
+        storyLoaded.state,
+        [
+          ...sceneOps,
+          {
+            type: ScribeAnswer.Type.Fact,
+            label: mara.name,
+            category: suite.FeatureCategory,
+            target: null,
+            text: suite.PublicStoryFeature,
+            position: storyPair.assistantTurn.seq,
+            hidden: false,
+          },
+        ],
+        { messages: storyLoaded.messages, origin: ScribeLogCore.Origin.Story },
+      );
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(storyLoaded.log),
+        lastTurnSeq: storyPair.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const beforeCard = CharacterCard.fromObject({
+        features: suite.OldTrackedFeatures,
+        filedFactIds: { features: legacyTrackedFactId },
+      });
+      const updatedCard = scribeService.fileCardAppearance({
+        campaignId: campaign.id,
+        subjectId: mara.scribeSubjectId,
+        before: beforeCard,
+        after: CharacterCard.fromObject({ features: suite.UpdatedFeatures }),
+      });
+
+      const finalState = scribeService.loadState(campaign.id).state;
+      const oldTrackedFact = finalState.facts.find((fact) => fact.id === legacyTrackedFactId);
+      const newTrackedFact = finalState.facts.find((fact) => fact.id === updatedCard.filedFactIds.features);
+      const publicStoryFact = finalState.facts.find((fact) => fact.text === suite.PublicStoryFeature);
+
+      assert.equal(oldTrackedFact.status, ScribeReplay.Status.Removed);
+      assert.equal(newTrackedFact.status, ScribeReplay.Status.InForce);
+      assert.equal(newTrackedFact.hidden, true);
+      assert.equal(newTrackedFact.text, suite.UpdatedFeatures);
+      assert.equal(publicStoryFact.status, ScribeReplay.Status.InForce);
+      assert.equal(publicStoryFact.hidden, false);
+
+      const presentSubjectIds = [rowan.scribeSubjectId, mara.scribeSubjectId, corin.scribeSubjectId];
+
+      const corinSlice = buildViewerSlice({
+        state: finalState,
+        campaign,
+        viewer: { omniscient: false, subjectId: corin.scribeSubjectId, characterId: corin.id },
+        presentSubjectIds,
+      });
+      assert.equal(corinSlice.text.includes(suite.PublicStoryFeature), true);
+      assert.equal(corinSlice.text.includes(suite.UpdatedFeatures), false);
+      assert.equal(corinSlice.text.includes(suite.OldTrackedFeatures), false);
+
+      const maraSlice = buildViewerSlice({
+        state: finalState,
+        campaign,
+        viewer: { omniscient: false, subjectId: mara.scribeSubjectId, characterId: mara.id },
+        presentSubjectIds,
+      });
+      assert.equal(maraSlice.text.includes(suite.PublicStoryFeature), true);
+      assert.equal(maraSlice.text.includes(suite.UpdatedFeatures), true);
     } finally {
       store.close();
     }

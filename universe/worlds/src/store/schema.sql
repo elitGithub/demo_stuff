@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL CHECK (length(trim(title)) > 0),
   premise TEXT NOT NULL DEFAULT '',
+  secret_premise TEXT NOT NULL DEFAULT '',
   style_notes TEXT NOT NULL DEFAULT '',
   player_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
   scene_state_json TEXT NOT NULL,

@@ -3290,8 +3290,18 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
         true,
       );
 
-      const turnTwoBrainPrompt = calls[AT_SUITE.IndexFive].payload.messages[AT_SUITE.IndexOne].content;
-      assert.equal(turnTwoBrainPrompt.includes(AT_SUITE.HistoryOpenTag), true);
+      const turnTwoBrainMessages = calls[AT_SUITE.IndexFive].payload.messages;
+      const turnTwoBrainHistory = NarratorMessageShape.history(turnTwoBrainMessages);
+      NarratorMessageShape.assertAlternates(turnTwoBrainMessages);
+      assert.equal(turnTwoBrainHistory.some((message) => message.content.includes(AT_SUITE.TurnOneShutterLine)), true);
+      assert.equal(
+        turnTwoBrainMessages.every((message) => !message.content.includes(AT_SUITE.TurnOneAwayBelladonna)),
+        true,
+      );
+      assert.equal(
+        turnTwoBrainMessages.every((message) => !message.content.includes(AT_SUITE.HistoryOpenTag)),
+        true,
+      );
     } finally {
       fixture.store.close();
     }
@@ -8026,7 +8036,7 @@ describe('Clock roll and clock line through TurnEngine', () => {
     assert.equal(result.sceneState.timeLabel, night);
     assert.equal(result.assistantTurn.sceneStateAfter.timeLabel, night);
     assert.equal(ClockPromptText.hasLineInStageNote(narratorCall.payload.messages, suite.NightLine), true);
-    assert.equal(ClockPromptText.hasLineBeforeTone(lizeCall.payload.messages, suite.NightLine), true);
+    assert.equal(ClockPromptText.hasLineInStageNote(lizeCall.payload.messages, suite.NightLine), true);
   });
 
   it('moves two steps on three activities with two hits', async () => {
@@ -8705,8 +8715,19 @@ describe('CharacterBrain', () => {
   const CLIENT_ENTRY_STREAM = 'stream';
   const FINISH_REASON_LENGTH = 'length';
   const TAG_SETTINGS = CharacterBrain.Settings.Tag;
-  const SHAPE_RULE_LINE = 'Start directly with <thoughts>. Write nothing before <thoughts> or after </next>. Answer in exactly this shape:';
+  const SHAPE_RULE_LINE = 'Start directly with <thoughts>. Keep <thoughts> brief (1–2 punchy sentences of raw private intent, never a summary of your reply). Write nothing before <thoughts> or after </next>. Answer in exactly this shape:';
   const OLD_SHAPE_RULE_LINE = 'Answer in exactly this shape and nothing else:';
+  const BRAIN_SUITE = Object.freeze({
+    SystemIndex: 0,
+    CalibrationUserIndex: 1,
+    CalibrationAssistantIndex: 2,
+    WithCalibrationMessageCount: 4,
+    WithoutCalibrationMessageCount: 2,
+    LegacyVoiceExamplesTag: '<voice_examples>',
+    LegacyThisTurnTag: '<this_turn>',
+    LegacyToneTag: '<tone_and_style>',
+    LegacyDirectionTag: '<direction',
+  });
 
   it('builds full card prompt with unknown-value mapping for card fields while keeping speechExamples verbatim', async () => {
     const fixture = createWorldFixture();
@@ -8831,10 +8852,27 @@ describe('CharacterBrain', () => {
       assert.equal(recordedSpends[0].stage, SpendStage.Mind);
       assert.equal(recordedSpends[0].campaignId, campaign.id);
 
-      const systemContent = sentPayload.messages[0].content;
-      const userContent = sentPayload.messages[1].content;
-      assert.equal(sentPayload.messages[0].role, CharacterBrain.Settings.RoleSystem);
-      assert.equal(sentPayload.messages[1].role, CharacterBrain.Settings.RoleUser);
+      const systemContent = sentPayload.messages[BRAIN_SUITE.SystemIndex].content;
+      const userContent = NarratorMessageShape.finalUserContent(sentPayload.messages);
+      NarratorMessageShape.assertAlternates(sentPayload.messages);
+      assert.equal(sentPayload.messages.length, BRAIN_SUITE.WithCalibrationMessageCount);
+      assert.equal(sentPayload.messages[BRAIN_SUITE.SystemIndex].role, CharacterBrain.Settings.RoleSystem);
+      assert.equal(
+        sentPayload.messages[BRAIN_SUITE.CalibrationUserIndex].role,
+        CharacterBrain.Settings.RoleUser,
+      );
+      assert.equal(
+        sentPayload.messages[BRAIN_SUITE.CalibrationUserIndex].content,
+        `${CharacterBrain.Settings.VoiceCalibrationOpen}${lize.name}${CharacterBrain.Settings.VoiceCalibrationClose}`,
+      );
+      assert.equal(
+        sentPayload.messages[BRAIN_SUITE.CalibrationAssistantIndex].role,
+        CharacterBrain.Settings.RoleAssistant,
+      );
+      assert.equal(
+        sentPayload.messages[BRAIN_SUITE.CalibrationAssistantIndex].content,
+        `<${TAG_SETTINGS.Reply}>${CharacterCard.Unknown}${CharacterBrain.Settings.SectionSeparator}"Count the coin before the gate closes."</${TAG_SETTINGS.Reply}>`,
+      );
 
       assert.equal(
         systemContent.includes(`Traits: ${CharacterCard.UnknownLabel} | Habits: Checks door latches twice | Behaviour: Guarded until trust is earned`),
@@ -8846,40 +8884,53 @@ describe('CharacterBrain', () => {
       );
       assert.equal(systemContent.includes(`\n${SHAPE_RULE_LINE}\n`), true);
       assert.equal(systemContent.includes(OLD_SHAPE_RULE_LINE), false);
-      assert.equal(systemContent.includes(`<${TAG_SETTINGS.VoiceExamples}>\n${CharacterCard.Unknown}\n"Count the coin before the gate closes."\n</${TAG_SETTINGS.VoiceExamples}>`), true);
-      assert.equal(systemContent.includes(`Never speak, act or decide for ${frost.name} or for anyone else.`), true);
+      assert.equal(systemContent.includes(BRAIN_SUITE.LegacyVoiceExamplesTag), false);
+      assert.equal(
+        systemContent.includes(
+          `Write only ${lize.name}'s own speech, actions, and private thoughts; leave ${frost.name} and every other character to their own turns.`,
+        ),
+        true,
+      );
       assert.equal(systemContent.includes(`<${TAG_SETTINGS.Next}>the name of who should answer you, or ${frost.name}, or ${CharacterBrain.Settings.NextNone}</${TAG_SETTINGS.Next}>`), true);
+      assert.equal(systemContent.includes(`hair: ${CharacterCard.UnknownLabel}`), true);
+      assert.equal(systemContent.includes(`<${TAG_SETTINGS.Portrayal}>\n${CharacterCard.UnknownLabel}\n</${TAG_SETTINGS.Portrayal}>`), true);
+      assert.equal(systemContent.split(`<${TAG_SETTINGS.StoryState}>`).length, 2);
 
       const campaignPos = systemContent.indexOf(`<${TAG_SETTINGS.Campaign}>`);
       const identityPos = systemContent.indexOf(`<${TAG_SETTINGS.Identity}>`);
-      const voicePos = systemContent.indexOf(`<${TAG_SETTINGS.VoiceExamples}>`);
+      const portrayalPos = systemContent.indexOf(`<${TAG_SETTINGS.Portrayal}>`);
       const rulesPos = systemContent.indexOf(`<${TAG_SETTINGS.Rules}>`);
-      assert.ok(campaignPos > 0 && identityPos > campaignPos && voicePos > identityPos && rulesPos > voicePos);
-
-      assert.equal(userContent.includes(`hair: ${CharacterCard.UnknownLabel}`), true);
-      assert.equal(userContent.includes(`<${TAG_SETTINGS.Portrayal}>\n${CharacterCard.UnknownLabel}\n</${TAG_SETTINGS.Portrayal}>`), true);
-      assert.equal(userContent.includes('Narrator: A cold draft rattles the shutter.'), true);
-      assert.equal(userContent.split(`<${TAG_SETTINGS.StoryState}>`).length, 2);
-
-      const storyPos = userContent.indexOf(`<${TAG_SETTINGS.StoryState}>`);
-      const historyPos = userContent.indexOf(`<${TAG_SETTINGS.History}>`);
-      const thisTurnPos = userContent.indexOf(`<${TAG_SETTINGS.ThisTurn}>`);
-      const portrayalPos = userContent.indexOf(`<${TAG_SETTINGS.Portrayal}>`);
-      const stylePos = userContent.indexOf(`<${TAG_SETTINGS.ToneAndStyle}>`);
-      const directionPos = userContent.indexOf(`<${TAG_SETTINGS.Direction}`);
+      const storyPos = systemContent.indexOf(`<${TAG_SETTINGS.StoryState}>`);
       assert.ok(
-        storyPos === 0 &&
-          historyPos > storyPos &&
-          thisTurnPos > historyPos &&
-          portrayalPos > thisTurnPos &&
-          stylePos > portrayalPos &&
-          directionPos > stylePos,
+        campaignPos > 0 &&
+          identityPos > campaignPos &&
+          portrayalPos > identityPos &&
+          rulesPos > portrayalPos &&
+          storyPos > rulesPos,
       );
-      const betweenStyleAndDirection = userContent.slice(
-        userContent.indexOf(`</${TAG_SETTINGS.ToneAndStyle}>`) + `</${TAG_SETTINGS.ToneAndStyle}>`.length,
-        directionPos,
+
+      assert.equal(userContent.includes('Narrator: A cold draft rattles the shutter.'), true);
+      assert.equal(userContent.includes(`<${TAG_SETTINGS.StoryState}>`), false);
+      assert.equal(userContent.includes(`<${TAG_SETTINGS.Portrayal}>`), false);
+      assert.equal(userContent.includes(BRAIN_SUITE.LegacyThisTurnTag), false);
+      assert.equal(userContent.includes(BRAIN_SUITE.LegacyToneTag), false);
+      assert.equal(userContent.includes(BRAIN_SUITE.LegacyDirectionTag), false);
+
+      const stageBody = NarratorMessageShape.stageNoteBody(userContent);
+      assert.notEqual(stageBody, null);
+      assert.equal(stageBody.includes(`${CharacterBrain.Settings.ReactingPrefix}${frost.slug}`), true);
+      assert.equal(stageBody.includes(`${CharacterBrain.Settings.IntentPrefix}Test Frost without revealing the ledger.`), true);
+
+      const historyPos = userContent.indexOf(`<${TAG_SETTINGS.History}>`);
+      const stageOpenPos = userContent.indexOf(CharacterBrain.Settings.StageNoteOpen);
+      const stageClosePos = userContent.indexOf(CharacterBrain.Settings.StageNoteClose);
+      const thisTurnPos = userContent.indexOf('Frost: What did the gatekeeper say?\nNarrator: A cold draft rattles the shutter.');
+      assert.ok(historyPos === 0 && stageOpenPos > historyPos && stageClosePos > stageOpenPos && thisTurnPos > stageClosePos);
+      const betweenStageAndThisTurn = userContent.slice(
+        stageClosePos + CharacterBrain.Settings.StageNoteClose.length,
+        thisTurnPos,
       );
-      assert.equal(betweenStyleAndDirection, CharacterBrain.Settings.SectionSeparator);
+      assert.equal(betweenStageAndThisTurn, CharacterBrain.Settings.SectionSeparator);
     } finally {
       store.close();
     }
@@ -8948,23 +8999,36 @@ describe('CharacterBrain', () => {
     });
 
     assert.equal(capturedRequests.length, 1);
-    const systemContent = capturedRequests[0].messages[0].content;
-    const userContent = capturedRequests[0].messages[1].content;
+    assert.equal(capturedRequests[0].messages.length, BRAIN_SUITE.WithoutCalibrationMessageCount);
+    const systemContent = capturedRequests[0].messages[BRAIN_SUITE.SystemIndex].content;
+    const userContent = NarratorMessageShape.finalUserContent(capturedRequests[0].messages);
 
     assert.equal(systemContent.includes(`<${TAG_SETTINGS.Campaign}>`), false);
     assert.equal(systemContent.includes(`<${TAG_SETTINGS.Identity}>`), false);
-    assert.equal(systemContent.includes(`<${TAG_SETTINGS.VoiceExamples}>`), false);
+    assert.equal(systemContent.includes(`<${TAG_SETTINGS.Portrayal}>`), false);
+    assert.equal(systemContent.includes(BRAIN_SUITE.LegacyVoiceExamplesTag), false);
     assert.equal(systemContent.includes('Personality:'), false);
     assert.equal(systemContent.includes('Traits:'), false);
-    assert.equal(systemContent.includes('Never speak, act or decide for anyone else.'), true);
+    assert.equal(
+      systemContent.includes(
+        "Write only Lize's own speech, actions, and private thoughts; leave every other character to their own turns.",
+      ),
+      true,
+    );
     assert.equal(systemContent.includes(`<${TAG_SETTINGS.Next}>the name of who should answer you, or ${CharacterBrain.Settings.NextNone}</${TAG_SETTINGS.Next}>`), true);
+    assert.equal(systemContent.includes(`<${TAG_SETTINGS.StoryState}>\nLocation: Hall\n</${TAG_SETTINGS.StoryState}>`), true);
 
-    assert.equal(userContent.includes(`<${TAG_SETTINGS.StoryState}>\nLocation: Hall\n</${TAG_SETTINGS.StoryState}>`), true);
+    assert.equal(userContent.includes(`<${TAG_SETTINGS.StoryState}>`), false);
     assert.equal(userContent.includes('PEER_SECRET_THOUGHT_LEAK'), false);
-    assert.equal(userContent.includes(`<${TAG_SETTINGS.ThisTurn}>`), false);
+    assert.equal(userContent.includes(BRAIN_SUITE.LegacyThisTurnTag), false);
     assert.equal(userContent.includes(`<${TAG_SETTINGS.Portrayal}>`), false);
-    assert.equal(userContent.includes(`<${TAG_SETTINGS.ToneAndStyle}>`), false);
-    assert.equal(userContent.includes(`<${TAG_SETTINGS.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}"></${TAG_SETTINGS.Direction}>`), true);
+    assert.equal(userContent.includes(BRAIN_SUITE.LegacyToneTag), false);
+    assert.equal(userContent.includes(BRAIN_SUITE.LegacyDirectionTag), false);
+    const stageBody = NarratorMessageShape.stageNoteBody(userContent);
+    assert.notEqual(stageBody, null);
+    assert.equal(stageBody.includes(`${CharacterBrain.Settings.ReactingPrefix}${Director.Settings.ReactingPlayer}`), true);
+    assert.equal(stageBody.includes(CharacterBrain.Settings.IntentPrefix), false);
+    assert.equal(stageBody.includes(`giving ${CharacterBrain.Settings.DefaultCueTarget} a vivid beat`), true);
   });
 
   const PLAYER_NOTE_SUITE = Object.freeze({
@@ -8978,7 +9042,6 @@ describe('CharacterBrain', () => {
     BlankText: '   ',
     NonStringNote: 42,
     ReplyText: '*She nods.*',
-    UserMessageIndex: 1,
     OneCall: 1,
   });
 
@@ -9004,28 +9067,35 @@ describe('CharacterBrain', () => {
     };
   }
 
-  it('buildMessages sends the player note in its own block right before direction', () => {
-    const noteBlock = TagBlock.wrap(TAG_SETTINGS.PlayerNote, [PLAYER_NOTE_SUITE.Note]);
+  it('buildMessages sends the player note inside the stage note right before Reacting to', () => {
+    const noteLine = `${CharacterBrain.Settings.PlayerNotePrefix}${PLAYER_NOTE_SUITE.Note}`;
+    const reactingLine = `${CharacterBrain.Settings.ReactingPrefix}${Director.Settings.ReactingPlayer}`;
     const paddedNote = `${PLAYER_NOTE_SUITE.PaddingSpaces}${PLAYER_NOTE_SUITE.Note}${PLAYER_NOTE_SUITE.PaddingSpaces}`;
-    const separator = CharacterBrain.Settings.SectionSeparator;
+    const lineSeparator = CharacterBrain.Settings.LineSeparator;
 
     const withTone = CharacterBrain.buildMessages(playerNoteOptions({
       styleText: PLAYER_NOTE_SUITE.StyleText,
       playerNote: paddedNote,
     }));
-    const toneContent = withTone[PLAYER_NOTE_SUITE.UserMessageIndex].content;
-    assert.equal(toneContent.includes(`</${TAG_SETTINGS.ToneAndStyle}>${separator}${noteBlock}${separator}<${TAG_SETTINGS.Direction}`), true);
+    const toneStageBody = NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(withTone));
+    assert.equal(
+      toneStageBody.includes(`${PLAYER_NOTE_SUITE.StyleText}${lineSeparator}${noteLine}${lineSeparator}${reactingLine}`),
+      true,
+    );
 
     const withoutTone = CharacterBrain.buildMessages(playerNoteOptions({ playerNote: PLAYER_NOTE_SUITE.Note }));
-    const plainContent = withoutTone[PLAYER_NOTE_SUITE.UserMessageIndex].content;
-    assert.equal(plainContent.includes(`${noteBlock}${separator}<${TAG_SETTINGS.Direction}`), true);
-    assert.equal(plainContent.includes(`<${TAG_SETTINGS.ToneAndStyle}>`), false);
+    const plainStageBody = NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(withoutTone));
+    assert.equal(plainStageBody.startsWith(`${noteLine}${lineSeparator}${reactingLine}`), true);
+    assert.equal(plainStageBody.includes(ToneBlock.Settings.FixedLine), false);
   });
 
   it('a blank player note sends no block', () => {
     for (const blankNote of [PLAYER_NOTE_SUITE.EmptyText, PLAYER_NOTE_SUITE.BlankText]) {
       const messages = CharacterBrain.buildMessages(playerNoteOptions({ playerNote: blankNote }));
-      assert.equal(messages[PLAYER_NOTE_SUITE.UserMessageIndex].content.includes(`<${TAG_SETTINGS.PlayerNote}`), false);
+      assert.equal(
+        NarratorMessageShape.finalUserContent(messages).includes(CharacterBrain.Settings.PlayerNotePrefix),
+        false,
+      );
     }
     assert.throws(
       () => CharacterBrain.buildMessages(playerNoteOptions({ playerNote: PLAYER_NOTE_SUITE.NonStringNote })),
@@ -9044,8 +9114,13 @@ describe('CharacterBrain', () => {
       client,
     }));
     assert.equal(calls.length, PLAYER_NOTE_SUITE.OneCall);
-    const sentContent = calls[RUN_SUITE.First].payload.messages[PLAYER_NOTE_SUITE.UserMessageIndex].content;
-    assert.equal(sentContent.includes(TagBlock.wrap(TAG_SETTINGS.PlayerNote, [PLAYER_NOTE_SUITE.Note])), true);
+    const sentContent = NarratorMessageShape.finalUserContent(calls[RUN_SUITE.First].payload.messages);
+    assert.equal(
+      NarratorMessageShape.stageNoteBody(sentContent).includes(
+        `${CharacterBrain.Settings.PlayerNotePrefix}${PLAYER_NOTE_SUITE.Note}`,
+      ),
+      true,
+    );
   });
 
   it('streams only reply deltas and handles next variants and format misses without throwing', async () => {
@@ -9439,7 +9514,7 @@ describe('Character lorebook in the reply request', () => {
   const LORE_TAG = CharacterBrain.Settings.Tag.Lorebook;
   const LORE_RULE = CharacterBrain.Settings.LorebookRule;
   const TAGS = CharacterBrain.Settings.Tag;
-  const SHAPE_RULE_LINE = 'Start directly with <thoughts>. Write nothing before <thoughts> or after </next>. Answer in exactly this shape:';
+  const SHAPE_RULE_LINE = 'Start directly with <thoughts>. Keep <thoughts> brief (1–2 punchy sentences of raw private intent, never a summary of your reply). Write nothing before <thoughts> or after </next>. Answer in exactly this shape:';
   const ENTRIES_ERROR = CharacterBrain.Settings.EntriesNotArrayMessage;
   const TYPE_ERROR_NAME = 'TypeError';
   const NO_NARRATION = TurnEngine.Settings.EmptyText;
@@ -9717,7 +9792,7 @@ describe('Character lorebook in the reply request', () => {
       });
       assert.deepEqual(
         sectionTags(buildLoreMessages({ entries, card: filledCard, campaign: { id: CAMPAIGN_ID, premise: PREMISE_TEXT } })[0].content),
-        [null, TAGS.Campaign, TAGS.Identity, LORE_TAG, TAGS.VoiceExamples, TAGS.Rules],
+        [null, TAGS.Campaign, TAGS.Identity, LORE_TAG, TAGS.Rules],
       );
       assert.deepEqual(
         sectionTags(buildLoreMessages({ entries, campaign: { id: CAMPAIGN_ID, premise: PREMISE_TEXT } })[0].content),
@@ -12522,12 +12597,22 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         text: 'Another round?',
       });
 
-      for (const turnTwoCall of calls.slice(4)) {
-        const prompt = combinedPromptText(turnTwoCall);
-        assert.equal(prompt.includes('LIZE_SECRET_THOUGHT_T1'), false);
-        assert.equal(prompt.includes('COLLETTE_SECRET_THOUGHT_T1'), false);
-        assert.equal(prompt.includes('*Lize warms the kettle.*'), true);
-      }
+      const [, , , , directorTurnTwo, lizeTurnTwo, colletteTurnTwo] = calls;
+      const directorPromptTurnTwo = combinedPromptText(directorTurnTwo);
+      assert.equal(directorPromptTurnTwo.includes('LIZE_SECRET_THOUGHT_T1'), false);
+      assert.equal(directorPromptTurnTwo.includes('COLLETTE_SECRET_THOUGHT_T1'), false);
+
+      NarratorMessageShape.assertAlternates(lizeTurnTwo.payload.messages);
+      const lizePromptTurnTwo = combinedPromptText(lizeTurnTwo);
+      assert.equal(lizePromptTurnTwo.includes('LIZE_SECRET_THOUGHT_T1'), true);
+      assert.equal(lizePromptTurnTwo.includes('COLLETTE_SECRET_THOUGHT_T1'), false);
+      assert.equal(lizePromptTurnTwo.includes('*Lize warms the kettle.*'), true);
+
+      NarratorMessageShape.assertAlternates(colletteTurnTwo.payload.messages);
+      const collettePromptTurnTwo = combinedPromptText(colletteTurnTwo);
+      assert.equal(collettePromptTurnTwo.includes('LIZE_SECRET_THOUGHT_T1'), false);
+      assert.equal(collettePromptTurnTwo.includes('COLLETTE_SECRET_THOUGHT_T1'), true);
+      assert.equal(collettePromptTurnTwo.includes('*Lize warms the kettle.*'), true);
     } finally {
       fixture.store.close();
     }
@@ -12591,9 +12676,9 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       assert.equal(narratorDirectionPrompt.includes(maya.name), true);
       const lizePrompt = combinedPromptText(calls[2]);
       assert.equal(lizePrompt.includes('Frost: Secret pre-arrival message.'), true);
-      const mayaPrompt = combinedPromptText(calls[3]);
-      assert.equal(mayaPrompt.includes('Secret pre-arrival message.'), false);
-      assert.equal(mayaPrompt.includes('<this_turn>\nNarrator: Maya unlatches the tavern door.\nLize: *Lize taps her sleeve.*\n</this_turn>'), true);
+      const mayaFinalUser = NarratorMessageShape.finalUserContent(calls[3].payload.messages);
+      assert.equal(mayaFinalUser.includes('Secret pre-arrival message.'), false);
+      assert.equal(mayaFinalUser.endsWith('Narrator: Maya unlatches the tavern door.\nLize: *Lize taps her sleeve.*'), true);
       assert.equal(arrivalResult.userTurn.witnessIds.includes(maya.id), false);
       for (const assistantBeat of arrivalResult.assistantTurn.beats) {
         assert.equal(assistantBeat.witnessIds.includes(maya.id), true);
@@ -12702,11 +12787,15 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       );
       assert.equal(calls.length, 10);
       assert.equal(
-        combinedPromptText(calls[8]).includes(`<${CharacterBrain.Settings.Tag.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${collette.slug}"></${CharacterBrain.Settings.Tag.Direction}>`),
+        NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(calls[8].payload.messages)).includes(
+          `${CharacterBrain.Settings.ReactingPrefix}${collette.slug}`,
+        ),
         true,
       );
       assert.equal(
-        combinedPromptText(calls[9]).includes(`<${CharacterBrain.Settings.Tag.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${viola.slug}"></${CharacterBrain.Settings.Tag.Direction}>`),
+        NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(calls[9].payload.messages)).includes(
+          `${CharacterBrain.Settings.ReactingPrefix}${viola.slug}`,
+        ),
         true,
       );
 
@@ -13176,7 +13265,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       assert.equal(combinedPromptText(narratorCall).includes(Narrator.Settings.StageNoteOpen), true);
       assert.equal(combinedPromptText(narratorCall).includes(`<${ToneBlock.Settings.BlockTag}>`), false);
       assert.equal(combinedPromptText(narratorCall).includes(combatSceneStyleLine), true);
-      assert.equal(combinedPromptText(characterCall).includes(`<${CharacterBrain.Settings.Tag.ToneAndStyle}>`), true);
+      assert.equal(combinedPromptText(characterCall).includes(CharacterBrain.Settings.StageNoteOpen), true);
+      assert.equal(combinedPromptText(characterCall).includes(`<${ToneBlock.Settings.BlockTag}>`), false);
       assert.equal(combinedPromptText(characterCall).includes(combatSceneStyleLine), true);
 
       store.updateCampaign(campaign.id, {
@@ -13390,16 +13480,17 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         const isDirector = stage === RuleStage.Director;
         const sectionSettings = stage === RuleStage.Character ? CharacterBrain.Settings : Narrator.Settings;
         assert.equal(AuthorityLine.of(systemText, stage), RuleLines.Settings.AuthorityLine);
-        const blockOpen = `<${RuleLines.Settings.BlockTag}>`;
+        const hasCampaignRulesBlock = TagReader.read(systemText, RuleLines.Settings.BlockTag).length > 0;
         assert.equal(systemText.includes(Director.Settings.CampaignRulesHeader), isDirector && hasRules);
-        assert.equal(systemText.includes(blockOpen), !isDirector && hasRules);
+        assert.equal(hasCampaignRulesBlock, !isDirector && hasRules);
         if (hasRules && isDirector) {
           const headerIndex = systemText.indexOf(Director.Settings.CampaignRulesHeader);
           assert.equal(headerIndex > systemText.indexOf(RULES_SUITE.StrictRulesHeading), true);
           assert.equal(headerIndex < systemText.indexOf(RULES_SUITE.SceneStylesHeading), true);
         }
         if (hasRules && !isDirector) {
-          assert.equal(systemText.indexOf(blockOpen) < systemText.indexOf(`<${sectionSettings.Tag.Rules}>`), true);
+          const rulesBlockOpen = `<${RuleLines.Settings.BlockTag}>`;
+          assert.equal(systemText.indexOf(rulesBlockOpen) < systemText.indexOf(`<${sectionSettings.Tag.Rules}>`), true);
         }
       });
     }
@@ -13734,20 +13825,6 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       return world.store.getCampaignSceneStyles(world.campaign.id)[style];
     }
 
-    /**
-     * @param {string} notes
-     * @param {ReadonlyArray<string>} extraLines
-     * @returns {string}
-     * @throws {TypeError}
-     */
-    function expectedToneBlock(notes, extraLines) {
-      return TagBlock.wrap(ToneBlock.Settings.BlockTag, [
-        ToneBlock.Settings.FixedLine,
-        expectedLine(ToneBlock.Settings.Label.Tone, notes),
-        ...extraLines,
-      ]);
-    }
-
     it('the end block holds tone, style text and style rules together, before direction', async () => {
       const world = createWorldFixture({ pedantEnabled: false });
       try {
@@ -13763,30 +13840,22 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           assert.equal(styleRuleLines.includes(ruleLine), true);
           const messages = calls[stage.index].payload.messages;
           const endText = NarratorMessageShape.finalUserContent(messages);
-          if (stage.stage === RuleStage.Narrator) {
-            const expectedToneLines = [
-              ToneBlock.Settings.FixedLine,
-              expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
-              expectedLine(ToneBlock.Settings.Label.SceneStyle, campaignStyleText(world, SceneStyle.Tension)),
-              ...styleRuleLines,
-            ].join(stage.settings.LineSeparator);
-            assert.equal(
-              endText.includes(
-                `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${stage.settings.IntentPrefix}`,
-              ),
-              true,
-            );
-            assert.equal(endText.includes(`<${ToneBlock.Settings.BlockTag}>`), false);
-          } else {
-            const toneBlock = expectedToneBlock(world.campaign.styleNotes, [
-              expectedLine(ToneBlock.Settings.Label.SceneStyle, campaignStyleText(world, SceneStyle.Tension)),
-              ...styleRuleLines,
-            ]);
-            assert.equal(
-              endText.includes(`${toneBlock}${stage.settings.SectionSeparator}<${stage.settings.Tag.Direction}`),
-              true,
-            );
-          }
+          const expectedToneLines = [
+            ToneBlock.Settings.FixedLine,
+            expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
+            expectedLine(ToneBlock.Settings.Label.SceneStyle, campaignStyleText(world, SceneStyle.Tension)),
+            ...styleRuleLines,
+          ].join(stage.settings.LineSeparator);
+          const nextPrefix = stage.stage === RuleStage.Narrator
+            ? stage.settings.IntentPrefix
+            : stage.settings.ReactingPrefix;
+          assert.equal(
+            endText.includes(
+              `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${nextPrefix}`,
+            ),
+            true,
+          );
+          assert.equal(endText.includes(`<${ToneBlock.Settings.BlockTag}>`), false);
           const systemText = messages[RUN_SUITE.SystemIndex].content;
           assert.equal(systemText.includes(world.campaign.styleNotes), false);
           const styleLinePrefix = `${CampaignLines.Settings.Label.Style}${CampaignLines.Settings.ColonSeparator}`;
@@ -13803,28 +13872,24 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     it('style none sends the tone line and notes only', async () => {
       const world = createWorldFixture({ pedantEnabled: false });
       try {
-        const toneBlock = expectedToneBlock(world.campaign.styleNotes, []);
         const calls = await runToneTurn(world, SceneStyle.None);
         assert.equal(calls.length, TONE_SUITE.RequestCount);
         for (const stage of TONE_SUITE.Stages) {
           const endText = NarratorMessageShape.finalUserContent(calls[stage.index].payload.messages);
-          if (stage.stage === RuleStage.Narrator) {
-            const expectedToneLines = [
-              ToneBlock.Settings.FixedLine,
-              expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
-            ].join(stage.settings.LineSeparator);
-            assert.equal(
-              endText.includes(
-                `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${stage.settings.IntentPrefix}`,
-              ),
-              true,
-            );
-          } else {
-            assert.equal(
-              endText.includes(`${toneBlock}${stage.settings.SectionSeparator}<${stage.settings.Tag.Direction}`),
-              true,
-            );
-          }
+          const expectedToneLines = [
+            ToneBlock.Settings.FixedLine,
+            expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
+          ].join(stage.settings.LineSeparator);
+          const nextPrefix = stage.stage === RuleStage.Narrator
+            ? stage.settings.IntentPrefix
+            : stage.settings.ReactingPrefix;
+          assert.equal(
+            endText.includes(
+              `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${nextPrefix}`,
+            ),
+            true,
+          );
+          assert.equal(endText.includes(`<${ToneBlock.Settings.BlockTag}>`), false);
         }
       } finally {
         world.store.close();
@@ -13905,6 +13970,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       AiNarration: 'Rain taps the shutters.',
       SecondNarration: 'The bell fades.',
       PlayerNote: 'Frost is secretly lying about the key.',
+      LegacyThisTurnTag: '<this_turn>',
       OocPrefix: 'OOC nudge: ',
       NarratorDirective: 'Settle the room.',
       BeatGoal: 'Answer plainly.',
@@ -14035,12 +14101,13 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
      * @throws {Error}
      */
     function assertNoteOnCharacters(characterCalls) {
-      const noteBlock = TagBlock.wrap(CharacterBrain.Settings.Tag.PlayerNote, [NOTE_SUITE.PlayerNote]);
-      const noteOpen = `<${CharacterBrain.Settings.Tag.PlayerNote}>`;
+      const noteLine = `${CharacterBrain.Settings.PlayerNotePrefix}${NOTE_SUITE.PlayerNote}`;
       assert.equal(characterCalls.length, NOTE_SUITE.CharacterCount);
       for (const characterCall of characterCalls) {
-        assert.equal(userContent(characterCall).includes(noteBlock), true);
-        assert.equal(countOccurrences(userContent(characterCall), noteOpen), NOTE_SUITE.Once);
+        const stageBody = NarratorMessageShape.stageNoteBody(userContent(characterCall));
+        assert.notEqual(stageBody, null);
+        assert.equal(stageBody.includes(noteLine), true);
+        assert.equal(countOccurrences(userContent(characterCall), CharacterBrain.Settings.PlayerNotePrefix), NOTE_SUITE.Once);
         assert.equal(countOccurrences(combinedPromptText(characterCall), NOTE_SUITE.PlayerNote), NOTE_SUITE.Once);
       }
     }
@@ -14053,7 +14120,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     function assertNoNoteOnCharacters(characterCalls) {
       assert.equal(characterCalls.length, NOTE_SUITE.CharacterCount);
       for (const characterCall of characterCalls) {
-        assert.equal(combinedPromptText(characterCall).includes(`<${CharacterBrain.Settings.Tag.PlayerNote}`), false);
+        assert.equal(combinedPromptText(characterCall).includes(CharacterBrain.Settings.PlayerNotePrefix), false);
         assert.equal(combinedPromptText(characterCall).includes(NOTE_SUITE.PlayerNote), false);
       }
     }
@@ -14101,12 +14168,25 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             .includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.NarrationText)),
           true,
         );
-        assert.equal(narratorUserText.includes(`<${CharacterBrain.Settings.Tag.ThisTurn}>`), false);
+        assert.equal(narratorUserText.includes(NOTE_SUITE.LegacyThisTurnTag), false);
         assert.equal(firstTurn.characters.length, NOTE_SUITE.CharacterCount);
         for (const characterCall of firstTurn.characters) {
-          const characterThisTurn = TagReader.read(userContent(characterCall), CharacterBrain.Settings.Tag.ThisTurn);
-          assert.equal(characterThisTurn.length, NOTE_SUITE.Once);
-          assert.equal(characterThisTurn[NOTE_SUITE.FirstIndex].body.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.NarrationText)), true);
+          const characterUserText = userContent(characterCall);
+          const characterStageClosePos = characterUserText.indexOf(CharacterBrain.Settings.StageNoteClose);
+          assert.equal(characterStageClosePos >= NOTE_SUITE.FirstIndex, true);
+          assert.equal(
+            characterUserText
+              .slice(characterStageClosePos + CharacterBrain.Settings.StageNoteClose.length)
+              .startsWith(CharacterBrain.Settings.SectionSeparator),
+            true,
+          );
+          assert.equal(
+            characterUserText
+              .slice(characterStageClosePos)
+              .includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.NarrationText)),
+            true,
+          );
+          assert.equal(characterUserText.includes(NOTE_SUITE.LegacyThisTurnTag), false);
         }
       } finally {
         world.store.close();
@@ -14130,7 +14210,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         const narratorText = combinedPromptText(firstTurn.narrator);
         assert.equal(countOccurrences(narratorText, NOTE_SUITE.PlayerNote), NOTE_SUITE.Once);
         assert.equal(narratorText.includes(`${NOTE_SUITE.OocPrefix}${NOTE_SUITE.PlayerNote}`), true);
-        assert.equal(narratorText.includes(`<${CharacterBrain.Settings.Tag.PlayerNote}`), false);
+        assert.equal(narratorText.includes(CharacterBrain.Settings.PlayerNotePrefix), false);
       } finally {
         world.store.close();
       }
@@ -20035,6 +20115,7 @@ describe('Ensemble Narrator walk-on beat splitting', () => {
     LizeBrainCallIndex: 2,
     LizeBrainAfterErrorIndex: 2,
     EmptyText: '',
+    LegacyThisTurnTag: '<this_turn>',
   });
 
   /**
@@ -20136,13 +20217,16 @@ describe('Ensemble Narrator walk-on beat splitting', () => {
       assert.equal(result.assistantTurn.beats[suite.ThreeIndex].characterId, fixture.lize.id);
 
       const lizeUserPrompt = NarratorMessageShape.finalUserContent(calls[suite.LizeBrainCallIndex].payload.messages);
-      const lizeThisTurn = TagReader.read(lizeUserPrompt, CharacterBrain.Settings.Tag.ThisTurn)[suite.ZeroIndex].body;
+      const lizeStageClosePos = lizeUserPrompt.indexOf(CharacterBrain.Settings.StageNoteClose);
+      assert.equal(lizeStageClosePos >= suite.ZeroIndex, true);
+      const lizeThisTurnSlice = lizeUserPrompt.slice(lizeStageClosePos + CharacterBrain.Settings.StageNoteClose.length);
+      assert.equal(lizeThisTurnSlice.includes(suite.LegacyThisTurnTag), false);
       assert.equal(
-        lizeThisTurn.includes(`${SpeakerType.label(SpeakerType.Narrator)}${SpeakerLabel.Settings.Separator}${suite.OpeningNarration}`),
+        lizeThisTurnSlice.includes(`${SpeakerType.label(SpeakerType.Narrator)}${SpeakerLabel.Settings.Separator}${suite.OpeningNarration}`),
         true,
       );
       assert.equal(
-        lizeThisTurn.includes(`${suite.SlaverName}${SpeakerLabel.Settings.Separator}${suite.SlaverLine}`),
+        lizeThisTurnSlice.includes(`${suite.SlaverName}${SpeakerLabel.Settings.Separator}${suite.SlaverLine}`),
         true,
       );
     } finally {
@@ -21717,6 +21801,7 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     EmptyText: '',
     LengthKey: 'length',
     LengthSettingKey: 'Length',
+    AttrSettingKey: 'Attr',
     LengthAttrSnippet: 'length=',
     SystemIndex: 0,
     UserIndex: 1,
@@ -21779,17 +21864,18 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     CampaignId: 'camp-task4',
     LizeName: 'Lize',
     FrostName: 'Frost',
-    ExpectedDirectionTag: `<${CharacterBrain.Settings.Tag.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}">Hold your ground and counter with a sharp question.</${CharacterBrain.Settings.Tag.Direction}>`,
+    ExpectedReactingLine: `${CharacterBrain.Settings.ReactingPrefix}${Director.Settings.ReactingPlayer}`,
+    ExpectedIntentLine: `${CharacterBrain.Settings.IntentPrefix}Hold your ground and counter with a sharp question.`,
   });
 
-  it('drops Length constants from Director.Settings, Director.Settings.Attr, and CharacterBrain.Settings.Attr', () => {
+  it('drops Length constants from Director.Settings and Director.Settings.Attr and drops Attr from CharacterBrain.Settings', () => {
     const suite = TASK4_SUITE;
     assert.equal(Director.Settings.Length, undefined);
     assert.equal(Object.hasOwn(Director.Settings, suite.LengthSettingKey), false);
     assert.equal(Director.Settings.Attr.Length, undefined);
     assert.equal(Object.hasOwn(Director.Settings.Attr, suite.LengthSettingKey), false);
-    assert.equal(CharacterBrain.Settings.Attr.Length, undefined);
-    assert.equal(Object.hasOwn(CharacterBrain.Settings.Attr, suite.LengthSettingKey), false);
+    assert.equal(CharacterBrain.Settings.Attr, undefined);
+    assert.equal(Object.hasOwn(CharacterBrain.Settings, suite.AttrSettingKey), false);
     assert.equal(Director.Settings.StyleDescriptions[SceneStyle.Tension], suite.ExpectedTensionDesc);
     assert.equal(Director.Settings.StyleDescriptions[SceneStyle.Banter], suite.ExpectedBanterDesc);
   });
@@ -21983,7 +22069,9 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
         beatGoal: suite.BrainDirectionGoal,
       },
     });
-    assert.equal(withoutLength[suite.UserIndex].content.includes(suite.ExpectedDirectionTag), true);
+    const withoutLengthStage = NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(withoutLength));
+    assert.equal(withoutLengthStage.includes(suite.ExpectedReactingLine), true);
+    assert.equal(withoutLengthStage.includes(suite.ExpectedIntentLine), true);
     assert.equal(withoutLength[suite.UserIndex].content.includes(suite.LengthAttrSnippet), false);
 
     const withExtraLength = CharacterBrain.buildMessages({
@@ -21994,7 +22082,623 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
         beatGoal: suite.BrainDirectionGoal,
       },
     });
-    assert.equal(withExtraLength[suite.UserIndex].content.includes(suite.ExpectedDirectionTag), true);
+    const withExtraLengthStage = NarratorMessageShape.stageNoteBody(
+      NarratorMessageShape.finalUserContent(withExtraLength),
+    );
+    assert.equal(withExtraLengthStage.includes(suite.ExpectedReactingLine), true);
+    assert.equal(withExtraLengthStage.includes(suite.ExpectedIntentLine), true);
     assert.equal(withExtraLength[suite.UserIndex].content.includes(suite.LengthAttrSnippet), false);
+  });
+});
+
+describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean story stream', () => {
+  const TASK5_SUITE = Object.freeze({
+    CampaignId: 'camp-task5',
+    Premise: 'Harbor watchtower at dusk.',
+    StyleNotes: 'Sharp, unhurried sentences.',
+    StyleText: 'Measured banter with sudden reveals.',
+    CharacterName: 'Lize',
+    PlayerName: 'Frost',
+    PortrayalNote: 'Speaks with dry precision and watches hands before eyes.',
+    StoryStateText: 'Location: Watchtower | Day 1 | Evening\nLize holds the harbor key.',
+    SpeechOne: '"Nine," she said, setting the brush down.',
+    SpeechTwo: '"Check the latch twice."',
+    BlankSpeech: '   ',
+    LegacyHistoryText: 'Frost: You kept the key.\nLize: Safe enough.',
+    ClockLine: 'Time: Day 1, Evening.',
+    PlayerNoteText: 'Frost suspects the ledger is forged.',
+    ReactingSlug: 'frost',
+    BeatGoalText: 'Deflect Frost while keeping the key palmed.',
+    ThisTurnText: 'Frost: "Show me what you locked in the drawer."\nNarrator: Rain tapped the iron shutters.',
+    AsteriskRuleId: 'C13',
+    EmptyText: '',
+    BlankText: '   ',
+    BadHistoryEntry: 'not-an-object',
+    BadHistoryRole: 'invalid-role',
+    SystemIndex: 0,
+    CalibrationUserIndex: 1,
+    CalibrationAssistantIndex: 2,
+    ZeroCount: 0,
+    TwoCount: 2,
+    ThreeCount: 3,
+    FourCount: 4,
+    FirstIndex: 0,
+    SecondIndex: 1,
+    LastIndex: -1,
+    ModelMini: 'openai/gpt-4.1-mini',
+    ModelMain: 'openai/gpt-4.1',
+    Context128k: 128000,
+    ReplyReserve: 3000,
+    RuleYesAnd: 'Play "yes, and" in character with room to expand:',
+    RuleThirdPersonProse: 'continuous third-person past-tense book prose (for example, "Nine," she said, setting the brush down on the wet stone), unless <campaign_rules> ask for *asterisk* actions. Aim for 2–3 full, expressive paragraphs.',
+    RuleThoughtsBrief: 'Keep <thoughts> brief (1–2 punchy sentences of raw private intent, never a summary of your reply).',
+    RuleThoughtsShape: '<thoughts>1–2 short private sentences on what Lize feels and wants now</thoughts>',
+    RuleBoundaryWithPlayer: 'Write only Lize\'s own speech, actions, and private thoughts; leave Frost and every other character to their own turns.',
+    RuleBoundaryNoPlayer: 'Write only Lize\'s own speech, actions, and private thoughts; leave every other character to their own turns.',
+    DisallowedFinalUserTags: Object.freeze([
+      '<this_turn>',
+      '</this_turn>',
+      '<direction',
+      '<tone_and_style>',
+      '<clock>',
+      '<player_note>',
+      '<voice_examples>',
+      '<portrayal>',
+      '<story_state>',
+    ]),
+    DisallowedSystemTags: Object.freeze([
+      '<voice_examples>',
+      '</voice_examples>',
+    ]),
+    HistoryUserLine: 'Frost: "Good evening."',
+    HistoryAssistantLine: '<reply>"Evening," she said, latching the shutter.</reply>',
+    HistoryTrailingUserLine: 'Narrator: A bell rang down on the quay.',
+    TurnOneText: 'Where did you hide the manifest?',
+    TurnTwoText: 'Open the drawer now.',
+    TurnThreeText: 'Give me the key, Lize.',
+    TurnOneNarrator: 'Mist curled through the watchtower slits.',
+    TurnTwoNarrator: 'Lantern oil hissed in the draft.',
+    TurnThreeNarrator: 'A horn sounded from the outer pier.',
+    LizeThoughtOne: 'LIZE_OWN_THOUGHT_TURN_ONE_STALE',
+    LizeReplyOne: '"Safe behind locked oak," she said, leaning back.',
+    LizeNextOne: 'collette',
+    ColletteThoughtOne: 'COLLETTE_SECRET_THOUGHT_TURN_ONE',
+    ColletteReplyOne: '"Do not press her yet," Collette murmured.',
+    LizeThoughtTwo: 'LIZE_OWN_THOUGHT_TURN_TWO_LATEST',
+    LizeReplyTwo: '"Look for yourself," she said, tossing a brass ring onto the desk.',
+    LizeNextTwo: 'frost',
+    ColletteThoughtTwo: 'COLLETTE_SECRET_THOUGHT_TURN_TWO',
+    ColletteReplyTwo: '"That is the wrong ring," Collette observed.',
+    LizeThoughtThree: 'LIZE_OWN_THOUGHT_TURN_THREE',
+    LizeReplyThree: '"The right one stays with me."',
+    DirectorGoalOne: 'Deflect the question.',
+    DirectorGoalTwo: 'Bluff with the spare key.',
+    DirectorGoalThree: 'Hold the line.',
+    DirectorGoalCollette: 'Watch both of them.',
+    DirectorDirectiveOne: 'Keep the rain steady.',
+    DirectorDirectiveTwo: 'Keep the draft moving.',
+    DirectorDirectiveThree: 'Sound the pier horn.',
+    LizeBrainTurnThreeIndex: 10,
+    LongSpeechChunk: 'word '.repeat(260),
+    LongTurnLine: 'Frost: "Tell me every detail of the harbor ledger before midnight arrives."',
+    TightHeadroomTokens: 40,
+  });
+
+  /**
+   * @param {Record<string, unknown>} [overrides]
+   * @returns {Record<string, unknown>}
+   * @throws {TypeError}
+   */
+  function buildTask5Options(overrides = {}) {
+    return {
+      campaign: {
+        id: TASK5_SUITE.CampaignId,
+        premise: TASK5_SUITE.Premise,
+        styleNotes: TASK5_SUITE.StyleNotes,
+      },
+      character: { name: TASK5_SUITE.CharacterName },
+      card: CharacterCard.fromObject({
+        characterNote: TASK5_SUITE.PortrayalNote,
+        speechExamples: [TASK5_SUITE.SpeechOne, TASK5_SUITE.BlankSpeech, TASK5_SUITE.SpeechTwo],
+      }),
+      playerName: TASK5_SUITE.PlayerName,
+      storyState: TASK5_SUITE.StoryStateText,
+      styleText: TASK5_SUITE.StyleText,
+      clockLine: TASK5_SUITE.ClockLine,
+      playerNote: TASK5_SUITE.PlayerNoteText,
+      thisTurn: TASK5_SUITE.ThisTurnText,
+      direction: {
+        reacting: TASK5_SUITE.ReactingSlug,
+        beatGoal: TASK5_SUITE.BeatGoalText,
+      },
+      ...overrides,
+    };
+  }
+
+  it('moves portrayal and story_state into system, drops voice_examples, and emits few-shot voice pair after system', () => {
+    const withVoice = CharacterBrain.buildMessages(buildTask5Options());
+    NarratorMessageShape.assertAlternates(withVoice);
+    assert.equal(withVoice.length, TASK5_SUITE.FourCount);
+
+    const systemText = withVoice[TASK5_SUITE.SystemIndex].content;
+    const calibrationUser = withVoice[TASK5_SUITE.CalibrationUserIndex];
+    const calibrationAssistant = withVoice[TASK5_SUITE.CalibrationAssistantIndex];
+    const finalUserText = NarratorMessageShape.finalUserContent(withVoice);
+
+    assert.equal(systemText.includes(`<${CharacterBrain.Settings.Tag.Portrayal}>`), true);
+    assert.equal(systemText.includes(TASK5_SUITE.PortrayalNote), true);
+    assert.equal(systemText.includes(`<${CharacterBrain.Settings.Tag.StoryState}>`), true);
+    assert.equal(systemText.includes(TASK5_SUITE.StoryStateText), true);
+    for (const disallowedTag of TASK5_SUITE.DisallowedSystemTags) {
+      assert.equal(systemText.includes(disallowedTag), false);
+    }
+
+    assert.equal(calibrationUser.role, TurnRole.User);
+    assert.equal(
+      calibrationUser.content,
+      `${CharacterBrain.Settings.VoiceCalibrationOpen}${TASK5_SUITE.CharacterName}${CharacterBrain.Settings.VoiceCalibrationClose}`,
+    );
+    assert.equal(calibrationAssistant.role, TurnRole.Assistant);
+    assert.equal(
+      calibrationAssistant.content,
+      `<${CharacterBrain.Settings.Tag.Reply}>${TASK5_SUITE.SpeechOne}${CharacterBrain.Settings.SectionSeparator}${TASK5_SUITE.SpeechTwo}</${CharacterBrain.Settings.Tag.Reply}>`,
+    );
+    for (const disallowedTag of TASK5_SUITE.DisallowedFinalUserTags) {
+      assert.equal(finalUserText.includes(disallowedTag), false);
+    }
+
+    const withoutVoice = CharacterBrain.buildMessages(
+      buildTask5Options({
+        card: CharacterCard.fromObject({
+          characterNote: TASK5_SUITE.PortrayalNote,
+          speechExamples: [TASK5_SUITE.BlankSpeech, TASK5_SUITE.EmptyText],
+        }),
+      }),
+    );
+    NarratorMessageShape.assertAlternates(withoutVoice);
+    assert.equal(withoutVoice.length, TASK5_SUITE.TwoCount);
+    assert.equal(
+      withoutVoice.every((message) => !message.content.includes(CharacterBrain.Settings.VoiceCalibrationOpen)),
+      true,
+    );
+  });
+
+  it('maintains strict system->user->assistant alternation across all voice x historyMessages combinations and validates shape', () => {
+    const historyCases = [
+      [],
+      [{ role: TurnRole.User, content: TASK5_SUITE.HistoryUserLine }],
+      [{ role: TurnRole.Assistant, content: TASK5_SUITE.HistoryAssistantLine }],
+      [
+        { role: TurnRole.User, content: TASK5_SUITE.HistoryUserLine },
+        { role: TurnRole.Assistant, content: TASK5_SUITE.HistoryAssistantLine },
+      ],
+      [
+        { role: TurnRole.Assistant, content: TASK5_SUITE.HistoryAssistantLine },
+        { role: TurnRole.User, content: TASK5_SUITE.HistoryTrailingUserLine },
+      ],
+    ];
+
+    for (const includeVoice of [false, true]) {
+      const card = CharacterCard.fromObject({
+        speechExamples: includeVoice ? [TASK5_SUITE.SpeechOne] : [],
+      });
+      for (const historyCase of historyCases) {
+        const messages = CharacterBrain.buildMessages(
+          buildTask5Options({
+            card,
+            historyMessages: historyCase,
+          }),
+        );
+        NarratorMessageShape.assertAlternates(messages);
+        if (historyCase.length > TASK5_SUITE.ZeroCount && historyCase[TASK5_SUITE.FirstIndex].role === TurnRole.Assistant) {
+          assert.equal(
+            messages.some((message) => message.content.includes(CharacterBrain.Settings.OpeningLeadIn)),
+            true,
+          );
+        }
+        const lastHistory = historyCase.at(TASK5_SUITE.LastIndex);
+        if (lastHistory !== undefined && lastHistory.role === TurnRole.User) {
+          assert.equal(
+            NarratorMessageShape.finalUserContent(messages).startsWith(lastHistory.content),
+            true,
+          );
+        }
+      }
+    }
+
+    assert.throws(
+      () => CharacterBrain.buildMessages(buildTask5Options({ historyMessages: TASK5_SUITE.BadHistoryEntry })),
+      TypeError,
+    );
+    assert.throws(
+      () => CharacterBrain.buildMessages(buildTask5Options({ historyMessages: [TASK5_SUITE.BadHistoryEntry] })),
+      TypeError,
+    );
+    assert.throws(
+      () => CharacterBrain.buildMessages(
+        buildTask5Options({ historyMessages: [{ role: TASK5_SUITE.BadHistoryRole, content: TASK5_SUITE.HistoryUserLine }] }),
+      ),
+      RangeError,
+    );
+  });
+
+  it('emits legacy <history> ONLY when normalized historyMessages is empty', () => {
+    const withLegacyOnly = CharacterBrain.buildMessages(
+      buildTask5Options({
+        history: TASK5_SUITE.LegacyHistoryText,
+        historyMessages: [],
+      }),
+    );
+    assert.equal(
+      NarratorMessageShape.finalUserContent(withLegacyOnly).includes(
+        TagBlock.wrap(CharacterBrain.Settings.Tag.History, [TASK5_SUITE.LegacyHistoryText]),
+      ),
+      true,
+    );
+
+    const withBlankHistoryMessages = CharacterBrain.buildMessages(
+      buildTask5Options({
+        history: TASK5_SUITE.LegacyHistoryText,
+        historyMessages: [{ role: TurnRole.User, content: TASK5_SUITE.BlankText }],
+      }),
+    );
+    assert.equal(
+      NarratorMessageShape.finalUserContent(withBlankHistoryMessages).includes(
+        TagBlock.wrap(CharacterBrain.Settings.Tag.History, [TASK5_SUITE.LegacyHistoryText]),
+      ),
+      true,
+    );
+
+    const withNativeHistory = CharacterBrain.buildMessages(
+      buildTask5Options({
+        history: TASK5_SUITE.LegacyHistoryText,
+        historyMessages: [
+          { role: TurnRole.User, content: TASK5_SUITE.HistoryUserLine },
+          { role: TurnRole.Assistant, content: TASK5_SUITE.HistoryAssistantLine },
+        ],
+      }),
+    );
+    assert.equal(
+      withNativeHistory.every((message) => !message.content.includes(`<${CharacterBrain.Settings.Tag.History}>`)),
+      true,
+    );
+    assert.equal(
+      withNativeHistory.every((message) => !message.content.includes(TASK5_SUITE.LegacyHistoryText)),
+      true,
+    );
+  });
+
+  it('formats [Stage note] lines, positive Yes-and cue, clean thisTurn, and omits empty optional fields cleanly', () => {
+    const fullMessages = CharacterBrain.buildMessages(buildTask5Options());
+    const fullFinalUser = NarratorMessageShape.finalUserContent(fullMessages);
+    const fullStageBody = NarratorMessageShape.stageNoteBody(fullFinalUser);
+    const expectedCueWithPlayer = `Yes, and: react directly in ${TASK5_SUITE.CharacterName}'s voice with 2–3 full paragraphs of third-person past prose, giving ${TASK5_SUITE.PlayerName} a vivid beat to play off.`;
+
+    assert.notEqual(fullStageBody, null);
+    assert.equal(fullStageBody.includes(ToneBlock.Settings.FixedLine), true);
+    assert.equal(fullStageBody.includes(TASK5_SUITE.ClockLine), true);
+    assert.equal(fullStageBody.includes(`${CharacterBrain.Settings.PlayerNotePrefix}${TASK5_SUITE.PlayerNoteText}`), true);
+    assert.equal(fullStageBody.includes(`${CharacterBrain.Settings.ReactingPrefix}${TASK5_SUITE.ReactingSlug}`), true);
+    assert.equal(fullStageBody.includes(`${CharacterBrain.Settings.IntentPrefix}${TASK5_SUITE.BeatGoalText}`), true);
+    assert.equal(fullStageBody.endsWith(expectedCueWithPlayer), true);
+    assert.equal(
+      fullFinalUser.endsWith(
+        `${CharacterBrain.Settings.StageNoteClose}${CharacterBrain.Settings.SectionSeparator}${TASK5_SUITE.ThisTurnText}`,
+      ),
+      true,
+    );
+
+    const minimalMessages = CharacterBrain.buildMessages(
+      buildTask5Options({
+        campaign: { id: TASK5_SUITE.CampaignId, premise: TASK5_SUITE.EmptyText, styleNotes: TASK5_SUITE.EmptyText },
+        playerName: null,
+        storyState: TASK5_SUITE.EmptyText,
+        styleText: TASK5_SUITE.EmptyText,
+        clockLine: TASK5_SUITE.EmptyText,
+        playerNote: TASK5_SUITE.EmptyText,
+        thisTurn: TASK5_SUITE.EmptyText,
+        direction: {
+          reacting: TASK5_SUITE.ReactingSlug,
+          beatGoal: TASK5_SUITE.EmptyText,
+        },
+      }),
+    );
+    const minimalFinalUser = NarratorMessageShape.finalUserContent(minimalMessages);
+    const expectedCueDefault = `Yes, and: react directly in ${TASK5_SUITE.CharacterName}'s voice with 2–3 full paragraphs of third-person past prose, giving ${CharacterBrain.Settings.DefaultCueTarget} a vivid beat to play off.`;
+    assert.equal(minimalFinalUser.endsWith(CharacterBrain.Settings.StageNoteClose), true);
+    assert.equal(minimalFinalUser.includes(CharacterBrain.Settings.PlayerNotePrefix), false);
+    assert.equal(minimalFinalUser.includes(CharacterBrain.Settings.IntentPrefix), false);
+    assert.equal(minimalFinalUser.includes(ToneBlock.Settings.FixedLine), false);
+    assert.equal(minimalFinalUser.includes(expectedCueDefault), true);
+  });
+
+  it('emits Task 5 rules in system and activates C13 asterisk formatting via campaign_rules', () => {
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const defaultRules = RuleLines.core(
+        world.store.listCampaignRules(world.campaign.id),
+        RuleStage.Character,
+        { campaignType: CampaignType.Ensemble },
+      );
+      const defaultMessages = CharacterBrain.buildMessages(buildTask5Options({ ruleLines: defaultRules }));
+      const defaultSystem = defaultMessages[TASK5_SUITE.SystemIndex].content;
+
+      assert.equal(defaultSystem.includes(TASK5_SUITE.RuleYesAnd), true);
+      assert.equal(defaultSystem.includes(TASK5_SUITE.RuleThirdPersonProse), true);
+      assert.equal(defaultSystem.includes(TASK5_SUITE.RuleThoughtsBrief), true);
+      assert.equal(defaultSystem.includes(TASK5_SUITE.RuleThoughtsShape), true);
+      assert.equal(defaultSystem.includes(TASK5_SUITE.RuleBoundaryWithPlayer), true);
+
+      const noPlayerSystem = CharacterBrain.buildMessages(
+        buildTask5Options({ playerName: null, ruleLines: defaultRules }),
+      )[TASK5_SUITE.SystemIndex].content;
+      assert.equal(noPlayerSystem.includes(TASK5_SUITE.RuleBoundaryNoPlayer), true);
+
+      world.store.updateCampaign(world.campaign.id, {
+        rules: [{ ruleId: TASK5_SUITE.AsteriskRuleId, enabled: true }],
+      });
+      const updatedRules = world.store.listCampaignRules(world.campaign.id);
+      const asteriskRule = updatedRules.find((rule) => rule.ruleId === TASK5_SUITE.AsteriskRuleId);
+      const withC13Rules = RuleLines.core(updatedRules, RuleStage.Character, {
+        campaignType: CampaignType.Ensemble,
+      });
+      const withC13System = CharacterBrain.buildMessages(buildTask5Options({ ruleLines: withC13Rules }))[
+        TASK5_SUITE.SystemIndex
+      ].content;
+      assert.equal(defaultSystem.includes(asteriskRule.text), false);
+      assert.equal(withC13System.includes(asteriskRule.text), true);
+      assert.equal(
+        TagReader.read(withC13System, RuleLines.Settings.BlockTag)[TASK5_SUITE.FirstIndex].body.includes(
+          asteriskRule.text,
+        ),
+        true,
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('runs TurnEngine Ensemble multi-turn end-to-end with native CharacterBrain history, strict alternation, thought isolation, and multi-message budgeting', async () => {
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, collette } = world;
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lize.id, collette.id],
+        },
+      });
+      store.updateCharacter(campaign.id, lize.id, {
+        card: {
+          characterNote: TASK5_SUITE.PortrayalNote,
+          speechExamples: [TASK5_SUITE.SpeechOne, TASK5_SUITE.SpeechTwo],
+        },
+      });
+      const catalog = createContextCatalog({
+        [TASK5_SUITE.ModelMini]: TASK5_SUITE.Context128k,
+        [TASK5_SUITE.ModelMain]: TASK5_SUITE.Context128k,
+      });
+
+      const { client, calls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug, collette.slug],
+            pacing: Director.Settings.Pacing.GroupBanter,
+            responders: [
+              { slug: lize.slug, beatGoal: TASK5_SUITE.DirectorGoalOne },
+              { slug: collette.slug, beatGoal: TASK5_SUITE.DirectorGoalCollette },
+            ],
+            narratorDirective: TASK5_SUITE.DirectorDirectiveOne,
+          }),
+        },
+        buildNarratorStreamEntry(TASK5_SUITE.TurnOneNarrator),
+        buildBrainStreamEntry({
+          thoughts: TASK5_SUITE.LizeThoughtOne,
+          reply: TASK5_SUITE.LizeReplyOne,
+          next: TASK5_SUITE.LizeNextOne,
+        }),
+        buildBrainStreamEntry({
+          thoughts: TASK5_SUITE.ColletteThoughtOne,
+          reply: TASK5_SUITE.ColletteReplyOne,
+          next: CharacterBrain.Settings.NextNone,
+        }),
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug, collette.slug],
+            pacing: Director.Settings.Pacing.GroupBanter,
+            responders: [
+              { slug: lize.slug, beatGoal: TASK5_SUITE.DirectorGoalTwo },
+              { slug: collette.slug, beatGoal: TASK5_SUITE.DirectorGoalCollette },
+            ],
+            narratorDirective: TASK5_SUITE.DirectorDirectiveTwo,
+          }),
+        },
+        buildNarratorStreamEntry(TASK5_SUITE.TurnTwoNarrator),
+        buildBrainStreamEntry({
+          thoughts: TASK5_SUITE.LizeThoughtTwo,
+          reply: TASK5_SUITE.LizeReplyTwo,
+          next: TASK5_SUITE.LizeNextTwo,
+        }),
+        buildBrainStreamEntry({
+          thoughts: TASK5_SUITE.ColletteThoughtTwo,
+          reply: TASK5_SUITE.ColletteReplyTwo,
+          next: CharacterBrain.Settings.NextNone,
+        }),
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug, collette.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: TASK5_SUITE.DirectorGoalThree }],
+            narratorDirective: TASK5_SUITE.DirectorDirectiveThree,
+          }),
+        },
+        buildNarratorStreamEntry(TASK5_SUITE.TurnThreeNarrator),
+        buildBrainStreamEntry({
+          thoughts: TASK5_SUITE.LizeThoughtThree,
+          reply: TASK5_SUITE.LizeReplyThree,
+          next: CharacterBrain.Settings.NextNone,
+        }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: catalog,
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: TASK5_SUITE.TurnOneText });
+      await engine.runTurn({ campaignId: campaign.id, text: TASK5_SUITE.TurnTwoText });
+      await engine.runTurn({ campaignId: campaign.id, text: TASK5_SUITE.TurnThreeText });
+
+      const lizeBrainMessages = calls[TASK5_SUITE.LizeBrainTurnThreeIndex].payload.messages;
+      NarratorMessageShape.assertAlternates(lizeBrainMessages);
+
+      assert.equal(
+        lizeBrainMessages[TASK5_SUITE.CalibrationUserIndex].content,
+        `${CharacterBrain.Settings.VoiceCalibrationOpen}${lize.name}${CharacterBrain.Settings.VoiceCalibrationClose}`,
+      );
+      assert.equal(
+        lizeBrainMessages[TASK5_SUITE.CalibrationAssistantIndex].role,
+        TurnRole.Assistant,
+      );
+
+      const historyOnly = lizeBrainMessages.slice(TASK5_SUITE.ThreeCount, TASK5_SUITE.LastIndex);
+      const assistantHistory = historyOnly.filter((message) => message.role === TurnRole.Assistant);
+      assert.equal(assistantHistory.length, TASK5_SUITE.TwoCount);
+
+      const earlierOwnMessage = assistantHistory[TASK5_SUITE.FirstIndex].content;
+      assert.equal(
+        earlierOwnMessage,
+        `<${CharacterBrain.Settings.Tag.Reply}>${TASK5_SUITE.LizeReplyOne}</${CharacterBrain.Settings.Tag.Reply}>`,
+      );
+      assert.equal(earlierOwnMessage.includes(TASK5_SUITE.LizeThoughtOne), false);
+      assert.equal(earlierOwnMessage.includes(`<${CharacterBrain.Settings.Tag.Thoughts}>`), false);
+      assert.equal(earlierOwnMessage.includes(`<${CharacterBrain.Settings.Tag.Next}>`), false);
+
+      const latestOwnMessage = assistantHistory[TASK5_SUITE.SecondIndex].content;
+      assert.equal(latestOwnMessage.includes(`<${CharacterBrain.Settings.Tag.Thoughts}>${TASK5_SUITE.LizeThoughtTwo}</${CharacterBrain.Settings.Tag.Thoughts}>`), true);
+      assert.equal(latestOwnMessage.includes(`<${CharacterBrain.Settings.Tag.Reply}>${TASK5_SUITE.LizeReplyTwo}</${CharacterBrain.Settings.Tag.Reply}>`), true);
+      assert.equal(latestOwnMessage.includes(`<${CharacterBrain.Settings.Tag.Next}>${TASK5_SUITE.LizeNextTwo}</${CharacterBrain.Settings.Tag.Next}>`), true);
+
+      const fullText = lizeBrainMessages
+        .map((message) => message.content)
+        .join(CharacterBrain.Settings.LineSeparator);
+      assert.equal(fullText.includes(TASK5_SUITE.LizeThoughtOne), false);
+      assert.equal(fullText.includes(TASK5_SUITE.ColletteThoughtOne), false);
+      assert.equal(fullText.includes(TASK5_SUITE.ColletteThoughtTwo), false);
+      assert.equal(fullText.includes(`<${CharacterBrain.Settings.Tag.History}>`), false);
+    } finally {
+      world.store.close();
+    }
+
+    const tightWorld = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = tightWorld;
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lize.id],
+        },
+      });
+      const updatedLize = store.updateCharacter(campaign.id, lize.id, {
+        card: {
+          characterNote: TASK5_SUITE.PortrayalNote,
+          speechExamples: [TASK5_SUITE.LongSpeechChunk],
+        },
+      });
+
+      const probeBudget = RequestBudget.create({
+        contextLength: null,
+        replyReserve: TASK5_SUITE.ReplyReserve,
+        charsPerToken: RequestBudget.StartingCharsPerToken,
+      });
+      const tightRuleLines = RuleLines.core(
+        store.listCampaignRules(campaign.id),
+        RuleStage.Character,
+        { campaignType: CampaignType.Ensemble },
+      );
+      const baseMessages = CharacterBrain.buildMessages({
+        campaign,
+        character: updatedLize,
+        card: updatedLize.card,
+        playerName: frost.name,
+        storyState: TASK5_SUITE.EmptyText,
+        ruleLines: tightRuleLines,
+        thisTurn: TASK5_SUITE.EmptyText,
+        direction: {
+          reacting: frost.slug,
+          beatGoal: TASK5_SUITE.DirectorGoalTwo,
+        },
+      });
+      const mandatoryTokens = baseMessages.reduce(
+        (total, message) => total + probeBudget.estimate(message.content),
+        TASK5_SUITE.ZeroCount,
+      );
+      const tightContextLength = TASK5_SUITE.ReplyReserve + mandatoryTokens + TASK5_SUITE.TightHeadroomTokens;
+
+      const tightCatalog = createContextCatalog({
+        [TASK5_SUITE.ModelMini]: TASK5_SUITE.Context128k,
+        [TASK5_SUITE.ModelMain]: tightContextLength,
+      });
+      const { client: tightClient, calls: tightCalls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: TASK5_SUITE.DirectorGoalOne }],
+            narratorDirective: TASK5_SUITE.EmptyText,
+          }),
+        },
+        buildBrainStreamEntry({ thoughts: TASK5_SUITE.LizeThoughtOne, reply: TASK5_SUITE.LizeReplyOne }),
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: TASK5_SUITE.DirectorGoalTwo }],
+            narratorDirective: TASK5_SUITE.EmptyText,
+          }),
+        },
+        buildBrainStreamEntry({ thoughts: TASK5_SUITE.LizeThoughtTwo, reply: TASK5_SUITE.LizeReplyTwo }),
+      ]);
+
+      const tightEngine = new TurnEngine({
+        store,
+        client: tightClient,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: tightCatalog,
+      });
+
+      await tightEngine.runTurn({ campaignId: campaign.id, text: TASK5_SUITE.LongTurnLine });
+      await tightEngine.runTurn({ campaignId: campaign.id, text: TASK5_SUITE.TurnTwoText });
+
+      assert.equal(tightCalls.length, TASK5_SUITE.FourCount);
+      const tightLizeCall = tightCalls.at(TASK5_SUITE.LastIndex);
+      const tightLimitTokens = tightContextLength - TASK5_SUITE.ReplyReserve;
+      const tightUsedTokens = tightLizeCall.payload.messages.reduce(
+        (total, message) => total + probeBudget.estimate(message.content),
+        TASK5_SUITE.ZeroCount,
+      );
+      assert.equal(
+        tightLizeCall.payload.messages[TASK5_SUITE.SystemIndex].content.includes(TASK5_SUITE.PortrayalNote),
+        true,
+      );
+      assert.equal(
+        tightLizeCall.payload.messages[TASK5_SUITE.CalibrationUserIndex].content,
+        `${CharacterBrain.Settings.VoiceCalibrationOpen}${lize.name}${CharacterBrain.Settings.VoiceCalibrationClose}`,
+      );
+      assert.equal(
+        tightLizeCall.payload.messages.every((message) => !message.content.includes(TASK5_SUITE.LizeReplyOne)),
+        true,
+      );
+      assert.equal(
+        tightLizeCall.payload.messages.every((message) => !message.content.includes(TASK5_SUITE.LongTurnLine)),
+        true,
+      );
+      assert.equal(tightUsedTokens <= tightLimitTokens, true);
+      NarratorMessageShape.assertAlternates(tightLizeCall.payload.messages);
+    } finally {
+      tightWorld.store.close();
+    }
   });
 });

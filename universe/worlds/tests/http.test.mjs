@@ -48,6 +48,7 @@ import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
+import { NarratorMessageShape } from './support/NarratorMessageShape.mjs';
 
 const BrainSlotName = Object.freeze({
   Director: 'director',
@@ -4091,10 +4092,14 @@ describe('At-lines turn preview and multi-beat HTTP flow', () => {
     const turnTwoEvents = await readAllSseEvents(turnTwoResponse);
     assert.equal(turnTwoEvents.at(-AT_HTTP.One).event, AT_HTTP.EventDone);
 
-    const followUpLizePrompt = context.calls[AT_HTTP.IndexFive].payload.messages[AT_HTTP.IndexOne].content;
-    assert.equal(followUpLizePrompt.includes(AT_HTTP.SpecTwo), true);
-    assert.equal(followUpLizePrompt.includes(AT_HTTP.SpecFiveSecret), false);
-    assert.equal(followUpLizePrompt.includes(`${AT_HTTP.ViolaName}${AT_HTTP.SpeakerColonSpace}`), false);
+    const followUpLizeMessages = context.calls[AT_HTTP.IndexFive].payload.messages;
+    NarratorMessageShape.assertAlternates(followUpLizeMessages);
+    assert.equal(followUpLizeMessages.some((message) => message.content.includes(AT_HTTP.SpecTwo)), true);
+    assert.equal(followUpLizeMessages.every((message) => !message.content.includes(AT_HTTP.SpecFiveSecret)), true);
+    assert.equal(
+      followUpLizeMessages.every((message) => !message.content.includes(`${AT_HTTP.ViolaName}${AT_HTTP.SpeakerColonSpace}`)),
+      true,
+    );
 
     const brainRoundResponse = await sendCampaignRequest(
       context,
@@ -4636,15 +4641,21 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
 
     const settings = context.store.getSettings();
     assert.equal(
-      context.calls[1].payload.messages[1].content.includes(settings.sceneStyles[SceneStyle.Explicit]),
+      NarratorMessageShape.finalUserContent(context.calls[1].payload.messages).includes(
+        settings.sceneStyles[SceneStyle.Explicit],
+      ),
       true,
     );
     assert.equal(
-      context.calls[2].payload.messages[1].content.includes(settings.sceneStyles[SceneStyle.Explicit]),
+      NarratorMessageShape.finalUserContent(context.calls[2].payload.messages).includes(
+        settings.sceneStyles[SceneStyle.Explicit],
+      ),
       true,
     );
     assert.equal(
-      context.calls[3].payload.messages[1].content.includes(settings.sceneStyles[SceneStyle.Explicit]),
+      NarratorMessageShape.finalUserContent(context.calls[3].payload.messages).includes(
+        settings.sceneStyles[SceneStyle.Explicit],
+      ),
       true,
     );
 
@@ -4659,11 +4670,15 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
     assert.equal(secondDone.data.sceneState.pinnedStyle, null);
     assert.equal(secondDone.data.sceneState.style, SceneStyle.Combat);
     assert.equal(
-      context.calls[5].payload.messages[1].content.includes(settings.sceneStyles[SceneStyle.Combat]),
+      NarratorMessageShape.finalUserContent(context.calls[5].payload.messages).includes(
+        settings.sceneStyles[SceneStyle.Combat],
+      ),
       true,
     );
     assert.equal(
-      context.calls[6].payload.messages[1].content.includes(settings.sceneStyles[SceneStyle.Combat]),
+      NarratorMessageShape.finalUserContent(context.calls[6].payload.messages).includes(
+        settings.sceneStyles[SceneStyle.Combat],
+      ),
       true,
     );
   });

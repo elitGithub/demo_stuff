@@ -1,8 +1,5 @@
 import { Clock } from '../../src/engine/Clock.mjs';
 import { Director } from '../../src/engine/Director.mjs';
-import { Narrator } from '../../src/engine/Narrator.mjs';
-import { TagBlock } from '../../src/engine/TagBlock.mjs';
-import { ToneBlock } from '../../src/engine/ToneBlock.mjs';
 import { NarratorMessageShape } from './NarratorMessageShape.mjs';
 
 export class ClockPromptText {
@@ -23,18 +20,6 @@ export class ClockPromptText {
       && [Director.Settings.TimeRule, ...Director.Settings.ClockFormatLines].every((part) => (
         systemText.includes(part) && systemText.indexOf(part) === systemText.lastIndexOf(part)
       ));
-  }
-
-  /**
-   * @param {ReadonlyArray<{role: string, content: string}>} messages
-   * @param {string} clockLine
-   * @returns {boolean}
-   * @throws {TypeError}
-   */
-  static hasLineBeforeTone(messages, clockLine) {
-    const clockBlock = TagBlock.wrap(Clock.Settings.BlockTag, [clockLine]);
-    return messages.at(ClockPromptText.Settings.LastIndex).content
-      .includes(`${clockBlock}${Narrator.Settings.SectionSeparator}<${ToneBlock.Settings.BlockTag}>`);
   }
 
   /**

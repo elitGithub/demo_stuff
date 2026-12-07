@@ -4,6 +4,8 @@ import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
 import { Clock } from './Clock.mjs';
+import { HistoryMessages } from './HistoryMessages.mjs';
+import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
 import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
@@ -20,21 +22,25 @@ export class CharacterBrain {
       Campaign: 'campaign',
       Identity: 'identity',
       Lorebook: 'lorebook',
-      VoiceExamples: 'voice_examples',
       Rules: 'rules',
       CampaignRules: RuleLines.Settings.BlockTag,
       PlayerOverrules: PlayerOverrules.Settings.BlockTag,
       StoryState: 'story_state',
       History: 'history',
-      ThisTurn: 'this_turn',
       Portrayal: 'portrayal',
-      Clock: Clock.Settings.BlockTag,
-      ToneAndStyle: ToneBlock.Settings.BlockTag,
-      PlayerNote: 'player_note',
-      Direction: 'direction',
     }),
-    Attr: Object.freeze({
-      Reacting: 'reacting',
+    Field: Object.freeze({
+      CampaignId: 'campaign.id',
+      CampaignPremise: 'campaign.premise',
+      CampaignStyleNotes: 'campaign.styleNotes',
+      CharacterName: 'character.name',
+      StoryState: 'storyState',
+      History: 'history',
+      ThisTurn: 'thisTurn',
+      StyleText: 'styleText',
+      PlayerNote: 'playerNote',
+      DirectionReacting: 'direction.reacting',
+      DirectionBeatGoal: 'direction.beatGoal',
     }),
     Label: Object.freeze({
       Personality: 'Personality',
@@ -50,15 +56,33 @@ export class CharacterBrain {
       RoleInStory: 'Role in the story',
     }),
     NextNone: 'none',
+    OptionsError: 'CharacterBrain options must be a plain object.',
     EntriesNotArrayMessage: 'entries must be an array.',
+    CampaignObjectError: 'campaign must be an object.',
+    CharacterObjectError: 'character must be an object.',
+    PlayerNameTypeError: 'playerName must be null or a string.',
+    DirectionObjectError: 'direction must be a plain object.',
     LorebookRule: 'Your lorebook is what you have come to feel, believe and want. Let it colour what you say and do; do not recite it.',
     RoleSystem: 'system',
     RoleUser: 'user',
+    RoleAssistant: 'assistant',
+    OpeningLeadIn: HistoryWindow.Settings.OpeningLeadIn,
+    EmptyHistoryMessages: Object.freeze([]),
+    EmptyEntries: Object.freeze([]),
     LineSeparator: '\n',
     SectionSeparator: '\n\n',
     PipeSeparator: ' | ',
     ColonSeparator: ': ',
     EmptyText: '',
+    Zero: 0,
+    StageNoteOpen: '[Stage note]',
+    StageNoteClose: '[/Stage note]',
+    PlayerNotePrefix: 'Player note: ',
+    ReactingPrefix: 'Reacting to: ',
+    IntentPrefix: 'Intent: ',
+    VoiceCalibrationOpen: '[Voice calibration — sample of how ',
+    VoiceCalibrationClose: ' speaks and moves; not part of the current scene.]',
+    DefaultCueTarget: 'the scene',
     UnclosedThoughtsPattern: /<thoughts(?=\s|\/|>|$)/i,
     UnclosedReplyPattern: /<reply(?=\s|\/|>|$)/i,
     UnclosedNextPattern: /<next(?=\s|\/|>|$)/i,
@@ -168,24 +192,25 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
-   * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
+   * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
   static buildMessages(options = {}) {
+    const settings = CharacterBrain.Settings;
     if (!CharacterBrain.#isPlainObject(options)) {
-      throw new TypeError('CharacterBrain options must be a plain object.');
+      throw new TypeError(settings.OptionsError);
     }
 
-    const settings = CharacterBrain.Settings;
     const {
       campaign,
       character,
       card,
-      entries = [],
+      entries = settings.EmptyEntries,
       playerName = null,
       storyState = settings.EmptyText,
       history = settings.EmptyText,
+      historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
       clockLine = settings.EmptyText,
@@ -203,37 +228,41 @@ export class CharacterBrain {
     RuleLines.requireLines(styleRuleLines);
     RuleLines.requireLines(overruleLines);
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
-      throw new TypeError('campaign must be an object.');
+      throw new TypeError(settings.CampaignObjectError);
     }
     if (campaign.premise !== undefined) {
-      ArgumentCheck.requireString(campaign.premise, 'campaign.premise');
+      ArgumentCheck.requireString(campaign.premise, settings.Field.CampaignPremise);
     }
     if (campaign.styleNotes !== undefined) {
-      ArgumentCheck.requireString(campaign.styleNotes, 'campaign.styleNotes');
+      ArgumentCheck.requireString(campaign.styleNotes, settings.Field.CampaignStyleNotes);
     }
 
     if (character === null || typeof character !== 'object' || Array.isArray(character)) {
-      throw new TypeError('character must be an object.');
+      throw new TypeError(settings.CharacterObjectError);
     }
-    const characterName = ArgumentCheck.requireNonEmptyString(character.name, 'character.name');
+    const characterName = ArgumentCheck.requireNonEmptyString(character.name, settings.Field.CharacterName);
 
     const parsedCard = CharacterCard.fromObject(card);
 
     if (playerName !== null && typeof playerName !== 'string') {
-      throw new TypeError('playerName must be null or a string.');
+      throw new TypeError(settings.PlayerNameTypeError);
     }
-    const trimmedStoryState = ArgumentCheck.requireString(storyState, 'storyState').trim();
-    const trimmedHistory = ArgumentCheck.requireString(history, 'history').trim();
-    const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, 'thisTurn').trim();
-    const trimmedStyleText = ArgumentCheck.requireString(styleText, 'styleText').trim();
+    const trimmedStoryState = ArgumentCheck.requireString(storyState, settings.Field.StoryState).trim();
+    const trimmedHistory = ArgumentCheck.requireString(history, settings.Field.History).trim();
+    const normalizedHistory = HistoryMessages.normalize(historyMessages, {
+      openingLeadIn: settings.OpeningLeadIn,
+      sectionSeparator: settings.SectionSeparator,
+    });
+    const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, settings.Field.ThisTurn).trim();
+    const trimmedStyleText = ArgumentCheck.requireString(styleText, settings.Field.StyleText).trim();
     const trimmedClockLine = ArgumentCheck.requireString(clockLine, Clock.Settings.LineField).trim();
-    const trimmedPlayerNote = ArgumentCheck.requireString(playerNote, 'playerNote').trim();
+    const trimmedPlayerNote = ArgumentCheck.requireString(playerNote, settings.Field.PlayerNote).trim();
 
     if (!CharacterBrain.#isPlainObject(direction)) {
-      throw new TypeError('direction must be a plain object.');
+      throw new TypeError(settings.DirectionObjectError);
     }
-    const trimmedReacting = ArgumentCheck.requireNonEmptyString(direction.reacting, 'direction.reacting');
-    const trimmedBeatGoal = ArgumentCheck.requireString(direction.beatGoal, 'direction.beatGoal').trim();
+    const trimmedReacting = ArgumentCheck.requireNonEmptyString(direction.reacting, settings.Field.DirectionReacting);
+    const trimmedBeatGoal = ArgumentCheck.requireString(direction.beatGoal, settings.Field.DirectionBeatGoal).trim();
 
     const systemSections = [
       [
@@ -249,81 +278,116 @@ export class CharacterBrain {
       systemSections.push(identityBlock);
     }
 
+    const portrayalValue = CharacterCard.requestValue(parsedCard.characterNote).trim();
+    systemSections.push(...TagBlock.wrapTextIfAny(settings.Tag.Portrayal, portrayalValue));
+
     const lorebookLines = CardEntryRules.requestLines(entries);
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Lorebook, lorebookLines));
 
-    const voiceExamples = parsedCard.speechExamples
-      .map((example) => example.trim())
-      .filter((example) => example.length > 0);
-    if (voiceExamples.length > 0) {
-      systemSections.push(TagBlock.wrap(settings.Tag.VoiceExamples, voiceExamples));
-    }
-
     const trimmedPlayerName = playerName === null ? settings.EmptyText : playerName.trim();
-    const boundaryLine = trimmedPlayerName.length > 0
-      ? `Never speak, act or decide for ${trimmedPlayerName} or for anyone else.`
-      : 'Never speak, act or decide for anyone else.';
-    const nextShapeLine = trimmedPlayerName.length > 0
+    const boundaryLine = trimmedPlayerName.length > settings.Zero
+      ? `Write only ${characterName}'s own speech, actions, and private thoughts; leave ${trimmedPlayerName} and every other character to their own turns.`
+      : `Write only ${characterName}'s own speech, actions, and private thoughts; leave every other character to their own turns.`;
+    const nextShapeLine = trimmedPlayerName.length > settings.Zero
       ? `<${settings.Tag.Next}>the name of who should answer you, or ${trimmedPlayerName}, or ${settings.NextNone}</${settings.Tag.Next}>`
       : `<${settings.Tag.Next}>the name of who should answer you, or ${settings.NextNone}</${settings.Tag.Next}>`;
     const rulesLines = [
-      `Write speech in "quotes" and ${characterName}'s actions in third person between *asterisks*, together in one reply.`,
-      'Never write first-person narration of your own actions.',
+      `Play "yes, and" in character with room to expand: accept what just happened and move the exchange forward by 1–2 beats—even when ${characterName} resists, challenges, or sets terms, give a vivid reaction, physical movement, counter-move, or fresh hook.`,
+      `Write ${characterName}'s spoken dialogue in "double quotes" woven naturally into continuous third-person past-tense book prose (for example, "Nine," she said, setting the brush down on the wet stone), unless <${settings.Tag.CampaignRules}> ask for *asterisk* actions. Aim for 2–3 full, expressive paragraphs.`,
       boundaryLine,
-      'Know only what is in your story state and what you witnessed.',
-      ...(lorebookLines.length > 0 ? [settings.LorebookRule] : []),
-      `Start directly with <${settings.Tag.Thoughts}>. Write nothing before <${settings.Tag.Thoughts}> or after </${settings.Tag.Next}>. Answer in exactly this shape:`,
-      `<${settings.Tag.Thoughts}>what ${characterName} privately thinks and feels now</${settings.Tag.Thoughts}>`,
-      `<${settings.Tag.Reply}>the visible reply</${settings.Tag.Reply}>`,
+      'Act only on what is in your story state and what you witnessed.',
+      ...(lorebookLines.length > settings.Zero ? [settings.LorebookRule] : []),
+      `Start directly with <${settings.Tag.Thoughts}>. Keep <${settings.Tag.Thoughts}> brief (1–2 punchy sentences of raw private intent, never a summary of your reply). Write nothing before <${settings.Tag.Thoughts}> or after </${settings.Tag.Next}>. Answer in exactly this shape:`,
+      `<${settings.Tag.Thoughts}>1–2 short private sentences on what ${characterName} feels and wants now</${settings.Tag.Thoughts}>`,
+      `<${settings.Tag.Reply}>the full visible in-character reply</${settings.Tag.Reply}>`,
       nextShapeLine,
     ];
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.PlayerOverrules, overruleLines));
     systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
-
-    const userSections = [];
-    if (trimmedStoryState.length > 0) {
-      userSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
+    if (trimmedStoryState.length > settings.Zero) {
+      systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
     }
-    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.History, trimmedHistory));
-    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.ThisTurn, trimmedThisTurn));
-    const portrayalValue = CharacterCard.requestValue(parsedCard.characterNote).trim();
-    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.Portrayal, portrayalValue));
-    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.Clock, trimmedClockLine));
-    userSections.push(...TagBlock.wrapIfAny(
-      settings.Tag.ToneAndStyle,
-      ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
-    ));
-    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.PlayerNote, trimmedPlayerNote));
-    userSections.push(
-      `<${settings.Tag.Direction} ${settings.Attr.Reacting}="${trimmedReacting}">${trimmedBeatGoal}</${settings.Tag.Direction}>`,
+
+    const voiceExamples = parsedCard.speechExamples
+      .map((example) => example.trim())
+      .filter((example) => example.length > settings.Zero);
+    const voiceFewShotMessages = voiceExamples.length > settings.Zero
+      ? [
+          Object.freeze({
+            role: settings.RoleUser,
+            content: `${settings.VoiceCalibrationOpen}${characterName}${settings.VoiceCalibrationClose}`,
+          }),
+          Object.freeze({
+            role: settings.RoleAssistant,
+            content: `<${settings.Tag.Reply}>${voiceExamples.join(settings.SectionSeparator)}</${settings.Tag.Reply}>`,
+          }),
+        ]
+      : settings.EmptyHistoryMessages;
+
+    const stageLines = [
+      ...ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
+    ];
+    if (trimmedClockLine.length > settings.Zero) {
+      stageLines.push(trimmedClockLine);
+    }
+    if (trimmedPlayerNote.length > settings.Zero) {
+      stageLines.push(`${settings.PlayerNotePrefix}${trimmedPlayerNote}`);
+    }
+    stageLines.push(`${settings.ReactingPrefix}${trimmedReacting}`);
+    if (trimmedBeatGoal.length > settings.Zero) {
+      stageLines.push(`${settings.IntentPrefix}${trimmedBeatGoal}`);
+    }
+    const playerCueTarget = trimmedPlayerName.length > settings.Zero ? trimmedPlayerName : settings.DefaultCueTarget;
+    stageLines.push(
+      `Yes, and: react directly in ${characterName}'s voice with 2–3 full paragraphs of third-person past prose, giving ${playerCueTarget} a vivid beat to play off.`,
+    );
+    const stageNoteBlock = [settings.StageNoteOpen, ...stageLines, settings.StageNoteClose].join(settings.LineSeparator);
+
+    const rawFinalUserSections = [];
+    if (normalizedHistory.length === settings.Zero && trimmedHistory.length > settings.Zero) {
+      rawFinalUserSections.push(...TagBlock.wrapTextIfAny(settings.Tag.History, trimmedHistory));
+    }
+    rawFinalUserSections.push(stageNoteBlock);
+    if (trimmedThisTurn.length > settings.Zero) {
+      rawFinalUserSections.push(trimmedThisTurn);
+    }
+    const rawFinalUser = rawFinalUserSections.join(settings.SectionSeparator);
+
+    const { historyMessages: mergedHistory, finalUserContent: combinedFinalUser } = HistoryMessages.appendFinalUser(
+      normalizedHistory,
+      rawFinalUser,
+      { sectionSeparator: settings.SectionSeparator },
     );
 
     return Object.freeze([
       Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
-      Object.freeze({ role: settings.RoleUser, content: userSections.join(settings.SectionSeparator) }),
+      ...voiceFewShotMessages,
+      ...mergedHistory,
+      Object.freeze({ role: settings.RoleUser, content: combinedFinalUser }),
     ]);
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
   static async reply(options = {}) {
+    const settings = CharacterBrain.Settings;
     if (!CharacterBrain.#isPlainObject(options)) {
-      throw new TypeError('CharacterBrain options must be a plain object.');
+      throw new TypeError(settings.OptionsError);
     }
 
-    const settings = CharacterBrain.Settings;
     const {
       campaign,
       character,
       card,
-      entries = [],
+      entries = settings.EmptyEntries,
       playerName = null,
       storyState = settings.EmptyText,
       history = settings.EmptyText,
+      historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
       clockLine = settings.EmptyText,
@@ -342,9 +406,9 @@ export class CharacterBrain {
     } = options;
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
-      throw new TypeError('campaign must be an object.');
+      throw new TypeError(settings.CampaignObjectError);
     }
-    const campaignId = ArgumentCheck.requireNonEmptyString(campaign.id, 'campaign.id');
+    const campaignId = ArgumentCheck.requireNonEmptyString(campaign.id, settings.Field.CampaignId);
     const messages = CharacterBrain.buildMessages({
       campaign,
       character,
@@ -353,6 +417,7 @@ export class CharacterBrain {
       playerName,
       storyState,
       history,
+      historyMessages,
       thisTurn,
       styleText,
       clockLine,

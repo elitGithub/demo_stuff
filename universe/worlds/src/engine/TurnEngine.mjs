@@ -810,16 +810,26 @@ export class TurnEngine {
 
     const withSliceMessages = buildMessages(glossaryText, storySlice.text, emptyHistory);
     if (historyMode === engineSettings.HistoryMode.Messages) {
-      const historyMessagesWindow = HistoryWindow.buildMessages({
-        turns: historyTurns,
-        maxTurns: historyMaxTurns,
-        budget,
-        usedTokens: TurnEngine.#estimateMessagesTokens(budget, withSliceMessages),
-        includeSceneHeaders: false,
-        awayBeatMode,
-        wrapAssistantNarration: false,
-        onlyNarratorAssistant: true,
-      });
+      const historyUsedTokens = TurnEngine.#estimateMessagesTokens(budget, withSliceMessages);
+      const historyMessagesWindow = historyCharacterId !== null
+        ? HistoryWindow.buildMessages({
+            turns: historyTurns,
+            characterId: historyCharacterId,
+            maxTurns: historyMaxTurns,
+            budget,
+            usedTokens: historyUsedTokens,
+            includeSceneHeaders: false,
+          })
+        : HistoryWindow.buildMessages({
+            turns: historyTurns,
+            maxTurns: historyMaxTurns,
+            budget,
+            usedTokens: historyUsedTokens,
+            includeSceneHeaders: false,
+            awayBeatMode,
+            wrapAssistantNarration: false,
+            onlyNarratorAssistant: true,
+          });
       return {
         glossaryText,
         storyState: storySlice.text,
@@ -1742,7 +1752,7 @@ export class TurnEngine {
           roleLabel: character.name,
           model: brainModel,
           budget: brainBudget,
-          buildMessages: (unusedGlossaryText, storyStateText, historyText) => {
+          buildMessages: (unusedGlossaryText, storyStateText, historyMessages) => {
             return CharacterBrain.buildMessages({
               campaign,
               character,
@@ -1750,7 +1760,7 @@ export class TurnEngine {
               entries: entriesByCharacterId.get(character.id),
               playerName,
               storyState: storyStateText,
-              history: historyText,
+              historyMessages,
               thisTurn: characterThisTurn,
               styleText,
               clockLine,
@@ -1776,6 +1786,7 @@ export class TurnEngine {
           historyTurns: priorTurns,
           historyCharacterId: character.id,
           historyMaxTurns,
+          historyMode: engineSettings.HistoryMode.Messages,
         });
         const brainSampling = character.tier === CharacterTier.Recurring
           ? settings.sampling.recurring
@@ -1787,7 +1798,7 @@ export class TurnEngine {
           entries: entriesByCharacterId.get(character.id),
           playerName,
           storyState: brainContext.storyState,
-          history: brainContext.history,
+          historyMessages: brainContext.historyMessages,
           thisTurn: characterThisTurn,
           styleText,
           clockLine,

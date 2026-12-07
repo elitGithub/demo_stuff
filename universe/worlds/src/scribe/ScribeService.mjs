@@ -29,6 +29,18 @@ export class ScribeService {
     PreviousOutputHeading: 'Previous invalid output:',
     OriginalInputHeading: 'Original input:',
     TrailingLeadSurrogatePattern: /[\uD800-\uDBFF]$/u,
+    TraitCategory: 'trait',
+    QuotedDialogueTraitPattern: /^(?:states|says|said|asks|asked|tells|told|replies|replied|whispers|whispered|mutters|muttered|shouts|shouted|calls|called|remarks|remarked|declares|declared|adds|added|answers|answered|comments|commented)\s+["\u201c'\u2018]/i,
+    FactOperationTypes: Object.freeze([ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change, ScribeAnswer.Type.Refine]),
+    LabeledOperationTypes: Object.freeze([
+      ScribeAnswer.Type.Subject,
+      ScribeAnswer.Type.Alias,
+      ScribeAnswer.Type.Fact,
+      ScribeAnswer.Type.Change,
+      ScribeAnswer.Type.Refine,
+      ScribeAnswer.Type.End,
+      ScribeAnswer.Type.Told,
+    ]),
   });
 
   #store;
@@ -925,7 +937,28 @@ export class ScribeService {
       const sceneTurns = [...sceneTurnMap.values()].sort((left, right) => left.seq - right.seq);
       const sceneOps = this.synthesizeSceneOperations(sceneTurns, charactersById);
 
-      const llmOps = [...parsed.rows.values()].filter((operation) => operation.type !== ScribeAnswer.Type.Scene);
+      const serviceSettings = ScribeService.Settings;
+      const llmOps = [...parsed.rows.values()].filter((operation) => {
+        if (operation.type === ScribeAnswer.Type.Scene) {
+          return false;
+        }
+        if (
+          serviceSettings.FactOperationTypes.includes(operation.type) &&
+          operation.category === serviceSettings.TraitCategory &&
+          typeof operation.text === 'string' &&
+          serviceSettings.QuotedDialogueTraitPattern.test(operation.text.trim())
+        ) {
+          return false;
+        }
+        if (serviceSettings.LabeledOperationTypes.includes(operation.type)) {
+          for (const fieldValue of [operation.label, operation.name, operation.target, operation.owner]) {
+            if (typeof fieldValue === 'string' && ScribeAnswer.Settings.FactId.test(fieldValue.trim())) {
+              return false;
+            }
+          }
+        }
+        return true;
+      });
       const appendResult = ScribeLogCore.append(log, state, [...sceneOps, ...llmOps], {
         messages: batchMessages,
         origin: ScribeLogCore.Origin.Story,

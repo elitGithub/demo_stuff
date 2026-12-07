@@ -17,6 +17,7 @@ import { Director } from '../src/engine/Director.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
+import { HistoryMessages } from '../src/engine/HistoryMessages.mjs';
 import { HistoryWindow } from '../src/engine/HistoryWindow.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { NarratorBeatSplitter } from '../src/engine/NarratorBeatSplitter.mjs';
@@ -20583,6 +20584,736 @@ describe('Per-campaign models and sampling in TurnEngine', () => {
       assert.equal(secondRun.calls[suite.Two].payload.model, suite.CampaignBModels.main);
       assert.equal(secondRun.calls[suite.Two].payload.temperature, suite.CampaignBSampling.main.temperature);
       assert.equal(secondRun.calls[suite.Two].payload.min_p, suite.CampaignBSampling.main.minP);
+    } finally {
+      fixture.store.close();
+    }
+  });
+});
+
+const WAVE3_TASK2_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  Six: 6,
+  NotNumber: 123,
+  EmptyText: '',
+  BlankText: '   \n\t  ',
+  LeadIn: '[Scene opens.]',
+  Separator: '\n\n',
+  LineSep: '\n',
+  Model: 'openai/gpt-4.1',
+  CampaignId: 'camp-wave3-task2',
+  Reserve: 1000,
+  OpeningUser: 'Frost enters.',
+  FirstAssistant: 'Rain falls.',
+  SecondAssistant: 'Thunder rolls.',
+  FirstUser: 'Frost nods.',
+  SecondUser: 'Frost sits.',
+  FinalUser: 'Frost asks about the ledger.',
+  BadRole: 'director',
+  NarrationTag: 'narration',
+  UpperOpenTag: '<NARRATION>',
+  MixedCloseTag: '</NaRrAtIoN   >',
+  AttrOpenTag: '<narration note="a>b">',
+  SplitTagChunks: Object.freeze(['<narrat', 'ion>\n@Slaver: "Pay up."</nar', 'ration>']),
+  SplitExpectedVisible: '@Slaver: "Pay up."',
+  SplitExpectedPrefix: '@Slaver:',
+  AttrExpectedVisible: 'Hello',
+  AttrRawBody: '\nHello</narration>',
+  NonTargetAndHeart: '<notnarration>ok</notnarration> <3',
+  LeadingSpaces: '  \nHello',
+  MidTagChunks: Object.freeze(['First line.', '<narration>\nSecond line.</narration>']),
+  MidTagExpected: 'First line.\nSecond line.',
+  TruncatedTailChunks: Object.freeze(['Hello <nar']),
+  TruncatedTailExpected: 'Hello <nar',
+  WhitespaceOnlyTagChunks: Object.freeze(['<narration>\n   </narration>']),
+  FallbackTaggedText: '<narration>\nFallback line.</narration>',
+  FallbackExpected: 'Fallback line.',
+  BadTagEmpty: '',
+  BadTagDigit: '1bad',
+  BadTagSpace: 'bad tag',
+  ThoughtsTag: 'thoughts',
+  ReplyTag: 'reply',
+  NextTag: 'next',
+  SceneStateAfterKey: 'sceneStateAfter',
+  MindPacketKey: 'mindPacket',
+  ColletteSecret: 'COLLETTE_PRIVATE_SECRET',
+  LizeSecretOne: 'LIZE_OLDER_SECRET',
+  LizeSecretTwo: 'LIZE_LATEST_SECRET',
+  LizeNext: 'frost',
+  SlaverName: 'Slaver',
+  PaddedSlaverName: '  Slaver  ',
+  SlaverLine: '"Pay up."',
+  OpeningScenery: 'Iron chains rattle.',
+  WrappedOpeningScenery: '<narration>\nIron chains rattle.\n</narration>',
+  ReturnScenery: 'Wind whips dust.',
+  FrostArrival: 'Frost steps near the wagon.',
+  FrostQuestion: 'Frost asks the price.',
+  LizeFirstLine: '"Watch his hands."',
+  LizeSecondLine: '"Nine gold is steep."',
+  ColletteLine: '"Keep moving."',
+  TurnIds: Object.freeze(['t1', 't2', 't3', 't4', 't5']),
+  BeatIds: Object.freeze(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7']),
+  LocationInn: 'Inn',
+  TimeDusk: 'Dusk',
+  LargeMaxTurns: 10,
+  BadFlag: 'yes',
+});
+
+describe('Wave 3 Task 2 Engine Primitives', () => {
+  it('HistoryMessages.normalize and appendFinalUser validate, drop blanks, merge, prepend lead-in, and freeze without mutating', () => {
+    const suite = WAVE3_TASK2_SUITE;
+    const rawHistory = Object.freeze([
+      Object.freeze({ role: TurnRole.Assistant, content: suite.BlankText }),
+      Object.freeze({ role: TurnRole.Assistant, content: `  ${suite.FirstAssistant}  ` }),
+      Object.freeze({ role: TurnRole.Assistant, content: suite.SecondAssistant }),
+      Object.freeze({ role: TurnRole.User, content: suite.FirstUser }),
+      Object.freeze({ role: TurnRole.User, content: suite.EmptyText }),
+      Object.freeze({ role: TurnRole.User, content: suite.SecondUser }),
+    ]);
+
+    const normalized = HistoryMessages.normalize(rawHistory, {
+      openingLeadIn: suite.LeadIn,
+      sectionSeparator: suite.Separator,
+    });
+    assert.equal(Array.isArray(normalized), true);
+    assert.equal(Object.isFrozen(normalized), false);
+    assert.deepEqual(normalized, [
+      { role: TurnRole.User, content: suite.LeadIn },
+      { role: TurnRole.Assistant, content: `${suite.FirstAssistant}${suite.Separator}${suite.SecondAssistant}` },
+      { role: TurnRole.User, content: `${suite.FirstUser}${suite.Separator}${suite.SecondUser}` },
+    ]);
+
+    const snapshot = structuredClone(normalized);
+    const appended = HistoryMessages.appendFinalUser(normalized, suite.FinalUser, {
+      sectionSeparator: suite.Separator,
+    });
+    assert.deepEqual(normalized, snapshot);
+    assert.equal(Object.isFrozen(appended), true);
+    assert.equal(Object.isFrozen(appended.historyMessages), true);
+    assert.equal(appended.historyMessages.every((entry) => Object.isFrozen(entry)), true);
+    assert.deepEqual(appended.historyMessages, [
+      { role: TurnRole.User, content: suite.LeadIn },
+      { role: TurnRole.Assistant, content: `${suite.FirstAssistant}${suite.Separator}${suite.SecondAssistant}` },
+    ]);
+    assert.equal(
+      appended.finalUserContent,
+      `${suite.FirstUser}${suite.Separator}${suite.SecondUser}${suite.Separator}${suite.FinalUser}`,
+    );
+
+    const trailingAssistantOnly = [{ role: TurnRole.Assistant, content: suite.FirstAssistant }];
+    const appendedAfterAssistant = HistoryMessages.appendFinalUser(trailingAssistantOnly, suite.FinalUser, {
+      sectionSeparator: suite.Separator,
+    });
+    assert.deepEqual(appendedAfterAssistant.historyMessages, trailingAssistantOnly);
+    assert.equal(appendedAfterAssistant.finalUserContent, suite.FinalUser);
+
+    assert.throws(
+      () => HistoryMessages.normalize(suite.OpeningUser, { openingLeadIn: suite.LeadIn, sectionSeparator: suite.Separator }),
+      TypeError,
+    );
+    assert.throws(
+      () => HistoryMessages.normalize([], null),
+      TypeError,
+    );
+    assert.throws(
+      () => HistoryMessages.normalize([], { openingLeadIn: suite.NotNumber, sectionSeparator: suite.Separator }),
+      TypeError,
+    );
+    assert.throws(
+      () => HistoryMessages.normalize([], { openingLeadIn: suite.LeadIn, sectionSeparator: suite.NotNumber }),
+      TypeError,
+    );
+    assert.throws(
+      () => HistoryMessages.normalize([null], { openingLeadIn: suite.LeadIn, sectionSeparator: suite.Separator }),
+      TypeError,
+    );
+    assert.throws(
+      () => HistoryMessages.normalize([{ role: suite.NotNumber, content: suite.FirstUser }], { openingLeadIn: suite.LeadIn, sectionSeparator: suite.Separator }),
+      TypeError,
+    );
+    assert.throws(
+      () => HistoryMessages.normalize([{ role: suite.BadRole, content: suite.FirstUser }], { openingLeadIn: suite.LeadIn, sectionSeparator: suite.Separator }),
+      RangeError,
+    );
+    assert.throws(
+      () => HistoryMessages.normalize([{ role: TurnRole.User, content: suite.NotNumber }], { openingLeadIn: suite.LeadIn, sectionSeparator: suite.Separator }),
+      TypeError,
+    );
+    assert.throws(
+      () => HistoryMessages.appendFinalUser(suite.OpeningUser, suite.FinalUser, { sectionSeparator: suite.Separator }),
+      TypeError,
+    );
+    assert.throws(
+      () => HistoryMessages.appendFinalUser([], suite.NotNumber, { sectionSeparator: suite.Separator }),
+      TypeError,
+    );
+    assert.throws(
+      () => HistoryMessages.appendFinalUser([], suite.FinalUser, { sectionSeparator: suite.NotNumber }),
+      TypeError,
+    );
+  });
+
+  it('ReplyStream supports pass-through mode, wrapper-tag stripping across chunks, and validation', async () => {
+    const suite = WAVE3_TASK2_SUITE;
+
+    /**
+     * @param {{chunks?: readonly string[], result?: object}} [options]
+     * @returns {{stream: (requestOptions: object) => Promise<object>}}
+     */
+    const makeStreamClient = ({ chunks = [], result = {} } = {}) => ({
+      /**
+       * @param {{onDelta: (chunk: string) => Promise<void>}} requestOptions
+       * @returns {Promise<object>}
+       * @throws {TypeError}
+       */
+      async stream(requestOptions) {
+        for (const chunk of chunks) {
+          await requestOptions.onDelta(chunk);
+        }
+        return result;
+      },
+    });
+
+    /**
+     * @param {object} overrides
+     * @returns {Promise<Readonly<{raw: string, visible: string, truncated: boolean, spendId: string | null}>>}
+     * @throws {TypeError | RangeError | Error}
+     */
+    const runStream = (overrides) => {
+      return ReplyStream.run({
+        model: suite.Model,
+        messages: [],
+        replyReserve: suite.Reserve,
+        client: makeStreamClient(),
+        signal: null,
+        onDelta: null,
+        stage: SpendStage.Composer,
+        campaignId: suite.CampaignId,
+        ...overrides,
+      });
+    };
+
+    const rawDeltas = [];
+    const passThrough = await runStream({
+      client: makeStreamClient({ chunks: [suite.EmptyText, suite.FirstAssistant, suite.SecondAssistant] }),
+      onDelta: (chunk) => {
+        rawDeltas.push(chunk);
+      },
+      splitterOptions: null,
+      stripWrapperTag: null,
+    });
+    assert.deepEqual(rawDeltas, [suite.FirstAssistant, suite.SecondAssistant]);
+    assert.equal(passThrough.raw, `${suite.FirstAssistant}${suite.SecondAssistant}`);
+    assert.equal(passThrough.visible, passThrough.raw);
+
+    const passThroughFallback = await runStream({
+      client: makeStreamClient({ result: { text: suite.FallbackExpected } }),
+    });
+    assert.equal(passThroughFallback.raw, suite.FallbackExpected);
+    assert.equal(passThroughFallback.visible, suite.FallbackExpected);
+
+    const strippedDeltas = [];
+    const splitTagResult = await runStream({
+      client: makeStreamClient({ chunks: suite.SplitTagChunks }),
+      onDelta: (chunk) => {
+        strippedDeltas.push(chunk);
+      },
+      splitterOptions: null,
+      stripWrapperTag: suite.NarrationTag,
+    });
+    assert.equal(strippedDeltas[suite.Zero].startsWith(suite.SplitExpectedPrefix), true);
+    assert.equal(strippedDeltas.join(suite.EmptyText), suite.SplitExpectedVisible);
+    assert.equal(splitTagResult.visible, suite.SplitExpectedVisible);
+    assert.equal(splitTagResult.raw, suite.SplitTagChunks.join(suite.EmptyText));
+
+    const attrResult = await runStream({
+      client: makeStreamClient({ chunks: [suite.AttrOpenTag, suite.AttrRawBody] }),
+      stripWrapperTag: suite.NarrationTag,
+    });
+    assert.equal(attrResult.visible, suite.AttrExpectedVisible);
+
+    const mixedCaseAndPassThrough = await runStream({
+      client: makeStreamClient({
+        chunks: [suite.UpperOpenTag, suite.LineSep, suite.NonTargetAndHeart, suite.MixedCloseTag],
+      }),
+      stripWrapperTag: suite.NarrationTag,
+    });
+    assert.equal(mixedCaseAndPassThrough.visible, suite.NonTargetAndHeart);
+
+    const untaggedSpaces = await runStream({
+      client: makeStreamClient({ chunks: [suite.LeadingSpaces] }),
+      stripWrapperTag: suite.NarrationTag,
+    });
+    assert.equal(untaggedSpaces.visible, suite.LeadingSpaces);
+
+    const midStreamTag = await runStream({
+      client: makeStreamClient({ chunks: suite.MidTagChunks }),
+      stripWrapperTag: suite.NarrationTag,
+    });
+    assert.equal(midStreamTag.visible, suite.MidTagExpected);
+
+    const truncatedTail = await runStream({
+      client: makeStreamClient({ chunks: suite.TruncatedTailChunks }),
+      stripWrapperTag: suite.NarrationTag,
+    });
+    assert.equal(truncatedTail.visible, suite.TruncatedTailExpected);
+
+    const emptyAfterTag = await runStream({
+      client: makeStreamClient({ chunks: suite.WhitespaceOnlyTagChunks }),
+      stripWrapperTag: suite.NarrationTag,
+    });
+    assert.equal(emptyAfterTag.visible, suite.EmptyText);
+
+    const fallbackStrip = await runStream({
+      client: makeStreamClient({ result: { text: suite.FallbackTaggedText } }),
+      stripWrapperTag: suite.NarrationTag,
+    });
+    assert.equal(fallbackStrip.raw, suite.FallbackTaggedText);
+    assert.equal(fallbackStrip.visible, suite.FallbackExpected);
+
+    await assert.rejects(
+      () => runStream({
+        splitterOptions: { visibleTag: suite.ReplyTag },
+        stripWrapperTag: suite.NarrationTag,
+      }),
+      RangeError,
+    );
+    await assert.rejects(
+      () => runStream({ stripWrapperTag: suite.NotNumber }),
+      TypeError,
+    );
+    for (const badTag of [suite.BadTagEmpty, suite.BadTagDigit, suite.BadTagSpace]) {
+      await assert.rejects(
+        () => runStream({ stripWrapperTag: badTag }),
+        RangeError,
+      );
+    }
+    await assert.rejects(
+      () => runStream({
+        client: makeStreamClient({ chunks: [suite.NotNumber] }),
+        stripWrapperTag: null,
+      }),
+      TypeError,
+    );
+  });
+
+  it('WitnessFilter includeOwnMindPacket isolates other characters mindPackets and preserves default omission', () => {
+    const suite = WAVE3_TASK2_SUITE;
+    const fixture = createWorldFixture();
+    try {
+      const turns = [
+        {
+          id: suite.TurnIds[suite.Zero],
+          seq: suite.One,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          sceneNumber: suite.One,
+          sceneStateAfter: { location: suite.LocationInn, day: suite.One, timeLabel: suite.TimeDusk },
+          beats: [
+            {
+              id: suite.BeatIds[suite.Zero],
+              seq: suite.One,
+              speakerType: SpeakerType.Character,
+              characterId: fixture.collette.id,
+              speakerName: fixture.collette.name,
+              text: suite.ColletteLine,
+              witnessIds: [fixture.lize.id, fixture.collette.id],
+              mindPacket: { thoughts: suite.ColletteSecret, next: fixture.lize.slug },
+            },
+            {
+              id: suite.BeatIds[suite.One],
+              seq: suite.Two,
+              speakerType: SpeakerType.Character,
+              characterId: fixture.lize.id,
+              speakerName: fixture.lize.name,
+              text: suite.LizeFirstLine,
+              witnessIds: [fixture.lize.id, fixture.collette.id],
+              mindPacket: { thoughts: suite.LizeSecretOne, next: suite.LizeNext },
+            },
+          ],
+        },
+      ];
+
+      const defaultFiltered = WitnessFilter.selectWitnessedBeats({
+        turns,
+        characterId: fixture.lize.id,
+        maxTurns: suite.LargeMaxTurns,
+      });
+      assert.equal(Object.hasOwn(defaultFiltered[suite.Zero], suite.SceneStateAfterKey), false);
+      assert.equal(Object.hasOwn(defaultFiltered[suite.Zero].beats[suite.Zero], suite.MindPacketKey), false);
+
+      const withMindPacket = WitnessFilter.selectWitnessedBeats({
+        turns,
+        characterId: fixture.lize.id,
+        maxTurns: suite.LargeMaxTurns,
+        includeOwnMindPacket: true,
+      });
+      assert.deepEqual(withMindPacket[suite.Zero].sceneStateAfter, {
+        location: suite.LocationInn,
+        day: suite.One,
+        timeLabel: suite.TimeDusk,
+      });
+      assert.equal(withMindPacket[suite.Zero].beats[suite.Zero].mindPacket, null);
+      assert.equal(Object.isFrozen(withMindPacket[suite.Zero].beats[suite.One].mindPacket), true);
+      assert.deepEqual(withMindPacket[suite.Zero].beats[suite.One].mindPacket, {
+        thoughts: suite.LizeSecretOne,
+        next: suite.LizeNext,
+      });
+      assert.equal(JSON.stringify(withMindPacket).includes(suite.ColletteSecret), false);
+
+      assert.throws(
+        () => WitnessFilter.selectWitnessedBeats({
+          turns,
+          characterId: fixture.lize.id,
+          maxTurns: suite.LargeMaxTurns,
+          includeOwnMindPacket: suite.BadFlag,
+        }),
+        TypeError,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('HistoryWindow.buildMessages keeps Narrator and walk-ons together in assistant role for Ensemble mode', () => {
+    const suite = WAVE3_TASK2_SUITE;
+    const settings = HistoryWindow.Settings;
+    const fixture = createWorldFixture();
+    try {
+      const witnessIds = [fixture.frost.id, fixture.lize.id];
+      const storedTurns = seedHistoryTurns(fixture, [
+        historyTurnRow({
+          role: TurnRole.User,
+          beats: [historyBeat(SpeakerType.Player, fixture.frost, suite.FrostArrival)],
+          witnessIds,
+        }),
+        historyTurnRow({
+          role: TurnRole.Assistant,
+          beats: [
+            historyBeat(SpeakerType.Narrator, null, suite.WrappedOpeningScenery),
+            {
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: suite.PaddedSlaverName,
+              text: suite.SlaverLine,
+            },
+            historyBeat(SpeakerType.Narrator, null, suite.BlankText),
+            historyBeat(SpeakerType.Narrator, null, suite.ReturnScenery),
+            historyBeat(SpeakerType.Character, fixture.lize, suite.LizeFirstLine),
+          ],
+          witnessIds,
+        }),
+      ]);
+
+      const expectedRunBody = [
+        suite.OpeningScenery,
+        `${settings.WalkOnPrefix}${suite.SlaverName}${settings.DirectiveSeparator}${suite.SlaverLine}`,
+        `${settings.NarratorReturnPrefix}${suite.ReturnScenery}`,
+      ].join(settings.ParagraphSeparator);
+
+      const taglessResult = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.LargeMaxTurns,
+        budget: createHistoryBudget(null),
+        onlyNarratorAssistant: true,
+        wrapAssistantNarration: false,
+      });
+      assert.deepEqual(taglessResult.messages, [
+        { role: TurnRole.User, content: HistoryMessageText.speakerLine(fixture.frost.name, suite.FrostArrival) },
+        { role: TurnRole.Assistant, content: expectedRunBody },
+        { role: TurnRole.User, content: HistoryMessageText.speakerLine(fixture.lize.name, suite.LizeFirstLine) },
+      ]);
+
+      const wrappedResult = HistoryWindow.buildMessages({
+        turns: storedTurns,
+        maxTurns: suite.LargeMaxTurns,
+        budget: createHistoryBudget(null),
+        onlyNarratorAssistant: true,
+        wrapAssistantNarration: true,
+      });
+      assert.equal(wrappedResult.messages[suite.One].content, HistoryMessageText.narration(expectedRunBody));
+
+      const blankWalkOnNameResult = HistoryWindow.buildMessages({
+        turns: [
+          {
+            seq: suite.One,
+            role: TurnRole.Assistant,
+            sceneNumber: suite.One,
+            beats: [
+              {
+                seq: suite.One,
+                speakerType: SpeakerType.Character,
+                characterId: null,
+                speakerName: suite.BlankText,
+                text: suite.OpeningScenery,
+              },
+            ],
+          },
+        ],
+        maxTurns: suite.LargeMaxTurns,
+        budget: createHistoryBudget(null),
+        onlyNarratorAssistant: true,
+        wrapAssistantNarration: false,
+      });
+      assert.deepEqual(blankWalkOnNameResult.messages, [
+        { role: TurnRole.User, content: settings.OpeningLeadIn },
+        { role: TurnRole.Assistant, content: suite.OpeningScenery },
+      ]);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('HistoryWindow.buildMessages character mode formats latest vs older own beats, merges non-self user beats, and enforces budget & conflict guards', () => {
+    const suite = WAVE3_TASK2_SUITE;
+    const settings = HistoryWindow.Settings;
+    const fixture = createWorldFixture();
+    try {
+      const bothWitness = [fixture.frost.id, fixture.lize.id, fixture.collette.id];
+      const turns = [
+        {
+          id: suite.TurnIds[suite.Zero],
+          seq: suite.One,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          sceneNumber: suite.One,
+          beats: [
+            {
+              id: suite.BeatIds[suite.Zero],
+              seq: suite.One,
+              speakerType: SpeakerType.Character,
+              characterId: fixture.lize.id,
+              speakerName: fixture.lize.name,
+              text: suite.LizeFirstLine,
+              witnessIds: bothWitness,
+              mindPacket: { thoughts: suite.LizeSecretOne, next: suite.LizeNext },
+            },
+            {
+              id: suite.BeatIds[suite.One],
+              seq: suite.Two,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: SpeakerType.label(SpeakerType.Narrator),
+              text: suite.OpeningScenery,
+              witnessIds: bothWitness,
+              mindPacket: null,
+            },
+          ],
+        },
+        {
+          id: suite.TurnIds[suite.One],
+          seq: suite.Two,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          sceneNumber: suite.One,
+          beats: [
+            {
+              id: suite.BeatIds[suite.Two],
+              seq: suite.One,
+              speakerType: SpeakerType.Character,
+              characterId: fixture.collette.id,
+              speakerName: fixture.collette.name,
+              text: suite.ColletteLine,
+              witnessIds: [fixture.frost.id, fixture.collette.id],
+              mindPacket: { thoughts: suite.ColletteSecret, next: null },
+            },
+          ],
+        },
+        {
+          id: suite.TurnIds[suite.Two],
+          seq: suite.Three,
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          sceneNumber: suite.One,
+          beats: [
+            {
+              id: suite.BeatIds[suite.Three],
+              seq: suite.One,
+              speakerType: SpeakerType.Player,
+              characterId: fixture.frost.id,
+              speakerName: fixture.frost.name,
+              text: suite.FrostQuestion,
+              witnessIds: bothWitness,
+              mindPacket: null,
+            },
+          ],
+        },
+        {
+          id: suite.TurnIds[suite.Three],
+          seq: suite.Four,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          sceneNumber: suite.One,
+          beats: [
+            {
+              id: suite.BeatIds[suite.Four],
+              seq: suite.One,
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: suite.SlaverName,
+              text: suite.SlaverLine,
+              witnessIds: bothWitness,
+              mindPacket: null,
+            },
+            {
+              id: suite.BeatIds[suite.Five],
+              seq: suite.Two,
+              speakerType: SpeakerType.Character,
+              characterId: fixture.collette.id,
+              speakerName: fixture.collette.name,
+              text: suite.ColletteLine,
+              witnessIds: bothWitness,
+              mindPacket: { thoughts: suite.ColletteSecret, next: null },
+            },
+            {
+              id: suite.BeatIds[suite.Six],
+              seq: suite.Three,
+              speakerType: SpeakerType.Character,
+              characterId: fixture.lize.id,
+              speakerName: fixture.lize.name,
+              text: suite.LizeSecondLine,
+              witnessIds: bothWitness,
+              mindPacket: { thoughts: suite.LizeSecretTwo, next: null },
+            },
+          ],
+        },
+      ];
+
+      assert.throws(
+        () => HistoryWindow.buildMessages({
+          turns,
+          characterId: fixture.lize.id,
+          maxTurns: suite.LargeMaxTurns,
+          budget: createHistoryBudget(null),
+          onlyNarratorAssistant: true,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => HistoryWindow.buildMessages({
+          turns,
+          characterId: fixture.lize.id,
+          maxTurns: suite.LargeMaxTurns,
+          budget: createHistoryBudget(null),
+          wrapAllAssistantBeats: true,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => HistoryWindow.buildMessages({
+          turns,
+          characterId: suite.NotNumber,
+          maxTurns: suite.LargeMaxTurns,
+          budget: createHistoryBudget(null),
+        }),
+        TypeError,
+      );
+      assert.throws(
+        () => HistoryWindow.buildMessages({
+          turns,
+          characterId: suite.BlankText,
+          maxTurns: suite.LargeMaxTurns,
+          budget: createHistoryBudget(null),
+        }),
+        RangeError,
+      );
+
+      const fullResult = HistoryWindow.buildMessages({
+        turns,
+        characterId: fixture.lize.id,
+        maxTurns: suite.LargeMaxTurns,
+        budget: createHistoryBudget(null),
+      });
+      const expectedMergedUser = [
+        HistoryMessageText.speakerLine(SpeakerType.label(SpeakerType.Narrator), suite.OpeningScenery),
+        HistoryMessageText.speakerLine(fixture.frost.name, suite.FrostQuestion),
+        HistoryMessageText.speakerLine(suite.SlaverName, suite.SlaverLine),
+        HistoryMessageText.speakerLine(fixture.collette.name, suite.ColletteLine),
+      ].join(settings.ParagraphSeparator);
+      const expectedLatestLize = [
+        `<${suite.ThoughtsTag}>${suite.LizeSecretTwo}</${suite.ThoughtsTag}>`,
+        `<${suite.ReplyTag}>${suite.LizeSecondLine}</${suite.ReplyTag}>`,
+        `<${suite.NextTag}>${settings.NextNone}</${suite.NextTag}>`,
+      ].join(settings.LineSeparator);
+      assert.deepEqual(fullResult.messages, [
+        { role: TurnRole.User, content: settings.OpeningLeadIn },
+        { role: TurnRole.Assistant, content: `<${suite.ReplyTag}>${suite.LizeFirstLine}</${suite.ReplyTag}>` },
+        { role: TurnRole.User, content: expectedMergedUser },
+        { role: TurnRole.Assistant, content: expectedLatestLize },
+      ]);
+      assert.equal(fullResult.turnCount, suite.Three);
+      assert.equal(JSON.stringify(fullResult.messages).includes(suite.LizeSecretOne), false);
+      assert.equal(JSON.stringify(fullResult.messages).includes(suite.ColletteSecret), false);
+
+      const emptyThoughtsAndNullPacketTurns = [
+        {
+          ...turns[suite.Three],
+          beats: [
+            {
+              ...turns[suite.Three].beats[suite.Two],
+              mindPacket: { thoughts: suite.BlankText, next: suite.LizeNext },
+            },
+          ],
+        },
+      ];
+      const emptyThoughtsResult = HistoryWindow.buildMessages({
+        turns: emptyThoughtsAndNullPacketTurns,
+        characterId: fixture.lize.id,
+        maxTurns: suite.LargeMaxTurns,
+        budget: createHistoryBudget(null),
+      });
+      assert.deepEqual(emptyThoughtsResult.messages, [
+        { role: TurnRole.User, content: settings.OpeningLeadIn },
+        {
+          role: TurnRole.Assistant,
+          content: [
+            `<${suite.ReplyTag}>${suite.LizeSecondLine}</${suite.ReplyTag}>`,
+            `<${suite.NextTag}>${suite.LizeNext}</${suite.NextTag}>`,
+          ].join(settings.LineSeparator),
+        },
+      ]);
+
+      const nullPacketResult = HistoryWindow.buildMessages({
+        turns: [
+          {
+            ...turns[suite.Three],
+            beats: [
+              {
+                ...turns[suite.Three].beats[suite.Two],
+                mindPacket: null,
+              },
+            ],
+          },
+        ],
+        characterId: fixture.lize.id,
+        maxTurns: suite.LargeMaxTurns,
+        budget: createHistoryBudget(null),
+      });
+      assert.deepEqual(nullPacketResult.messages, [
+        { role: TurnRole.User, content: settings.OpeningLeadIn },
+        { role: TurnRole.Assistant, content: `<${suite.ReplyTag}>${suite.LizeSecondLine}</${suite.ReplyTag}>` },
+      ]);
+
+      const lastTurnOnlyUserContent = [
+        HistoryMessageText.speakerLine(suite.SlaverName, suite.SlaverLine),
+        HistoryMessageText.speakerLine(fixture.collette.name, suite.ColletteLine),
+      ].join(settings.ParagraphSeparator);
+      const tightBudgetLimit = lastTurnOnlyUserContent.length + expectedLatestLize.length;
+      const budgetedResult = HistoryWindow.buildMessages({
+        turns,
+        characterId: fixture.lize.id,
+        maxTurns: suite.LargeMaxTurns,
+        budget: createHistoryBudget(tightBudgetLimit),
+      });
+      assert.deepEqual(budgetedResult.messages, [
+        { role: TurnRole.User, content: lastTurnOnlyUserContent },
+        { role: TurnRole.Assistant, content: expectedLatestLize },
+      ]);
+      assert.equal(budgetedResult.turnCount, suite.One);
     } finally {
       fixture.store.close();
     }

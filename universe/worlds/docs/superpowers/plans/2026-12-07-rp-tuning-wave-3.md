@@ -112,13 +112,17 @@ Execution rule: one task at a time — implementer -> orchestrator mechanical `g
            - Own character beat: if latest own beat AND `beat.mindPacket !== null`, emit `TurnRole.Assistant` with `<thoughts>...</thoughts>` (only when `thoughts.trim().length > 0`), `<reply>${trimmedText}</reply>`, `<next>${trimmedNext || 'none'}</next>` joined by `LineSeparator`; else emit `TurnRole.Assistant` with `<reply>${trimmedText}</reply>`.
            - Any other beat (Narrator, walk-on with `characterId: null`, or another cast member): emit `TurnRole.User` with `SpeakerLabel.line(beat, turn.role, false)`.
        - Feed `renderedTurns` into the same `slice(-maxTurns)` + oldest-first whole-turn budget + merge + `[Scene opens.]` lead-in loop.
-5. **`src/scribe/ScribeService.mjs` (quoted-dialogue `trait` hard guard):**
+5. **`src/scribe/ScribeService.mjs` (quoted-dialogue `trait` & fact-ID subject-label hard guards):**
    - Add frozen constants to `ScribeService.Settings`:
      - `TraitCategory: 'trait'`
      - `QuotedDialogueTraitPattern: /^(?:states|says|said|asks|asked|tells|told|replies|replied|whispers|whispered|mutters|muttered|shouts|shouted|calls|called|remarks|remarked|declares|declared|adds|added|answers|answered|comments|commented)\s+["\u201c'\u2018]/i`
      - `FactOperationTypes: Object.freeze([ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change, ScribeAnswer.Type.Refine])`
-   - Add `static #isQuotedDialogueTrait(operation)`: returns `true` iff `ScribeService.Settings.FactOperationTypes.includes(operation.type) && operation.category === ScribeService.Settings.TraitCategory && typeof operation.text === 'string' && ScribeService.Settings.QuotedDialogueTraitPattern.test(operation.text.trim())`.
-   - In `catchUp` (`:928`): filter `llmOps` with `operation.type !== ScribeAnswer.Type.Scene && !ScribeService.#isQuotedDialogueTrait(operation)`. Leave `tellPreview` and `ScribeReplay` untouched.
+     - `LabeledOperationTypes: Object.freeze([ScribeAnswer.Type.Subject, ScribeAnswer.Type.Alias, ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change, ScribeAnswer.Type.Refine, ScribeAnswer.Type.End, ScribeAnswer.Type.Told])`
+   - Add `static #shouldDropStoryOperation(operation)`: returns `true` when:
+     - `operation.type === ScribeAnswer.Type.Scene`, OR
+     - (`FactOperationTypes.includes(operation.type) && operation.category === TraitCategory && typeof operation.text === 'string' && QuotedDialogueTraitPattern.test(operation.text.trim())`), OR
+     - (`LabeledOperationTypes.includes(operation.type)` and any of `[operation.label, operation.name, operation.target, operation.listener]` is a string matching `ScribeAnswer.Settings.FactId` after `.trim()`).
+   - In `catchUp` (`:928`): filter `llmOps` with `!ScribeService.#shouldDropStoryOperation(operation)`. Leave `tellPreview` and `ScribeReplay` untouched.
 
 ### Task 2 Break-It Tests
 - `tests/engine.test.mjs`:

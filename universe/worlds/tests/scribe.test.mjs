@@ -6544,6 +6544,18 @@ const BudgetSuite = Object.freeze({
     PreviousOutputHeading: 'Previous invalid output:',
     OriginalInputHeading: 'Original input:',
     TrailingLeadSurrogatePattern: /[\uD800-\uDBFF]$/u,
+    TraitCategory: 'trait',
+    QuotedDialogueTraitPattern: /^(?:states|says|said|asks|asked|tells|told|replies|replied|whispers|whispered|mutters|muttered|shouts|shouted|calls|called|remarks|remarked|declares|declared|adds|added|answers|answered|comments|commented)\s+["\u201c'\u2018]/i,
+    FactOperationTypes: Object.freeze([ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change, ScribeAnswer.Type.Refine]),
+    LabeledOperationTypes: Object.freeze([
+      ScribeAnswer.Type.Subject,
+      ScribeAnswer.Type.Alias,
+      ScribeAnswer.Type.Fact,
+      ScribeAnswer.Type.Change,
+      ScribeAnswer.Type.Refine,
+      ScribeAnswer.Type.End,
+      ScribeAnswer.Type.Told,
+    ]),
   }),
   ExpectedPedantSettings: Object.freeze({
     MaxRecentMessages: 10,
@@ -10538,6 +10550,151 @@ describe(PedantDismissAllSuite.SuiteName, () => {
       for (const badId of suite.InvalidCampaignIds) {
         assert.throws(() => pedantService.dismissAllOpenFindings(badId), RangeError);
       }
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const SCRIBE_GUARD_LINE_BREAK = '\n';
+const SCRIBE_HYGIENE_GUARD_SUITE = Object.freeze({
+  SuiteName: 'ScribeService quoted-dialogue trait and fact-ID hard guards',
+  Tests: Object.freeze({
+    DropsQuotedAndFactIds: 'updateMemory drops quoted-dialogue trait rows and fact-ID subject/alias/target/owner rows while preserving genuine traits and non-trait facts',
+    PreservesTellPreview: 'tellPreview preserves manual entries without applying the catchUp story-operation drop guard',
+  }),
+  Zero: 0,
+  One: 1,
+  UserTurnOne: 'Rowan asks Mara about the guard.',
+  AssistantTurnOne: 'Mara speaks softly near the harbor wall.',
+  UserTurnTwo: 'Rowan inspects the crate.',
+  AssistantTurnTwo: 'Mara whispers by the lantern.',
+  UserTurnThree: 'Rowan checks the rope.',
+  AssistantTurnThree: 'Mara leans over the rail.',
+  KeptTraitSoftly: 'speaks softly',
+  KeptTraitAlways: 'always says "never trust a guard"',
+  KeptBackgroundStates: 'states "I was born in Rye."',
+  KeptConditionSays: 'says "my ribs still ache"',
+  KeptEndedReason: 'left town',
+  DroppedTraitStates: 'states "Pay up."',
+  DroppedTraitSays: 'says "Leave now."',
+  DroppedTraitAsks: "asks 'Where is it?'",
+  DroppedTraitCurly: 'states \u201cCurly quote.\u201d',
+  BogusFactIdUpper: 'F392',
+  BogusFactIdLower: 'f174',
+  TellInstruction: 'Mara trait states "manual note".',
+  FirstTurnResponse: [
+    '=== SUBJECTS',
+    'F392 | character',
+    '=== NAMES',
+    'F392 | Mara | #2',
+    'Dockhand | f174 | #2',
+    '=== FACTS',
+    'Mara | trait | speaks softly | #2',
+    'Mara | trait | always says "never trust a guard" | #2',
+    'Mara | trait | states "Pay up." | #2',
+    'Mara | trait | states \u201cCurly quote.\u201d | #2',
+    'Mara | background | states "I was born in Rye." | #2',
+    'Mara | condition | says "my ribs still ache" | #2',
+    'F392 | role | dockhand | #2',
+    'Rowan | relation:F392 | trusts | #2',
+  ].join(SCRIBE_GUARD_LINE_BREAK),
+  SecondTurnResponse: [
+    '=== CHANGES',
+    'F1 | Mara | trait | says "Leave now." | #6',
+    'F1 | Mara | trait | FULLER: asks \'Where is it?\' | #6',
+    'F2 | F392 | role | dockhand watch | #6',
+    'F4 | Mara | condition | ENDED: left town | #6',
+    '=== TOLD',
+    'F1 | F392 | Rowan | #6',
+    'F1 | Rowan | f174 | #6',
+  ].join(SCRIBE_GUARD_LINE_BREAK),
+  TellPreviewResponse: [
+    '=== FACTS',
+    'Mara | trait | states "manual note" | #1',
+  ].join(SCRIBE_GUARD_LINE_BREAK),
+});
+
+describe(SCRIBE_HYGIENE_GUARD_SUITE.SuiteName, () => {
+  /**
+   * @param {SqliteStore} store
+   * @param {object} campaign
+   * @param {object} rowan
+   * @param {object} mara
+   * @param {string} userText
+   * @param {string} assistantText
+   * @returns {void}
+   * @throws {Error}
+   */
+  function commitPairFixture(store, campaign, rowan, mara, userText, assistantText) {
+    store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: { mode: TurnMode.Normal, rawText: userText, sceneNumber: SCRIBE_HYGIENE_GUARD_SUITE.One, witnessIds: [rowan.id, mara.id] },
+      userBeat: { speakerType: SpeakerType.Player, characterId: rowan.id, speakerName: rowan.name, text: userText },
+      assistantTurn: { mode: TurnMode.Normal, rawText: assistantText, sceneNumber: SCRIBE_HYGIENE_GUARD_SUITE.One, witnessIds: [rowan.id, mara.id] },
+      assistantBeats: [{ speakerType: SpeakerType.Character, characterId: mara.id, speakerName: mara.name, text: assistantText }],
+      nextSceneState: campaign.sceneState,
+    });
+  }
+
+  it(SCRIBE_HYGIENE_GUARD_SUITE.Tests.DropsQuotedAndFactIds, async () => {
+    const suite = SCRIBE_HYGIENE_GUARD_SUITE;
+    const { store, campaign, rowan, mara } = createSeededCampaign();
+    try {
+      commitPairFixture(store, campaign, rowan, mara, suite.UserTurnOne, suite.AssistantTurnOne);
+      commitPairFixture(store, campaign, rowan, mara, suite.UserTurnTwo, suite.AssistantTurnTwo);
+
+      const { client } = createFakeClient([suite.FirstTurnResponse], { store });
+      const scribeService = new ScribeService({ store, client });
+      await scribeService.updateMemory({ campaignId: campaign.id });
+
+      let loaded = scribeService.loadState(campaign.id);
+      const factTextsAfterFirst = loaded.state.facts.map((fact) => fact.text);
+      assert.equal(factTextsAfterFirst.includes(suite.KeptTraitSoftly), true);
+      assert.equal(factTextsAfterFirst.includes(suite.KeptTraitAlways), true);
+      assert.equal(factTextsAfterFirst.includes(suite.KeptBackgroundStates), true);
+      assert.equal(factTextsAfterFirst.includes(suite.KeptConditionSays), true);
+      assert.equal(factTextsAfterFirst.includes(suite.DroppedTraitStates), false);
+      assert.equal(factTextsAfterFirst.includes(suite.DroppedTraitCurly), false);
+
+      const subjectLabels = loaded.state.subjects.map((subject) => subject.label);
+      assert.equal(subjectLabels.includes(suite.BogusFactIdUpper), false);
+      assert.equal(subjectLabels.includes(suite.BogusFactIdLower), false);
+      const allAliases = loaded.state.subjects.flatMap((subject) => subject.aka);
+      assert.equal(allAliases.includes(suite.BogusFactIdUpper), false);
+      assert.equal(allAliases.includes(suite.BogusFactIdLower), false);
+
+      commitPairFixture(store, campaign, rowan, mara, suite.UserTurnThree, suite.AssistantTurnThree);
+      const { client: secondClient } = createFakeClient([suite.SecondTurnResponse], { store });
+      const secondService = new ScribeService({ store, client: secondClient });
+      await secondService.updateMemory({ campaignId: campaign.id });
+
+      loaded = secondService.loadState(campaign.id);
+      const factTextsAfterSecond = loaded.state.facts.map((fact) => fact.text);
+      assert.equal(factTextsAfterSecond.includes(suite.DroppedTraitSays), false);
+      assert.equal(factTextsAfterSecond.includes(suite.DroppedTraitAsks), false);
+      assert.equal(factTextsAfterSecond.includes(suite.KeptTraitSoftly), true);
+      const endedFact = loaded.state.facts.find((fact) => fact.text === suite.KeptConditionSays);
+      assert.equal(endedFact.ended.reason, suite.KeptEndedReason);
+      const toldRows = loaded.log.entries.flatMap((entry) => entry.operations).filter((operation) => operation.type === ScribeAnswer.Type.Told);
+      assert.equal(toldRows.length, suite.Zero);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(SCRIBE_HYGIENE_GUARD_SUITE.Tests.PreservesTellPreview, async () => {
+    const suite = SCRIBE_HYGIENE_GUARD_SUITE;
+    const { store, campaign } = createSeededCampaign();
+    try {
+      const { client } = createFakeClient([suite.TellPreviewResponse], { store });
+      const scribeService = new ScribeService({ store, client });
+      const preview = await scribeService.tellPreview({
+        campaignId: campaign.id,
+        instruction: suite.TellInstruction,
+      });
+      assert.equal(preview.operations.length, suite.One);
+      assert.equal(preview.operations[suite.Zero].category, ScribeService.Settings.TraitCategory);
     } finally {
       store.close();
     }

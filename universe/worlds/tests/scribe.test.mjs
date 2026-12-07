@@ -10460,3 +10460,87 @@ describe(ScribePromptHygieneSuite.SuiteName, () => {
   });
 });
 
+const PedantDismissAllSuite = Object.freeze({
+  SuiteName: 'PedantService dismissAllOpenFindings',
+  Tests: Object.freeze({
+    DismissesAndTrims: 'dismisses open findings for trimmed campaignId, returns zero on empty, and preserves other states',
+    RejectsInvalid: 'rejects empty, whitespace, and non-string campaignId with RangeError',
+  }),
+  MemoryDb: ':memory:',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Padding: '  ',
+  CampaignTitle: 'Pedant Dismiss Service',
+  UserText: 'Check notes.',
+  AssistantText: 'Notes stay sealed.',
+  NarratorName: 'Narrator',
+  Location: 'Archive',
+  TimeLabel: 'Dusk',
+  SummaryOne: 'First open contradiction.',
+  SummaryTwo: 'Second open contradiction.',
+  SummaryRuled: 'Already ruled.',
+  InvalidCampaignIds: Object.freeze(['', '   ', '\n\t', null, undefined, 99, {}]),
+});
+
+describe(PedantDismissAllSuite.SuiteName, () => {
+  it(PedantDismissAllSuite.Tests.DismissesAndTrims, () => {
+    const suite = PedantDismissAllSuite;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, scribeService });
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserText },
+        userBeat: { speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.UserText },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantText },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.AssistantText }],
+        nextSceneState: {
+          sceneNumber: suite.One,
+          day: suite.One,
+          timeLabel: suite.TimeLabel,
+          location: suite.Location,
+          sceneType: SceneType.Public,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+          activeWalkOns: [],
+        },
+      });
+      const inserted = store.insertFindings(campaign.id, pair.assistantTurn.id, [
+        { kind: FindingKind.Contradiction, summary: suite.SummaryOne },
+        { kind: FindingKind.Contradiction, summary: suite.SummaryTwo },
+        { kind: FindingKind.Contradiction, summary: suite.SummaryRuled },
+      ]);
+      store.resolveFinding(campaign.id, inserted[suite.Two].id, FindingStatus.Ruled);
+
+      const paddedId = `${suite.Padding}${campaign.id}${suite.Padding}`;
+      const firstResult = pedantService.dismissAllOpenFindings(paddedId);
+      assert.deepEqual(firstResult, { dismissed: suite.Two });
+      assert.equal(store.listFindings(campaign.id, { status: FindingStatus.Open }).total, suite.Zero);
+      assert.equal(store.listFindings(campaign.id, { status: FindingStatus.Ruled }).total, suite.One);
+
+      const secondResult = pedantService.dismissAllOpenFindings(campaign.id);
+      assert.deepEqual(secondResult, { dismissed: suite.Zero });
+    } finally {
+      store.close();
+    }
+  });
+
+  it(PedantDismissAllSuite.Tests.RejectsInvalid, () => {
+    const suite = PedantDismissAllSuite;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, scribeService });
+      for (const badId of suite.InvalidCampaignIds) {
+        assert.throws(() => pedantService.dismissAllOpenFindings(badId), RangeError);
+      }
+    } finally {
+      store.close();
+    }
+  });
+});
+

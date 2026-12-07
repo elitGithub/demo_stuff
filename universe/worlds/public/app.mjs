@@ -79,6 +79,17 @@ export class WorldsApp {
     HiddenClass: 'alert-banner is-warning approval-banner is-hidden',
   });
   static #BannerLevel = Object.freeze({ Warning: 'warning', Danger: 'danger' });
+  static #DismissAllFindings = Object.freeze({
+    Title: 'Dismiss all open findings?',
+    ConfirmLabel: 'Dismiss All',
+    BusyLabel: 'Dismissing...',
+    SingularCount: 1,
+    SingularWord: 'finding',
+    PluralWord: 'findings',
+    MessagePrefix: 'Dismiss all ',
+    MessageMiddle: ' open Pedant ',
+    MessageSuffix: ' for this campaign? Dismissed findings are removed from the open list.',
+  });
   static #EmptyText = '';
   static #Zero = 0;
 
@@ -713,6 +724,33 @@ export class WorldsApp {
             this.#refreshRulings(campaignId),
             this.#refreshMemory(campaignId),
           ]);
+        },
+        /**
+         * @param {number} openTotal
+         * @returns {void}
+         */
+        onDismissAllFindings: (openTotal) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          const findingWord = openTotal === WorldsApp.#DismissAllFindings.SingularCount
+            ? WorldsApp.#DismissAllFindings.SingularWord
+            : WorldsApp.#DismissAllFindings.PluralWord;
+          const message = `${WorldsApp.#DismissAllFindings.MessagePrefix}${openTotal}${WorldsApp.#DismissAllFindings.MessageMiddle}${findingWord}${WorldsApp.#DismissAllFindings.MessageSuffix}`;
+          this.#confirmModal.open({
+            title: WorldsApp.#DismissAllFindings.Title,
+            message,
+            confirmLabel: WorldsApp.#DismissAllFindings.ConfirmLabel,
+            busyLabel: WorldsApp.#DismissAllFindings.BusyLabel,
+            onConfirm: async () => {
+              const loadSeq = this.#campaignLoadSeq;
+              await this.#api.dismissAllFindings(campaignId);
+              if (this.#activeCampaignId === campaignId && this.#campaignLoadSeq === loadSeq) {
+                await this.#refreshFindings(campaignId, { loadSeq });
+              }
+            },
+          });
         },
         onSaveSettings: async (patch, { replaceWarnings = true } = {}) => {
           const updatedSettings = await this.#api.updateSettings(patch);

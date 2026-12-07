@@ -8740,3 +8740,105 @@ describe('Per-campaign models and sampling isolation', () => {
     }
   });
 });
+
+const DISMISS_ALL_FINDINGS_STORE_SUITE = Object.freeze({
+  SuiteName: 'SqliteStore dismissAllOpenFindings',
+  TestBehavior: 'dismisses only open findings in target campaign, preserves resolved/other-campaign findings, freezes result, and bumps local_change_seq only when rows change',
+  TestValidation: 'rejects empty, whitespace, and non-string campaignId with RangeError',
+  MemoryDb: ':memory:',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  CampaignOneTitle: 'Bulk Dismiss One',
+  CampaignTwoTitle: 'Bulk Dismiss Two',
+  LocationStudy: 'Study',
+  LocationHarbor: 'Harbor',
+  SceneOne: 1,
+  UserPrompt: 'Check the ledger.',
+  AssistantReply: 'Ink stains the page.',
+  NarratorName: 'Narrator',
+  FindingOneSummary: 'Open finding one.',
+  FindingTwoSummary: 'Open finding two.',
+  FindingRuledSummary: 'Ruled finding.',
+  FindingToldSummary: 'Told finding.',
+  OtherCampaignSummary: 'Other campaign open finding.',
+  InvalidCampaignIds: Object.freeze(['', '   ', '\t\n', null, undefined, 42, {}]),
+});
+
+describe(DISMISS_ALL_FINDINGS_STORE_SUITE.SuiteName, () => {
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @param {string} location
+   * @returns {object}
+   * @throws {Error}
+   */
+  function commitSampleTurnPair(store, campaignId, location) {
+    const suite = DISMISS_ALL_FINDINGS_STORE_SUITE;
+    return store.commitTurnPair({
+      campaignId,
+      userTurn: { mode: TurnMode.Normal, rawText: suite.UserPrompt },
+      userBeat: { speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.UserPrompt },
+      assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantReply },
+      assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.AssistantReply }],
+      nextSceneState: buildSceneState(location, suite.SceneOne, []),
+    });
+  }
+
+  it(DISMISS_ALL_FINDINGS_STORE_SUITE.TestBehavior, () => {
+    const suite = DISMISS_ALL_FINDINGS_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaignOne = store.createCampaign({ title: suite.CampaignOneTitle });
+      const campaignTwo = store.createCampaign({ title: suite.CampaignTwoTitle });
+      const pairOne = commitSampleTurnPair(store, campaignOne.id, suite.LocationStudy);
+      const pairTwo = commitSampleTurnPair(store, campaignTwo.id, suite.LocationHarbor);
+
+      const insertedOne = store.insertFindings(campaignOne.id, pairOne.assistantTurn.id, [
+        { kind: FindingKind.Contradiction, summary: suite.FindingOneSummary },
+        { kind: FindingKind.NameMismatch, summary: suite.FindingTwoSummary },
+        { kind: FindingKind.Contradiction, summary: suite.FindingRuledSummary },
+        { kind: FindingKind.SecretLeak, summary: suite.FindingToldSummary },
+      ]);
+      store.resolveFinding(campaignOne.id, insertedOne[suite.Two].id, FindingStatus.Ruled);
+      store.resolveFinding(campaignOne.id, insertedOne[suite.Three].id, FindingStatus.Told);
+
+      store.insertFindings(campaignTwo.id, pairTwo.assistantTurn.id, [
+        { kind: FindingKind.Contradiction, summary: suite.OtherCampaignSummary },
+      ]);
+
+      const seqBeforeDismiss = store.getLocalChangeSeq();
+      const firstResult = store.dismissAllOpenFindings(campaignOne.id);
+      assert.deepEqual(firstResult, { dismissed: suite.Two });
+      assert.equal(Object.isFrozen(firstResult), true);
+      assert.equal(store.getLocalChangeSeq(), seqBeforeDismiss + suite.One);
+
+      assert.equal(store.listFindings(campaignOne.id, { status: FindingStatus.Open }).total, suite.Zero);
+      assert.equal(store.listFindings(campaignOne.id, { status: FindingStatus.Dismissed }).total, suite.Two);
+      assert.equal(store.listFindings(campaignOne.id, { status: FindingStatus.Ruled }).total, suite.One);
+      assert.equal(store.listFindings(campaignOne.id, { status: FindingStatus.Told }).total, suite.One);
+      assert.equal(store.listFindings(campaignTwo.id, { status: FindingStatus.Open }).total, suite.One);
+
+      const seqBeforeZero = store.getLocalChangeSeq();
+      const secondResult = store.dismissAllOpenFindings(campaignOne.id);
+      assert.deepEqual(secondResult, { dismissed: suite.Zero });
+      assert.equal(Object.isFrozen(secondResult), true);
+      assert.equal(store.getLocalChangeSeq(), seqBeforeZero);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(DISMISS_ALL_FINDINGS_STORE_SUITE.TestValidation, () => {
+    const suite = DISMISS_ALL_FINDINGS_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      for (const badId of suite.InvalidCampaignIds) {
+        assert.throws(() => store.dismissAllOpenFindings(badId), RangeError);
+      }
+    } finally {
+      store.close();
+    }
+  });
+});

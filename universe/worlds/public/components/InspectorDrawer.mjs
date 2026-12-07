@@ -233,6 +233,15 @@ export class InspectorDrawer {
     InspectorDrawer.#RemoteMode,
     InspectorDrawer.#AbsentMode,
   ]);
+  static #Findings = Object.freeze({
+    DismissAllButtonId: 'findings-dismiss-all-btn',
+    DismissAllLabel: 'Dismiss all',
+    DismissAllVariant: 'ghost',
+    HeaderRowClass: 'item-card-row',
+    DivTag: 'div',
+    Zero: 0,
+    FunctionType: 'function',
+  });
 
   #drawerElement;
   #backdropElement;
@@ -717,6 +726,14 @@ export class InspectorDrawer {
     this.#findingsData.items = append ? [...this.#findingsData.items, ...(page.items ?? [])] : [...(page.items ?? [])];
     this.#findingsData.total = Number.isInteger(page.total) ? page.total : this.#findingsData.items.length;
     this.#findingsData.nextCursor = page.nextCursor ?? null;
+    if (!append) {
+      const presentIds = new Set(this.#findingsData.items.map((item) => item.id));
+      for (const storedId of this.#findingsData.replacements.keys()) {
+        if (!presentIds.has(storedId)) {
+          this.#findingsData.replacements.delete(storedId);
+        }
+      }
+    }
     this.#findingsData.loadingMore = false;
     this.#findingsData.error = '';
     this.render();
@@ -2366,10 +2383,32 @@ export class InspectorDrawer {
 
         const openSection = this.#documentRef.createElement('section');
         openSection.className = 'inspector-section';
+        const openHeader = this.#documentRef.createElement(InspectorDrawer.#Findings.DivTag);
+        openHeader.className = InspectorDrawer.#Findings.HeaderRowClass;
         const openTitle = this.#documentRef.createElement('h3');
         openTitle.className = 'section-title';
         openTitle.textContent = `Open Findings (${this.#findingsData.total})`;
-        openSection.append(openTitle);
+        openHeader.append(openTitle);
+        if (
+          this.#findingsData.total > InspectorDrawer.#Findings.Zero &&
+          typeof this.#callbacks.onDismissAllFindings === InspectorDrawer.#Findings.FunctionType
+        ) {
+          openHeader.append(
+            this.#buildButton(InspectorDrawer.#Findings.DismissAllLabel, {
+              id: InspectorDrawer.#Findings.DismissAllButtonId,
+              variant: InspectorDrawer.#Findings.DismissAllVariant,
+              compact: true,
+              disabled: this.#findingsData.resolvingId !== null,
+              onClick: () => {
+                if (this.#findingsData.resolvingId !== null || this.#findingsData.total <= InspectorDrawer.#Findings.Zero) {
+                  return;
+                }
+                this.#callbacks.onDismissAllFindings(this.#findingsData.total);
+              },
+            }),
+          );
+        }
+        openSection.append(openHeader);
 
         if (this.#findingsData.error.length > 0) {
           openSection.append(this.#buildAlert(this.#findingsData.error, 'danger'));

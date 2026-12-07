@@ -67,6 +67,19 @@ export class Router {
     LimitRule: Object.freeze({ name: 'limit', min: 1, max: 50, defaultValue: 25 }),
     NotFound: 'Not found.',
   });
+  static #Findings = Object.freeze({
+    Segment: 'findings',
+    DismissAllSegment: 'dismiss-all',
+    DismissAllOperation: 'dismissAllFindings',
+    NoAllowedKeys: Object.freeze([]),
+    MethodPost: 'POST',
+    SegmentCountDismissAll: 5,
+    FindingsSegmentIndex: 3,
+    DismissAllSegmentIndex: 4,
+    StatusOk: 200,
+    StatusMethodNotAllowed: 405,
+    MethodNotAllowedMessage: 'Method not allowed.',
+  });
   static #Brain = Object.freeze({
     Segment: 'brain',
     Characters: 'characters',
@@ -2205,6 +2218,30 @@ export class Router {
           });
           const after = this.#parseCursorParam(searchParams);
           this.#sendJson(response, 200, this.#store.listFindings(campaignId, { status, limit, after }));
+          return;
+        }
+
+        if (
+          segments.length === Router.#Findings.SegmentCountDismissAll &&
+          segments[Router.#Findings.FindingsSegmentIndex] === Router.#Findings.Segment &&
+          segments[Router.#Findings.DismissAllSegmentIndex] === Router.#Findings.DismissAllSegment
+        ) {
+          if (method !== Router.#Findings.MethodPost) {
+            this.#sendJson(response, Router.#Findings.StatusMethodNotAllowed, {
+              error: Router.#Findings.MethodNotAllowedMessage,
+            });
+            return;
+          }
+          this.#requireEnsembleCampaign(campaignId);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(
+            body,
+            Router.#Findings.NoAllowedKeys,
+            Router.#Findings.DismissAllOperation,
+          );
+          this.#requireIdleCampaign(campaignId);
+          const result = this.#pedantService.dismissAllOpenFindings(campaignId);
+          this.#sendJson(response, Router.#Findings.StatusOk, result);
           return;
         }
 

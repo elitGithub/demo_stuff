@@ -34,6 +34,7 @@ import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
+import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
@@ -10376,5 +10377,282 @@ describe('Per-campaign models and sampling HTTP API', () => {
       bulkServer.modelCatalog.modelStatus(suite.UnlistedPastFiftyModel),
       ModelAvailability.Served,
     );
+  });
+});
+
+const DISMISS_ALL_FINDINGS_HTTP_SUITE = Object.freeze({
+  SuiteName: 'POST /api/campaigns/:id/findings/dismiss-all HTTP API',
+  TestHappyAndGuards: 'dismisses open findings with empty or {} body, enforces CSRF/method/body/campaign-type/404/409, and works via WorldsApi',
+  ApiKey: 'sk-test-dismiss-all-http',
+  OkDirector: 'ok/camp-dir',
+  OkComposer: 'ok/camp-comp',
+  BadTurnStopped: 'stopped',
+  CampaignsPath: '/api/campaigns',
+  TurnsSegment: 'turns',
+  DismissAllSuffix: '/findings/dismiss-all',
+  FindingsSuffix: '/findings?status=open',
+  MissingCampaignId: 'missing-campaign-id',
+  PathSeparator: '/',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  ContentTypeUpperHeader: 'Content-Type',
+  JsonMime: 'application/json',
+  EmptyJsonText: '{}',
+  MalformedJsonText: '{',
+  ExtraKeyPayload: Object.freeze({ extra: true }),
+  EnsembleTitle: 'Dismiss All Ensemble',
+  SoloTitle: 'Dismiss All Solo',
+  PlayerSlug: 'rowan',
+  PlayerName: 'Rowan',
+  UserText: 'Ask about the bell.',
+  AssistantText: 'The bell stays silent.',
+  NarratorName: 'Narrator',
+  Location: 'Quay',
+  TimeLabel: 'Evening',
+  SummaryOne: 'Open finding one.',
+  SummaryTwo: 'Open finding two.',
+  SummaryThree: 'Open finding three.',
+  SummaryFour: 'Open finding four.',
+  SummaryRuled: 'Ruled finding.',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Status: Object.freeze({
+    Ok: 200,
+    BadRequest: 400,
+    Forbidden: 403,
+    NotFound: 404,
+    MethodNotAllowed: 405,
+    Conflict: 409,
+  }),
+});
+
+describe(DISMISS_ALL_FINDINGS_HTTP_SUITE.SuiteName, () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  it(DISMISS_ALL_FINDINGS_HTTP_SUITE.TestHappyAndGuards, async () => {
+    const suite = DISMISS_ALL_FINDINGS_HTTP_SUITE;
+    const gate = createGate();
+    const directorStarted = createGate();
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.OkDirector,
+        composer: suite.OkComposer,
+        main: suite.OkComposer,
+        recurring: suite.OkComposer,
+        scribe: suite.OkComposer,
+        brainRound: suite.OkComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient([
+      async () => {
+        directorStarted.open();
+        await gate.promise;
+        return new Response(
+          JSON.stringify({ error: { message: suite.BadTurnStopped } }),
+          { status: suite.Status.BadRequest },
+        );
+      },
+    ], { store });
+    const fake = createFakeModelCatalog({
+      modelIds: [suite.OkDirector, suite.OkComposer],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const authHeaders = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+    };
+    const jsonHeaders = {
+      ...authHeaders,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+
+    const ensembleCampaign = store.createCampaign({
+      title: suite.EnsembleTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+    const player = store.createCharacter(ensembleCampaign.id, {
+      slug: suite.PlayerSlug,
+      name: suite.PlayerName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Slate,
+    });
+    store.updateCampaign(ensembleCampaign.id, {
+      playerCharacterId: player.id,
+      sceneState: {
+        ...store.getCampaign(ensembleCampaign.id).sceneState,
+        presentIds: [player.id],
+      },
+    });
+    const soloCampaign = store.createCampaign({
+      title: suite.SoloTitle,
+      campaignType: CampaignType.Solo,
+    });
+
+    const pair = store.commitTurnPair({
+      campaignId: ensembleCampaign.id,
+      userTurn: { mode: TurnMode.Normal, rawText: suite.UserText },
+      userBeat: { speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.UserText },
+      assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantText },
+      assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.AssistantText }],
+      nextSceneState: {
+        sceneNumber: suite.One,
+        day: suite.One,
+        timeLabel: suite.TimeLabel,
+        location: suite.Location,
+        sceneType: SceneType.Public,
+        presentIds: [player.id],
+        remoteIds: [],
+        offscreenNotes: {},
+        activeWalkOns: [],
+      },
+    });
+    const inserted = store.insertFindings(ensembleCampaign.id, pair.assistantTurn.id, [
+      { kind: FindingKind.Contradiction, summary: suite.SummaryOne },
+      { kind: FindingKind.NameMismatch, summary: suite.SummaryTwo },
+      { kind: FindingKind.Contradiction, summary: suite.SummaryRuled },
+    ]);
+    store.resolveFinding(ensembleCampaign.id, inserted[suite.Two].id, FindingStatus.Ruled);
+
+    const dismissUrl = `${started.url}${suite.CampaignsPath}${suite.PathSeparator}${ensembleCampaign.id}${suite.DismissAllSuffix}`;
+
+    const getRes = await fetch(dismissUrl);
+    assert.equal(getRes.status, suite.Status.MethodNotAllowed);
+
+    const noCsrfRes = await fetch(dismissUrl, {
+      method: suite.MethodPost,
+      headers: { [suite.OriginHeader]: started.url },
+    });
+    assert.equal(noCsrfRes.status, suite.Status.Forbidden);
+
+    const extraKeyRes = await fetch(dismissUrl, {
+      method: suite.MethodPost,
+      headers: jsonHeaders,
+      body: JSON.stringify(suite.ExtraKeyPayload),
+    });
+    assert.equal(extraKeyRes.status, suite.Status.BadRequest);
+
+    const badJsonRes = await fetch(dismissUrl, {
+      method: suite.MethodPost,
+      headers: jsonHeaders,
+      body: suite.MalformedJsonText,
+    });
+    assert.equal(badJsonRes.status, suite.Status.BadRequest);
+
+    const soloRes = await fetch(
+      `${started.url}${suite.CampaignsPath}${suite.PathSeparator}${soloCampaign.id}${suite.DismissAllSuffix}`,
+      { method: suite.MethodPost, headers: authHeaders },
+    );
+    assert.equal(soloRes.status, suite.Status.BadRequest);
+
+    const missingRes = await fetch(
+      `${started.url}${suite.CampaignsPath}${suite.PathSeparator}${suite.MissingCampaignId}${suite.DismissAllSuffix}`,
+      { method: suite.MethodPost, headers: authHeaders },
+    );
+    assert.equal(missingRes.status, suite.Status.NotFound);
+
+    const emptyBodyRes = await fetch(dismissUrl, {
+      method: suite.MethodPost,
+      headers: authHeaders,
+    });
+    assert.equal(emptyBodyRes.status, suite.Status.Ok);
+    assert.deepEqual(await emptyBodyRes.json(), { dismissed: suite.Two });
+
+    const secondEmptyRes = await fetch(dismissUrl, {
+      method: suite.MethodPost,
+      headers: authHeaders,
+    });
+    assert.equal(secondEmptyRes.status, suite.Status.Ok);
+    assert.deepEqual(await secondEmptyRes.json(), { dismissed: suite.Zero });
+
+    store.insertFindings(ensembleCampaign.id, pair.assistantTurn.id, [
+      { kind: FindingKind.Contradiction, summary: suite.SummaryThree },
+    ]);
+    const emptyJsonRes = await fetch(dismissUrl, {
+      method: suite.MethodPost,
+      headers: jsonHeaders,
+      body: suite.EmptyJsonText,
+    });
+    assert.equal(emptyJsonRes.status, suite.Status.Ok);
+    assert.deepEqual(await emptyJsonRes.json(), { dismissed: suite.One });
+
+    store.insertFindings(ensembleCampaign.id, pair.assistantTurn.id, [
+      { kind: FindingKind.Contradiction, summary: suite.SummaryFour },
+    ]);
+    const apiObservedInits = [];
+    const apiClient = new WorldsApi({
+      baseUrl: started.url,
+      csrfToken: started.csrfToken,
+      /**
+       * @param {string | URL | Request} requestUrl
+       * @param {RequestInit} requestInit
+       * @returns {Promise<Response>}
+       * @throws {Error}
+       */
+      fetchImpl: async (requestUrl, requestInit) => {
+        apiObservedInits.push(requestInit);
+        return await fetch(requestUrl, {
+          ...requestInit,
+          headers: { ...requestInit.headers, [suite.OriginHeader]: started.url },
+        });
+      },
+    });
+    const apiResult = await apiClient.dismissAllFindings(ensembleCampaign.id);
+    assert.deepEqual(apiResult, { dismissed: suite.One });
+    assert.equal(apiObservedInits[suite.Zero].body, undefined);
+    assert.equal(Object.hasOwn(apiObservedInits[suite.Zero].headers, suite.ContentTypeHeader), false);
+    assert.equal(Object.hasOwn(apiObservedInits[suite.Zero].headers, suite.ContentTypeUpperHeader), false);
+
+    const openListRes = await fetch(
+      `${started.url}${suite.CampaignsPath}${suite.PathSeparator}${ensembleCampaign.id}${suite.FindingsSuffix}`,
+    );
+    assert.equal(openListRes.status, suite.Status.Ok);
+    assert.equal((await openListRes.json()).total, suite.Zero);
+
+    const inFlightTurn = fetch(
+      `${started.url}${suite.CampaignsPath}${suite.PathSeparator}${ensembleCampaign.id}${suite.PathSeparator}${suite.TurnsSegment}`,
+      {
+        method: suite.MethodPost,
+        headers: jsonHeaders,
+        body: JSON.stringify({ text: suite.UserText, mode: TurnMode.Normal }),
+      },
+    );
+    await directorStarted.promise;
+
+    const busyRes = await fetch(dismissUrl, {
+      method: suite.MethodPost,
+      headers: authHeaders,
+    });
+    assert.equal(busyRes.status, suite.Status.Conflict);
+
+    gate.open();
+    const turnResponse = await inFlightTurn;
+    await turnResponse.text();
   });
 });

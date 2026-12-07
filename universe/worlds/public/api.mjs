@@ -69,6 +69,12 @@ export class WorldsApi {
     EncounterNpcs: 'encounter-npcs',
   });
 
+  static #Findings = Object.freeze({
+    MethodPost: 'POST',
+    PathPrefix: '/api/campaigns/',
+    PathSuffix: '/findings/dismiss-all',
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -1054,6 +1060,20 @@ export class WorldsApi {
       'POST',
       `/api/campaigns/${encodeURIComponent(campaignId)}/findings/${encodeURIComponent(findingId)}/resolve`,
       { body, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{dismissed: number}>}
+   * @throws {Error}
+   */
+  async dismissAllFindings(campaignId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Findings.MethodPost,
+      `${WorldsApi.#Findings.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Findings.PathSuffix}`,
+      { signal },
     );
   }
 

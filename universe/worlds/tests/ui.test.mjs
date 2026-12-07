@@ -24011,3 +24011,383 @@ describe('Per-Campaign Model & Sampling Settings UI and Global Default Editor', 
     );
   });
 });
+
+const DISMISS_ALL_FINDINGS_UI_SUITE = Object.freeze({
+  SuiteName: 'InspectorDrawer & WorldsApp Bulk Dismiss Open Findings',
+  TestDrawer: 'hides Dismiss all on empty/missing callback, shows and disables during resolve, and prunes stale replacements only when not appending',
+  TestAppWorkflow: 'opens ConfirmModal with singular/plural copy, cancels cleanly, shows busy label during dismiss-all, updates to 0, surfaces API failure, and skips stale refresh after campaign switch',
+  Tab: Object.freeze({
+    Findings: 'findings',
+  }),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ModalRoot: '#modal-root',
+    ConfirmTitle: '#confirm-modal-title',
+    ConfirmMessage: '.item-copy',
+    CampaignSelect: '#campaign-select',
+    FindingsBadge: '#findings-badge',
+    FindingsTabBtn: '#drawer-tab-findings',
+    DismissAllBtn: '#findings-dismiss-all-btn',
+    HeadingThree: 'h3',
+    ButtonTag: 'button',
+    ReplacementInput: '.field-control',
+    DangerAlert: 'is-danger',
+  }),
+  ButtonLabel: Object.freeze({
+    Dismiss: 'Dismiss',
+    DismissAll: 'Dismiss all',
+    ConfirmDismissAll: 'Dismiss All',
+    Dismissing: 'Dismissing...',
+    Cancel: 'Cancel',
+  }),
+  ModalText: Object.freeze({
+    Title: 'Dismiss all open findings?',
+    SingularMessage: 'Dismiss all 1 open Pedant finding for this campaign? Dismissed findings are removed from the open list.',
+    PluralMessage: 'Dismiss all 2 open Pedant findings for this campaign? Dismissed findings are removed from the open list.',
+    EmptyHeading: 'Open Findings (0)',
+    TwoHeading: 'Open Findings (2)',
+    ApiFailure: 'Campaign is currently busy.',
+  }),
+  CampaignId: Object.freeze({
+    One: 'camp-1',
+    Two: 'camp-2',
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Post: 'POST',
+  }),
+  Route: Object.freeze({
+    CampOneFindings: '/api/campaigns/camp-1/findings',
+    CampTwoFindings: '/api/campaigns/camp-2/findings',
+    CampOneDismissAll: '/api/campaigns/camp-1/findings/dismiss-all',
+  }),
+  Header: Object.freeze({
+    ContentType: 'content-type',
+    ContentTypeUpper: 'Content-Type',
+    Csrf: 'X-Worlds-CSRF',
+  }),
+  FindingKind: Object.freeze({
+    Contradiction: 'contradiction',
+  }),
+  FindingIds: Object.freeze({
+    One: 'find-1',
+    Two: 'find-2',
+    Three: 'find-3',
+    CampTwoOne: 'find-c2-1',
+  }),
+  Summaries: Object.freeze({
+    One: 'Contradiction one.',
+    Two: 'Contradiction two.',
+    Three: 'Contradiction three.',
+    CampTwo: 'Second campaign finding.',
+  }),
+  Replacements: Object.freeze({
+    Keep: 'chestnut hair',
+    Prune: 'silver ring',
+    Empty: '',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+    Conflict: 409,
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+  }),
+  Count: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+  }),
+  Badge: Object.freeze({
+    Zero: '0',
+    One: '1',
+  }),
+  TypeofString: 'string',
+});
+
+describe(DISMISS_ALL_FINDINGS_UI_SUITE.SuiteName, () => {
+  /**
+   * @param {string} id
+   * @param {string} summary
+   * @returns {object}
+   */
+  function buildSampleFinding(id, summary) {
+    return {
+      id,
+      kind: DISMISS_ALL_FINDINGS_UI_SUITE.FindingKind.Contradiction,
+      subjectName: BrowserCampaign.title,
+      speakerCharacterId: null,
+      factId: null,
+      bookText: DISMISS_ALL_FINDINGS_UI_SUITE.Replacements.Empty,
+      summary,
+      quote: DISMISS_ALL_FINDINGS_UI_SUITE.Replacements.Empty,
+    };
+  }
+
+  /**
+   * @param {Array<object>} requests
+   * @param {string} targetPath
+   * @returns {Array<object>}
+   */
+  function getRequestsByPath(requests, targetPath) {
+    return requests.filter((request) => request.path === targetPath);
+  }
+
+  /**
+   * @param {object} campaignSelect
+   * @param {string} campaignId
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async function switchCampaign(campaignSelect, campaignId) {
+    campaignSelect.value = campaignId;
+    await campaignSelect.dispatchEvent(DISMISS_ALL_FINDINGS_UI_SUITE.Event.Change);
+    await settleApp();
+  }
+
+  /**
+   * @param {{withDismissAll?: boolean, onResolveFinding?: (findingId: string, payload: object) => Promise<void>}} [options]
+   * @returns {{drawer: InspectorDrawer, drawerEl: object, dismissAllCalls: Array<number>}}
+   * @throws {TypeError}
+   */
+  function createFindingsDrawer({ withDismissAll = true, onResolveFinding = async () => {} } = {}) {
+    const suite = DISMISS_ALL_FINDINGS_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const dismissAllCalls = [];
+    const baseCallbacks = {
+      onOpenChange: () => {},
+      onTabChange: async () => {},
+      onResolveFinding,
+    };
+    const callbacks = Object.freeze(
+      withDismissAll
+        ? {
+            ...baseCallbacks,
+            onDismissAllFindings: (openTotal) => {
+              dismissAllCalls.push(openTotal);
+            },
+          }
+        : baseCallbacks,
+    );
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks,
+    });
+    drawer.setCampaign(BrowserCampaign);
+    drawer.setTab(suite.Tab.Findings);
+    return { drawer, drawerEl, dismissAllCalls };
+  }
+
+  it(DISMISS_ALL_FINDINGS_UI_SUITE.TestDrawer, async () => {
+    const suite = DISMISS_ALL_FINDINGS_UI_SUITE;
+
+    const noCallbackHarness = createFindingsDrawer({ withDismissAll: false });
+    noCallbackHarness.drawer.setFindingsPage({
+      total: suite.Count.One,
+      nextCursor: null,
+      items: [buildSampleFinding(suite.FindingIds.One, suite.Summaries.One)],
+    });
+    assert.equal(noCallbackHarness.drawerEl.querySelector(suite.Selector.DismissAllBtn), null);
+
+    const resolveGate = createDeferred();
+    const drawerHarness = createFindingsDrawer({
+      withDismissAll: true,
+      onResolveFinding: async () => {
+        await resolveGate.promise;
+      },
+    });
+
+    drawerHarness.drawer.setFindingsPage({
+      total: suite.Count.Zero,
+      nextCursor: null,
+      items: [],
+    });
+    assert.equal(drawerHarness.drawerEl.querySelector(suite.Selector.DismissAllBtn), null);
+
+    const findingOne = buildSampleFinding(suite.FindingIds.One, suite.Summaries.One);
+    const findingTwo = buildSampleFinding(suite.FindingIds.Two, suite.Summaries.Two);
+    const findingThree = buildSampleFinding(suite.FindingIds.Three, suite.Summaries.Three);
+
+    drawerHarness.drawer.setFindingsPage({
+      total: suite.Count.Two,
+      nextCursor: null,
+      items: [findingOne, findingTwo],
+    });
+    const visibleDismissAll = drawerHarness.drawerEl.querySelector(suite.Selector.DismissAllBtn);
+    assert.notEqual(visibleDismissAll, null);
+    assert.equal(visibleDismissAll.textContent, suite.ButtonLabel.DismissAll);
+    assert.equal(visibleDismissAll.disabled, false);
+
+    const initialInputs = drawerHarness.drawerEl.querySelectorAll(suite.Selector.ReplacementInput);
+    initialInputs[suite.Count.Zero].value = suite.Replacements.Keep;
+    await initialInputs[suite.Count.Zero].dispatchEvent(suite.Event.Input);
+    initialInputs[suite.Count.One].value = suite.Replacements.Prune;
+    await initialInputs[suite.Count.One].dispatchEvent(suite.Event.Input);
+
+    drawerHarness.drawer.setFindingsPage(
+      { total: suite.Count.Three, nextCursor: null, items: [findingThree] },
+      { append: true },
+    );
+    const appendedInputs = drawerHarness.drawerEl.querySelectorAll(suite.Selector.ReplacementInput);
+    assert.equal(appendedInputs[suite.Count.Zero].value, suite.Replacements.Keep);
+    assert.equal(appendedInputs[suite.Count.One].value, suite.Replacements.Prune);
+
+    drawerHarness.drawer.setFindingsPage(
+      { total: suite.Count.Two, nextCursor: null, items: [findingOne, findingThree] },
+      { append: false },
+    );
+    drawerHarness.drawer.setFindingsPage(
+      { total: suite.Count.Two, nextCursor: null, items: [findingOne, findingTwo] },
+      { append: false },
+    );
+    const prunedInputs = drawerHarness.drawerEl.querySelectorAll(suite.Selector.ReplacementInput);
+    assert.equal(prunedInputs[suite.Count.Zero].value, suite.Replacements.Keep);
+    assert.equal(prunedInputs[suite.Count.One].value, suite.Replacements.Empty);
+
+    const cardDismissPromise = findButton(drawerHarness.drawerEl, suite.ButtonLabel.Dismiss).dispatchEvent(suite.Event.Click);
+    const disabledDismissAll = drawerHarness.drawerEl.querySelector(suite.Selector.DismissAllBtn);
+    assert.equal(disabledDismissAll.disabled, true);
+    await disabledDismissAll.dispatchEvent(suite.Event.Click);
+    assert.equal(drawerHarness.dismissAllCalls.length, suite.Count.Zero);
+
+    resolveGate.resolve();
+    await cardDismissPromise;
+    assert.equal(drawerHarness.drawerEl.querySelector(suite.Selector.DismissAllBtn).disabled, false);
+  });
+
+  it(DISMISS_ALL_FINDINGS_UI_SUITE.TestAppWorkflow, async () => {
+    const suite = DISMISS_ALL_FINDINGS_UI_SUITE;
+    let campOneFindings = [
+      buildSampleFinding(suite.FindingIds.One, suite.Summaries.One),
+    ];
+    let campTwoFindings = [
+      buildSampleFinding(suite.FindingIds.CampTwoOne, suite.Summaries.CampTwo),
+    ];
+    let dismissAllHandler = () => ({ status: suite.Status.Ok, body: { dismissed: campOneFindings.length } });
+
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      ignoreAbortForOverride: true,
+      /**
+       * @param {object} request
+       * @returns {Promise<{status: number, body: object} | null> | {status: number, body: object} | null}
+       * @throws {Error}
+       */
+      routeOverride: async (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampOneFindings) {
+          return { status: suite.Status.Ok, body: buildPage(campOneFindings) };
+        }
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampTwoFindings) {
+          return { status: suite.Status.Ok, body: buildPage(campTwoFindings) };
+        }
+        if (request.method === suite.Method.Post && request.path === suite.Route.CampOneDismissAll) {
+          return await dismissAllHandler(request);
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    await drawerEl.querySelector(suite.Selector.FindingsTabBtn).dispatchEvent(suite.Event.Click);
+    await settleApp();
+
+    await drawerEl.querySelector(suite.Selector.DismissAllBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmTitle).textContent, suite.ModalText.Title);
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmMessage).textContent, suite.ModalText.SingularMessage);
+
+    await findButton(modalRoot, suite.ButtonLabel.Cancel).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmTitle), null);
+    assert.equal(
+      getRequestsByPath(harness.requests, suite.Route.CampOneDismissAll).length,
+      suite.Count.Zero,
+    );
+
+    campOneFindings = [
+      buildSampleFinding(suite.FindingIds.One, suite.Summaries.One),
+      buildSampleFinding(suite.FindingIds.Two, suite.Summaries.Two),
+    ];
+    const campaignSelect = harness.shell.querySelector(suite.Selector.CampaignSelect);
+    await switchCampaign(campaignSelect, suite.CampaignId.Two);
+    await switchCampaign(campaignSelect, suite.CampaignId.One);
+
+    await drawerEl.querySelector(suite.Selector.FindingsTabBtn).dispatchEvent(suite.Event.Click);
+    await settleApp();
+    assert.equal(drawerEl.querySelector(suite.Selector.HeadingThree).textContent, suite.ModalText.TwoHeading);
+
+    await drawerEl.querySelector(suite.Selector.DismissAllBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmMessage).textContent, suite.ModalText.PluralMessage);
+
+    dismissAllHandler = () => ({ status: suite.Status.Conflict, body: { error: suite.ModalText.ApiFailure } });
+    await findButton(modalRoot, suite.ButtonLabel.ConfirmDismissAll).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.ConfirmTitle), null);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ModalText.ApiFailure]);
+
+    const inFlightGate = createDeferred();
+    dismissAllHandler = async () => {
+      await inFlightGate.promise;
+      campOneFindings = [];
+      return { status: suite.Status.Ok, body: { dismissed: suite.Count.Two } };
+    };
+    const confirmPromise = findButton(modalRoot, suite.ButtonLabel.ConfirmDismissAll).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => {
+      const busyButton = modalRoot.querySelectorAll(suite.Selector.ButtonTag).find((button) => button.textContent === suite.ButtonLabel.Dismissing);
+      return busyButton !== undefined;
+    });
+    inFlightGate.resolve();
+    await confirmPromise;
+    await settleApp();
+
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmTitle), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.HeadingThree).textContent, suite.ModalText.EmptyHeading);
+    assert.equal(drawerEl.querySelector(suite.Selector.DismissAllBtn), null);
+    assert.equal(harness.shell.querySelector(suite.Selector.FindingsBadge).textContent, suite.Badge.Zero);
+
+    const dismissAllRequests = getRequestsByPath(harness.requests, suite.Route.CampOneDismissAll);
+    const lastDismissRequest = dismissAllRequests[dismissAllRequests.length - suite.Count.One];
+    assert.equal(lastDismissRequest.body, null);
+    assert.equal(Object.hasOwn(lastDismissRequest.headers, suite.Header.ContentType), false);
+    assert.equal(Object.hasOwn(lastDismissRequest.headers, suite.Header.ContentTypeUpper), false);
+    assert.equal(typeof lastDismissRequest.headers[suite.Header.Csrf], suite.TypeofString);
+
+    campOneFindings = [buildSampleFinding(suite.FindingIds.One, suite.Summaries.One)];
+    await switchCampaign(campaignSelect, suite.CampaignId.Two);
+    await switchCampaign(campaignSelect, suite.CampaignId.One);
+
+    const staleGate = createDeferred();
+    dismissAllHandler = async () => {
+      await staleGate.promise;
+      return { status: suite.Status.Ok, body: { dismissed: suite.Count.One } };
+    };
+    await drawerEl.querySelector(suite.Selector.DismissAllBtn).dispatchEvent(suite.Event.Click);
+    const staleConfirmPromise = findButton(modalRoot, suite.ButtonLabel.ConfirmDismissAll).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => {
+      return getRequestsByPath(harness.requests, suite.Route.CampOneDismissAll).length === suite.Count.Three;
+    });
+    const campOneFindingsCountBeforeSwitch = getRequestsByPath(
+      harness.requests,
+      suite.Route.CampOneFindings,
+    ).length;
+
+    await switchCampaign(campaignSelect, suite.CampaignId.Two);
+
+    staleGate.resolve();
+    await staleConfirmPromise;
+    await settleApp();
+
+    assert.equal(
+      getRequestsByPath(harness.requests, suite.Route.CampOneFindings).length,
+      campOneFindingsCountBeforeSwitch,
+    );
+    assert.equal(harness.shell.querySelector(suite.Selector.FindingsBadge).textContent, suite.Badge.One);
+  });
+});

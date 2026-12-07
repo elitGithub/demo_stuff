@@ -87,6 +87,10 @@ export class PedantService {
   #modelProvider;
   #modelCatalog;
 
+  static #Messages = Object.freeze({
+    InvalidCampaignId: 'campaignId must be a non-empty string.',
+  });
+
   /**
    * @param {{store: object, client?: object | null, scribeService: object, modelProvider?: ((context: {stage: string, campaignId: string}) => string | Promise<string>) | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null}} options
    * @throws {TypeError}
@@ -809,9 +813,7 @@ export class PedantService {
    * @throws {Error}
    */
   resolveFinding({ campaignId, findingId, action, replacementText = null } = {}) {
-    if (typeof campaignId !== 'string' || campaignId.trim().length === 0) {
-      throw new RangeError('campaignId must be a non-empty string.');
-    }
+    const validatedCampaignId = this.#assertCampaignId(campaignId);
     if (typeof findingId !== 'string' || findingId.trim().length === 0) {
       throw new RangeError('findingId must be a non-empty string.');
     }
@@ -829,7 +831,7 @@ export class PedantService {
     let finding = null;
     let after = null;
     while (finding === null) {
-      const page = this.#store.listFindings(campaignId, { limit: 50, after });
+      const page = this.#store.listFindings(validatedCampaignId, { limit: 50, after });
       finding = page.items.find((item) => item.id === findingId) ?? null;
       if (finding !== null || page.nextCursor === null) {
         break;
@@ -844,10 +846,10 @@ export class PedantService {
     }
 
     if (action === FindingStatus.Dismissed) {
-      return this.#store.resolveFinding(campaignId, findingId, FindingStatus.Dismissed);
+      return this.#store.resolveFinding(validatedCampaignId, findingId, FindingStatus.Dismissed);
     }
 
-    const loaded = this.#scribeService.loadState(campaignId);
+    const loaded = this.#scribeService.loadState(validatedCampaignId);
     const { log, turns, messages, lastTurnSeq, dirty } = loaded;
     let state = loaded.state;
     const order = turns.map((turn) => ({ id: turn.id, position: turn.seq }));
@@ -860,7 +862,7 @@ export class PedantService {
       if (typeof finding.speakerCharacterId !== 'string' || finding.speakerCharacterId.trim().length === 0) {
         throw new Error('Cannot apply Told resolution without finding.speakerCharacterId.');
       }
-      const speakerCharacter = this.#store.getCharacter(campaignId, finding.speakerCharacterId);
+      const speakerCharacter = this.#store.getCharacter(validatedCampaignId, finding.speakerCharacterId);
       if (speakerCharacter === null) {
         throw new Error(`Speaker character not found: ${finding.speakerCharacterId}`);
       }
@@ -872,7 +874,7 @@ export class PedantService {
       });
       if (speakerSubjectId === null || !subjectExists) {
         const excludeSubjectIds = new Set();
-        for (const otherCharacter of this.#scribeService.listAllCharacters(campaignId)) {
+        for (const otherCharacter of this.#scribeService.listAllCharacters(validatedCampaignId)) {
           if (
             otherCharacter.id !== speakerCharacter.id &&
             typeof otherCharacter.scribeSubjectId === 'string' &&
@@ -899,15 +901,15 @@ export class PedantService {
         factId: finding.factId,
         speakerSubjectId,
       });
-      this.#store.saveScribeBook(campaignId, {
+      this.#store.saveScribeBook(validatedCampaignId, {
         bookJson: JSON.stringify(log),
         lastTurnSeq,
         dirty,
       });
       if (speakerCharacter.scribeSubjectId !== speakerSubjectId) {
-        this.#store.updateCharacter(campaignId, speakerCharacter.id, { scribeSubjectId: speakerSubjectId });
+        this.#store.updateCharacter(validatedCampaignId, speakerCharacter.id, { scribeSubjectId: speakerSubjectId });
       }
-      return this.#store.resolveFinding(campaignId, findingId, FindingStatus.Told);
+      return this.#store.resolveFinding(validatedCampaignId, findingId, FindingStatus.Told);
     }
 
     const trimmedReplacement = typeof replacementText === 'string' && replacementText.trim().length > 0
@@ -1054,12 +1056,34 @@ export class PedantService {
       throw new Error('Cannot resolve finding as Ruled without factId or replacementText.');
     }
 
-    this.#store.saveScribeBook(campaignId, {
+    this.#store.saveScribeBook(validatedCampaignId, {
       bookJson: JSON.stringify(log),
       lastTurnSeq,
       dirty,
     });
-    return this.#store.resolveFinding(campaignId, findingId, FindingStatus.Ruled);
+    return this.#store.resolveFinding(validatedCampaignId, findingId, FindingStatus.Ruled);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {{dismissed: number}}
+   * @throws {RangeError}
+   */
+  dismissAllOpenFindings(campaignId) {
+    const validatedCampaignId = this.#assertCampaignId(campaignId);
+    return this.#store.dismissAllOpenFindings(validatedCampaignId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {string}
+   * @throws {RangeError}
+   */
+  #assertCampaignId(campaignId) {
+    if (typeof campaignId !== 'string' || campaignId.trim().length <= PedantService.Settings.Zero) {
+      throw new RangeError(PedantService.#Messages.InvalidCampaignId);
+    }
+    return campaignId.trim();
   }
 
   /**

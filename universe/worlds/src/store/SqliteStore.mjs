@@ -328,6 +328,8 @@ export class SqliteStore {
     OneSeq: 1,
     NoRows: 0,
     FirstSeq: 1,
+    CampaignIdField: 'campaignId',
+    DismissAllOpenFindingsSql: 'UPDATE findings SET status = ? WHERE campaign_id = ? AND status = ?',
     HistoryChainSql: `WITH RECURSIVE chain(entry_id, depth) AS (
       SELECT replaces_entry_id, 1 FROM card_entries WHERE id = ? AND replaces_entry_id IS NOT NULL
       UNION ALL
@@ -3959,6 +3961,25 @@ export class SqliteStore {
         'SELECT * FROM findings WHERE campaign_id = ? AND id = ?',
       ).get(campaignId, findingId);
       return this.#mapFinding(updatedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {{dismissed: number}}
+   * @throws {RangeError}
+   */
+  dismissAllOpenFindings(campaignId) {
+    this.#validateNonEmptyString(campaignId, SqliteStore.Settings.CampaignIdField);
+    return this.#runTransaction(() => {
+      const result = this.#db.prepare(
+        SqliteStore.Settings.DismissAllOpenFindingsSql,
+      ).run(FindingStatus.Dismissed, campaignId, FindingStatus.Open);
+      const dismissed = Number(result.changes);
+      if (dismissed > SqliteStore.Settings.NoRows) {
+        this.#bumpChangeSeq();
+      }
+      return Object.freeze({ dismissed });
     });
   }
 

@@ -1,5 +1,7 @@
 # Prompts to check
 
+> **Superseded (2026-12-07):** This 2026-11-26 audit predates `CharacterBrain` / `Narrator` / Wave 1–3 rewrites and Pedant & Scribe Hygiene (`d533cfb`–`f14cf10`), which resolved the Pedant misspelling and prompt-example quote bugs listed below. Remaining pipeline work (model defaults, dedicated Pedant slot / multi-model flow, Muse audit, Project 3 book pass) is consolidated in `docs/MAJOR-TASKS-LEDGER.md` and `docs/RP-TUNING-LEDGER.md`.
+
 The operator's list (2026-11-26): "I want to be sure these pipelines are functional." Each LLM pipeline in Worlds,
 what is known to go wrong, and what to check. Nothing here is decided; fixes go to the operator first.
 

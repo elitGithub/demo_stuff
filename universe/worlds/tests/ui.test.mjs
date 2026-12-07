@@ -1114,7 +1114,7 @@ function listAlertTexts(root, levelClass) {
 }
 
 /**
- * @param {{brainRefreshDebounceMs?: number, catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean, routeOverride?: ((request: object) => Promise<{status: number, body: object} | null> | {status: number, body: object} | null) | null, ignoreAbortForOverride?: boolean}} [options]
+ * @param {{brainRefreshDebounceMs?: number, catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean, routeOverride?: ((request: object) => Promise<{status: number, body: object} | null> | {status: number, body: object} | null) | null, ignoreAbortForOverride?: boolean, windowRef?: Window | object | null}} [options]
  * @returns {{app: WorldsApp, shell: object, documentRef: object, requests: Array<object>, unexpected: Array<string>}}
  * @throws {TypeError}
  */
@@ -1135,6 +1135,7 @@ function createBrowserHarness({
   ignoreAbortForModels = false,
   routeOverride = null,
   ignoreAbortForOverride = false,
+  windowRef = null,
   brainRefreshDebounceMs = HarnessDefaults.BrainRefreshDebounceMs,
 } = {}) {
   const { documentRef, createRootShell } = createFakeDomEnvironment();
@@ -1254,7 +1255,7 @@ function createBrowserHarness({
     },
   });
 
-  const app = new WorldsApp({ api, rootElement: shell, documentRef, brainRefreshDebounceMs });
+  const app = new WorldsApp({ api, rootElement: shell, documentRef, windowRef, brainRefreshDebounceMs });
   return { app, shell, documentRef, requests, unexpected };
 }
 
@@ -18642,15 +18643,27 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         TextPrefix: '#campaign-rule-text-',
         ErrorPrefix: '#campaign-rule-error-',
         StylePrefix: '#campaign-scene-style-',
+        ResetRulesBtn: '#campaign-reset-rules-btn',
+        ResetStylesBtn: '#campaign-reset-styles-btn',
+        TimeRollOddsInput: '#campaign-time-roll-odds-input',
       }),
       Key: Object.freeze({
         Rules: 'rules',
         SceneStyles: 'sceneStyles',
         RuleSwitches: 'ruleSwitches',
+        Escape: 'Escape',
+      }),
+      Css: Object.freeze({
+        IsLoading: 'is-loading',
+        Backdrop: '.modal-backdrop',
+        ProtocolSection: '.protocol-section',
+        ProtocolSectionHeader: '.protocol-section-header',
       }),
       Attribute: Object.freeze({
         Invalid: 'aria-invalid',
         DescribedBy: 'aria-describedby',
+        Role: 'role',
+        Alert: 'alert',
       }),
       Text: Object.freeze({
         RulesHeading: 'Rules',
@@ -18659,15 +18672,43 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         StylesLoading: 'Loading scene styles...',
         RulesFailed: 'Rules could not be loaded: ',
         StylesFailed: 'Scene styles could not be loaded: ',
+        ResetRules: 'Reset rules to defaults',
+        ResetStyles: 'Reset scene styles to defaults',
+        LoadingDefaults: 'Loading defaults...',
+        Close: 'Close',
+        ResetRulesFailed: 'Could not load default rules: ',
+        ResetStylesFailed: 'Could not load default scene styles: ',
         EmptyRule: 'Rule text cannot be empty. Switch the rule off instead.',
         RejectedLoad: 'Protocol route is down.',
         ThrownLoad: 'Protocol loader threw.',
+        RejectedDefaults: 'Defaults route failed.',
+        ThrownDefaults: 'Defaults loader threw.',
         SaveFailure: 'Save failed on the server.',
         NewTitle: 'Rules test campaign',
         PaddedRuleText: '  Fresh rule text.  ',
         TrimmedRuleText: 'Fresh rule text.',
         BlankRuleText: '   ',
         EditedStyleText: 'Banter with more teeth.  ',
+        DraftStyleText: 'User drafted style text.',
+        DraftRuleText: 'User drafted rule text.',
+        DraftTimeRollOdds: '19',
+        InvalidDefaultLoader: 'not-a-function',
+        CustomGroupKey: 'custom_group',
+        CustomGroupLabel: 'Custom Campaign Group',
+        CustomGroupRuleId: 'X99',
+        CustomGroupRuleTitle: 'Campaign custom group rule',
+        CustomGroupRuleText: 'Keep custom group rule.',
+        CustomExistingRuleId: 'X01',
+        CustomExistingRuleTitle: 'Campaign custom existing rule',
+        CustomExistingRuleText: 'Keep custom existing rule.',
+        NewDefaultRuleId: 'C13',
+        NewDefaultRuleTitle: 'New default rule C13',
+        NewDefaultRuleText: 'Use C13 default text.',
+        UpdatedFirstRuleText: 'Updated default first rule.',
+        UpdatedThirdRuleText: 'Updated default third rule.',
+        UpdatedBanterText: 'Updated default banter style.',
+        UpdatedTensionText: 'Updated default tension style.',
+        BadTypeError: 'Expected TypeError.',
       }),
       Route: Object.freeze({
         DefaultsPath: `${WorldsApi.Protocol.Root}/${WorldsApi.Protocol.Segment}/${WorldsApi.Protocol.Defaults}`,
@@ -18684,7 +18725,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
 
     /**
      * @param {(payload: object) => Promise<void>} [saveHandler]
-     * @returns {{modal: CampaignModal, modalRoot: object, savedPayloads: Array<object>}}
+     * @returns {{modal: CampaignModal, modalRoot: object, documentRef: object, savedPayloads: Array<object>}}
      * @throws {Error}
      */
     function createProtocolModalHarness(saveHandler = async () => {}) {
@@ -18701,7 +18742,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         },
         onRequestDelete: () => {},
       });
-      return { modal, modalRoot, savedPayloads };
+      return { modal, modalRoot, documentRef, savedPayloads };
     }
 
     /**
@@ -18989,6 +19030,345 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.equal(hasProtocolRequest(harness, RulesSuite.Route.CampaignPath), true);
       assert.equal(readGroupLabels(modalRoot)[SoloUiSuite.Sample.Zero], FixtureLabels[SoloUiSuite.Sample.Zero]);
       assert.deepEqual(harness.unexpected, []);
+    });
+
+    /**
+     * @returns {{campaignProtocol: object, defaultProtocol: object}}
+     */
+    function buildResetProtocolFixtures() {
+      const firstGroup = FixtureGroups[SoloUiSuite.Sample.Zero];
+      const secondGroup = FixtureGroups[SoloUiSuite.Sample.One];
+      const campaignProtocol = {
+        groups: [
+          {
+            key: firstGroup.key,
+            label: firstGroup.label,
+            rules: [
+              ...firstGroup.rules.map((rule) => ({ ...rule })),
+              {
+                ruleId: RulesSuite.Text.CustomExistingRuleId,
+                title: RulesSuite.Text.CustomExistingRuleTitle,
+                text: RulesSuite.Text.CustomExistingRuleText,
+                enabled: true,
+              },
+            ],
+          },
+          {
+            key: secondGroup.key,
+            label: secondGroup.label,
+            rules: secondGroup.rules.map((rule) => ({ ...rule })),
+          },
+          {
+            key: RulesSuite.Text.CustomGroupKey,
+            label: RulesSuite.Text.CustomGroupLabel,
+            rules: [
+              {
+                ruleId: RulesSuite.Text.CustomGroupRuleId,
+                title: RulesSuite.Text.CustomGroupRuleTitle,
+                text: RulesSuite.Text.CustomGroupRuleText,
+                enabled: false,
+              },
+            ],
+          },
+        ],
+        sceneStyles: { ...HarnessDefaults.Protocol.sceneStyles },
+      };
+
+      const defaultProtocol = {
+        groups: [
+          {
+            key: firstGroup.key,
+            label: firstGroup.label,
+            rules: [
+              {
+                ...FirstRule,
+                enabled: !FirstRule.enabled,
+                text: RulesSuite.Text.UpdatedFirstRuleText,
+              },
+              { ...SecondRule },
+              {
+                ruleId: RulesSuite.Text.NewDefaultRuleId,
+                title: RulesSuite.Text.NewDefaultRuleTitle,
+                text: RulesSuite.Text.NewDefaultRuleText,
+                enabled: false,
+              },
+            ],
+          },
+          {
+            key: secondGroup.key,
+            label: secondGroup.label,
+            rules: [
+              {
+                ...ThirdRule,
+                text: RulesSuite.Text.UpdatedThirdRuleText,
+              },
+              ...secondGroup.rules.slice(SoloUiSuite.Sample.One).map((rule) => ({ ...rule })),
+            ],
+          },
+        ],
+        sceneStyles: {
+          ...HarnessDefaults.Protocol.sceneStyles,
+          [SceneStyle.Banter]: RulesSuite.Text.UpdatedBanterText,
+          [SceneStyle.Tension]: RulesSuite.Text.UpdatedTensionText,
+        },
+        timeRollOdds: HarnessDefaults.Protocol.timeRollOdds,
+      };
+      return { campaignProtocol, defaultProtocol };
+    }
+
+    it('shows edit reset buttons only when loadDefaultProtocol is provided and validates non-function', async () => {
+      const { modal, modalRoot } = createProtocolModalHarness();
+      assert.throws(
+        () => {
+          modal.open({
+            campaign: buildEditCampaign(),
+            settings: null,
+            characters: [],
+            loadProtocol: loadFixtureProtocol,
+            loadDefaultProtocol: RulesSuite.Text.InvalidDefaultLoader,
+          });
+        },
+        (thrownError) => thrownError instanceof TypeError,
+        RulesSuite.Text.BadTypeError,
+      );
+
+      modal.open({
+        campaign: null,
+        settings: null,
+        loadProtocol: loadFixtureProtocol,
+        loadDefaultProtocol: async () => HarnessDefaults.Protocol,
+      });
+      await waitForRules(modalRoot);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn), null);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn), null);
+
+      modal.open({
+        campaign: buildEditCampaign(),
+        settings: null,
+        characters: [],
+        loadProtocol: loadFixtureProtocol,
+      });
+      await waitForRules(modalRoot);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn), null);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn), null);
+
+      modal.open({
+        campaign: buildEditCampaign(),
+        settings: null,
+        characters: [],
+        loadProtocol: loadFixtureProtocol,
+        loadDefaultProtocol: async () => HarnessDefaults.Protocol,
+      });
+      await waitForRules(modalRoot);
+      const resetRulesBtn = modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn);
+      const resetStylesBtn = modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn);
+      assert.notEqual(resetRulesBtn, null);
+      assert.notEqual(resetStylesBtn, null);
+      assert.equal(resetRulesBtn.textContent, RulesSuite.Text.ResetRules);
+      assert.equal(resetStylesBtn.textContent, RulesSuite.Text.ResetStyles);
+      const sections = modalRoot.querySelectorAll(RulesSuite.Css.ProtocolSection);
+      assert.equal(sections.length, SoloUiSuite.Sample.Two);
+      assert.notEqual(sections[SoloUiSuite.Sample.Zero].querySelector(RulesSuite.Css.ProtocolSectionHeader), null);
+      assert.notEqual(sections[SoloUiSuite.Sample.One].querySelector(RulesSuite.Css.ProtocolSectionHeader), null);
+    });
+
+    it('resets rules to defaults with busy guards, preserves persisted custom rules, clears rule errors, and keeps styles/timeRollOdds', async () => {
+      const { modal, modalRoot, documentRef } = createProtocolModalHarness();
+      const { campaignProtocol, defaultProtocol } = buildResetProtocolFixtures();
+      const resetGate = createDeferred();
+      modal.open({
+        campaign: buildEditCampaign(),
+        settings: null,
+        characters: [],
+        loadProtocol: async () => campaignProtocol,
+        loadDefaultProtocol: () => resetGate.promise,
+      });
+      await waitForRules(modalRoot);
+
+      await typeValue(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`), RulesSuite.Text.BlankRuleText);
+      await submitModal(modalRoot);
+      assert.notEqual(modalRoot.querySelector(`${RulesSuite.Id.ErrorPrefix}${SecondRule.ruleId}`), null);
+
+      await typeValue(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), RulesSuite.Text.DraftStyleText);
+      await typeValue(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput), RulesSuite.Text.DraftTimeRollOdds);
+
+      const resetClickPromise = modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      const pendingRulesBtn = modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn);
+      const pendingStylesBtn = modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn);
+      assert.equal(pendingRulesBtn.textContent, RulesSuite.Text.LoadingDefaults);
+      assert.equal(pendingRulesBtn.classList.contains(RulesSuite.Css.IsLoading), true);
+      assert.equal(pendingRulesBtn.disabled, true);
+      assert.equal(pendingStylesBtn.disabled, true);
+      assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).disabled, true);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput).disabled, true);
+      assert.equal(findButton(modalRoot, RulesSuite.Text.Close).disabled, true);
+      assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Save).disabled, true);
+      assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Cancel).disabled, true);
+      assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Delete).disabled, true);
+      assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Save).textContent, SoloUiSuite.ButtonLabel.Save);
+
+      await documentRef.dispatchKeydown(RulesSuite.Key.Escape);
+      assert.notEqual(modalRoot.querySelector(SoloUiSuite.Selector.Form), null);
+      await modalRoot.querySelector(RulesSuite.Css.Backdrop).dispatchEvent(SoloUiSuite.Event.Click);
+      assert.notEqual(modalRoot.querySelector(SoloUiSuite.Selector.Form), null);
+
+      resetGate.resolve(defaultProtocol);
+      await resetClickPromise;
+
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).textContent, RulesSuite.Text.ResetRules);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).disabled, false);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${FirstRule.ruleId}`).checked, !FirstRule.enabled);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${FirstRule.ruleId}`).value, RulesSuite.Text.UpdatedFirstRuleText);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`).value, SecondRule.text);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${RulesSuite.Text.NewDefaultRuleId}`).value, RulesSuite.Text.NewDefaultRuleText);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${RulesSuite.Text.NewDefaultRuleId}`).checked, false);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${RulesSuite.Text.CustomExistingRuleId}`).value, RulesSuite.Text.CustomExistingRuleText);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${RulesSuite.Text.CustomGroupRuleId}`).value, RulesSuite.Text.CustomGroupRuleText);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.ErrorPrefix}${SecondRule.ruleId}`), null);
+      assert.deepEqual(readAlertTexts(modalRoot), []);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`).value, RulesSuite.Text.DraftStyleText);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput).value, RulesSuite.Text.DraftTimeRollOdds);
+    });
+
+    it('resets scene styles to defaults with busy guards, keeps rules/timeRollOdds untouched, supports cancel, and diffs Save against DB baseline', async () => {
+      const { modal, modalRoot, documentRef, savedPayloads } = createProtocolModalHarness();
+      const { campaignProtocol, defaultProtocol } = buildResetProtocolFixtures();
+      const styleGate = createDeferred();
+      modal.open({
+        campaign: buildEditCampaign(),
+        settings: null,
+        characters: [],
+        loadProtocol: async () => campaignProtocol,
+        loadDefaultProtocol: () => styleGate.promise,
+      });
+      await waitForRules(modalRoot);
+
+      await typeValue(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`), RulesSuite.Text.DraftRuleText);
+      await typeValue(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput), RulesSuite.Text.DraftTimeRollOdds);
+
+      const styleClickPromise = modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn).textContent, RulesSuite.Text.LoadingDefaults);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).disabled, true);
+      assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Save).disabled, true);
+      await documentRef.dispatchKeydown(RulesSuite.Key.Escape);
+      assert.notEqual(modalRoot.querySelector(SoloUiSuite.Selector.Form), null);
+
+      styleGate.resolve(defaultProtocol);
+      await styleClickPromise;
+
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`).value, RulesSuite.Text.UpdatedBanterText);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Tension}`).value, RulesSuite.Text.UpdatedTensionText);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`).value, RulesSuite.Text.DraftRuleText);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput).value, RulesSuite.Text.DraftTimeRollOdds);
+
+      await findButton(modalRoot, SoloUiSuite.ButtonLabel.Cancel).dispatchEvent(SoloUiSuite.Event.Click);
+      assert.equal(modalRoot.querySelector(SoloUiSuite.Selector.Form), null);
+      assert.equal(savedPayloads.length, SoloUiSuite.Sample.Zero);
+
+      modal.open({
+        campaign: buildEditCampaign(),
+        settings: null,
+        characters: [],
+        loadProtocol: async () => campaignProtocol,
+        loadDefaultProtocol: async () => defaultProtocol,
+      });
+      await waitForRules(modalRoot);
+
+      await modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      await modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      await submitModal(modalRoot);
+
+      assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
+      const savedPayload = savedPayloads[SoloUiSuite.Sample.Zero];
+      assert.deepEqual(savedPayload[RulesSuite.Key.Rules], [
+        { ruleId: FirstRule.ruleId, enabled: !FirstRule.enabled, text: RulesSuite.Text.UpdatedFirstRuleText },
+        { ruleId: RulesSuite.Text.NewDefaultRuleId, enabled: false, text: RulesSuite.Text.NewDefaultRuleText },
+        { ruleId: ThirdRule.ruleId, text: RulesSuite.Text.UpdatedThirdRuleText },
+      ]);
+      assert.deepEqual(savedPayload[RulesSuite.Key.SceneStyles], {
+        [SceneStyle.Banter]: RulesSuite.Text.UpdatedBanterText,
+        [SceneStyle.Tension]: RulesSuite.Text.UpdatedTensionText,
+      });
+    });
+
+    it('shows inline section alerts when loadDefaultProtocol rejects or throws and drops stale settle on close or reopen', async () => {
+      const { modal, modalRoot } = createProtocolModalHarness();
+      const { campaignProtocol } = buildResetProtocolFixtures();
+      let failRules = true;
+      modal.open({
+        campaign: buildEditCampaign(),
+        settings: null,
+        characters: [],
+        loadProtocol: async () => campaignProtocol,
+        loadDefaultProtocol: () => {
+          if (failRules) {
+            return Promise.reject(new Error(RulesSuite.Text.RejectedDefaults));
+          }
+          throw new Error(RulesSuite.Text.ThrownDefaults);
+        },
+      });
+      await waitForRules(modalRoot);
+
+      await typeValue(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${FirstRule.ruleId}`), RulesSuite.Text.DraftRuleText);
+      await typeValue(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), RulesSuite.Text.DraftStyleText);
+
+      await modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      const rulesSection = modalRoot.querySelectorAll(RulesSuite.Css.ProtocolSection)[SoloUiSuite.Sample.Zero];
+      const rulesAlert = rulesSection.querySelector(LorebookSuite.Css.Alert);
+      assert.notEqual(rulesAlert, null);
+      assert.equal(rulesAlert.getAttribute(RulesSuite.Attribute.Role), RulesSuite.Attribute.Alert);
+      assert.equal(rulesAlert.textContent, `${RulesSuite.Text.ResetRulesFailed}${RulesSuite.Text.RejectedDefaults}`);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${FirstRule.ruleId}`).value, RulesSuite.Text.DraftRuleText);
+
+      failRules = false;
+      await modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      const stylesSection = modalRoot.querySelectorAll(RulesSuite.Css.ProtocolSection)[SoloUiSuite.Sample.One];
+      const stylesAlert = stylesSection.querySelector(LorebookSuite.Css.Alert);
+      assert.notEqual(stylesAlert, null);
+      assert.equal(stylesAlert.getAttribute(RulesSuite.Attribute.Role), RulesSuite.Attribute.Alert);
+      assert.equal(stylesAlert.textContent, `${RulesSuite.Text.ResetStylesFailed}${RulesSuite.Text.ThrownDefaults}`);
+      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`).value, RulesSuite.Text.DraftStyleText);
+
+      const staleResolveGate = createDeferred();
+      modal.open({
+        campaign: buildEditCampaign(),
+        settings: null,
+        characters: [],
+        loadProtocol: async () => campaignProtocol,
+        loadDefaultProtocol: () => staleResolveGate.promise,
+      });
+      await waitForRules(modalRoot);
+      const closePendingPromise = modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      modal.close();
+      staleResolveGate.resolve(HarnessDefaults.Protocol);
+      await closePendingPromise;
+      assert.equal(modalRoot.querySelector(SoloUiSuite.Selector.Form), null);
+
+      let rejectStale = null;
+      const staleRejectPromise = new Promise((resolvePromise, rejectPromise) => {
+        void resolvePromise;
+        rejectStale = rejectPromise;
+      });
+      modal.open({
+        campaign: buildEditCampaign(),
+        settings: null,
+        characters: [],
+        loadProtocol: async () => campaignProtocol,
+        loadDefaultProtocol: () => staleRejectPromise,
+      });
+      await waitForRules(modalRoot);
+      const reopenPendingPromise = modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn).dispatchEvent(SoloUiSuite.Event.Click);
+      modal.open({
+        campaign: buildEditCampaign(),
+        settings: null,
+        characters: [],
+        loadProtocol: async () => campaignProtocol,
+        loadDefaultProtocol: async () => HarnessDefaults.Protocol,
+      });
+      await waitForRules(modalRoot);
+      rejectStale(new Error(RulesSuite.Text.RejectedDefaults));
+      await reopenPendingPromise;
+      assert.deepEqual(readAlertTexts(modalRoot), []);
     });
   });
 });
@@ -24393,5 +24773,530 @@ describe(DISMISS_ALL_FINDINGS_UI_SUITE.SuiteName, () => {
       campOneFindingsCountBeforeSwitch,
     );
     assert.equal(harness.shell.querySelector(suite.Selector.FindingsBadge).textContent, suite.Badge.One);
+  });
+});
+
+const PINNING_AND_RESET_APP_SUITE = Object.freeze({
+  SuiteName: 'WorldsApp Edit Campaign Reset Wiring & Per-Tab Campaign Pinning',
+  TestResetWiring: 'wires Edit Campaign reset rules and scene styles to GET /api/protocol/defaults and PATCH /api/campaigns/:id',
+  TestUrlPrecedence: 'prefers URL ?campaign over sessionStorage on init and preserves other params and hash',
+  TestStorageRestore: 'restores pinned campaign from sessionStorage when URL has no campaign param and updates URL',
+  TestPaginatedPin: 'paginates GET /api/campaigns with after cursor to resolve a pinned campaign on page 2',
+  TestPaginatedPinInFlightSelection: 'shows loading state on Load more while page 2 pinning is pending, blocks duplicate clicks, and keeps manual selection over late resolve',
+  TestMissingAndUnknown: 'falls back to first campaign on missing pinned ID and ignores selectCampaign for unknown ID',
+  TestDeleteLastAndEmpty: 'clears pinned sessionStorage and URL param on deleting last campaign and when campaign list is empty',
+  TestThrowingStorage: 'survives sessionStorage getItem, setItem, and removeItem throwing during init and selectCampaign',
+  StorageKey: 'worlds_active_campaign_id_v1',
+  QueryAfter: 'after',
+  Pathname: '/worlds/',
+  HashTop: '#top',
+  KeepParamQuery: '?campaign=camp-2&keep=1',
+  KeepParamWithCampOne: '?campaign=camp-1&keep=1',
+  BaseOrigin: 'http://worlds.example',
+  EmptyText: '',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  StatusOk: 200,
+  Method: Object.freeze({
+    Get: 'GET',
+    Patch: 'PATCH',
+    Delete: 'DELETE',
+  }),
+  CampaignId: Object.freeze({
+    One: 'camp-1',
+    Two: 'camp-2',
+    Three: 'camp-3',
+    Missing: 'camp-missing',
+    Unknown: 'camp-unknown',
+  }),
+  CampaignTitle: Object.freeze({
+    Three: 'Third Page Two',
+  }),
+  Cursor: Object.freeze({
+    PageTwo: 'cursor-page-2',
+    PageThree: 'cursor-page-3',
+  }),
+  Css: Object.freeze({
+    IsLoading: 'is-loading',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    EditCampaignBtn: '#edit-campaign-btn',
+    CampaignSelect: '#campaign-select',
+    LoadMoreBtn: '#load-more-campaigns-btn',
+    ResetRulesBtn: '#campaign-reset-rules-btn',
+    ResetStylesBtn: '#campaign-reset-styles-btn',
+    RuleGroupZero: '#campaign-rule-group-0',
+    Form: 'form',
+    ConfirmDeleteLabel: 'Delete Campaign',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+  Route: Object.freeze({
+    Campaigns: '/api/campaigns',
+    CampOne: '/api/campaigns/camp-1',
+    CampOneProtocol: '/api/campaigns/camp-1/protocol',
+    ProtocolDefaults: '/api/protocol/defaults',
+    CampThreePrefix: '/api/campaigns/camp-3/',
+    CharactersSuffix: 'characters',
+    TurnsSuffix: 'turns',
+    FindingsSuffix: 'findings',
+    MemorySuffix: 'memory',
+    BrainSuffix: 'brain',
+  }),
+  Sample: Object.freeze({
+    NewRuleId: 'C13',
+    NewRuleTitle: 'App new rule C13',
+    NewRuleText: 'App default C13 text.',
+    UpdatedRuleText: 'App default rule 1 text.',
+    UpdatedBanterText: 'App default banter text.',
+    StorageError: 'Storage blocked',
+    ExpectedUrlCampTwoKeep: '/worlds/?campaign=camp-2&keep=1#top',
+    ExpectedUrlCampTwo: '/worlds/?campaign=camp-2',
+    ExpectedUrlCampThree: '/worlds/?campaign=camp-3',
+    ExpectedUrlCampOne: '/worlds/?campaign=camp-1',
+    ExpectedUrlKeepOnly: '/worlds/?keep=1#top',
+    ExpectedUrlEmptyKeepOnly: '/worlds/?keep=1',
+  }),
+  MemoryCounts: Object.freeze({
+    subjects: 0,
+    facts: 0,
+    relations: 0,
+    threads: 0,
+    rulings: 0,
+  }),
+});
+
+describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
+  /**
+   * @param {{search?: string, hash?: string, pathname?: string, initialStorage?: Record<string, string>, throwingStorage?: boolean}} [options]
+   * @returns {{windowRef: object, storageMap: Map<string, string>, historyCalls: Array<{state: unknown, title: string, url: string}>}}
+   */
+  function createFakeWindow({
+    search = PINNING_AND_RESET_APP_SUITE.EmptyText,
+    hash = PINNING_AND_RESET_APP_SUITE.EmptyText,
+    pathname = PINNING_AND_RESET_APP_SUITE.Pathname,
+    initialStorage = {},
+    throwingStorage = false,
+  } = {}) {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    const storageMap = new Map(Object.entries(initialStorage));
+    const historyCalls = [];
+    const locationRef = { pathname, search, hash };
+    const historyRef = {
+      state: null,
+      /**
+       * @param {unknown} stateObj
+       * @param {string} title
+       * @param {string} url
+       * @returns {void}
+       * @throws {TypeError}
+       */
+      replaceState(stateObj, title, url) {
+        historyCalls.push({ state: stateObj, title, url });
+        const parsed = new URL(url, suite.BaseOrigin);
+        locationRef.pathname = parsed.pathname;
+        locationRef.search = parsed.search;
+        locationRef.hash = parsed.hash;
+      },
+    };
+    const sessionStorage = {
+      /**
+       * @param {string} key
+       * @returns {string | null}
+       * @throws {Error}
+       */
+      getItem(key) {
+        if (throwingStorage) {
+          throw new Error(suite.Sample.StorageError);
+        }
+        return storageMap.has(key) ? storageMap.get(key) : null;
+      },
+      /**
+       * @param {string} key
+       * @param {string} value
+       * @returns {void}
+       * @throws {Error}
+       */
+      setItem(key, value) {
+        if (throwingStorage) {
+          throw new Error(suite.Sample.StorageError);
+        }
+        storageMap.set(key, String(value));
+      },
+      /**
+       * @param {string} key
+       * @returns {void}
+       * @throws {Error}
+       */
+      removeItem(key) {
+        if (throwingStorage) {
+          throw new Error(suite.Sample.StorageError);
+        }
+        storageMap.delete(key);
+      },
+    };
+    return {
+      windowRef: { location: locationRef, history: historyRef, sessionStorage },
+      storageMap,
+      historyCalls,
+    };
+  }
+
+  /**
+   * @param {object} request
+   * @returns {{status: number, body: object} | null}
+   */
+  function handleCampThreeRoutes(request) {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    if (request.method !== suite.Method.Get || !request.path.startsWith(suite.Route.CampThreePrefix)) {
+      return null;
+    }
+    const suffix = request.path.slice(suite.Route.CampThreePrefix.length);
+    if (suffix === suite.Route.CharactersSuffix || suffix === suite.Route.TurnsSuffix || suffix === suite.Route.FindingsSuffix) {
+      return { status: suite.StatusOk, body: buildPage([]) };
+    }
+    if (suffix === suite.Route.MemorySuffix) {
+      return {
+        status: suite.StatusOk,
+        body: {
+          ...buildPage([]),
+          section: UiConstants.MemorySection.Subjects,
+          dirty: false,
+          lastTurnSeq: suite.Zero,
+          turnsSinceScribe: suite.Zero,
+          counts: suite.MemoryCounts,
+        },
+      };
+    }
+    if (suffix === suite.Route.BrainSuffix) {
+      return { status: suite.StatusOk, body: HarnessDefaults.ZeroBrainStatus };
+    }
+    return null;
+  }
+
+  it(PINNING_AND_RESET_APP_SUITE.TestResetWiring, async () => {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    const baseGroups = HarnessDefaults.Protocol.groups;
+    const firstRule = baseGroups[suite.Zero].rules[suite.Zero];
+    const defaultProtocol = {
+      groups: [
+        {
+          key: baseGroups[suite.Zero].key,
+          label: baseGroups[suite.Zero].label,
+          rules: [
+            { ...firstRule, enabled: !firstRule.enabled, text: suite.Sample.UpdatedRuleText },
+            ...baseGroups[suite.Zero].rules.slice(suite.One),
+            {
+              ruleId: suite.Sample.NewRuleId,
+              title: suite.Sample.NewRuleTitle,
+              text: suite.Sample.NewRuleText,
+              enabled: true,
+            },
+          ],
+        },
+        ...baseGroups.slice(suite.One),
+      ],
+      sceneStyles: {
+        ...HarnessDefaults.Protocol.sceneStyles,
+        [SceneStyle.Banter]: suite.Sample.UpdatedBanterText,
+      },
+      timeRollOdds: HarnessDefaults.Protocol.timeRollOdds,
+    };
+
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.ProtocolDefaults) {
+          return { status: suite.StatusOk, body: defaultProtocol };
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.RuleGroupZero) !== null);
+
+    const protocolCallCount = harness.requests.filter(
+      (request) => request.method === suite.Method.Get && request.path === suite.Route.CampOneProtocol,
+    ).length;
+    assert.equal(protocolCallCount, suite.One);
+
+    await modalRoot.querySelector(suite.Selector.ResetRulesBtn).dispatchEvent(suite.Event.Click);
+    await settleApp();
+    await modalRoot.querySelector(suite.Selector.ResetStylesBtn).dispatchEvent(suite.Event.Click);
+    await settleApp();
+
+    const defaultsCallCount = harness.requests.filter(
+      (request) => request.method === suite.Method.Get && request.path === suite.Route.ProtocolDefaults,
+    ).length;
+    assert.equal(defaultsCallCount, suite.Two);
+
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await settleApp();
+
+    const patchRequests = harness.requests.filter(
+      (request) => request.method === suite.Method.Patch && request.path === suite.Route.CampOne,
+    );
+    assert.equal(patchRequests.length, suite.One);
+    assert.deepEqual(patchRequests[suite.Zero].body.rules, [
+      { ruleId: firstRule.ruleId, enabled: !firstRule.enabled, text: suite.Sample.UpdatedRuleText },
+      { ruleId: suite.Sample.NewRuleId, enabled: true, text: suite.Sample.NewRuleText },
+    ]);
+    assert.deepEqual(patchRequests[suite.Zero].body.sceneStyles, {
+      [SceneStyle.Banter]: suite.Sample.UpdatedBanterText,
+    });
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(PINNING_AND_RESET_APP_SUITE.TestUrlPrecedence, async () => {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    const { windowRef, storageMap, historyCalls } = createFakeWindow({
+      search: suite.KeepParamQuery,
+      hash: suite.HashTop,
+      initialStorage: { [suite.StorageKey]: suite.CampaignId.One },
+    });
+    const harness = createBrowserHarness({ secondCampaign: true, windowRef });
+    await harness.app.init();
+
+    assert.equal(harness.shell.querySelector(suite.Selector.CampaignSelect).value, suite.CampaignId.Two);
+    assert.equal(storageMap.get(suite.StorageKey), suite.CampaignId.Two);
+    assert.equal(historyCalls[historyCalls.length - suite.One].url, suite.Sample.ExpectedUrlCampTwoKeep);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(PINNING_AND_RESET_APP_SUITE.TestStorageRestore, async () => {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    const { windowRef, storageMap, historyCalls } = createFakeWindow({
+      initialStorage: { [suite.StorageKey]: suite.CampaignId.Two },
+    });
+    const harness = createBrowserHarness({ secondCampaign: true, windowRef });
+    await harness.app.init();
+
+    assert.equal(harness.shell.querySelector(suite.Selector.CampaignSelect).value, suite.CampaignId.Two);
+    assert.equal(storageMap.get(suite.StorageKey), suite.CampaignId.Two);
+    assert.equal(historyCalls[historyCalls.length - suite.One].url, suite.Sample.ExpectedUrlCampTwo);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(PINNING_AND_RESET_APP_SUITE.TestPaginatedPin, async () => {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    const { windowRef, storageMap, historyCalls } = createFakeWindow({
+      initialStorage: { [suite.StorageKey]: suite.CampaignId.Three },
+    });
+    const campThree = { ...BrowserCampaign, id: suite.CampaignId.Three, title: suite.CampaignTitle.Three };
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      windowRef,
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.Campaigns) {
+          const after = request.search.get(suite.QueryAfter);
+          if (after === suite.Cursor.PageTwo) {
+            return {
+              status: suite.StatusOk,
+              body: { items: [campThree], total: suite.Three, nextCursor: null },
+            };
+          }
+          return {
+            status: suite.StatusOk,
+            body: {
+              items: [BrowserCampaign, { ...BrowserCampaign, id: suite.CampaignId.Two, title: HarnessDefaults.SecondCampaignTitle }],
+              total: suite.Three,
+              nextCursor: suite.Cursor.PageTwo,
+            },
+          };
+        }
+        return handleCampThreeRoutes(request);
+      },
+    });
+    await harness.app.init();
+
+    const campaignListCalls = harness.requests.filter(
+      (request) => request.method === suite.Method.Get && request.path === suite.Route.Campaigns,
+    );
+    assert.equal(campaignListCalls.length, suite.Two);
+    assert.equal(campaignListCalls[suite.One].search.get(suite.QueryAfter), suite.Cursor.PageTwo);
+    assert.equal(harness.shell.querySelector(suite.Selector.CampaignSelect).value, suite.CampaignId.Three);
+    assert.equal(storageMap.get(suite.StorageKey), suite.CampaignId.Three);
+    assert.equal(historyCalls[historyCalls.length - suite.One].url, suite.Sample.ExpectedUrlCampThree);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(PINNING_AND_RESET_APP_SUITE.TestPaginatedPinInFlightSelection, async () => {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    const { windowRef, storageMap, historyCalls } = createFakeWindow({
+      initialStorage: { [suite.StorageKey]: suite.CampaignId.Three },
+    });
+    const campThree = { ...BrowserCampaign, id: suite.CampaignId.Three, title: suite.CampaignTitle.Three };
+    const pageTwoGate = createDeferred();
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      windowRef,
+      /**
+       * @param {object} request
+       * @returns {Promise<{status: number, body: object} | null> | {status: number, body: object} | null}
+       * @throws {Error}
+       */
+      routeOverride: async (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.Campaigns) {
+          const after = request.search.get(suite.QueryAfter);
+          if (after === suite.Cursor.PageTwo) {
+            await pageTwoGate.promise;
+            return {
+              status: suite.StatusOk,
+              body: { items: [campThree], total: suite.Four, nextCursor: suite.Cursor.PageThree },
+            };
+          }
+          return {
+            status: suite.StatusOk,
+            body: {
+              items: [BrowserCampaign, { ...BrowserCampaign, id: suite.CampaignId.Two, title: HarnessDefaults.SecondCampaignTitle }],
+              total: suite.Four,
+              nextCursor: suite.Cursor.PageTwo,
+            },
+          };
+        }
+        return handleCampThreeRoutes(request);
+      },
+    });
+
+    const initPromise = harness.app.init();
+    const loadMoreBtn = harness.shell.querySelector(suite.Selector.LoadMoreBtn);
+    await waitUntil(() => {
+      const listCalls = harness.requests.filter(
+        (request) => request.method === suite.Method.Get && request.path === suite.Route.Campaigns,
+      );
+      return listCalls.length === suite.Two && loadMoreBtn.disabled === true;
+    });
+
+    assert.equal(loadMoreBtn.classList.contains(suite.Css.IsLoading), true);
+    await loadMoreBtn.dispatchEvent(suite.Event.Click);
+    const callsAfterDuplicateClick = harness.requests.filter(
+      (request) => request.method === suite.Method.Get && request.path === suite.Route.Campaigns,
+    );
+    assert.equal(callsAfterDuplicateClick.length, suite.Two);
+
+    const campaignSelect = harness.shell.querySelector(suite.Selector.CampaignSelect);
+    campaignSelect.value = suite.CampaignId.Two;
+    await campaignSelect.dispatchEvent(suite.Event.Change);
+
+    pageTwoGate.resolve();
+    await initPromise;
+    await settleApp();
+
+    const finalListCalls = harness.requests.filter(
+      (request) => request.method === suite.Method.Get && request.path === suite.Route.Campaigns,
+    );
+    assert.equal(finalListCalls.length, suite.Two);
+    assert.equal(campaignSelect.value, suite.CampaignId.Two);
+    assert.equal(storageMap.get(suite.StorageKey), suite.CampaignId.Two);
+    assert.equal(historyCalls[historyCalls.length - suite.One].url, suite.Sample.ExpectedUrlCampTwo);
+    assert.equal(loadMoreBtn.disabled, false);
+    assert.equal(loadMoreBtn.classList.contains(suite.Css.IsLoading), false);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(PINNING_AND_RESET_APP_SUITE.TestMissingAndUnknown, async () => {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    const { windowRef, storageMap, historyCalls } = createFakeWindow({
+      initialStorage: { [suite.StorageKey]: suite.CampaignId.Missing },
+    });
+    const harness = createBrowserHarness({ secondCampaign: true, windowRef });
+    await harness.app.init();
+
+    assert.equal(harness.shell.querySelector(suite.Selector.CampaignSelect).value, suite.CampaignId.One);
+    assert.equal(storageMap.get(suite.StorageKey), suite.CampaignId.One);
+    assert.equal(historyCalls[historyCalls.length - suite.One].url, suite.Sample.ExpectedUrlCampOne);
+
+    const historyCountBeforeUnknown = historyCalls.length;
+    await harness.app.selectCampaign(suite.CampaignId.Unknown);
+    assert.equal(storageMap.get(suite.StorageKey), suite.CampaignId.One);
+    assert.equal(historyCalls.length, historyCountBeforeUnknown);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(PINNING_AND_RESET_APP_SUITE.TestDeleteLastAndEmpty, async () => {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    const { windowRef, storageMap, historyCalls } = createFakeWindow({
+      search: suite.KeepParamWithCampOne,
+      hash: suite.HashTop,
+      initialStorage: { [suite.StorageKey]: suite.CampaignId.One },
+    });
+    const harness = createBrowserHarness({
+      windowRef,
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === suite.Method.Delete && request.path === suite.Route.CampOne) {
+          return { status: suite.StatusOk, body: { deleted: true } };
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+
+    await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    await findButton(modalRoot, SoloUiSuite.ButtonLabel.Delete).dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot, suite.Selector.ConfirmDeleteLabel).dispatchEvent(suite.Event.Click);
+    await settleApp();
+
+    assert.equal(storageMap.has(suite.StorageKey), false);
+    assert.equal(historyCalls[historyCalls.length - suite.One].url, suite.Sample.ExpectedUrlKeepOnly);
+
+    const emptyWindow = createFakeWindow({
+      search: suite.KeepParamWithCampOne,
+      initialStorage: { [suite.StorageKey]: suite.CampaignId.One },
+    });
+    const emptyHarness = createBrowserHarness({
+      windowRef: emptyWindow.windowRef,
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.Campaigns) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+    await emptyHarness.app.init();
+
+    assert.equal(emptyWindow.storageMap.has(suite.StorageKey), false);
+    assert.equal(emptyWindow.historyCalls[emptyWindow.historyCalls.length - suite.One].url, suite.Sample.ExpectedUrlEmptyKeepOnly);
+    assert.deepEqual(emptyHarness.unexpected, []);
+  });
+
+  it(PINNING_AND_RESET_APP_SUITE.TestThrowingStorage, async () => {
+    const suite = PINNING_AND_RESET_APP_SUITE;
+    const { windowRef, historyCalls } = createFakeWindow({ throwingStorage: true });
+    const harness = createBrowserHarness({ secondCampaign: true, windowRef });
+
+    await harness.app.init();
+    assert.equal(harness.shell.querySelector(suite.Selector.CampaignSelect).value, suite.CampaignId.One);
+    assert.equal(historyCalls[historyCalls.length - suite.One].url, suite.Sample.ExpectedUrlCampOne);
+
+    await harness.app.selectCampaign(suite.CampaignId.Two);
+    assert.equal(harness.shell.querySelector(suite.Selector.CampaignSelect).value, suite.CampaignId.Two);
+    assert.equal(historyCalls[historyCalls.length - suite.One].url, suite.Sample.ExpectedUrlCampTwo);
+    assert.deepEqual(harness.unexpected, []);
   });
 });

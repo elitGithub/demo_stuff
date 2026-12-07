@@ -65,8 +65,9 @@ What Worlds does today (checked in code 2026-12-05):
    story with a cause, or by a time roll counted "per activity and narration": talk alone does not move the clock.
    "Models have this tendency to randomly pick the time."
 8. **Hooks:** kept "as open threads so it can use them whenever necessary to provide conflicts".
-9. **Expansion is taught by rules**, not by example passages. Example passages from the Zeta exports stay a later
-   experiment, tried only if the rules are not rich enough in play.
+9. **Expansion is taught by rules** as the baseline. *Amended 2026-12-07 (Wave 4):* an optional per-campaign **Prose
+   Sample** (1–2 paragraph style exemplar for `Narrator`) is supported when provided, alongside `CharacterBrain`
+   few-shot `speechExamples` (Wave 3 F6).
 10. **One protocol:** the expansion rules join the role-play rules list; the role-play rules design is merged into
     this one, so restraint and push are written together and tuned per campaign without code.
 11. **The Director records every change** with new tags in its existing request (no extra request per turn).
@@ -95,7 +96,7 @@ Non-goals:
 - Encounter Regions (who you meet by region), Large Encounter Groups, One Card per Speaker, Organizations and Factions
   Pages: each has its own ledger entry.
 - Editable fixed prompt text (Major Task #2 part 1) and keyword lorebooks (part 2).
-- Example passages in prompts (decision 9).
+- Example passages in prompts (decision 9; amended 2026-12-07 for Wave 4 optional per-campaign Prose Sample).
 - An extra model request per turn (decision 11).
 
 Anti-goals (a build that does these fails even if it works):

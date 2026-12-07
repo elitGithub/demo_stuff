@@ -92,10 +92,21 @@ export class WorldsApp {
   });
   static #EmptyText = '';
   static #Zero = 0;
+  static #CampaignPinning = Object.freeze({
+    StorageKey: 'worlds_active_campaign_id_v1',
+    QueryParam: 'campaign',
+    QueryPrefix: '?',
+    ListLimit: 25,
+  });
+  static #ValueType = Object.freeze({
+    String: 'string',
+    Function: 'function',
+  });
 
   #api;
   #rootElement;
   #documentRef;
+  #windowRef;
 
   #campaignSelect;
   #loadMoreCampaignsBtn;
@@ -157,7 +168,7 @@ export class WorldsApp {
   #encountersLoadSeq = 0;
 
   /**
-   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, brainRefreshDebounceMs?: number}} options
+   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, brainRefreshDebounceMs?: number}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -168,6 +179,7 @@ export class WorldsApp {
       api,
       rootElement,
       documentRef = null,
+      windowRef = null,
       brainRefreshDebounceMs = WorldsApp.BrainRefreshDebounceMs,
     } = options;
     if (api === null || typeof api !== 'object') {
@@ -181,6 +193,7 @@ export class WorldsApp {
     this.#brainRefreshDebounceMs = brainRefreshDebounceMs;
     this.#rootElement = rootElement;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
+    this.#windowRef = windowRef ?? (typeof window !== 'undefined' ? window : null);
 
     this.#campaignSelect = this.#rootElement.querySelector('#campaign-select');
     this.#loadMoreCampaignsBtn = this.#rootElement.querySelector('#load-more-campaigns-btn');
@@ -270,6 +283,7 @@ export class WorldsApp {
               } else {
                 this.#cancelCampaignLoads();
                 this.#activeCampaignId = null;
+                this.#writePinnedCampaignId(null);
                 this.#openFindingsTotal = 0;
                 this.#activeCharacters = [];
                 this.#activeEncounterNpcs = [];
@@ -1245,12 +1259,7 @@ export class WorldsApp {
       this.#loadingMoreCampaigns = true;
       this.#renderTopBar();
       try {
-        const nextPage = await this.#api.listCampaigns({ limit: 25, after: this.#campaignsNextCursor });
-        const existingIds = new Set(this.#campaigns.map((entry) => entry.id));
-        const appended = (nextPage.items ?? []).filter((entry) => !existingIds.has(entry.id));
-        this.#campaigns = [...this.#campaigns, ...appended];
-        this.#campaignsTotal = Number.isInteger(nextPage.total) ? nextPage.total : this.#campaigns.length;
-        this.#campaignsNextCursor = nextPage.nextCursor ?? null;
+        await this.#appendNextCampaignPage();
       } catch (loadError) {
         this.#setGlobalBanner(ErrorText.of(loadError), 'danger');
       } finally {
@@ -1279,6 +1288,7 @@ export class WorldsApp {
           settings: this.#settings,
           characters: this.#activeCharacters,
           loadProtocol: () => this.#api.getCampaignProtocol(campaign.id),
+          loadDefaultProtocol: () => this.#api.getProtocolDefaults(),
         });
       }
     });
@@ -1356,9 +1366,61 @@ export class WorldsApp {
       this.#inspectorDrawer.setSettings(settings);
       this.#renderTopBar();
 
-      if (this.#campaigns.length > 0) {
-        await this.selectCampaign(this.#campaigns[0].id);
+      if (this.#campaigns.length > WorldsApp.#Zero) {
+        let preferredId = null;
+        try {
+          const rawSearch = this.#windowRef?.location?.search;
+          if (typeof rawSearch === WorldsApp.#ValueType.String && rawSearch.length > WorldsApp.#Zero) {
+            const fromUrl = new URLSearchParams(rawSearch).get(WorldsApp.#CampaignPinning.QueryParam);
+            if (typeof fromUrl === WorldsApp.#ValueType.String && fromUrl.trim().length > WorldsApp.#Zero) {
+              preferredId = fromUrl.trim();
+            }
+          }
+        } catch {}
+        if (preferredId === null) {
+          try {
+            const fromStorage = this.#windowRef?.sessionStorage?.getItem(WorldsApp.#CampaignPinning.StorageKey);
+            if (typeof fromStorage === WorldsApp.#ValueType.String && fromStorage.trim().length > WorldsApp.#Zero) {
+              preferredId = fromStorage.trim();
+            }
+          } catch {}
+        }
+        let targetCampaignId = this.#campaigns[WorldsApp.#Zero].id;
+        if (preferredId !== null) {
+          if (!this.#campaigns.some((entry) => entry.id === preferredId) && this.#campaignsNextCursor !== null) {
+            this.#loadingMoreCampaigns = true;
+            this.#renderTopBar();
+            try {
+              while (
+                this.#activeCampaignId === null
+                && !this.#campaigns.some((entry) => entry.id === preferredId)
+                && this.#campaignsNextCursor !== null
+              ) {
+                const previousCursor = this.#campaignsNextCursor;
+                try {
+                  await this.#appendNextCampaignPage();
+                } catch (pageError) {
+                  this.#setGlobalBanner(ErrorText.of(pageError), WorldsApp.#BannerLevel.Danger);
+                  break;
+                }
+                if (this.#campaignsNextCursor === previousCursor) {
+                  break;
+                }
+              }
+            } finally {
+              this.#loadingMoreCampaigns = false;
+              this.#renderTopBar();
+            }
+          }
+          if (this.#campaigns.some((entry) => entry.id === preferredId)) {
+            targetCampaignId = preferredId;
+          }
+        }
+        if (this.#activeCampaignId === null) {
+          await this.selectCampaign(targetCampaignId);
+        }
       } else {
+        this.#writePinnedCampaignId(null);
         this.#chatView.setCampaignActive(false);
         this.#composerBar.setCampaignActive(false);
         this.#inspectorDrawer.setCampaign(null);
@@ -1397,6 +1459,8 @@ export class WorldsApp {
     if (activeCampaign === null) {
       return;
     }
+
+    this.#writePinnedCampaignId(activeCampaign.id);
 
     const isSolo = this.#isSoloCampaign(activeCampaign);
     if (isSolo) {
@@ -2199,6 +2263,65 @@ export class WorldsApp {
       settings: this.#settings,
       modelOptions,
     });
+  }
+
+  /**
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #appendNextCampaignPage() {
+    const nextPage = await this.#api.listCampaigns({
+      limit: WorldsApp.#CampaignPinning.ListLimit,
+      after: this.#campaignsNextCursor,
+    });
+    const existingIds = new Set(this.#campaigns.map((entry) => entry.id));
+    const appended = (nextPage.items ?? []).filter((entry) => !existingIds.has(entry.id));
+    this.#campaigns = [...this.#campaigns, ...appended];
+    this.#campaignsTotal = Number.isInteger(nextPage.total) ? nextPage.total : this.#campaigns.length;
+    this.#campaignsNextCursor = nextPage.nextCursor ?? null;
+  }
+
+  /**
+   * @param {string | null} campaignId
+   * @returns {void}
+   */
+  #writePinnedCampaignId(campaignId) {
+    if (this.#windowRef === null) {
+      return;
+    }
+    try {
+      const storage = this.#windowRef.sessionStorage ?? null;
+      if (storage !== null) {
+        if (campaignId !== null) {
+          storage.setItem(WorldsApp.#CampaignPinning.StorageKey, campaignId);
+        } else {
+          storage.removeItem(WorldsApp.#CampaignPinning.StorageKey);
+        }
+      }
+    } catch {}
+    try {
+      const locationRef = this.#windowRef.location ?? null;
+      const historyRef = this.#windowRef.history ?? null;
+      if (locationRef !== null && historyRef !== null && typeof historyRef.replaceState === WorldsApp.#ValueType.Function) {
+        const params = new URLSearchParams(
+          typeof locationRef.search === WorldsApp.#ValueType.String ? locationRef.search : WorldsApp.#EmptyText,
+        );
+        if (campaignId !== null) {
+          params.set(WorldsApp.#CampaignPinning.QueryParam, campaignId);
+        } else {
+          params.delete(WorldsApp.#CampaignPinning.QueryParam);
+        }
+        const queryText = params.toString();
+        const pathname = typeof locationRef.pathname === WorldsApp.#ValueType.String
+          ? locationRef.pathname
+          : WorldsApp.#EmptyText;
+        const hashText = typeof locationRef.hash === WorldsApp.#ValueType.String
+          ? locationRef.hash
+          : WorldsApp.#EmptyText;
+        const nextUrl = `${pathname}${queryText ? `${WorldsApp.#CampaignPinning.QueryPrefix}${queryText}` : WorldsApp.#EmptyText}${hashText}`;
+        historyRef.replaceState(historyRef.state ?? null, WorldsApp.#EmptyText, nextUrl);
+      }
+    } catch {}
   }
 
   /**

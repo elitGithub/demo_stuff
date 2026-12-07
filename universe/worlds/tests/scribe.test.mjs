@@ -6499,7 +6499,7 @@ const BudgetSuite = Object.freeze({
   FactCategory: 'belonging',
   OutsideCite: 999,
   WiredServices: Object.freeze(['ScribeService', 'PedantService']),
-  NarratorShapeLine: 'with nothing outside the tags:',
+  NarratorShapeLine: '6. Output: Write ONLY the in-scene prose directly',
   KeptTag: 'KEPTROW',
   DiscardedTag: 'DISCARDEDROW',
   Garbage: 'I cannot process this without more context.',

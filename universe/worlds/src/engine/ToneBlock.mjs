@@ -4,7 +4,7 @@ import { TagBlock } from './TagBlock.mjs';
 export class ToneBlock {
   static Settings = Object.freeze({
     BlockTag: 'tone_and_style',
-    FixedLine: 'The campaign tone governs how this scene style is written.',
+    FixedLine: "The campaign premise and tone govern how this scene style plays out—match the world's declared norms, stakes, and mood (gritty where the world is dark; relaxed and matter-of-fact where it is casual).",
     Label: Object.freeze({
       Tone: 'Campaign tone',
       SceneStyle: 'Scene style',

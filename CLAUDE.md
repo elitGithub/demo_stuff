@@ -29,7 +29,7 @@ Every subagent, implementer and reviewer alike, uses the smallest model that kee
 2. **Design document** at `<demo>/docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`, checked by a fresh reviewer reading as a builder, then approved by the operator.
 3. **Plan** at `<demo>/docs/superpowers/plans/YYYY-MM-DD-<topic>.md`: exact files, signatures, values and the tests that try to break each task. Approved by the operator.
 4. **Execution loop, one task at a time:**
-   - an implementer subagent builds the task; every brief is self-reviewed before dispatch (clear, unambiguous, existing features mapped, review attack list and test code-law checklist included up front); implementers do not run mutant checks (reviewers keep them);
+   - an implementer subagent builds the task; every brief is self-reviewed before dispatch (clear, unambiguous, existing features mapped, review attack list and test code-law checklist included up front); before reporting back, the implementer inspects its own `git diff` line by line and eliminates every code-law hit (including matching `@param`/`@return`/`@throws` on every touched function signature, zero unused symbols/constants, braces always, no magic strings/numbers, no single-letter or `_` names, no single-caller private helpers); the orchestrator runs a second diff check so zero code-law hits reach the reviewer; implementers do not run mutant checks (reviewers keep them);
    - an adversarial reviewer attacks it with the directive "Assume this code has defects and try to prove it. A finding counts only with an input that reproduces it; if you cannot break something, say so.";
    - the orchestrating assistant checks the reviewer's claims against the code, one focused check per claim, and never writes implementation code itself;
    - the hand-off to the operator opens with "Commit-ready." or "NOT commit-ready: <what is missing>";
@@ -37,6 +37,7 @@ Every subagent, implementer and reviewer alike, uses the smallest model that kee
    - the operator reviews and commits; only then is the next task proposed. No back-to-back dispatch, no skipping ahead.
 5. Briefs, reports, ledgers and review packages for this loop live outside the repository, under `~/.claude/projects/-var-www-demo-stuff/sdd-snapshots/<plan>/`, never under a demo's `.superpowers/`.
 6. Questions and fork answers are not go signals. A directive names the what, never approves the how: present the design before the first edit.
+7. **Ledger and SDD trail law:** Any demo with ledgers (such as `docs/MAJOR-TASKS-LEDGER.md` or `docs/RP-TUNING-LEDGER.md`), specs, or plans must keep them in sync with reality. Every completed task/wave, spec amendment, or operator brainstorm/backlog ruling is written to the relevant ledger(s) and docs before hand-off — never left only in chat.
 
 ## Code laws
 

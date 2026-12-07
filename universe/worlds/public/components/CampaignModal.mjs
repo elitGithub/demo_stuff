@@ -60,6 +60,8 @@ export class CampaignModal {
     ScribeIntervalInput: 'campaign-scribe-interval-input',
     PlayerSelect: 'campaign-player-select',
     BuilderButton: 'campaign-open-builder-btn',
+    ResetRulesButton: 'campaign-reset-rules-btn',
+    ResetStylesButton: 'campaign-reset-styles-btn',
     RuleGroupPrefix: 'campaign-rule-group-',
     RuleEnabledPrefix: 'campaign-rule-enabled-',
     RuleTextPrefix: 'campaign-rule-text-',
@@ -93,6 +95,7 @@ export class CampaignModal {
     FieldHint: 'field-hint',
     SectionTitle: 'section-title',
     ProtocolSection: 'protocol-section',
+    ProtocolSectionHeader: 'protocol-section-header',
     CheckboxRow: 'checkbox-row',
     TagPill: 'tag-pill',
     PresetRow: 'preset-chip-row',
@@ -102,6 +105,7 @@ export class CampaignModal {
     ButtonPrimaryLoading: 'btn btn-primary is-loading',
     ButtonSecondary: 'btn btn-secondary',
     ButtonSecondaryCompact: 'btn btn-secondary btn-compact',
+    ButtonSecondaryCompactLoading: 'btn btn-secondary btn-compact is-loading',
     ButtonGhostCompact: 'btn btn-ghost btn-compact',
     ButtonDanger: 'btn is-danger',
   });
@@ -139,6 +143,11 @@ export class CampaignModal {
     SceneStylesHeading: 'Scene styles',
     SceneStylesLoading: 'Loading scene styles...',
     SceneStylesLoadFailed: 'Scene styles could not be loaded: ',
+    ResetRules: 'Reset rules to defaults',
+    ResetStyles: 'Reset scene styles to defaults',
+    LoadingDefaults: 'Loading defaults...',
+    ResetRulesFailed: 'Could not load default rules: ',
+    ResetStylesFailed: 'Could not load default scene styles: ',
   });
 
   static #Errors = Object.freeze({
@@ -147,6 +156,7 @@ export class CampaignModal {
     Callbacks: 'onSave and onRequestDelete callbacks are required.',
     OpenBuilder: 'onOpenBuilder must be null or a function.',
     LoadProtocol: 'loadProtocol must be a function.',
+    LoadDefaultProtocol: 'loadDefaultProtocol must be null or a function.',
     RuleTextEmpty: 'Rule text cannot be empty. Switch the rule off instead.',
     TitleRequired: 'Title is required.',
     PublicOddsInvalid: 'Public encounter odds must be a non-negative integer.',
@@ -162,7 +172,39 @@ export class CampaignModal {
   static #ScrollSelector = '.modal-card';
   static #Empty = '';
   static #MinOdds = 0;
+  static #ZeroLength = 0;
   static #DecimalRadix = 10;
+  static #StateKey = Object.freeze({
+    ResettingRules: 'resettingRules',
+    ResetRulesError: 'resetRulesError',
+    ResettingStyles: 'resettingStyles',
+    ResetStylesError: 'resetStylesError',
+  });
+  static #Role = Object.freeze({
+    Alert: 'alert',
+  });
+  static #Attr = Object.freeze({
+    Role: 'role',
+  });
+  static #Tag = Object.freeze({
+    Div: 'div',
+    HeadingThree: 'h3',
+    Button: 'button',
+  });
+  static #ButtonType = Object.freeze({
+    Button: 'button',
+  });
+  static #Event = Object.freeze({
+    Click: 'click',
+    Keydown: 'keydown',
+  });
+  static #Key = Object.freeze({
+    Escape: 'Escape',
+  });
+  static #ValueType = Object.freeze({
+    Function: 'function',
+    String: 'string',
+  });
   static #NumberInput = Object.freeze({
     Tag: 'input',
     Type: 'number',
@@ -205,13 +247,16 @@ export class CampaignModal {
   }
 
   /**
-   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>}} options
+   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>, loadDefaultProtocol?: (() => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>) | null}} options
    * @returns {void}
    * @throws {TypeError}
    */
-  open({ campaign = null, settings = null, characters = [], loadProtocol } = {}) {
-    if (typeof loadProtocol !== 'function') {
+  open({ campaign = null, settings = null, characters = [], loadProtocol, loadDefaultProtocol = null } = {}) {
+    if (typeof loadProtocol !== CampaignModal.#ValueType.Function) {
       throw new TypeError(CampaignModal.#Errors.LoadProtocol);
+    }
+    if (loadDefaultProtocol !== null && typeof loadDefaultProtocol !== CampaignModal.#ValueType.Function) {
+      throw new TypeError(CampaignModal.#Errors.LoadDefaultProtocol);
     }
     this.close();
     const isEdit = campaign !== null && typeof campaign === 'object';
@@ -253,23 +298,29 @@ export class CampaignModal {
       },
       protocolPhase: CampaignModal.#ProtocolPhase.Loading,
       protocolError: '',
+      loadDefaultProtocol,
+      loadedRulesById: new Map(),
       groups: [],
       styleEntries: [],
       openGroups: new Set(),
       ruleErrors: new Set(),
       busy: false,
+      resettingRules: false,
+      resetRulesError: CampaignModal.#Empty,
+      resettingStyles: false,
+      resetStylesError: CampaignModal.#Empty,
       errorMessage: '',
     };
     const state = this.#state;
 
-    if (this.#documentRef !== null && typeof this.#documentRef.addEventListener === 'function') {
+    if (this.#documentRef !== null && typeof this.#documentRef.addEventListener === CampaignModal.#ValueType.Function) {
       this.#keyHandler = (event) => {
-        if (event.key === 'Escape' && this.#state !== null && !this.#state.busy) {
+        if (event.key === CampaignModal.#Key.Escape && this.#state !== null && !this.#isBusy(this.#state)) {
           event.preventDefault();
           this.close();
         }
       };
-      this.#documentRef.addEventListener('keydown', this.#keyHandler);
+      this.#documentRef.addEventListener(CampaignModal.#Event.Keydown, this.#keyHandler);
     }
 
     this.#render({ initialFocus: true });
@@ -281,10 +332,19 @@ export class CampaignModal {
         if (this.#state !== state) {
           return;
         }
+        state.loadedRulesById = new Map();
         state.groups = protocol.groups.map((group) => ({
           key: group.key,
           label: group.label,
-          entries: group.rules.map((rule) => ({ rule, enabled: rule.enabled, text: rule.text })),
+          entries: group.rules.map((rule) => {
+            state.loadedRulesById.set(rule.ruleId, rule);
+            return {
+              rule,
+              enabled: rule.enabled,
+              text: rule.text,
+              isNewFromDefaults: false,
+            };
+          }),
         }));
         state.styleEntries = SceneStyleOptions.map((option) => ({
           option,
@@ -340,6 +400,14 @@ export class CampaignModal {
   }
 
   /**
+   * @param {object} state
+   * @returns {boolean}
+   */
+  #isBusy(state) {
+    return state.busy || state.resettingRules || state.resettingStyles;
+  }
+
+  /**
    * @param {{initialFocus?: boolean}} [options]
    * @returns {void}
    */
@@ -349,7 +417,11 @@ export class CampaignModal {
     }
 
     const state = this.#state;
+    const isBusy = this.#isBusy(state);
     const isEdit = state.campaign !== null;
+    const canResetProtocol = isEdit
+      && state.protocolPhase === CampaignModal.#ProtocolPhase.Loaded
+      && typeof state.loadDefaultProtocol === CampaignModal.#ValueType.Function;
     const isSolo = state.values.campaignType === CampaignModal.#CampaignType.Solo;
     const timeRollReady = isEdit || state.protocolPhase === CampaignModal.#ProtocolPhase.Loaded;
     const timeRollLoading = !isEdit && state.protocolPhase === CampaignModal.#ProtocolPhase.Loading;
@@ -357,7 +429,7 @@ export class CampaignModal {
     const backdrop = this.#documentRef.createElement('div');
     backdrop.className = CampaignModal.#Css.Backdrop;
     backdrop.addEventListener('click', (event) => {
-      if (event.target === backdrop && !state.busy) {
+      if (event.target === backdrop && !this.#isBusy(state)) {
         this.close();
       }
     });
@@ -386,9 +458,9 @@ export class CampaignModal {
       builderButton.type = 'button';
       builderButton.className = CampaignModal.#Css.ButtonSecondaryCompact;
       builderButton.textContent = CampaignModal.#Text.OpenBuilder;
-      builderButton.disabled = state.busy;
+      builderButton.disabled = isBusy;
       builderButton.addEventListener('click', () => {
-        if (!state.busy) {
+        if (!this.#isBusy(state)) {
           this.close();
           this.#onOpenBuilder();
         }
@@ -400,9 +472,9 @@ export class CampaignModal {
     closeButton.type = 'button';
     closeButton.className = CampaignModal.#Css.ButtonGhostCompact;
     closeButton.textContent = CampaignModal.#Text.Close;
-    closeButton.disabled = state.busy;
+    closeButton.disabled = isBusy;
     closeButton.addEventListener('click', () => {
-      if (!state.busy) {
+      if (!this.#isBusy(state)) {
         this.close();
       }
     });
@@ -430,7 +502,7 @@ export class CampaignModal {
       const typeSelect = this.#documentRef.createElement('select');
       typeSelect.id = CampaignModal.#Ids.TypeSelect;
       typeSelect.className = CampaignModal.#Css.FieldControl;
-      typeSelect.disabled = state.busy;
+      typeSelect.disabled = isBusy;
       for (const optionDef of CampaignModal.#CampaignTypeOptions) {
         const optionEl = this.#documentRef.createElement('option');
         optionEl.value = optionDef.value;
@@ -455,7 +527,7 @@ export class CampaignModal {
     titleInput.required = true;
     titleInput.setAttribute('aria-required', 'true');
     titleInput.value = state.values.title;
-    titleInput.disabled = state.busy;
+    titleInput.disabled = isBusy;
     titleInput.placeholder = CampaignModal.#Text.TitlePlaceholder;
     titleInput.addEventListener('input', () => {
       state.values.title = titleInput.value;
@@ -467,7 +539,7 @@ export class CampaignModal {
     premiseInput.className = CampaignModal.#Css.FieldControl;
     premiseInput.rows = CampaignModal.#Defaults.TitleRows;
     premiseInput.value = state.values.premise;
-    premiseInput.disabled = state.busy;
+    premiseInput.disabled = isBusy;
     premiseInput.placeholder = CampaignModal.#Text.PremisePlaceholder;
     premiseInput.addEventListener('input', () => {
       state.values.premise = premiseInput.value;
@@ -479,7 +551,7 @@ export class CampaignModal {
     styleInput.className = CampaignModal.#Css.FieldControl;
     styleInput.rows = CampaignModal.#Defaults.StyleRows;
     styleInput.value = state.values.styleNotes;
-    styleInput.disabled = state.busy;
+    styleInput.disabled = isBusy;
     styleInput.placeholder = CampaignModal.#Text.StylePlaceholder;
     styleInput.addEventListener('input', () => {
       state.values.styleNotes = styleInput.value;
@@ -492,7 +564,7 @@ export class CampaignModal {
     forcedInput.className = CampaignModal.#Css.FieldControl;
     forcedInput.maxLength = CampaignModal.#Defaults.MaxForcedRelationLength;
     forcedInput.value = state.values.forcedRelation;
-    forcedInput.disabled = state.busy;
+    forcedInput.disabled = isBusy;
     forcedInput.placeholder = CampaignModal.#Text.ForcedRelationPlaceholder;
     forcedInput.addEventListener('input', () => {
       state.values.forcedRelation = forcedInput.value;
@@ -511,7 +583,7 @@ export class CampaignModal {
         ? CampaignModal.#Css.PresetChipActive
         : CampaignModal.#Css.PresetChip;
       presetBtn.textContent = presetText;
-      presetBtn.disabled = state.busy;
+      presetBtn.disabled = isBusy;
       presetBtn.addEventListener('click', () => {
         state.values.forcedRelation = presetText;
         this.#renderKeepingFocus({ returnFocusId: presetBtn.id });
@@ -523,7 +595,7 @@ export class CampaignModal {
     clearPresetBtn.type = 'button';
     clearPresetBtn.className = CampaignModal.#Css.PresetChip;
     clearPresetBtn.textContent = CampaignModal.#Text.Clear;
-    clearPresetBtn.disabled = state.busy;
+    clearPresetBtn.disabled = isBusy;
     clearPresetBtn.addEventListener('click', () => {
       state.values.forcedRelation = '';
       this.#renderKeepingFocus({ returnFocusId: CampaignModal.#Ids.ForcedRelationInput });
@@ -540,7 +612,7 @@ export class CampaignModal {
       this.#createNumberInput({
         id: CampaignModal.#Ids.PublicOddsInput,
         value: state.values.encounterPublicOdds,
-        disabled: state.busy,
+        disabled: isBusy,
         onInput: (nextValue) => {
           state.values.encounterPublicOdds = nextValue;
         },
@@ -552,7 +624,7 @@ export class CampaignModal {
       this.#createNumberInput({
         id: CampaignModal.#Ids.PrivateOddsInput,
         value: state.values.encounterPrivateOdds,
-        disabled: state.busy,
+        disabled: isBusy,
         onInput: (nextValue) => {
           state.values.encounterPrivateOdds = nextValue;
         },
@@ -562,7 +634,7 @@ export class CampaignModal {
     const timeRollOddsInput = this.#createNumberInput({
       id: CampaignModal.#Ids.TimeRollOddsInput,
       value: state.values.timeRollOdds,
-      disabled: state.busy || !timeRollReady,
+      disabled: isBusy || !timeRollReady,
       onInput: (nextValue) => {
         state.values.timeRollOdds = nextValue;
       },
@@ -578,7 +650,7 @@ export class CampaignModal {
         this.#createNumberInput({
           id: CampaignModal.#Ids.ScribeIntervalInput,
           value: state.values.scribeInterval,
-          disabled: state.busy,
+          disabled: isBusy,
           onInput: (nextValue) => {
             state.values.scribeInterval = nextValue;
           },
@@ -592,7 +664,7 @@ export class CampaignModal {
       const playerSelect = this.#documentRef.createElement('select');
       playerSelect.id = CampaignModal.#Ids.PlayerSelect;
       playerSelect.className = CampaignModal.#Css.FieldControl;
-      playerSelect.disabled = state.busy;
+      playerSelect.disabled = isBusy;
 
       const noneOption = this.#documentRef.createElement('option');
       noneOption.value = '';
@@ -616,6 +688,63 @@ export class CampaignModal {
       headingText: CampaignModal.#Text.RulesHeading,
       loadingText: CampaignModal.#Text.RulesLoading,
       failedText: CampaignModal.#Text.RulesLoadFailed,
+      headerAction: canResetProtocol
+        ? this.#createResetButton({
+          id: CampaignModal.#Ids.ResetRulesButton,
+          label: CampaignModal.#Text.ResetRules,
+          loading: state.resettingRules,
+          disabled: isBusy,
+          onClick: () => {
+            void this.#runProtocolReset(state, {
+              flagKey: CampaignModal.#StateKey.ResettingRules,
+              errorKey: CampaignModal.#StateKey.ResetRulesError,
+              returnFocusId: CampaignModal.#Ids.ResetRulesButton,
+              onLoaded: (defaults) => {
+                const previousGroups = state.groups;
+                const defaultRuleIds = new Set();
+                const nextGroups = defaults.groups.map((group) => ({
+                  key: group.key,
+                  label: group.label,
+                  entries: group.rules.map((defaultRule) => {
+                    defaultRuleIds.add(defaultRule.ruleId);
+                    const persistedRule = state.loadedRulesById.get(defaultRule.ruleId) ?? null;
+                    return {
+                      rule: persistedRule ?? defaultRule,
+                      enabled: defaultRule.enabled,
+                      text: defaultRule.text,
+                      isNewFromDefaults: persistedRule === null,
+                    };
+                  }),
+                }));
+                for (const previousGroup of previousGroups) {
+                  for (const entry of previousGroup.entries) {
+                    if (state.loadedRulesById.has(entry.rule.ruleId) && !defaultRuleIds.has(entry.rule.ruleId)) {
+                      const targetGroup = nextGroups.find((group) => group.key === previousGroup.key) ?? null;
+                      if (targetGroup !== null) {
+                        targetGroup.entries.push(entry);
+                      } else {
+                        nextGroups.push({
+                          key: previousGroup.key,
+                          label: previousGroup.label,
+                          entries: [entry],
+                        });
+                      }
+                    }
+                  }
+                }
+                state.ruleErrors.clear();
+                if (state.errorMessage === CampaignModal.#Errors.RuleTextEmpty) {
+                  state.errorMessage = CampaignModal.#Empty;
+                }
+                state.groups = nextGroups;
+              },
+            });
+          },
+        })
+        : null,
+      resetErrorText: state.resetRulesError.length > CampaignModal.#ZeroLength
+        ? `${CampaignModal.#Text.ResetRulesFailed}${state.resetRulesError}`
+        : CampaignModal.#Empty,
       appendLoaded: (section) => {
         for (const [groupIndex, group] of state.groups.entries()) {
           const groupSection = CollapsibleSection.build({
@@ -636,7 +765,7 @@ export class CampaignModal {
             enabledBox.id = `${CampaignModal.#Ids.RuleEnabledPrefix}${ruleId}`;
             enabledBox.type = 'checkbox';
             enabledBox.checked = entry.enabled;
-            enabledBox.disabled = state.busy;
+            enabledBox.disabled = isBusy;
             enabledBox.addEventListener('change', () => {
               entry.enabled = enabledBox.checked;
             });
@@ -651,7 +780,7 @@ export class CampaignModal {
               textInput.className = CampaignModal.#Css.FieldControl;
               textInput.rows = CampaignModal.#Defaults.RuleTextRows;
               textInput.value = entry.text;
-              textInput.disabled = state.busy;
+              textInput.disabled = isBusy;
               textInput.required = true;
               textInput.setAttribute(CampaignModal.#Aria.Required, CampaignModal.#Aria.True);
               textInput.setAttribute(CampaignModal.#Aria.Label, `${CampaignModal.#Text.RuleTextAriaPrefix}${entry.rule.title}`);
@@ -681,6 +810,32 @@ export class CampaignModal {
         headingText: CampaignModal.#Text.SceneStylesHeading,
         loadingText: CampaignModal.#Text.SceneStylesLoading,
         failedText: CampaignModal.#Text.SceneStylesLoadFailed,
+        headerAction: canResetProtocol
+          ? this.#createResetButton({
+            id: CampaignModal.#Ids.ResetStylesButton,
+            label: CampaignModal.#Text.ResetStyles,
+            loading: state.resettingStyles,
+            disabled: isBusy,
+            onClick: () => {
+              void this.#runProtocolReset(state, {
+                flagKey: CampaignModal.#StateKey.ResettingStyles,
+                errorKey: CampaignModal.#StateKey.ResetStylesError,
+                returnFocusId: CampaignModal.#Ids.ResetStylesButton,
+                onLoaded: (defaults) => {
+                  for (const styleEntry of state.styleEntries) {
+                    const nextStyle = defaults.sceneStyles[styleEntry.option.value];
+                    if (typeof nextStyle === CampaignModal.#ValueType.String) {
+                      styleEntry.text = nextStyle;
+                    }
+                  }
+                },
+              });
+            },
+          })
+          : null,
+        resetErrorText: state.resetStylesError.length > CampaignModal.#ZeroLength
+          ? `${CampaignModal.#Text.ResetStylesFailed}${state.resetStylesError}`
+          : CampaignModal.#Empty,
         appendLoaded: (section) => {
           for (const styleEntry of state.styleEntries) {
             const styleTextarea = this.#documentRef.createElement('textarea');
@@ -688,7 +843,7 @@ export class CampaignModal {
             styleTextarea.className = CampaignModal.#Css.FieldControl;
             styleTextarea.rows = CampaignModal.#Defaults.SceneStyleRows;
             styleTextarea.value = styleEntry.text;
-            styleTextarea.disabled = state.busy;
+            styleTextarea.disabled = isBusy;
             styleTextarea.addEventListener('input', () => {
               styleEntry.text = styleTextarea.value;
             });
@@ -714,9 +869,9 @@ export class CampaignModal {
       deleteButton.type = 'button';
       deleteButton.className = CampaignModal.#Css.ButtonDanger;
       deleteButton.textContent = CampaignModal.#Text.Delete;
-      deleteButton.disabled = state.busy;
+      deleteButton.disabled = isBusy;
       deleteButton.addEventListener('click', () => {
-        if (!state.busy && state.campaign !== null) {
+        if (!this.#isBusy(state) && state.campaign !== null) {
           const targetCampaign = state.campaign;
           this.close();
           this.#onRequestDelete(targetCampaign);
@@ -732,9 +887,9 @@ export class CampaignModal {
     cancelButton.type = 'button';
     cancelButton.className = CampaignModal.#Css.ButtonSecondary;
     cancelButton.textContent = CampaignModal.#Text.Cancel;
-    cancelButton.disabled = state.busy;
+    cancelButton.disabled = isBusy;
     cancelButton.addEventListener('click', () => {
-      if (!state.busy) {
+      if (!this.#isBusy(state)) {
         this.close();
       }
     });
@@ -743,14 +898,14 @@ export class CampaignModal {
     saveButton.type = 'submit';
     saveButton.className = state.busy ? CampaignModal.#Css.ButtonPrimaryLoading : CampaignModal.#Css.ButtonPrimary;
     saveButton.textContent = state.busy ? CampaignModal.#Text.Saving : CampaignModal.#Text.Save;
-    saveButton.disabled = state.busy;
+    saveButton.disabled = isBusy;
 
     rightActions.append(cancelButton, saveButton);
     footer.append(rightActions);
 
     card.addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (state.busy) {
+      if (this.#isBusy(state)) {
         return;
       }
 
@@ -878,6 +1033,14 @@ export class CampaignModal {
           for (const group of state.groups) {
             for (const entry of group.entries) {
               const trimmedText = entry.text.trim();
+              if (entry.isNewFromDefaults === true) {
+                changedRules.push({
+                  ruleId: entry.rule.ruleId,
+                  enabled: entry.enabled,
+                  text: trimmedText,
+                });
+                continue;
+              }
               const enabledChanged = entry.enabled !== entry.rule.enabled;
               const textChanged = trimmedText !== entry.rule.text;
               if (enabledChanged || textChanged) {
@@ -920,26 +1083,98 @@ export class CampaignModal {
     backdrop.append(card);
     this.#modalRoot.replaceChildren(backdrop);
 
-    if (initialFocus && !state.busy && typeof titleInput.focus === 'function') {
+    if (initialFocus && !isBusy && typeof titleInput.focus === CampaignModal.#ValueType.Function) {
       titleInput.focus();
     }
   }
 
   /**
-   * @param {object} state
-   * @param {{headingText: string, loadingText: string, failedText: string, appendLoaded: (section: HTMLElement) => void}} options
+   * @param {{id: string, label: string, loading: boolean, disabled: boolean, onClick: () => void}} options
    * @returns {HTMLElement}
    */
-  #createProtocolSection(state, { headingText, loadingText, failedText, appendLoaded }) {
-    const section = this.#documentRef.createElement('div');
+  #createResetButton({ id, label, loading, disabled, onClick }) {
+    const button = this.#documentRef.createElement(CampaignModal.#Tag.Button);
+    button.id = id;
+    button.type = CampaignModal.#ButtonType.Button;
+    button.className = loading
+      ? CampaignModal.#Css.ButtonSecondaryCompactLoading
+      : CampaignModal.#Css.ButtonSecondaryCompact;
+    button.textContent = loading ? CampaignModal.#Text.LoadingDefaults : label;
+    button.disabled = disabled;
+    button.addEventListener(CampaignModal.#Event.Click, () => {
+      onClick();
+    });
+    return button;
+  }
+
+  /**
+   * @param {object} state
+   * @param {{flagKey: string, errorKey: string, returnFocusId: string, onLoaded: (defaults: object) => void}} options
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #runProtocolReset(state, { flagKey, errorKey, returnFocusId, onLoaded }) {
+    if (this.#isBusy(state) || typeof state.loadDefaultProtocol !== CampaignModal.#ValueType.Function) {
+      return;
+    }
+    state[flagKey] = true;
+    state[errorKey] = CampaignModal.#Empty;
+    this.#renderKeepingFocus({ returnFocusId });
+    try {
+      const defaults = await state.loadDefaultProtocol();
+      if (this.#state !== state) {
+        return;
+      }
+      onLoaded(defaults);
+    } catch (resetError) {
+      if (this.#state !== state) {
+        return;
+      }
+      state[errorKey] = ErrorText.of(resetError);
+    } finally {
+      if (this.#state === state) {
+        state[flagKey] = false;
+        this.#renderKeepingFocus({ returnFocusId });
+      }
+    }
+  }
+
+  /**
+   * @param {object} state
+   * @param {{headingText: string, loadingText: string, failedText: string, headerAction?: HTMLElement | null, resetErrorText?: string, appendLoaded: (section: HTMLElement) => void}} options
+   * @returns {HTMLElement}
+   */
+  #createProtocolSection(state, {
+    headingText,
+    loadingText,
+    failedText,
+    headerAction = null,
+    resetErrorText = CampaignModal.#Empty,
+    appendLoaded,
+  }) {
+    const section = this.#documentRef.createElement(CampaignModal.#Tag.Div);
     section.className = CampaignModal.#Css.ProtocolSection;
 
-    const heading = this.#documentRef.createElement('h3');
+    const sectionHeader = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+    sectionHeader.className = CampaignModal.#Css.ProtocolSectionHeader;
+
+    const heading = this.#documentRef.createElement(CampaignModal.#Tag.HeadingThree);
     heading.className = CampaignModal.#Css.SectionTitle;
     heading.textContent = headingText;
-    section.append(heading);
+    sectionHeader.append(heading);
+    if (headerAction !== null) {
+      sectionHeader.append(headerAction);
+    }
+    section.append(sectionHeader);
 
     if (state.protocolPhase === CampaignModal.#ProtocolPhase.Loaded) {
+      if (resetErrorText.length > CampaignModal.#ZeroLength) {
+        const resetAlert = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+        resetAlert.className = CampaignModal.#Css.AlertDanger;
+        resetAlert.setAttribute(CampaignModal.#Attr.Role, CampaignModal.#Role.Alert);
+        resetAlert.textContent = resetErrorText;
+        section.append(resetAlert);
+      }
       appendLoaded(section);
       return section;
     }

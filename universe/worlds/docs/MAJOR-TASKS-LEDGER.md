@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-05 (HEAD `2565222`)
+Last updated: 2026-12-07 (Wave 3 Task 6 + Backlog Reconciliation)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -18,151 +18,93 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | `@` Lines in the Player's Message (ordered beats, away-character beats, duplicate-name guard, composer preview) | `docs/superpowers/specs/2026-12-01-at-lines-design.md`, `docs/superpowers/plans/2026-12-02-at-lines.md` | Done (Tasks 1–4) | `af34144` |
 | Major Task #1: Character Brain (card lorebook, brain round started by hand with review, pending-approval notice, Director wants and intimate preferences) | `docs/superpowers/specs/2026-11-28-character-brain-design.md`, `docs/superpowers/plans/2026-11-28-character-brain.md` | Done (Tasks 1–14) | `2565222` |
 | Request Messages in the Model Reply Log | `docs/superpowers/specs/2026-12-03-request-log-design.md`, `docs/superpowers/plans/2026-12-03-request-log.md` | Done (Task 1) | `65b9e05` |
+| Story Drive Stage 1 (rules protocol, per-campaign tone, player overrules) | `docs/superpowers/specs/2026-12-05-story-drive-design.md` | Done | `f04f685` |
+| Story Drive Stage 2 (8-step clock, time rolls, odds UI) | `docs/superpowers/specs/2026-12-05-story-drive-design.md` | Done | `0b15a54` |
+| Zeta Plot Importer CLI (Major Task #3, part 1) | `scripts/import-zeta-plot.mjs` | Done | `0b15a54` |
+| RP Tuning Wave 1 (per-slot `temperature`/`min_p`, Ensemble Narrator history isolation, Director ambience/dialogue guard) | `docs/RP-TUNING-LEDGER.md` | Done | `9f07262` |
+| RP Tuning Wave 2 (Solo book prose & Ensemble cast isolation, Ensemble `@Name:` walk-on splitting + separate beat cards, per-campaign model/sampling settings + global default editor, contrast/typography) | `docs/RP-TUNING-LEDGER.md` | Done | `0c3ea29` |
+| Pedant & Scribe Hygiene (deterministic Pedant guards, Scribe anti-bloat, bulk Dismiss All; covers Major Task #2 part 3) | `docs/superpowers/specs/2026-12-07-pedant-scribe-hygiene-design.md` | Done | `f14cf10` |
+| RP Tuning Wave 3 (lean positive rules, unclamped `SceneStyle`, State & Intent Director without `length` clamp, tagless Narrator, native multi-turn `CharacterBrain` history + few-shot voice priming, Edit Campaign reset buttons, per-tab campaign pinning) | `docs/RP-TUNING-LEDGER.md` | Done (Task 6) | — |
 
 ---
 
 ## Upcoming Major Tasks
 
-### Narrator Dialogue & Multi-Turn Chat History (remainder)
+### RP #4 Secret Isolation & RP Tuning Wave 4 (`RP #4` -> `RP #16`)
 
-- **Reference:** `docs/superpowers/specs/2026-12-03-narrator-dialogue-design.md`, `docs/superpowers/plans/2026-12-03-narrator-dialogue.md`
-- **Status:** Tasks 1–2 built (last `65b9e05`). Task 3 (Narrator length word and tag-only line strip, spec Decisions 5 and 8) not built.
-
----
-
-### Story Drive (absorbs Role-Play Rules from Zeta Lorebooks)
-
-- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (approved 2026-12-05), which absorbs
-  `docs/superpowers/specs/2026-11-30-roleplay-rules-design.md`.
-- **Status:** Designed and approved 2026-12-05 after the Unchained Princess play-test ("didn't drive the story
-  forward enough"). Built in five stages, one plan each: (1) rules protocol and tone, (2) clock, (3) scene facts,
-  busy level and the encounter table with the gate, (4) NPC personality and Ensemble NPC records, (5) hooks. Plan 1
-  being written.
-- **Goal:** The story pushes forward from what is in the scene (NPCs with a saved personality), rolled encounters
-  keyed to the scene, and the campaign's hooks; the Narrator expands on the player's line; time, scene facts and
-  personalities stay true; each campaign's tone sits with its own scene style texts.
+- **Reference:** `docs/superpowers/specs/2026-12-07-rp4-secret-isolation-design.md`, `docs/RP-TUNING-LEDGER.md` (`#4` and `#16` locked decisions)
+- **Status:** `RP #4` scheduled first (brainstorm complete & spec drafted 2026-12-07: `secretPremise`, `<glossary>` in `CharacterBrain`, Solo `<player>` privacy split, hidden `CardFiling` `features`, generator + Zeta importer support). Wave 4 (`#16`, including Narrator Dialogue Decision 8 stray tag-only line strip and optional Prose Sample overriding Story Drive Decision 9) follows right after `RP #4`.
+- **Goal:** Lock down secret/world-knowledge boundaries for clean-slate campaign imports, then squeeze the maximum RP quality out of prompts and sampling (Reply Length / POV / Tense / optional Prose Sample, OpenRouter reasoning suppression, gentle `frequencyPenalty` / `presencePenalty`, stray tag-only line strip) before moving to world-state and major features.
 
 ---
 
-### Campaign Builder as a Dedicated Screen
+### Story Drive — Stages 3–5 (World State, NPC Personalities & Hooks)
 
-- **Reference:** `public/components/CampaignBuilderModal.mjs`
-- **Status:** Queued by the operator 2026-12-05 (not brainstormed/specified yet). The operator wants to get to it.
-- **Goal:** Replace the Campaign Builder popup with its own screen.
-- **Operator notes:**
-  - Step 3 (Main Cast), "Lorebook entries" list: each entry's Remove button sits right after its text, so the
-    buttons land at a different spot on every line. Entries must line up: text in one column, Remove buttons in one
-    column (as the Speech examples rows already do).
+- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (approved 2026-12-05; Decision 9 amended 2026-12-07 for optional Prose Sample)
+- **Status:** Stages 1–2 done (`f04f685`, `0b15a54`). Stages 3–5 remain:
+  - **Stage 3:** Scene facts, busy level, setting, encounter table, and the gate.
+  - **Stage 4 (`RP #7`):** NPC personality (`manner`/`wants`/`limit`) and persistent Ensemble `encounter_npcs` records.
+  - **Stage 5:** Campaign hooks (saved, editable, sent to Director only).
+- **Goal:** Push the story forward from persistent NPC personalities, scene-keyed rolled encounters, and campaign hooks while keeping scene facts and personalities true.
 
 ---
 
-### Encounter Regions
+### Unified Speaker Cards Across Solo & Ensemble (Avatar-Ready)
 
-- **Reference:** `src/store/EncounterConfig.mjs`, `src/engine/EncounterRoller.mjs`, `campaigns.encounter_config_json`
-  (`src/store/SchemaUpgrades.mjs:49-50`), Campaign Builder step 4 (World & Encounters)
+- **Reference:** `src/engine/NarratorBeatSplitter.mjs`, `public/components/ChatView.mjs` (`.beat-card`), Story Drive Stage 4 (`encounter_npcs`)
+- **Status:** Ruled 2026-12-07 (not yet specified/planned). Ensemble `@Name:` walk-on beat cards shipped in Wave 2 (`1f060d2`).
+- **Goal:** Unify Solo and Ensemble onto one beat-card engine: enable `@Name:` / `@:` speaker splitting and `.beat-card` rendering in Solo too (treating Solo as Narrator + all-walk-on `encounter_npcs`), and link walk-on/NPC beats to `encounter_npcs` IDs once Story Drive Stage 4 ships so every speaker card can carry a portrait avatar and scene-generation image later.
+
+---
+
+### Walk-On Promotion Wizard
+
+- **Reference:** Story Drive Stage 4 (`encounter_npcs`), `CharacterCard`
+- **Status:** Queued, gated on **Story Drive Stage 4** (ruled 2026-12-07). *Major Task #3 part 1 (Zeta Plot Importer CLI) shipped (`0b15a54`); part 2 (AI-Assisted Plot Builder Wizard) closed as delivered by the 5-step Campaign Builder Wizard (`8d7577e`).*
+- **Goal:** Promote recurring `encounter_npcs` records into full cast `CharacterCard` members with AI-drafted cards seeded from the NPC record and turns where they appeared.
+
+---
+
+### World Lorebook (Merges Organizations/Factions Pages & Keyword Lorebooks)
+
+- **Reference:** Per-campaign Glossary (Major Task #0), `CampaignBuilderModal.mjs` step 4
+- **Status:** Ruled 2026-12-07 (merged *Organizations and Factions Pages* + *Major Task #2 part 2 Keyword World Info*; not brainstormed/specified yet).
+- **Goal:** Upgrade the existing `Always` / `On mention` Glossary into a unified World Lorebook with typed entry categories (Organization/Faction, Location, Lore, etc.) and richer structured/multi-paragraph pages (e.g. Adventurer's Guild), while keeping keyword-triggered injection under `RequestBudget`.
+- **Known generator bugs to fix when built (seen 2026-12-05):** Generate Glossary produced an entry for the player character (who already has a card) and wrote literal `"None"` into Aliases.
+
+---
+
+### Encounter Regions & Large Encounter Groups (Remove Cap of 12)
+
+- **Reference:** `src/store/EncounterConfig.mjs`, `src/engine/EncounterRoller.mjs`, `src/engine/Director.mjs`, `docs/encounter_engine.md` section 2
 - **Status:** Queued by the operator 2026-12-05 (not brainstormed/specified yet).
-- **Today:** one encounter config per campaign: a region prompt, a forced relation, group size, and weighted
-  species, genders, age brackets and stances. Encounters roll from that one table wherever the story is.
-- **Goal:** Several regions per campaign, each with its own population and encounter mix. As the story moves, the
-  current region changes and new encounters roll from its table. Operator's examples:
-  - Starting location Havenport town: 70% human, 20% dwarves, 10% elves, so encounters are mostly human.
-  - Frontier town Xamashu: equal split of beastkin, human, elf, half-elf and orc, so a different encounter mix.
-- **Open for the brainstorm:** how the current region is chosen when the story moves.
+- **Encounter Regions:** Several regions per campaign, each with its own population/encounter mix (e.g. Havenport town mostly human vs. frontier town Xamashu equal split); open for brainstorm how the current region changes as the story moves.
+- **Large Encounter Groups (remove arbitrary cap of 12):** No fixed ceiling on group size (e.g. an army of 3,000); roller draws individual slots only for acting/speaking members and passes the rest as a count so the Narrator summarizes the crowd without crashing memory or overflowing context budget. Remove `MaxGroupSize = 12` across `EncounterConfig.mjs`, `CampaignGeneratorService.mjs`, `CampaignBuilderModal.mjs`, and `EncountersTab.mjs` (consolidating the duplicated validation into one shared helper).
 
 ---
 
-### Large Encounter Groups (and Removing the Group Size Cap)
+### Scribe / Pedant / Muse Pipeline & Model Defaults (`RP #18`)
 
-- **Reference:** `src/engine/EncounterRoller.mjs:249-272` (one slot per group member), `src/engine/Director.mjs:611-630`
-  (the solo `ENCOUNTER ROLL` sends every slot; a request too big for the model fails the turn with "Mandatory prompt
-  exceeds context budget"), `docs/encounter_engine.md` section 2 (background crowd as silent scenery, only
-  Director-placed NPCs speak)
-- **Status:** Queued by the operator 2026-12-05 (not brainstormed/specified yet); after Major Task #2. Not to be
-  built before it is designed.
-- **Goal (operator):** group size has no fixed ceiling: an army that arrives can be three thousand soldiers. Not all
-  of them take turns. When a group is large, the Director narrows the turn to a logical area around the player,
-  speaking turns are limited ("Limit speaking turns to up to something and summarize the rest"), and the Narrator
-  says in summary what the rest of the group does.
-- **The cap to remove (ruled 2026-12-05: "the condition shouldn't be in place"):** group size max is held to 12 with
-  no recorded reason (solo campaign design `:289`, built in `4aef901`). It sits in four places:
-  `EncounterConfig.Settings.MaxGroupSize` (`src/store/EncounterConfig.mjs:8`, checks `:121-141`), the generator's
-  clamp (`src/generator/CampaignGeneratorService.mjs:622-632`), and the Builder and Encounters tab
-  (`CampaignBuilderModal.mjs:175`, `:673-674`, `:1305-1326`, `:3491`, `:3507`; `EncountersTab.mjs:12`, `:253-254`,
-  `:889`, `:903`, `:1090-1112`). The field's `max` does not stop typing past it, so the error only shows on save. The
-  two screens hold the same check and messages word for word (reuse law: one shared helper when this is built).
-- **Must be solved by the design, not by a new cap:** the roller builds one record per member in memory before the
-  Director's budget check, so a typo like 100,000,000 would crash the server on every roll until fixed. Today the 12
-  blocks that by accident. With the crowd design, the roller draws individual members only for those who act and
-  passes the rest as a count.
+- **Reference:** `src/openrouter/recommended-models.json`, `src/scribe/ScribeService.mjs`, `src/scribe/PedantService.mjs`, `src/scribe/MuseService.mjs`, `docs/RP-TUNING-LEDGER.md` (`#18`)
+- **Status:** Consolidated 2026-12-07 (supersedes `docs/PROMPTS-TO-CHECK.md` and old Major Task #2 parts 3–4; Pedant deterministic guards shipped in `d533cfb`–`f14cf10`; Major Task #2 part 1 *Editable Prompt Protocol Templates* closed as covered by per-campaign rules/styles + Wave 4).
+- **Goal:**
+  - Remove `nousresearch/hermes-4-405b` from `recommended-models.json` and tune model defaults after playtesting (current strongest RP model tested: `deepseek/deepseek-v4.1-flash-1017`).
+  - Evaluate a dedicated Pedant model slot / multi-model flow (uncensored extractor + strict Stage-2 contradiction verifier / refusal fallback).
+  - Audit `MuseService` prompts/parsers and add the Reply Tuning Project 3 periodic scene-scoped book pass + format-miss reformat retries.
 
 ---
 
-### One Card per Speaker
+### UI & Workspace Overhaul (`RP #14` + `RP #17` + Builder Screen & Draft Sync)
 
-- **Reference:** `docs/superpowers/specs/2026-12-03-narrator-dialogue-design.md` Fork 2 and Non-Goals (separate
-  speaker boxes deferred; NPC and walk-on dialogue is woven into the one Narrator box)
-- **Status:** Queued by the operator 2026-12-05 (not brainstormed/specified yet).
-- **Goal (operator):** every speaker in a turn gets its own card, walk-ons and encounter NPCs included (operator's
-  play-test 2026-12-05: Gorv the slaver's lines sit inside the Narrator's card). Needed for avatars with pictures
-  and image generation later.
-
----
-
-### Organizations and Factions Pages
-
-- **Reference:** Campaign Builder step 4 "World Glossary", the per-campaign Glossary (Major Task #0)
-- **Status:** Queued by the operator 2026-12-05 (not brainstormed/specified yet).
-- **Operator's note:** the World Glossary is unclear and confusing. World organizations and factions matter to the
-  story as much as the rest of the lore, so each needs its own page, as a character has (example: the setting's
-  Adventurer's Guild).
-- **Seen in the operator's screenshot (2026-12-05):** with guidance "Adventurer's Guild" and count 5, Generate
-  Glossary produced an entry for Frost Stormcrown, the player, who already has a card. That entry's Aliases field
-  holds the literal text "None".
-- **Related:** Major Task #2 component 2 (world lorebooks); raise it in that brainstorm. Tavern Scenario Builder
-  (checked 2026-12-05) gets its richness from setup material: a scenario outline with conflict points and hooks, a
-  character note per card, lorebook entries of 2-5 paragraphs.
-
----
-
-### Campaign Builder Draft Sync (SQLite-Backed Drafts)
-
-- **Reference:** `public/components/CampaignBuilderModal.mjs`, `src/sync/WorldSync.mjs`
-- **Status:** Queued (not brainstormed/specified yet).
-- **Goal:** Persist in-progress Campaign Builder drafts in SQLite (bumping `sync_meta.local_change_seq`) instead of browser-only `localStorage` (`worlds_campaign_builder_draft_v1`), so unfinished drafts travel across PCs automatically via Cloudflare R2 sync.
-- **Core components:**
-  1. **SQLite draft storage (`SchemaUpgrades` v3):** Table/store methods to load, save, list, and delete Campaign Builder draft(s), bumping `local_change_seq` on every mutation.
-  2. **HTTP API & client (`Router`, `api.mjs`):** CSRF-protected CRUD endpoints for reading, saving, and clearing the active builder draft(s).
-  3. **Builder migration (`CampaignBuilderModal`):** Replace `localStorage`-only persistence with server-backed draft load/save (with optional one-time import/fallback from any existing `localStorage` draft).
-
----
-
-### Major Task #2 — Prompt Protocol System, Lorebooks & Pipeline Reliability (Includes Reply Tuning Project 3)
-
-- **Reference:** `docs/PROMPTS-TO-CHECK.md`, `docs/superpowers/specs/2026-11-25-reply-tuning-design.md` ("Project split" #3)
-- **Status:** Queued (prompt tuning informed by live playtesting).
-- **Goal:** Make all LLM prompts inspectable/editable without code edits, add on-demand keyword world info, and harden every non-turn LLM pipeline.
-- **Core components:**
-  1. **Editable / Inspectable Prompt Protocol Templates:** UI and storage for viewing, tweaking, and resetting prompt templates across `Director`, `Narrator`, `CharacterBrain`, `Scribe`, `Pedant`, and `Muse` (plus live prompt refinements discovered during `Hero Gone` playtesting).
-  2. **Lorebooks / Keyword-Triggered World Info:** Structured lore entries triggered by keywords in recent turns/scene state, injected under `RequestBudget` so world lore costs zero tokens until mentioned.
-  3. **Pedant Reliability Fixes (`docs/PROMPTS-TO-CHECK.md`):**
-     - Reject misspelling findings whose written name is already a known subject name/alias or does not appear in the reply.
-     - Reject any contradiction/leak finding whose quoted text does not appear verbatim in the reply (blocks prompt-example copy hallucinations).
-     - Optional dedicated model slot for Pedant (decoupled from Scribe if desired).
-  4. **Scribe & Muse Pipeline Audit + Project 3 Book Pass:**
-     - Audit `ScribeAnalyzer`, `ScribeService`, and `MuseService` prompts and parsers against real playtest logs.
-     - Periodic scene-scoped book pass by a larger model (updating plot threads touched by a scene) and format-miss reformat retries.
-
----
-
-### Major Task #3 — AI-Assisted Plot Builder & Zeta Plot/Chat Importer
-
-- **Reference:** `zeta-dm-memory/scribe/scribe.user.js` (`@version 0.3.50`), `universe/seed-plots/` (`zeta-plot-chat-*.json`)
-- **Status:** Queued.
-- **Goal:** Eliminate manual campaign/cast setup and bring existing Zeta plots cleanly into Worlds.
-- **Core components:**
-  1. **Zeta Plot & Chat Importer:** CLI and/or UI importer for `zeta-plot-*.json` and `zeta-plot-chat-*.json` exports (distinct from full Scribe book exports handled by `scripts/seed-from-export.mjs`), handling unadopted plots, character lists, opening premises, and optional chat history import.
-  2. **AI-Assisted Plot Builder Wizard:** Guided workflow + plot prompt protocol to generate campaign premise, world notes, opening scene, and initial 23-field `CharacterCard` drafts for review before saving.
-  3. **Walk-On Promotion Wizard:** Promote recurring walk-on NPCs from `sceneState.activeWalkOns` into full cast members with AI-drafted cards seeded from turns where they appeared.
+- **Reference:** `public/app.mjs`, `public/components/CampaignBuilderModal.mjs`, `public/components/InspectorDrawer.mjs`, `src/sync/WorldSync.mjs`
+- **Status:** Unified post-engine frontend umbrella (ruled 2026-12-07: collect all playtest UI pain points while finishing engine/data work, then redesign once).
+- **Scope bundled here:**
+  - Multi-campaign workspace UX & modal overhaul (`RP #14`).
+  - Campaign Builder as a dedicated screen (replacing the popup modal) + fix Step 3 Lorebook entries Remove-button column alignment.
+  - SQLite-backed Campaign Builder drafts synced via Cloudflare R2 (`SchemaUpgrades`, bumping `sync_meta.local_change_seq`, replacing `localStorage`-only draft storage).
+  - Direct Book Editing in Inspector (`RP #17`: edit text, toggle pinned/hidden, end/delete/bulk-delete subjects, facts, relations, threads without routing through an LLM).
+  - UI component deduplication (~30 repeated blocks found 2026-12-04).
+  - Any UI polish for Wave 4 controls, World Lorebook pages, or speaker card avatars/images.
 
 ---
 
@@ -171,6 +113,4 @@ Living index of completed foundations and upcoming major initiatives discussed f
 - **Character Brain later items (`docs/superpowers/specs/2026-11-28-character-brain-design.md`, "Later"):** a timer that starts rounds, saved thoughts as round input, a running record per character, a second draft of an empty card, mood or trust meters, off-screen life and rumour spreading, a campaign-wide direction, rounds for recurring characters.
 - **Regenerate scene/witness retention (`docs/HANDOFF-2026-11-26-reply-tuning.md:32`):** On Regenerate, the player turn keeps its first plan's `sceneNumber` and `witnessIds`.
 - **Zeta seeder malformed-subject guard (optional):** Warn or filter bogus `kind: null` fact-ID subjects (e.g. `F220`–`F226` from column-shifted Zeta Scribe logs) during `seed-from-export.mjs`.
-- **Single-box regeneration & image generation:** Deferred from POC scope (`README.md`).
-- **Model defaults tuning:** Revisit `src/openrouter/recommended-models.json` once live playtests identify the best cost/quality models per slot (especially larger-context Scribe/Pedant and Main character models).
-- **Repeated blocks in the UI components:** about 30 blocks written word for word more than once (found 2026-12-04, not yet scheduled).
+- **Single-box regeneration & image/avatar generation:** Deferred until after unified speaker cards and UI overhaul (`README.md`).

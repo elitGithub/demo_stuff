@@ -1,0 +1,18 @@
+{
+  "ledger-sync-guard": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/ledger-check.mjs",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/ledger-check.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}

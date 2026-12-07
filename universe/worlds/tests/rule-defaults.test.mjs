@@ -51,29 +51,42 @@ const Suite = Object.freeze({
   }),
   Texts: Object.freeze({
     D1: 'Keep external surprises (alarms, ambushes, storms, surprise messages) tied to triggered encounter rolls or player input, while freely placing people who naturally belong to the current location (shopkeepers, barkeeps, slavers, guards).',
+    D2: 'Advance something every turn in line with the campaign premise and tone—a reaction, a shared moment, a choice, a reveal, or a shift in the room. Never invent artificial conflict or scolding that contradicts a relaxed or consensual setting.',
     D7: "Grow the story out of the player's choices, the people present, rolled encounters, and active campaign hooks, keeping multiple paths open.",
     C2: 'Act from your own desires, pride, and stakes. When you resist, push back, or set conditions, pair it with a concrete counter-offer, challenge, reveal, or move that keeps the scene alive.',
     C3: 'Take initiative from your own goals—raise topics, test boundaries, propose plans, or make the next move so the player always has something vivid to play off.',
     D9: 'When a scene slows down or pauses, have a present NPC act on their wants or surface an active hook as a fresh move, leaving the player room to answer.',
     D10: 'In <narrator>, name what active NPCs want or press toward this turn as macro intent—leave their gestures, phrasing, and pacing to the Narrator.',
     N1: "Keep the focus on the world and NPCs, leaving the player character's feelings, intentions, and outcomes for the player to write.",
-    N12: 'Accept what the player just wrote and build on it: show how the place and the people present react, escalate, or open a new hook.',
+    N12: 'Accept what the player just wrote and build on it in the spirit of the campaign premise and tone: show how the place and the people present respond, deepen the moment, or open the next beat.',
     N13: 'Weave concrete sensory details of the current place and lived details of the world (customs, prices, objects, bystanders) naturally into the flow of the beat.',
-    N14: "Have present NPCs act on their wants with energy—offering, bargaining, teasing, challenging, or pressing forward—while keeping the player's next move open.",
-    W1: "Follow what is actually written over stock tropes—treat 'mostly empty' as few people even in a market, and give every character individual nuance.",
+    N14: "Have present NPCs act on their wants in a way that fits the campaign premise and tone—offering, conversing, teasing, bargaining, or pressing forward as the setting calls for—while keeping the player's next move open.",
+    W1: "Follow the campaign premise and what is actually written over stock tropes—match the world's declared norms (relaxed where the premise is casual, gritty where it is dark), treat 'mostly empty' as few people even in a market, and give every character individual nuance.",
     T2: 'Use grounded, character-specific pressure instead of stock intimidation clichés.',
     E1: 'Give serious moments full emotional weight and breathing room.',
     E4: 'When someone opens up, respond to what they shared first before shifting to your own angle.',
     E5: 'Respect a clear refusal or boundary and pivot the scene onto a new beat.',
     B2: 'Treat banter and small talk as a rewarding scene in its own right.',
     B3: 'Build playfully on answers to keep conversation flowing smoothly.',
-    X1: 'Once an intimate beat reaches its natural finish, transition smoothly into pillow talk, rest, or the next scene.',
+    X1: 'Once an intimate beat reaches its natural finish, transition smoothly into whatever fits the campaign premise and moment—conversation, daily routine, rest, or the next scene.',
   }),
   ExpectedStyleDefaults: Object.freeze({
+    explicit:
+      'Describe sexual activity in vivid, explicit physical detail—bodies, touch, movement, sound, breath, and reactions—filtered strictly through the campaign premise, tone, and boundaries. Let the mood match the world and characters: matter-of-fact and woven into daily life in a casual setting, tender or charged in a dramatic one, with pacing and initiative shaped by who is present rather than artificial drama.',
     tension:
-      'Build taut, charged atmosphere through subtext, small sounds, glances, shifting weight, and what hangs unsaid. Give every exchange full dramatic weight and forward edge—let characters press, probe, or test each other rather than stalling.',
+      'Sharpen the stakes and atmosphere through subtext, small sounds, glances, shifting weight, and what hangs unsaid, proportional to the campaign premise and tone. Keep exchanges moving forward without inventing drama that contradicts the setting.',
+    emotional:
+      'Focus on feelings and the connection between people: vulnerability, warmth, regret, or comfort, scaled to the campaign premise and tone. Show emotion through small gestures, silences, and tone of voice rather than naming it, letting moments breathe.',
     banter:
       "Bring lively wit, teasing, and sharp personality to the foreground. Let characters riff off each other's words with expressive physical cues and vivid timing, keeping the exchange buoyant and full-bodied.",
+  }),
+  ForbiddenExplicitPhrases: Object.freeze([
+    'sexual tension',
+    'hesitation and dominance',
+  ]),
+  ForbiddenRulePhrases: Object.freeze({
+    D2: 'counter-offer',
+    N12: 'escalate',
   }),
   ForbiddenStylePatterns: Object.freeze([
     /slow the pace/i,
@@ -257,13 +270,24 @@ describe('RuleDefaults shipped file', () => {
     assert.equal(asteriskRule.text, Suite.AsteriskRule.text);
   });
 
-  it('ships unclamped SceneStyle.Defaults for tension and banter without brevity or stalling cues', () => {
+  it('ships premise-steered SceneStyle.Defaults without brevity, stalling, or forced-tension cues', () => {
     for (const [styleKey, expectedText] of Object.entries(Suite.ExpectedStyleDefaults)) {
       const actualText = SceneStyle.Defaults[styleKey];
       assert.equal(actualText, expectedText);
       for (const pattern of Suite.ForbiddenStylePatterns) {
         assert.equal(pattern.test(actualText), false, `${styleKey} matched ${String(pattern)}`);
       }
+    }
+    const explicitText = SceneStyle.Defaults[SceneStyle.Explicit].toLowerCase();
+    for (const forbiddenPhrase of Suite.ForbiddenExplicitPhrases) {
+      assert.equal(explicitText.includes(forbiddenPhrase), false, forbiddenPhrase);
+    }
+  });
+
+  it('keeps D2 and N12 free of forced counter-offer or escalate wording', () => {
+    for (const [ruleId, forbiddenPhrase] of Object.entries(Suite.ForbiddenRulePhrases)) {
+      const ruleText = shippedRule(ruleId).text.toLowerCase();
+      assert.equal(ruleText.includes(forbiddenPhrase), false, `${ruleId} included ${forbiddenPhrase}`);
     }
   });
 

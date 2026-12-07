@@ -4342,7 +4342,11 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectorRuleElevenPrefixAny: '\n11. ',
     DirectorPerceptionBanRowan: 'Player agency: Direct only the world, environment, and NPCs—leave Rowan (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Rowan (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
     DirectorPerceptionBanFallback: 'Player agency: Direct only the world, environment, and NPCs—leave the player character\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to the player character naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
-    DirectorRuleOneSolo: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, counter-offers, or fresh hooks—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
+    DirectorRuleOneSolo: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
+    DirectorExplicitStyleDesc: 'sexual activity in vivid physical detail, filtered through the campaign premise and tone',
+    ForbiddenExplicitFragment: 'escalating tension',
+    TonePremiseWord: 'premise',
+    ToneWord: 'tone',
     DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
     DirectorSituationTemplate: '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
     DirectorNarratorTemplateSolo: '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
@@ -4436,6 +4440,10 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorPlayerLabelRowan), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleOneSolo), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorExplicitStyleDesc), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.ForbiddenExplicitFragment), false);
+      assert.equal(ToneBlock.Settings.FixedLine.includes(AGENCY_SUITE.TonePremiseWord), true);
+      assert.equal(ToneBlock.Settings.FixedLine.includes(AGENCY_SUITE.ToneWord), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleSevenSolo), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorNarratorTemplateSolo), true);

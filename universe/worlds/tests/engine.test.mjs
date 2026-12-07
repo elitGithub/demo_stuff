@@ -11587,6 +11587,10 @@ describe('ToneBlock', () => {
     PaddedText: '\t padded text  ',
     TrimmedNotes: 'padded notes',
     TrimmedText: 'padded text',
+    ExpectedFixedLine:
+      "The campaign premise and tone govern how this scene style plays out—match the world's declared norms, stakes, and mood (gritty where the world is dark; relaxed and matter-of-fact where it is casual).",
+    PremiseWord: 'premise',
+    ToneWord: 'tone',
   });
 
   it('gives an empty list when notes, text and rule lines are all empty', () => {
@@ -11652,6 +11656,12 @@ describe('ToneBlock', () => {
   it('returns a frozen list', () => {
     assert.ok(Object.isFrozen(ToneBlock.lines({ styleNotes: TONE_SUITE.Empty, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.NoLines })));
     assert.ok(Object.isFrozen(ToneBlock.lines({ styleNotes: TONE_SUITE.Notes, styleText: TONE_SUITE.Empty, styleRuleLines: TONE_SUITE.RuleLines })));
+  });
+
+  it('names both premise and tone in FixedLine', () => {
+    assert.equal(ToneBlock.Settings.FixedLine, TONE_SUITE.ExpectedFixedLine);
+    assert.equal(ToneBlock.Settings.FixedLine.includes(TONE_SUITE.PremiseWord), true);
+    assert.equal(ToneBlock.Settings.FixedLine.includes(TONE_SUITE.ToneWord), true);
   });
 });
 
@@ -21807,17 +21817,19 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     UserIndex: 1,
     FirstIndex: 0,
     SecondIndex: 1,
+    ExpectedExplicitDesc: 'sexual activity in vivid physical detail, filtered through the campaign premise and tone',
+    ForbiddenExplicitFragment: 'escalating tension',
     ExpectedTensionDesc: 'charged atmosphere, subtext, unspoken stakes, forward dramatic edge',
     ExpectedBanterDesc: 'lively wit, teasing, expressive personality, buoyant back-and-forth',
     EnsembleAgencyPrefix: '12. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
-    EnsembleYesAndRule: '13. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, counter-moves, or fresh hooks.',
+    EnsembleYesAndRule: '13. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
     EnsembleForcedWithoutScene: '14. Forced encounter disposition:',
     EnsembleForcedWithScene: '17. Forced encounter disposition:',
     EnsembleNarratorTemplate: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     EnsembleWrongExample: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
     EnsembleRightExample: 'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
     EnsembleDirectionTemplate: '<direction to="{slug}" reacting="{slug or player}">{optional 1-line macro intent, emotional stake, or hook; leave phrasing, gestures, and pacing to the character}</direction>',
-    SoloRuleOne: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, counter-offers, or fresh hooks—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
+    SoloRuleOne: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
     SoloRuleSeven: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
     SoloAgencyRule: '9. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
     SoloNarratorTemplate: '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
@@ -21876,6 +21888,11 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     assert.equal(Object.hasOwn(Director.Settings.Attr, suite.LengthSettingKey), false);
     assert.equal(CharacterBrain.Settings.Attr, undefined);
     assert.equal(Object.hasOwn(CharacterBrain.Settings, suite.AttrSettingKey), false);
+    assert.equal(Director.Settings.StyleDescriptions[SceneStyle.Explicit], suite.ExpectedExplicitDesc);
+    assert.equal(
+      Director.Settings.StyleDescriptions[SceneStyle.Explicit].includes(suite.ForbiddenExplicitFragment),
+      false,
+    );
     assert.equal(Director.Settings.StyleDescriptions[SceneStyle.Tension], suite.ExpectedTensionDesc);
     assert.equal(Director.Settings.StyleDescriptions[SceneStyle.Banter], suite.ExpectedBanterDesc);
   });

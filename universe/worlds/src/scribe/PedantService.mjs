@@ -31,18 +31,44 @@ export class PedantService {
     'spelling used in the reply | intended subject ID',
     '',
     'Rules.',
-    "1. A contradiction is a statement in the REPLY, about the LEDGER fact's own subject, that cannot be true together with that fact: another age, number, colour, name, place or description of the same thing. Give the fact's id, its subject's label and its category exactly as the LEDGER shows them, and copy the reply's own words for the other value. Never report a fact marked (hidden) as contradicted.",
-    '2. More detail about the same thing is not a contradiction. Less detail is not a contradiction. The same thing in other words is not a contradiction. Something the story has plainly changed (a move, a promotion, a wound), in the REPLY or in the messages since the book was last read, is not a contradiction.',
+    "1. A contradiction is a mutually exclusive factual impossibility in the REPLY, about the LEDGER fact's own subject, that cannot be true together with that fact: another age, species, number, colour, name, impossible place, or mutually exclusive description. Give the fact's id, its subject's label and its category exactly as the LEDGER shows them, and copy ONLY exact contiguous words directly from the REPLY that state the opposing value. Never write \"X\" vs \"Y\" comparisons, never copy placeholder text, never quote the player's message, and never echo the LEDGER text back as a quote. Never report a (hidden) fact or a passing condition as contradicted.",
+    '2. Echoing or restating the LEDGER fact is not a contradiction. More detail about the same thing is not a contradiction. Less detail is not a contradiction. The same thing in other words is not a contradiction. Normal scene progression or something the story has plainly changed (unshackling, standing up, moving, changing posture or mood, a promotion, a wound), in the REPLY or in the messages since the book was last read, is not a contradiction.',
     "3. A leak is a line spoken by a speaker that states or uses a fact listed for that speaker under DOES NOT KNOW. Copy the few words of that speaker's own line that show it, exactly as the REPLY has them. What the narrator says, or what another character says or thinks, is not that speaker's leak.",
     '4. It is not a leak if the speaker was told or shown the fact earlier in the REPLY, or anywhere in the messages since the book was last read.',
     '5. Report only what the REPLY itself shows. Never guess. When in doubt, leave it out.',
-    '6. Judge from context whether a name in the REPLY is a misspelling of a known subject. A similar spelling alone is insufficient. Give the written name and intended roster ID, one pair per line.',
+    '6. Judge from context whether a name in the REPLY is a misspelling of a known subject. The written spelling must appear verbatim in the REPLY, must NOT already appear as any subject name or alias in SUBJECT ROSTER, and must map to the roster ID of the subject whose name was actually misspelled—never the speaker addressing them. Give the written name and intended roster ID, one pair per line.',
   ]).join('\n');
 
   static Settings = Object.freeze({
     MaxRecentMessages: 10,
     FallbackRecentChars: 20000,
     FallbackSinceChars: 20000,
+    MisspellingMinLength: 3,
+    MisspellingMaxDistanceCap: 3,
+    MisspellingDistanceRatio: 0.4,
+    OuterQuotePairs: Object.freeze([
+      Object.freeze(['"', '"']),
+      Object.freeze(["'", "'"]),
+      Object.freeze(['\u201c', '\u201d']),
+      Object.freeze(['\u2018', '\u2019']),
+    ]),
+    EmptyText: '',
+    Space: ' ',
+    Zero: 0,
+    One: 1,
+    MinQuoteWrapLength: 2,
+    PossessiveSuffixPattern: /'s$/u,
+    TrailingPluralPossessivePattern: /s'$/u,
+    TokenSplitPattern: /[\s-]+/u,
+    NegationWords: Object.freeze(['not', 'never', 'no', 'without']),
+    SingleCloseQuotes: Object.freeze(["'", '\u2019']),
+    InWordApostrophePattern: /(?<=[\p{L}\p{N}])['\u2019](?=[\p{L}\p{N}])/gu,
+    ReplyApostrophePattern: /[’‘ʼ]/gu,
+    RegexEscapePattern: /[.*+?^${}()|[\]\\]/gu,
+    RegexEscapeReplacement: '\\$&',
+    WordBoundaryPrefix: '(?<![\\p{L}\\p{M}\\p{N}])',
+    WordBoundarySuffix: '(?![\\p{L}\\p{M}\\p{N}])',
+    WordBoundaryFlags: 'u',
     Heading: Object.freeze({
       Player: 'PLAYER CHARACTER:',
       Roster: 'SUBJECT ROSTER:',
@@ -86,6 +112,103 @@ export class PedantService {
     this.#scribeService = scribeService;
     this.#modelProvider = modelProvider;
     this.#modelCatalog = modelCatalog;
+  }
+
+  /**
+   * @param {string} haystackWords
+   * @param {string} needleWords
+   * @returns {boolean}
+   */
+  static #containsWordSequence(haystackWords, needleWords) {
+    const settings = PedantService.Settings;
+    return (
+      needleWords.length > settings.Zero &&
+      `${settings.Space}${haystackWords}${settings.Space}`.includes(
+        `${settings.Space}${needleWords}${settings.Space}`,
+      )
+    );
+  }
+
+  /**
+   * @param {object} fact
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  static #isPassingFact(fact) {
+    const parsed = ScribeCategory.parse(fact.category);
+    return parsed !== null && parsed.kind === ScribeCategory.Kind.Passing;
+  }
+
+  /**
+   * @param {string} text
+   * @returns {string}
+   */
+  static #stripOuterQuotes(text) {
+    const settings = PedantService.Settings;
+    let current = text.trim();
+    while (current.length >= settings.MinQuoteWrapLength) {
+      let unwrapped = false;
+      for (const [openQuote, closeQuote] of settings.OuterQuotePairs) {
+        if (current.startsWith(openQuote) && current.endsWith(closeQuote)) {
+          const inner = current.slice(settings.One, -settings.One);
+          const checkTarget = settings.SingleCloseQuotes.includes(closeQuote)
+            ? inner.replace(settings.InWordApostrophePattern, settings.EmptyText)
+            : inner;
+          if (!checkTarget.includes(closeQuote)) {
+            current = inner.trim();
+            unwrapped = true;
+            break;
+          }
+        }
+      }
+      if (!unwrapped) {
+        break;
+      }
+    }
+    return current;
+  }
+
+  /**
+   * @param {object} message
+   * @param {string} text
+   * @param {{wordsOnly?: boolean}} [options]
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  static #appearsInReply(message, text, { wordsOnly = false } = {}) {
+    const settings = PedantService.Settings;
+    if (text.length === settings.Zero) {
+      return false;
+    }
+    if (wordsOnly) {
+      const [normalizedTarget, ...normalizedBlocks] = [text, ...message.blocks.map((block) => block.text)].map(
+        (segment) => {
+          return segment
+            .normalize(ScribeText.Settings.NormalForm)
+            .replace(settings.ReplyApostrophePattern, ScribeText.Settings.PlainApostrophe)
+            .replace(ScribeText.Settings.Whitespace, settings.Space)
+            .trim()
+            .toLowerCase();
+        },
+      );
+      if (normalizedTarget.length === settings.Zero) {
+        return false;
+      }
+      const escapedTarget = normalizedTarget.replace(settings.RegexEscapePattern, settings.RegexEscapeReplacement);
+      const wordBoundaryRegex = new RegExp(
+        `${settings.WordBoundaryPrefix}${escapedTarget}${settings.WordBoundarySuffix}`,
+        settings.WordBoundaryFlags,
+      );
+      return normalizedBlocks.some((blockText) => wordBoundaryRegex.test(blockText));
+    }
+    const targetWords = ScribeText.words(text).join(settings.Space);
+    for (const block of message.blocks) {
+      const blockWords = ScribeText.words(block.text).join(settings.Space);
+      if (PedantService.#containsWordSequence(blockWords, targetWords)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -217,7 +340,9 @@ export class PedantService {
     const activeFacts = state.facts.filter((fact) => {
       return fact.status === ScribeReplay.Status.InForce && !contestedIds.has(fact.id);
     });
-    const publicFacts = activeFacts.filter((fact) => !this.isRestricted(state, fact));
+    const publicFacts = activeFacts.filter(
+      (fact) => !this.isRestricted(state, fact) && !PedantService.#isPassingFact(fact),
+    );
 
     const earlierUnread = messages
       .filter((item) => !Object.hasOwn(log.read, item.id) && item.position < message.position)
@@ -416,6 +541,7 @@ export class PedantService {
       }
     }
 
+    const settings = PedantService.Settings;
     const toInsert = [];
     const dedupeKeys = new Set();
 
@@ -426,11 +552,44 @@ export class PedantService {
         fact === undefined ||
         fact.status !== ScribeReplay.Status.InForce ||
         owner === undefined ||
-        this.isRestricted(state, fact)
+        this.isRestricted(state, fact) ||
+        PedantService.#isPassingFact(fact)
       ) {
         continue;
       }
-      const speakerCharacterId = this.#findSpeakerCharacterIdForQuote(message, claim.said, allCharacters, owner.label);
+      const cleanedSaid = PedantService.#stripOuterQuotes(claim.said);
+      if (cleanedSaid.length === settings.Zero) {
+        continue;
+      }
+      if (!PedantService.#appearsInReply(message, cleanedSaid)) {
+        continue;
+      }
+      const quoteWords = ScribeText.words(cleanedSaid).join(settings.Space);
+      if (quoteWords.length === settings.Zero) {
+        continue;
+      }
+      let isBookEcho = false;
+      for (const candidate of [fact.text, CharacterCard.requestValue(fact.text), ScribeCategory.displayValue(fact)]) {
+        if (typeof candidate !== 'string' || candidate.trim().length === settings.Zero) {
+          continue;
+        }
+        if (ScribeCategory.same(cleanedSaid, candidate)) {
+          isBookEcho = true;
+          break;
+        }
+        const bookWords = ScribeText.words(candidate).join(settings.Space);
+        const bookHasNegation = settings.NegationWords.some((negation) => {
+          return PedantService.#containsWordSequence(bookWords, negation);
+        });
+        if (!bookHasNegation && PedantService.#containsWordSequence(bookWords, quoteWords)) {
+          isBookEcho = true;
+          break;
+        }
+      }
+      if (isBookEcho) {
+        continue;
+      }
+      const speakerCharacterId = this.#findSpeakerCharacterIdForQuote(message, cleanedSaid, allCharacters, owner.label);
       const item = {
         kind: FindingKind.Contradiction,
         subjectId: owner.id,
@@ -440,7 +599,7 @@ export class PedantService {
         category: fact.category,
         bookText: fact.text,
         summary: `Contradicts ${owner.label}'s ${fact.category}: book states "${fact.text}"`,
-        quote: claim.said,
+        quote: cleanedSaid,
       };
       const dedupeKey = JSON.stringify([item.kind, item.subjectId, item.speakerCharacterId, item.factId, item.quote]);
       if (!dedupeKeys.has(dedupeKey)) {
@@ -480,7 +639,7 @@ export class PedantService {
       if (ScribeKnowledge.knows(state, speakerSubject.id, fact)) {
         continue;
       }
-      const claimWordsNormalized = ScribeText.words(claim.words).join(' ');
+      const claimWordsNormalized = ScribeText.words(claim.words).join(settings.Space);
       const speakerBeatMatched = message.blocks.some((block) => {
         if (block.role !== ScribeIntakeAdapter.Role.Character) {
           return false;
@@ -497,11 +656,8 @@ export class PedantService {
         if (block.text.includes(claim.words)) {
           return true;
         }
-        const blockWordsNormalized = ScribeText.words(block.text).join(' ');
-        return (
-          claimWordsNormalized.length > 0 &&
-          ` ${blockWordsNormalized} `.includes(` ${claimWordsNormalized} `)
-        );
+        const blockWordsNormalized = ScribeText.words(block.text).join(settings.Space);
+        return PedantService.#containsWordSequence(blockWordsNormalized, claimWordsNormalized);
       });
       if (!speakerBeatMatched) {
         continue;
@@ -528,6 +684,22 @@ export class PedantService {
       }
     }
 
+    const knownNames = new Set();
+    const rawKnownNames = [
+      ...state.subjects
+        .filter((subjectEntry) => subjectEntry.mergedInto === null)
+        .flatMap((subjectEntry) => [subjectEntry.label, subjectEntry.name, ...(subjectEntry.aka ?? [])]),
+      ...allCharacters.flatMap((character) => [character.name, ...(character.aliases ?? [])]),
+    ];
+    for (const rawName of rawKnownNames) {
+      if (typeof rawName === 'string') {
+        const normalized = ScribeText.normaliseName(rawName);
+        if (normalized.length > settings.Zero) {
+          knownNames.add(normalized);
+        }
+      }
+    }
+
     for (const row of parsedMisspellings) {
       const subject =
         state.subjects.find((item) => item.id === row.intended && item.mergedInto === null) ??
@@ -535,7 +707,78 @@ export class PedantService {
       if (subject === null || subject === undefined) {
         continue;
       }
-      const speakerCharacterId = this.#findSpeakerCharacterIdForQuote(message, row.written, allCharacters, subject.label);
+      const cleanedWritten = PedantService.#stripOuterQuotes(row.written);
+      if (cleanedWritten.length === settings.Zero) {
+        continue;
+      }
+      const normWritten = ScribeText.normaliseName(cleanedWritten);
+      const possessiveBase = settings.PossessiveSuffixPattern.test(normWritten)
+        ? normWritten.replace(settings.PossessiveSuffixPattern, settings.EmptyText)
+        : settings.TrailingPluralPossessivePattern.test(normWritten)
+          ? normWritten.slice(settings.Zero, -settings.One)
+          : null;
+      if (knownNames.has(normWritten) || (possessiveBase !== null && knownNames.has(possessiveBase))) {
+        continue;
+      }
+      if (!PedantService.#appearsInReply(message, cleanedWritten, { wordsOnly: true })) {
+        continue;
+      }
+      if (normWritten.length < settings.MisspellingMinLength) {
+        continue;
+      }
+      const candidateTargets = new Set();
+      if (typeof subject.label === 'string') {
+        const normalizedLabel = ScribeText.normaliseName(subject.label);
+        if (normalizedLabel.length > settings.Zero) {
+          candidateTargets.add(normalizedLabel);
+        }
+      }
+      const isSingleToken = !settings.TokenSplitPattern.test(normWritten);
+      for (const rawName of [subject.name, ...(subject.aka ?? [])]) {
+        if (typeof rawName !== 'string') {
+          continue;
+        }
+        const normName = ScribeText.normaliseName(rawName);
+        if (normName.length === settings.Zero) {
+          continue;
+        }
+        candidateTargets.add(normName);
+        if (isSingleToken) {
+          for (const token of normName.split(settings.TokenSplitPattern)) {
+            if (token.length > settings.Zero) {
+              candidateTargets.add(token);
+            }
+          }
+        }
+      }
+      if (candidateTargets.has(normWritten) || (possessiveBase !== null && candidateTargets.has(possessiveBase))) {
+        continue;
+      }
+      let matchesTarget = false;
+      for (const target of candidateTargets) {
+        if (target.length < settings.MisspellingMinLength) {
+          continue;
+        }
+        const distance = ScribeText.distance(normWritten, target);
+        const maxLength = Math.max(normWritten.length, target.length);
+        const maxAllowed = Math.max(
+          settings.One,
+          Math.min(settings.MisspellingMaxDistanceCap, Math.floor(maxLength * settings.MisspellingDistanceRatio)),
+        );
+        if (distance > settings.Zero && distance <= maxAllowed) {
+          matchesTarget = true;
+          break;
+        }
+      }
+      if (!matchesTarget) {
+        continue;
+      }
+      const speakerCharacterId = this.#findSpeakerCharacterIdForQuote(
+        message,
+        cleanedWritten,
+        allCharacters,
+        subject.label,
+      );
       const item = {
         kind: FindingKind.NameMismatch,
         subjectId: subject.id,
@@ -544,8 +787,8 @@ export class PedantService {
         factId: null,
         category: 'aka',
         bookText: subject.label,
-        summary: `"${row.written}" may be a misspelling of ${subject.label}`,
-        quote: row.written,
+        summary: `"${cleanedWritten}" may be a misspelling of ${subject.label}`,
+        quote: cleanedWritten,
       };
       const dedupeKey = JSON.stringify([item.kind, item.subjectId, item.speakerCharacterId, item.factId, item.quote]);
       if (!dedupeKeys.has(dedupeKey)) {
@@ -867,7 +1110,8 @@ export class PedantService {
     if (typeof quote !== 'string' || quote.trim().length === 0) {
       return null;
     }
-    const quoteWords = ScribeText.words(quote).join(' ');
+    const settings = PedantService.Settings;
+    const quoteWords = ScribeText.words(quote).join(settings.Space);
     const subjectTokens = typeof subjectName === 'string' && subjectName.trim().length > 0
       ? ScribeText.words(subjectName)
       : [];
@@ -878,8 +1122,8 @@ export class PedantService {
 
     for (const block of characterBlocks) {
       const matchesSubstring = block.text.includes(quote);
-      const blockWords = ScribeText.words(block.text).join(' ');
-      const matchesWords = quoteWords.length > 0 && (` ${blockWords} `).includes(` ${quoteWords} `);
+      const blockWords = ScribeText.words(block.text).join(settings.Space);
+      const matchesWords = PedantService.#containsWordSequence(blockWords, quoteWords);
       if (!matchesSubstring && !matchesWords) {
         continue;
       }
@@ -904,8 +1148,7 @@ export class PedantService {
 
       let score = matchesSubstring ? 4 : 2;
       if (subjectTokens.length > 0) {
-        const paddedBlockWords = ` ${blockWords} `;
-        const mentionsSubject = subjectTokens.some((token) => paddedBlockWords.includes(` ${token} `));
+        const mentionsSubject = subjectTokens.some((token) => PedantService.#containsWordSequence(blockWords, token));
         if (mentionsSubject) {
           score += 2;
         }

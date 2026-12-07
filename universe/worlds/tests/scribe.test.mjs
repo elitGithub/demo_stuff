@@ -6549,6 +6549,32 @@ const BudgetSuite = Object.freeze({
     MaxRecentMessages: 10,
     FallbackRecentChars: 20000,
     FallbackSinceChars: 20000,
+    MisspellingMinLength: 3,
+    MisspellingMaxDistanceCap: 3,
+    MisspellingDistanceRatio: 0.4,
+    OuterQuotePairs: Object.freeze([
+      Object.freeze(['"', '"']),
+      Object.freeze(["'", "'"]),
+      Object.freeze(['\u201c', '\u201d']),
+      Object.freeze(['\u2018', '\u2019']),
+    ]),
+    EmptyText: '',
+    Space: ' ',
+    Zero: 0,
+    One: 1,
+    MinQuoteWrapLength: 2,
+    PossessiveSuffixPattern: /'s$/u,
+    TrailingPluralPossessivePattern: /s'$/u,
+    TokenSplitPattern: /[\s-]+/u,
+    NegationWords: Object.freeze(['not', 'never', 'no', 'without']),
+    SingleCloseQuotes: Object.freeze(["'", '\u2019']),
+    InWordApostrophePattern: /(?<=[\p{L}\p{N}])['\u2019](?=[\p{L}\p{N}])/gu,
+    ReplyApostrophePattern: /[’‘ʼ]/gu,
+    RegexEscapePattern: /[.*+?^${}()|[\]\\]/gu,
+    RegexEscapeReplacement: '\\$&',
+    WordBoundaryPrefix: '(?<![\\p{L}\\p{M}\\p{N}])',
+    WordBoundarySuffix: '(?![\\p{L}\\p{M}\\p{N}])',
+    WordBoundaryFlags: 'u',
     Heading: Object.freeze({
       Player: 'PLAYER CHARACTER:',
       Roster: 'SUBJECT ROSTER:',
@@ -8041,6 +8067,9 @@ describe('Scribe fix round: cut-off shapes, state between batches, constants and
     assert.equal(Object.isFrozen(ScribeService.Settings.RepairLines), true);
     assert.equal(Object.isFrozen(PedantService.Settings), true);
     assert.equal(Object.isFrozen(PedantService.Settings.Heading), true);
+    assert.equal(Object.isFrozen(PedantService.Settings.OuterQuotePairs), true);
+    assert.equal(Object.isFrozen(PedantService.Settings.NegationWords), true);
+    assert.equal(Object.isFrozen(PedantService.Settings.SingleCloseQuotes), true);
     assert.deepEqual(ScribeService.Settings, BudgetSuite.ExpectedScribeSettings);
     assert.deepEqual(PedantService.Settings, BudgetSuite.ExpectedPedantSettings);
   });
@@ -9264,6 +9293,1094 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
         assert.equal(callPayload.model, suite.GlobalModels.scribe);
         assert.equal(callPayload.temperature, suite.CampaignASampling.scribe.temperature);
       }
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const PedantGuardsSuite = Object.freeze({
+  Empty: '',
+  Newline: '\n',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  PositionTwo: 2,
+  ContradictionsHeading: '=== CONTRADICTIONS',
+  LeaksHeading: '=== LEAKS',
+  MisspellingsHeading: '=== MISSPELLINGS',
+  FieldSeparator: ' | ',
+  NarratorSpeakerName: 'Narrator',
+  HairCategory: 'hair',
+  EyesCategory: 'eyes',
+  ConditionCategory: 'condition',
+  PublicWristFact: 'raw band at her wrist',
+  HiddenConditionFact: 'brand scar beneath her left cuff',
+  RavenHairFact: 'raven',
+  UnknownAgeFact: '?',
+  UnknownWord: 'unknown',
+  DarkBrownHairFact: 'dark brown hair',
+  AgeCategory: 'age',
+  SyntheticComparisonQuote: '"raw band at her wrist" vs "freed wrist turns over once, slow, as if testing whether the air would hold it"',
+  PlaceholderQuote: 'the words of the reply that say otherwise',
+  PlayerOnlyPhrase: 'crimson ribbon in her hair',
+  PlayerOnlyTypo: 'ahint',
+  SubPhraseEcho: 'brown hair',
+  OpposingBlonde: 'blonde hair',
+  OpposingNegated: 'not brown hair',
+  OpposingLightBrown: 'light brown hair',
+  OuterQuotedChestnut: '"chestnut hair"',
+  UnwrappedChestnut: 'chestnut hair',
+  MultiSpanQuoted: '"chestnut" and "raven"',
+  StatusCategory: 'status',
+  AppearanceCategory: 'appearance',
+  NotMarriedFact: 'not married',
+  MarriedQuote: 'married',
+  ScarsAttribute: 'scars',
+  NoneFactText: 'none',
+  ScarsNoneDisplay: 'scars none',
+  ListeningTenQuote: 'ten',
+  FemaleMaleQuote: 'male',
+  ApostropheSingleQuoted: "'Mara's hair is blonde'",
+  ApostropheSingleUnwrapped: "Mara's hair is blonde",
+  MultiSingleQuoted: "'a' vs 'b'",
+  CurlyDoubleBlonde: '\u201cblonde hair\u201d',
+  CurlySingleNotBrown: '\u2018not brown hair\u2019',
+  SilverHairQuote: 'silver hair',
+  FactIdOne: 'F1',
+  FactIdTwo: 'F2',
+  FactIdThree: 'F3',
+  FactIdFour: 'F4',
+  SubjectIdTwo: 'S2',
+  SubjectIdFive: 'S5',
+  SubjectIdSix: 'S6',
+  SubjectIdSeven: 'S7',
+  SubjectIdEight: 'S8',
+  SubjectIdNine: 'S9',
+  SubjectIdTen: 'S10',
+  SubjectIdEleven: 'S11',
+  SubjectIdTwelve: 'S12',
+  SubjectIdThirteen: 'S13',
+  SubjectIdFourteen: 'S14',
+  CharacterSlugs: Object.freeze({
+    Collette: 'collette',
+    Lize: 'lize',
+    Mirra: 'mirra',
+    Mira: 'mira',
+    James: 'james',
+    Frost: 'frost-stormcrown',
+    JeanLuc: 'jean-luc',
+    Oswin: 'oswin',
+    ArchivedOswyn: 'oswyn',
+    Jose: 'jose',
+    Grae: 'grae',
+  }),
+  CharacterNames: Object.freeze({
+    Collette: 'Collette',
+    ColletteHonorific: 'Collette-chan',
+    Lize: 'Lize',
+    Mirra: 'Mirra',
+    Mira: 'Mira',
+    James: 'James',
+    Frost: 'Frost Stormcrown',
+    JeanLuc: 'Jean-Luc',
+    OswinLabel: "Oswin (Tamsin's uncle)",
+    ArchivedOswyn: 'Oswyn',
+    JoseAccented: 'Jos\u00e9',
+    Grae: 'Grae',
+  }),
+  Aliases: Object.freeze({
+    ColletteHonorific: Object.freeze(['Collette-chan']),
+    Frosty: Object.freeze(['Frosty']),
+    Empty: Object.freeze([]),
+  }),
+  Misspellings: Object.freeze({
+    MaraPossessive: "Mara's",
+    MaraCurlyPossessive: 'Mara\u2019s',
+    JamesPossessive: "James'",
+    JamesCurlyPossessive: 'James\u2019',
+    StormcrownPossessive: "Stormcrown's",
+    FrostPossessive: "Frost's",
+    JeanPossessive: "Jean's",
+    LucPossessive: "Luc's",
+    FrostToken: 'Frost',
+    JosePlain: 'Jose',
+    GrayAmerican: 'Gray',
+    OswynTypo: 'Oswyn',
+    Tamsins: 'Tamsins',
+    Uncle: 'uncle',
+    Ozwin: 'Ozwin',
+    ShortAl: 'Al',
+    ShortAn: 'an',
+    Collete: 'Collete',
+    Mira: 'Mira',
+    Stormcown: 'Stormcown',
+    Luk: 'Luk',
+  }),
+  UserTurns: Object.freeze({
+    SceneOne: 'Checking wrist and hair.',
+    SceneTwo: 'Maybe ahint of crimson ribbon in her hair.',
+  }),
+  AssistantReplies: Object.freeze({
+    SceneOneNarrator: 'Mara watches silently.',
+    SceneOneSpeech: 'Nothing moves.',
+    SceneTwoNarrator: 'Corin speaks about Mara and her dark brown hair.',
+    SceneTwoSpeech: 'Mara has blonde hair, not brown hair, light brown hair, and "chestnut hair" alongside "chestnut" and "raven" braids; she looks unknown and raven, while her brand scar beneath her left cuff aches.',
+    SceneThreeNarrator: 'Corin addresses the hall.',
+    SceneThreeSpeech: "Al said an Collette-chan, Mirra, Mara's, James', Tamsins, uncle, Ozwin, Collete, Mira, Stormcown, and Luk are all here.",
+    SceneFourNarrator: 'Mara has silver hair across the doorway.',
+    SceneFourSpeech: "Mara was listening as the female guard spoke: Mara's hair is blonde, blonde hair, not brown hair, married with scars none.",
+    SceneFiveNarrator: 'Jos\u00e9 wore a grey cloak.',
+    SceneFiveSpeech: "Stormcrown's Frost's Jean's Luc's Frost Mara\u2019s James\u2019 Mira Oswyn Frosty Ozwin.",
+  }),
+  PromptAssertions: Object.freeze({
+    RuleOneExclusion: 'mutually exclusive factual impossibility',
+    RuleOneNoVs: 'Never write "X" vs "Y" comparisons',
+    RuleOneNoPassing: 'passing condition as contradicted',
+    RuleTwoEcho: 'Echoing or restating the LEDGER fact is not a contradiction.',
+    RuleTwoUnshackling: 'unshackling, standing up, moving, changing posture or mood',
+    RuleSixVerbatim: 'appear verbatim in the REPLY',
+    RuleSixNoAlias: 'must NOT already appear as any subject name or alias in SUBJECT ROSTER',
+    RuleSixTargetId: 'roster ID of the subject whose name was actually misspelled',
+  }),
+});
+
+describe('PedantService sanity guards', () => {
+  /**
+   * @returns {{store: SqliteStore, campaign: object, rowan: object, mara: object, vesper: object, corin: object}}
+   * @throws {Error}
+   */
+  function createGuardFixture() {
+    const seeded = createSeededCampaign();
+    const { store, campaign, rowan, mara, vesper, corin } = seeded;
+    const log = ScribeLogCore.create();
+    let state = ScribeReplay.run(log, []);
+    for (const character of [rowan, mara, vesper, corin]) {
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: character.scribeSubjectId,
+        name: character.name,
+        aliases: character.aliases,
+      });
+      state = ScribeReplay.run(log, []);
+    }
+    store.saveScribeBook(campaign.id, {
+      bookJson: JSON.stringify(log),
+      lastTurnSeq: PedantGuardsSuite.Zero,
+      dirty: false,
+    });
+    return seeded;
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {object} campaign
+   * @param {Array<object>} characters
+   * @param {object} turnPair
+   * @param {Array<object>} facts
+   * @returns {void}
+   * @throws {Error}
+   */
+  function appendSceneAndFacts(store, campaign, characters, turnPair, facts) {
+    const scribeService = new ScribeService({ store });
+    const loaded = scribeService.loadState(campaign.id);
+    const charMap = new Map(characters.map((character) => [character.id, character]));
+    const sceneOps = scribeService.synthesizeSceneOperations(loaded.turns, charMap);
+    ScribeLogCore.append(
+      loaded.log,
+      loaded.state,
+      [...sceneOps, ...facts],
+      { messages: loaded.messages, origin: ScribeLogCore.Origin.Story },
+    );
+    store.saveScribeBook(campaign.id, {
+      bookJson: JSON.stringify(loaded.log),
+      lastTurnSeq: turnPair.assistantTurn.seq,
+      dirty: false,
+    });
+  }
+
+  it('excludes public Passing conditions from LEDGER and parser while keeping hidden Passing conditions eligible for LEAKS', async () => {
+    const { store, campaign, rowan, mara, corin } = createGuardFixture();
+    try {
+      const firstPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.UserTurns.SceneOne,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: PedantGuardsSuite.UserTurns.SceneOne,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.AssistantReplies.SceneOneNarrator,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: PedantGuardsSuite.AssistantReplies.SceneOneSpeech,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+
+      appendSceneAndFacts(store, campaign, [rowan, mara, corin], firstPair, [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: mara.name,
+          category: PedantGuardsSuite.ConditionCategory,
+          target: null,
+          text: PedantGuardsSuite.PublicWristFact,
+          position: PedantGuardsSuite.PositionTwo,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: mara.name,
+          category: PedantGuardsSuite.ConditionCategory,
+          target: null,
+          text: PedantGuardsSuite.HiddenConditionFact,
+          position: PedantGuardsSuite.PositionTwo,
+          hidden: true,
+        },
+      ]);
+
+      const secondPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.UserTurns.SceneTwo,
+          sceneNumber: PedantGuardsSuite.Two,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: PedantGuardsSuite.UserTurns.SceneTwo,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.AssistantReplies.SceneTwoNarrator,
+          sceneNumber: PedantGuardsSuite.Two,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: PedantGuardsSuite.AssistantReplies.SceneTwoSpeech,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneNumber: PedantGuardsSuite.Two,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id, corin.id],
+          remoteIds: [],
+        },
+      });
+
+      let capturedPrompt = PedantGuardsSuite.Empty;
+      const { client } = createFakeClient([
+        (payload) => {
+          capturedPrompt = payload.messages[PedantGuardsSuite.One].content;
+          return [
+            PedantGuardsSuite.ContradictionsHeading,
+            [
+              PedantGuardsSuite.FactIdOne,
+              mara.name,
+              PedantGuardsSuite.ConditionCategory,
+              PedantGuardsSuite.OpposingBlonde,
+            ].join(PedantGuardsSuite.FieldSeparator),
+            PedantGuardsSuite.LeaksHeading,
+            [
+              PedantGuardsSuite.FactIdTwo,
+              corin.name,
+              PedantGuardsSuite.HiddenConditionFact,
+            ].join(PedantGuardsSuite.FieldSeparator),
+          ].join(PedantGuardsSuite.Newline);
+        },
+      ], { store });
+
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: secondPair.assistantTurn,
+      });
+
+      assert.equal(capturedPrompt.includes(PedantGuardsSuite.PublicWristFact), false);
+      assert.equal(capturedPrompt.includes(PedantGuardsSuite.HiddenConditionFact), true);
+      assert.equal(capturedPrompt.includes(`${corin.name} does not know ${PedantGuardsSuite.FactIdTwo}`), true);
+      assert.equal(findings.length, PedantGuardsSuite.One);
+      assert.equal(findings[PedantGuardsSuite.Zero].kind, FindingKind.SecretLeak);
+      assert.equal(findings[PedantGuardsSuite.Zero].factId, PedantGuardsSuite.FactIdTwo);
+      assert.equal(findings[PedantGuardsSuite.Zero].speakerCharacterId, corin.id);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects synthetic comparisons, placeholders, player-only quotes, and book echoes while unwrapping outer quotes and accepting real contradictions', async () => {
+    const { store, campaign, rowan, mara, corin } = createGuardFixture();
+    try {
+      const firstPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.UserTurns.SceneOne,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: PedantGuardsSuite.UserTurns.SceneOne,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.AssistantReplies.SceneOneNarrator,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: PedantGuardsSuite.AssistantReplies.SceneOneSpeech,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+
+      appendSceneAndFacts(store, campaign, [rowan, mara, corin], firstPair, [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: mara.name,
+          category: PedantGuardsSuite.HairCategory,
+          target: null,
+          text: PedantGuardsSuite.RavenHairFact,
+          position: PedantGuardsSuite.PositionTwo,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: mara.name,
+          category: PedantGuardsSuite.AgeCategory,
+          target: null,
+          text: PedantGuardsSuite.UnknownAgeFact,
+          position: PedantGuardsSuite.PositionTwo,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: mara.name,
+          category: PedantGuardsSuite.EyesCategory,
+          target: null,
+          text: PedantGuardsSuite.DarkBrownHairFact,
+          position: PedantGuardsSuite.PositionTwo,
+          hidden: false,
+        },
+      ]);
+
+      const secondPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.UserTurns.SceneTwo,
+          sceneNumber: PedantGuardsSuite.Two,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: PedantGuardsSuite.UserTurns.SceneTwo,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.AssistantReplies.SceneTwoNarrator,
+          sceneNumber: PedantGuardsSuite.Two,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: PedantGuardsSuite.AssistantReplies.SceneTwoSpeech,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneNumber: PedantGuardsSuite.Two,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id, corin.id],
+          remoteIds: [],
+        },
+      });
+
+      const { client } = createFakeClient([
+        [
+          PedantGuardsSuite.ContradictionsHeading,
+          [
+            PedantGuardsSuite.FactIdOne,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.SyntheticComparisonQuote,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdOne,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.PlaceholderQuote,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdOne,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.PlayerOnlyPhrase,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdOne,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.RavenHairFact,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdTwo,
+            mara.name,
+            PedantGuardsSuite.AgeCategory,
+            PedantGuardsSuite.UnknownWord,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdThree,
+            mara.name,
+            PedantGuardsSuite.EyesCategory,
+            PedantGuardsSuite.SubPhraseEcho,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdOne,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.OuterQuotedChestnut,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdOne,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.MultiSpanQuoted,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdThree,
+            mara.name,
+            PedantGuardsSuite.EyesCategory,
+            PedantGuardsSuite.OpposingBlonde,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdThree,
+            mara.name,
+            PedantGuardsSuite.EyesCategory,
+            PedantGuardsSuite.OpposingNegated,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdThree,
+            mara.name,
+            PedantGuardsSuite.EyesCategory,
+            PedantGuardsSuite.OpposingLightBrown,
+          ].join(PedantGuardsSuite.FieldSeparator),
+        ].join(PedantGuardsSuite.Newline),
+      ], { store });
+
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: secondPair.assistantTurn,
+      });
+
+      const quotes = findings.map((item) => item.quote);
+      assert.deepEqual(quotes, [
+        PedantGuardsSuite.UnwrappedChestnut,
+        PedantGuardsSuite.MultiSpanQuoted,
+        PedantGuardsSuite.OpposingBlonde,
+        PedantGuardsSuite.OpposingNegated,
+        PedantGuardsSuite.OpposingLightBrown,
+      ]);
+      assert.equal(quotes.includes(PedantGuardsSuite.SyntheticComparisonQuote), false);
+      assert.equal(quotes.includes(PedantGuardsSuite.PlaceholderQuote), false);
+      assert.equal(quotes.includes(PedantGuardsSuite.PlayerOnlyPhrase), false);
+      assert.equal(quotes.includes(PedantGuardsSuite.RavenHairFact), false);
+      assert.equal(quotes.includes(PedantGuardsSuite.UnknownWord), false);
+      assert.equal(quotes.includes(PedantGuardsSuite.SubPhraseEcho), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects player-only typos, known names/aliases/possessives, short tokens, disambiguator leaks, and wrong targets while accepting genuine misspellings', async () => {
+    const { store, campaign, rowan, corin } = createGuardFixture();
+    try {
+      const collette = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Collette,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdFive,
+        name: PedantGuardsSuite.CharacterNames.Collette,
+        aliases: PedantGuardsSuite.Aliases.ColletteHonorific,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Rose,
+      });
+      const lize = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Lize,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdSix,
+        name: PedantGuardsSuite.CharacterNames.Lize,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Teal,
+      });
+      const mirra = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Mirra,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdSeven,
+        name: PedantGuardsSuite.CharacterNames.Mirra,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      });
+      const james = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.James,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdEight,
+        name: PedantGuardsSuite.CharacterNames.James,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Slate,
+      });
+      const frost = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Frost,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdNine,
+        name: PedantGuardsSuite.CharacterNames.Frost,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Indigo,
+      });
+      const jeanLuc = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.JeanLuc,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdTen,
+        name: PedantGuardsSuite.CharacterNames.JeanLuc,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Plum,
+      });
+      const oswin = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Oswin,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdEleven,
+        name: PedantGuardsSuite.CharacterNames.OswinLabel,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      });
+
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      for (const character of [collette, lize, mirra, james, frost, jeanLuc, oswin]) {
+        ScribeLogCore.syncCharacterSubject(loaded.log, loaded.state, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+          kind: ScribeCategory.SubjectKinds.Character,
+        });
+        loaded.state = ScribeReplay.run(loaded.log, []);
+      }
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: PedantGuardsSuite.Zero,
+        dirty: false,
+      });
+
+      const turnPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.UserTurns.SceneTwo,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, corin.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: PedantGuardsSuite.UserTurns.SceneTwo,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.AssistantReplies.SceneThreeNarrator,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, corin.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: PedantGuardsSuite.AssistantReplies.SceneThreeSpeech,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, corin.id],
+          remoteIds: [],
+        },
+      });
+
+      const { client } = createFakeClient([
+        [
+          PedantGuardsSuite.MisspellingsHeading,
+          `${PedantGuardsSuite.PlayerOnlyTypo}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdTwo}`,
+          `${PedantGuardsSuite.CharacterNames.ColletteHonorific}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdSix}`,
+          `${PedantGuardsSuite.CharacterNames.Mirra}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdSeven}`,
+          `${PedantGuardsSuite.Misspellings.MaraPossessive}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdTwo}`,
+          `${PedantGuardsSuite.Misspellings.JamesPossessive}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdEight}`,
+          `${PedantGuardsSuite.Misspellings.Tamsins}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdEleven}`,
+          `${PedantGuardsSuite.Misspellings.Uncle}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdEleven}`,
+          `${PedantGuardsSuite.Misspellings.ShortAl}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdEleven}`,
+          `${PedantGuardsSuite.Misspellings.ShortAn}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdEleven}`,
+          `${PedantGuardsSuite.Misspellings.Collete}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdSix}`,
+          `${PedantGuardsSuite.Misspellings.Ozwin}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdEleven}`,
+          `${PedantGuardsSuite.Misspellings.Collete}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdFive}`,
+          `${PedantGuardsSuite.Misspellings.Mira}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdSeven}`,
+          `${PedantGuardsSuite.Misspellings.Stormcown}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdNine}`,
+          `${PedantGuardsSuite.Misspellings.Luk}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdTen}`,
+        ].join(PedantGuardsSuite.Newline),
+      ], { store });
+
+      const pedantService = new PedantService({ store, client, scribeService });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: turnPair.assistantTurn,
+      });
+
+      const pairs = findings.map((item) => [item.quote, item.subjectId]);
+      assert.deepEqual(pairs, [
+        [PedantGuardsSuite.Misspellings.Ozwin, PedantGuardsSuite.SubjectIdEleven],
+        [PedantGuardsSuite.Misspellings.Collete, PedantGuardsSuite.SubjectIdFive],
+        [PedantGuardsSuite.Misspellings.Mira, PedantGuardsSuite.SubjectIdSeven],
+        [PedantGuardsSuite.Misspellings.Stormcown, PedantGuardsSuite.SubjectIdNine],
+        [PedantGuardsSuite.Misspellings.Luk, PedantGuardsSuite.SubjectIdTen],
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('tightens PedantService.Prompt Rules 1, 2, and 6', () => {
+    assert.equal(PedantService.Prompt.includes(PedantGuardsSuite.PromptAssertions.RuleOneExclusion), true);
+    assert.equal(PedantService.Prompt.includes(PedantGuardsSuite.PromptAssertions.RuleOneNoVs), true);
+    assert.equal(PedantService.Prompt.includes(PedantGuardsSuite.PromptAssertions.RuleOneNoPassing), true);
+    assert.equal(PedantService.Prompt.includes(PedantGuardsSuite.PromptAssertions.RuleTwoEcho), true);
+    assert.equal(PedantService.Prompt.includes(PedantGuardsSuite.PromptAssertions.RuleTwoUnshackling), true);
+    assert.equal(PedantService.Prompt.includes(PedantGuardsSuite.PromptAssertions.RuleSixVerbatim), true);
+    assert.equal(PedantService.Prompt.includes(PedantGuardsSuite.PromptAssertions.RuleSixNoAlias), true);
+    assert.equal(PedantService.Prompt.includes(PedantGuardsSuite.PromptAssertions.RuleSixTargetId), true);
+  });
+
+  it('enforces word boundaries on contractions, handles negated/displayValue facts, unwraps single/curly quotes, and captures Narrator contradictions', async () => {
+    const { store, campaign, rowan, mara, corin } = createGuardFixture();
+    try {
+      const firstPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.UserTurns.SceneOne,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: PedantGuardsSuite.UserTurns.SceneOne,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.AssistantReplies.SceneOneNarrator,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: PedantGuardsSuite.AssistantReplies.SceneOneSpeech,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id],
+          remoteIds: [],
+        },
+      });
+
+      appendSceneAndFacts(store, campaign, [rowan, mara, corin], firstPair, [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: mara.name,
+          category: PedantGuardsSuite.StatusCategory,
+          target: null,
+          text: PedantGuardsSuite.NotMarriedFact,
+          position: PedantGuardsSuite.PositionTwo,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: mara.name,
+          category: PedantGuardsSuite.HairCategory,
+          target: null,
+          text: PedantGuardsSuite.DarkBrownHairFact,
+          position: PedantGuardsSuite.PositionTwo,
+          hidden: false,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: mara.name,
+          category: PedantGuardsSuite.AppearanceCategory,
+          target: null,
+          text: PedantGuardsSuite.NoneFactText,
+          ruledAttribute: PedantGuardsSuite.ScarsAttribute,
+          evidence: {
+            attribute: PedantGuardsSuite.ScarsAttribute,
+            value: PedantGuardsSuite.NoneFactText,
+          },
+          position: PedantGuardsSuite.PositionTwo,
+          hidden: false,
+        },
+      ]);
+
+      const secondPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.UserTurns.SceneOne,
+          sceneNumber: PedantGuardsSuite.Two,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: PedantGuardsSuite.UserTurns.SceneOne,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.AssistantReplies.SceneFourNarrator,
+          sceneNumber: PedantGuardsSuite.Two,
+          witnessIds: [rowan.id, mara.id, corin.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: PedantGuardsSuite.NarratorSpeakerName,
+            text: PedantGuardsSuite.AssistantReplies.SceneFourNarrator,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: PedantGuardsSuite.AssistantReplies.SceneFourSpeech,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneNumber: PedantGuardsSuite.Two,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, mara.id, corin.id],
+          remoteIds: [],
+        },
+      });
+
+      const { client } = createFakeClient([
+        [
+          PedantGuardsSuite.ContradictionsHeading,
+          [
+            PedantGuardsSuite.FactIdTwo,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.ListeningTenQuote,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdTwo,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.FemaleMaleQuote,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdThree,
+            mara.name,
+            PedantGuardsSuite.AppearanceCategory,
+            PedantGuardsSuite.ScarsNoneDisplay,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdTwo,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.MultiSingleQuoted,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdOne,
+            mara.name,
+            PedantGuardsSuite.StatusCategory,
+            PedantGuardsSuite.MarriedQuote,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdTwo,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.ApostropheSingleQuoted,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdTwo,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.CurlyDoubleBlonde,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdTwo,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.CurlySingleNotBrown,
+          ].join(PedantGuardsSuite.FieldSeparator),
+          [
+            PedantGuardsSuite.FactIdTwo,
+            mara.name,
+            PedantGuardsSuite.HairCategory,
+            PedantGuardsSuite.SilverHairQuote,
+          ].join(PedantGuardsSuite.FieldSeparator),
+        ].join(PedantGuardsSuite.Newline),
+      ], { store });
+
+      const scribeService = new ScribeService({ store });
+      const pedantService = new PedantService({ store, client, scribeService });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: secondPair.assistantTurn,
+      });
+
+      const quotes = findings.map((item) => item.quote);
+      assert.deepEqual(quotes, [
+        PedantGuardsSuite.MarriedQuote,
+        PedantGuardsSuite.ApostropheSingleUnwrapped,
+        PedantGuardsSuite.OpposingBlonde,
+        PedantGuardsSuite.OpposingNegated,
+        PedantGuardsSuite.SilverHairQuote,
+      ]);
+      const narratorFinding = findings.find((item) => item.quote === PedantGuardsSuite.SilverHairQuote);
+      assert.equal(narratorFinding.speakerCharacterId, null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('rejects multi-word possessives, exact token against alias, diacritic/British folding hallucinations, cross-subject known names, curly possessives, and archived characters', async () => {
+    const { store, campaign, rowan, corin } = createGuardFixture();
+    try {
+      const frost = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Frost,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdNine,
+        name: PedantGuardsSuite.CharacterNames.Frost,
+        aliases: PedantGuardsSuite.Aliases.Frosty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Indigo,
+      });
+      const jeanLuc = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.JeanLuc,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdTen,
+        name: PedantGuardsSuite.CharacterNames.JeanLuc,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Plum,
+      });
+      const mirra = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Mirra,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdSeven,
+        name: PedantGuardsSuite.CharacterNames.Mirra,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      });
+      const mira = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Mira,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdTwelve,
+        name: PedantGuardsSuite.CharacterNames.Mira,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Rose,
+      });
+      const oswin = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Oswin,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdEleven,
+        name: PedantGuardsSuite.CharacterNames.OswinLabel,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Amber,
+      });
+      const james = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.James,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdEight,
+        name: PedantGuardsSuite.CharacterNames.James,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Slate,
+      });
+      const jose = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Jose,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdThirteen,
+        name: PedantGuardsSuite.CharacterNames.JoseAccented,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Teal,
+      });
+      const grae = store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.Grae,
+        scribeSubjectId: PedantGuardsSuite.SubjectIdFourteen,
+        name: PedantGuardsSuite.CharacterNames.Grae,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Rose,
+      });
+      store.createCharacter(campaign.id, {
+        slug: PedantGuardsSuite.CharacterSlugs.ArchivedOswyn,
+        scribeSubjectId: null,
+        name: PedantGuardsSuite.CharacterNames.ArchivedOswyn,
+        aliases: PedantGuardsSuite.Aliases.Empty,
+        isPlayer: false,
+        tier: CharacterTier.Recurring,
+        avatarToken: AvatarToken.Slate,
+        archived: true,
+      });
+
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      for (const character of [frost, jeanLuc, mirra, mira, oswin, james, jose, grae]) {
+        ScribeLogCore.syncCharacterSubject(loaded.log, loaded.state, {
+          subjectId: character.scribeSubjectId,
+          name: character.name,
+          aliases: character.aliases,
+          kind: ScribeCategory.SubjectKinds.Character,
+        });
+        loaded.state = ScribeReplay.run(loaded.log, []);
+      }
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: PedantGuardsSuite.Zero,
+        dirty: false,
+      });
+
+      const turnPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.UserTurns.SceneOne,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, corin.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: PedantGuardsSuite.UserTurns.SceneOne,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: PedantGuardsSuite.AssistantReplies.SceneFiveNarrator,
+          sceneNumber: PedantGuardsSuite.One,
+          witnessIds: [rowan.id, corin.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: PedantGuardsSuite.NarratorSpeakerName,
+            text: PedantGuardsSuite.AssistantReplies.SceneFiveNarrator,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: corin.id,
+            speakerName: corin.name,
+            text: PedantGuardsSuite.AssistantReplies.SceneFiveSpeech,
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          sceneType: SceneType.Public,
+          presentIds: [rowan.id, corin.id],
+          remoteIds: [],
+        },
+      });
+
+      const { client } = createFakeClient([
+        [
+          PedantGuardsSuite.MisspellingsHeading,
+          `${PedantGuardsSuite.Misspellings.StormcrownPossessive}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdNine}`,
+          `${PedantGuardsSuite.Misspellings.FrostPossessive}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdNine}`,
+          `${PedantGuardsSuite.Misspellings.JeanPossessive}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdTen}`,
+          `${PedantGuardsSuite.Misspellings.LucPossessive}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdTen}`,
+          `${PedantGuardsSuite.Misspellings.FrostToken}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdNine}`,
+          `${PedantGuardsSuite.Misspellings.JosePlain}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdThirteen}`,
+          `${PedantGuardsSuite.Misspellings.GrayAmerican}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdFourteen}`,
+          `${PedantGuardsSuite.Misspellings.Mira}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdSeven}`,
+          `${PedantGuardsSuite.Misspellings.MaraCurlyPossessive}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdTwo}`,
+          `${PedantGuardsSuite.Misspellings.JamesCurlyPossessive}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdEight}`,
+          `${PedantGuardsSuite.Misspellings.OswynTypo}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdEleven}`,
+          `${PedantGuardsSuite.Misspellings.Ozwin}${PedantGuardsSuite.FieldSeparator}${PedantGuardsSuite.SubjectIdEleven}`,
+        ].join(PedantGuardsSuite.Newline),
+      ], { store });
+
+      const pedantService = new PedantService({ store, client, scribeService });
+      const findings = await pedantService.checkTurn({
+        campaignId: campaign.id,
+        turn: turnPair.assistantTurn,
+      });
+
+      const pairs = findings.map((item) => [item.quote, item.subjectId]);
+      assert.deepEqual(pairs, [[PedantGuardsSuite.Misspellings.Ozwin, PedantGuardsSuite.SubjectIdEleven]]);
     } finally {
       store.close();
     }

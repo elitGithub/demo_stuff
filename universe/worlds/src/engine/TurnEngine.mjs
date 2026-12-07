@@ -1725,7 +1725,6 @@ export class TurnEngine {
 
       const brainDirection = {
         reacting: entry.reacting,
-        length: entry.length,
         beatGoal: entry.beatGoal,
       };
       const viewerSubjectId = typeof character.scribeSubjectId === 'string' && character.scribeSubjectId.trim().length > 0
@@ -1924,7 +1923,6 @@ export class TurnEngine {
               slug: handoffTarget.slug,
               name: handoffTarget.name,
               beatGoal: engineSettings.EmptyText,
-              length: Director.Settings.Length.Medium,
               reacting: character.slug,
             });
             queuedIds.add(handoffTarget.id);

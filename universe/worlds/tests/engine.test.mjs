@@ -376,7 +376,7 @@ function createWorldFixture({
 }
 
 /**
- * @param {{sceneChanged?: boolean, location?: string, day?: number, timeLabel?: string, sceneType?: string, userInputKind?: string, presentSlugs?: readonly string[] | null, remoteSlugs?: readonly string[] | null, offscreenNotes?: Record<string, string>, walkOnsEnter?: readonly string[], walkOnsLeave?: readonly string[], encounterAccepted?: boolean, encounterBrief?: string, pacing?: string, situation?: string, responders?: ReadonlyArray<{slug: string, beatGoal: string, length: string, reacting?: string}>, narratorDirective?: string, style?: string}} [options]
+ * @param {{sceneChanged?: boolean, location?: string, day?: number, timeLabel?: string, sceneType?: string, userInputKind?: string, presentSlugs?: readonly string[] | null, remoteSlugs?: readonly string[] | null, offscreenNotes?: Record<string, string>, walkOnsEnter?: readonly string[], walkOnsLeave?: readonly string[], encounterAccepted?: boolean, encounterBrief?: string, pacing?: string, situation?: string, responders?: ReadonlyArray<{slug: string, beatGoal: string, reacting?: string}>, narratorDirective?: string, style?: string}} [options]
  * @returns {string}
  */
 function buildTaggedDirectorPlan({
@@ -426,7 +426,7 @@ function buildTaggedDirectorPlan({
   for (const responder of responders) {
     const reactingSlug = responder.reacting ?? settings.ReactingPlayer;
     lines.push(
-      `<direction to="${responder.slug}" reacting="${reactingSlug}" length="${responder.length}">${responder.beatGoal}</direction>`,
+      `<direction to="${responder.slug}" reacting="${reactingSlug}">${responder.beatGoal}</direction>`,
     );
   }
   lines.push(`<style>${style}</style>`);
@@ -776,7 +776,6 @@ describe('Director tagged invariants and full-miss fallback', () => {
       slug: 'lize',
       name: 'Lize',
       beatGoal: 'Check prices',
-      length: Director.Settings.Length.Short,
       reacting: 'collette',
     });
     assert.deepEqual(result.plan.responders[1], {
@@ -784,7 +783,6 @@ describe('Director tagged invariants and full-miss fallback', () => {
       slug: 'collette',
       name: 'Collette',
       beatGoal: 'Call over the stall',
-      length: Director.Settings.Length.Medium,
       reacting: Director.Settings.ReactingPlayer,
     });
   });
@@ -843,7 +841,6 @@ describe('Director tagged invariants and full-miss fallback', () => {
           slug: 'lize',
           name: 'Lize',
           beatGoal: '',
-          length: Director.Settings.Length.Medium,
           reacting: Director.Settings.ReactingPlayer,
         },
         {
@@ -851,7 +848,6 @@ describe('Director tagged invariants and full-miss fallback', () => {
           slug: 'viola',
           name: 'Viola',
           beatGoal: '',
-          length: Director.Settings.Length.Medium,
           reacting: Director.Settings.ReactingPlayer,
         },
       ]);
@@ -871,7 +867,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['frost', 'lize'],
           offscreenNotes: { viola: 'At the apothecary stall' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Offer to check the pantry', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Offer to check the pantry' }],
           narratorDirective: 'Keep Viola offscreen.',
         }),
       },
@@ -907,7 +903,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['frost', 'lize'],
           offscreenNotes: { collette: 'In the tavern kitchen' },
           pacing: Director.Settings.Pacing.IntimateDeep,
-          responders: [{ slug: 'lize', beatGoal: 'Confess the cipher location', length: Director.Settings.Length.Medium }],
+          responders: [{ slug: 'lize', beatGoal: 'Confess the cipher location' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -931,7 +927,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['collette'],
           offscreenNotes: { frost: 'Upstairs in Oak Bedroom', lize: 'Upstairs in Oak Bedroom' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'collette', beatGoal: 'Taste the stew', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'collette', beatGoal: 'Taste the stew' }],
           narratorDirective: 'Show Collette alone.',
         }),
       },
@@ -994,7 +990,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['mirra', 'kira', 'maya'],
           offscreenNotes: { frost: 'doing his rounds' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'mirra', beatGoal: 'Greet Frost', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'mirra', beatGoal: 'Greet Frost' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -1012,7 +1008,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           remoteSlugs: ['kira'],
           offscreenNotes: { frost: 'At the gatehouse' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'mirra', beatGoal: 'Should be dropped', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'mirra', beatGoal: 'Should be dropped' }],
           narratorDirective: 'Cut back.',
         }),
       },
@@ -1081,8 +1077,8 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           encounterBrief: 'Collette knocks and steps inside carrying fresh bread.',
           pacing: Director.Settings.Pacing.GroupBanter,
           responders: [
-            { slug: 'lize', beatGoal: 'Respond to Frost', length: Director.Settings.Length.Short },
-            { slug: 'collette', beatGoal: 'Offer the bread upon entering', length: Director.Settings.Length.Short },
+            { slug: 'lize', beatGoal: 'Respond to Frost' },
+            { slug: 'collette', beatGoal: 'Offer the bread upon entering' },
           ],
           narratorDirective: Director.Settings.EmptyText,
         }),
@@ -1144,8 +1140,8 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['frost', 'lize', 'collette'],
           pacing: Director.Settings.Pacing.GroupBanter,
           responders: [
-            { slug: 'lize', beatGoal: 'Fail quickly', length: Director.Settings.Length.Short },
-            { slug: 'collette', beatGoal: 'Pick up the slack', length: Director.Settings.Length.Short },
+            { slug: 'lize', beatGoal: 'Fail quickly' },
+            { slug: 'collette', beatGoal: 'Pick up the slack' },
           ],
           narratorDirective: Director.Settings.EmptyText,
         }),
@@ -1284,7 +1280,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         text: buildTaggedDirectorPlan({
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Answer', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Answer' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -1299,7 +1295,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         text: buildTaggedDirectorPlan({
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Answer differently', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Answer differently' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -1312,7 +1308,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         text: buildTaggedDirectorPlan({
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Answer differently', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Answer differently' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -1546,7 +1542,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['frost', 'lize'],
           encounterAccepted: false,
           pacing: Director.Settings.Pacing.NarratorOnly,
-          responders: [{ slug: 'lize', beatGoal: 'Should be cleared', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Should be cleared' }],
           narratorDirective: 'Check overrides.',
         }),
       },
@@ -1577,7 +1573,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         text: buildTaggedDirectorPlan({
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Wait for abort', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Wait for abort' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -1611,8 +1607,8 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           encounterBrief: 'Collette arrives at the bedroom door.',
           pacing: Director.Settings.Pacing.GroupBanter,
           responders: [
-            { slug: 'lize', beatGoal: 'Answer', length: Director.Settings.Length.Short },
-            { slug: 'collette', beatGoal: 'Speak', length: Director.Settings.Length.Short },
+            { slug: 'lize', beatGoal: 'Answer' },
+            { slug: 'collette', beatGoal: 'Speak' },
           ],
           narratorDirective: 'Narrator introduces encounter first.',
         }),
@@ -1630,8 +1626,8 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           encounterBrief: 'Collette arrives at the bedroom door.',
           pacing: Director.Settings.Pacing.GroupBanter,
           responders: [
-            { slug: 'lize', beatGoal: 'Answer', length: Director.Settings.Length.Short },
-            { slug: 'collette', beatGoal: 'Speak', length: Director.Settings.Length.Short },
+            { slug: 'lize', beatGoal: 'Answer' },
+            { slug: 'collette', beatGoal: 'Speak' },
           ],
           narratorDirective: 'Narrator introduces encounter first.',
         }),
@@ -1739,7 +1735,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           encounterAccepted: true,
           encounterBrief: 'A stray hound wanders past.',
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'React', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'React' }],
           narratorDirective: 'Check model before Step 2.',
         }),
       },
@@ -1846,7 +1842,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['frost', 'lize'],
           offscreenNotes: { collette: 'In kitchen' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Hide cipher', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Hide cipher' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -1857,7 +1853,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['frost', 'lize'],
           offscreenNotes: { collette: 'In kitchen' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'React', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'React' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -1868,7 +1864,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['frost', 'lize'],
           offscreenNotes: { collette: 'In kitchen' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'React again', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'React again' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -1923,8 +1919,8 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           encounterBrief: 'Collette walks up to the door.',
           pacing: Director.Settings.Pacing.FocusedOne,
           responders: [
-            { slug: 'lize', beatGoal: 'Hide Ember', length: Director.Settings.Length.Short },
-            { slug: 'collette', beatGoal: 'Step in', length: Director.Settings.Length.Short },
+            { slug: 'lize', beatGoal: 'Hide Ember' },
+            { slug: 'collette', beatGoal: 'Step in' },
           ],
           narratorDirective: Director.Settings.EmptyText,
         }),
@@ -1938,7 +1934,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['frost', 'lize'],
           offscreenNotes: { collette: 'Downstairs' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Whisper', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Whisper' }],
           narratorDirective: 'Rain taps the glass.',
         }),
       },
@@ -1954,8 +1950,8 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           encounterBrief: 'Maya dashes up to the wagon.',
           pacing: Director.Settings.Pacing.GroupBanter,
           responders: [
-            { slug: 'mirra', beatGoal: 'Welcome Frost', length: Director.Settings.Length.Short },
-            { slug: 'maya', beatGoal: 'Deliver message', length: Director.Settings.Length.Short },
+            { slug: 'mirra', beatGoal: 'Welcome Frost' },
+            { slug: 'maya', beatGoal: 'Deliver message' },
           ],
           narratorDirective: Director.Settings.EmptyText,
         }),
@@ -2088,10 +2084,10 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           presentSlugs: ['frost', 'lize', 'collette', 'viola', 'mirra'],
           pacing: Director.Settings.Pacing.GroupBanter,
           responders: [
-            { slug: 'lize', beatGoal: '1', length: Director.Settings.Length.Short },
-            { slug: 'collette', beatGoal: '2', length: Director.Settings.Length.Short },
-            { slug: 'viola', beatGoal: '3', length: Director.Settings.Length.Short },
-            { slug: 'mirra', beatGoal: '4', length: Director.Settings.Length.Short },
+            { slug: 'lize', beatGoal: '1' },
+            { slug: 'collette', beatGoal: '2' },
+            { slug: 'viola', beatGoal: '3' },
+            { slug: 'mirra', beatGoal: '4' },
           ],
           narratorDirective: Director.Settings.EmptyText,
         }),
@@ -2241,7 +2237,6 @@ describe('Unknown card values reach requests as unknown', () => {
       styleText: '',
       direction: {
         reacting: fixture.frost.name,
-        length: Director.Settings.Length.Short,
         beatGoal: 'Respond.',
       },
       model: settings.models.main,
@@ -2419,7 +2414,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
   const directorReply = buildTaggedDirectorPlan({
     presentSlugs: [AT_SUITE.FrostSlug, AT_SUITE.LizeSlug],
     pacing: Director.Settings.Pacing.FocusedOne,
-    responders: [{ slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact, length: Director.Settings.Length.Short }],
+    responders: [{ slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact }],
     narratorDirective: AT_SUITE.DirectorDirectiveClose,
   });
 
@@ -2953,7 +2948,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
         presentSlugs: [AT_SUITE.LizeSlug],
         offscreenNotes: { [AT_SUITE.FrostSlug]: AT_SUITE.CutAwayOffscreenFrost },
         pacing: Director.Settings.Pacing.FocusedOne,
-        responders: [{ slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact, length: Director.Settings.Length.Short }],
+        responders: [{ slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact }],
         narratorDirective: AT_SUITE.CutAwayDirective,
       });
       const { client } = createScriptedClient([
@@ -3322,8 +3317,8 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
         presentSlugs: [AT_SUITE.FrostSlug, AT_SUITE.LizeSlug, AT_SUITE.ViolaSlug],
         pacing: Director.Settings.Pacing.GroupBanter,
         responders: [
-          { slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact, length: Director.Settings.Length.Short },
-          { slug: AT_SUITE.ViolaSlug, beatGoal: AT_SUITE.DirectorGoalArrive, length: Director.Settings.Length.Short },
+          { slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact },
+          { slug: AT_SUITE.ViolaSlug, beatGoal: AT_SUITE.DirectorGoalArrive },
         ],
         narratorDirective: AT_SUITE.DirectorDirectiveViolaArrives,
       });
@@ -4492,11 +4487,12 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     }),
     DirectorModel: 'openai/gpt-4.1-mini',
     ForcedRelationWary: 'wary',
-    RuleTwelvePrefix: '12. Player agency boundary:',
-    RuleThirteenPrefix: '13. Forced encounter disposition:',
+    RuleTwelvePrefix: '12. Player agency:',
+    RuleThirteenPrefix: '13. Collaborative "Yes, and":',
+    RuleFourteenPrefix: '14. Forced encounter disposition:',
     EnsembleRuleFourPlaceNative: '<walkons enter="..."/>',
     EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
-    EnsembleNarratorAmbience: 'concise 1-2 sentence beat brief ONLY for ambience, setting details, location transitions, arrivals, or walk-on actions (leave empty on tight rapid 1-on-1 exchanges); NEVER put named cast reactions, posture, or dialogue here—those belong strictly in <direction>',
+    EnsembleNarratorAmbience: '1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here',
     EnsembleNarratorNoQuotes: 'NEVER write quoted dialogue ("...") or finished prose',
     DirectorReply: [
       '<scene changed="no">Slaver Hall | day 1 | Morning | public</scene>',
@@ -4507,7 +4503,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
       '<encounter accepted="no"></encounter>',
       '<pacing>focused_one</pacing>',
       '<narrator>The lantern flickers.</narrator>',
-      '<direction to="lize" reacting="player" length="short">React</direction>',
+      '<direction to="lize" reacting="player">React</direction>',
       '<style>none</style>',
     ].join(HistoryWindow.Settings.LineSeparator),
   });
@@ -4771,7 +4767,8 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
       assert.equal(unforcedSystem.includes(suite.EnsembleNarratorAmbience), true);
       assert.equal(unforcedSystem.includes(suite.EnsembleNarratorNoQuotes), true);
       assert.equal(unforcedSystem.includes(suite.RuleTwelvePrefix), true);
-      assert.equal(unforcedSystem.includes(suite.RuleThirteenPrefix), false);
+      assert.equal(unforcedSystem.includes(suite.RuleThirteenPrefix), true);
+      assert.equal(unforcedSystem.includes(suite.RuleFourteenPrefix), false);
 
       const forcedCampaign = {
         ...campaign,
@@ -4795,6 +4792,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
       const forcedSystem = calls[suite.SecondIndex].payload.messages[suite.FirstIndex].content;
       assert.equal(forcedSystem.includes(suite.RuleTwelvePrefix), true);
       assert.equal(forcedSystem.includes(suite.RuleThirteenPrefix), true);
+      assert.equal(forcedSystem.includes(suite.RuleFourteenPrefix), true);
       assert.equal(forcedSystem.includes(suite.ForcedRelationWary), true);
     } finally {
       fixture.store.close();
@@ -6848,8 +6846,8 @@ const SCENE_WANTS_SUITE = Object.freeze({
   FirstSceneRuleNumber: 12,
   PlayerAgencyNumber: 15,
   PlayerAgencyNumberWithoutScene: 12,
-  ForcedNumber: 16,
-  PlayerAgencyStart: 'Player agency boundary:',
+  ForcedNumber: 17,
+  PlayerAgencyStart: 'Player agency:',
   ForcedStart: 'Forced encounter disposition:',
   BudgetWantLines: Object.freeze([
     Object.freeze({ slug: 'lize', text: 'Hold the door.' }),
@@ -7089,7 +7087,7 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
         '<input>player</input>',
         '<encounter accepted="yes">Bandits ambush!</encounter>',
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
-        `<direction to="lize" length="${Director.Settings.Length.Short}">Should drop under narrator_only</direction>`,
+        '<direction to="lize">Should drop under narrator_only</direction>',
       ].join('\n'),
       {
         mode: TurnMode.Narrator,
@@ -7242,28 +7240,28 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
     };
     try {
       const absentReacting = await runDirectorWithReply(
-        `<direction to="lize" reacting="viola" length="${Director.Settings.Length.Medium}">Watch the hall.</direction>`,
+        '<direction to="lize" reacting="viola">Watch the hall.</direction>',
         { fixture, preState },
       );
       assert.equal(absentReacting.result.plan.responders.length, 1);
       assert.equal(absentReacting.result.plan.responders[0].reacting, Director.Settings.ReactingPlayer);
 
       const selfReacting = await runDirectorWithReply(
-        `<direction to="lize" reacting="lize" length="${Director.Settings.Length.Medium}">Steady yourself.</direction>`,
+        '<direction to="lize" reacting="lize">Steady yourself.</direction>',
         { fixture, preState },
       );
       assert.equal(selfReacting.result.plan.responders.length, 1);
       assert.equal(selfReacting.result.plan.responders[0].reacting, Director.Settings.ReactingPlayer);
 
       const playerReacting = await runDirectorWithReply(
-        `<direction to="lize" reacting="frost" length="${Director.Settings.Length.Medium}">Answer Frost.</direction>`,
+        '<direction to="lize" reacting="frost">Answer Frost.</direction>',
         { fixture, preState },
       );
       assert.equal(playerReacting.result.plan.responders.length, 1);
       assert.equal(playerReacting.result.plan.responders[0].reacting, Director.Settings.ReactingPlayer);
 
       const participantReacting = await runDirectorWithReply(
-        `<direction to="lize" reacting="collette" length="${Director.Settings.Length.Medium}">Answer Collette.</direction>`,
+        '<direction to="lize" reacting="collette">Answer Collette.</direction>',
         { fixture, preState },
       );
       assert.equal(participantReacting.result.plan.responders.length, 1);
@@ -7302,7 +7300,7 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
     const directorResponse = buildTaggedDirectorPlan({
       presentSlugs: [TURN_INPUT_SUITE.FrostSlug, TURN_INPUT_SUITE.LizeSlug],
       pacing: Director.Settings.Pacing.FocusedOne,
-      responders: [{ slug: TURN_INPUT_SUITE.LizeSlug, beatGoal: TURN_INPUT_SUITE.GoalReact, length: Director.Settings.Length.Short }],
+      responders: [{ slug: TURN_INPUT_SUITE.LizeSlug, beatGoal: TURN_INPUT_SUITE.GoalReact }],
       narratorDirective: TURN_INPUT_SUITE.DirectiveSteady,
     });
     const { client, calls } = createScriptedClient([
@@ -7649,7 +7647,7 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
         presentSlugs: SCENE_WANTS_SUITE.PlanPresentSlugs,
         pacing: Director.Settings.Pacing.FocusedOne,
         situation: SCENE_WANTS_SUITE.PlanSituation,
-        responders: [{ slug: lize.slug, beatGoal: SCENE_WANTS_SUITE.PlanBeatGoal, length: Director.Settings.Length.Short }],
+        responders: [{ slug: lize.slug, beatGoal: SCENE_WANTS_SUITE.PlanBeatGoal }],
         narratorDirective: SCENE_WANTS_SUITE.PlanNarratorDirective,
         style: SceneStyle.Banter,
       });
@@ -7909,7 +7907,7 @@ describe('Clock roll and clock line through TurnEngine', () => {
       pacing: Director.Settings.Pacing.FocusedOne,
       narratorDirective: DIRECTOR_CLOCK_SUITE.Directive,
       responders: Object.freeze([
-        Object.freeze({ slug: 'lize', beatGoal: 'Answer Frost.', length: Director.Settings.Length.Short }),
+        Object.freeze({ slug: 'lize', beatGoal: 'Answer Frost.' }),
       ]),
     }),
     NarratorOnlyPlan: Object.freeze({
@@ -8808,7 +8806,6 @@ describe('CharacterBrain', () => {
         styleText: 'Hold back resolution and watch closely.',
         direction: {
           reacting: frost.slug,
-          length: Director.Settings.Length.Medium,
           beatGoal: 'Test Frost without revealing the ledger.',
         },
         model: TEST_MODEL,
@@ -8943,7 +8940,6 @@ describe('CharacterBrain', () => {
       styleText: '',
       direction: {
         reacting: Director.Settings.ReactingPlayer,
-        length: Director.Settings.Length.Short,
         beatGoal: '',
       },
       model: TEST_MODEL,
@@ -8968,7 +8964,7 @@ describe('CharacterBrain', () => {
     assert.equal(userContent.includes(`<${TAG_SETTINGS.ThisTurn}>`), false);
     assert.equal(userContent.includes(`<${TAG_SETTINGS.Portrayal}>`), false);
     assert.equal(userContent.includes(`<${TAG_SETTINGS.ToneAndStyle}>`), false);
-    assert.equal(userContent.includes(`<${TAG_SETTINGS.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}" ${CharacterBrain.Settings.Attr.Length}="${Director.Settings.Length.Short}"></${TAG_SETTINGS.Direction}>`), true);
+    assert.equal(userContent.includes(`<${TAG_SETTINGS.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}"></${TAG_SETTINGS.Direction}>`), true);
   });
 
   const PLAYER_NOTE_SUITE = Object.freeze({
@@ -9002,7 +8998,6 @@ describe('CharacterBrain', () => {
       card: CharacterCard.empty(),
       direction: {
         reacting: Director.Settings.ReactingPlayer,
-        length: Director.Settings.Length.Short,
         beatGoal: PLAYER_NOTE_SUITE.BeatGoal,
       },
       ...overrides,
@@ -9145,7 +9140,6 @@ describe('CharacterBrain', () => {
         playerName: frost.name,
         direction: {
           reacting: frost.slug,
-          length: Director.Settings.Length.Short,
           beatGoal: 'Answer.',
         },
         model: TEST_MODEL,
@@ -9342,7 +9336,6 @@ describe('CharacterBrain', () => {
         playerName: frost.name,
         direction: {
           reacting: frost.slug,
-          length: Director.Settings.Length.Short,
           beatGoal: beatGoalText,
         },
         model: TEST_MODEL,
@@ -9397,7 +9390,6 @@ describe('CharacterBrain', () => {
       card: CharacterCard.empty(),
       direction: {
         reacting: Director.Settings.ReactingPlayer,
-        length: Director.Settings.Length.Medium,
         beatGoal: 'Respond.',
       },
       model: TEST_MODEL,
@@ -9424,7 +9416,7 @@ describe('CharacterBrain', () => {
     await assert.rejects(
       () => CharacterBrain.reply({
         ...validOptions,
-        direction: { reacting: '', length: Director.Settings.Length.Medium, beatGoal: '' },
+        direction: { reacting: '', beatGoal: '' },
       }),
       RangeError,
     );
@@ -9609,7 +9601,6 @@ describe('Character lorebook in the reply request', () => {
       entries,
       direction: {
         reacting: Director.Settings.ReactingPlayer,
-        length: Director.Settings.Length.Medium,
         beatGoal: BEAT_GOAL,
       },
     });
@@ -9671,7 +9662,6 @@ describe('Character lorebook in the reply request', () => {
       responders: responders.map((responder) => ({
         slug: responder.slug,
         beatGoal: BEAT_GOAL,
-        length: Director.Settings.Length.Short,
       })),
       narratorDirective,
     });
@@ -9806,7 +9796,6 @@ describe('Character lorebook in the reply request', () => {
         card: CharacterCard.empty(),
         direction: {
           reacting: Director.Settings.ReactingPlayer,
-          length: Director.Settings.Length.Medium,
           beatGoal: BEAT_GOAL,
         },
         model: MODEL_MAIN,
@@ -12054,7 +12043,6 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           responders: [world.lize, world.collette].map((character) => ({
             slug: character.slug,
             beatGoal: RULES_SUITE.BeatGoal,
-            length: Director.Settings.Length.Short,
           })),
           narratorDirective: RULES_SUITE.NarratorDirective,
         }),
@@ -12335,8 +12323,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Answer', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'Answer', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Answer' },
+              { slug: 'collette', beatGoal: 'Answer' },
             ],
             narratorDirective: 'Settle into evening.',
           }),
@@ -12412,7 +12400,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           text: buildTaggedDirectorPlan({
             presentSlugs: ['frost', 'lize'],
             pacing: Director.Settings.Pacing.FocusedOne,
-            responders: [{ slug: 'lize', beatGoal: 'Answer', length: Director.Settings.Length.Short }],
+            responders: [{ slug: 'lize', beatGoal: 'Answer' }],
             narratorDirective: 'Check tight window.',
           }),
           usage: tightUsage,
@@ -12472,8 +12460,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Answer first', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'Answer second', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Answer first' },
+              { slug: 'collette', beatGoal: 'Answer second' },
             ],
             narratorDirective: 'Rain patters at the window.',
           }),
@@ -12486,8 +12474,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Continue', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'Continue', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Continue' },
+              { slug: 'collette', beatGoal: 'Continue' },
             ],
             narratorDirective: EMPTY_TEXT,
           }),
@@ -12565,8 +12553,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'maya'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Answer Frost', length: Director.Settings.Length.Short },
-              { slug: 'maya', beatGoal: 'Enter and greet', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Answer Frost' },
+              { slug: 'maya', beatGoal: 'Enter and greet' },
             ],
             narratorDirective: EMPTY_TEXT,
           }),
@@ -12649,10 +12637,10 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             remoteSlugs: ['viola'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Check absent', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'Check player name', length: Director.Settings.Length.Short },
-              { slug: 'mirra', beatGoal: 'Check player alias', length: Director.Settings.Length.Short },
-              { slug: 'kira', beatGoal: 'Check self', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Check absent' },
+              { slug: 'collette', beatGoal: 'Check player name' },
+              { slug: 'mirra', beatGoal: 'Check player alias' },
+              { slug: 'kira', beatGoal: 'Check self' },
             ],
             narratorDirective: EMPTY_TEXT,
           }),
@@ -12669,8 +12657,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             remoteSlugs: ['viola'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Point to Collette', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'Call Viola', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Point to Collette' },
+              { slug: 'collette', beatGoal: 'Call Viola' },
             ],
             narratorDirective: EMPTY_TEXT,
           }),
@@ -12686,7 +12674,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette', 'mirra', 'kira'],
             remoteSlugs: ['viola'],
             pacing: Director.Settings.Pacing.FocusedOne,
-            responders: [{ slug: 'lize', beatGoal: 'Open cap loop', length: Director.Settings.Length.Short }],
+            responders: [{ slug: 'lize', beatGoal: 'Open cap loop' }],
             narratorDirective: EMPTY_TEXT,
           }),
         },
@@ -12714,11 +12702,11 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       );
       assert.equal(calls.length, 10);
       assert.equal(
-        combinedPromptText(calls[8]).includes(`<${CharacterBrain.Settings.Tag.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${collette.slug}" ${CharacterBrain.Settings.Attr.Length}="${Director.Settings.Length.Medium}"></${CharacterBrain.Settings.Tag.Direction}>`),
+        combinedPromptText(calls[8]).includes(`<${CharacterBrain.Settings.Tag.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${collette.slug}"></${CharacterBrain.Settings.Tag.Direction}>`),
         true,
       );
       assert.equal(
-        combinedPromptText(calls[9]).includes(`<${CharacterBrain.Settings.Tag.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${viola.slug}" ${CharacterBrain.Settings.Attr.Length}="${Director.Settings.Length.Medium}"></${CharacterBrain.Settings.Tag.Direction}>`),
+        combinedPromptText(calls[9]).includes(`<${CharacterBrain.Settings.Tag.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${viola.slug}"></${CharacterBrain.Settings.Tag.Direction}>`),
         true,
       );
 
@@ -12792,8 +12780,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Answer first', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'Overflow mandatory', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Answer first' },
+              { slug: 'collette', beatGoal: 'Overflow mandatory' },
             ],
             narratorDirective: EMPTY_TEXT,
           }),
@@ -12860,7 +12848,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           text: buildTaggedDirectorPlan({
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.FocusedOne,
-            responders: [{ slug: 'lize', beatGoal: 'Continue anyway', length: Director.Settings.Length.Short }],
+            responders: [{ slug: 'lize', beatGoal: 'Continue anyway' }],
             narratorDirective: 'Should fail safely.',
           }),
         },
@@ -12896,8 +12884,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Return empty', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'Cover empty', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Return empty' },
+              { slug: 'collette', beatGoal: 'Cover empty' },
             ],
             narratorDirective: 'Return empty narration.',
           }),
@@ -12937,8 +12925,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Speak before abort', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'Abort here', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Speak before abort' },
+              { slug: 'collette', beatGoal: 'Abort here' },
             ],
             narratorDirective: 'Warm fire.',
           }),
@@ -12975,8 +12963,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'React first', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'React second', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'React first' },
+              { slug: 'collette', beatGoal: 'React second' },
             ],
             style: SceneStyle.Combat,
             narratorDirective: 'Steel rings out.',
@@ -12994,8 +12982,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'React first', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'React second', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'React first' },
+              { slug: 'collette', beatGoal: 'React second' },
             ],
             style: SceneStyle.Combat,
             narratorDirective: 'Rain sweeps the yard.',
@@ -13012,8 +13000,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'React first', length: Director.Settings.Length.Short },
-              { slug: 'collette', beatGoal: 'React second', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'React first' },
+              { slug: 'collette', beatGoal: 'React second' },
             ],
             style: SceneStyle.Combat,
             narratorDirective: 'Rain sweeps the yard.',
@@ -13029,7 +13017,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             sceneType: SceneType.Private,
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.FocusedOne,
-            responders: [{ slug: 'lize', beatGoal: 'Quiet inquiry', length: Director.Settings.Length.Short }],
+            responders: [{ slug: 'lize', beatGoal: 'Quiet inquiry' }],
             style: SceneStyle.Investigation,
             narratorDirective: 'Candlelight sways.',
           }),
@@ -13110,7 +13098,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           text: buildTaggedDirectorPlan({
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
-            responders: [{ slug: 'lize', beatGoal: 'Fight', length: Director.Settings.Length.Short }],
+            responders: [{ slug: 'lize', beatGoal: 'Fight' }],
             style: SceneStyle.Combat,
             narratorDirective: 'Clashes begin.',
           }),
@@ -13123,7 +13111,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             sceneChanged: false,
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.GroupBanter,
-            responders: [{ slug: 'lize', beatGoal: 'Answer', length: Director.Settings.Length.Short }],
+            responders: [{ slug: 'lize', beatGoal: 'Answer' }],
             style: SceneStyle.Banter,
             narratorDirective: 'Close tension.',
           }),
@@ -13137,7 +13125,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             location: 'Balcony',
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.FocusedOne,
-            responders: [{ slug: 'lize', beatGoal: 'Quiet moment', length: Director.Settings.Length.Short }],
+            responders: [{ slug: 'lize', beatGoal: 'Quiet moment' }],
             style: SceneStyle.Emotional,
             narratorDirective: 'Moonlight falls.',
           }),
@@ -13150,7 +13138,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             sceneChanged: false,
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.FocusedOne,
-            responders: [{ slug: 'lize', beatGoal: 'Plain exchange', length: Director.Settings.Length.Short }],
+            responders: [{ slug: 'lize', beatGoal: 'Plain exchange' }],
             style: SceneStyle.None,
             narratorDirective: 'Plain morning.',
           }),
@@ -13163,7 +13151,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             sceneChanged: false,
             presentSlugs: ['frost', 'lize', 'collette'],
             pacing: Director.Settings.Pacing.FocusedOne,
-            responders: [{ slug: 'lize', beatGoal: 'Custom style fight', length: Director.Settings.Length.Short }],
+            responders: [{ slug: 'lize', beatGoal: 'Custom style fight' }],
             style: SceneStyle.Combat,
             narratorDirective: 'Ambush.',
           }),
@@ -13335,8 +13323,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             presentSlugs: ['frost', 'lize', 'yumi'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
-              { slug: 'lize', beatGoal: 'Thoughts only', length: Director.Settings.Length.Short },
-              { slug: 'yumi', beatGoal: 'Commit turn', length: Director.Settings.Length.Short },
+              { slug: 'lize', beatGoal: 'Thoughts only' },
+              { slug: 'yumi', beatGoal: 'Commit turn' },
             ],
             narratorDirective: 'Empty narration check.',
           }),
@@ -13718,7 +13706,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         {
           text: buildTaggedDirectorPlan({
             presentSlugs: [world.frost.slug, world.lize.slug],
-            responders: [{ slug: world.lize.slug, beatGoal: TONE_SUITE.BeatGoal, length: Director.Settings.Length.Short }],
+            responders: [{ slug: world.lize.slug, beatGoal: TONE_SUITE.BeatGoal }],
             narratorDirective: TONE_SUITE.NarratorDirective,
             style,
           }),
@@ -13995,7 +13983,6 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             responders: [world.lize, world.collette].map((character) => ({
               slug: character.slug,
               beatGoal: NOTE_SUITE.BeatGoal,
-              length: Director.Settings.Length.Short,
             })),
             narratorDirective: NOTE_SUITE.NarratorDirective,
           }),
@@ -17594,7 +17581,7 @@ describe('Changed turns from the turn engine', () => {
         text: buildTaggedDirectorPlan({
           presentSlugs: [suite.FrostSlug, suite.LizeSlug],
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: suite.LizeSlug, beatGoal: suite.DirectorGoal, length: Director.Settings.Length.Short }],
+          responders: [{ slug: suite.LizeSlug, beatGoal: suite.DirectorGoal }],
           narratorDirective: suite.DirectorDirective,
         }),
       },
@@ -19538,7 +19525,6 @@ describe('Solo book prose & Ensemble cast isolation', () => {
       responders: responderChars.map((character) => ({
         slug: character.slug,
         beatGoal: ISOLATION_SUITE.DirectorDirective,
-        length: Director.Settings.Length.Short,
       })),
     });
   }
@@ -20064,7 +20050,7 @@ describe('Ensemble Narrator walk-on beat splitting', () => {
       pacing: withResponder ? Director.Settings.Pacing.FocusedOne : Director.Settings.Pacing.NarratorOnly,
       narratorDirective,
       responders: withResponder
-        ? [{ slug: fixture.lize.slug, beatGoal: WALK_ON_SUITE.LizeGoal, length: Director.Settings.Length.Short }]
+        ? [{ slug: fixture.lize.slug, beatGoal: WALK_ON_SUITE.LizeGoal }]
         : [],
     });
   }
@@ -21718,5 +21704,297 @@ describe('Wave 3 Task 3: Tagless Narrator & clean story stream', () => {
     } finally {
       fixture.store.close();
     }
+  });
+});
+
+describe('Wave 3 Task 4: State & Intent Director', () => {
+  const TASK4_SUITE = Object.freeze({
+    ModelId: 'openai/gpt-4.1-mini',
+    TurnInput: 'We step up to the counter.',
+    SoloPremise: 'A quiet harbor tavern.',
+    SoloStyleNotes: 'Warm candlelit prose.',
+    ForcedRelation: 'wary',
+    EmptyText: '',
+    LengthKey: 'length',
+    LengthSettingKey: 'Length',
+    LengthAttrSnippet: 'length=',
+    SystemIndex: 0,
+    UserIndex: 1,
+    FirstIndex: 0,
+    SecondIndex: 1,
+    ExpectedTensionDesc: 'charged atmosphere, subtext, unspoken stakes, forward dramatic edge',
+    ExpectedBanterDesc: 'lively wit, teasing, expressive personality, buoyant back-and-forth',
+    EnsembleAgencyPrefix: '12. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
+    EnsembleYesAndRule: '13. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, counter-moves, or fresh hooks.',
+    EnsembleForcedWithoutScene: '14. Forced encounter disposition:',
+    EnsembleForcedWithScene: '17. Forced encounter disposition:',
+    EnsembleNarratorTemplate: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    EnsembleWrongExample: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
+    EnsembleRightExample: 'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
+    EnsembleDirectionTemplate: '<direction to="{slug}" reacting="{slug or player}">{optional 1-line macro intent, emotional stake, or hook; leave phrasing, gestures, and pacing to the character}</direction>',
+    SoloRuleOne: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, counter-offers, or fresh hooks—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
+    SoloRuleSeven: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+    SoloAgencyRule: '9. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
+    SoloNarratorTemplate: '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    SoloWrongExample: 'WRONG <narrator>: Marisol braces against the table, her fingers drumming the folders. "Make it quick," she laughs, "I want my coffee before nine."',
+    SoloRightExample: 'RIGHT <narrator>: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
+    IdleEncounterRoll: Object.freeze({
+      triggered: false,
+      forced: false,
+      plausibilityRequired: false,
+      targetKind: null,
+      stance: null,
+    }),
+    SoloIdleEncounterRoll: Object.freeze({
+      triggered: false,
+      forced: false,
+      plausibilityRequired: false,
+      targetKind: null,
+      stance: null,
+      slots: Object.freeze([]),
+    }),
+    WantLines: Object.freeze([
+      Object.freeze({ slug: 'lize', text: 'Keep the receipt hidden.' }),
+    ]),
+    ParsedReplyWithStrayLength: [
+      '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
+      '<situation>Lize faces Frost beside the table.</situation>',
+      '<input>player</input>',
+      '<present>frost, lize</present>',
+      '<remote></remote>',
+      '<walkons enter="" leave=""/>',
+      '<encounter accepted="no"></encounter>',
+      `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
+      '<narrator>Lantern flame sways in the draft.</narrator>',
+      '<direction to="lize" reacting="player" length="short">Press Frost on why he returned late.</direction>',
+      `<style>${SceneStyle.Tension}</style>`,
+    ].join(Director.Settings.LineSeparator),
+    FallbackUnrecognisedReply: 'No XML tags here at all.',
+    SoloSituationTag: '<situation>Rain patters on the inn roof.</situation>',
+    SoloNarratorTag: '<narrator>The barkeep leans over the counter to press for payment.</narrator>',
+    ExpectedBeatGoal: 'Press Frost on why he returned late.',
+    ExpectedResponderCountOne: 1,
+    BrainDirectionGoal: 'Hold your ground and counter with a sharp question.',
+    BrainExtraLengthValue: 'long',
+    CampaignId: 'camp-task4',
+    LizeName: 'Lize',
+    FrostName: 'Frost',
+    ExpectedDirectionTag: `<${CharacterBrain.Settings.Tag.Direction} ${CharacterBrain.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}">Hold your ground and counter with a sharp question.</${CharacterBrain.Settings.Tag.Direction}>`,
+  });
+
+  it('drops Length constants from Director.Settings, Director.Settings.Attr, and CharacterBrain.Settings.Attr', () => {
+    const suite = TASK4_SUITE;
+    assert.equal(Director.Settings.Length, undefined);
+    assert.equal(Object.hasOwn(Director.Settings, suite.LengthSettingKey), false);
+    assert.equal(Director.Settings.Attr.Length, undefined);
+    assert.equal(Object.hasOwn(Director.Settings.Attr, suite.LengthSettingKey), false);
+    assert.equal(CharacterBrain.Settings.Attr.Length, undefined);
+    assert.equal(Object.hasOwn(CharacterBrain.Settings.Attr, suite.LengthSettingKey), false);
+    assert.equal(Director.Settings.StyleDescriptions[SceneStyle.Tension], suite.ExpectedTensionDesc);
+    assert.equal(Director.Settings.StyleDescriptions[SceneStyle.Banter], suite.ExpectedBanterDesc);
+  });
+
+  it('emits Ensemble state-and-intent rules, WRONG/RIGHT narrator examples, unclamped styles, no length= in <direction>, and shifts Forced encounter disposition to 14/17', async () => {
+    const suite = TASK4_SUITE;
+    const fixture = createWorldFixture();
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const forcedCampaign = {
+        ...campaign,
+        encounterConfig: {
+          ...campaign.encounterConfig,
+          forcedRelation: suite.ForcedRelation,
+        },
+      };
+      const { client, calls } = createScriptedClient([
+        { text: suite.ParsedReplyWithStrayLength },
+        { text: suite.ParsedReplyWithStrayLength },
+      ], { store });
+
+      await Director.planTurn({
+        campaign: forcedCampaign,
+        characters: [frost, lize],
+        preState: forcedCampaign.sceneState,
+        turnInput: suite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.ModelId,
+        client,
+      });
+
+      const systemWithoutWants = calls[suite.FirstIndex].payload.messages[suite.SystemIndex].content;
+      assert.equal(systemWithoutWants.includes(suite.LengthAttrSnippet), false);
+      assert.equal(systemWithoutWants.includes(suite.EnsembleDirectionTemplate), true);
+      assert.equal(systemWithoutWants.includes(suite.EnsembleAgencyPrefix), true);
+      assert.equal(systemWithoutWants.includes(suite.EnsembleYesAndRule), true);
+      assert.equal(systemWithoutWants.includes(suite.EnsembleForcedWithoutScene), true);
+      assert.equal(systemWithoutWants.includes(suite.EnsembleForcedWithScene), false);
+      assert.equal(systemWithoutWants.includes(suite.EnsembleNarratorTemplate), true);
+      assert.equal(systemWithoutWants.includes(suite.EnsembleWrongExample), true);
+      assert.equal(systemWithoutWants.includes(suite.EnsembleRightExample), true);
+      assert.equal(systemWithoutWants.includes(suite.ExpectedTensionDesc), true);
+      assert.equal(systemWithoutWants.includes(suite.ExpectedBanterDesc), true);
+
+      await Director.planTurn({
+        campaign: forcedCampaign,
+        characters: [frost, lize],
+        preState: forcedCampaign.sceneState,
+        turnInput: suite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        wantLines: suite.WantLines,
+        model: suite.ModelId,
+        client,
+      });
+
+      const systemWithWants = calls[suite.SecondIndex].payload.messages[suite.SystemIndex].content;
+      assert.equal(systemWithWants.includes(suite.EnsembleForcedWithScene), true);
+      assert.equal(systemWithWants.includes(suite.EnsembleForcedWithoutScene), false);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('emits Solo Yes-and compliance, macro intent Rule 7, WRONG/RIGHT narrator examples, plain agency, and unclamped styles', async () => {
+    const suite = TASK4_SUITE;
+    const fixture = createWorldFixture();
+    try {
+      const { store, campaign, frost } = fixture;
+      const soloCampaign = {
+        ...campaign,
+        campaignType: CampaignType.Solo,
+        premise: suite.SoloPremise,
+        styleNotes: suite.SoloStyleNotes,
+      };
+      const soloPreState = {
+        ...soloCampaign.sceneState,
+        presentIds: [frost.id],
+      };
+      const soloReply = [
+        `<scene changed="${Director.Settings.Bool.No}">${soloPreState.location} | day ${soloPreState.day} | ${soloPreState.timeLabel} | ${soloPreState.sceneType}</scene>`,
+        suite.SoloSituationTag,
+        `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
+        `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        suite.SoloNarratorTag,
+        `<style>${SceneStyle.Banter}</style>`,
+      ].join(Director.Settings.LineSeparator);
+
+      const { client, calls } = createScriptedClient([{ text: soloReply }], { store });
+      await Director.planTurn({
+        campaign: soloCampaign,
+        characters: [frost],
+        preState: soloPreState,
+        turnInput: suite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.SoloIdleEncounterRoll,
+        model: suite.ModelId,
+        client,
+      });
+
+      const soloSystem = calls[suite.FirstIndex].payload.messages[suite.SystemIndex].content;
+      assert.equal(soloSystem.includes(suite.SoloRuleOne), true);
+      assert.equal(soloSystem.includes(suite.SoloRuleSeven), true);
+      assert.equal(soloSystem.includes(suite.SoloAgencyRule), true);
+      assert.equal(soloSystem.includes(suite.SoloNarratorTemplate), true);
+      assert.equal(soloSystem.includes(suite.SoloWrongExample), true);
+      assert.equal(soloSystem.includes(suite.SoloRightExample), true);
+      assert.equal(soloSystem.includes(suite.ExpectedTensionDesc), true);
+      assert.equal(soloSystem.includes(suite.ExpectedBanterDesc), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('ignores stray length attributes on parsed <direction> tags and omits length from fallback responders', async () => {
+    const suite = TASK4_SUITE;
+    const fixture = createWorldFixture();
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const { client } = createScriptedClient([
+        { text: suite.ParsedReplyWithStrayLength },
+        { text: suite.FallbackUnrecognisedReply },
+      ], { store });
+
+      const parsedResult = await Director.planTurn({
+        campaign,
+        characters: [frost, lize],
+        preState: campaign.sceneState,
+        turnInput: suite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.ModelId,
+        client,
+      });
+
+      assert.equal(parsedResult.plan.responders.length, suite.ExpectedResponderCountOne);
+      const parsedResponder = parsedResult.plan.responders[suite.FirstIndex];
+      assert.equal(Object.isFrozen(parsedResponder), true);
+      assert.equal(suite.LengthKey in parsedResponder, false);
+      assert.deepEqual(parsedResponder, {
+        characterId: lize.id,
+        slug: lize.slug,
+        name: lize.name,
+        beatGoal: suite.ExpectedBeatGoal,
+        reacting: Director.Settings.ReactingPlayer,
+      });
+
+      const fallbackResult = await Director.planTurn({
+        campaign,
+        characters: [frost, lize],
+        preState: campaign.sceneState,
+        turnInput: suite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.ModelId,
+        client,
+      });
+
+      assert.equal(fallbackResult.plan.directorMissed, true);
+      assert.equal(fallbackResult.plan.responders.length, suite.ExpectedResponderCountOne);
+      const fallbackResponder = fallbackResult.plan.responders[suite.FirstIndex];
+      assert.equal(Object.isFrozen(fallbackResponder), true);
+      assert.equal(suite.LengthKey in fallbackResponder, false);
+      assert.deepEqual(fallbackResponder, {
+        characterId: lize.id,
+        slug: lize.slug,
+        name: lize.name,
+        beatGoal: suite.EmptyText,
+        reacting: Director.Settings.ReactingPlayer,
+      });
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('allows CharacterBrain.buildMessages without direction.length and ignores extra length if passed', () => {
+    const suite = TASK4_SUITE;
+    const baseOptions = {
+      campaign: { id: suite.CampaignId },
+      character: { name: suite.LizeName },
+      card: CharacterCard.empty(),
+      playerName: suite.FrostName,
+    };
+
+    const withoutLength = CharacterBrain.buildMessages({
+      ...baseOptions,
+      direction: {
+        reacting: Director.Settings.ReactingPlayer,
+        beatGoal: suite.BrainDirectionGoal,
+      },
+    });
+    assert.equal(withoutLength[suite.UserIndex].content.includes(suite.ExpectedDirectionTag), true);
+    assert.equal(withoutLength[suite.UserIndex].content.includes(suite.LengthAttrSnippet), false);
+
+    const withExtraLength = CharacterBrain.buildMessages({
+      ...baseOptions,
+      direction: {
+        reacting: Director.Settings.ReactingPlayer,
+        length: suite.BrainExtraLengthValue,
+        beatGoal: suite.BrainDirectionGoal,
+      },
+    });
+    assert.equal(withExtraLength[suite.UserIndex].content.includes(suite.ExpectedDirectionTag), true);
+    assert.equal(withExtraLength[suite.UserIndex].content.includes(suite.LengthAttrSnippet), false);
   });
 });

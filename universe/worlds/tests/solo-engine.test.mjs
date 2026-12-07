@@ -364,8 +364,8 @@ const Fixture = Object.freeze({
   ForcedRulePrefix: 'Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it:',
   NarratorForcedRulePrefix: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward',
   NarratorAgencyMarker: 'Player agency: Write only the world, environment, and NPCs',
-  EnsemblePlayerAgencyRulePrefix: '12. Player agency boundary:',
-  EnsembleForcedRulePrefix: '13. Forced encounter disposition:',
+  EnsemblePlayerAgencyRulePrefix: '12. Player agency:',
+  EnsembleForcedRulePrefix: '14. Forced encounter disposition:',
   SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
   SoloNarratorCanonRule: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
   SoloNarratorAgencyRule: 'Player agency: Write only the world, environment, and NPCs—leave the player character\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to the player character naturally when NPCs look at, address, or act toward the player character, and stop at a clear opening for the player to act next.',
@@ -4335,16 +4335,22 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectorPlayerLabelRowan: 'Rowan (the player character)',
     DirectorPlayerLabelFallback: 'the player character',
     NarratorPlayerLabelFallback: 'the player character',
-    DirectorRuleNinePrefix: '9. Player agency boundary:',
-    DirectorRuleTwelvePrefix: '12. Player agency boundary:',
+    DirectorRuleNinePrefix: '9. Player agency:',
+    DirectorRuleTwelvePrefix: '12. Player agency:',
+    DirectorRuleThirteenPrefix: '13. Collaborative "Yes, and":',
     DirectorRuleElevenPrefix: '11. Forced encounter disposition:',
     DirectorRuleElevenPrefixAny: '\n11. ',
-    DirectorPerceptionBanRowan: 'Player agency boundary: Never direct the Narrator to write Rowan (the player character)\'s words, actions, choices, reactions, or thoughts, and never frame <situation>, <encounter>, or <narrator> through Rowan (the player character)\'s gaze or perception (never write "Rowan (the player character) notices/observes/spots" or "caught Rowan (the player character)\'s eye"). Describe only what exists in the environment and what NPCs do or say; treat the player\'s contribution as established canon without repeating or rephrasing it, and leave the next player choice open.',
-    DirectorPerceptionBanFallback: 'Player agency boundary: Never direct the Narrator to write the player character\'s words, actions, choices, reactions, or thoughts, and never frame <situation>, <encounter>, or <narrator> through the player character\'s gaze or perception (never write "the player character notices/observes/spots" or "caught the player character\'s eye"). Describe only what exists in the environment and what NPCs do or say; treat the player\'s contribution as established canon without repeating or rephrasing it, and leave the next player choice open.',
-    DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1-2 sentence <narrator> action/beat brief naming what active NPCs want, do, or press on plus key environmental beats—NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+    DirectorPerceptionBanRowan: 'Player agency: Direct only the world, environment, and NPCs—leave Rowan (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Rowan (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
+    DirectorPerceptionBanFallback: 'Player agency: Direct only the world, environment, and NPCs—leave the player character\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to the player character naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
+    DirectorRuleOneSolo: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, counter-offers, or fresh hooks—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
+    DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
     DirectorSituationTemplate: '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
-    DirectorNarratorTemplateSolo: '<narrator>{concise 1-2 sentence action/beat brief for the Narrator: what active NPCs want, do, or press on plus key environmental beats; NPC and world beats only, never the player character\'s choices or actions; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
-    DirectorNarratorTemplateEnsemble: '<narrator>{concise 1-2 sentence beat brief ONLY for ambience, setting details, location transitions, arrivals, or walk-on actions (leave empty on tight rapid 1-on-1 exchanges); NEVER put named cast reactions, posture, or dialogue here—those belong strictly in <direction>; NPC and world beats only, never the player character\'s choices or actions; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    DirectorNarratorTemplateSolo: '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    DirectorNarratorTemplateEnsemble: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    DirectorWrongSolo: 'WRONG <narrator>: Marisol braces against the table, her fingers drumming the folders. "Make it quick," she laughs, "I want my coffee before nine."',
+    DirectorRightSolo: 'RIGHT <narrator>: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
+    DirectorWrongEnsemble: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
+    DirectorRightEnsemble: 'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
     OldNarratorTemplateFragment: 'about environment and NPCs only',
     HardBoundaryPrefix: 'HARD BOUNDARY',
     OldRestateFragment: 'Only restate',
@@ -4429,9 +4435,12 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorPerceptionBanRowan), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorPlayerLabelRowan), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleOneSolo), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleSevenSolo), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorNarratorTemplateSolo), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorWrongSolo), true);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRightSolo), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.OldNarratorTemplateFragment), false);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleElevenPrefixAny), false);
 
@@ -4489,10 +4498,13 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       }));
       const ensembleNamedSystem = ensembleCalls[0].payload.messages[0].content;
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleTwelvePrefix), true);
+      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRuleThirteenPrefix), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorPerceptionBanRowan), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorNarratorTemplateEnsemble), true);
+      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorWrongEnsemble), true);
+      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRightEnsemble), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.OldNarratorTemplateFragment), false);
 
       await Director.planTurn(buildSoloPlanTurnOptions(

@@ -35,7 +35,6 @@ export class CharacterBrain {
     }),
     Attr: Object.freeze({
       Reacting: 'reacting',
-      Length: 'length',
     }),
     Label: Object.freeze({
       Personality: 'Personality',
@@ -169,7 +168,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, length: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
    * @throws {TypeError | RangeError}
    */
@@ -234,7 +233,6 @@ export class CharacterBrain {
       throw new TypeError('direction must be a plain object.');
     }
     const trimmedReacting = ArgumentCheck.requireNonEmptyString(direction.reacting, 'direction.reacting');
-    const trimmedLength = ArgumentCheck.requireNonEmptyString(direction.length, 'direction.length');
     const trimmedBeatGoal = ArgumentCheck.requireString(direction.beatGoal, 'direction.beatGoal').trim();
 
     const systemSections = [
@@ -298,7 +296,7 @@ export class CharacterBrain {
     ));
     userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.PlayerNote, trimmedPlayerNote));
     userSections.push(
-      `<${settings.Tag.Direction} ${settings.Attr.Reacting}="${trimmedReacting}" ${settings.Attr.Length}="${trimmedLength}">${trimmedBeatGoal}</${settings.Tag.Direction}>`,
+      `<${settings.Tag.Direction} ${settings.Attr.Reacting}="${trimmedReacting}">${trimmedBeatGoal}</${settings.Tag.Direction}>`,
     );
 
     return Object.freeze([
@@ -308,7 +306,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, length: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, storyState?: string, history?: string, thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */

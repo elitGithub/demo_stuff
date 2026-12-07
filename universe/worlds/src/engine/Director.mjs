@@ -49,7 +49,6 @@ export class Director {
     Leave: 'leave',
     Accepted: 'accepted',
     Reacting: 'reacting',
-    Length: 'length',
     Handle: 'handle',
     Name: 'name',
     Species: 'species',
@@ -74,12 +73,6 @@ export class Director {
     NarratorDirection: 'narrator_direction',
     PlayerTag: 'player',
     NarratorTag: 'narrator',
-  });
-
-  static #ResponderLengths = Object.freeze({
-    Short: 'short',
-    Medium: 'medium',
-    Long: 'long',
   });
 
   static Settings = Object.freeze({
@@ -127,14 +120,6 @@ export class Director {
       ]),
     }),
     InputKind: Director.#InputKinds,
-    Length: Object.freeze({
-      ...Director.#ResponderLengths,
-      ValidValues: Object.freeze([
-        Director.#ResponderLengths.Short,
-        Director.#ResponderLengths.Medium,
-        Director.#ResponderLengths.Long,
-      ]),
-    }),
     Bool: Object.freeze({
       Yes: 'yes',
       No: 'no',
@@ -197,9 +182,9 @@ export class Director {
     StyleDescriptions: Object.freeze({
       [SceneStyle.Explicit]: 'sexual activity in vivid detail, escalating tension',
       [SceneStyle.Combat]: 'blow-by-blow fighting, footing, weapons, injuries, momentum',
-      [SceneStyle.Tension]: 'held breath, unspoken threat, slow pace, guarded words',
+      [SceneStyle.Tension]: 'charged atmosphere, subtext, unspoken stakes, forward dramatic edge',
       [SceneStyle.Emotional]: 'feelings, vulnerability, warmth, regret, small gestures',
-      [SceneStyle.Banter]: 'light, quick, playful exchanges and teasing',
+      [SceneStyle.Banter]: 'lively wit, teasing, expressive personality, buoyant back-and-forth',
       [SceneStyle.Travel]: 'places, weather, sensory journey, group mood and fatigue',
       [SceneStyle.Investigation]: 'clues, details, cautious reasoning from known facts',
       [SceneStyle.None]: 'no extra style guidance; campaign style notes alone',
@@ -573,20 +558,20 @@ export class Director {
       playerChar !== null && typeof playerChar.name === 'string' && playerChar.name.trim().length > 0
         ? `${playerChar.name.trim()} (${settings.DefaultPlayerLabel})`
         : settings.DefaultPlayerLabel;
-    const playerAgencyRule = `Player agency boundary: Never direct the Narrator to write ${playerLabel}'s words, actions, choices, reactions, or thoughts, and never frame <situation>, <encounter>, or <narrator> through ${playerLabel}'s gaze or perception (never write "${playerLabel} notices/observes/spots" or "caught ${playerLabel}'s eye"). Describe only what exists in the environment and what NPCs do or say; treat the player's contribution as established canon without repeating or rephrasing it, and leave the next player choice open.`;
+    const playerAgencyRule = `Player agency: Direct only the world, environment, and NPCs—leave ${playerLabel}'s dialogue, choices, actions, and inner thoughts to the player. You may refer to ${playerLabel} naturally as the target of NPC attention, speech, or events, and always leave the next player move open.`;
 
     if (isSolo) {
       const rawSoloConfig = encounterConfig !== null ? encounterConfig : campaign.encounterConfig;
       const normalizedEncounterConfig = EncounterConfig.fromObject(rawSoloConfig).toObject();
       const forcedRelation = normalizedEncounterConfig.forcedRelation;
       const soloStrictRules = [
-        '1. Complete compliance: the player\'s stated actions, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
+        '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, counter-offers, or fresh hooks—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
         '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, ageBracket, and group stance. When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered. Otherwise, do not invent unprompted external arrivals.',
         '3. Locked trait immutability: for any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, or status changes (or filling an unnamed NPC\'s name once), <npc_leave handle="..."/> when an active NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body.',
         '4. Glossary canon: treat every definition in <glossary> as binding world canon. You may also draw from any term listed in Available glossary terms; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
         '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
         `6. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
-        '7. Always emit <pacing>narrator_only</pacing> and a concise 1-2 sentence <narrator> action/beat brief naming what active NPCs want, do, or press on plus key environmental beats—NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+        '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
         '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
         `9. ${playerAgencyRule}`,
         `10. ${settings.TimeRule}`,
@@ -615,7 +600,9 @@ export class Director {
         '<input>player|narrator</input>',
         '<encounter accepted="yes|no">{brief}</encounter>',
         '<pacing>narrator_only</pacing>',
-        '<narrator>{concise 1-2 sentence action/beat brief for the Narrator: what active NPCs want, do, or press on plus key environmental beats; NPC and world beats only, never the player character\'s choices or actions; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+        '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+        'WRONG <narrator>: Marisol braces against the table, her fingers drumming the folders. "Make it quick," she laughs, "I want my coffee before nine."',
+        'RIGHT <narrator>: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
         '<style>{name}</style>',
         '<npc_add handle="{slug}" name="{optional}" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}">{appearance}</npc_add>',
         '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}"/>',
@@ -833,6 +820,9 @@ export class Director {
           }
         }
         numberedRules.push(`${numberedRules.length + 1}. ${playerAgencyRule}`);
+        numberedRules.push(
+          `${numberedRules.length + 1}. Collaborative "Yes, and": Accept the player's stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, counter-moves, or fresh hooks.`,
+        );
         if (forcedRelation.length > 0) {
           numberedRules.push(
             `${numberedRules.length + 1}. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
@@ -860,8 +850,10 @@ export class Director {
           '<walkons enter="{name}, {name}" leave="{name}"/>',
           '<encounter accepted="yes|no">{brief}</encounter>',
           '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
-          '<narrator>{concise 1-2 sentence beat brief ONLY for ambience, setting details, location transitions, arrivals, or walk-on actions (leave empty on tight rapid 1-on-1 exchanges); NEVER put named cast reactions, posture, or dialogue here—those belong strictly in <direction>; NPC and world beats only, never the player character\'s choices or actions; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
-          '<direction to="{slug}" reacting="{slug or player}" length="short|medium|long">{beat goal, data that matters}</direction>',
+          '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+          'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
+          'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
+          '<direction to="{slug}" reacting="{slug or player}">{optional 1-line macro intent, emotional stake, or hook; leave phrasing, gestures, and pacing to the character}</direction>',
           '<style>{name}</style>',
         ].join(settings.LineSeparator);
       };
@@ -1078,7 +1070,6 @@ export class Director {
                 slug: character.slug,
                 name: character.name,
                 beatGoal: settings.EmptyText,
-                length: settings.Length.Medium,
                 reacting: settings.ReactingPlayer,
               }),
             );
@@ -1402,14 +1393,6 @@ export class Director {
             }
             seenResponderIds.add(matchedChar.id);
 
-            const rawLength = directionTag.attributes[settings.Attr.Length];
-            const normalizedLength = typeof rawLength === 'string'
-              ? rawLength.trim().toLowerCase()
-              : settings.EmptyText;
-            const length = settings.Length.ValidValues.includes(normalizedLength)
-              ? normalizedLength
-              : settings.Length.Medium;
-
             let reacting = settings.ReactingPlayer;
             const rawReacting = directionTag.attributes[settings.Attr.Reacting];
             if (typeof rawReacting === 'string') {
@@ -1434,7 +1417,6 @@ export class Director {
                 slug: matchedChar.slug,
                 name: matchedChar.name,
                 beatGoal: directionTag.body.trim(),
-                length,
                 reacting,
               }),
             );

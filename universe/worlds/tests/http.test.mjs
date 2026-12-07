@@ -130,7 +130,7 @@ function buildBrainTaggedText({ thoughts = '', reply, next = CharacterBrain.Sett
 }
 
 /**
- * @param {{sceneChanged?: boolean, location: string, day: number, timeLabel: string, sceneType: string, presentSlugs: readonly string[], offscreenNotes?: Record<string, string>, pacing?: string, responders?: ReadonlyArray<{slug: string, beatGoal: string, length: string, reacting?: string}>, narratorDirective?: string, style?: string}} options
+ * @param {{sceneChanged?: boolean, location: string, day: number, timeLabel: string, sceneType: string, presentSlugs: readonly string[], offscreenNotes?: Record<string, string>, pacing?: string, responders?: ReadonlyArray<{slug: string, beatGoal: string, reacting?: string}>, narratorDirective?: string, style?: string}} options
  * @returns {string}
  */
 function buildTaggedDirectorReply({
@@ -164,7 +164,7 @@ function buildTaggedDirectorReply({
   for (const responder of responders) {
     const reactingSlug = responder.reacting ?? Director.Settings.ReactingPlayer;
     lines.push(
-      `<direction to="${responder.slug}" reacting="${reactingSlug}" length="${responder.length}">${responder.beatGoal}</direction>`,
+      `<direction to="${responder.slug}" reacting="${reactingSlug}">${responder.beatGoal}</direction>`,
     );
   }
   lines.push(`<style>${style}</style>`);
@@ -872,7 +872,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
                   presentSlugs: ['frost', 'lize'],
                   offscreenNotes: { collette: 'in the library' },
                   pacing: Director.Settings.Pacing.FocusedOne,
-                  responders: [{ slug: 'lize', beatGoal: 'Answer Frost quietly.', length: Director.Settings.Length.Short }],
+                  responders: [{ slug: 'lize', beatGoal: 'Answer Frost quietly.' }],
                   narratorDirective: 'Keep it quiet.',
                 }),
               },
@@ -904,7 +904,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
           presentSlugs: ['frost', 'lize'],
           offscreenNotes: { collette: 'in the library' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Speak softly.', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Speak softly.' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -1436,7 +1436,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
           sceneType: SceneType.Private,
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Answer.', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Answer.' }],
           narratorDirective: 'Keep steady.',
         }),
       },
@@ -1742,7 +1742,7 @@ describe('Task 6 adversarial review regressions', () => {
           sceneType: SceneType.Public,
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Reply.', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Reply.' }],
           narratorDirective: Director.Settings.EmptyText,
         }),
       },
@@ -3849,7 +3849,7 @@ describe('At-lines turn preview and multi-beat HTTP flow', () => {
     sceneType: SceneType.Private,
     presentSlugs: [AT_HTTP.FrostSlug, AT_HTTP.LizeSlug],
     pacing: Director.Settings.Pacing.FocusedOne,
-    responders: [{ slug: AT_HTTP.LizeSlug, beatGoal: AT_HTTP.GoalAnswer, length: Director.Settings.Length.Short }],
+    responders: [{ slug: AT_HTTP.LizeSlug, beatGoal: AT_HTTP.GoalAnswer }],
     narratorDirective: AT_HTTP.NarratorDirectiveQuiet,
   });
 
@@ -4520,8 +4520,8 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
           presentSlugs: ['frost', 'lize', 'collette'],
           pacing: Director.Settings.Pacing.GroupBanter,
           responders: [
-            { slug: 'lize', beatGoal: 'Answer first.', length: Director.Settings.Length.Short },
-            { slug: 'collette', beatGoal: 'Follow up.', length: Director.Settings.Length.Short },
+            { slug: 'lize', beatGoal: 'Answer first.' },
+            { slug: 'collette', beatGoal: 'Follow up.' },
           ],
           narratorDirective: 'Set the mood.',
           style: SceneStyle.Banter,
@@ -4546,7 +4546,7 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
           sceneType: SceneType.Public,
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'lize', beatGoal: 'Watch the dock.', length: Director.Settings.Length.Short }],
+          responders: [{ slug: 'lize', beatGoal: 'Watch the dock.' }],
           narratorDirective: 'Step outside.',
           style: SceneStyle.Combat,
         }),
@@ -4682,8 +4682,8 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
           presentSlugs: ['frost', 'lize', 'collette'],
           pacing: Director.Settings.Pacing.GroupBanter,
           responders: [
-            { slug: 'lize', beatGoal: 'Answer.', length: Director.Settings.Length.Short },
-            { slug: 'collette', beatGoal: 'Wait for abort.', length: Director.Settings.Length.Short },
+            { slug: 'lize', beatGoal: 'Answer.' },
+            { slug: 'collette', beatGoal: 'Wait for abort.' },
           ],
           narratorDirective: 'Rain falls.',
           style: SceneStyle.Tension,
@@ -6416,7 +6416,7 @@ function buildBrainTurnHandlers() {
         sceneType: SceneType.Private,
         presentSlugs: routes.DirectorPresent,
         pacing: Director.Settings.Pacing.FocusedOne,
-        responders: [{ slug: routes.Lize.slug, beatGoal: routes.DirectorGoal, length: Director.Settings.Length.Short }],
+        responders: [{ slug: routes.Lize.slug, beatGoal: routes.DirectorGoal }],
         narratorDirective: routes.NarratorDirective,
       }),
     },

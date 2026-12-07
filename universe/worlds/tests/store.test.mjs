@@ -1537,6 +1537,20 @@ const ProtocolCopySuite = Object.freeze({
   EditedRuleIndex: 0,
   SecondRuleIndex: 1,
   FirstUntouchedIndex: 2,
+  AsteriskRuleId: 'C13',
+  CustomC13Text: '   Custom asterisk formatting rule.   ',
+  TrimmedC13Text: 'Custom asterisk formatting rule.',
+  DeleteRuleSql: 'DELETE FROM campaign_rules WHERE campaign_id = ? AND rule_id = ?',
+  TiePosition: 100,
+  TieRuleIds: Object.freeze(['Z9', 'A1']),
+  ExpectedTieOrder: Object.freeze(['A1', 'Z9']),
+  InsertTieRuleSql: `INSERT INTO campaign_rules (
+    id, campaign_id, rule_id, title, stages_json, style, text, enabled, position, created_at, updated_at
+  ) VALUES (?, ?, ?, ?, '["character"]', NULL, ?, 1, ?, ?, ?)`,
+  TieTimestamp: '2026-12-07T00:00:00.000Z',
+  TieTitle: 'Tie rule',
+  TieText: 'Tie rule text.',
+  TieIdSeparator: '-',
   TempPrefix: 'worlds-store-protocol-copy-',
   DbName: 'protocol.sqlite',
   DropRulesSql: 'DROP TABLE campaign_rules',
@@ -1871,7 +1885,7 @@ describe('SqliteStore schema upgrades', () => {
     try {
       const rules = firstOpen.listCampaignRules(VERSION_ZERO_CAMPAIGN_ID);
       assert.deepEqual(rules.map((rule) => rule.ruleId), defaultRules.map((rule) => rule.ruleId));
-      assert.equal(rules.every((rule) => rule.enabled), true);
+      assert.deepEqual(rules.map((rule) => rule.enabled), defaultRules.map((rule) => rule.enabled));
       assert.deepEqual(firstOpen.getCampaignSceneStyles(VERSION_ZERO_CAMPAIGN_ID), SceneStyle.Defaults);
       assert.equal(firstOpen.getLocalChangeSeq(), 0);
     } finally {
@@ -1919,7 +1933,7 @@ describe('SqliteStore schema upgrades', () => {
     try {
       const rules = reopened.listCampaignRules(campaignId);
       assert.deepEqual(rules.map((rule) => rule.ruleId), defaultRules.map((rule) => rule.ruleId));
-      assert.equal(rules.every((rule) => rule.enabled), true);
+      assert.deepEqual(rules.map((rule) => rule.enabled), defaultRules.map((rule) => rule.enabled));
       const styles = reopened.getCampaignSceneStyles(campaignId);
       assert.equal(styles[SceneStyle.Explicit], '');
       assert.equal(styles[SceneStyle.Tension], suite.ChangedTension);
@@ -2109,7 +2123,7 @@ describe('Campaign rules and scene style copies', () => {
       const rules = store.listCampaignRules(campaign.id);
       assert.deepEqual(rules.map((rule) => rule.ruleId), defaultRules.map((rule) => rule.ruleId));
       assert.deepEqual(rules.map((rule) => rule.position), defaultRules.map((rule) => rule.position));
-      assert.equal(rules.every((rule) => rule.enabled), true);
+      assert.deepEqual(rules.map((rule) => rule.enabled), defaultRules.map((rule) => rule.enabled));
       assert.equal(Object.isFrozen(rules), true);
       const styles = store.getCampaignSceneStyles(campaign.id);
       assert.deepEqual(styles, store.getSettings().sceneStyles);
@@ -2123,15 +2137,27 @@ describe('Campaign rules and scene style copies', () => {
   it('applies ruleSwitches on creation and refuses unknown ids or non-booleans', () => {
     const suite = ProtocolCopySuite;
     const defaultRules = new RuleDefaults().list();
-    const switchedOffId = defaultRules[suite.EditedRuleIndex].ruleId;
+    const switchedOffId = defaultRules.find((rule) => rule.enabled).ruleId;
+    const switchedOnId = defaultRules.find((rule) => !rule.enabled).ruleId;
     const store = new SqliteStore(suite.MemoryDb);
     try {
       const campaign = store.createCampaign({
         title: suite.CampaignTitle,
-        ruleSwitches: { [switchedOffId]: false },
+        ruleSwitches: { [switchedOffId]: false, [switchedOnId]: true },
       });
-      const switchedOff = store.listCampaignRules(campaign.id).filter((rule) => !rule.enabled);
-      assert.deepEqual(switchedOff.map((rule) => rule.ruleId), [switchedOffId]);
+      const actualRules = store.listCampaignRules(campaign.id);
+      assert.deepEqual(
+        actualRules.map((rule) => rule.enabled),
+        defaultRules.map((rule) => {
+          if (rule.ruleId === switchedOffId) {
+            return false;
+          }
+          if (rule.ruleId === switchedOnId) {
+            return true;
+          }
+          return rule.enabled;
+        }),
+      );
 
       const marks = readStoreMarks(store);
       assert.throws(
@@ -2260,6 +2286,106 @@ describe('Campaign rules and scene style copies', () => {
       assert.equal(store.getCampaignSceneStyles(campaign.id), null);
       assert.deepEqual(store.listCampaignRules(suite.UnknownCampaignId), []);
       assert.equal(store.getCampaignSceneStyles(suite.UnknownCampaignId), null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('upserts a missing default rule on updateCampaign across enabled+text, enabled-only, and text-only patches, and sorts deterministically', () => {
+    const suite = ProtocolCopySuite;
+    const defaultRules = new RuleDefaults().list();
+    const defaultAsterisk = defaultRules.find((rule) => rule.ruleId === suite.AsteriskRuleId);
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    const seeded = new SqliteStore(dbPath);
+    let campaignFull;
+    let campaignEnabledOnly;
+    let campaignTextOnly;
+    let campaignTie;
+    try {
+      campaignFull = seeded.createCampaign({ title: suite.CampaignTitle });
+      campaignEnabledOnly = seeded.createCampaign({ title: suite.OtherCampaignTitle });
+      campaignTextOnly = seeded.createCampaign({ title: suite.CampaignTitle });
+      campaignTie = seeded.createCampaign({ title: suite.OtherCampaignTitle });
+    } finally {
+      seeded.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      for (const campaign of [campaignFull, campaignEnabledOnly, campaignTextOnly]) {
+        rawDb.prepare(suite.DeleteRuleSql).run(campaign.id, suite.AsteriskRuleId);
+      }
+      for (const tieRuleId of suite.TieRuleIds) {
+        rawDb.prepare(suite.InsertTieRuleSql).run(
+          `${campaignTie.id}${suite.TieIdSeparator}${tieRuleId}`,
+          campaignTie.id,
+          tieRuleId,
+          suite.TieTitle,
+          suite.TieText,
+          suite.TiePosition,
+          suite.TieTimestamp,
+          suite.TieTimestamp,
+        );
+      }
+    } finally {
+      rawDb.close();
+    }
+
+    const store = new SqliteStore(dbPath);
+    try {
+      assert.equal(
+        store.listCampaignRules(campaignFull.id).some((rule) => rule.ruleId === suite.AsteriskRuleId),
+        false,
+      );
+
+      store.updateCampaign(campaignFull.id, {
+        rules: [{ ruleId: suite.AsteriskRuleId, enabled: true, text: suite.CustomC13Text }],
+      });
+      const fullRules = store.listCampaignRules(campaignFull.id);
+      assert.deepEqual(
+        fullRules.map((rule) => rule.ruleId),
+        defaultRules.map((rule) => rule.ruleId),
+      );
+      const insertedFull = fullRules.find((rule) => rule.ruleId === suite.AsteriskRuleId);
+      assert.equal(insertedFull.enabled, true);
+      assert.equal(insertedFull.text, suite.TrimmedC13Text);
+      assert.equal(insertedFull.position, defaultAsterisk.position);
+      assert.equal(insertedFull.title, defaultAsterisk.title);
+      assert.deepEqual(insertedFull.stages, defaultAsterisk.stages);
+      assert.equal(insertedFull.style, defaultAsterisk.style);
+
+      store.updateCampaign(campaignEnabledOnly.id, {
+        rules: [{ ruleId: suite.AsteriskRuleId, enabled: false }],
+      });
+      const insertedEnabledOnly = store
+        .listCampaignRules(campaignEnabledOnly.id)
+        .find((rule) => rule.ruleId === suite.AsteriskRuleId);
+      assert.equal(insertedEnabledOnly.enabled, false);
+      assert.equal(insertedEnabledOnly.text, defaultAsterisk.text);
+
+      store.updateCampaign(campaignTextOnly.id, {
+        rules: [{ ruleId: suite.AsteriskRuleId, text: suite.CustomC13Text }],
+      });
+      const insertedTextOnly = store
+        .listCampaignRules(campaignTextOnly.id)
+        .find((rule) => rule.ruleId === suite.AsteriskRuleId);
+      assert.equal(insertedTextOnly.enabled, defaultAsterisk.enabled);
+      assert.equal(insertedTextOnly.text, suite.TrimmedC13Text);
+
+      assert.throws(
+        () => store.updateCampaign(campaignFull.id, { rules: [{ ruleId: suite.UnknownRuleId, enabled: true }] }),
+        RangeError,
+      );
+
+      const tieRules = store
+        .listCampaignRules(campaignTie.id)
+        .filter((rule) => rule.position === suite.TiePosition);
+      assert.deepEqual(
+        tieRules.map((rule) => rule.ruleId),
+        suite.ExpectedTieOrder,
+      );
     } finally {
       store.close();
     }
@@ -2666,11 +2792,11 @@ describe('SceneStyle enum and SqliteStore sceneStyles settings', () => {
     [SceneStyle.Combat]:
       "Write a fluent, exciting fight, blow by blow: footing, distance, weapons, injuries, shifts in momentum. Build every move on what you know about the character: skills, gear, wounds, build. Follow what the player declared, and never decide the outcome of the player's own action. Use short, punchy sentences at the peaks.",
     [SceneStyle.Tension]:
-      'Focus on a tense atmosphere: what is left unsaid, small sounds, glances, held breath, the sense that something is about to break. Slow the pace and hold back resolution. Characters guard their words and watch each other.',
+      'Build taut, charged atmosphere through subtext, small sounds, glances, shifting weight, and what hangs unsaid. Give every exchange full dramatic weight and forward edge—let characters press, probe, or test each other rather than stalling.',
     [SceneStyle.Emotional]:
       'Focus on feelings and the space between people: vulnerability, warmth, regret, comfort. Show emotion through small gestures, silences and tone of voice rather than naming it. Let moments breathe; no jokes that break the mood unless that is who the character is.',
     [SceneStyle.Banter]:
-      'Light, quick, playful exchanges. Wit, teasing and personality over plot. Keep replies short and reactive, let characters bounce off each other, and keep descriptions brief.',
+      "Bring lively wit, teasing, and sharp personality to the foreground. Let characters riff off each other's words with expressive physical cues and vivid timing, keeping the exchange buoyant and full-bodied.",
     [SceneStyle.Travel]:
       "Bring the place to life: landscape, weather, smells, sounds, distance, and the people and creatures met on the way. Leave things for the player to notice and choose from. Keep the group's mood and fatigue present.",
     [SceneStyle.Investigation]:

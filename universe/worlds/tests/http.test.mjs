@@ -9005,9 +9005,10 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       const tension = groups.find((group) => group.key === SceneStyle.Tension);
       assert.equal(tension.label, ProtocolHttp.TensionLabel);
       const rules = groups.flatMap((group) => group.rules);
-      assert.equal(rules.length, new RuleDefaults().list().length);
-      for (const rule of rules) {
-        assert.equal(rule.enabled, true);
+      const defaultRules = new RuleDefaults().list();
+      assert.equal(rules.length, defaultRules.length);
+      for (const [ruleIndex, rule] of rules.entries()) {
+        assert.equal(rule.enabled, defaultRules[ruleIndex].enabled);
         for (const field of ProtocolHttp.RuleFields) {
           assert.ok(Object.hasOwn(rule, field), field);
         }
@@ -9052,7 +9053,7 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       assert.equal(editedRule.enabled, false);
       const untouchedRule = findRule(firstAfter.json.groups, untouchedId);
       assert.equal(untouchedRule.text, defaultRules[SoloHttp.Values.One].text);
-      assert.equal(untouchedRule.enabled, true);
+      assert.equal(untouchedRule.enabled, defaultRules[SoloHttp.Values.One].enabled);
       assert.equal(firstAfter.json.sceneStyles[SceneStyle.Tension], ProtocolHttp.EditedStyleText);
       assert.equal(firstAfter.json.sceneStyles[SceneStyle.Combat], SceneStyle.Defaults[SceneStyle.Combat]);
 
@@ -9080,18 +9081,35 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
 
     it('POST /api/campaigns with ruleSwitches stores them', async () => {
       const context = await startSoloHttpServer();
-      const switchedId = new RuleDefaults().list()[SoloHttp.Values.Zero].ruleId;
+      const defaultRules = new RuleDefaults().list();
+      const switchedOffRule = defaultRules.find((rule) => rule.enabled);
+      const switchedOnRule = defaultRules.find((rule) => !rule.enabled);
 
       const created = await requestSoloJson(context, SoloHttp.Methods.Post, SoloHttp.Segments.Campaigns, {
         title: ProtocolHttp.SwitchedCampaignTitle,
-        ruleSwitches: { [switchedId]: false },
+        ruleSwitches: {
+          [switchedOffRule.ruleId]: false,
+          [switchedOnRule.ruleId]: true,
+        },
       });
 
       assert.equal(created.status, SoloHttp.Status.Created);
       const stored = await getProtocol(context, created.json.id);
       const rules = stored.json.groups.flatMap((group) => group.rules);
-      assert.equal(findRule(stored.json.groups, switchedId).enabled, false);
-      assert.equal(rules.filter((rule) => rule.enabled === false).length, SoloHttp.Values.One);
+      assert.equal(findRule(stored.json.groups, switchedOffRule.ruleId).enabled, false);
+      assert.equal(findRule(stored.json.groups, switchedOnRule.ruleId).enabled, true);
+      assert.deepEqual(
+        rules.map((rule) => rule.enabled),
+        defaultRules.map((rule) => {
+          if (rule.ruleId === switchedOffRule.ruleId) {
+            return false;
+          }
+          if (rule.ruleId === switchedOnRule.ruleId) {
+            return true;
+          }
+          return rule.enabled;
+        }),
+      );
 
       const totalBefore = await campaignTotal(context);
       const changeSeqBefore = context.store.getLocalChangeSeq();

@@ -18,22 +18,70 @@ const Suite = Object.freeze({
   ExpectedIds: Object.freeze([
     'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10',
     'N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9', 'N10', 'N11', 'N12', 'N13', 'N14',
-    'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12',
+    'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12', 'C13',
     'W1',
     'T1', 'T2', 'T3', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'B1', 'B2', 'B3', 'B4',
     'K1', 'K2', 'V1', 'I1', 'I2', 'X1',
   ]),
-  Texts: Object.freeze({
-    D1: 'Bring in no unrolled external event (alarms, quakes, ambushes, flickering lights, surprise messages, attacks) unless the encounter roll triggered or the player brought it in; people who naturally belong to the current place (such as a shopkeeper, barkeep, or slaver) may be present.',
-    D7: "The plot comes from the characters' and the player's choices, the people present, rolled encounters and the campaign's hooks: no single path the player must take, no stock events (a jealousy scene, nursing someone, accidental contact) as filler.",
-    C3: 'Take initiative from your own goals: raise topics, make plans, test people, act, so the player has something to answer, without deciding anything for the player.',
-    D9: 'When the scene goes quiet or circles, push: a present NPC acts on their wants, or an unused hook comes in as conflict. Leave the player free to answer.',
-    D10: 'In <narrator>, say what the NPCs present want this turn and what they do about it.',
-    N12: 'Take what the player just wrote and build on it: show how the place and the people present answer it.',
-    N13: 'Every reply adds a concrete sensory detail of the current place and a detail of the world (customs, prices, objects, other people) that fits the scene.',
-    N14: 'NPCs present act on their manner and wants without being asked: they offer, demand, haggle, interrupt, refuse, within their limit.',
-    W1: 'What was written beats a word\'s usual picture: "mostly empty" means few people, even in a mall; a sleazy merchant is not a liar unless shown to be.',
+  ActiveIds: Object.freeze([
+    'D2', 'D5', 'D6', 'D7', 'D9', 'D10',
+    'N6', 'N7', 'N12', 'N13', 'N14',
+    'C2', 'C3', 'C4', 'C7', 'C8',
+    'W1',
+    'T1', 'T2', 'T3', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'B1', 'B2', 'B3', 'B4',
+    'K1', 'K2', 'V1', 'I1', 'I2', 'X1',
+  ]),
+  OptInIds: Object.freeze([
+    'D1', 'D3', 'D4', 'D8',
+    'N1', 'N2', 'N3', 'N4', 'N5', 'N8', 'N9', 'N10', 'N11',
+    'C1', 'C5', 'C6', 'C9', 'C10', 'C11', 'C12', 'C13',
+  ]),
+  StageCoreCounts: Object.freeze({
+    director: Object.freeze({ active: 6, optIn: 4 }),
+    narrator: Object.freeze({ active: 5, optIn: 9 }),
+    character: Object.freeze({ active: 5, optIn: 8 }),
   }),
+  AsteriskRule: Object.freeze({
+    ruleId: 'C13',
+    title: 'Asterisk actions',
+    stages: Object.freeze(['character']),
+    style: null,
+    enabled: false,
+    text: 'Format your spoken dialogue in "double quotes" and wrap your third-person actions and expressions in *asterisks* (for example, *She set the brush down.* "Nine.").',
+  }),
+  Texts: Object.freeze({
+    D1: 'Keep external surprises (alarms, ambushes, storms, surprise messages) tied to triggered encounter rolls or player input, while freely placing people who naturally belong to the current location (shopkeepers, barkeeps, slavers, guards).',
+    D7: "Grow the story out of the player's choices, the people present, rolled encounters, and active campaign hooks, keeping multiple paths open.",
+    C2: 'Act from your own desires, pride, and stakes. When you resist, push back, or set conditions, pair it with a concrete counter-offer, challenge, reveal, or move that keeps the scene alive.',
+    C3: 'Take initiative from your own goals—raise topics, test boundaries, propose plans, or make the next move so the player always has something vivid to play off.',
+    D9: 'When a scene slows down or pauses, have a present NPC act on their wants or surface an active hook as a fresh move, leaving the player room to answer.',
+    D10: 'In <narrator>, name what active NPCs want or press toward this turn as macro intent—leave their gestures, phrasing, and pacing to the Narrator.',
+    N1: "Keep the focus on the world and NPCs, leaving the player character's feelings, intentions, and outcomes for the player to write.",
+    N12: 'Accept what the player just wrote and build on it: show how the place and the people present react, escalate, or open a new hook.',
+    N13: 'Weave concrete sensory details of the current place and lived details of the world (customs, prices, objects, bystanders) naturally into the flow of the beat.',
+    N14: "Have present NPCs act on their wants with energy—offering, bargaining, teasing, challenging, or pressing forward—while keeping the player's next move open.",
+    W1: "Follow what is actually written over stock tropes—treat 'mostly empty' as few people even in a market, and give every character individual nuance.",
+    T2: 'Use grounded, character-specific pressure instead of stock intimidation clichés.',
+    E1: 'Give serious moments full emotional weight and breathing room.',
+    E4: 'When someone opens up, respond to what they shared first before shifting to your own angle.',
+    E5: 'Respect a clear refusal or boundary and pivot the scene onto a new beat.',
+    B2: 'Treat banter and small talk as a rewarding scene in its own right.',
+    B3: 'Build playfully on answers to keep conversation flowing smoothly.',
+    X1: 'Once an intimate beat reaches its natural finish, transition smoothly into pillow talk, rest, or the next scene.',
+  }),
+  ExpectedStyleDefaults: Object.freeze({
+    tension:
+      'Build taut, charged atmosphere through subtext, small sounds, glances, shifting weight, and what hangs unsaid. Give every exchange full dramatic weight and forward edge—let characters press, probe, or test each other rather than stalling.',
+    banter:
+      "Bring lively wit, teasing, and sharp personality to the foreground. Let characters riff off each other's words with expressive physical cues and vivid timing, keeping the exchange buoyant and full-bodied.",
+  }),
+  ForbiddenStylePatterns: Object.freeze([
+    /slow the pace/i,
+    /hold back/i,
+    /guard their words/i,
+    /keep replies short/i,
+    /keep descriptions brief/i,
+  ]),
   RuleIds: Object.freeze({
     Plot: 'D7',
     Initiative: 'C3',
@@ -55,7 +103,11 @@ const Suite = Object.freeze({
     character: 'Character',
   }),
   StyleKey: 'style',
+  EnabledKey: 'enabled',
   RenamedKey: 'mood',
+  SingleStageCount: 1,
+  FirstStageIndex: 0,
+  BooleanType: 'boolean',
   ShippedTimeRollOdds: 4,
   Valid: Object.freeze({
     TimeRollOdds: 2,
@@ -77,6 +129,8 @@ const Suite = Object.freeze({
     NotAString: 7,
     OddsText: '4',
     NotABoolean: 'yes',
+    EnabledString: 'true',
+    EnabledNumber: 1,
     NotAnInteger: 1.5,
     Zero: 0,
     Negative: -1,
@@ -111,6 +165,7 @@ function validEntry(overrides = {}) {
     stages: [Suite.Valid.Stage],
     style: null,
     text: Suite.Valid.Text,
+    enabled: true,
     ...overrides,
   };
 }
@@ -172,9 +227,44 @@ describe('RuleDefaults shipped file', () => {
       list.map((rule) => rule.position),
       Suite.ExpectedIds.map((id, index) => index + Suite.FirstPosition),
     );
-    assert.ok(list.every((rule) => rule.enabled === true));
+    assert.ok(list.every((rule) => typeof rule.enabled === Suite.BooleanType));
     assert.ok(Object.isFrozen(list));
     assert.ok(list.every((rule) => Object.isFrozen(rule) && Object.isFrozen(rule.stages)));
+  });
+
+  it('ships the exact active-core vs opt-in split, per-stage counts, and C13', () => {
+    const list = new RuleDefaults().list();
+    const activeIds = list.filter((rule) => rule.enabled).map((rule) => rule.ruleId);
+    const optInIds = list.filter((rule) => !rule.enabled).map((rule) => rule.ruleId);
+
+    assert.deepEqual(activeIds, Suite.ActiveIds);
+    assert.deepEqual(optInIds, Suite.OptInIds);
+
+    for (const [stage, counts] of Object.entries(Suite.StageCoreCounts)) {
+      const stageCore = list.filter(
+        (rule) =>
+          rule.style === null && rule.stages.length === Suite.SingleStageCount && rule.stages[Suite.FirstStageIndex] === stage,
+      );
+      assert.equal(stageCore.filter((rule) => rule.enabled).length, counts.active, stage);
+      assert.equal(stageCore.filter((rule) => !rule.enabled).length, counts.optIn, stage);
+    }
+
+    const asteriskRule = shippedRule(Suite.AsteriskRule.ruleId);
+    assert.equal(asteriskRule.title, Suite.AsteriskRule.title);
+    assert.deepEqual(asteriskRule.stages, Suite.AsteriskRule.stages);
+    assert.equal(asteriskRule.style, Suite.AsteriskRule.style);
+    assert.equal(asteriskRule.enabled, Suite.AsteriskRule.enabled);
+    assert.equal(asteriskRule.text, Suite.AsteriskRule.text);
+  });
+
+  it('ships unclamped SceneStyle.Defaults for tension and banter without brevity or stalling cues', () => {
+    for (const [styleKey, expectedText] of Object.entries(Suite.ExpectedStyleDefaults)) {
+      const actualText = SceneStyle.Defaults[styleKey];
+      assert.equal(actualText, expectedText);
+      for (const pattern of Suite.ForbiddenStylePatterns) {
+        assert.equal(pattern.test(actualText), false, `${styleKey} matched ${String(pattern)}`);
+      }
+    }
   });
 
   it('returns the same frozen list on every call', () => {
@@ -231,6 +321,21 @@ describe('RuleDefaults refuses malformed files', () => {
       errorClass: RangeError,
     },
     { name: 'missing key', content: { rules: [withoutKey(validEntry(), Suite.StyleKey)] }, errorClass: RangeError },
+    {
+      name: 'missing enabled key',
+      content: { timeRollOdds: Suite.Valid.TimeRollOdds, rules: [withoutKey(validEntry(), Suite.EnabledKey)] },
+      errorClass: RangeError,
+    },
+    {
+      name: 'non-boolean enabled string',
+      content: { timeRollOdds: Suite.Valid.TimeRollOdds, rules: [validEntry({ enabled: Suite.Bad.EnabledString })] },
+      errorClass: TypeError,
+    },
+    {
+      name: 'non-boolean enabled number',
+      content: { timeRollOdds: Suite.Valid.TimeRollOdds, rules: [validEntry({ enabled: Suite.Bad.EnabledNumber })] },
+      errorClass: TypeError,
+    },
     {
       name: 'renamed key',
       content: { rules: [{ ...withoutKey(validEntry(), Suite.StyleKey), [Suite.RenamedKey]: null }] },

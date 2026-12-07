@@ -7,7 +7,7 @@ export class RuleDefaults {
     DefaultFileName: 'roleplay-rules.json',
     Encoding: 'utf8',
     FirstPosition: 1,
-    EntryKeys: Object.freeze(['id', 'title', 'stages', 'style', 'text']),
+    EntryKeys: Object.freeze(['id', 'title', 'stages', 'style', 'text', 'enabled']),
     OptionsMessage: 'RuleDefaults options must be a plain object.',
     PathTypeMessage: 'rulesPath must be a string.',
     PathEmptyMessage: 'rulesPath must not be empty.',
@@ -74,7 +74,7 @@ export class RuleDefaults {
         stages: entry.stages,
         style: entry.style,
         text: entry.text,
-        enabled: true,
+        enabled: entry.enabled,
         position: index + RuleDefaults.Settings.FirstPosition,
       });
       if (seenIds.has(rule.ruleId)) {

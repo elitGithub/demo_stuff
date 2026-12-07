@@ -517,8 +517,12 @@ test('ZetaSeeder seeds campaign, cast and an Operator-only Scribe book that repl
     assert.equal(campaign.sceneState.sceneType, SceneType.Private);
 
     const seededRules = store.listCampaignRules(campaign.id);
-    assert.equal(seededRules.length, new RuleDefaults().list().length);
-    assert.equal(seededRules.every((rule) => rule.enabled), true);
+    const defaultRules = new RuleDefaults().list();
+    assert.equal(seededRules.length, defaultRules.length);
+    assert.deepEqual(
+      seededRules.map((rule) => rule.enabled),
+      defaultRules.map((rule) => rule.enabled),
+    );
 
     const castPage = store.listCharacters(campaign.id, { includeArchived: true, limit: 25 });
     assert.equal(castPage.items.length, 6);

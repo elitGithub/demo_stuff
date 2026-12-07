@@ -18771,7 +18771,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       return harness.requests.some((request) => request.method === WorldsApi.Protocol.Method && request.path === path);
     }
 
-    it('create shows rule groups from loadProtocol, collapsed, all checked, and sends every switch', async () => {
+    it('create shows rule groups from loadProtocol, collapsed, matching default switches, and sends every switch', async () => {
       const { modal, modalRoot, savedPayloads } = createProtocolModalHarness();
       modal.open({ campaign: null, settings: null, loadProtocol: loadFixtureProtocol });
       await waitForRules(modalRoot);
@@ -18785,14 +18785,15 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.equal(groupElements.every((details) => details.open === false), true);
       assert.ok(modalRoot.textContent.includes(RulesSuite.Text.RulesHeading));
       for (const rule of AllRules) {
-        assert.equal(modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${rule.ruleId}`).checked, true);
+        assert.equal(modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${rule.ruleId}`).checked, rule.enabled);
         assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${rule.ruleId}`), null);
       }
       assert.equal(modalRoot.textContent.includes(RulesSuite.Text.StylesHeading), false);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), null);
 
       const firstBox = modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${FirstRule.ruleId}`);
-      firstBox.checked = false;
+      const toggledFirst = !FirstRule.enabled;
+      firstBox.checked = toggledFirst;
       await firstBox.dispatchEvent(SoloUiSuite.Event.Change);
       await typeValue(modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput), RulesSuite.Text.NewTitle);
       await submitModal(modalRoot);
@@ -18800,7 +18801,9 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
       assert.deepEqual(
         savedPayloads[SoloUiSuite.Sample.Zero][RulesSuite.Key.RuleSwitches],
-        Object.fromEntries(AllRules.map((rule) => [rule.ruleId, rule.ruleId !== FirstRule.ruleId])),
+        Object.fromEntries(
+          AllRules.map((rule) => [rule.ruleId, rule.ruleId === FirstRule.ruleId ? toggledFirst : rule.enabled]),
+        ),
       );
       assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero], RulesSuite.Key.Rules), false);
       assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero], RulesSuite.Key.SceneStyles), false);
@@ -18824,7 +18827,8 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       }
 
       const firstBox = modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${FirstRule.ruleId}`);
-      firstBox.checked = false;
+      const toggledFirst = !FirstRule.enabled;
+      firstBox.checked = toggledFirst;
       await firstBox.dispatchEvent(SoloUiSuite.Event.Change);
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${ThirdRule.ruleId}`), RulesSuite.Text.PaddedRuleText);
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), RulesSuite.Text.EditedStyleText);
@@ -18832,7 +18836,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
 
       const firstPayload = savedPayloads[SoloUiSuite.Sample.Zero];
       assert.deepEqual(firstPayload[RulesSuite.Key.Rules], [
-        { ruleId: FirstRule.ruleId, enabled: false },
+        { ruleId: FirstRule.ruleId, enabled: toggledFirst },
         { ruleId: ThirdRule.ruleId, text: RulesSuite.Text.TrimmedRuleText },
       ]);
       assert.equal(firstPayload[RulesSuite.Key.Rules].some((entry) => entry.ruleId === SecondRule.ruleId), false);

@@ -194,7 +194,7 @@ export class SqliteStore {
     SelectCampaignRulesSql: `SELECT rule_id, title, stages_json, style, text, enabled, position
                              FROM campaign_rules
                              WHERE campaign_id = ?
-                             ORDER BY position`,
+                             ORDER BY position, rule_id`,
     SelectCampaignStylesSql: 'SELECT style, text FROM campaign_scene_styles WHERE campaign_id = ?',
     UpdateCampaignRuleSql: `UPDATE campaign_rules
       SET enabled = COALESCE(?, enabled), text = COALESCE(?, text), updated_at = ?
@@ -961,7 +961,20 @@ export class SqliteStore {
             ruleEdit.ruleId,
           );
           if (Number(result.changes) === SqliteStore.Settings.NoRows) {
-            throw new RangeError(`${messages.RuleUnknown}${ruleEdit.ruleId}`);
+            const defaultRule = this.#ruleDefaults.list().find((candidate) => candidate.ruleId === ruleEdit.ruleId);
+            if (defaultRule === undefined) {
+              throw new RangeError(`${messages.RuleUnknown}${ruleEdit.ruleId}`);
+            }
+            const insertedRule = new CampaignRule({
+              ruleId: defaultRule.ruleId,
+              title: defaultRule.title,
+              stages: defaultRule.stages,
+              style: defaultRule.style,
+              text: trimmedText ?? defaultRule.text,
+              enabled: ruleEdit.enabled ?? defaultRule.enabled,
+              position: defaultRule.position,
+            });
+            CampaignProtocolCopy.insertRules(this.#db, campaignId, [insertedRule], now);
           }
         }
       }

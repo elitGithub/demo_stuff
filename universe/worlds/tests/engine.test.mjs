@@ -11957,7 +11957,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     StrictRulesHeading: 'Strict rules:',
     SceneStylesHeading: 'Scene styles for <style>:',
     DirectorRuleId: 'D2',
-    NarratorRuleId: 'N4',
+    NarratorRuleId: 'N6',
     SoloOnlyDirectorId: 'D10',
     SoloOnlyNarratorId: 'N14',
     CharacterRuleId: 'C8',
@@ -13475,7 +13475,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           const stage = RULES_SUITE.StageOrder[callIndex];
           const promptText = combinedPromptText(callRecord);
           for (const rule of coreRules) {
-            const expectedIncluded = rule.stages.includes(stage) && !RuleLines.Settings.SoloOnlyIds.has(rule.ruleId);
+            const expectedIncluded =
+              rule.enabled && rule.stages.includes(stage) && !RuleLines.Settings.SoloOnlyIds.has(rule.ruleId);
             assert.equal(promptText.includes(rule.text), expectedIncluded);
           }
           if (stage === RuleStage.Director) {
@@ -19402,9 +19403,9 @@ describe('Solo book prose & Ensemble cast isolation', () => {
     Premise: 'A stormy crossroads inn.',
     Model: 'openai/gpt-4.1',
     ReplyReserve: 3000,
-    DirectorRuleD1: 'D1',
+    DirectorRuleD2: 'D2',
     DirectorRuleD10: 'D10',
-    NarratorRuleN1: 'N1',
+    NarratorRuleN6: 'N6',
     NarratorRuleN14: 'N14',
     InvalidCampaignType: 'invalid',
     EmptyOptions: Object.freeze({}),
@@ -19482,16 +19483,16 @@ describe('Solo book prose & Ensemble cast isolation', () => {
     const fixture = createWorldFixture({ pedantEnabled: false });
     try {
       const rules = fixture.store.listCampaignRules(fixture.campaign.id);
-      const d1Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.DirectorRuleD1);
+      const d2Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.DirectorRuleD2);
       const d10Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.DirectorRuleD10);
-      const n1Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.NarratorRuleN1);
+      const n6Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.NarratorRuleN6);
       const n14Text = CampaignRuleText.of(fixture.store, fixture.campaign.id, suite.NarratorRuleN14);
 
       const ensembleDirector = RuleLines.core(rules, RuleStage.Director, { campaignType: CampaignType.Ensemble });
       const ensembleNarrator = RuleLines.core(rules, RuleStage.Narrator, { campaignType: CampaignType.Ensemble });
-      assert.equal(ensembleDirector.some((line) => line.includes(d1Text)), true);
+      assert.equal(ensembleDirector.some((line) => line.includes(d2Text)), true);
       assert.equal(ensembleDirector.some((line) => line.includes(d10Text)), false);
-      assert.equal(ensembleNarrator.some((line) => line.includes(n1Text)), true);
+      assert.equal(ensembleNarrator.some((line) => line.includes(n6Text)), true);
       assert.equal(ensembleNarrator.some((line) => line.includes(n14Text)), false);
 
       for (const options of suite.RetainedOptionsCases) {

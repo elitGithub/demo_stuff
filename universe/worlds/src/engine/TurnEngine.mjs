@@ -778,8 +778,8 @@ export class TurnEngine {
     let glossaryText = engineSettings.EmptyText;
     if (glossaryEntries.length > 0) {
       const glossaryUsedTokens =
-        budget.estimate(mandatoryMessages[0].content) +
-        budget.estimate(`${mandatoryMessages[1].content}${engineSettings.ParagraphSeparator}`);
+        TurnEngine.#estimateMessagesTokens(budget, mandatoryMessages) +
+        budget.estimate(engineSettings.ParagraphSeparator);
       const glossarySelection = GlossaryMatcher.selectForNarrator({
         entries: glossaryEntries,
         haystackText: glossaryHaystack,
@@ -793,8 +793,8 @@ export class TurnEngine {
       ? buildMessages(glossaryText, engineSettings.EmptyText, emptyHistory)
       : mandatoryMessages;
     const sliceUsedTokens =
-      budget.estimate(withGlossaryMessages[0].content) +
-      budget.estimate(`${withGlossaryMessages[1].content}${engineSettings.ParagraphSeparator}`);
+      TurnEngine.#estimateMessagesTokens(budget, withGlossaryMessages) +
+      budget.estimate(engineSettings.ParagraphSeparator);
     const storySlice = StorySlice.build({
       state: scribeState,
       viewer,
@@ -817,7 +817,7 @@ export class TurnEngine {
         usedTokens: TurnEngine.#estimateMessagesTokens(budget, withSliceMessages),
         includeSceneHeaders: false,
         awayBeatMode,
-        wrapAssistantNarration: true,
+        wrapAssistantNarration: false,
         onlyNarratorAssistant: true,
       });
       return {
@@ -829,8 +829,8 @@ export class TurnEngine {
 
     const historyWrapper = `${engineSettings.ParagraphSeparator}<${engineSettings.HistoryTag}>${engineSettings.LineSeparator}${engineSettings.LineSeparator}</${engineSettings.HistoryTag}>`;
     const historyUsedTokens =
-      budget.estimate(withSliceMessages[0].content) +
-      budget.estimate(`${withSliceMessages[1].content}${historyWrapper}`);
+      TurnEngine.#estimateMessagesTokens(budget, withSliceMessages) +
+      budget.estimate(historyWrapper);
     const historyWindow = HistoryWindow.build({
       turns: historyTurns,
       characterId: historyCharacterId,
@@ -1334,8 +1334,8 @@ export class TurnEngine {
         }
 
         const activeUsedTokens =
-          narratorBudget.estimate(soloMandatoryMessages[0].content) +
-          narratorBudget.estimate(`${soloMandatoryMessages[1].content}${engineSettings.ParagraphSeparator}`);
+          TurnEngine.#estimateMessagesTokens(narratorBudget, soloMandatoryMessages) +
+          narratorBudget.estimate(engineSettings.ParagraphSeparator);
         const activeEncountersText = EncounterNpcRoster.formatActiveBlock({
           npcs: nextEncounterNpcs,
           budget: narratorBudget,
@@ -1400,8 +1400,8 @@ export class TurnEngine {
               })
             : soloMandatoryMessages;
           const glossaryUsedTokens =
-            narratorBudget.estimate(withActiveMessages[0].content) +
-            narratorBudget.estimate(`${withActiveMessages[1].content}${engineSettings.ParagraphSeparator}`);
+            TurnEngine.#estimateMessagesTokens(narratorBudget, withActiveMessages) +
+            narratorBudget.estimate(engineSettings.ParagraphSeparator);
           soloGlossaryText = GlossaryMatcher.selectForNarrator({
             entries: glossaryEntries,
             haystackText: soloHaystackParts.join(engineSettings.LineSeparator),
@@ -1434,7 +1434,7 @@ export class TurnEngine {
           budget: narratorBudget,
           usedTokens: TurnEngine.#estimateMessagesTokens(narratorBudget, withGlossaryMessages),
           includeSceneHeaders: profile.crossSceneNarratorHistory,
-          wrapAssistantNarration: true,
+          wrapAssistantNarration: false,
           wrapAllAssistantBeats: true,
         });
 

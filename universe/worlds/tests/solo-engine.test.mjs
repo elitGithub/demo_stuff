@@ -363,12 +363,12 @@ const Fixture = Object.freeze({
   ForcedRelationHostile: 'Hostile',
   ForcedRulePrefix: 'Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it:',
   NarratorForcedRulePrefix: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward',
-  PlayerAgencyMarker: 'Player boundary (strict): Never write speech',
+  NarratorAgencyMarker: 'Player agency: Write only the world, environment, and NPCs',
   EnsemblePlayerAgencyRulePrefix: '12. Player agency boundary:',
   EnsembleForcedRulePrefix: '13. Forced encounter disposition:',
   SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
-  SoloNarratorCanonRule: `6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.`,
-  SoloNarratorAgencyRule: 'Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for the player character. Never make the player character, "you", a pronoun referring to the player character, or a part of the player character\'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by the player character. Only exception: a brief involuntary body state the scene forces on the player character (sweat, hard breathing, a racing heartbeat).',
+  SoloNarratorCanonRule: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
+  SoloNarratorAgencyRule: 'Player agency: Write only the world, environment, and NPCs—leave the player character\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to the player character naturally when NPCs look at, address, or act toward the player character, and stop at a clear opening for the player to act next.',
   BannedBreathingFragment: 'involuntary breathing-level',
   LongForcedRelationChar: 'F',
   HistorySamplePrefix: 'History turn marker #',
@@ -2346,20 +2346,24 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(directorUserPrompt.includes(Fixture.DefIronLaw), true);
 
       const narratorMessages = calls[1].payload.messages;
+      const narratorSystemPrompt = narratorMessages[0].content;
       const narratorUserPrompt = NarratorMessageShape.finalUserContent(narratorMessages);
-      const scenePos = narratorUserPrompt.indexOf(Fixture.SceneStateTagOpen);
-      const activePos = narratorUserPrompt.indexOf(Fixture.ActiveEncountersTagOpen);
-      const glossaryPos = narratorUserPrompt.indexOf(Fixture.GlossaryTagOpen);
-      assert.equal(narratorMessages[0].content.includes(Fixture.PlayerTagOpen), true);
+      const scenePos = narratorSystemPrompt.indexOf(`${Fixture.LineSeparator}${Fixture.SceneStateTagOpen}${Fixture.LineSeparator}`);
+      const activePos = narratorSystemPrompt.indexOf(`${Fixture.LineSeparator}${Fixture.ActiveEncountersTagOpen}${Fixture.LineSeparator}`);
+      const glossaryPos = narratorSystemPrompt.indexOf(`${Fixture.LineSeparator}${Fixture.GlossaryTagOpen}${Fixture.LineSeparator}`);
+      assert.equal(narratorSystemPrompt.includes(Fixture.PlayerTagOpen), true);
       assert.equal(narratorUserPrompt.includes(Fixture.PlayerTagOpen), false);
+      assert.equal(narratorUserPrompt.includes(Fixture.SceneStateTagOpen), false);
+      assert.equal(narratorUserPrompt.includes(Fixture.ActiveEncountersTagOpen), false);
+      assert.equal(narratorUserPrompt.includes(Fixture.GlossaryTagOpen), false);
       assert.equal(scenePos >= 0, true);
       assert.equal(activePos > scenePos, true);
       assert.equal(glossaryPos > activePos, true);
-      assert.equal(narratorUserPrompt.includes(Fixture.DoubleActiveOpen), false);
-      assert.equal(narratorUserPrompt.includes(Fixture.DoubleGlossaryOpen), false);
-      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceGrok), true);
-      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceElfTwo), true);
-      assert.equal(narratorUserPrompt.includes(Fixture.DefIronLaw), true);
+      assert.equal(narratorSystemPrompt.includes(Fixture.DoubleActiveOpen), false);
+      assert.equal(narratorSystemPrompt.includes(Fixture.DoubleGlossaryOpen), false);
+      assert.equal(narratorSystemPrompt.includes(Fixture.AppearanceGrok), true);
+      assert.equal(narratorSystemPrompt.includes(Fixture.AppearanceElfTwo), true);
+      assert.equal(narratorSystemPrompt.includes(Fixture.DefIronLaw), true);
 
       const storedNpcs = store.listAllEncounterNpcs(campaign.id);
       assert.equal(storedNpcs.length, 4);
@@ -2548,10 +2552,11 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(npcsAfter[0].demeanor, Fixture.DemeanorGuarded);
       assert.equal(npcsAfter[0].status, Fixture.StatusParley);
 
-      const narratorUserPrompt = calls[1].payload.messages[1].content;
-      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceGrok), true);
-      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceElf), false);
-      assert.equal(narratorUserPrompt.includes(Fixture.AppearanceIgnored), false);
+      const narratorSystemPrompt = calls[1].payload.messages[0].content;
+      assert.equal(narratorSystemPrompt.includes(Fixture.AppearanceGrok), true);
+      assert.equal(narratorSystemPrompt.includes(Fixture.AppearanceElf), false);
+      assert.equal(narratorSystemPrompt.includes(Fixture.AppearanceIgnored), false);
+      assert.equal(calls[1].payload.messages[1].content.includes(Fixture.AppearanceGrok), false);
     } finally {
       store.close();
     }
@@ -2625,6 +2630,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(turnTwoResult.sceneState.sceneNumber, 2);
 
       const turnTwoNarratorMessages = calls[3].payload.messages;
+      const turnTwoSystemPrompt = turnTwoNarratorMessages[0].content;
       const turnTwoHistory = NarratorMessageShape.history(turnTwoNarratorMessages);
       const turnTwoFinalUser = NarratorMessageShape.finalUserContent(turnTwoNarratorMessages);
       const expectedSceneOneHeader = `[Scene #1: ${Fixture.LocationNorthGate} | Day 1, ${Fixture.TimeMorning}]`;
@@ -2632,16 +2638,15 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(turnTwoHistory[0].role, TurnRole.User);
       assert.equal(turnTwoHistory[0].content.startsWith(expectedSceneOneHeader), true);
       assert.equal(
-        turnTwoHistory.some((message) => message.role === TurnRole.Assistant && message.content.includes(HistoryMessageText.narration(Fixture.NarrationFour))),
+        turnTwoHistory.some((message) => message.role === TurnRole.Assistant && message.content === Fixture.NarrationFour),
         true,
       );
-      const activeTags = TagReader.read(turnTwoFinalUser, Narrator.Settings.Tag.ActiveEncounters);
+      const activeTags = TagReader.read(turnTwoSystemPrompt, Narrator.Settings.Tag.ActiveEncounters);
       assert.equal(activeTags.length, 1);
       assert.equal(activeTags[0].body.includes(Fixture.HandleElfOne), true);
       assert.equal(activeTags[0].body.includes(Fixture.HandleOrcOne), false);
-      const directionTags = TagReader.read(turnTwoFinalUser, Narrator.Settings.Tag.Direction);
-      assert.equal(directionTags.length, 1);
-      assert.equal(directionTags[0].body.includes(Fixture.HandleOrcOne), true);
+      assert.equal(turnTwoFinalUser.includes(Narrator.Settings.IntentPrefix), true);
+      assert.equal(turnTwoFinalUser.includes(Fixture.HandleOrcOne), true);
 
       const npcsAfterTurnTwo = store.listAllEncounterNpcs(campaign.id);
       const orcAfterLeave = npcsAfterTurnTwo.find((npc) => npc.handle === Fixture.HandleOrcOne);
@@ -2732,11 +2737,12 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(directorUserPrompt.includes(Fixture.TermRedTide), true);
       assert.equal(directorUserPrompt.includes(Fixture.DefRedTide), false);
 
-      const narratorUserPrompt = calls[1].payload.messages[1].content;
-      assert.equal(narratorUserPrompt.includes(Fixture.DefIronLaw), true);
-      assert.equal(narratorUserPrompt.includes(Fixture.DefRedTide), true);
-      assert.equal(narratorUserPrompt.includes(Fixture.TermGlassTower), false);
-      assert.equal(narratorUserPrompt.includes(GlossaryMatcher.Settings.IndexPrefix), false);
+      const narratorSystemPrompt = calls[1].payload.messages[0].content;
+      assert.equal(narratorSystemPrompt.includes(Fixture.DefIronLaw), true);
+      assert.equal(narratorSystemPrompt.includes(Fixture.DefRedTide), true);
+      assert.equal(narratorSystemPrompt.includes(Fixture.TermGlassTower), false);
+      assert.equal(narratorSystemPrompt.includes(GlossaryMatcher.Settings.IndexPrefix), false);
+      assert.equal(calls[1].payload.messages[1].content.includes(Fixture.GlossaryTagOpen), false);
     } finally {
       store.close();
     }
@@ -2832,13 +2838,15 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(dirGlossaryPos >= 0, true);
       assert.equal(dirRecentPos > dirGlossaryPos, true);
 
-      const ensembleNarratorPrompt = calls[1].payload.messages[1].content;
+      const ensembleNarratorPrompt = calls[1].payload.messages[0].content;
       const narGlossaryPos = ensembleNarratorPrompt.indexOf(Fixture.GlossaryTagOpen);
       const narStoryPos = ensembleNarratorPrompt.indexOf(Fixture.StoryStateTagOpen);
       assert.equal(narGlossaryPos >= 0, true);
       assert.equal(narStoryPos > narGlossaryPos, true);
       assert.equal(ensembleNarratorPrompt.includes(Fixture.DoubleGlossaryOpen), false);
       assert.equal(ensembleNarratorPrompt.includes(Fixture.DefIronLaw), true);
+      assert.equal(calls[1].payload.messages[1].content.includes(Fixture.GlossaryTagOpen), false);
+      assert.equal(calls[1].payload.messages[1].content.includes(Fixture.StoryStateTagOpen), false);
     } finally {
       ensembleStore.close();
     }
@@ -2926,7 +2934,9 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
         1,
       );
       assert.equal(
-        TagReader.read(regenFinalUser, Narrator.Settings.Tag.ThisTurn)[0].body.includes(Fixture.PlayerActionTurnTwo),
+        regenFinalUser.endsWith(
+          `${Narrator.Settings.StageNoteClose}${Narrator.Settings.SectionSeparator}${HistoryMessageText.speakerLine(Fixture.PlayerName, Fixture.PlayerActionTurnTwo)}`,
+        ),
         true,
       );
 
@@ -3071,7 +3081,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
         replyReserve: store.getSettings().replyReserve,
         charsPerToken: RequestBudget.charsPerToken({ store, model: Fixture.ModelComposer }),
       });
-      const openingNarration = HistoryMessageText.narration(Fixture.WizardOpeningMessage);
+      const openingNarration = Fixture.WizardOpeningMessage;
       for (const narratorCall of [calls[1], calls[3]]) {
         const narratorMessages = narratorCall.payload.messages;
         NarratorMessageShape.assertAlternates(narratorMessages);
@@ -3096,7 +3106,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(turnTwoHistory[2].role, TurnRole.User);
       assert.equal(turnTwoHistory[2].content.includes(Fixture.PlayerActionFourApproaching), true);
       assert.equal(turnTwoHistory[3].role, TurnRole.Assistant);
-      assert.equal(turnTwoHistory[3].content, HistoryMessageText.narration(Fixture.NarrationFour));
+      assert.equal(turnTwoHistory[3].content, Fixture.NarrationFour);
     } finally {
       store.close();
     }
@@ -3222,17 +3232,19 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
           SceneStyle.Tension,
         );
         const sceneStyleText = world.store.getCampaignSceneStyles(world.campaign.id)[SceneStyle.Tension];
-        const toneBlock = TagBlock.wrap(ToneBlock.Settings.BlockTag, [
+        const expectedToneBlock = [
           ToneBlock.Settings.FixedLine,
           ...CampaignLines.labeled([[ToneBlock.Settings.Label.Tone, Fixture.CampaignStyleNotes], [ToneBlock.Settings.Label.SceneStyle, sceneStyleText]]),
           ...styleRuleLines,
-        ]);
+        ].join(Narrator.Settings.LineSeparator);
         const calls = await runSoloRulesTurn(world, SceneStyle.Tension);
         assert.equal(calls.length, SOLO_REQUEST_SUITE.RequestCount);
         assert.equal(styleRuleLines.length > 0, true);
         const endText = NarratorMessageShape.finalUserContent(calls[SOLO_REQUEST_SUITE.NarratorIndex].payload.messages);
         assert.equal(
-          endText.includes(`${toneBlock}${Narrator.Settings.SectionSeparator}<${Narrator.Settings.Tag.Direction}>`),
+          endText.includes(
+            `${Narrator.Settings.StageNoteOpen}${Narrator.Settings.LineSeparator}${expectedToneBlock}${Narrator.Settings.LineSeparator}${Narrator.Settings.IntentPrefix}`,
+          ),
           true,
         );
       } finally {
@@ -4082,8 +4094,8 @@ describe('Task 4 forcedRelation, plausibilityRequired, and solo 100-turn history
       assert.equal(ensembleCalls[1].payload.messages[0].content.includes(longForcedRelation), true);
       const ensembleNarratorMessages = ensembleCalls[1].payload.messages;
       const ensembleNarratorText = ensembleNarratorMessages.slice(1).map((message) => message.content).join(Fixture.LineSeparator) + Fixture.LineSeparator;
-      assert.equal(ensembleNarratorMessages[0].content.includes(Fixture.PlayerAgencyMarker), true);
-      assert.equal(NarratorMessageShape.finalUserContent(ensembleNarratorMessages).includes(Fixture.PlayerAgencyMarker), false);
+      assert.equal(ensembleNarratorMessages[0].content.includes(Fixture.NarratorAgencyMarker), true);
+      assert.equal(NarratorMessageShape.finalUserContent(ensembleNarratorMessages).includes(Fixture.NarratorAgencyMarker), false);
       assert.equal(ensembleNarratorText.includes(`${Fixture.HistorySamplePrefix}6`), true);
       assert.equal(ensembleNarratorText.includes(`${Fixture.HistorySamplePrefix}5${Fixture.LineSeparator}`), false);
     } finally {
@@ -4338,27 +4350,27 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     OldRestateFragment: 'Only restate',
     OldCompleteTurnFragment: 'complete turn response',
     BannedBreathingFragment: 'involuntary breathing-level',
-    PlayerOwnershipRuleFrost: 'Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for Frost (the player character). Never make Frost, "you", a pronoun referring to Frost, or a part of Frost\'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by Frost. Only exception: a brief involuntary body state the scene forces on Frost (sweat, hard breathing, a racing heartbeat).',
-    PlayerOwnershipRuleRowan: 'Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for Rowan (the player character). Never make Rowan, "you", a pronoun referring to Rowan, or a part of Rowan\'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by Rowan. Only exception: a brief involuntary body state the scene forces on Rowan (sweat, hard breathing, a racing heartbeat).',
-    PlayerOwnershipRuleFallback: 'Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for the player character. Never make the player character, "you", a pronoun referring to the player character, or a part of the player character\'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by the player character. Only exception: a brief involuntary body state the scene forces on the player character (sweat, hard breathing, a racing heartbeat).',
-    SoloWrongFrost: 'WRONG: As Frost steps inside, Frost\'s eyes scan the booth. "Must be closing soon," Frost muses.',
-    SoloWrongLong: 'WRONG: As Archduke Maximilian of Frosthold steps inside, Archduke Maximilian of Frosthold\'s eyes scan the booth. "Must be closing soon," Archduke Maximilian of Frosthold muses.',
-    SoloWrongFallback: 'WRONG: As the player character steps inside, the player character\'s eyes scan the booth. "Must be closing soon," the player character muses.',
-    SoloRightExample: 'RIGHT: Rain ticks against the streaked glass as the back door swings shut. A server in a stained apron sets two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he says, nodding toward the corner booth.',
+    PlayerOwnershipRuleFrost: 'Player agency: Write only the world, environment, and NPCs—leave Frost\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost naturally when NPCs look at, address, or act toward Frost, and stop at a clear opening for the player to act next.',
+    PlayerOwnershipRuleRowan: 'Player agency: Write only the world, environment, and NPCs—leave Rowan\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Rowan naturally when NPCs look at, address, or act toward Rowan, and stop at a clear opening for the player to act next.',
+    PlayerOwnershipRuleFallback: 'Player agency: Write only the world, environment, and NPCs—leave the player character\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to the player character naturally when NPCs look at, address, or act toward the player character, and stop at a clear opening for the player to act next.',
+    SoloWrongFrost: 'WRONG: As Frost stepped inside, Frost\'s eyes scanned the booth. "Must be closing soon," Frost mused.',
+    SoloWrongLong: 'WRONG: As Archduke Maximilian of Frosthold stepped inside, Archduke Maximilian of Frosthold\'s eyes scanned the booth. "Must be closing soon," Archduke Maximilian of Frosthold mused.',
+    SoloWrongFallback: 'WRONG: As the player character stepped inside, the player character\'s eyes scanned the booth. "Must be closing soon," the player character mused.',
+    SoloRightExample: 'RIGHT: Rain ticked against the streaked glass as the back door swung shut. A server in a stained apron set two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he said, nodding toward the corner booth.',
     WrongExamplePrefix: 'WRONG:',
-    RightExampleMarker: 'RIGHT: Rain ticks against the streaked glass',
+    RightExampleMarker: 'RIGHT: Rain ticked against the streaked glass',
     PlayerRefHeaderFrost: 'Player character (Frost, controlled by the player):',
     PlayerRefHeaderLong: 'Player character (Archduke Maximilian of Frosthold, controlled by the player):',
     PlayerRefHeaderFallback: 'Player character (controlled by the player):',
     SamplePlayerSummary: 'Name: Frost\nAge: 28\nHair: Silver',
-    RoleDivisionRuleFrost: '1. Role & division of labor: You narrate the world, environment, active NPCs, and walk-ons. The player controls Frost (the player character).',
-    DirectionRule: '7. Direction: Treat <direction> as a beat brief for this turn, not prose to echo or continue.',
-    HandOffRuleFrost: '5. Handing off the turn: End at a natural point where Frost can respond, act, or decide next. Never supply that choice or action.',
-    SpeakingRule: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, weave their spoken dialogue in double quotes ("...") directly into continuous third-person book prose (for example, "Another curiosity," she says, tilting her head as the chain clanks). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
-    SoloDirectionCueFrost: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where Frost acts next.',
-    SoloDirectionCueLong: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where Archduke Maximilian of Frosthold acts next.',
-    SoloDirectionCueFallback: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where the player character acts next.',
-    EnsembleDirectionCueFrost: 'Ground the scene and voice any active walk-ons in dialogue; leave named cast replies and Frost\'s next action open.',
+    RoleDivisionRuleFrost: '1. Role, "Yes, and" & room to play: You bring the world, active NPCs, and walk-ons to life while the player controls Frost (the player character). Embrace "yes, and"—accept what the player just introduced and feel free to expand the moment by 1–2 beats with lively NPC dialogue, physical movement, grounded props, and fresh hooks.',
+    DirectionRule: '5. Stage note: Treat [Stage note] as loose creative intent for this turn, never prose to echo or a script that limits your details.',
+    HandOffRuleFrost: 'Aim for 3–5 full, lively paragraphs mixing dialogue, physical action, and sensory texture before pausing at a clear opening for Frost.',
+    SpeakingRule: '3. Prose style & richness: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*.',
+    SoloDirectionCueFrost: 'Yes, and: build directly on Frost\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Frost.',
+    SoloDirectionCueLong: 'Yes, and: build directly on Archduke Maximilian of Frosthold\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Archduke Maximilian of Frosthold.',
+    SoloDirectionCueFallback: 'Yes, and: build directly on the player character\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for the player character.',
+    EnsembleDirectionCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and active walk-on beats, leaving named cast replies and Frost\'s next move open.',
     InvalidPlayerNames: Object.freeze([42, Object.freeze({}), true]),
     InvalidPlayerNameNumber: 1,
     InvalidPlayerNamePattern: /playerName must be null or a string/,
@@ -4520,7 +4532,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       });
       const namedRules = TagReader.read(namedWithDir[0].content, Narrator.Settings.Tag.Rules)[0].body;
       const namedPlayerBlock = TagReader.read(namedWithDir[0].content, Narrator.Settings.Tag.Player)[0].body;
-      const namedDirection = TagReader.read(namedWithDir[1].content, Narrator.Settings.Tag.Direction)[0].body;
+      const namedDirection = NarratorMessageShape.stageNoteBody(namedWithDir[1].content);
       assert.equal(namedWithDir[0].content.includes(AGENCY_SUITE.OldRestateFragment), false);
       assert.equal(namedWithDir[0].content.includes(AGENCY_SUITE.OldCompleteTurnFragment), false);
       assert.equal(namedWithDir[0].content.includes(AGENCY_SUITE.HardBoundaryPrefix), false);
@@ -4538,7 +4550,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(namedRules.includes(AGENCY_SUITE.PlayerRefFrost), true);
       assert.equal(namedPlayerBlock.trim().startsWith(AGENCY_SUITE.PlayerRefHeaderFrost), true);
       assert.equal(namedPlayerBlock.includes(AGENCY_SUITE.SamplePlayerSummary), true);
-      assert.equal(namedDirection.includes(Fixture.NarratorDirFour), true);
+      assert.equal(namedDirection.includes(`${Narrator.Settings.IntentPrefix}${Fixture.NarratorDirFour}`), true);
       assert.equal(namedDirection.endsWith(AGENCY_SUITE.SoloDirectionCueFrost), true);
       assert.equal(namedDirection.includes(AGENCY_SUITE.PlayerOwnershipRuleFrost), false);
 
@@ -4548,8 +4560,9 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         playerName: AGENCY_SUITE.PlayerNamePaddedFrost,
         direction: Fixture.BlankSpaces,
       });
-      const emptyDirBody = TagReader.read(namedEmptyDir[1].content, Narrator.Settings.Tag.Direction)[0].body;
-      assert.equal(emptyDirBody, AGENCY_SUITE.SoloDirectionCueFrost);
+      const emptyDirBody = NarratorMessageShape.stageNoteBody(namedEmptyDir[1].content);
+      assert.equal(emptyDirBody.endsWith(AGENCY_SUITE.SoloDirectionCueFrost), true);
+      assert.equal(emptyDirBody.includes(Narrator.Settings.IntentPrefix), false);
       assert.equal(TagReader.read(namedEmptyDir[0].content, Narrator.Settings.Tag.Player).length, 0);
 
       const nullPlayerMessages = Narrator.buildMessages({
@@ -4561,7 +4574,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       });
       const nullRules = TagReader.read(nullPlayerMessages[0].content, Narrator.Settings.Tag.Rules)[0].body;
       const nullPlayerBlock = TagReader.read(nullPlayerMessages[0].content, Narrator.Settings.Tag.Player)[0].body;
-      const nullDirection = TagReader.read(nullPlayerMessages[1].content, Narrator.Settings.Tag.Direction)[0].body;
+      const nullDirection = NarratorMessageShape.stageNoteBody(nullPlayerMessages[1].content);
       assert.equal(nullPlayerMessages[0].content.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(nullRules.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), true);
       assert.equal(nullRules.includes(AGENCY_SUITE.SoloWrongFallback), true);
@@ -4579,7 +4592,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         direction: Fixture.NarratorDirFour,
       });
       const blankRules = TagReader.read(blankPlayerMessages[0].content, Narrator.Settings.Tag.Rules)[0].body;
-      const blankDirection = TagReader.read(blankPlayerMessages[1].content, Narrator.Settings.Tag.Direction)[0].body;
+      const blankDirection = NarratorMessageShape.stageNoteBody(blankPlayerMessages[1].content);
       assert.equal(blankRules.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), true);
       assert.equal(blankRules.includes(AGENCY_SUITE.SoloWrongFallback), true);
       assert.equal(blankRules.includes(AGENCY_SUITE.SoloRightExample), true);
@@ -4633,14 +4646,14 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         playerName: AGENCY_SUITE.PlayerNameFrost,
         direction: Fixture.NarratorDirEnsemble,
       });
-      const ensembleDirection = TagReader.read(ensembleMessages[1].content, Narrator.Settings.Tag.Direction)[0].body;
+      const ensembleDirection = NarratorMessageShape.stageNoteBody(ensembleMessages[1].content);
       assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.PlayerOwnershipRuleFrost), true);
       assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.WrongExamplePrefix), false);
       assert.equal(ensembleMessages[0].content.includes(AGENCY_SUITE.OldRestateFragment), false);
       assert.equal(ensembleDirection.endsWith(AGENCY_SUITE.EnsembleDirectionCueFrost), true);
       assert.equal(ensembleDirection.includes(AGENCY_SUITE.PlayerOwnershipRuleFrost), false);
-      assert.equal(ensembleDirection.includes(Fixture.NarratorDirEnsemble), true);
+      assert.equal(ensembleDirection.includes(`${Narrator.Settings.IntentPrefix}${Fixture.NarratorDirEnsemble}`), true);
     } finally {
       soloWorld.store.close();
       ensembleWorld.store.close();
@@ -4696,17 +4709,16 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         namedNarratorMessages[0].content,
         Narrator.Settings.Tag.Player,
       )[0].body;
-      const namedNarratorDirection = TagReader.read(
+      const namedNarratorDirection = NarratorMessageShape.stageNoteBody(
         NarratorMessageShape.finalUserContent(namedNarratorMessages),
-        Narrator.Settings.Tag.Direction,
-      )[0].body;
+      );
       assert.equal(namedNarratorRules.includes(AGENCY_SUITE.HardBoundaryPrefix), false);
       assert.equal(namedNarratorRules.includes(AGENCY_SUITE.BannedBreathingFragment), false);
-      assert.equal(namedNarratorRules.includes(Fixture.PlayerAgencyMarker), true);
+      assert.equal(namedNarratorRules.includes(Fixture.NarratorAgencyMarker), true);
       assert.equal(namedNarratorRules.includes(AGENCY_SUITE.SoloWrongLong), true);
       assert.equal(namedNarratorRules.includes(AGENCY_SUITE.PlayerNameLong), true);
       assert.equal(namedNarratorPlayer.trim().startsWith(AGENCY_SUITE.PlayerRefHeaderLong), true);
-      assert.equal(namedNarratorDirection.includes(Fixture.PlayerAgencyMarker), false);
+      assert.equal(namedNarratorDirection.includes(Fixture.NarratorAgencyMarker), false);
       assert.equal(namedNarratorDirection.endsWith(AGENCY_SUITE.SoloDirectionCueLong), true);
       assert.equal(namedNarratorDirection.includes(AGENCY_SUITE.PlayerNameLong), true);
 
@@ -4806,10 +4818,9 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
         Narrator.Settings.Tag.Rules,
       )[0].body;
       const unnamedNarratorMessages = unnamedCalls[1].payload.messages;
-      const unnamedNarratorDirection = TagReader.read(
+      const unnamedNarratorDirection = NarratorMessageShape.stageNoteBody(
         NarratorMessageShape.finalUserContent(unnamedNarratorMessages),
-        Narrator.Settings.Tag.Direction,
-      )[0].body;
+      );
       assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.PlayerOwnershipRuleFallback), true);
       assert.equal(unnamedNarratorRules.includes(AGENCY_SUITE.SoloWrongFallback), true);
@@ -4996,7 +5007,7 @@ describe('Solo Director clock report', () => {
     const { result, calls } = await runSoloClockTurn([suite.PlayerTime]);
     const [, narratorCall] = calls;
     assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Noon));
-    assert.equal(ClockPromptText.hasLineBeforeTone(narratorCall.payload.messages, suite.NoonLine), true);
+    assert.equal(ClockPromptText.hasLineInStageNote(narratorCall.payload.messages, suite.NoonLine), true);
   });
 
   it('gives the Solo Narrator no clock block when the clock stays', async () => {
@@ -5138,7 +5149,7 @@ describe('Solo Narrator history wrapping and Director place-native guard', () =>
     }
   });
 
-  it('wraps imported opening Character beats inside a single <narration> tag for Solo Narrator via wrapAllAssistantBeats', async () => {
+  it('replays imported opening Character beats as clean tagless prose for Solo Narrator via wrapAllAssistantBeats', async () => {
     const suite = SOLO_GUARD_SUITE;
     const soloWorld = createSoloWorld();
     try {
@@ -5200,14 +5211,8 @@ describe('Solo Narrator history wrapping and Director place-native guard', () =>
       assert.equal(assistantHistory.content.includes(suite.ImportedCharText), true);
       assert.equal(assistantHistory.content.includes(suite.ImportedCharLine), false);
       assert.equal(assistantHistory.content.includes(suite.NestedNarration), false);
-      assert.equal(
-        TagReader.read(assistantHistory.content, Narrator.Settings.Tag.Narration).length,
-        suite.OneCount,
-      );
-      assert.equal(
-        TagReader.outside(assistantHistory.content, [Narrator.Settings.Tag.Narration]).trim().length,
-        suite.ZeroCount,
-      );
+      assert.equal(assistantHistory.content.includes(`<${Narrator.Settings.Tag.Narration}>`), false);
+      assert.equal(assistantHistory.content.includes(`</${Narrator.Settings.Tag.Narration}>`), false);
     } finally {
       soloWorld.store.close();
     }

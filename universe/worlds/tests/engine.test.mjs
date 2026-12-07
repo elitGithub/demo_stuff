@@ -3288,11 +3288,8 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
       const lizeBeat = turnOneAssistant.beats.find((beat) => beat.speakerName === fixture.lize.name);
       const assistantHistoryMessage = historyMessages.find((message) => message.role === TurnRole.Assistant);
       assert.equal(assistantHistoryMessage.content.includes(lizeBeat.text), false);
-      assert.equal(
-        TagReader.outside(assistantHistoryMessage.content, [Narrator.Settings.Tag.Narration]).trim().length,
-        AT_SUITE.IndexZero,
-      );
-      assert.equal(assistantHistoryMessage.content.includes(AT_SUITE.NarratorSettle), true);
+      assert.equal(assistantHistoryMessage.content.includes(`<${Narrator.Settings.Tag.Narration}>`), false);
+      assert.equal(assistantHistoryMessage.content, AT_SUITE.NarratorSettle);
       assert.equal(
         turnTwoNarratorFinalUser.includes(HistoryMessageText.speakerLine(lizeBeat.speakerName, lizeBeat.text)),
         true,
@@ -8030,7 +8027,7 @@ describe('Clock roll and clock line through TurnEngine', () => {
     assert.equal(result.sceneState.day, DIRECTOR_CLOCK_SUITE.DayOne);
     assert.equal(result.sceneState.timeLabel, night);
     assert.equal(result.assistantTurn.sceneStateAfter.timeLabel, night);
-    assert.equal(ClockPromptText.hasLineBeforeTone(narratorCall.payload.messages, suite.NightLine), true);
+    assert.equal(ClockPromptText.hasLineInStageNote(narratorCall.payload.messages, suite.NightLine), true);
     assert.equal(ClockPromptText.hasLineBeforeTone(lizeCall.payload.messages, suite.NightLine), true);
   });
 
@@ -8047,7 +8044,7 @@ describe('Clock roll and clock line through TurnEngine', () => {
     const [, narratorCall] = calls;
     assert.equal(result.sceneState.day, DIRECTOR_CLOCK_SUITE.DayOne);
     assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Midnight));
-    assert.equal(ClockPromptText.hasLineBeforeTone(narratorCall.payload.messages, suite.MidnightLine), true);
+    assert.equal(ClockPromptText.hasLineInStageNote(narratorCall.payload.messages, suite.MidnightLine), true);
   });
 
   it('never moves the clock on a narration turn when the odds are 0', async () => {
@@ -8120,7 +8117,7 @@ describe('Clock roll and clock line through TurnEngine', () => {
     assert.equal(rollLater.plan.clockReport.timeOfDay, TimeOfDay.Night);
     assert.equal(rollLater.sceneState.day, suite.DayTwo);
     assert.equal(rollLater.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Dawn));
-    assert.equal(ClockPromptText.hasLineBeforeTone(rollLaterNarratorCall.payload.messages, suite.DawnDayTwoLine), true);
+    assert.equal(ClockPromptText.hasLineInStageNote(rollLaterNarratorCall.payload.messages, suite.DawnDayTwoLine), true);
     const { result: reportLater } = await runRollTurn({
       planOptions: { ...suite.NarratorOnlyPlan, timeLabel: TimeOfDay.label(TimeOfDay.Midnight) },
       extraLines: [DIRECTOR_CLOCK_SUITE.StoryTime, DIRECTOR_CLOCK_SUITE.OneActivity],
@@ -10822,19 +10819,26 @@ describe('Narrator', () => {
       assert.equal(systemContent.includes(`<${TAG_SETTINGS.Rules}>`), true);
       assert.equal(systemContent.includes(`${SpeakerLabel.PlayerNarratorName}:`), true);
 
-      assert.equal(userContent.includes('quartermaster'), true);
-      assert.equal(userContent.includes('SECRET_DAGGER_HIDDEN'), false);
-      assert.equal(userContent.split(`<${TAG_SETTINGS.StoryState}>`).length, 2);
+      assert.equal(systemContent.includes('quartermaster'), true);
+      assert.equal(systemContent.includes('SECRET_DAGGER_HIDDEN'), false);
+      assert.equal(
+        systemContent.split(`${Narrator.Settings.LineSeparator}<${TAG_SETTINGS.StoryState}>${Narrator.Settings.LineSeparator}`).length,
+        2,
+      );
+      assert.equal(userContent.includes(`<${TAG_SETTINGS.StoryState}>`), false);
       assert.equal(userContent.includes('Narrator: Wind pushes open the latch.'), true);
 
-      const thisTurnPos = userContent.indexOf(`<${TAG_SETTINGS.ThisTurn}>`);
-      const stylePos = userContent.indexOf(`<${TAG_SETTINGS.ToneAndStyle}>`);
-      const directionPos = userContent.indexOf(`<${TAG_SETTINGS.Direction}>`);
-      assert.ok(thisTurnPos > 0 && stylePos > thisTurnPos && directionPos > stylePos);
+      const stageOpenPos = userContent.indexOf(Narrator.Settings.StageNoteOpen);
+      const stylePos = userContent.indexOf('Keep the pace tense and sensory.');
+      const intentPos = userContent.indexOf(`${Narrator.Settings.IntentPrefix}Describe the weather and walk-on guard.`);
+      const stageClosePos = userContent.indexOf(Narrator.Settings.StageNoteClose);
+      const thisTurnPos = userContent.indexOf('Narrator: Wind pushes open the latch.');
+      assert.ok(stageOpenPos > 0 && stylePos > stageOpenPos && intentPos > stylePos && stageClosePos > intentPos && thisTurnPos > stageClosePos);
       assert.equal(
-        userContent.slice(userContent.indexOf(`</${TAG_SETTINGS.ToneAndStyle}>`) + `</${TAG_SETTINGS.ToneAndStyle}>`.length, directionPos),
+        userContent.slice(stageClosePos + Narrator.Settings.StageNoteClose.length, thisTurnPos),
         Narrator.Settings.SectionSeparator,
       );
+      assert.equal(userContent.includes(`<${ToneBlock.Settings.BlockTag}>`), false);
     } finally {
       store.close();
     }
@@ -10892,11 +10896,12 @@ describe('Narrator', () => {
           untaggedChunks.push(deltaChunk);
         },
       });
-      assert.deepEqual(untaggedChunks, []);
+      assert.equal(untaggedChunks.join(Narrator.Settings.EmptyText), 'Lantern light pools over wet cobbles.');
+      assert.equal(untaggedChunks.length > RUN_SUITE.One, true);
       assert.equal(untaggedResult.narration, 'Lantern light pools over wet cobbles.');
       assert.equal(calls[0].payload.messages[0].content.includes(`<${TAG_SETTINGS.Campaign}>`), false);
       assert.equal(
-        calls[RUN_SUITE.First].payload.messages[RUN_SUITE.UserIndex].content.includes(`<${TAG_SETTINGS.ToneAndStyle}>`),
+        calls[RUN_SUITE.First].payload.messages[RUN_SUITE.UserIndex].content.includes(ToneBlock.Settings.FixedLine),
         false,
       );
 
@@ -13180,7 +13185,8 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       const combatSceneStyleLine = expectedLine(ToneBlock.Settings.Label.SceneStyle, defaultStyles[SceneStyle.Combat]);
       const narratorCall = calls[RULES_SUITE.NarratorCallIndex];
       const characterCall = calls[RULES_SUITE.CharacterCallIndex];
-      assert.equal(combinedPromptText(narratorCall).includes(`<${Narrator.Settings.Tag.ToneAndStyle}>`), true);
+      assert.equal(combinedPromptText(narratorCall).includes(Narrator.Settings.StageNoteOpen), true);
+      assert.equal(combinedPromptText(narratorCall).includes(`<${ToneBlock.Settings.BlockTag}>`), false);
       assert.equal(combinedPromptText(narratorCall).includes(combatSceneStyleLine), true);
       assert.equal(combinedPromptText(characterCall).includes(`<${CharacterBrain.Settings.Tag.ToneAndStyle}>`), true);
       assert.equal(combinedPromptText(characterCall).includes(combatSceneStyleLine), true);
@@ -13767,16 +13773,32 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             SceneStyle.Tension,
           );
           assert.equal(styleRuleLines.includes(ruleLine), true);
-          const toneBlock = expectedToneBlock(world.campaign.styleNotes, [
-            expectedLine(ToneBlock.Settings.Label.SceneStyle, campaignStyleText(world, SceneStyle.Tension)),
-            ...styleRuleLines,
-          ]);
           const messages = calls[stage.index].payload.messages;
           const endText = NarratorMessageShape.finalUserContent(messages);
-          assert.equal(
-            endText.includes(`${toneBlock}${stage.settings.SectionSeparator}<${stage.settings.Tag.Direction}`),
-            true,
-          );
+          if (stage.stage === RuleStage.Narrator) {
+            const expectedToneLines = [
+              ToneBlock.Settings.FixedLine,
+              expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
+              expectedLine(ToneBlock.Settings.Label.SceneStyle, campaignStyleText(world, SceneStyle.Tension)),
+              ...styleRuleLines,
+            ].join(stage.settings.LineSeparator);
+            assert.equal(
+              endText.includes(
+                `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${stage.settings.IntentPrefix}`,
+              ),
+              true,
+            );
+            assert.equal(endText.includes(`<${ToneBlock.Settings.BlockTag}>`), false);
+          } else {
+            const toneBlock = expectedToneBlock(world.campaign.styleNotes, [
+              expectedLine(ToneBlock.Settings.Label.SceneStyle, campaignStyleText(world, SceneStyle.Tension)),
+              ...styleRuleLines,
+            ]);
+            assert.equal(
+              endText.includes(`${toneBlock}${stage.settings.SectionSeparator}<${stage.settings.Tag.Direction}`),
+              true,
+            );
+          }
           const systemText = messages[RUN_SUITE.SystemIndex].content;
           assert.equal(systemText.includes(world.campaign.styleNotes), false);
           const styleLinePrefix = `${CampaignLines.Settings.Label.Style}${CampaignLines.Settings.ColonSeparator}`;
@@ -13798,10 +13820,23 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         assert.equal(calls.length, TONE_SUITE.RequestCount);
         for (const stage of TONE_SUITE.Stages) {
           const endText = NarratorMessageShape.finalUserContent(calls[stage.index].payload.messages);
-          assert.equal(
-            endText.includes(`${toneBlock}${stage.settings.SectionSeparator}<${stage.settings.Tag.Direction}`),
-            true,
-          );
+          if (stage.stage === RuleStage.Narrator) {
+            const expectedToneLines = [
+              ToneBlock.Settings.FixedLine,
+              expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
+            ].join(stage.settings.LineSeparator);
+            assert.equal(
+              endText.includes(
+                `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${stage.settings.IntentPrefix}`,
+              ),
+              true,
+            );
+          } else {
+            assert.equal(
+              endText.includes(`${toneBlock}${stage.settings.SectionSeparator}<${stage.settings.Tag.Direction}`),
+              true,
+            );
+          }
         }
       } finally {
         world.store.close();
@@ -14064,9 +14099,22 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         assert.equal(calls.length, NOTE_SUITE.OneTurnCalls);
 
         const firstTurn = turnCalls(calls, NOTE_SUITE.FirstTurn);
-        const narratorThisTurn = TagReader.read(userContent(firstTurn.narrator), Narrator.Settings.Tag.ThisTurn);
-        assert.equal(narratorThisTurn.length, NOTE_SUITE.Once);
-        assert.equal(narratorThisTurn[NOTE_SUITE.FirstIndex].body.includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.NarrationText)), true);
+        const narratorUserText = userContent(firstTurn.narrator);
+        const stageClosePos = narratorUserText.indexOf(Narrator.Settings.StageNoteClose);
+        assert.equal(stageClosePos >= NOTE_SUITE.FirstIndex, true);
+        assert.equal(
+          narratorUserText
+            .slice(stageClosePos + Narrator.Settings.StageNoteClose.length)
+            .startsWith(Narrator.Settings.SectionSeparator),
+          true,
+        );
+        assert.equal(
+          narratorUserText
+            .slice(stageClosePos)
+            .includes(HistoryMessageText.speakerLine(SpeakerLabel.PlayerNarratorName, NOTE_SUITE.NarrationText)),
+          true,
+        );
+        assert.equal(narratorUserText.includes(`<${CharacterBrain.Settings.Tag.ThisTurn}>`), false);
         assert.equal(firstTurn.characters.length, NOTE_SUITE.CharacterCount);
         for (const characterCall of firstTurn.characters) {
           const characterThisTurn = TagReader.read(userContent(characterCall), CharacterBrain.Settings.Tag.ThisTurn);
@@ -18992,31 +19040,32 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   SecondHistoryIndex: 2,
   SplitOffset: 1,
   SingleBoundaryCount: 1,
-  BoundaryFrost: 'Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for Frost (the player character). Never make Frost, "you", a pronoun referring to Frost, or a part of Frost\'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by Frost. Only exception: a brief involuntary body state the scene forces on Frost (sweat, hard breathing, a racing heartbeat).',
+  BoundaryFrost: 'Player agency: Write only the world, environment, and NPCs—leave Frost\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost naturally when NPCs look at, address, or act toward Frost, and stop at a clear opening for the player to act next.',
   SoloRoleLine: 'You are the Game Master and voice of every non-player character in an ongoing solo adult fiction roleplay. Bring active NPCs to life through spoken dialogue, reactions, and actions woven with concrete scene prose; the player controls the player character.',
   EnsembleRoleLine: 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.',
-  SoloRuleThree: '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, weave their spoken dialogue in double quotes ("...") directly into continuous third-person book prose (for example, "Another curiosity," she says, tilting her head as the chain clanks). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
-  SoloRuleSix: `6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.`,
-  WrongFrost: 'WRONG: As Frost steps inside, Frost\'s eyes scan the booth. "Must be closing soon," Frost muses.',
-  RightLine: 'RIGHT: Rain ticks against the streaked glass as the back door swings shut. A server in a stained apron sets two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he says, nodding toward the corner booth.',
-  SoloOutputFormat: '8. Output format: Output ONLY <narration>...</narration> with nothing outside the tags:',
-  SoloNarrationShape: '<narration>your in-scene response: NPC dialogue in double quotes, actions, and world reactions</narration>',
-  EnsembleRuleOne: '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when a walk-on or unnamed NPC speaks or takes a distinct beat, start a new line with @Name: (using a short role or name like @Slaver: or @Barkeep:) and have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration. Start a new line with @: to return to scene narration.',
+  SoloRuleOne: '1. Role, "Yes, and" & room to play: You bring the world, active NPCs, and walk-ons to life while the player controls Frost (the player character). Embrace "yes, and"—accept what the player just introduced and feel free to expand the moment by 1–2 beats with lively NPC dialogue, physical movement, grounded props, and fresh hooks.',
+  SoloRuleThree: '3. Prose style & richness: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Aim for 3–5 full, lively paragraphs mixing dialogue, physical action, and sensory texture before pausing at a clear opening for Frost.',
+  SoloRuleFour: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
+  SoloRuleFive: '5. Stage note: Treat [Stage note] as loose creative intent for this turn, never prose to echo or a script that limits your details.',
+  WrongFrost: 'WRONG: As Frost stepped inside, Frost\'s eyes scanned the booth. "Must be closing soon," Frost mused.',
+  RightLine: 'RIGHT: Rain ticked against the streaked glass as the back door swung shut. A server in a stained apron set two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he said, nodding toward the corner booth.',
+  SoloOutputRule: '6. Output: Write ONLY the in-scene prose directly—no XML tags, no headings, and no commentary before or after.',
+  EnsembleRuleOne: '1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture and lively walk-on NPCs, expanding the beat with grounded props and movement. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in third-person past-tense book prose; start a new line with @: to return to scene narration.',
   EnsembleRuleTwo: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
-  EnsembleRuleFive: '5. Style: Write continuous third-person book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats); no static scenery paragraph that stops the action.',
-  EnsembleOutputFormat: '6. Output format: Output ONLY <narration>...</narration> with nothing outside the tags:',
-  EnsembleNarrationShape: '<narration>your in-scene response: scene prose, with @Name: on a new line for walk-on beats and @: to return to scene narration</narration>',
+  EnsembleRuleFour: `4. Canon & stage note: Treat <glossary>, <story_state>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon. Treat [Stage note] as loose creative intent for this turn, not prose to echo.`,
+  EnsembleRuleFive: '5. Prose style & richness: Write 2–3 full, lively paragraphs of continuous third-person past-tense book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).',
+  EnsembleOutputRule: '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
   ForcedLineFrost: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward Frost unless the player explicitly overrides it: Wary.',
-  SoloCueFrost: 'Write active NPCs\' spoken replies, physical reactions, and world consequences; stop where Frost acts next.',
-  EnsembleCueFrost: 'Ground the scene and voice any active walk-ons in dialogue; leave named cast replies and Frost\'s next action open.',
-  InvoluntaryException: 'Only exception: a brief involuntary body state the scene forces on Frost (sweat, hard breathing, a racing heartbeat).',
-  BodyPartWording: 'a part of Frost\'s body the grammatical subject',
-  BoundaryPrefix: 'Player boundary (strict):',
+  SoloCueFrost: 'Yes, and: build directly on Frost\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Frost.',
+  EnsembleCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and active walk-on beats, leaving named cast replies and Frost\'s next move open.',
+  BoundaryPrefix: 'Player agency:',
   WrongPrefix: 'WRONG:',
   OldCameraFragment: 'External-camera boundary',
   OldReferenceFragment: 'Reference only (what NPCs perceive',
   PlayerHeaderFrost: 'Player character (Frost, controlled by the player):',
   PlayerHeaderUnnamed: 'Player character (controlled by the player):',
+  DisallowedXmlTags: Object.freeze(['<narration>', '</narration>', '<this_turn>', '<direction>', '<tone_and_style>', '<clock>']),
+  StageNoteClose: Narrator.Settings.StageNoteClose,
 });
 
 /**
@@ -19035,10 +19084,11 @@ function buildNarratorDialogueOptions(overrides = {}) {
 /**
  * @param {Record<string, unknown>} overrides
  * @returns {string}
+ * @throws {TypeError | RangeError}
  */
-function readNarratorDialogueDirection(overrides) {
+function readNarratorDialogueStageNote(overrides) {
   const messages = Narrator.buildMessages(buildNarratorDialogueOptions(overrides));
-  return TagReader.read(NarratorMessageShape.finalUserContent(messages), Narrator.Settings.Tag.Direction)[0].body;
+  return NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(messages));
 }
 
 /**
@@ -19081,7 +19131,13 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
       assert.equal(messages[suite.SecondHistoryIndex].content, HistoryMessageText.narration(suite.NarrationOne));
       const finalContent = NarratorMessageShape.finalUserContent(messages);
       assert.equal(finalContent.startsWith(`${suite.UserLineTwo}${Narrator.Settings.SectionSeparator}`), true);
-      assert.equal(TagReader.read(finalContent, Narrator.Settings.Tag.ThisTurn)[0].body.trim(), suite.ThisTurn);
+      assert.equal(
+        finalContent.endsWith(`${suite.StageNoteClose}${Narrator.Settings.SectionSeparator}${suite.ThisTurn}`),
+        true,
+      );
+      for (const disallowedTag of suite.DisallowedXmlTags) {
+        assert.equal(finalContent.includes(disallowedTag), false);
+      }
     }
   });
 
@@ -19178,15 +19234,14 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
     assert.equal(systemContent.startsWith(suite.SoloRoleLine), true);
     assert.equal(systemContent.includes(playerBlock), true);
     for (const expectedText of [
+      suite.SoloRuleOne,
       suite.BoundaryFrost,
-      suite.InvoluntaryException,
-      suite.BodyPartWording,
       suite.SoloRuleThree,
-      suite.SoloRuleSix,
+      suite.SoloRuleFour,
+      suite.SoloRuleFive,
       suite.WrongFrost,
       suite.RightLine,
-      suite.SoloOutputFormat,
-      suite.SoloNarrationShape,
+      suite.SoloOutputRule,
     ]) {
       assert.equal(systemContent.includes(expectedText), true);
     }
@@ -19194,9 +19249,12 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
     assert.equal(allText.split(suite.BoundaryPrefix).length - suite.SplitOffset, suite.SingleBoundaryCount);
     assert.equal(systemContent.indexOf(suite.ForcedLineFrost) >= 0, true);
     assert.equal(systemContent.indexOf(suite.ForcedLineFrost) < systemContent.indexOf(suite.WrongFrost), true);
-    for (const message of messages) {
-      assert.equal(message.content.includes(suite.OldCameraFragment), false);
-      assert.equal(message.content.includes(suite.OldReferenceFragment), false);
+    for (const targetContent of [systemContent, NarratorMessageShape.finalUserContent(messages)]) {
+      assert.equal(targetContent.includes(suite.OldCameraFragment), false);
+      assert.equal(targetContent.includes(suite.OldReferenceFragment), false);
+      for (const disallowedTag of suite.DisallowedXmlTags) {
+        assert.equal(targetContent.includes(disallowedTag), false);
+      }
     }
     assert.equal(NarratorMessageShape.finalUserContent(messages).includes(`<${playerTag}>`), false);
 
@@ -19218,30 +19276,36 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
     for (const expectedText of [
       suite.EnsembleRuleOne,
       suite.EnsembleRuleTwo,
-      suite.EnsembleRuleFive,
       suite.BoundaryFrost,
-      suite.EnsembleOutputFormat,
-      suite.EnsembleNarrationShape,
+      suite.EnsembleRuleFour,
+      suite.EnsembleRuleFive,
+      suite.EnsembleOutputRule,
     ]) {
       assert.equal(systemContent.includes(expectedText), true);
     }
     assert.equal(systemContent.indexOf(suite.ForcedLineFrost) >= 0, true);
-    assert.equal(systemContent.indexOf(suite.ForcedLineFrost) < systemContent.indexOf(suite.EnsembleOutputFormat), true);
+    assert.equal(systemContent.indexOf(suite.ForcedLineFrost) < systemContent.indexOf(suite.EnsembleOutputRule), true);
     const allText = joinNarratorDialogueMessages(messages);
     assert.equal(allText.split(suite.BoundaryPrefix).length - suite.SplitOffset, suite.SingleBoundaryCount);
     assert.equal(allText.includes(suite.WrongPrefix), false);
     assert.equal(allText.includes(`<${Narrator.Settings.Tag.Player}>`), false);
   });
 
-  it('direction ends with the positive cue and carries no boundary text', () => {
-    const soloWithDirection = readNarratorDialogueDirection({ campaignType: CampaignType.Solo, direction: suite.Direction });
-    const soloBlankDirection = readNarratorDialogueDirection({ campaignType: CampaignType.Solo, direction: suite.BlankText });
-    const ensembleWithDirection = readNarratorDialogueDirection({ campaignType: CampaignType.Ensemble, direction: suite.Direction });
-    assert.equal(soloWithDirection, `${suite.Direction}${Narrator.Settings.LineSeparator}${suite.SoloCueFrost}`);
+  it('stage note ends with the positive cue and carries no boundary text', () => {
+    const soloWithDirection = readNarratorDialogueStageNote({ campaignType: CampaignType.Solo, direction: suite.Direction });
+    const soloBlankDirection = readNarratorDialogueStageNote({ campaignType: CampaignType.Solo, direction: suite.BlankText });
+    const ensembleWithDirection = readNarratorDialogueStageNote({ campaignType: CampaignType.Ensemble, direction: suite.Direction });
+    assert.equal(
+      soloWithDirection,
+      `${Narrator.Settings.IntentPrefix}${suite.Direction}${Narrator.Settings.LineSeparator}${suite.SoloCueFrost}`,
+    );
     assert.equal(soloBlankDirection, suite.SoloCueFrost);
-    assert.equal(ensembleWithDirection, `${suite.Direction}${Narrator.Settings.LineSeparator}${suite.EnsembleCueFrost}`);
-    for (const directionBody of [soloWithDirection, soloBlankDirection, ensembleWithDirection]) {
-      assert.equal(directionBody.includes(suite.BoundaryPrefix), false);
+    assert.equal(
+      ensembleWithDirection,
+      `${Narrator.Settings.IntentPrefix}${suite.Direction}${Narrator.Settings.LineSeparator}${suite.EnsembleCueFrost}`,
+    );
+    for (const stageBody of [soloWithDirection, soloBlankDirection, ensembleWithDirection]) {
+      assert.equal(stageBody.includes(suite.BoundaryPrefix), false);
     }
   });
 
@@ -20628,7 +20692,7 @@ const WAVE3_TASK2_SUITE = Object.freeze({
   MidTagChunks: Object.freeze(['First line.', '<narration>\nSecond line.</narration>']),
   MidTagExpected: 'First line.\nSecond line.',
   TruncatedTailChunks: Object.freeze(['Hello <nar']),
-  TruncatedTailExpected: 'Hello <nar',
+  TruncatedTailExpected: 'Hello ',
   WhitespaceOnlyTagChunks: Object.freeze(['<narration>\n   </narration>']),
   FallbackTaggedText: '<narration>\nFallback line.</narration>',
   FallbackExpected: 'Fallback line.',
@@ -21314,6 +21378,343 @@ describe('Wave 3 Task 2 Engine Primitives', () => {
         { role: TurnRole.Assistant, content: expectedLatestLize },
       ]);
       assert.equal(budgetedResult.turnCount, suite.One);
+    } finally {
+      fixture.store.close();
+    }
+  });
+});
+
+describe('Wave 3 Task 3: Tagless Narrator & clean story stream', () => {
+  const TASK_THREE_SUITE = Object.freeze({
+    CampaignId: 'task-three-narrator-campaign',
+    Premise: 'An iron dockside ward.',
+    StyleNotes: 'Rich third-person past prose.',
+    PlayerName: 'Frost',
+    SceneStateText: 'Dockside Hall | Day 1, Evening | Public\nSituation: Rain drums on the slate roof.',
+    ActiveEncountersText: 'slaver-1 (Slaver): sharp-eyed, impatient',
+    GlossaryText: 'Iron Bell: Curfew bell rung at ninth hour.',
+    StoryStateText: 'Lize is quartermaster at the hall.',
+    ThisTurn: 'Frost: "Nine gold, then?"',
+    Direction: 'Have the slaver press his terms while rain beats the shutters.',
+    ClockLine: 'Time: Day 1, Night (was Evening)',
+    StyleText: 'Taut atmosphere.',
+    Model: 'openai/gpt-4.1',
+    StreamType: 'stream',
+    ReplyReserve: 2500,
+    ChunkSize: 6,
+    SystemIndex: 0,
+    FinalOffset: -1,
+    SecondIndex: 1,
+    ExpectedMessagesTwo: 2,
+    One: 1,
+    TaglessReply: 'Lantern light pooled across the threshold. A kettle hissed from the hearth.',
+    WrappedInlineReply: '<narration>@Slaver: "Nine."</narration>',
+    WrappedWalkOnReply: '<narration>\n@Slaver: "Nine."\n</narration>',
+    StrippedWalkOnReply: '@Slaver: "Nine."',
+    EarlyClosedReply: '<narration>\nThe fire burned low.\n</narration>\n\n@Laura: "Third bell."',
+    StrippedEarlyClosedReply: 'The fire burned low.\n\n\n@Laura: "Third bell."',
+    WalkOnPrefix: '@Slaver:',
+    TruncatedClosePrefixReply: 'Lantern light pooled.</nar',
+    TruncatedCloseNewlineReply: 'Lantern light pooled.\n</narration',
+    TruncatedCloseExpected: 'Lantern light pooled.',
+    TruncatedOpenShortReply: '<nar',
+    TruncatedOpenFullReply: '<narration',
+    TruncatedAttrOpenChunk: '<narration class="x',
+    TruncatedAttrBodyChunk: 'Lantern light',
+    LiteralOpenBracketReply: 'Lantern light <',
+    ZeroCount: 0,
+    LegacyNarrationOne: '<narration>\nRain hammered the shutters while a clerk locked the ledger.\n</narration>',
+    CleanNarrationOne: 'Rain hammered the shutters while a clerk locked the ledger.',
+    WalkOnBeatText: 'The barkeep wiped a tin mug dry. "Last call," he muttered.',
+    NarratorReturnText: 'Thunder rolled over the slate roof.',
+    UserTurnOneText: 'Frost: I step inside the hall.',
+    UserTurnTwoText: 'Frost: I nod to the barkeep.',
+    DisallowedFinalTags: Object.freeze([
+      '<this_turn>',
+      '<direction>',
+      '<tone_and_style>',
+      '<clock>',
+      '<narration>',
+      '</narration>',
+      '<scene_state>',
+      '<active_encounters>',
+      '<glossary>',
+      '<story_state>',
+    ]),
+    SoloRuleTarget: '3–5 full, lively paragraphs',
+    EnsembleRuleTarget: '2–3 full, lively paragraphs',
+    EnsembleWalkOnRuleFragment: 'including recurring walk-ons like an innkeeper or slaver',
+    SoloWrongPastTense: 'WRONG: As Frost stepped inside, Frost\'s eyes scanned the booth.',
+    SoloRightPastTense: 'RIGHT: Rain ticked against the streaked glass as the back door swung shut.',
+    WalkOnName: 'Barkeep',
+    ExpectedWalkOnDirective: '@Barkeep: The barkeep wiped a tin mug dry. "Last call," he muttered.',
+    ExpectedReturnDirective: '@: Thunder rolled over the slate roof.',
+    DirectorReplyTurnTwo: [
+      '<scene changed="no">Dockside Hall | day 1 | Evening | public</scene>',
+      '<situation>Rain drums outside.</situation>',
+      '<input>player</input>',
+      '<present>frost, lize</present>',
+      '<remote></remote>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>narrator_only</pacing>',
+      '<narrator>The barkeep answers while thunder rolls.</narrator>',
+      '<style>none</style>',
+    ].join(Narrator.Settings.LineSeparator),
+  });
+
+  it('places state blocks in system, keeps [Stage note] + unwrapped thisTurn in final user, and enforces Third-Person Past targets', () => {
+    const suite = TASK_THREE_SUITE;
+    const soloMessages = Narrator.buildMessages({
+      campaign: { id: suite.CampaignId, premise: suite.Premise, styleNotes: suite.StyleNotes },
+      campaignType: CampaignType.Solo,
+      playerName: suite.PlayerName,
+      sceneStateText: suite.SceneStateText,
+      activeEncountersText: suite.ActiveEncountersText,
+      glossaryText: suite.GlossaryText,
+      thisTurn: suite.ThisTurn,
+      styleText: suite.StyleText,
+      clockLine: suite.ClockLine,
+      direction: suite.Direction,
+    });
+    assert.equal(soloMessages.length, suite.ExpectedMessagesTwo);
+    const soloSystem = soloMessages[suite.SystemIndex].content;
+    const soloUser = soloMessages.at(suite.FinalOffset).content;
+    assert.equal(soloSystem.includes(`<${Narrator.Settings.Tag.SceneState}>`), true);
+    assert.equal(soloSystem.includes(`<${Narrator.Settings.Tag.ActiveEncounters}>`), true);
+    assert.equal(soloSystem.includes(`<${Narrator.Settings.Tag.Glossary}>`), true);
+    assert.equal(soloSystem.includes(suite.SoloRuleTarget), true);
+    assert.equal(soloSystem.includes(suite.SoloWrongPastTense), true);
+    assert.equal(soloSystem.includes(suite.SoloRightPastTense), true);
+    assert.equal(soloUser.startsWith(Narrator.Settings.StageNoteOpen), true);
+    assert.equal(
+      soloUser.endsWith(`${Narrator.Settings.StageNoteClose}${Narrator.Settings.SectionSeparator}${suite.ThisTurn}`),
+      true,
+    );
+    assert.equal(soloUser.includes(`${Narrator.Settings.IntentPrefix}${suite.Direction}`), true);
+    assert.equal(soloUser.includes(suite.ClockLine), true);
+    for (const disallowedTag of suite.DisallowedFinalTags) {
+      assert.equal(soloUser.includes(disallowedTag), false);
+    }
+
+    const ensembleMessages = Narrator.buildMessages({
+      campaign: { id: suite.CampaignId, premise: suite.Premise, styleNotes: suite.StyleNotes },
+      campaignType: CampaignType.Ensemble,
+      playerName: suite.PlayerName,
+      glossaryText: suite.GlossaryText,
+      storyState: suite.StoryStateText,
+      thisTurn: suite.ThisTurn,
+      direction: suite.Direction,
+    });
+    const ensembleSystem = ensembleMessages[suite.SystemIndex].content;
+    const ensembleUser = ensembleMessages.at(suite.FinalOffset).content;
+    assert.equal(ensembleSystem.includes(`<${Narrator.Settings.Tag.Glossary}>`), true);
+    assert.equal(ensembleSystem.includes(`<${Narrator.Settings.Tag.StoryState}>`), true);
+    assert.equal(ensembleSystem.includes(suite.EnsembleRuleTarget), true);
+    assert.equal(ensembleSystem.includes(suite.EnsembleWalkOnRuleFragment), true);
+    assert.equal(
+      ensembleUser.endsWith(`${Narrator.Settings.StageNoteClose}${Narrator.Settings.SectionSeparator}${suite.ThisTurn}`),
+      true,
+    );
+    for (const disallowedTag of suite.DisallowedFinalTags) {
+      assert.equal(ensembleUser.includes(disallowedTag), false);
+    }
+  });
+
+  it('streams tagless prose immediately and strips stray or early-closed <narration> tags with full delta parity', async () => {
+    const suite = TASK_THREE_SUITE;
+    const { client } = createScriptedClient([
+      { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.TaglessReply },
+      { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.WrappedInlineReply },
+      { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.WrappedWalkOnReply },
+      { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.EarlyClosedReply },
+    ]);
+
+    const cases = [
+      { expected: suite.TaglessReply, exactRawDeltas: true, startsWithPrefix: null },
+      { expected: suite.StrippedWalkOnReply, exactRawDeltas: true, startsWithPrefix: suite.WalkOnPrefix },
+      { expected: suite.StrippedWalkOnReply, exactRawDeltas: false, startsWithPrefix: suite.WalkOnPrefix },
+      { expected: suite.StrippedEarlyClosedReply, exactRawDeltas: false, startsWithPrefix: null },
+    ];
+    for (const streamCase of cases) {
+      const streamedDeltas = [];
+      const result = await Narrator.narrate({
+        campaign: { id: suite.CampaignId, premise: suite.Premise },
+        thisTurn: suite.ThisTurn,
+        model: suite.Model,
+        replyReserve: suite.ReplyReserve,
+        client,
+        onDelta: (deltaChunk) => {
+          streamedDeltas.push(deltaChunk);
+        },
+      });
+      const joinedDeltas = streamedDeltas.join(Narrator.Settings.EmptyText);
+      assert.equal(result.narration, streamCase.expected);
+      assert.equal(streamCase.exactRawDeltas ? joinedDeltas : joinedDeltas.trim(), result.narration);
+      if (streamCase.startsWithPrefix !== null) {
+        assert.equal(joinedDeltas.startsWith(streamCase.startsWithPrefix), true);
+      }
+      assert.equal(result.narration.includes(`<${Narrator.Settings.Tag.Narration}>`), false);
+      assert.equal(result.narration.includes(`</${Narrator.Settings.Tag.Narration}>`), false);
+    }
+  });
+
+  it('drops truncated wrapper-tag fragments at EOF and flushes trailing literal open brackets to onDelta', async () => {
+    const suite = TASK_THREE_SUITE;
+    const { client: streamedClient } = createScriptedClient([
+      { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.TruncatedClosePrefixReply },
+      { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.TruncatedCloseNewlineReply },
+      { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.TruncatedOpenShortReply },
+      { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.TruncatedOpenFullReply },
+      { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.LiteralOpenBracketReply },
+    ]);
+
+    const streamedCases = [
+      { expected: suite.TruncatedCloseExpected, exactRawDeltas: true },
+      { expected: suite.TruncatedCloseExpected, exactRawDeltas: false },
+      { expected: Narrator.Settings.EmptyText, exactRawDeltas: true },
+      { expected: Narrator.Settings.EmptyText, exactRawDeltas: true },
+      { expected: suite.LiteralOpenBracketReply, exactRawDeltas: true },
+    ];
+    for (const streamCase of streamedCases) {
+      const streamedDeltas = [];
+      const result = await Narrator.narrate({
+        campaign: { id: suite.CampaignId, premise: suite.Premise },
+        thisTurn: suite.ThisTurn,
+        model: suite.Model,
+        replyReserve: suite.ReplyReserve,
+        client: streamedClient,
+        onDelta: (deltaChunk) => {
+          streamedDeltas.push(deltaChunk);
+        },
+      });
+      const joinedDeltas = streamedDeltas.join(Narrator.Settings.EmptyText);
+      assert.equal(result.narration, streamCase.expected);
+      assert.equal(streamCase.exactRawDeltas ? joinedDeltas : joinedDeltas.trim(), result.narration);
+    }
+
+    const attrDeltas = [];
+    const attrClient = {
+      /**
+       * @param {{onDelta: (chunk: string) => Promise<void>}} requestOptions
+       * @returns {Promise<Readonly<{text: string, truncated: boolean, spendId: null}>>}
+       * @throws {Error}
+       */
+      async stream({ onDelta }) {
+        await onDelta(suite.TruncatedAttrOpenChunk);
+        await onDelta(suite.TruncatedAttrBodyChunk);
+        return Object.freeze({ text: Narrator.Settings.EmptyText, truncated: true, spendId: null });
+      },
+    };
+    const attrResult = await Narrator.narrate({
+      campaign: { id: suite.CampaignId, premise: suite.Premise },
+      thisTurn: suite.ThisTurn,
+      model: suite.Model,
+      replyReserve: suite.ReplyReserve,
+      client: attrClient,
+      onDelta: (deltaChunk) => {
+        attrDeltas.push(deltaChunk);
+      },
+    });
+    assert.equal(attrResult.narration, Narrator.Settings.EmptyText);
+    assert.equal(attrDeltas.join(Narrator.Settings.EmptyText), Narrator.Settings.EmptyText);
+    assert.equal(attrDeltas.length, suite.ZeroCount);
+
+    const fallbackClient = {
+      /**
+       * @returns {Promise<Readonly<{text: string, truncated: boolean, spendId: null}>>}
+       * @throws {Error}
+       */
+      async stream() {
+        return Object.freeze({ text: suite.TruncatedClosePrefixReply, truncated: true, spendId: null });
+      },
+    };
+    const fallbackResult = await Narrator.narrate({
+      campaign: { id: suite.CampaignId, premise: suite.Premise },
+      thisTurn: suite.ThisTurn,
+      model: suite.Model,
+      replyReserve: suite.ReplyReserve,
+      client: fallbackClient,
+    });
+    assert.equal(fallbackResult.narration, suite.TruncatedCloseExpected);
+  });
+
+  it('replays stored legacy <narration> beats and Ensemble walk-ons as clean tagless prose into Narrator history', async () => {
+    const suite = TASK_THREE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      store.importTurns(campaign.id, [
+        {
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          rawText: suite.UserTurnOneText,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id],
+          beats: [
+            {
+              speakerType: SpeakerType.Player,
+              characterId: frost.id,
+              speakerName: frost.name,
+              text: suite.UserTurnOneText,
+            },
+          ],
+        },
+        {
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          rawText: suite.LegacyNarrationOne,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id],
+          beats: [
+            {
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: SpeakerType.label(SpeakerType.Narrator),
+              text: suite.LegacyNarrationOne,
+            },
+            {
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: suite.WalkOnName,
+              text: suite.WalkOnBeatText,
+            },
+            {
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: SpeakerType.label(SpeakerType.Narrator),
+              text: suite.NarratorReturnText,
+            },
+          ],
+        },
+      ]);
+
+      const { client, calls } = createScriptedClient([
+        { text: suite.DirectorReplyTurnTwo },
+        { type: suite.StreamType, chunkSize: suite.ChunkSize, text: suite.TaglessReply },
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.UserTurnTwoText,
+        mode: TurnMode.Normal,
+      });
+
+      const narratorMessages = calls[suite.SecondIndex].payload.messages;
+      NarratorMessageShape.assertAlternates(narratorMessages);
+      const assistantHistory = NarratorMessageShape.history(narratorMessages).find(
+        (entry) => entry.role === TurnRole.Assistant,
+      );
+      assert.ok(assistantHistory);
+      assert.equal(assistantHistory.content.includes(`<${Narrator.Settings.Tag.Narration}>`), false);
+      assert.equal(assistantHistory.content.includes(`</${Narrator.Settings.Tag.Narration}>`), false);
+      assert.equal(assistantHistory.content.includes(suite.CleanNarrationOne), true);
+      assert.equal(assistantHistory.content.includes(suite.ExpectedWalkOnDirective), true);
+      assert.equal(assistantHistory.content.includes(suite.ExpectedReturnDirective), true);
     } finally {
       fixture.store.close();
     }

@@ -3,6 +3,7 @@ import { Director } from '../../src/engine/Director.mjs';
 import { Narrator } from '../../src/engine/Narrator.mjs';
 import { TagBlock } from '../../src/engine/TagBlock.mjs';
 import { ToneBlock } from '../../src/engine/ToneBlock.mjs';
+import { NarratorMessageShape } from './NarratorMessageShape.mjs';
 
 export class ClockPromptText {
   static Settings = Object.freeze({
@@ -34,6 +35,21 @@ export class ClockPromptText {
     const clockBlock = TagBlock.wrap(Clock.Settings.BlockTag, [clockLine]);
     return messages.at(ClockPromptText.Settings.LastIndex).content
       .includes(`${clockBlock}${Narrator.Settings.SectionSeparator}<${ToneBlock.Settings.BlockTag}>`);
+  }
+
+  /**
+   * @param {ReadonlyArray<{role: string, content: string}>} messages
+   * @param {string} clockLine
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  static hasLineInStageNote(messages, clockLine) {
+    const lastContent = messages.at(ClockPromptText.Settings.LastIndex).content;
+    const stageBlock = NarratorMessageShape.stageNoteBody(lastContent);
+    if (stageBlock === null) {
+      return false;
+    }
+    return stageBlock.includes(clockLine) && !lastContent.includes(`<${Clock.Settings.BlockTag}>`);
   }
 
   /**

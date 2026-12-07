@@ -1,16 +1,15 @@
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
-import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
 import { Clock } from './Clock.mjs';
+import { HistoryMessages } from './HistoryMessages.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
 import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { TagBlock } from './TagBlock.mjs';
-import { TagReader } from './TagReader.mjs';
 import { ToneBlock } from './ToneBlock.mjs';
 
 export class Narrator {
@@ -25,26 +24,40 @@ export class Narrator {
       Glossary: 'glossary',
       ActiveEncounters: 'active_encounters',
       StoryState: 'story_state',
-      ThisTurn: 'this_turn',
-      Clock: Clock.Settings.BlockTag,
-      ToneAndStyle: ToneBlock.Settings.BlockTag,
-      Direction: 'direction',
       Narration: 'narration',
+    }),
+    Field: Object.freeze({
+      CampaignId: 'campaign.id',
+      CampaignPremise: 'campaign.premise',
+      CampaignStyleNotes: 'campaign.styleNotes',
+      PlayerSummary: 'playerSummary',
+      SceneStateText: 'sceneStateText',
+      GlossaryText: 'glossaryText',
+      ActiveEncountersText: 'activeEncountersText',
+      StoryState: 'storyState',
+      ThisTurn: 'thisTurn',
+      StyleText: 'styleText',
+      Direction: 'direction',
+      ForcedRelation: 'forcedRelation',
     }),
     RoleSystem: 'system',
     RoleUser: 'user',
-    RoleAssistant: TurnRole.Assistant,
     OpeningLeadIn: HistoryWindow.Settings.OpeningLeadIn,
     EmptyHistoryMessages: Object.freeze([]),
     EmptyCastNames: Object.freeze([]),
     LineSeparator: '\n',
     SectionSeparator: '\n\n',
     EmptyText: '',
+    Zero: 0,
     DefaultPlayerLabel: 'the player character',
     PlayerNameTypeError: 'playerName must be null or a string.',
     CastNamesTypeError: 'castNames must be an array of strings.',
+    OptionsError: 'Narrator options must be a plain object.',
+    CampaignObjectError: 'campaign must be an object.',
     CastNameSeparator: ', ',
-    UnclosedNarrationPattern: /<narration(?=\s|\/|>|$)/i,
+    StageNoteOpen: '[Stage note]',
+    StageNoteClose: '[/Stage note]',
+    IntentPrefix: 'Intent: ',
   });
 
   /**
@@ -66,11 +79,11 @@ export class Narrator {
    * @throws {TypeError | RangeError}
    */
   static buildMessages(options = {}) {
+    const settings = Narrator.Settings;
     if (!Narrator.#isPlainObject(options)) {
-      throw new TypeError('Narrator options must be a plain object.');
+      throw new TypeError(settings.OptionsError);
     }
 
-    const settings = Narrator.Settings;
     const {
       campaign,
       campaignType = CampaignType.Ensemble,
@@ -93,7 +106,7 @@ export class Narrator {
     } = options;
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
-      throw new TypeError('campaign must be an object.');
+      throw new TypeError(settings.CampaignObjectError);
     }
     RuleLines.requireLines(ruleLines);
     RuleLines.requireLines(styleRuleLines);
@@ -103,63 +116,44 @@ export class Narrator {
     }
     const normalizedCastNames = castNames
       .map((entry) => entry.trim())
-      .filter((entry) => entry.length > 0);
+      .filter((entry) => entry.length > settings.Zero);
     CampaignType.label(campaignType);
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError(settings.PlayerNameTypeError);
     }
     if (campaign.premise !== undefined) {
-      ArgumentCheck.requireString(campaign.premise, 'campaign.premise');
+      ArgumentCheck.requireString(campaign.premise, settings.Field.CampaignPremise);
     }
     if (campaign.styleNotes !== undefined) {
-      ArgumentCheck.requireString(campaign.styleNotes, 'campaign.styleNotes');
+      ArgumentCheck.requireString(campaign.styleNotes, settings.Field.CampaignStyleNotes);
     }
 
     const trimmedPlayerName = playerName === null ? settings.EmptyText : playerName.trim();
-    const playerRef = trimmedPlayerName.length > 0
+    const playerRef = trimmedPlayerName.length > settings.Zero
       ? `${trimmedPlayerName} (${settings.DefaultPlayerLabel})`
       : settings.DefaultPlayerLabel;
-    const playerShort = trimmedPlayerName.length > 0
+    const playerShort = trimmedPlayerName.length > settings.Zero
       ? trimmedPlayerName
       : settings.DefaultPlayerLabel;
-    const playerOwnershipRule = `Player boundary (strict): Never write speech, spoken lines, internal thoughts, feelings, choices, or actions for ${playerRef}. Never make ${playerShort}, "you", a pronoun referring to ${playerShort}, or a part of ${playerShort}'s body the grammatical subject of any verb of speech, musing, thought, feeling, movement, touch, gaze, or observation, and never write quoted speech or musing by ${playerShort}. Only exception: a brief involuntary body state the scene forces on ${playerShort} (sweat, hard breathing, a racing heartbeat).`;
+    const playerOwnershipRule = `Player agency: Write only the world, environment, and NPCs—leave ${playerShort}'s dialogue, choices, actions, and inner thoughts to the player. You may refer to ${playerShort} naturally when NPCs look at, address, or act toward ${playerShort}, and stop at a clear opening for the player to act next.`;
 
-    const trimmedPlayerSummary = ArgumentCheck.requireString(playerSummary, 'playerSummary').trim();
-    const trimmedSceneStateText = ArgumentCheck.requireString(sceneStateText, 'sceneStateText').trim();
-    const trimmedGlossaryText = ArgumentCheck.requireString(glossaryText, 'glossaryText').trim();
-    const trimmedActiveEncountersText = ArgumentCheck.requireString(activeEncountersText, 'activeEncountersText').trim();
-    const trimmedStoryState = ArgumentCheck.requireString(storyState, 'storyState').trim();
-    if (!Array.isArray(historyMessages)) {
-      throw new TypeError('historyMessages must be an array.');
-    }
-    const normalizedHistory = [];
-    for (const historyEntry of historyMessages) {
-      if (!Narrator.#isPlainObject(historyEntry)) {
-        throw new TypeError('historyMessages entries must be plain objects.');
-      }
-      if (typeof historyEntry.role !== 'string') {
-        throw new TypeError('historyMessages entry role must be a string.');
-      }
-      TurnRole.label(historyEntry.role);
-      const trimmedContent = ArgumentCheck.requireString(historyEntry.content, 'historyMessages entry content').trim();
-      if (trimmedContent.length === 0) {
-        continue;
-      }
-      const previousEntry = normalizedHistory[normalizedHistory.length - 1];
-      if (previousEntry !== undefined && previousEntry.role === historyEntry.role) {
-        previousEntry.content += settings.SectionSeparator + trimmedContent;
-      } else {
-        normalizedHistory.push({ role: historyEntry.role, content: trimmedContent });
-      }
-    }
-    if (normalizedHistory.length > 0 && normalizedHistory[0].role === settings.RoleAssistant) {
-      normalizedHistory.unshift({ role: settings.RoleUser, content: settings.OpeningLeadIn });
-    }
-    const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, 'thisTurn').trim();
-    const trimmedStyleText = ArgumentCheck.requireString(styleText, 'styleText').trim();
+    const trimmedPlayerSummary = ArgumentCheck.requireString(playerSummary, settings.Field.PlayerSummary).trim();
+    const trimmedSceneStateText = ArgumentCheck.requireString(sceneStateText, settings.Field.SceneStateText).trim();
+    const trimmedGlossaryText = ArgumentCheck.requireString(glossaryText, settings.Field.GlossaryText).trim();
+    const trimmedActiveEncountersText = ArgumentCheck.requireString(
+      activeEncountersText,
+      settings.Field.ActiveEncountersText,
+    ).trim();
+    const trimmedStoryState = ArgumentCheck.requireString(storyState, settings.Field.StoryState).trim();
+    const normalizedHistory = HistoryMessages.normalize(historyMessages, {
+      openingLeadIn: settings.OpeningLeadIn,
+      sectionSeparator: settings.SectionSeparator,
+    });
+    const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, settings.Field.ThisTurn).trim();
+    const trimmedStyleText = ArgumentCheck.requireString(styleText, settings.Field.StyleText).trim();
     const trimmedClockLine = ArgumentCheck.requireString(clockLine, Clock.Settings.LineField).trim();
-    const trimmedDirection = ArgumentCheck.requireString(direction, 'direction').trim();
-    const trimmedForcedRelation = ArgumentCheck.requireString(forcedRelation, 'forcedRelation').trim();
+    const trimmedDirection = ArgumentCheck.requireString(direction, settings.Field.Direction).trim();
+    const trimmedForcedRelation = ArgumentCheck.requireString(forcedRelation, settings.Field.ForcedRelation).trim();
 
     const isSolo = campaignType === CampaignType.Solo;
     const roleLine = isSolo
@@ -169,97 +163,97 @@ export class Narrator {
 
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Campaign, CampaignLines.premise(campaign)));
 
-    if (isSolo && trimmedPlayerSummary.length > 0) {
-      const playerHeader = trimmedPlayerName.length > 0
+    if (isSolo && trimmedPlayerSummary.length > settings.Zero) {
+      const playerHeader = trimmedPlayerName.length > settings.Zero
         ? `Player character (${playerShort}, controlled by the player):`
         : 'Player character (controlled by the player):';
       systemSections.push(TagBlock.wrap(settings.Tag.Player, [playerHeader, trimmedPlayerSummary]));
     }
 
-    const ensembleCastBoundaryRule = normalizedCastNames.length > 0
+    const ensembleCastBoundaryRule = normalizedCastNames.length > settings.Zero
       ? `2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (${normalizedCastNames.join(settings.CastNameSeparator)})—they have their own turns right after yours. Never use @Name: for them.`
       : '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.';
     const rulesLines = isSolo
       ? [
-          `1. Role & division of labor: You narrate the world, environment, active NPCs, and walk-ons. The player controls ${playerRef}.`,
+          `1. Role, "Yes, and" & room to play: You bring the world, active NPCs, and walk-ons to life while the player controls ${playerRef}. Embrace "yes, and"—accept what the player just introduced and feel free to expand the moment by 1–2 beats with lively NPC dialogue, physical movement, grounded props, and fresh hooks.`,
           `2. ${playerOwnershipRule}`,
-          '3. Speaking & walk-ons: When active NPCs or walk-ons are present or enter the scene, weave their spoken dialogue in double quotes ("...") directly into continuous third-person book prose (for example, "Another curiosity," she says, tilting her head as the chain clanks). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Give active NPCs a distinct spoken voice, attitude, and physical continuity; let walk-ons speak and react in grounded lines when present.',
-          '4. Describing the scene: Pair action and dialogue with concrete sensory detail of the current moment (light, sound, movement, spatial cues); no static scenery paragraph that stops the action.',
-          `5. Handing off the turn: End at a natural point where ${playerShort} can respond, act, or decide next. Never supply that choice or action.`,
-          `6. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC direction without contradiction or railroading. <scene_state> and <this_turn> are background the player already knows—never quote, repeat, paraphrase, or summarize their wording; start from what happens next, building on any spoken or acted beats already in <this_turn>.`,
-          '7. Direction: Treat <direction> as a beat brief for this turn, not prose to echo or continue.',
+          `3. Prose style & richness: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Aim for 3–5 full, lively paragraphs mixing dialogue, physical action, and sensory texture before pausing at a clear opening for ${playerShort}.`,
+          `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
+          '5. Stage note: Treat [Stage note] as loose creative intent for this turn, never prose to echo or a script that limits your details.',
         ]
       : [
-          '1. Role & walk-ons: Ground the scene with concrete sensory detail (light, sound, movement, arrivals) and bring walk-ons or non-cast NPCs to life—when a walk-on or unnamed NPC speaks or takes a distinct beat, start a new line with @Name: (using a short role or name like @Slaver: or @Barkeep:) and have them speak naturally in double quotes ("...") and react rather than summarizing them in silent narration. Start a new line with @: to return to scene narration.',
+          '1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture and lively walk-on NPCs, expanding the beat with grounded props and movement. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in third-person past-tense book prose; start a new line with @: to return to scene narration.',
           ensembleCastBoundaryRule,
           `3. ${playerOwnershipRule}`,
-          `4. Canon: Treat any ${SpeakerLabel.PlayerNarratorName}: lines in <this_turn> as established narrator facts.`,
-          '5. Style: Write continuous third-person book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats); no static scenery paragraph that stops the action.',
+          `4. Canon & stage note: Treat <glossary>, <story_state>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon. Treat [Stage note] as loose creative intent for this turn, not prose to echo.`,
+          '5. Prose style & richness: Write 2–3 full, lively paragraphs of continuous third-person past-tense book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).',
         ];
-    if (trimmedForcedRelation.length > 0) {
+    if (trimmedForcedRelation.length > settings.Zero) {
       rulesLines.push(
         `Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward ${playerShort} unless the player explicitly overrides it: ${trimmedForcedRelation}.`,
       );
     }
     if (isSolo) {
       rulesLines.push(
-        `WRONG: As ${playerShort} steps inside, ${playerShort}'s eyes scan the booth. "Must be closing soon," ${playerShort} muses.`,
-        'RIGHT: Rain ticks against the streaked glass as the back door swings shut. A server in a stained apron sets two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he says, nodding toward the corner booth.',
-        `8. Output format: Output ONLY <${settings.Tag.Narration}>...</${settings.Tag.Narration}> with nothing outside the tags:`,
-        `<${settings.Tag.Narration}>your in-scene response: NPC dialogue in double quotes, actions, and world reactions</${settings.Tag.Narration}>`,
+        `WRONG: As ${playerShort} stepped inside, ${playerShort}'s eyes scanned the booth. "Must be closing soon," ${playerShort} mused.`,
+        'RIGHT: Rain ticked against the streaked glass as the back door swung shut. A server in a stained apron set two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he said, nodding toward the corner booth.',
+        '6. Output: Write ONLY the in-scene prose directly—no XML tags, no headings, and no commentary before or after.',
       );
     } else {
       rulesLines.push(
-        `6. Output format: Output ONLY <${settings.Tag.Narration}>...</${settings.Tag.Narration}> with nothing outside the tags:`,
-        `<${settings.Tag.Narration}>your in-scene response: scene prose, with @Name: on a new line for walk-on beats and @: to return to scene narration</${settings.Tag.Narration}>`,
+        '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
       );
     }
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.PlayerOverrules, overruleLines));
     systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
 
-    const userSections = [];
     if (isSolo) {
-      userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.SceneState, trimmedSceneStateText));
-      if (trimmedActiveEncountersText.length > 0) {
-        userSections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
+      systemSections.push(...TagBlock.wrapTextIfAny(settings.Tag.SceneState, trimmedSceneStateText));
+      if (trimmedActiveEncountersText.length > settings.Zero) {
+        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
       }
-      if (trimmedGlossaryText.length > 0) {
-        userSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+      if (trimmedGlossaryText.length > settings.Zero) {
+        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
       }
     } else {
-      if (trimmedGlossaryText.length > 0) {
-        userSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+      if (trimmedGlossaryText.length > settings.Zero) {
+        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
       }
-      if (trimmedStoryState.length > 0) {
-        userSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
+      if (trimmedStoryState.length > settings.Zero) {
+        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
       }
     }
-    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.ThisTurn, trimmedThisTurn));
-    userSections.push(...TagBlock.wrapTextIfAny(settings.Tag.Clock, trimmedClockLine));
-    userSections.push(...TagBlock.wrapIfAny(
-      settings.Tag.ToneAndStyle,
-      ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
-    ));
-    const directionCue = isSolo
-      ? `Write active NPCs' spoken replies, physical reactions, and world consequences; stop where ${playerShort} acts next.`
-      : `Ground the scene and voice any active walk-ons in dialogue; leave named cast replies and ${playerShort}'s next action open.`;
-    const directionBody = trimmedDirection.length > 0
-      ? [trimmedDirection, directionCue].join(settings.LineSeparator)
-      : directionCue;
-    userSections.push(`<${settings.Tag.Direction}>${directionBody}</${settings.Tag.Direction}>`);
 
-    let finalUserContent = userSections.join(settings.SectionSeparator);
-    const lastHistoryEntry = normalizedHistory[normalizedHistory.length - 1];
-    if (lastHistoryEntry !== undefined && lastHistoryEntry.role === settings.RoleUser) {
-      normalizedHistory.pop();
-      finalUserContent = lastHistoryEntry.content + settings.SectionSeparator + finalUserContent;
+    const stageLines = [
+      ...ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
+    ];
+    if (trimmedClockLine.length > settings.Zero) {
+      stageLines.push(trimmedClockLine);
     }
+    if (trimmedDirection.length > settings.Zero) {
+      stageLines.push(`${settings.IntentPrefix}${trimmedDirection}`);
+    }
+    stageLines.push(
+      isSolo
+        ? `Yes, and: build directly on ${playerShort}'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for ${playerShort}.`
+        : `Yes, and: build on ${playerShort}'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and active walk-on beats, leaving named cast replies and ${playerShort}'s next move open.`,
+    );
+    const stageNoteBlock = [settings.StageNoteOpen, ...stageLines, settings.StageNoteClose].join(settings.LineSeparator);
+    const rawFinalUser = trimmedThisTurn.length > settings.Zero
+      ? `${stageNoteBlock}${settings.SectionSeparator}${trimmedThisTurn}`
+      : stageNoteBlock;
+
+    const { historyMessages: mergedHistory, finalUserContent: combinedFinalUser } = HistoryMessages.appendFinalUser(
+      normalizedHistory,
+      rawFinalUser,
+      { sectionSeparator: settings.SectionSeparator },
+    );
 
     return Object.freeze([
       Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
-      ...normalizedHistory.map((historyEntry) => Object.freeze({ role: historyEntry.role, content: historyEntry.content })),
-      Object.freeze({ role: settings.RoleUser, content: finalUserContent }),
+      ...mergedHistory,
+      Object.freeze({ role: settings.RoleUser, content: combinedFinalUser }),
     ]);
   }
 
@@ -269,11 +263,11 @@ export class Narrator {
    * @throws {TypeError | RangeError | Error}
    */
   static async narrate(options = {}) {
+    const settings = Narrator.Settings;
     if (!Narrator.#isPlainObject(options)) {
-      throw new TypeError('Narrator options must be a plain object.');
+      throw new TypeError(settings.OptionsError);
     }
 
-    const settings = Narrator.Settings;
     const {
       campaign,
       campaignType = CampaignType.Ensemble,
@@ -303,9 +297,9 @@ export class Narrator {
     } = options;
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
-      throw new TypeError('campaign must be an object.');
+      throw new TypeError(settings.CampaignObjectError);
     }
-    const campaignId = ArgumentCheck.requireNonEmptyString(campaign.id, 'campaign.id');
+    const campaignId = ArgumentCheck.requireNonEmptyString(campaign.id, settings.Field.CampaignId);
     const messages = Narrator.buildMessages({
       campaign,
       campaignType,
@@ -327,7 +321,7 @@ export class Narrator {
       castNames,
     });
 
-    const { raw, visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({
+    const { visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({
       model,
       messages,
       temperature,
@@ -338,22 +332,11 @@ export class Narrator {
       onDelta,
       stage: SpendStage.Composer,
       campaignId,
-      splitterOptions: { visibleTag: settings.Tag.Narration },
+      splitterOptions: null,
+      stripWrapperTag: settings.Tag.Narration,
     });
 
-    const narrationBodies = TagReader.read(raw, settings.Tag.Narration)
-      .map((tag) => tag.body.trim())
-      .filter((body) => body.length > 0);
-    let narration;
-    if (narrationBodies.length > 0) {
-      narration = narrationBodies.join(settings.SectionSeparator);
-    } else if (resolvedVisible.trim().length > 0) {
-      narration = resolvedVisible.trim();
-    } else {
-      const outsideText = TagReader.outside(raw, [settings.Tag.Narration]);
-      const unclosedMatch = settings.UnclosedNarrationPattern.exec(outsideText);
-      narration = (unclosedMatch === null ? outsideText : outsideText.slice(0, unclosedMatch.index)).trim();
-    }
+    const narration = resolvedVisible.trim();
 
     return Object.freeze({
       narration,

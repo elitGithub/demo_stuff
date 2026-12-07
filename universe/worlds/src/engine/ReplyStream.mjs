@@ -271,7 +271,7 @@ export class ReplyStream {
        * @returns {Readonly<{raw: string, visible: string}>}
        */
       finish() {
-        if (buffer.length > settings.Zero) {
+        if (scanState === settings.ScanState.Prose && buffer === settings.OpenBracket) {
           acceptProse(buffer);
         }
         buffer = settings.EmptyText;
@@ -340,6 +340,7 @@ export class ReplyStream {
     AbortError.throwIfAborted(signal, AbortError.Settings.TurnMessage);
 
     let accumulatedRaw = settings.EmptyText;
+    let emittedVisibleLength = settings.Zero;
 
     const streamResult = await client.stream({
       model: trimmedModel,
@@ -358,8 +359,11 @@ export class ReplyStream {
       onDelta: async (deltaChunk) => {
         if (processor !== null) {
           const visibleChunk = processor.push(deltaChunk);
-          if (onDelta !== null && visibleChunk.length > settings.Zero) {
-            await onDelta(visibleChunk);
+          if (visibleChunk.length > settings.Zero) {
+            emittedVisibleLength += visibleChunk.length;
+            if (onDelta !== null) {
+              await onDelta(visibleChunk);
+            }
           }
           return;
         }
@@ -378,6 +382,13 @@ export class ReplyStream {
 
     if (processor !== null) {
       const processResult = processor.finish();
+      if (
+        onDelta !== null &&
+        processResult.raw.length > settings.Zero &&
+        processResult.visible.length > emittedVisibleLength
+      ) {
+        await onDelta(processResult.visible.slice(emittedVisibleLength));
+      }
       raw = typeof streamResult.text === 'string' && streamResult.text.length > settings.Zero
         ? streamResult.text
         : processResult.raw;

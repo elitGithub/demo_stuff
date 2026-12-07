@@ -9,6 +9,8 @@ export class NarratorMessageShape {
     FinalOffset: -1,
     PairSize: 2,
     UserSlot: 0,
+    Zero: 0,
+    StageOpenOffset: Narrator.Settings.StageNoteOpen.length,
   });
 
   /**
@@ -42,6 +44,21 @@ export class NarratorMessageShape {
    */
   static finalUserContent(messages) {
     return messages.at(NarratorMessageShape.Settings.FinalOffset).content;
+  }
+
+  /**
+   * @param {string} content
+   * @returns {string | null}
+   * @throws {TypeError}
+   */
+  static stageNoteBody(content) {
+    const settings = NarratorMessageShape.Settings;
+    const openIndex = content.indexOf(Narrator.Settings.StageNoteOpen);
+    const closeIndex = content.indexOf(Narrator.Settings.StageNoteClose);
+    if (openIndex < settings.Zero || closeIndex <= openIndex) {
+      return null;
+    }
+    return content.slice(openIndex + settings.StageOpenOffset, closeIndex).trim();
   }
 
   static {

@@ -266,7 +266,7 @@ Execution rule: one task at a time — implementer -> orchestrator mechanical `g
 
 ---
 
-## Task 6: Edit Campaign Manual Reset Buttons (`CampaignModal`, `WorldsApp`, CSS & Ledger)
+## Task 6: Edit Campaign Manual Reset Buttons (`CampaignModal`, `WorldsApp`, CSS), Per-Tab Campaign Pinning & Ledger
 
 ### Files
 - Edit: `public/components/CampaignModal.mjs`
@@ -276,8 +276,12 @@ Execution rule: one task at a time — implementer -> orchestrator mechanical `g
 - Edit: `tests/ui.test.mjs`
 
 ### Exact Changes
-1. **`public/app.mjs` (`#editCampaignBtn` click at `:1274-1284`):**
-   - Pass `loadDefaultProtocol: () => this.#api.getProtocolDefaults()` alongside `loadProtocol: () => this.#api.getCampaignProtocol(campaign.id)` in `this.#campaignModal.open({ ... })`.
+1. **`public/app.mjs`:**
+   - **Edit Campaign reset wiring (`#editCampaignBtn` click at `:1274-1284`):** pass `loadDefaultProtocol: () => this.#api.getProtocolDefaults()` alongside `loadProtocol: () => this.#api.getCampaignProtocol(campaign.id)` in `this.#campaignModal.open({ ... })`.
+   - **Per-tab campaign pinning (playtest multi-tab refresh fix 2026-12-07):**
+     - Add frozen storage/query constants (`ActiveCampaignStorageKey: 'worlds_active_campaign_id_v1'`, `CampaignQueryParam: 'campaign'`).
+     - On `selectCampaign(campaignId)` (and when clearing/deleting active campaign), persist the tab's active campaign ID in `sessionStorage` (guarded for unavailable/throwing storage) and update URL search param via `history.replaceState` (`?campaign=<id>`, preserving other params and hash).
+     - On `init()`, resolve preferred campaign ID from URL `?campaign=` first, then `sessionStorage`, then fall back to `this.#campaigns[0].id` (if preferred ID exists in loaded `campaigns` list or can be fetched via `this.#api.getCampaign(preferredId)` when beyond page 1; ignore missing/deleted IDs cleanly). Keep tests without `window`/`sessionStorage`/`history` safe via defensive checks or injectable options.
 2. **`public/components/CampaignModal.mjs`:**
    - Add frozen constants to `#Ids` (`ResetRulesButton: 'campaign-reset-rules-btn'`, `ResetStylesButton: 'campaign-reset-styles-btn'`), `#Css` (`ProtocolSectionHeader: 'protocol-section-header'`), and `#Text` (`ResetRules: 'Reset rules to defaults'`, `ResetStyles: 'Reset scene styles to defaults'`, `LoadingDefaults: 'Loading defaults...'`, `ResetRulesFailed: 'Could not load default rules: '`, `ResetStylesFailed: 'Could not load default scene styles: '`, `LoadDefaultProtocolTypeError: 'loadDefaultProtocol must be null or a function.'`).
    - In `open(...)`: accept optional `loadDefaultProtocol = null`, validate `loadDefaultProtocol === null || typeof loadDefaultProtocol === 'function'` (`TypeError`), initialize `loadDefaultProtocol`, `loadedRulesById: new Map()`, `resettingRules: false`, `resetRulesError: ''`, `resettingStyles: false`, `resetStylesError: ''` on `this.#state`.

@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-07 (Wave 3 Task 6 + Backlog Reconciliation)
+Last updated: 2026-12-08 (RP #4 Tasks 1–3)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -24,7 +24,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | RP Tuning Wave 1 (per-slot `temperature`/`min_p`, Ensemble Narrator history isolation, Director ambience/dialogue guard) | `docs/RP-TUNING-LEDGER.md` | Done | `9f07262` |
 | RP Tuning Wave 2 (Solo book prose & Ensemble cast isolation, Ensemble `@Name:` walk-on splitting + separate beat cards, per-campaign model/sampling settings + global default editor, contrast/typography) | `docs/RP-TUNING-LEDGER.md` | Done | `0c3ea29` |
 | Pedant & Scribe Hygiene (deterministic Pedant guards, Scribe anti-bloat, bulk Dismiss All; covers Major Task #2 part 3) | `docs/superpowers/specs/2026-12-07-pedant-scribe-hygiene-design.md` | Done | `f14cf10` |
-| RP Tuning Wave 3 (lean positive rules, unclamped `SceneStyle`, State & Intent Director without `length` clamp, tagless Narrator, native multi-turn `CharacterBrain` history + few-shot voice priming, Edit Campaign reset buttons, per-tab campaign pinning) | `docs/RP-TUNING-LEDGER.md` | Done (Task 6) | — |
+| RP Tuning Wave 3 (lean positive rules, unclamped `SceneStyle`, State & Intent Director without `length` clamp, tagless Narrator, native multi-turn `CharacterBrain` history + few-shot voice priming, Edit Campaign reset buttons, per-tab campaign pinning) | `docs/RP-TUNING-LEDGER.md` | Done (Task 6) | `f538c63` |
 
 ---
 
@@ -32,8 +32,8 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ### RP #4 Secret Isolation & RP Tuning Wave 4 (`RP #4` -> `RP #16`)
 
-- **Reference:** `docs/superpowers/specs/2026-12-07-rp4-secret-isolation-design.md`, `docs/RP-TUNING-LEDGER.md` (`#4` and `#16` locked decisions)
-- **Status:** `RP #4` scheduled first (brainstorm complete & spec drafted 2026-12-07: `secretPremise`, `<glossary>` in `CharacterBrain`, Solo `<player>` privacy split, hidden `CardFiling` `features`, generator + Zeta importer support). Wave 4 (`#16`, including Narrator Dialogue Decision 8 stray tag-only line strip and optional Prose Sample overriding Story Drive Decision 9) follows right after `RP #4`.
+- **Reference:** `docs/superpowers/specs/2026-12-07-rp4-secret-isolation-design.md`, `docs/superpowers/plans/2026-12-07-rp4-secret-isolation.md`, `docs/RP-TUNING-LEDGER.md` (`#4` and `#16` locked decisions)
+- **Status:** `RP #4` in progress — Task 1 (schema v6, `SqliteStore`, `Router`, hidden `CardFiling` `features`, `18dcd7d`) and Task 2 (engine secret isolation, `<glossary>` in `CharacterBrain`, Solo `<player>` split, Scribe `secretPremise`, `6d2c292`) committed; Task 3 (Scenario Generator & Zeta Plot Importer `secretPremise`) ready for commit; Task 4 (UI, ledger close, 16-suite sweep) next. Wave 4 (`#16`, including Narrator Dialogue Decision 8 stray tag-only line strip and optional Prose Sample overriding Story Drive Decision 9) follows right after `RP #4`.
 - **Goal:** Lock down secret/world-knowledge boundaries for clean-slate campaign imports, then squeeze the maximum RP quality out of prompts and sampling (Reply Length / POV / Tense / optional Prose Sample, OpenRouter reasoning suppression, gentle `frequencyPenalty` / `presencePenalty`, stray tag-only line strip) before moving to world-state and major features.
 
 ---

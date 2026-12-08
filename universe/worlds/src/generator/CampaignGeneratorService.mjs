@@ -55,9 +55,11 @@ export class CampaignGeneratorService {
     KnownCastIdPrefix: 'known-',
     BoolYes: 'yes',
     BoolTrue: 'true',
+    SecretPremisePrefix: 'Secret premise (GM / player-only — do NOT reveal through NPCs unless revealed in play): ',
     Tag: Object.freeze({
       Title: 'title',
       Premise: 'premise',
+      SecretPremise: 'secret_premise',
       StyleNotes: 'style_notes',
       Hook: 'hook',
       Name: 'name',
@@ -216,7 +218,7 @@ export class CampaignGeneratorService {
 
   /**
    * @param {{campaignType?: string, plotIdea: string, hooksCount?: number, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<Readonly<{title: string, premise: string, styleNotes: string, hooks: ReadonlyArray<string>}>>}
+   * @returns {Promise<Readonly<{title: string, premise: string, secretPremise: string, styleNotes: string, hooks: ReadonlyArray<string>}>>}
    * @throws {TypeError | RangeError | Error}
    */
   async generateScenario(options = {}) {
@@ -242,7 +244,8 @@ export class CampaignGeneratorService {
       'You are designing an interactive roleplay campaign premise.',
       'Return ONLY structured XML tags without extra commentary:',
       '<title>Concise campaign title</title>',
-      '<premise>Rich setting premise, core tension, and starting stakes</premise>',
+      '<premise>Public world setting, shared institutions, and open starting situation visible to cast characters (exclude private player/GM secrets)</premise>',
+      '<secret_premise>Optional hidden GM/player secrets, private motivations, secret tips, or unrevealed plot truths that NPCs do not know yet; leave blank if none</secret_premise>',
       '<style_notes>Tone, prose style, pacing, and boundaries</style_notes>',
       `Emit ${hooksCount} <hook>...</hook> tags with distinct plot hooks.`,
     ].join(settings.Newline);
@@ -266,6 +269,7 @@ export class CampaignGeneratorService {
       ScribeAnswer.Settings.MaxLabel * 2,
     );
     const premise = this.#readFirstTagBody(rawReply, settings.Tag.Premise);
+    const secretPremise = this.#readFirstTagBody(rawReply, settings.Tag.SecretPremise);
     const styleNotes = this.#readFirstTagBody(rawReply, settings.Tag.StyleNotes);
 
     if (title.length === 0 || premise.length === 0) {
@@ -286,6 +290,7 @@ export class CampaignGeneratorService {
     return Object.freeze({
       title,
       premise,
+      secretPremise,
       styleNotes,
       hooks: Object.freeze(hooks),
     });
@@ -329,7 +334,7 @@ export class CampaignGeneratorService {
       CampaignGeneratorService.#CardTagGuide,
     ].join(settings.Newline);
 
-    const userSections = this.#buildContextSections({ scenario });
+    const userSections = this.#buildContextSections({ scenario, includeSecretPremise: true });
     if (usableHint.length > 0) {
       userSections.push(`NAME HINT: ${usableHint}`);
     }
@@ -907,7 +912,7 @@ export class CampaignGeneratorService {
 
     const userSections = [
       `CAMPAIGN TYPE: ${CampaignType.label(campaignType)} (${campaignType})`,
-      ...this.#buildContextSections({ scenario, player, cast }),
+      ...this.#buildContextSections({ scenario, player, cast, includeSecretPremise: true }),
     ];
     if (normalizedConfig !== null) {
       userSections.push(`ENCOUNTER CONFIG:\n${normalizedConfig.toJson()}`);
@@ -1512,10 +1517,10 @@ export class CampaignGeneratorService {
   }
 
   /**
-   * @param {{scenario?: object | null, player?: object | null, cast?: ReadonlyArray<object>}} [options]
+   * @param {{scenario?: object | null, player?: object | null, cast?: ReadonlyArray<object>, includeSecretPremise?: boolean}} [options]
    * @returns {Array<string>}
    */
-  #buildContextSections({ scenario = null, player = null, cast = [] } = {}) {
+  #buildContextSections({ scenario = null, player = null, cast = [], includeSecretPremise = false } = {}) {
     const settings = CampaignGeneratorService.Settings;
     const sections = [];
 
@@ -1526,6 +1531,13 @@ export class CampaignGeneratorService {
       }
       if (typeof scenario.premise === 'string' && scenario.premise.trim().length > 0) {
         scenarioLines.push(`Premise: ${scenario.premise.trim()}`);
+      }
+      if (
+        includeSecretPremise === true
+        && typeof scenario.secretPremise === 'string'
+        && scenario.secretPremise.trim().length > 0
+      ) {
+        scenarioLines.push(`${settings.SecretPremisePrefix}${scenario.secretPremise.trim()}`);
       }
       if (typeof scenario.styleNotes === 'string' && scenario.styleNotes.trim().length > 0) {
         scenarioLines.push(`Style notes: ${scenario.styleNotes.trim()}`);

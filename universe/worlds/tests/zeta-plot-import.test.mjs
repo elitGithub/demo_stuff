@@ -618,6 +618,24 @@ const StructurerFixture = Object.freeze({
     '<flag>Age estimated from context.</flag>',
   ].join(StructurerConstants.Newline),
   SoloInvalidNpcReply: '<npc_add handle="" name="" species="" />',
+  SecretPremiseSuite: Object.freeze({
+    PublicPremiseGuide: '<premise>Public world setting, shared institutions/rules of the world, and open starting situation visible to cast characters (exclude private player/GM secrets).</premise>',
+    SecretPremiseGuide: '<secret_premise>Private player/GM secrets, hidden backstory, secret tips, or plot twists that NPCs and cast members do not know at the start; leave blank if none.</secret_premise>',
+    SecretTagFragment: 'secret_premise',
+    MultilineSecret: 'The princess carries the real royal seal.\nThe citadel captain is secretly a traitor.',
+    Call1SecretReply: [
+      '<premise>A fugitive princess and her knight flee toward the Iron Citadel.</premise>',
+      '<secret_premise>The princess carries the real royal seal.\nThe citadel captain is secretly a traitor.</secret_premise>',
+      '<style_notes>Tense dark fantasy with crisp dialogue.</style_notes>',
+      '<scene location="Iron Citadel Gate" time="Noon" type="private" present="mirra, frost"/>',
+    ].join(StructurerConstants.Newline),
+    NoParseTitle: 'Offline Secret Premise Check',
+    ParsedTitle: 'Structured Secret Premise Check',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+  }),
 });
 
 /**
@@ -693,6 +711,7 @@ describe('ZetaPlotStructurer', () => {
     const ensembleNoPlayer = ZetaPlotStructurer.buildDeterministicPayload(noPlayerParsed);
     assert.equal(Object.hasOwn(ensembleNoPlayer.wizardPayload, Fixture.ProfileFallbackName), false);
     assert.equal(ensembleNoPlayer.wizardPayload.player, undefined);
+    assert.equal(ensembleNoPlayer.wizardPayload.secretPremise, Fixture.EmptyString);
     assert.equal(ensembleNoPlayer.wizardPayload.openingEncounterNpcs, undefined);
     assert.equal(ensembleNoPlayer.wizardPayload.sceneState.location, StructurerFixture.DefaultLocation);
     assert.equal(ensembleNoPlayer.wizardPayload.sceneState.timeLabel, StructurerFixture.TimeLabelMorning);
@@ -743,6 +762,7 @@ describe('ZetaPlotStructurer', () => {
     const soloDeterministic = ZetaPlotStructurer.buildDeterministicPayload(soloParsed, {
       campaignType: CampaignType.Solo,
     });
+    assert.equal(soloDeterministic.wizardPayload.secretPremise, Fixture.EmptyString);
     assert.equal(soloDeterministic.wizardPayload.cast.length, 0);
     assert.equal(soloDeterministic.wizardPayload.openingEncounterNpcs.length, 2);
     assert.equal(soloDeterministic.wizardPayload.openingEncounterNpcs[0].handle, StructurerFixture.ExpectedHandleOne);
@@ -821,7 +841,12 @@ describe('ZetaPlotStructurer', () => {
 
     const payload = structured.wizardPayload;
     assert.equal(payload.premise, StructurerFixture.StructuredPremise);
+    assert.equal(payload.secretPremise, Fixture.EmptyString);
     assert.equal(payload.styleNotes, StructurerFixture.StructuredStyleNotes);
+    assert.equal(
+      structured.warnings.some((warning) => warning.includes(StructurerFixture.SecretPremiseSuite.SecretTagFragment)),
+      false,
+    );
     assert.equal(payload.sceneState.location, StructurerFixture.SceneLocationGate);
     assert.equal(payload.sceneState.timeLabel, StructurerFixture.TimeLabelNoon);
     assert.equal(payload.sceneState.sceneType, SceneType.Private);
@@ -973,9 +998,70 @@ describe('ZetaPlotStructurer', () => {
       client: emptyClient,
     });
     assert.equal(emptyFallback.wizardPayload.cast[0].card.personalitySummary, StructurerFixture.CardPersonalityStoic);
+    assert.equal(emptyFallback.wizardPayload.secretPremise, Fixture.EmptyString);
     assert.equal(emptyFallback.wizardPayload.cast[0].present, true);
     assert.equal(emptyFallback.wizardPayload.cast[1].present, true);
     assert.equal(emptyFallback.warnings.some((warning) => warning.includes(StructurerFixture.WarnEmptyReplyFallback)), true);
+  });
+
+  it('parses multiline secretPremise in plot structuring and never leaks it into cast or solo NPC prompts', async () => {
+    const secretSuite = StructurerFixture.SecretPremiseSuite;
+    const parsedPlot = buildParsedTwoCastPlot();
+
+    const ensembleDeterministic = ZetaPlotStructurer.buildDeterministicPayload(parsedPlot, {
+      campaignType: CampaignType.Ensemble,
+    });
+    assert.equal(ensembleDeterministic.wizardPayload.secretPremise, Fixture.EmptyString);
+    const soloDeterministic = ZetaPlotStructurer.buildDeterministicPayload(parsedPlot, {
+      campaignType: CampaignType.Solo,
+    });
+    assert.equal(soloDeterministic.wizardPayload.secretPremise, Fixture.EmptyString);
+
+    const { client: ensembleClient, calls: ensembleCalls } = createQueuedClient([
+      secretSuite.Call1SecretReply,
+      StructurerFixture.PlayerStructuredReply,
+      StructurerFixture.MirraStructuredReply,
+      StructurerFixture.UnmappedOnlyReply,
+    ]);
+    const structuredEnsemble = await ZetaPlotStructurer.structure(parsedPlot, {
+      campaignType: CampaignType.Ensemble,
+      model: StructurerFixture.ModelId,
+      client: ensembleClient,
+    });
+    assert.equal(structuredEnsemble.wizardPayload.secretPremise, secretSuite.MultilineSecret);
+    assert.equal(
+      ensembleCalls[secretSuite.Zero].messages[secretSuite.Zero].content.includes(secretSuite.PublicPremiseGuide),
+      true,
+    );
+    assert.equal(
+      ensembleCalls[secretSuite.Zero].messages[secretSuite.Zero].content.includes(secretSuite.SecretPremiseGuide),
+      true,
+    );
+    for (const callIndex of [secretSuite.One, secretSuite.Two, secretSuite.Three]) {
+      assert.equal(
+        ensembleCalls[callIndex].messages[secretSuite.One].content.includes(secretSuite.MultilineSecret),
+        false,
+      );
+    }
+
+    const { client: soloClient, calls: soloCalls } = createQueuedClient([
+      secretSuite.Call1SecretReply,
+      StructurerFixture.PlayerStructuredReply,
+      StructurerFixture.SoloMirraValidReply,
+      StructurerFixture.SoloInvalidNpcReply,
+    ]);
+    const structuredSolo = await ZetaPlotStructurer.structure(parsedPlot, {
+      campaignType: CampaignType.Solo,
+      model: StructurerFixture.ModelId,
+      client: soloClient,
+    });
+    assert.equal(structuredSolo.wizardPayload.secretPremise, secretSuite.MultilineSecret);
+    for (const callIndex of [secretSuite.One, secretSuite.Two, secretSuite.Three]) {
+      assert.equal(
+        soloCalls[callIndex].messages[secretSuite.One].content.includes(secretSuite.MultilineSecret),
+        false,
+      );
+    }
   });
 });
 
@@ -1662,5 +1748,42 @@ describe('ZetaPlotImporter', () => {
     assert.equal(soloTurns[0].beats[1].speakerType, SpeakerType.Character);
     assert.equal(soloTurns[0].beats[1].characterId, null);
     assert.equal(soloTurns[0].beats[1].speakerName, Fixture.MirraName);
+  });
+
+  it('persists structured secretPremise end-to-end into SQLite and persists empty string under --no-parse', async (testContext) => {
+    const secretSuite = StructurerFixture.SecretPremiseSuite;
+    const tempDir = createTempDir(testContext);
+    const dbPath = path.join(tempDir, ImporterFixture.DbFileName);
+    const exportPath = writeTempPlotExport(tempDir);
+
+    const noParseResult = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      title: secretSuite.NoParseTitle,
+      noParse: true,
+      allowedRoots: [tempDir],
+      config: buildTestConfig(tempDir, null),
+    });
+
+    const { client } = createQueuedClient([
+      secretSuite.Call1SecretReply,
+      StructurerFixture.PlayerStructuredReply,
+      StructurerFixture.MirraStructuredReply,
+    ]);
+    const parsedResult = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      title: secretSuite.ParsedTitle,
+      allowedRoots: [tempDir],
+      client,
+      config: buildTestConfig(tempDir, null),
+    });
+
+    const verifyStore = new SqliteStore(dbPath);
+    testContext.after(() => {
+      verifyStore.close();
+    });
+    assert.equal(verifyStore.getCampaign(noParseResult.campaignId).secretPremise, Fixture.EmptyString);
+    assert.equal(verifyStore.getCampaign(parsedResult.campaignId).secretPremise, secretSuite.MultilineSecret);
   });
 });

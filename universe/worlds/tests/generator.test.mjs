@@ -233,6 +233,35 @@ const GeneratorFixture = Object.freeze({
       styleNotes: 'Focus on salvage laws and sea monsters.',
     }),
   }),
+  SecretPremiseSuite: Object.freeze({
+    EmptyString: '',
+    WhitespaceOnly: '   \n\t  ',
+    NonStringNumber: 42,
+    PublicPremiseGuide: '<premise>Public world setting, shared institutions, and open starting situation visible to cast characters (exclude private player/GM secrets)</premise>',
+    SecretPremiseGuide: '<secret_premise>Optional hidden GM/player secrets, private motivations, secret tips, or unrevealed plot truths that NPCs do not know yet; leave blank if none</secret_premise>',
+    MultilineSecret: 'Vault Four hides the sunken royal mint.\nThe guild master is actually a merfolk spy.',
+    PaddedSecret: '  The guild master is actually a merfolk spy.\nLine two.  ',
+    TrimmedSecret: 'The guild master is actually a merfolk spy.\nLine two.',
+    SecretPremiseXml: [
+      '<title>Sunken Clockwork</title>',
+      '<premise>Below the brass dikes, salvagers dredge star-iron from drowned districts.</premise>',
+      '<secret_premise>Vault Four hides the sunken royal mint.\nThe guild master is actually a merfolk spy.</secret_premise>',
+      '<style_notes>Atmospheric maritime noir with tense negotiation.</style_notes>',
+      '<hook>A sealed vault rises during an unusually low tide.</hook>',
+    ].join(CampaignGeneratorService.Settings.Newline),
+    Prefix: CampaignGeneratorService.Settings.SecretPremisePrefix,
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    Six: 6,
+    Seven: 7,
+    Eight: 8,
+    Nine: 9,
+    Ten: 10,
+  }),
 });
 
 /**
@@ -877,5 +906,156 @@ describe('CampaignGeneratorService', () => {
     });
     assert.equal(mockCalls.length, GeneratorFixture.One);
     assert.equal(mockCalls[GeneratorFixture.Zero].model, perSuite.GlobalModel);
+  });
+
+  it('parses multiline secretPremise, defaults omitted tag to empty string, and isolates secretPremise across all 7 methods', async () => {
+    const secretSuite = GeneratorFixture.SecretPremiseSuite;
+    const { store, calls, service } = createHarness([
+      secretSuite.SecretPremiseXml,
+      GeneratorFixture.ScenarioXml,
+      GeneratorFixture.PlayerXml,
+      GeneratorFixture.OpeningXml,
+      GeneratorFixture.CharacterXml,
+      GeneratorFixture.FieldXml,
+      GeneratorFixture.EncounterConfigXml,
+      GeneratorFixture.GlossaryXml,
+      GeneratorFixture.RolledNpcsXml,
+      GeneratorFixture.PlayerXml,
+      GeneratorFixture.PlayerXml,
+      GeneratorFixture.OpeningXml,
+      GeneratorFixture.OpeningXml,
+    ]);
+
+    const withSecret = await service.generateScenario({
+      campaignType: CampaignType.Ensemble,
+      plotIdea: GeneratorFixture.PlotIdea,
+      hooksCount: GeneratorFixture.One,
+    });
+    assert.equal(withSecret.secretPremise, secretSuite.MultilineSecret);
+
+    const scenarioSystemPrompt = calls[secretSuite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    assert.equal(scenarioSystemPrompt.includes(secretSuite.PublicPremiseGuide), true);
+    assert.equal(scenarioSystemPrompt.includes(secretSuite.SecretPremiseGuide), true);
+
+    const withoutSecret = await service.generateScenario({
+      campaignType: CampaignType.Ensemble,
+      plotIdea: GeneratorFixture.PlotIdea,
+      hooksCount: GeneratorFixture.Three,
+    });
+    assert.equal(withoutSecret.secretPremise, secretSuite.EmptyString);
+
+    const secretScenario = Object.freeze({
+      title: GeneratorFixture.TitleExpected,
+      premise: GeneratorFixture.PremiseExpected,
+      secretPremise: secretSuite.PaddedSecret,
+    });
+    const secretPlayer = await service.generatePlayer({ scenario: secretScenario });
+    const playerUserPrompt = calls[secretSuite.Two].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(playerUserPrompt.includes(secretSuite.Prefix), true);
+    assert.equal(playerUserPrompt.includes(secretSuite.TrimmedSecret), true);
+
+    await service.generateOpening({
+      campaignType: CampaignType.Solo,
+      scenario: secretScenario,
+      player: secretPlayer,
+    });
+    const openingUserPrompt = calls[secretSuite.Three].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(openingUserPrompt.includes(secretSuite.Prefix), true);
+    assert.equal(openingUserPrompt.includes(secretSuite.TrimmedSecret), true);
+
+    const generatedCharacter = await service.generateCharacter({
+      scenario: secretScenario,
+      player: secretPlayer,
+      existingCast: [],
+    });
+    await service.regenerateCharacterField({
+      scenario: secretScenario,
+      player: secretPlayer,
+      characterDraft: generatedCharacter,
+      fieldName: GeneratorFixture.FieldHair,
+    });
+    await service.generateEncounterConfig({
+      scenario: secretScenario,
+      player: secretPlayer,
+      regionPrompt: GeneratorFixture.RegionPrompt,
+    });
+    await service.generateGlossary({
+      scenario: secretScenario,
+      player: secretPlayer,
+    });
+    const persistedSecretCampaign = store.createCampaign({
+      campaignType: CampaignType.Solo,
+      title: GeneratorFixture.TitleExpected,
+      premise: GeneratorFixture.PremiseExpected,
+      secretPremise: secretSuite.TrimmedSecret,
+      encounterConfig: EncounterConfig.fromObject({}).toObject(),
+    });
+    await service.generateEncounterNpcs({
+      campaign: persistedSecretCampaign,
+      activeNpcs: [],
+    });
+
+    for (const isolatedIndex of [
+      secretSuite.Four,
+      secretSuite.Five,
+      secretSuite.Six,
+      secretSuite.Seven,
+      secretSuite.Eight,
+    ]) {
+      const isolatedUserPrompt = calls[isolatedIndex].payload.messages.find(
+        (msg) => msg.role === GeneratorFixture.RoleUser,
+      ).content;
+      assert.equal(isolatedUserPrompt.includes(secretSuite.Prefix), false);
+      assert.equal(isolatedUserPrompt.includes(secretSuite.TrimmedSecret), false);
+    }
+
+    await service.generatePlayer({
+      scenario: {
+        title: GeneratorFixture.TitleExpected,
+        premise: GeneratorFixture.PremiseExpected,
+        secretPremise: secretSuite.WhitespaceOnly,
+      },
+    });
+    await service.generatePlayer({
+      scenario: {
+        title: GeneratorFixture.TitleExpected,
+        premise: GeneratorFixture.PremiseExpected,
+        secretPremise: secretSuite.NonStringNumber,
+      },
+    });
+    await service.generateOpening({
+      campaignType: CampaignType.Ensemble,
+      scenario: {
+        title: GeneratorFixture.TitleExpected,
+        premise: GeneratorFixture.PremiseExpected,
+        secretPremise: secretSuite.WhitespaceOnly,
+      },
+    });
+    await service.generateOpening({
+      campaignType: CampaignType.Ensemble,
+      scenario: {
+        title: GeneratorFixture.TitleExpected,
+        premise: GeneratorFixture.PremiseExpected,
+        secretPremise: secretSuite.NonStringNumber,
+      },
+    });
+
+    for (const blankIndex of [
+      secretSuite.Nine,
+      secretSuite.Ten,
+      secretSuite.Ten + secretSuite.One,
+      secretSuite.Ten + secretSuite.Two,
+    ]) {
+      const blankUserPrompt = calls[blankIndex].payload.messages.find(
+        (msg) => msg.role === GeneratorFixture.RoleUser,
+      ).content;
+      assert.equal(blankUserPrompt.includes(secretSuite.Prefix), false);
+    }
   });
 });

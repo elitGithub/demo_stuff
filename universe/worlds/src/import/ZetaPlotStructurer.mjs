@@ -52,6 +52,7 @@ export class ZetaPlotStructurer {
     CastRoleLabel: 'Cast character',
     Tag: Object.freeze({
       Premise: 'premise',
+      SecretPremise: 'secret_premise',
       StyleNotes: 'style_notes',
       Scene: 'scene',
       GlossaryEntry: 'glossary_entry',
@@ -109,7 +110,8 @@ export class ZetaPlotStructurer {
       PlotSystemHeader: 'You are structuring a Zeta roleplay plot into clean campaign setup XML tags.',
       DoubleQuoteInstruction: 'Always use double quotes on every XML tag attribute (never single quotes).',
       PlotSystemTags: Object.freeze([
-        '<premise>Structured world premise, hook, and active story notes without inventing or dropping facts.</premise>',
+        '<premise>Public world setting, shared institutions/rules of the world, and open starting situation visible to cast characters (exclude private player/GM secrets).</premise>',
+        '<secret_premise>Private player/GM secrets, hidden backstory, secret tips, or plot twists that NPCs and cast members do not know at the start; leave blank if none.</secret_premise>',
         '<style_notes>Tone, genre, prose style, or pacing notes if stated; leave blank if none.</style_notes>',
         '<scene location="Opening location" time="TimeOfDay" type="public|private" present="slug1, slug2"/>',
         '<glossary_entry term="Term" aliases="alias1, alias2" always="yes|no">Concise factual definition.</glossary_entry>',
@@ -581,6 +583,7 @@ export class ZetaPlotStructurer {
       campaignType,
       title: parsedPlot.title.trim(),
       premise: parsedPlot.deterministicPremise,
+      secretPremise: settings.EmptyString,
       styleNotes: settings.EmptyString,
       sceneState,
     };
@@ -676,6 +679,7 @@ export class ZetaPlotStructurer {
     const warnings = [];
     const basePayload = baseline.wizardPayload;
     let premise = basePayload.premise;
+    let secretPremise = basePayload.secretPremise;
     let styleNotes = basePayload.styleNotes;
     let sceneLocation = basePayload.sceneState.location;
     let sceneTimeLabel = basePayload.sceneState.timeLabel;
@@ -748,6 +752,7 @@ export class ZetaPlotStructurer {
         premise = parsedPremise;
       }
 
+      secretPremise = ZetaPlotStructurer.#readFirstTagBody(plotRawReply, settings.Tag.SecretPremise);
       styleNotes = ZetaPlotStructurer.#readFirstTagBody(plotRawReply, settings.Tag.StyleNotes);
 
       const sceneTags = TagReader.read(plotRawReply, settings.Tag.Scene);
@@ -919,6 +924,7 @@ export class ZetaPlotStructurer {
       campaignType,
       title: basePayload.title,
       premise,
+      secretPremise,
       styleNotes,
       sceneState: structuredSceneState,
     };

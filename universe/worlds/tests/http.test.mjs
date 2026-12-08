@@ -9375,6 +9375,7 @@ const GeneratorHttp = Object.freeze({
   }),
   Xml: Object.freeze({
     Scenario: '<title>Ash Harbor</title><premise>Smugglers rule the docks.</premise><style_notes>Gritty noir.</style_notes><hook>A missing barge returns.</hook>',
+    ScenarioWithSecret: '<title>Ash Harbor</title><premise>Smugglers rule the docks.</premise><secret_premise>The harbor master owns the smuggling fleet.\nLine two secret.</secret_premise><style_notes>Gritty noir.</style_notes><hook>A missing barge returns.</hook>',
     Player: '<name>Corin</name><slug>corin</slug><aliases>Runner</aliases><hair>Black</hair>',
     Character: '<name>Vespera</name><slug>vespera</slug><age>31</age><lorebook kind="want">Find the logbook.</lorebook>',
     Field: '<value>Braided silver</value>',
@@ -9397,6 +9398,7 @@ const GeneratorHttp = Object.freeze({
     BadRolledSlotsStringPayload: Object.freeze({ rolledSlots: 'bad' }),
     BadRolledSlotsNullItemPayload: Object.freeze({ rolledSlots: Object.freeze([null]) }),
     ScenarioTitle: 'Ash Harbor',
+    ScenarioSecretPremise: 'The harbor master owns the smuggling fleet.\nLine two secret.',
     PlayerName: 'Corin',
     CharacterName: 'Vespera',
     GlossaryTerm: 'Tide Watch',
@@ -9741,6 +9743,34 @@ describe('Generator HTTP API and WorldsApi client', () => {
       {},
     );
     assert.equal(throttledRes.status, GeneratorHttp.Status.TooManyRequests);
+  });
+
+  it('returns multiline secretPremise when present and empty string when omitted on POST /api/generator/scenario', async () => {
+    const context = await startGeneratorServer({
+      clientHandlers: [
+        { text: GeneratorHttp.Xml.ScenarioWithSecret },
+        { text: GeneratorHttp.Xml.Scenario },
+      ],
+    });
+    const scenarioPath = `${GeneratorHttp.Path.GeneratorBase}${GeneratorHttp.Path.Slash}${GeneratorHttp.Path.Scenario}`;
+
+    const withSecretRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      scenarioPath,
+      { plotIdea: GeneratorHttp.Values.PlotIdea },
+    );
+    assert.equal(withSecretRes.status, GeneratorHttp.Status.Ok);
+    assert.equal(withSecretRes.json.secretPremise, GeneratorHttp.Values.ScenarioSecretPremise);
+
+    const withoutSecretRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      scenarioPath,
+      { plotIdea: GeneratorHttp.Values.PlotIdea },
+    );
+    assert.equal(withoutSecretRes.status, GeneratorHttp.Status.Ok);
+    assert.equal(withoutSecretRes.json.secretPremise, GeneratorHttp.Values.EmptyText);
   });
 });
 

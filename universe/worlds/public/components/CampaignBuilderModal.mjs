@@ -32,6 +32,52 @@ export class CampaignBuilderModal {
     Object.freeze({ value: 'ensemble', label: 'Ensemble' }),
   ]);
 
+  static #ReplyLength = Object.freeze({
+    Compact: 'compact',
+    Standard: 'standard',
+    Detailed: 'detailed',
+    Novelistic: 'novelistic',
+  });
+
+  static #ReplyLengthOptions = Object.freeze([
+    Object.freeze({ value: CampaignBuilderModal.#ReplyLength.Compact, label: 'Compact' }),
+    Object.freeze({ value: CampaignBuilderModal.#ReplyLength.Standard, label: 'Standard' }),
+    Object.freeze({ value: CampaignBuilderModal.#ReplyLength.Detailed, label: 'Detailed' }),
+    Object.freeze({ value: CampaignBuilderModal.#ReplyLength.Novelistic, label: 'Novelistic' }),
+  ]);
+
+  static #ReplyLengthSet = Object.freeze(
+    new Set(CampaignBuilderModal.#ReplyLengthOptions.map((optionDef) => optionDef.value)),
+  );
+
+  static #ProsePov = Object.freeze({
+    ThirdPerson: 'third_person',
+    SecondPerson: 'second_person',
+  });
+
+  static #ProsePovOptions = Object.freeze([
+    Object.freeze({ value: CampaignBuilderModal.#ProsePov.ThirdPerson, label: 'Third person' }),
+    Object.freeze({ value: CampaignBuilderModal.#ProsePov.SecondPerson, label: 'Second person' }),
+  ]);
+
+  static #ProsePovSet = Object.freeze(
+    new Set(CampaignBuilderModal.#ProsePovOptions.map((optionDef) => optionDef.value)),
+  );
+
+  static #ProseTense = Object.freeze({
+    Past: 'past',
+    Present: 'present',
+  });
+
+  static #ProseTenseOptions = Object.freeze([
+    Object.freeze({ value: CampaignBuilderModal.#ProseTense.Past, label: 'Past' }),
+    Object.freeze({ value: CampaignBuilderModal.#ProseTense.Present, label: 'Present' }),
+  ]);
+
+  static #ProseTenseSet = Object.freeze(
+    new Set(CampaignBuilderModal.#ProseTenseOptions.map((optionDef) => optionDef.value)),
+  );
+
   static #Step = Object.freeze({
     Scenario: 1,
     Player: 2,
@@ -184,6 +230,7 @@ export class CampaignBuilderModal {
     DefaultWeight: 10,
     MaxLabelLength: 80,
     MaxForcedRelationLength: 200,
+    MaxProseSampleLength: 2000,
     MaxRegionNotesLength: 1000,
     MaxGlossaryTermLength: 120,
     MaxGlossaryAliases: 20,
@@ -205,6 +252,7 @@ export class CampaignBuilderModal {
     Slug: /^[a-z0-9][a-z0-9_-]{0,47}$/,
     ForbiddenText: /[\p{Cc}<>]/u,
     SingleLineForbidden: /[\p{Cc}\p{Zl}\p{Zp}<>]/u,
+    ProseSampleForbidden: /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/,
     NameChar: /[\p{L}\p{N}]/u,
     LineBreak: /\r?\n/,
     SpeakerMarkerLine: /^[ \t]*@([^:\r\n]*):(.*)$/,
@@ -315,6 +363,10 @@ export class CampaignBuilderModal {
     ScenarioPremiseInput: 'builder-scenario-premise',
     ScenarioSecretPremiseInput: 'builder-scenario-secret-premise',
     ScenarioStyleInput: 'builder-scenario-style',
+    ScenarioReplyLengthSelect: 'builder-scenario-reply-length',
+    ScenarioProsePovSelect: 'builder-scenario-prose-pov',
+    ScenarioProseTenseSelect: 'builder-scenario-prose-tense',
+    ScenarioProseSampleInput: 'builder-scenario-prose-sample',
     HookInputPrefix: 'builder-hook-input-',
     HookRemovePrefix: 'builder-hook-remove-',
     AddHookBtn: 'builder-add-hook-btn',
@@ -521,6 +573,11 @@ export class CampaignBuilderModal {
     SecretPremisePlaceholder: 'Private player setup, hidden backstory, or GM secrets NPCs do not know yet',
     StyleNotesLabel: 'Style notes',
     StyleNotesPlaceholder: 'Tone, prose pacing, and style instructions',
+    ReplyLengthLabel: 'Reply length',
+    ProsePovLabel: 'POV',
+    ProseTenseLabel: 'Tense',
+    ProseSampleLabel: 'Prose sample (optional)',
+    ProseSamplePlaceholder: 'Optional 1–2 paragraph example of the narrative style and cadence you want the Narrator to match',
     HooksLabel: 'Story hooks',
     HookPlaceholder: 'Story hook',
     AddHook: 'Add hook',
@@ -655,6 +712,8 @@ export class CampaignBuilderModal {
     PlotIdeaRequired: 'Plot idea is required to generate a scenario.',
     HooksCountInvalid: `Hooks count must be an integer between ${CampaignBuilderModal.#Defaults.MinHooks} and ${CampaignBuilderModal.#Defaults.MaxHooks}.`,
     TitleRequired: 'Title is required.',
+    ProseSampleLength: `Prose sample must be at most ${CampaignBuilderModal.#Defaults.MaxProseSampleLength} characters.`,
+    ProseSampleChars: 'Prose sample must not contain NUL or control characters.',
     NameRequired: 'Character name is required.',
     NameTooLong: `Character name must be at most ${CampaignBuilderModal.#Defaults.MaxNameLength} characters.`,
     NameReserved: 'Character name "Narrator" is reserved.',
@@ -852,6 +911,10 @@ export class CampaignBuilderModal {
         premise: CampaignBuilderModal.#Empty,
         secretPremise: CampaignBuilderModal.#Empty,
         styleNotes: CampaignBuilderModal.#Empty,
+        replyLength: CampaignBuilderModal.#ReplyLength.Detailed,
+        prosePov: CampaignBuilderModal.#ProsePov.ThirdPerson,
+        proseTense: CampaignBuilderModal.#ProseTense.Past,
+        proseSample: CampaignBuilderModal.#Empty,
         hooks: [],
         generated: false,
       },
@@ -1213,10 +1276,24 @@ export class CampaignBuilderModal {
   }
 
   /**
-   * @param {{includeSecretPremise?: boolean}} [options]
-   * @returns {{title: string, premise: string, secretPremise?: string, styleNotes: string, hooks: Array<string>}}
+   * @param {string} value
+   * @returns {{ok: boolean, error: string}}
    */
-  #buildScenarioContext({ includeSecretPremise = false } = {}) {
+  static #validateProseSample(value) {
+    if (CampaignBuilderModal.#Patterns.ProseSampleForbidden.test(value)) {
+      return { ok: false, error: CampaignBuilderModal.#Errors.ProseSampleChars };
+    }
+    if (Array.from(value).length > CampaignBuilderModal.#Defaults.MaxProseSampleLength) {
+      return { ok: false, error: CampaignBuilderModal.#Errors.ProseSampleLength };
+    }
+    return { ok: true, error: CampaignBuilderModal.#Empty };
+  }
+
+  /**
+   * @param {{includeSecretPremise?: boolean, includeProseSettings?: boolean}} [options]
+   * @returns {{title: string, premise: string, secretPremise?: string, styleNotes: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, hooks: Array<string>}}
+   */
+  #buildScenarioContext({ includeSecretPremise = false, includeProseSettings = false } = {}) {
     const scenario = this.#state.scenario;
     const context = {
       title: scenario.title.trim(),
@@ -1226,6 +1303,12 @@ export class CampaignBuilderModal {
     };
     if (includeSecretPremise === true) {
       context.secretPremise = scenario.secretPremise;
+    }
+    if (includeProseSettings === true) {
+      context.replyLength = scenario.replyLength;
+      context.prosePov = scenario.prosePov;
+      context.proseTense = scenario.proseTense;
+      context.proseSample = scenario.proseSample;
     }
     return context;
   }
@@ -1603,7 +1686,7 @@ export class CampaignBuilderModal {
   }
 
   /**
-   * @param {{id: string, value: string, disabled: boolean, placeholder?: string, required?: boolean, type?: string, min?: string, max?: string, step?: string, rows?: number, multiline?: boolean, onInput: (value: string) => void}} options
+   * @param {{id: string, value: string, disabled: boolean, placeholder?: string, required?: boolean, type?: string, min?: string, max?: string, step?: string, rows?: number, maxLength?: number | null, multiline?: boolean, onInput: (value: string) => void}} options
    * @returns {HTMLInputElement | HTMLTextAreaElement}
    */
   #createTextControl({
@@ -1617,6 +1700,7 @@ export class CampaignBuilderModal {
     max = CampaignBuilderModal.#Empty,
     step = CampaignBuilderModal.#Empty,
     rows = CampaignBuilderModal.#Defaults.CompactRows,
+    maxLength = null,
     multiline = false,
     onInput,
   }) {
@@ -1629,6 +1713,9 @@ export class CampaignBuilderModal {
     control.disabled = disabled;
     if (placeholder.length > 0) {
       control.placeholder = placeholder;
+    }
+    if (typeof maxLength === 'number' && maxLength > CampaignBuilderModal.#Defaults.Zero) {
+      control.maxLength = maxLength;
     }
     if (required) {
       control.required = true;
@@ -2075,6 +2162,18 @@ export class CampaignBuilderModal {
                 premise: typeof draft.scenario.premise === 'string' ? draft.scenario.premise : CampaignBuilderModal.#Empty,
                 secretPremise: typeof draft.scenario.secretPremise === 'string' ? draft.scenario.secretPremise : CampaignBuilderModal.#Empty,
                 styleNotes: typeof draft.scenario.styleNotes === 'string' ? draft.scenario.styleNotes : CampaignBuilderModal.#Empty,
+                replyLength: CampaignBuilderModal.#ReplyLengthSet.has(draft.scenario.replyLength)
+                  ? draft.scenario.replyLength
+                  : CampaignBuilderModal.#ReplyLength.Detailed,
+                prosePov: CampaignBuilderModal.#ProsePovSet.has(draft.scenario.prosePov)
+                  ? draft.scenario.prosePov
+                  : CampaignBuilderModal.#ProsePov.ThirdPerson,
+                proseTense: CampaignBuilderModal.#ProseTenseSet.has(draft.scenario.proseTense)
+                  ? draft.scenario.proseTense
+                  : CampaignBuilderModal.#ProseTense.Past,
+                proseSample: typeof draft.scenario.proseSample === 'string'
+                  ? draft.scenario.proseSample
+                  : CampaignBuilderModal.#Empty,
                 hooks: Array.isArray(draft.scenario.hooks)
                   ? draft.scenario.hooks.filter((hookItem) => typeof hookItem === 'string')
                   : [],
@@ -2454,6 +2553,82 @@ export class CampaignBuilderModal {
       });
       section.append(this.#createField(CampaignBuilderModal.#Text.StyleNotesLabel, styleInput));
 
+      const proseGrid = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Div);
+      proseGrid.className = CampaignBuilderModal.#Css.GridTwo;
+      proseGrid.append(
+        this.#createField(
+          CampaignBuilderModal.#Text.ReplyLengthLabel,
+          this.#createSelect({
+            id: CampaignBuilderModal.#Ids.ScenarioReplyLengthSelect,
+            value: state.scenario.replyLength,
+            options: CampaignBuilderModal.#ReplyLengthOptions,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.scenario.replyLength = nextValue;
+              this.#saveDraft();
+            },
+          }),
+        ),
+        this.#createField(
+          CampaignBuilderModal.#Text.ProsePovLabel,
+          this.#createSelect({
+            id: CampaignBuilderModal.#Ids.ScenarioProsePovSelect,
+            value: state.scenario.prosePov,
+            options: CampaignBuilderModal.#ProsePovOptions,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.scenario.prosePov = nextValue;
+              this.#saveDraft();
+            },
+          }),
+        ),
+        this.#createField(
+          CampaignBuilderModal.#Text.ProseTenseLabel,
+          this.#createSelect({
+            id: CampaignBuilderModal.#Ids.ScenarioProseTenseSelect,
+            value: state.scenario.proseTense,
+            options: CampaignBuilderModal.#ProseTenseOptions,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.scenario.proseTense = nextValue;
+              this.#saveDraft();
+            },
+          }),
+        ),
+      );
+      section.append(proseGrid);
+
+      const proseSampleInput = this.#createTextControl({
+        id: CampaignBuilderModal.#Ids.ScenarioProseSampleInput,
+        value: state.scenario.proseSample,
+        disabled: isBusy,
+        multiline: true,
+        rows: CampaignBuilderModal.#Defaults.TextareaRows,
+        maxLength: CampaignBuilderModal.#Defaults.MaxProseSampleLength,
+        placeholder: CampaignBuilderModal.#Text.ProseSamplePlaceholder,
+        /**
+         * @param {string} nextValue
+         * @returns {void}
+         */
+        onInput: (nextValue) => {
+          state.scenario.proseSample = nextValue;
+          this.#saveDraft();
+        },
+      });
+      section.append(this.#createField(CampaignBuilderModal.#Text.ProseSampleLabel, proseSampleInput));
+
       const hooksGroup = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Div);
       hooksGroup.className = CampaignBuilderModal.#Css.FieldGroup;
       const hooksLabel = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Span);
@@ -2516,6 +2691,12 @@ export class CampaignBuilderModal {
               if (state.scenario.title.trim().length === 0) {
                 state.errorMessage = CampaignBuilderModal.#Errors.TitleRequired;
                 this.#keepRender(CampaignBuilderModal.#Ids.ScenarioTitleInput);
+                return;
+              }
+              const proseSampleCheck = CampaignBuilderModal.#validateProseSample(state.scenario.proseSample);
+              if (!proseSampleCheck.ok) {
+                state.errorMessage = proseSampleCheck.error;
+                this.#keepRender(CampaignBuilderModal.#Ids.ScenarioProseSampleInput);
                 return;
               }
               this.#goToStep(CampaignBuilderModal.#Step.Player, CampaignBuilderModal.#Ids.PlayerNameHintInput);
@@ -4158,7 +4339,7 @@ export class CampaignBuilderModal {
         const configCheck = this.#validateAndBuildEncounterConfig();
         return {
           campaignType: state.campaignType,
-          scenario: this.#buildScenarioContext({ includeSecretPremise: true }),
+          scenario: this.#buildScenarioContext({ includeSecretPremise: true, includeProseSettings: true }),
           player: this.#buildPlayerContext(),
           cast: this.#buildCastContext(),
           encounterConfig: configCheck.ok ? configCheck.config : null,
@@ -4181,6 +4362,12 @@ export class CampaignBuilderModal {
               busy: state.busyAction === CampaignBuilderModal.#Action.Opening,
               busyLabel: CampaignBuilderModal.#Text.Generating,
               onClick: async () => {
+                const proseSampleCheck = CampaignBuilderModal.#validateProseSample(state.scenario.proseSample);
+                if (!proseSampleCheck.ok) {
+                  state.errorMessage = proseSampleCheck.error;
+                  this.#keepRender();
+                  return;
+                }
                 await this.#runAsyncTask(
                   CampaignBuilderModal.#Action.Opening,
                   async (version) => {
@@ -4263,6 +4450,12 @@ export class CampaignBuilderModal {
             busy: state.busyAction === CampaignBuilderModal.#Action.Assisted,
             busyLabel: CampaignBuilderModal.#Text.Generating,
             onClick: async () => {
+              const proseSampleCheck = CampaignBuilderModal.#validateProseSample(state.scenario.proseSample);
+              if (!proseSampleCheck.ok) {
+                state.errorMessage = proseSampleCheck.error;
+                this.#keepRender();
+                return;
+              }
               await this.#runAsyncTask(
                 CampaignBuilderModal.#Action.Assisted,
                 async (version) => {
@@ -4406,6 +4599,12 @@ export class CampaignBuilderModal {
                 this.#keepRender();
                 return;
               }
+              const proseSampleCheck = CampaignBuilderModal.#validateProseSample(state.scenario.proseSample);
+              if (!proseSampleCheck.ok) {
+                state.errorMessage = proseSampleCheck.error;
+                this.#keepRender();
+                return;
+              }
 
               const dayText = state.opening.day.trim();
               const dayNum = Number.parseInt(dayText, CampaignBuilderModal.#DecimalRadix);
@@ -4501,6 +4700,10 @@ export class CampaignBuilderModal {
                 premise: state.scenario.premise,
                 secretPremise: state.scenario.secretPremise,
                 styleNotes: state.scenario.styleNotes,
+                replyLength: state.scenario.replyLength,
+                prosePov: state.scenario.prosePov,
+                proseTense: state.scenario.proseTense,
+                proseSample: state.scenario.proseSample,
                 encounterConfig: configCheck.config,
                 encounterPublicOdds: state.publicOdds,
                 encounterPrivateOdds: state.privateOdds,

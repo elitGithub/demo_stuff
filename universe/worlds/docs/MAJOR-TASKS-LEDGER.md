@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-08 (RP Tuning Wave 4 Tasks 1–3)
+Last updated: 2026-12-08 (RP Tuning Wave 4 complete)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -27,18 +27,11 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | RP Tuning Wave 3 (lean positive rules, unclamped `SceneStyle`, State & Intent Director without `length` clamp, tagless Narrator, native multi-turn `CharacterBrain` history + few-shot voice priming, Edit Campaign reset buttons, per-tab campaign pinning) | `docs/RP-TUNING-LEDGER.md` | Done (Task 6) | `f538c63` |
 | RP #4 Secret Isolation (`secretPremise` schema v6, hidden `CardFiling` `features`, `<glossary>` in `CharacterBrain`, Solo `<player>` privacy split, generator/Zeta importer/UI support) | `docs/superpowers/specs/2026-12-07-rp4-secret-isolation-design.md`, `docs/superpowers/plans/2026-12-07-rp4-secret-isolation.md` | Done (Tasks 1–4) | `2bd5fb1` |
 | Server & Sync Logging (`local/worlds.log` rotating structured log, `WORLDS_LOG_SERVER`, boot/shutdown/R2 sync/HTTP 5xx/SSE 5xx/fatal crash logging, secret redaction) | `docs/superpowers/specs/2026-12-08-server-logging-design.md`, `docs/superpowers/plans/2026-12-08-server-logging.md` | Done (Task 1) | `0cb8120` |
+| RP Tuning Wave 4 (`RP #16`: Reply Length / POV / Tense / optional Prose Sample, per-slot `frequencyPenalty`/`presencePenalty`/`reasoning` with `exclude: true`, `Narrator.stripStrayTagLines`, UI controls) | `docs/superpowers/specs/2026-12-08-rp-tuning-wave-4-design.md`, `docs/superpowers/plans/2026-12-08-rp-tuning-wave-4.md`, `docs/RP-TUNING-LEDGER.md` | Done (Tasks 1–4) | `1073220` + Task 4 |
 
 ---
 
 ## Upcoming Major Tasks
-
-### RP Tuning Wave 4 (`RP #16`)
-
-- **Reference:** `docs/superpowers/specs/2026-12-08-rp-tuning-wave-4-design.md`, `docs/superpowers/plans/2026-12-08-rp-tuning-wave-4.md`, `docs/RP-TUNING-LEDGER.md` (`#16` locked decisions W1–W4)
-- **Status:** In progress — Tasks 1–2 committed (`0cb8120` enums, schema v7, `SqliteStore` & `Router` prose fields; `875108a` per-slot `frequencyPenalty`, `presencePenalty` & `reasoning` end-to-end); Task 3 ready (engine prose controls, `ProseGuidance`, `proseSample`, `generateOpening` & stray tag strip); Task 4 (UI & full verification sweep) next.
-- **Goal:** Squeeze the maximum RP quality out of prompts and sampling (Reply Length / POV / Tense / optional Prose Sample overriding Story Drive Decision 9, OpenRouter reasoning suppression, gentle `frequencyPenalty` / `presencePenalty`, stray tag-only line strip per Narrator Dialogue Decision 8) before moving to world-state and major features.
-
----
 
 ### Story Drive — Stages 3–5 (World State, NPC Personalities & Hooks)
 

@@ -54,23 +54,87 @@ export class InspectorDrawer {
     { key: 'brainRound', label: 'Brain round model' },
   ]);
 
+  static #ReasoningValues = Object.freeze({
+    Default: 'default',
+    None: 'none',
+    Minimal: 'minimal',
+    Low: 'low',
+    Medium: 'medium',
+    High: 'high',
+  });
+
+  static #ReasoningOptions = Object.freeze([
+    Object.freeze({ value: InspectorDrawer.#ReasoningValues.Default, label: 'Provider default' }),
+    Object.freeze({ value: InspectorDrawer.#ReasoningValues.None, label: 'Off (none)' }),
+    Object.freeze({ value: InspectorDrawer.#ReasoningValues.Minimal, label: 'Minimal' }),
+    Object.freeze({ value: InspectorDrawer.#ReasoningValues.Low, label: 'Low' }),
+    Object.freeze({ value: InspectorDrawer.#ReasoningValues.Medium, label: 'Medium' }),
+    Object.freeze({ value: InspectorDrawer.#ReasoningValues.High, label: 'High' }),
+  ]);
+
+  static #ReasoningValueSet = Object.freeze(
+    new Set(InspectorDrawer.#ReasoningOptions.map((optionDef) => optionDef.value)),
+  );
+
   static #SamplingSlotDefaults = Object.freeze({
-    director: Object.freeze({ temperature: 0.3, minP: null }),
-    composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-    main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-    recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-    scribe: Object.freeze({ temperature: 0.2, minP: null }),
-    brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+    director: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: InspectorDrawer.#ReasoningValues.Minimal,
+    }),
+    composer: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: InspectorDrawer.#ReasoningValues.None,
+    }),
+    main: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: InspectorDrawer.#ReasoningValues.None,
+    }),
+    recurring: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: InspectorDrawer.#ReasoningValues.None,
+    }),
+    scribe: Object.freeze({
+      temperature: 0.2,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: InspectorDrawer.#ReasoningValues.Minimal,
+    }),
+    brainRound: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: InspectorDrawer.#ReasoningValues.Minimal,
+    }),
   });
 
   static #SamplingFields = Object.freeze({
     Temperature: 'temperature',
     MinP: 'minP',
+    FrequencyPenalty: 'frequencyPenalty',
+    PresencePenalty: 'presencePenalty',
+    Reasoning: 'reasoning',
   });
 
   static #SamplingInputIdPrefix = Object.freeze({
     Temperature: 'settings-temp-',
     MinP: 'settings-minp-',
+    FrequencyPenalty: 'settings-freqpen-',
+    PresencePenalty: 'settings-prespen-',
+    Reasoning: 'settings-reasoning-',
   });
 
   static #SamplingBounds = Object.freeze({
@@ -80,18 +144,68 @@ export class InspectorDrawer {
     MinPMin: 0,
     MinPMax: 1,
     MinPStep: '0.01',
+    MinPenalty: -2,
+    MaxPenalty: 2,
+    PenaltyStep: '0.05',
   });
 
   static #SamplingLabels = Object.freeze({
     Temperature: 'Temperature',
     MinP: 'Min P',
+    FrequencyPenalty: 'Freq. penalty',
+    PresencePenalty: 'Pres. penalty',
+    Reasoning: 'Reasoning',
     TemperaturePlaceholder: 'Blank = default',
     MinPPlaceholder: 'Blank = omit',
+    PenaltyPlaceholder: 'Blank = omit',
     GridClass: 'form-grid-two',
     NumberInputType: 'number',
     ControlClass: 'field-control',
     InputEvent: 'input',
+    SelectTag: 'select',
+    OptionTag: 'option',
+    ChangeEvent: 'change',
+    ReasoningInvalidSuffix: ' Reasoning must be a valid option.',
   });
+
+  static #NumericSamplingSpecs = Object.freeze([
+    Object.freeze({
+      field: InspectorDrawer.#SamplingFields.Temperature,
+      idPrefix: InspectorDrawer.#SamplingInputIdPrefix.Temperature,
+      label: InspectorDrawer.#SamplingLabels.Temperature,
+      min: InspectorDrawer.#SamplingBounds.MinTemperature,
+      max: InspectorDrawer.#SamplingBounds.MaxTemperature,
+      step: InspectorDrawer.#SamplingBounds.TemperatureStep,
+      placeholder: InspectorDrawer.#SamplingLabels.TemperaturePlaceholder,
+    }),
+    Object.freeze({
+      field: InspectorDrawer.#SamplingFields.MinP,
+      idPrefix: InspectorDrawer.#SamplingInputIdPrefix.MinP,
+      label: InspectorDrawer.#SamplingLabels.MinP,
+      min: InspectorDrawer.#SamplingBounds.MinPMin,
+      max: InspectorDrawer.#SamplingBounds.MinPMax,
+      step: InspectorDrawer.#SamplingBounds.MinPStep,
+      placeholder: InspectorDrawer.#SamplingLabels.MinPPlaceholder,
+    }),
+    Object.freeze({
+      field: InspectorDrawer.#SamplingFields.FrequencyPenalty,
+      idPrefix: InspectorDrawer.#SamplingInputIdPrefix.FrequencyPenalty,
+      label: InspectorDrawer.#SamplingLabels.FrequencyPenalty,
+      min: InspectorDrawer.#SamplingBounds.MinPenalty,
+      max: InspectorDrawer.#SamplingBounds.MaxPenalty,
+      step: InspectorDrawer.#SamplingBounds.PenaltyStep,
+      placeholder: InspectorDrawer.#SamplingLabels.PenaltyPlaceholder,
+    }),
+    Object.freeze({
+      field: InspectorDrawer.#SamplingFields.PresencePenalty,
+      idPrefix: InspectorDrawer.#SamplingInputIdPrefix.PresencePenalty,
+      label: InspectorDrawer.#SamplingLabels.PresencePenalty,
+      min: InspectorDrawer.#SamplingBounds.MinPenalty,
+      max: InspectorDrawer.#SamplingBounds.MaxPenalty,
+      step: InspectorDrawer.#SamplingBounds.PenaltyStep,
+      placeholder: InspectorDrawer.#SamplingLabels.PenaltyPlaceholder,
+    }),
+  ]);
 
   static #DecimalNumberPattern = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
 
@@ -3608,7 +3722,7 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {{targetForm: HTMLElement, catalogBar: HTMLElement, targetModels: Record<string, string>, targetSampling: Record<string, {temperature: string, minP: string}>, busy: boolean}} options
+   * @param {{targetForm: HTMLElement, catalogBar: HTMLElement, targetModels: Record<string, string>, targetSampling: Record<string, {temperature: string, minP: string, frequencyPenalty: string, presencePenalty: string, reasoning: string}>, busy: boolean}} options
    * @returns {void}
    */
   #renderModelAndSamplingFields({ targetForm, catalogBar, targetModels, targetSampling, busy }) {
@@ -3676,44 +3790,41 @@ export class InspectorDrawer {
       const samplingGrid = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
       samplingGrid.className = InspectorDrawer.#SamplingLabels.GridClass;
 
-      const tempInput = this.#buildSamplingInput({
-        id: `${InspectorDrawer.#SamplingInputIdPrefix.Temperature}${slot.key}`,
-        min: InspectorDrawer.#SamplingBounds.MinTemperature,
-        max: InspectorDrawer.#SamplingBounds.MaxTemperature,
-        step: InspectorDrawer.#SamplingBounds.TemperatureStep,
-        placeholder: InspectorDrawer.#SamplingLabels.TemperaturePlaceholder,
-        value: targetSampling[slot.key][InspectorDrawer.#SamplingFields.Temperature],
-        disabled: busy,
-        /**
-         * @param {string} nextValue
-         * @returns {void}
-         */
-        onInput: (nextValue) => {
-          targetSampling[slot.key][InspectorDrawer.#SamplingFields.Temperature] = nextValue;
-        },
-      });
+      for (const spec of InspectorDrawer.#NumericSamplingSpecs) {
+        const numericInput = this.#buildSamplingInput({
+          id: `${spec.idPrefix}${slot.key}`,
+          min: spec.min,
+          max: spec.max,
+          step: spec.step,
+          placeholder: spec.placeholder,
+          value: targetSampling[slot.key][spec.field],
+          disabled: busy,
+          /**
+           * @param {string} nextValue
+           * @returns {void}
+           */
+          onInput: (nextValue) => {
+            targetSampling[slot.key][spec.field] = nextValue;
+          },
+        });
+        samplingGrid.append(this.#buildField(spec.label, numericInput));
+      }
 
-      const minPInput = this.#buildSamplingInput({
-        id: `${InspectorDrawer.#SamplingInputIdPrefix.MinP}${slot.key}`,
-        min: InspectorDrawer.#SamplingBounds.MinPMin,
-        max: InspectorDrawer.#SamplingBounds.MinPMax,
-        step: InspectorDrawer.#SamplingBounds.MinPStep,
-        placeholder: InspectorDrawer.#SamplingLabels.MinPPlaceholder,
-        value: targetSampling[slot.key][InspectorDrawer.#SamplingFields.MinP],
-        disabled: busy,
-        /**
-         * @param {string} nextValue
-         * @returns {void}
-         */
-        onInput: (nextValue) => {
-          targetSampling[slot.key][InspectorDrawer.#SamplingFields.MinP] = nextValue;
-        },
+      const reasoningSelect = this.#documentRef.createElement(InspectorDrawer.#SamplingLabels.SelectTag);
+      reasoningSelect.id = `${InspectorDrawer.#SamplingInputIdPrefix.Reasoning}${slot.key}`;
+      reasoningSelect.className = InspectorDrawer.#SamplingLabels.ControlClass;
+      reasoningSelect.disabled = busy;
+      for (const optionDef of InspectorDrawer.#ReasoningOptions) {
+        const optionEl = this.#documentRef.createElement(InspectorDrawer.#SamplingLabels.OptionTag);
+        optionEl.value = optionDef.value;
+        optionEl.textContent = optionDef.label;
+        reasoningSelect.append(optionEl);
+      }
+      reasoningSelect.value = targetSampling[slot.key][InspectorDrawer.#SamplingFields.Reasoning];
+      reasoningSelect.addEventListener(InspectorDrawer.#SamplingLabels.ChangeEvent, () => {
+        targetSampling[slot.key][InspectorDrawer.#SamplingFields.Reasoning] = reasoningSelect.value;
       });
-
-      samplingGrid.append(
-        this.#buildField(InspectorDrawer.#SamplingLabels.Temperature, tempInput),
-        this.#buildField(InspectorDrawer.#SamplingLabels.MinP, minPInput),
-      );
+      samplingGrid.append(this.#buildField(InspectorDrawer.#SamplingLabels.Reasoning, reasoningSelect));
 
       slotGroup.append(this.#buildField(slot.label, slotInput), slotSelect, samplingGrid);
       targetForm.append(slotGroup);
@@ -3733,37 +3844,37 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {Record<string, {temperature: string, minP: string}>} samplingDraft
-   * @returns {{ok: boolean, sampling: Record<string, {temperature: number | null, minP: number | null}>, error: string}}
+   * @param {Record<string, {temperature: string, minP: string, frequencyPenalty: string, presencePenalty: string, reasoning: string}>} samplingDraft
+   * @returns {{ok: boolean, sampling: Record<string, {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>, error: string}}
    */
   #parseSamplingDraft(samplingDraft) {
     const sampling = {};
     for (const slot of InspectorDrawer.#ModelSlots) {
       const slotDraft = samplingDraft[slot.key];
-      const tempResult = InspectorDrawer.#parseSamplingInput(
-        slotDraft[InspectorDrawer.#SamplingFields.Temperature],
-        slot.label,
-        InspectorDrawer.#SamplingLabels.Temperature,
-        InspectorDrawer.#SamplingBounds.MinTemperature,
-        InspectorDrawer.#SamplingBounds.MaxTemperature,
-      );
-      if (!tempResult.ok) {
-        return { ok: false, sampling: {}, error: tempResult.error };
+      const slotSampling = {};
+      for (const spec of InspectorDrawer.#NumericSamplingSpecs) {
+        const parsed = InspectorDrawer.#parseSamplingInput(
+          slotDraft[spec.field],
+          slot.label,
+          spec.label,
+          spec.min,
+          spec.max,
+        );
+        if (!parsed.ok) {
+          return { ok: false, sampling: {}, error: parsed.error };
+        }
+        slotSampling[spec.field] = parsed.value;
       }
-      const minPResult = InspectorDrawer.#parseSamplingInput(
-        slotDraft[InspectorDrawer.#SamplingFields.MinP],
-        slot.label,
-        InspectorDrawer.#SamplingLabels.MinP,
-        InspectorDrawer.#SamplingBounds.MinPMin,
-        InspectorDrawer.#SamplingBounds.MinPMax,
-      );
-      if (!minPResult.ok) {
-        return { ok: false, sampling: {}, error: minPResult.error };
+      const rawReasoning = slotDraft[InspectorDrawer.#SamplingFields.Reasoning];
+      if (typeof rawReasoning !== 'string' || !InspectorDrawer.#ReasoningValueSet.has(rawReasoning)) {
+        return {
+          ok: false,
+          sampling: {},
+          error: `${slot.label}${InspectorDrawer.#SamplingLabels.ReasoningInvalidSuffix}`,
+        };
       }
-      sampling[slot.key] = {
-        [InspectorDrawer.#SamplingFields.Temperature]: tempResult.value,
-        [InspectorDrawer.#SamplingFields.MinP]: minPResult.value,
-      };
+      slotSampling[InspectorDrawer.#SamplingFields.Reasoning] = rawReasoning;
+      sampling[slot.key] = slotSampling;
     }
     return { ok: true, sampling, error: InspectorDrawer.#EmptyText };
   }
@@ -3864,9 +3975,9 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {Record<string, {temperature?: unknown, minP?: unknown}> | null | undefined} rawSampling
-   * @param {Record<string, {temperature?: unknown, minP?: unknown}> | null | undefined} [fallbackSampling]
-   * @returns {Record<string, {temperature: string, minP: string}>}
+   * @param {Record<string, {temperature?: unknown, minP?: unknown, frequencyPenalty?: unknown, presencePenalty?: unknown, reasoning?: unknown}> | null | undefined} rawSampling
+   * @param {Record<string, {temperature?: unknown, minP?: unknown, frequencyPenalty?: unknown, presencePenalty?: unknown, reasoning?: unknown}> | null | undefined} [fallbackSampling]
+   * @returns {Record<string, {temperature: string, minP: string, frequencyPenalty: string, presencePenalty: string, reasoning: string}>}
    */
   static #buildSamplingDraft(rawSampling = null, fallbackSampling = null) {
     const result = {};
@@ -3874,24 +3985,30 @@ export class InspectorDrawer {
       const slotDefaults = InspectorDrawer.#SamplingSlotDefaults[slot.key];
       const rawSlot = rawSampling !== null && typeof rawSampling === 'object' ? rawSampling[slot.key] : null;
       const fallbackSlot = fallbackSampling !== null && typeof fallbackSampling === 'object' ? fallbackSampling[slot.key] : null;
-      const tempValue = rawSlot !== null && typeof rawSlot === 'object' && rawSlot[InspectorDrawer.#SamplingFields.Temperature] !== undefined
-        ? rawSlot[InspectorDrawer.#SamplingFields.Temperature]
-        : fallbackSlot !== null && typeof fallbackSlot === 'object' && fallbackSlot[InspectorDrawer.#SamplingFields.Temperature] !== undefined
-          ? fallbackSlot[InspectorDrawer.#SamplingFields.Temperature]
-          : slotDefaults.temperature;
-      const minPValue = rawSlot !== null && typeof rawSlot === 'object' && rawSlot[InspectorDrawer.#SamplingFields.MinP] !== undefined
-        ? rawSlot[InspectorDrawer.#SamplingFields.MinP]
-        : fallbackSlot !== null && typeof fallbackSlot === 'object' && fallbackSlot[InspectorDrawer.#SamplingFields.MinP] !== undefined
-          ? fallbackSlot[InspectorDrawer.#SamplingFields.MinP]
-          : slotDefaults.minP;
-      result[slot.key] = {
-        [InspectorDrawer.#SamplingFields.Temperature]: typeof tempValue === 'number' && Number.isFinite(tempValue)
-          ? String(tempValue)
-          : InspectorDrawer.#EmptyText,
-        [InspectorDrawer.#SamplingFields.MinP]: typeof minPValue === 'number' && Number.isFinite(minPValue)
-          ? String(minPValue)
-          : InspectorDrawer.#EmptyText,
-      };
+      const slotDraft = {};
+      for (const spec of InspectorDrawer.#NumericSamplingSpecs) {
+        const rawValue = rawSlot !== null && typeof rawSlot === 'object' && rawSlot[spec.field] !== undefined
+          ? rawSlot[spec.field]
+          : fallbackSlot !== null && typeof fallbackSlot === 'object' && fallbackSlot[spec.field] !== undefined
+            ? fallbackSlot[spec.field]
+            : slotDefaults[spec.field];
+        slotDraft[spec.field] = typeof rawValue === 'number' && Number.isFinite(rawValue)
+          ? String(rawValue)
+          : InspectorDrawer.#EmptyText;
+      }
+      const rawReasoning = rawSlot !== null && typeof rawSlot === 'object'
+        ? rawSlot[InspectorDrawer.#SamplingFields.Reasoning]
+        : undefined;
+      const fallbackReasoning = fallbackSlot !== null && typeof fallbackSlot === 'object'
+        ? fallbackSlot[InspectorDrawer.#SamplingFields.Reasoning]
+        : undefined;
+      slotDraft[InspectorDrawer.#SamplingFields.Reasoning] =
+        typeof rawReasoning === 'string' && InspectorDrawer.#ReasoningValueSet.has(rawReasoning)
+          ? rawReasoning
+          : typeof fallbackReasoning === 'string' && InspectorDrawer.#ReasoningValueSet.has(fallbackReasoning)
+            ? fallbackReasoning
+            : slotDefaults.reasoning;
+      result[slot.key] = slotDraft;
     }
     return result;
   }

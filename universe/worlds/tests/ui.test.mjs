@@ -977,12 +977,48 @@ function buildBrowserSettings() {
       brainRound: 'vendor/model-006',
     },
     sampling: {
-      director: { temperature: 0.3, minP: null },
-      composer: { temperature: 0.7, minP: 0.06 },
-      main: { temperature: 0.7, minP: 0.06 },
-      recurring: { temperature: 0.7, minP: 0.06 },
-      scribe: { temperature: 0.2, minP: null },
-      brainRound: { temperature: 0.3, minP: null },
+      director: {
+        temperature: 0.3,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: 'minimal',
+      },
+      composer: {
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: 'none',
+      },
+      main: {
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: 'none',
+      },
+      recurring: {
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: 'none',
+      },
+      scribe: {
+        temperature: 0.2,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: 'minimal',
+      },
+      brainRound: {
+        temperature: 0.3,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: 'minimal',
+      },
     },
     sceneStyles: { ...SceneStyle.Defaults },
     publicOdds: 8,
@@ -22533,12 +22569,48 @@ describe('Time of day choices and time roll odds in the browser', () => {
 const SamplingUiSuite = Object.freeze({
   SlotKeys: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']),
   Defaults: Object.freeze({
-    director: Object.freeze({ temperature: 0.3, minP: null }),
-    composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-    main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-    recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-    scribe: Object.freeze({ temperature: 0.2, minP: null }),
-    brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+    director: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: 'minimal',
+    }),
+    composer: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: 'none',
+    }),
+    main: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: 'none',
+    }),
+    recurring: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: 'none',
+    }),
+    scribe: Object.freeze({
+      temperature: 0.2,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: 'minimal',
+    }),
+    brainRound: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: 'minimal',
+    }),
   }),
   IdPrefix: Object.freeze({
     Temperature: '#settings-temp-',
@@ -23780,10 +23852,12 @@ function createPerCampaignHarness() {
     sampling: {
       ...baseSettings.sampling,
       [PerCampaignSettingsUiSuite.Slot.Director]: {
+        ...baseSettings.sampling.director,
         temperature: PerCampaignSettingsUiSuite.Sampling.GlobalDirectorTemp,
         minP: null,
       },
       [PerCampaignSettingsUiSuite.Slot.Composer]: {
+        ...baseSettings.sampling.composer,
         temperature: baseSettings.sampling.composer.temperature,
         minP: PerCampaignSettingsUiSuite.Sampling.GlobalComposerMinP,
       },
@@ -23804,10 +23878,12 @@ function createPerCampaignHarness() {
         sampling: {
           ...baseSettings.sampling,
           [PerCampaignSettingsUiSuite.Slot.Director]: {
+            ...baseSettings.sampling.director,
             temperature: PerCampaignSettingsUiSuite.Sampling.CampOneDirectorTemp,
             minP: null,
           },
           [PerCampaignSettingsUiSuite.Slot.Composer]: {
+            ...baseSettings.sampling.composer,
             temperature: baseSettings.sampling.composer.temperature,
             minP: PerCampaignSettingsUiSuite.Sampling.CampOneComposerMinP,
           },
@@ -23828,10 +23904,12 @@ function createPerCampaignHarness() {
         sampling: {
           ...baseSettings.sampling,
           [PerCampaignSettingsUiSuite.Slot.Director]: {
+            ...baseSettings.sampling.director,
             temperature: PerCampaignSettingsUiSuite.Sampling.CampTwoDirectorTemp,
             minP: null,
           },
           [PerCampaignSettingsUiSuite.Slot.Composer]: {
+            ...baseSettings.sampling.composer,
             temperature: baseSettings.sampling.composer.temperature,
             minP: PerCampaignSettingsUiSuite.Sampling.CampTwoComposerMinP,
           },
@@ -25642,5 +25720,719 @@ describe(SECRET_ISOLATION_UI_SUITE.SuiteName, () => {
     await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(suite.Event.Click);
     assert.equal(calls.createCampaignFromWizard.length, suite.One);
     assert.equal(calls.createCampaignFromWizard[suite.Zero].secretPremise, suite.Sample.MultilineSecret);
+  });
+});
+
+const WAVE_4_PROSE_AND_SAMPLING_UI_SUITE = Object.freeze({
+  SuiteName: 'RP Tuning Wave 4 UI (CampaignModal, CampaignBuilderModal, InspectorDrawer)',
+  TestCampaignModalCreateAndValidation: 'CampaignModal renders prose controls after styleNotes with defaults, validates astral codepoints and control chars, and submits all 4 fields',
+  TestCampaignModalEditAndBusy: 'CampaignModal edit hydrates prose fields with legacy/unknown fallbacks, disables all 4 controls while busy, and submits updates',
+  TestBuilderStepOneAndDraftRestore: 'CampaignBuilderModal Step 1 renders prose controls, persists to localStorage, and restores legacy/invalid drafts cleanly',
+  TestBuilderValidationAndIsolation: 'CampaignBuilderModal validates proseSample across Step 1 Next, generateOpening (auto/assisted), and Create, and isolates proseSample to generateOpening and wizard payload',
+  TestInspectorSamplingControls: 'InspectorDrawer renders 5 sampling controls per slot in Campaign Settings and Global Default Editor, hydrates legacy sampling, rejects invalid penalties, disables while busy, and submits cleanly',
+  Empty: '',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Five: 5,
+  MaxProseSampleLength: 2000,
+  OverProseSampleLength: 2001,
+  UnknownString: 'legacy-unknown',
+  InvalidNumber: 99,
+  AstralChar: '𝄞',
+  ControlCharSample: 'Bad\u0000prose sample',
+  ValidPunctuatedSample: 'Line one <whisper>.\r\n\tLine two "steady" > echo.',
+  ReplyLength: Object.freeze({
+    Compact: 'compact',
+    Standard: 'standard',
+    Detailed: 'detailed',
+    Novelistic: 'novelistic',
+  }),
+  ProsePov: Object.freeze({
+    ThirdPerson: 'third_person',
+    SecondPerson: 'second_person',
+  }),
+  ProseTense: Object.freeze({
+    Past: 'past',
+    Present: 'present',
+  }),
+  Reasoning: Object.freeze({
+    Default: 'default',
+    Low: 'low',
+    Medium: 'medium',
+  }),
+  SlotKeys: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']),
+  Slot: Object.freeze({
+    Director: 'director',
+    Composer: 'composer',
+    Scribe: 'scribe',
+  }),
+  FieldKey: Object.freeze({
+    ReplyLength: 'replyLength',
+    ProseSample: 'proseSample',
+  }),
+  Tag: Object.freeze({
+    Div: 'div',
+  }),
+  Tab: Object.freeze({
+    Settings: 'settings',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    Drawer: '#inspector-drawer',
+    Form: 'form',
+    GridTwoClass: 'form-grid-two',
+    DangerAlert: 'is-danger',
+    CampaignTitleInput: '#campaign-title-input',
+    CampaignStyleInput: '#campaign-style-input',
+    CampaignReplyLength: '#campaign-reply-length-select',
+    CampaignProsePov: '#campaign-prose-pov-select',
+    CampaignProseTense: '#campaign-prose-tense-select',
+    CampaignProseSample: '#campaign-prose-sample-input',
+    BuilderReplyLength: '#builder-scenario-reply-length',
+    BuilderProsePov: '#builder-scenario-prose-pov',
+    BuilderProseTense: '#builder-scenario-prose-tense',
+    BuilderProseSample: '#builder-scenario-prose-sample',
+    SettingsTempPrefix: '#settings-temp-',
+    SettingsMinPPrefix: '#settings-minp-',
+    SettingsFreqPenPrefix: '#settings-freqpen-',
+    SettingsPresPenPrefix: '#settings-prespen-',
+    SettingsReasoningPrefix: '#settings-reasoning-',
+    GlobalEditorBtn: '#settings-global-defaults-editor',
+  }),
+  Event: Object.freeze({
+    Input: 'input',
+    Change: 'change',
+    Click: 'click',
+    Submit: 'submit',
+  }),
+  ErrorText: Object.freeze({
+    ProseSampleLength: 'Prose sample must be at most 2000 characters.',
+    ProseSampleChars: 'Prose sample must not contain NUL or control characters.',
+  }),
+  Sample: Object.freeze({
+    Title: 'Wave 4 Prose Title',
+    ProseText: 'Rain tapped the copper gutters.\nA brass key turned once.',
+    UpdatedProseText: 'You step over the wet threshold.\nThe candle gutters beside your hand.',
+    ScenarioTitle: 'Lantern Quay',
+    ScenarioPremise: 'Fog clings to the customs dock.',
+    ScenarioStyle: 'Tactile maritime prose.',
+    LegacyDirectorTemp: 0.42,
+    LegacyDirectorTempText: '0.42',
+    LegacyDirectorMinP: 0.08,
+    LegacyDirectorMinPText: '0.08',
+    LegacyComposerTemp: 0.88,
+    LegacyComposerTempText: '0.88',
+    LegacyComposerMinP: 0.11,
+    LegacyComposerMinPText: '0.11',
+    EditedFreqPenText: '0.25',
+    EditedFreqPenNum: 0.25,
+    EditedPresPenText: '-0.1',
+    EditedPresPenNum: -0.1,
+    DefaultProsePenaltyNum: 0.15,
+    InvalidPenalties: Object.freeze(['-2.1', '2.1', 'NaN']),
+    PenaltyAttrs: Object.freeze({
+      Type: 'number',
+      Min: '-2',
+      Max: '2',
+      Step: '0.05',
+      Placeholder: 'Blank = omit',
+    }),
+    ExpectedDefaultPenalties: Object.freeze({
+      director: Object.freeze({ freq: '', pres: '', reasoning: 'minimal' }),
+      composer: Object.freeze({ freq: '0.15', pres: '0.15', reasoning: 'none' }),
+      main: Object.freeze({ freq: '0.15', pres: '0.15', reasoning: 'none' }),
+      recurring: Object.freeze({ freq: '0.15', pres: '0.15', reasoning: 'none' }),
+      scribe: Object.freeze({ freq: '', pres: '', reasoning: 'minimal' }),
+      brainRound: Object.freeze({ freq: '', pres: '', reasoning: 'minimal' }),
+    }),
+  }),
+});
+
+describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
+  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestCampaignModalCreateAndValidation, async () => {
+    const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const savedPayloads = [];
+
+    const modal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async (payload, existing) => {
+        savedPayloads.push({ payload, existing });
+      },
+      onRequestDelete: () => {},
+    });
+
+    modal.open({
+      campaign: null,
+      settings: buildBrowserSettings(),
+      loadProtocol: loadFixtureProtocol,
+    });
+
+    const styleInput = modalRoot.querySelector(suite.Selector.CampaignStyleInput);
+    const replyLengthSelect = modalRoot.querySelector(suite.Selector.CampaignReplyLength);
+    const prosePovSelect = modalRoot.querySelector(suite.Selector.CampaignProsePov);
+    const proseTenseSelect = modalRoot.querySelector(suite.Selector.CampaignProseTense);
+    const proseSampleInput = modalRoot.querySelector(suite.Selector.CampaignProseSample);
+
+    assert.notEqual(replyLengthSelect, null);
+    assert.notEqual(prosePovSelect, null);
+    assert.notEqual(proseTenseSelect, null);
+    assert.notEqual(proseSampleInput, null);
+    assert.equal(replyLengthSelect.value, suite.ReplyLength.Detailed);
+    assert.equal(prosePovSelect.value, suite.ProsePov.ThirdPerson);
+    assert.equal(proseTenseSelect.value, suite.ProseTense.Past);
+    assert.equal(proseSampleInput.value, suite.Empty);
+    assert.equal(proseSampleInput.maxLength, suite.MaxProseSampleLength);
+
+    const proseGrid = replyLengthSelect.parentNode.parentNode;
+    assert.equal(proseGrid.className, suite.Selector.GridTwoClass);
+    assert.equal(prosePovSelect.parentNode.parentNode, proseGrid);
+    assert.equal(proseTenseSelect.parentNode.parentNode, proseGrid);
+
+    const bodyChildren = styleInput.parentNode.parentNode.children;
+    const styleIndex = bodyChildren.indexOf(styleInput.parentNode);
+    assert.equal(bodyChildren.indexOf(proseGrid), styleIndex + suite.One);
+    assert.equal(bodyChildren.indexOf(proseSampleInput.parentNode), styleIndex + suite.Two);
+
+    modalRoot.querySelector(suite.Selector.CampaignTitleInput).value = suite.Sample.Title;
+    await modalRoot.querySelector(suite.Selector.CampaignTitleInput).dispatchEvent(suite.Event.Input);
+
+    modalRoot.querySelector(suite.Selector.CampaignProseSample).value = suite.AstralChar.repeat(suite.OverProseSampleLength);
+    await modalRoot.querySelector(suite.Selector.CampaignProseSample).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Zero);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleLength]);
+
+    modalRoot.querySelector(suite.Selector.CampaignProseSample).value = suite.ControlCharSample;
+    await modalRoot.querySelector(suite.Selector.CampaignProseSample).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Zero);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleChars]);
+
+    const maxAstralSample = suite.AstralChar.repeat(suite.MaxProseSampleLength);
+    modalRoot.querySelector(suite.Selector.CampaignReplyLength).value = suite.ReplyLength.Compact;
+    await modalRoot.querySelector(suite.Selector.CampaignReplyLength).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.CampaignProsePov).value = suite.ProsePov.SecondPerson;
+    await modalRoot.querySelector(suite.Selector.CampaignProsePov).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.CampaignProseTense).value = suite.ProseTense.Present;
+    await modalRoot.querySelector(suite.Selector.CampaignProseTense).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.CampaignProseSample).value = maxAstralSample;
+    await modalRoot.querySelector(suite.Selector.CampaignProseSample).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(savedPayloads[suite.Zero].payload.replyLength, suite.ReplyLength.Compact);
+    assert.equal(savedPayloads[suite.Zero].payload.prosePov, suite.ProsePov.SecondPerson);
+    assert.equal(savedPayloads[suite.Zero].payload.proseTense, suite.ProseTense.Present);
+    assert.equal(savedPayloads[suite.Zero].payload.proseSample, maxAstralSample);
+  });
+
+  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestCampaignModalEditAndBusy, async () => {
+    const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const settings = buildBrowserSettings();
+    const savedPayloads = [];
+    let pendingGate = null;
+
+    const modal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async (payload, existing) => {
+        savedPayloads.push({ payload, existing });
+        if (pendingGate !== null) {
+          await pendingGate.promise;
+        }
+      },
+      onRequestDelete: () => {},
+    });
+
+    const legacyCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo, {
+      replyLength: suite.UnknownString,
+      prosePov: suite.UnknownString,
+      proseTense: suite.UnknownString,
+      proseSample: suite.InvalidNumber,
+    });
+    modal.open({
+      campaign: legacyCampaign,
+      settings,
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignReplyLength).value, suite.ReplyLength.Detailed);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignProsePov).value, suite.ProsePov.ThirdPerson);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignProseTense).value, suite.ProseTense.Past);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignProseSample).value, suite.Empty);
+
+    const populatedCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo, {
+      replyLength: suite.ReplyLength.Standard,
+      prosePov: suite.ProsePov.ThirdPerson,
+      proseTense: suite.ProseTense.Past,
+      proseSample: suite.Sample.ProseText,
+    });
+    modal.open({
+      campaign: populatedCampaign,
+      settings,
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignReplyLength).value, suite.ReplyLength.Standard);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignProsePov).value, suite.ProsePov.ThirdPerson);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignProseTense).value, suite.ProseTense.Past);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignProseSample).value, suite.Sample.ProseText);
+
+    modalRoot.querySelector(suite.Selector.CampaignReplyLength).value = suite.ReplyLength.Novelistic;
+    await modalRoot.querySelector(suite.Selector.CampaignReplyLength).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.CampaignProsePov).value = suite.ProsePov.SecondPerson;
+    await modalRoot.querySelector(suite.Selector.CampaignProsePov).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.CampaignProseTense).value = suite.ProseTense.Present;
+    await modalRoot.querySelector(suite.Selector.CampaignProseTense).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.CampaignProseSample).value = suite.ValidPunctuatedSample;
+    await modalRoot.querySelector(suite.Selector.CampaignProseSample).dispatchEvent(suite.Event.Input);
+
+    pendingGate = createDeferred();
+    const pendingSubmit = modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignReplyLength).disabled, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignProsePov).disabled, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignProseTense).disabled, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignProseSample).disabled, true);
+
+    pendingGate.resolve();
+    await pendingSubmit;
+
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(savedPayloads[suite.Zero].payload.replyLength, suite.ReplyLength.Novelistic);
+    assert.equal(savedPayloads[suite.Zero].payload.prosePov, suite.ProsePov.SecondPerson);
+    assert.equal(savedPayloads[suite.Zero].payload.proseTense, suite.ProseTense.Present);
+    assert.equal(savedPayloads[suite.Zero].payload.proseSample, suite.ValidPunctuatedSample);
+  });
+
+  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestBuilderStepOneAndDraftRestore, async () => {
+    const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const mem = createMemoryStorage();
+    const { callbacks } = createBuilderCallbacks();
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: mem.storage,
+      callbacks,
+    });
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+
+    const styleInput = modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioStyleInput);
+    const replyLengthSelect = modalRoot.querySelector(suite.Selector.BuilderReplyLength);
+    const prosePovSelect = modalRoot.querySelector(suite.Selector.BuilderProsePov);
+    const proseTenseSelect = modalRoot.querySelector(suite.Selector.BuilderProseTense);
+    const proseSampleInput = modalRoot.querySelector(suite.Selector.BuilderProseSample);
+
+    assert.notEqual(replyLengthSelect, null);
+    assert.notEqual(prosePovSelect, null);
+    assert.notEqual(proseTenseSelect, null);
+    assert.notEqual(proseSampleInput, null);
+    assert.equal(replyLengthSelect.value, suite.ReplyLength.Detailed);
+    assert.equal(prosePovSelect.value, suite.ProsePov.ThirdPerson);
+    assert.equal(proseTenseSelect.value, suite.ProseTense.Past);
+    assert.equal(proseSampleInput.value, suite.Empty);
+    assert.equal(proseSampleInput.maxLength, suite.MaxProseSampleLength);
+
+    const proseGrid = replyLengthSelect.parentNode.parentNode;
+    assert.equal(proseGrid.className, suite.Selector.GridTwoClass);
+    const sectionChildren = styleInput.parentNode.parentNode.children;
+    const styleIndex = sectionChildren.indexOf(styleInput.parentNode);
+    assert.equal(sectionChildren.indexOf(proseGrid), styleIndex + suite.One);
+    assert.equal(sectionChildren.indexOf(proseSampleInput.parentNode), styleIndex + suite.Two);
+
+    replyLengthSelect.value = suite.ReplyLength.Novelistic;
+    await replyLengthSelect.dispatchEvent(suite.Event.Change);
+    prosePovSelect.value = suite.ProsePov.SecondPerson;
+    await prosePovSelect.dispatchEvent(suite.Event.Change);
+    proseTenseSelect.value = suite.ProseTense.Present;
+    await proseTenseSelect.dispatchEvent(suite.Event.Change);
+    proseSampleInput.value = suite.Sample.ProseText;
+    await proseSampleInput.dispatchEvent(suite.Event.Input);
+
+    const savedDraft = JSON.parse(mem.store.get(BuilderUiSuite.DraftStorageKey));
+    assert.equal(savedDraft.scenario.replyLength, suite.ReplyLength.Novelistic);
+    assert.equal(savedDraft.scenario.prosePov, suite.ProsePov.SecondPerson);
+    assert.equal(savedDraft.scenario.proseTense, suite.ProseTense.Present);
+    assert.equal(savedDraft.scenario.proseSample, suite.Sample.ProseText);
+    modal.close();
+
+    const legacyDraft = {
+      step: BuilderUiSuite.One,
+      highestStep: BuilderUiSuite.One,
+      campaignType: BuilderUiSuite.CampaignType.Solo,
+      scenario: {
+        plotIdea: BuilderUiSuite.Fixture.DraftPlotIdea,
+        hooksCount: BuilderUiSuite.Fixture.HooksCount,
+        title: BuilderUiSuite.Fixture.DraftTitle,
+        premise: BuilderUiSuite.Fixture.DraftPremise,
+        styleNotes: suite.Empty,
+        hooks: [],
+        generated: true,
+      },
+    };
+    const legacyMem = createMemoryStorage({ initialDraft: legacyDraft });
+    const legacyModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: legacyMem.storage,
+      callbacks,
+    });
+    legacyModal.open();
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderReplyLength).value, suite.ReplyLength.Detailed);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProsePov).value, suite.ProsePov.ThirdPerson);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProseTense).value, suite.ProseTense.Past);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProseSample).value, suite.Empty);
+    legacyModal.close();
+
+    const invalidDraft = {
+      ...legacyDraft,
+      scenario: {
+        ...legacyDraft.scenario,
+        replyLength: suite.UnknownString,
+        prosePov: suite.UnknownString,
+        proseTense: suite.UnknownString,
+        proseSample: suite.InvalidNumber,
+      },
+    };
+    const invalidMem = createMemoryStorage({ initialDraft: invalidDraft });
+    const invalidModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: invalidMem.storage,
+      callbacks,
+    });
+    invalidModal.open();
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderReplyLength).value, suite.ReplyLength.Detailed);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProsePov).value, suite.ProsePov.ThirdPerson);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProseTense).value, suite.ProseTense.Past);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderProseSample).value, suite.Empty);
+    invalidModal.close();
+  });
+
+  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestBuilderValidationAndIsolation, async () => {
+    const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const { callbacks: guardedCallbacks, calls: guardedCalls } = createBuilderCallbacks();
+
+    const stepFiveBadDraft = {
+      step: suite.Five,
+      highestStep: suite.Five,
+      campaignType: BuilderUiSuite.CampaignType.Solo,
+      scenario: {
+        plotIdea: BuilderUiSuite.Fixture.DraftPlotIdea,
+        hooksCount: BuilderUiSuite.Fixture.HooksCount,
+        title: suite.Sample.ScenarioTitle,
+        premise: suite.Sample.ScenarioPremise,
+        styleNotes: suite.Sample.ScenarioStyle,
+        replyLength: suite.ReplyLength.Standard,
+        prosePov: suite.ProsePov.SecondPerson,
+        proseTense: suite.ProseTense.Present,
+        proseSample: suite.AstralChar.repeat(suite.OverProseSampleLength),
+        hooks: [],
+        generated: true,
+      },
+    };
+    const badMem = createMemoryStorage({ initialDraft: stepFiveBadDraft });
+    const badModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: badMem.storage,
+      callbacks: guardedCallbacks,
+    });
+    badModal.open();
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(guardedCalls.generateOpening.length, suite.Zero);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleLength]);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModeAssistedBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedGenerateBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(guardedCalls.generateOpening.length, suite.Zero);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleLength]);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(guardedCalls.createCampaignFromWizard.length, suite.Zero);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleLength]);
+    badModal.close();
+
+    const { callbacks, calls } = createBuilderCallbacks();
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: null,
+      callbacks,
+    });
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Ensemble });
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = suite.Sample.ScenarioTitle;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).value = suite.Sample.ScenarioPremise;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).dispatchEvent(suite.Event.Input);
+
+    modalRoot.querySelector(suite.Selector.BuilderProseSample).value = suite.ControlCharSample;
+    await modalRoot.querySelector(suite.Selector.BuilderProseSample).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.BuilderProseSample), null);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ProseSampleChars]);
+
+    modalRoot.querySelector(suite.Selector.BuilderReplyLength).value = suite.ReplyLength.Compact;
+    await modalRoot.querySelector(suite.Selector.BuilderReplyLength).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.BuilderProsePov).value = suite.ProsePov.SecondPerson;
+    await modalRoot.querySelector(suite.Selector.BuilderProsePov).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.BuilderProseTense).value = suite.ProseTense.Present;
+    await modalRoot.querySelector(suite.Selector.BuilderProseTense).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.BuilderProseSample).value = suite.Sample.UpdatedProseText;
+    await modalRoot.querySelector(suite.Selector.BuilderProseSample).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GeneratePlayerBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generatePlayer.length, suite.One);
+    assert.equal(Object.hasOwn(calls.generatePlayer[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
+    assert.equal(Object.hasOwn(calls.generatePlayer[suite.Zero].scenario, suite.FieldKey.ReplyLength), false);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2NextBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateCastBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generateCharacter.length, suite.One);
+    assert.equal(Object.hasOwn(calls.generateCharacter[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenHairBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(Object.hasOwn(calls.regenerateCharacterField[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastAcceptBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step3NextBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateEncounterBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generateEncounterConfig.length, suite.One);
+    assert.equal(Object.hasOwn(calls.generateEncounterConfig[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generateGlossary.length, suite.One);
+    assert.equal(Object.hasOwn(calls.generateGlossary[suite.Zero].scenario, suite.FieldKey.ProseSample), false);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generateOpening.length, suite.One);
+    assert.equal(calls.generateOpening[suite.Zero].scenario.replyLength, suite.ReplyLength.Compact);
+    assert.equal(calls.generateOpening[suite.Zero].scenario.prosePov, suite.ProsePov.SecondPerson);
+    assert.equal(calls.generateOpening[suite.Zero].scenario.proseTense, suite.ProseTense.Present);
+    assert.equal(calls.generateOpening[suite.Zero].scenario.proseSample, suite.Sample.UpdatedProseText);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.OpeningModeAssistedBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.AssistedGenerateBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generateOpening.length, suite.Two);
+    assert.equal(calls.generateOpening[suite.One].scenario.replyLength, suite.ReplyLength.Compact);
+    assert.equal(calls.generateOpening[suite.One].scenario.prosePov, suite.ProsePov.SecondPerson);
+    assert.equal(calls.generateOpening[suite.One].scenario.proseTense, suite.ProseTense.Present);
+    assert.equal(calls.generateOpening[suite.One].scenario.proseSample, suite.Sample.UpdatedProseText);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.createCampaignFromWizard.length, suite.One);
+    assert.equal(calls.createCampaignFromWizard[suite.Zero].replyLength, suite.ReplyLength.Compact);
+    assert.equal(calls.createCampaignFromWizard[suite.Zero].prosePov, suite.ProsePov.SecondPerson);
+    assert.equal(calls.createCampaignFromWizard[suite.Zero].proseTense, suite.ProseTense.Present);
+    assert.equal(calls.createCampaignFromWizard[suite.Zero].proseSample, suite.Sample.UpdatedProseText);
+  });
+
+  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestInspectorSamplingControls, async () => {
+    const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
+    const legacySampling = {
+      director: { temperature: suite.Sample.LegacyDirectorTemp, minP: suite.Sample.LegacyDirectorMinP },
+      composer: { temperature: suite.Sample.LegacyComposerTemp, minP: suite.Sample.LegacyComposerMinP },
+    };
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const backdropEl = documentRef.createElement(suite.Tag.Div);
+    const campaignSaves = [];
+    const globalSaves = [];
+    let pendingGate = null;
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: backdropEl,
+      documentRef,
+      callbacks: {
+        onSaveCampaignModels: async (campaignId, patch) => {
+          campaignSaves.push({ campaignId, patch });
+          if (pendingGate !== null) {
+            await pendingGate.promise;
+          }
+        },
+        onSaveSettings: async (patch, options) => {
+          globalSaves.push({ patch, options });
+          if (pendingGate !== null) {
+            await pendingGate.promise;
+          }
+        },
+      },
+    });
+
+    const baseSettings = buildBrowserSettings();
+    drawer.setSettings({
+      ...baseSettings,
+      sampling: legacySampling,
+    });
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      models: { ...baseSettings.models },
+      sampling: legacySampling,
+    });
+    drawer.setTab(suite.Tab.Settings);
+
+    for (const slotKey of suite.SlotKeys) {
+      const tempInput = drawerEl.querySelector(`${suite.Selector.SettingsTempPrefix}${slotKey}`);
+      const minPInput = drawerEl.querySelector(`${suite.Selector.SettingsMinPPrefix}${slotKey}`);
+      const freqPenInput = drawerEl.querySelector(`${suite.Selector.SettingsFreqPenPrefix}${slotKey}`);
+      const presPenInput = drawerEl.querySelector(`${suite.Selector.SettingsPresPenPrefix}${slotKey}`);
+      const reasoningSelect = drawerEl.querySelector(`${suite.Selector.SettingsReasoningPrefix}${slotKey}`);
+      assert.notEqual(tempInput, null);
+      assert.notEqual(minPInput, null);
+      assert.notEqual(freqPenInput, null);
+      assert.notEqual(presPenInput, null);
+      assert.notEqual(reasoningSelect, null);
+      assert.equal(freqPenInput.type, suite.Sample.PenaltyAttrs.Type);
+      assert.equal(freqPenInput.min, suite.Sample.PenaltyAttrs.Min);
+      assert.equal(freqPenInput.max, suite.Sample.PenaltyAttrs.Max);
+      assert.equal(freqPenInput.step, suite.Sample.PenaltyAttrs.Step);
+      assert.equal(freqPenInput.placeholder, suite.Sample.PenaltyAttrs.Placeholder);
+      assert.equal(presPenInput.type, suite.Sample.PenaltyAttrs.Type);
+      assert.equal(presPenInput.min, suite.Sample.PenaltyAttrs.Min);
+      assert.equal(presPenInput.max, suite.Sample.PenaltyAttrs.Max);
+      assert.equal(presPenInput.step, suite.Sample.PenaltyAttrs.Step);
+      assert.equal(presPenInput.placeholder, suite.Sample.PenaltyAttrs.Placeholder);
+
+      const gridNode = tempInput.parentNode.parentNode;
+      assert.equal(gridNode.className, suite.Selector.GridTwoClass);
+      assert.equal(freqPenInput.parentNode.parentNode, gridNode);
+      assert.equal(presPenInput.parentNode.parentNode, gridNode);
+      assert.equal(reasoningSelect.parentNode.parentNode, gridNode);
+
+      const expected = suite.Sample.ExpectedDefaultPenalties[slotKey];
+      assert.equal(freqPenInput.value, expected.freq);
+      assert.equal(presPenInput.value, expected.pres);
+      assert.equal(reasoningSelect.value, expected.reasoning);
+    }
+
+    assert.equal(
+      drawerEl.querySelector(`${suite.Selector.SettingsTempPrefix}${suite.Slot.Director}`).value,
+      suite.Sample.LegacyDirectorTempText,
+    );
+    assert.equal(
+      drawerEl.querySelector(`${suite.Selector.SettingsMinPPrefix}${suite.Slot.Director}`).value,
+      suite.Sample.LegacyDirectorMinPText,
+    );
+    assert.equal(
+      drawerEl.querySelector(`${suite.Selector.SettingsTempPrefix}${suite.Slot.Composer}`).value,
+      suite.Sample.LegacyComposerTempText,
+    );
+    assert.equal(
+      drawerEl.querySelector(`${suite.Selector.SettingsMinPPrefix}${suite.Slot.Composer}`).value,
+      suite.Sample.LegacyComposerMinPText,
+    );
+
+    for (const badPenalty of suite.Sample.InvalidPenalties) {
+      const freqInput = drawerEl.querySelector(`${suite.Selector.SettingsFreqPenPrefix}${suite.Slot.Composer}`);
+      freqInput.value = badPenalty;
+      await freqInput.dispatchEvent(suite.Event.Input);
+      await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+      assert.equal(campaignSaves.length, suite.Zero);
+      assert.equal(listAlertTexts(drawerEl, suite.Selector.DangerAlert).length, suite.One);
+    }
+
+    const composerFreq = drawerEl.querySelector(`${suite.Selector.SettingsFreqPenPrefix}${suite.Slot.Composer}`);
+    composerFreq.value = suite.Empty;
+    await composerFreq.dispatchEvent(suite.Event.Input);
+    const directorFreq = drawerEl.querySelector(`${suite.Selector.SettingsFreqPenPrefix}${suite.Slot.Director}`);
+    directorFreq.value = suite.Sample.EditedFreqPenText;
+    await directorFreq.dispatchEvent(suite.Event.Input);
+    const directorPres = drawerEl.querySelector(`${suite.Selector.SettingsPresPenPrefix}${suite.Slot.Director}`);
+    directorPres.value = suite.Sample.EditedPresPenText;
+    await directorPres.dispatchEvent(suite.Event.Input);
+    const directorReasoning = drawerEl.querySelector(`${suite.Selector.SettingsReasoningPrefix}${suite.Slot.Director}`);
+    directorReasoning.value = suite.Reasoning.Low;
+    await directorReasoning.dispatchEvent(suite.Event.Change);
+    const composerReasoning = drawerEl.querySelector(`${suite.Selector.SettingsReasoningPrefix}${suite.Slot.Composer}`);
+    composerReasoning.value = suite.Reasoning.Default;
+    await composerReasoning.dispatchEvent(suite.Event.Change);
+
+    pendingGate = createDeferred();
+    const pendingCampaignSubmit = drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.SettingsFreqPenPrefix}${suite.Slot.Director}`).disabled, true);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.SettingsPresPenPrefix}${suite.Slot.Director}`).disabled, true);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.SettingsReasoningPrefix}${suite.Slot.Director}`).disabled, true);
+    pendingGate.resolve();
+    await pendingCampaignSubmit;
+    pendingGate = null;
+
+    assert.equal(campaignSaves.length, suite.One);
+    assert.equal(campaignSaves[suite.Zero].patch.sampling.director.temperature, suite.Sample.LegacyDirectorTemp);
+    assert.equal(campaignSaves[suite.Zero].patch.sampling.director.minP, suite.Sample.LegacyDirectorMinP);
+    assert.equal(campaignSaves[suite.Zero].patch.sampling.director.frequencyPenalty, suite.Sample.EditedFreqPenNum);
+    assert.equal(campaignSaves[suite.Zero].patch.sampling.director.presencePenalty, suite.Sample.EditedPresPenNum);
+    assert.equal(campaignSaves[suite.Zero].patch.sampling.director.reasoning, suite.Reasoning.Low);
+    assert.equal(campaignSaves[suite.Zero].patch.sampling.composer.frequencyPenalty, null);
+    assert.equal(campaignSaves[suite.Zero].patch.sampling.composer.presencePenalty, suite.Sample.DefaultProsePenaltyNum);
+    assert.equal(campaignSaves[suite.Zero].patch.sampling.composer.reasoning, suite.Reasoning.Default);
+
+    await drawerEl.querySelector(suite.Selector.GlobalEditorBtn).dispatchEvent(suite.Event.Click);
+    for (const slotKey of suite.SlotKeys) {
+      const freqInput = drawerEl.querySelector(`${suite.Selector.SettingsFreqPenPrefix}${slotKey}`);
+      const presInput = drawerEl.querySelector(`${suite.Selector.SettingsPresPenPrefix}${slotKey}`);
+      const reasoningSelect = drawerEl.querySelector(`${suite.Selector.SettingsReasoningPrefix}${slotKey}`);
+      assert.notEqual(freqInput, null);
+      assert.notEqual(presInput, null);
+      assert.notEqual(reasoningSelect, null);
+      assert.equal(freqInput.parentNode.parentNode.className, suite.Selector.GridTwoClass);
+      const expected = suite.Sample.ExpectedDefaultPenalties[slotKey];
+      assert.equal(freqInput.value, expected.freq);
+      assert.equal(presInput.value, expected.pres);
+      assert.equal(reasoningSelect.value, expected.reasoning);
+    }
+    assert.equal(
+      drawerEl.querySelector(`${suite.Selector.SettingsTempPrefix}${suite.Slot.Director}`).value,
+      suite.Sample.LegacyDirectorTempText,
+    );
+
+    const globalSavesBefore = globalSaves.length;
+    const globalScribePres = drawerEl.querySelector(`${suite.Selector.SettingsPresPenPrefix}${suite.Slot.Scribe}`);
+    globalScribePres.value = suite.Sample.InvalidPenalties[suite.Zero];
+    await globalScribePres.dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(globalSaves.length, globalSavesBefore);
+    assert.equal(listAlertTexts(drawerEl, suite.Selector.DangerAlert).length, suite.One);
+
+    globalScribePres.value = suite.Sample.EditedPresPenText;
+    await globalScribePres.dispatchEvent(suite.Event.Input);
+    const globalComposerReasoning = drawerEl.querySelector(`${suite.Selector.SettingsReasoningPrefix}${suite.Slot.Composer}`);
+    globalComposerReasoning.value = suite.Reasoning.Medium;
+    await globalComposerReasoning.dispatchEvent(suite.Event.Change);
+
+    pendingGate = createDeferred();
+    const pendingGlobalSubmit = drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.SettingsFreqPenPrefix}${suite.Slot.Scribe}`).disabled, true);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.SettingsPresPenPrefix}${suite.Slot.Scribe}`).disabled, true);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.SettingsReasoningPrefix}${suite.Slot.Composer}`).disabled, true);
+    pendingGate.resolve();
+    await pendingGlobalSubmit;
+    pendingGate = null;
+
+    assert.equal(globalSaves.length, globalSavesBefore + suite.One);
+    const savedGlobalSampling = globalSaves[globalSaves.length - suite.One].patch.sampling;
+    assert.equal(savedGlobalSampling.scribe.presencePenalty, suite.Sample.EditedPresPenNum);
+    assert.equal(savedGlobalSampling.composer.reasoning, suite.Reasoning.Medium);
+    assert.equal(savedGlobalSampling.director.temperature, suite.Sample.LegacyDirectorTemp);
   });
 });

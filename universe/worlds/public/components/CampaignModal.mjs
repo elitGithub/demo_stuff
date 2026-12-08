@@ -32,12 +32,59 @@ export class CampaignModal {
     'Wary / guarded',
   ]);
 
+  static #ReplyLength = Object.freeze({
+    Compact: 'compact',
+    Standard: 'standard',
+    Detailed: 'detailed',
+    Novelistic: 'novelistic',
+  });
+
+  static #ReplyLengthOptions = Object.freeze([
+    Object.freeze({ value: CampaignModal.#ReplyLength.Compact, label: 'Compact' }),
+    Object.freeze({ value: CampaignModal.#ReplyLength.Standard, label: 'Standard' }),
+    Object.freeze({ value: CampaignModal.#ReplyLength.Detailed, label: 'Detailed' }),
+    Object.freeze({ value: CampaignModal.#ReplyLength.Novelistic, label: 'Novelistic' }),
+  ]);
+
+  static #ReplyLengthSet = Object.freeze(
+    new Set(CampaignModal.#ReplyLengthOptions.map((optionDef) => optionDef.value)),
+  );
+
+  static #ProsePov = Object.freeze({
+    ThirdPerson: 'third_person',
+    SecondPerson: 'second_person',
+  });
+
+  static #ProsePovOptions = Object.freeze([
+    Object.freeze({ value: CampaignModal.#ProsePov.ThirdPerson, label: 'Third person' }),
+    Object.freeze({ value: CampaignModal.#ProsePov.SecondPerson, label: 'Second person' }),
+  ]);
+
+  static #ProsePovSet = Object.freeze(
+    new Set(CampaignModal.#ProsePovOptions.map((optionDef) => optionDef.value)),
+  );
+
+  static #ProseTense = Object.freeze({
+    Past: 'past',
+    Present: 'present',
+  });
+
+  static #ProseTenseOptions = Object.freeze([
+    Object.freeze({ value: CampaignModal.#ProseTense.Past, label: 'Past' }),
+    Object.freeze({ value: CampaignModal.#ProseTense.Present, label: 'Present' }),
+  ]);
+
+  static #ProseTenseSet = Object.freeze(
+    new Set(CampaignModal.#ProseTenseOptions.map((optionDef) => optionDef.value)),
+  );
+
   static #Defaults = Object.freeze({
     PublicOdds: 8,
     PrivateOdds: 30,
     ScribeInterval: 10,
     SoloScribeInterval: 0,
     MaxForcedRelationLength: 200,
+    MaxProseSampleLength: 2000,
     TitleRows: 3,
     StyleRows: 2,
     RuleTextRows: 4,
@@ -52,6 +99,10 @@ export class CampaignModal {
     PremiseInput: 'campaign-premise-input',
     SecretPremiseInput: 'campaign-secret-premise-input',
     StyleInput: 'campaign-style-input',
+    ReplyLengthSelect: 'campaign-reply-length-select',
+    ProsePovSelect: 'campaign-prose-pov-select',
+    ProseTenseSelect: 'campaign-prose-tense-select',
+    ProseSampleInput: 'campaign-prose-sample-input',
     ForcedRelationInput: 'campaign-forced-relation-input',
     ForcedPresetPrefix: 'campaign-forced-preset-',
     ForcedClearButton: 'campaign-forced-clear',
@@ -130,6 +181,11 @@ export class CampaignModal {
     SecretPremisePlaceholder: 'Private player setup, hidden backstory, or GM secrets NPCs do not know yet',
     StyleLabel: 'Style notes',
     StylePlaceholder: 'Tone, prose pacing, and style instructions',
+    ReplyLengthLabel: 'Reply length',
+    ProsePovLabel: 'POV',
+    ProseTenseLabel: 'Tense',
+    ProseSampleLabel: 'Prose sample (optional)',
+    ProseSamplePlaceholder: 'Optional 1–2 paragraph example of the narrative style and cadence you want the Narrator to match',
     ForcedRelationLabel: 'Forced encounter relation',
     ForcedRelationPlaceholder: 'Optional baseline attitude for new encounters',
     PublicOddsLabel: 'Public odds (1/N, 0=off)',
@@ -168,10 +224,13 @@ export class CampaignModal {
     ScribeIntervalInvalid: 'Scribe interval must be a non-negative integer.',
     ForcedRelationLength: `Forced encounter relation must be at most ${CampaignModal.#Defaults.MaxForcedRelationLength} characters.`,
     ForcedRelationChars: 'Forced encounter relation must not contain <, >, or control characters.',
+    ProseSampleLength: `Prose sample must be at most ${CampaignModal.#Defaults.MaxProseSampleLength} characters.`,
+    ProseSampleChars: 'Prose sample must not contain NUL or control characters.',
   });
 
   static #DigitsPattern = /^\d+$/;
   static #ForbiddenPattern = /[\p{Cc}<>]/u;
+  static #ProseSampleForbiddenPattern = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
   static #ScrollSelector = '.modal-card';
   static #Empty = '';
   static #MinOdds = 0;
@@ -194,6 +253,8 @@ export class CampaignModal {
     HeadingThree: 'h3',
     Button: 'button',
     Textarea: 'textarea',
+    Select: 'select',
+    Option: 'option',
   });
   static #ButtonType = Object.freeze({
     Button: 'button',
@@ -202,6 +263,7 @@ export class CampaignModal {
     Click: 'click',
     Keydown: 'keydown',
     Input: 'input',
+    Change: 'change',
   });
   static #Key = Object.freeze({
     Escape: 'Escape',
@@ -289,6 +351,18 @@ export class CampaignModal {
         premise: isEdit ? String(campaign.premise ?? '') : '',
         secretPremise: isEdit ? String(campaign.secretPremise ?? CampaignModal.#Empty) : CampaignModal.#Empty,
         styleNotes: isEdit ? String(campaign.styleNotes ?? '') : '',
+        replyLength: isEdit && CampaignModal.#ReplyLengthSet.has(campaign.replyLength)
+          ? campaign.replyLength
+          : CampaignModal.#ReplyLength.Detailed,
+        prosePov: isEdit && CampaignModal.#ProsePovSet.has(campaign.prosePov)
+          ? campaign.prosePov
+          : CampaignModal.#ProsePov.ThirdPerson,
+        proseTense: isEdit && CampaignModal.#ProseTenseSet.has(campaign.proseTense)
+          ? campaign.proseTense
+          : CampaignModal.#ProseTense.Past,
+        proseSample: isEdit && typeof campaign.proseSample === CampaignModal.#ValueType.String
+          ? campaign.proseSample
+          : CampaignModal.#Empty,
         forcedRelation: initialForcedRelation,
         encounterPublicOdds: isEdit
           ? String(campaign.encounterPublicOdds ?? CampaignModal.#Defaults.PublicOdds)
@@ -575,6 +649,73 @@ export class CampaignModal {
       state.values.styleNotes = styleInput.value;
     });
     body.append(this.#createField(CampaignModal.#Text.StyleLabel, styleInput));
+
+    const proseRow = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+    proseRow.className = CampaignModal.#Css.GridTwo;
+    proseRow.append(
+      this.#createField(
+        CampaignModal.#Text.ReplyLengthLabel,
+        this.#createSelect({
+          id: CampaignModal.#Ids.ReplyLengthSelect,
+          options: CampaignModal.#ReplyLengthOptions,
+          value: state.values.replyLength,
+          disabled: isBusy,
+          /**
+           * @param {string} nextValue
+           * @returns {void}
+           */
+          onChange: (nextValue) => {
+            state.values.replyLength = nextValue;
+          },
+        }),
+      ),
+      this.#createField(
+        CampaignModal.#Text.ProsePovLabel,
+        this.#createSelect({
+          id: CampaignModal.#Ids.ProsePovSelect,
+          options: CampaignModal.#ProsePovOptions,
+          value: state.values.prosePov,
+          disabled: isBusy,
+          /**
+           * @param {string} nextValue
+           * @returns {void}
+           */
+          onChange: (nextValue) => {
+            state.values.prosePov = nextValue;
+          },
+        }),
+      ),
+      this.#createField(
+        CampaignModal.#Text.ProseTenseLabel,
+        this.#createSelect({
+          id: CampaignModal.#Ids.ProseTenseSelect,
+          options: CampaignModal.#ProseTenseOptions,
+          value: state.values.proseTense,
+          disabled: isBusy,
+          /**
+           * @param {string} nextValue
+           * @returns {void}
+           */
+          onChange: (nextValue) => {
+            state.values.proseTense = nextValue;
+          },
+        }),
+      ),
+    );
+    body.append(proseRow);
+
+    const proseSampleInput = this.#documentRef.createElement(CampaignModal.#Tag.Textarea);
+    proseSampleInput.id = CampaignModal.#Ids.ProseSampleInput;
+    proseSampleInput.className = CampaignModal.#Css.FieldControl;
+    proseSampleInput.rows = CampaignModal.#Defaults.TitleRows;
+    proseSampleInput.maxLength = CampaignModal.#Defaults.MaxProseSampleLength;
+    proseSampleInput.value = state.values.proseSample;
+    proseSampleInput.disabled = isBusy;
+    proseSampleInput.placeholder = CampaignModal.#Text.ProseSamplePlaceholder;
+    proseSampleInput.addEventListener(CampaignModal.#Event.Input, () => {
+      state.values.proseSample = proseSampleInput.value;
+    });
+    body.append(this.#createField(CampaignModal.#Text.ProseSampleLabel, proseSampleInput));
 
     const forcedInput = this.#documentRef.createElement('input');
     forcedInput.id = CampaignModal.#Ids.ForcedRelationInput;
@@ -951,6 +1092,17 @@ export class CampaignModal {
         return;
       }
 
+      if (CampaignModal.#ProseSampleForbiddenPattern.test(state.values.proseSample)) {
+        state.errorMessage = CampaignModal.#Errors.ProseSampleChars;
+        this.#renderKeepingFocus();
+        return;
+      }
+      if (Array.from(state.values.proseSample).length > CampaignModal.#Defaults.MaxProseSampleLength) {
+        state.errorMessage = CampaignModal.#Errors.ProseSampleLength;
+        this.#renderKeepingFocus();
+        return;
+      }
+
       if (CampaignModal.#ForbiddenPattern.test(state.values.forcedRelation)) {
         state.errorMessage = CampaignModal.#Errors.ForcedRelationChars;
         this.#renderKeepingFocus();
@@ -1020,6 +1172,10 @@ export class CampaignModal {
         premise: state.values.premise,
         secretPremise: state.values.secretPremise,
         styleNotes: state.values.styleNotes,
+        replyLength: state.values.replyLength,
+        prosePov: state.values.prosePov,
+        proseTense: state.values.proseTense,
+        proseSample: state.values.proseSample,
         encounterPublicOdds: publicOdds,
         encounterPrivateOdds: privateOdds,
         scribeInterval,
@@ -1256,5 +1412,27 @@ export class CampaignModal {
       onInput(input.value);
     });
     return input;
+  }
+
+  /**
+   * @param {{id: string, options: ReadonlyArray<{value: string, label: string}>, value: string, disabled: boolean, onChange: (value: string) => void}} config
+   * @returns {HTMLSelectElement}
+   */
+  #createSelect({ id, options, value, disabled, onChange }) {
+    const select = this.#documentRef.createElement(CampaignModal.#Tag.Select);
+    select.id = id;
+    select.className = CampaignModal.#Css.FieldControl;
+    select.disabled = disabled;
+    for (const optionDef of options) {
+      const optionEl = this.#documentRef.createElement(CampaignModal.#Tag.Option);
+      optionEl.value = optionDef.value;
+      optionEl.textContent = optionDef.label;
+      select.append(optionEl);
+    }
+    select.value = value;
+    select.addEventListener(CampaignModal.#Event.Change, () => {
+      onChange(select.value);
+    });
+    return select;
   }
 }

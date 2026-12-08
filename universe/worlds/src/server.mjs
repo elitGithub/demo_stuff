@@ -251,10 +251,16 @@ export class WorldsServer {
         configuredIdsProvider,
       });
 
+      const activeReplyLog = resolvedConfig.logReplies
+        ? new ReplyLog({
+            logDir: resolvedConfig.replyLogDir,
+            campaignTitleResolver: (campaignId) => activeStore.getCampaign(campaignId)?.title ?? null,
+          })
+        : null;
       const activeClient = client ?? new OpenRouterClient({
         apiKeyProvider: () => WorldsConfig.resolveApiKey(resolvedConfig).key,
         onSpend: (spendDto) => activeStore.recordSpend(spendDto),
-        replyLog: resolvedConfig.logReplies ? new ReplyLog(resolvedConfig.replyLogPath) : null,
+        replyLog: activeReplyLog,
         logRequests: resolvedConfig.logRequests,
       });
 

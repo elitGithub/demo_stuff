@@ -186,10 +186,10 @@ describe('WorldsConfig.load', () => {
     assert.equal(WorldsConfig.load({ rootDir, env: { [suite.Variable]: suite.On } }).logRequests, true);
   });
 
-  it('places replyLogPath in localDir', () => {
+  it('places replyLogDir in localDir', () => {
     const rootDir = createTempDir();
     const config = WorldsConfig.load({ rootDir, env: {} });
-    assert.equal(config.replyLogPath, path.join(config.localDir, 'model-replies.log'));
+    assert.equal(config.replyLogDir, path.join(config.localDir, 'reply-logs'));
   });
 
   it('places modelCachePath in localDir', () => {

@@ -493,7 +493,7 @@ export class ZetaPlotImporter {
           onSpend: (spendDto) => {
             bufferedSpends.push(spendDto);
           },
-          replyLog: resolvedConfig.logReplies ? new ReplyLog(resolvedConfig.replyLogPath) : null,
+          replyLog: resolvedConfig.logReplies ? new ReplyLog({ logDir: resolvedConfig.replyLogDir }) : null,
           logRequests: resolvedConfig.logRequests,
           ...(fetchImpl === null ? {} : { fetchImpl }),
         });

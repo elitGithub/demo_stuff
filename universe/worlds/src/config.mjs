@@ -9,6 +9,7 @@ export class WorldsConfig {
   static #LogRepliesVariable = 'WORLDS_LOG_REPLIES';
   static #LogRequestsVariable = 'WORLDS_LOG_REQUESTS';
   static #LogServerVariable = 'WORLDS_LOG_SERVER';
+  static #ReplyLogDirName = 'reply-logs';
   static #ServerLogFileName = 'worlds.log';
 
   /**
@@ -26,7 +27,7 @@ export class WorldsConfig {
 
   /**
    * @param {{rootDir?: string, env?: Record<string, string | undefined>}} options
-   * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: Readonly<{account: string, accessKey: string, secret: string, bucket: string}> | null, logReplies: boolean, logRequests: boolean, logServer: boolean, replyLogPath: string, serverLogPath: string, modelCachePath: string}>}
+   * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: Readonly<{account: string, accessKey: string, secret: string, bucket: string}> | null, logReplies: boolean, logRequests: boolean, logServer: boolean, replyLogDir: string, serverLogPath: string, modelCachePath: string}>}
    * @throws {Error}
    */
   static load({ rootDir = path.resolve(import.meta.dirname, '..'), env = process.env } = {}) {
@@ -122,7 +123,7 @@ export class WorldsConfig {
       logReplies,
       logRequests,
       logServer,
-      replyLogPath: path.join(localDir, 'model-replies.log'),
+      replyLogDir: path.join(localDir, WorldsConfig.#ReplyLogDirName),
       serverLogPath: path.join(localDir, WorldsConfig.#ServerLogFileName),
       modelCachePath: path.join(localDir, 'openrouter-models-cache.json'),
     });

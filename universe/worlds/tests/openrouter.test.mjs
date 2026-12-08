@@ -5,6 +5,9 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
+import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
+import { ReplyLogRecordType } from '../src/openrouter/ReplyLogRecordType.mjs';
+import { ReplyStatus } from '../src/openrouter/ReplyStatus.mjs';
 import { RetryPolicy } from '../src/openrouter/RetryPolicy.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
@@ -1843,72 +1846,131 @@ after(() => {
 });
 
 /**
- * @returns {{logPath: string, replyLog: ReplyLog}}
+ * @returns {{logDir: string, replyLog: ReplyLog}}
  * @throws {Error}
  */
 function createReplyLogFixture() {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'worlds-reply-log-test-'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), REQUEST_LOG_SUITE.TempPrefix));
   replyLogTempDirs.push(tempDir);
-  const logPath = path.join(tempDir, 'nested', 'model-replies.log');
-  return { logPath, replyLog: new ReplyLog(logPath) };
+  const logDir = path.join(tempDir, REQUEST_LOG_SUITE.NestedDirName, REQUEST_LOG_SUITE.ReplyLogsDirName);
+  return { logDir, replyLog: new ReplyLog({ logDir }) };
 }
 
 /**
- * @param {string} logPath
- * @returns {{header: string, body: string}}
+ * @param {string} logDir
+ * @param {string | null} [fileName]
+ * @returns {Record<string, unknown>[]}
  * @throws {Error}
  */
-function readSingleRecord(logPath) {
-  const content = fs.readFileSync(logPath, 'utf8');
-  assert.equal(content.endsWith('\n\n'), true);
-  const headerEnd = content.indexOf('\n');
-  return {
-    header: content.slice(0, headerEnd),
-    body: content.slice(headerEnd + 1, content.length - 2),
-  };
+function readJsonlRecords(logDir, fileName = null) {
+  const resolvedName = fileName ?? fs.readdirSync(logDir).find((entry) => entry.endsWith(ReplyLog.Settings.FileExtension));
+  assert.ok(resolvedName);
+  const content = fs.readFileSync(path.join(logDir, resolvedName), REQUEST_LOG_SUITE.Encoding).trimEnd();
+  return content.split(ReplyLog.Settings.Newline).map((lineText) => JSON.parse(lineText));
+}
+
+/**
+ * @param {string} logDir
+ * @param {string | null} [fileName]
+ * @returns {Record<string, unknown>}
+ * @throws {Error}
+ */
+function readSingleRecord(logDir, fileName = null) {
+  const records = readJsonlRecords(logDir, fileName);
+  assert.equal(records.length, REQUEST_LOG_SUITE.FirstAttempt);
+  return records[REQUEST_LOG_SUITE.ZeroIndex];
 }
 
 /**
  * @param {string} content
+ * @param {number | null} [costUsd]
  * @returns {Response}
  */
-function createCompletionResponse(content) {
+function createCompletionResponse(content, costUsd = null) {
   return new Response(
     JSON.stringify({
-      choices: [{ message: { content }, finish_reason: 'stop' }],
-      usage: { prompt_tokens: 15, completion_tokens: 7 },
+      choices: [{ message: { content }, finish_reason: REQUEST_LOG_SUITE.FinishStop }],
+      usage: {
+        prompt_tokens: REQUEST_LOG_SUITE.PromptTokens15,
+        completion_tokens: REQUEST_LOG_SUITE.CompletionTokens7,
+        ...(costUsd === null ? {} : { cost: costUsd }),
+      },
     }),
-    { status: 200, headers: { 'Content-Type': 'application/json' } },
+    {
+      status: REQUEST_LOG_SUITE.StatusOk,
+      headers: { [REQUEST_LOG_SUITE.ContentTypeHeader]: REQUEST_LOG_SUITE.JsonContentType },
+    },
   );
 }
 
 const REQUEST_LOG_SUITE = Object.freeze({
+  TempPrefix: 'worlds-reply-log-test-',
+  NestedDirName: 'nested',
+  ReplyLogsDirName: 'reply-logs',
+  ContentTypeHeader: 'Content-Type',
+  JsonContentType: 'application/json',
+  StringType: 'string',
+  NumberType: 'number',
+  AbortErrorName: 'AbortError',
   ApiKey: 'sk-or-request-log-key',
+  TestApiKey: 'sk-or-test-key',
+  SecretApiKey: 'sk-or-secret-key',
+  CustomApiKey: 'my-custom-provider-key-987654',
+  CustomEchoReply: 'Echoed key: my-custom-provider-key-987654',
+  CustomExpectedRedactedReply: 'Echoed key: [REDACTED]',
+  CustomStreamEchoPayload: 'data: {"choices":[{"delta":{"content":"Echoed key: my-custom-provider-key-987654"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
   Model: 'openrouter/model',
   ComposerModel: 'openrouter/composer',
   CampaignId: 'camp-request-log',
+  CampaignThreeId: 'camp-3',
+  CampaignNineId: 'camp-9',
+  CampaignTitle: 'Moonlit Keep',
+  RunId: 'run-openrouter-1',
+  TurnSeqFour: 4,
+  CharacterName: 'Mirra',
   Reply: 'Logged reply',
+  VerbatimReply: '  \n  not json {"a": \n\t trailing  \n\n',
+  SecondTryReply: 'Second try reply',
+  PlainReply: 'Plain',
+  PromptText: 'Secret prompt text',
+  FinishStop: 'stop',
+  CostUsd: 0.0042,
+  StreamCostUsd: 0.0015,
+  PromptTokens15: 15,
+  CompletionTokens7: 7,
+  PromptTokens4: 4,
+  CompletionTokens2: 2,
+  Temperature: 0.65,
+  MinP: 0.08,
+  FrequencyPenalty: 0.25,
+  PresencePenalty: -0.15,
+  MaxTokens: 900,
+  ZeroIndex: 0,
+  OneIndex: 1,
+  EmptyString: '',
+  WhitespaceOnly: '   ',
   FourMessages: Object.freeze([
     Object.freeze({ role: 'system', content: 'System rules' }),
     Object.freeze({ role: 'user', content: 'First ask' }),
     Object.freeze({ role: 'assistant', content: 'First answer' }),
     Object.freeze({ role: 'user', content: 'Second ask' }),
   ]),
-  FourMessagesSection: '--- request: system ---\nSystem rules\n--- request: user ---\nFirst ask\n--- request: assistant ---\nFirst answer\n--- request: user ---\nSecond ask\n',
   EdgeMessages: Object.freeze([
     Object.freeze({ role: ' user ', content: 'Ends with newline\n' }),
     Object.freeze({ role: 'assistant', content: '' }),
     Object.freeze({ role: 'user', content: 'Last' }),
   ]),
-  EdgeSection: '--- request: user ---\nEnds with newline\n\n--- request: assistant ---\n\n--- request: user ---\nLast\n',
+  ExpectedEdgeMessages: Object.freeze([
+    Object.freeze({ role: 'user', content: 'Ends with newline\n' }),
+    Object.freeze({ role: 'assistant', content: '' }),
+    Object.freeze({ role: 'user', content: 'Last' }),
+  ]),
   SingleMessages: Object.freeze([Object.freeze({ role: 'user', content: 'Hi' })]),
-  SingleSection: '--- request: user ---\nHi\n',
   KeyMessages: Object.freeze([Object.freeze({ role: 'user', content: 'key sk-or-request-log-key here' })]),
-  KeySection: '--- request: user ---\nkey [REDACTED] here\n',
-  ReplyMarkerLine: '--- reply ---\n',
+  ExpectedRedactedKeyMessages: Object.freeze([Object.freeze({ role: 'user', content: 'key [REDACTED] here' })]),
   StreamPayload: [
     'data: {"choices":[{"delta":{"content":" Hello"}}]}\n\n',
-    'data: {"choices":[{"delta":{"content":" world \\n"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":2}}\n\n',
+    'data: {"choices":[{"delta":{"content":" world \\n"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":2,"cost":0.0015}}\n\n',
     'data: [DONE]\n\n',
   ].join(''),
   StreamedText: ' Hello world \n',
@@ -1916,20 +1978,38 @@ const REQUEST_LOG_SUITE = Object.freeze({
     'data: {"choices":[{"delta":{"content":"Half a sent"}}]}\n\n',
     'data: {"error":{"message":"Provider cut the stream","code":502}}\n\n',
   ].join(''),
+  AbortedStreamPayload: [
+    'data: {"choices":[{"delta":{"content":"Before abort"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":" never seen"}}]}\n\n',
+  ].join(''),
+  NetworkDropChunk: 'data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n',
+  PartialMidStreamText: 'Half a sent',
+  PartialAbortedText: 'Before abort',
+  PartialNetworkText: 'Partial',
+  MidStreamErrorText: 'Provider cut the stream',
   MidStreamPattern: /Provider cut the stream/,
-  MidStreamBody: 'error: Provider cut the stream\npartial text:\nHalf a sent',
   BadRequestBody: '{"error":{"message":"Bad request details","code":400}}',
   NoCreditsBody: '{"error":{"message":"No credits"}}',
   UpstreamDownBody: '<html>upstream down</html>',
+  NonJsonBody: 'plain words, no json',
+  SecretEchoBody: 'echo sk-or-secret-key here',
   EventStreamHeaders: Object.freeze({ 'Content-Type': 'text/event-stream' }),
-  OkHeaderPattern: /status=ok \| finish=stop \| tokens=15\/7$/,
   StatusOk: 200,
   StatusBadRequest: 400,
   StatusNoCredits: 402,
   StatusUnavailable: 503,
+  Http200Status: 'http 200',
+  Http400Status: 'http 400',
+  Http402Status: 'http 402',
+  Http503Status: 'http 503',
   FirstAttempt: 1,
+  SecondAttempt: 2,
   RetriedRecordCount: 2,
   BadLogRequests: Object.freeze(['1', 1, null]),
+  InvalidLogContexts: Object.freeze(['bad', 42, true, []]),
+  InvalidTurnSeqs: Object.freeze([0, -1, 1.5, '14', Number.NaN]),
+  BadStringFieldValues: Object.freeze([123, true, {}, []]),
+  UnknownAction: 'unknown_action',
   Encoding: 'utf8',
 });
 
@@ -1949,321 +2029,579 @@ function createRequestLogClient(replyLog, logRequests) {
 }
 
 describe('OpenRouterClient reply log', () => {
-  it('logs a successful complete() reply byte for byte with a full header', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
-    const reply = '  \n  not json {"a": \n\t trailing  \n\n';
+  it('logs a successful complete() reply byte for byte with full JSONL v1 call fields', async () => {
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog,
-      fetchImpl: async () => createCompletionResponse(reply),
+      fetchImpl: async () => createCompletionResponse(suite.VerbatimReply, suite.CostUsd),
     });
 
     const result = await client.complete({
-      model: 'openrouter/model',
-      messages: [{ role: 'user', content: 'Secret prompt text' }],
+      model: suite.Model,
+      messages: [{ role: suite.SingleMessages[suite.ZeroIndex].role, content: suite.PromptText }],
       stage: SpendStage.Mind,
-      campaignId: 'camp-9',
+      campaignId: suite.CampaignNineId,
     });
 
-    assert.equal(result.text, reply);
-    const record = readSingleRecord(logPath);
-    assert.match(
-      record.header,
-      /^=== \d{4}-\d{2}-\d{2}T[\d:.]+Z \| stage=mind \| campaign=camp-9 \| model=openrouter\/model \| status=ok \| finish=stop \| tokens=15\/7$/,
-    );
-    assert.equal(record.body, reply);
-    assert.equal(fs.readFileSync(logPath, 'utf8').includes('Secret prompt text'), false);
+    assert.equal(result.text, suite.VerbatimReply);
+    const record = readSingleRecord(logDir);
+    assert.equal(record.v, ReplyLog.Settings.SchemaVersion);
+    assert.equal(record.type, ReplyLogRecordType.Call);
+    assert.equal(typeof record.timestamp, suite.StringType);
+    assert.equal(Number.isNaN(Date.parse(record.timestamp)), false);
+    assert.equal(record.stage, SpendStage.Mind);
+    assert.equal(record.campaignId, suite.CampaignNineId);
+    assert.equal(record.campaignTitle, null);
+    assert.equal(record.runId, null);
+    assert.equal(record.turnSeq, null);
+    assert.equal(record.action, null);
+    assert.equal(record.characterName, null);
+    assert.equal(record.model, suite.Model);
+    assert.deepEqual(record.sampling, {
+      temperature: null,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: null,
+      maxTokens: null,
+    });
+    assert.equal(record.status, ReplyStatus.Ok);
+    assert.equal(record.finishReason, suite.FinishStop);
+    assert.equal(record.attempt, suite.FirstAttempt);
+    assert.equal(typeof record.durationMs, suite.NumberType);
+    assert.equal(record.durationMs >= suite.ZeroIndex, true);
+    assert.deepEqual(record.usage, {
+      promptTokens: suite.PromptTokens15,
+      completionTokens: suite.CompletionTokens7,
+      costUsd: suite.CostUsd,
+    });
+    assert.equal(record.reply, suite.VerbatimReply);
+    assert.equal(record.errorMessage, null);
+    assert.equal(record.requestMessages, null);
+    const loggedFileName = fs.readdirSync(logDir)[suite.ZeroIndex];
+    assert.equal(fs.readFileSync(path.join(logDir, loggedFileName), suite.Encoding).includes(suite.PromptText), false);
   });
 
-  it('logs an empty reply and records none for a missing campaign and missing usage', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
+  it('logs an empty reply to general.jsonl with null usage when campaign and usage are absent', async () => {
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog,
       fetchImpl: async () => new Response(
-        JSON.stringify({ choices: [{ message: { content: '' } }] }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
+        JSON.stringify({ choices: [{ message: { content: suite.EmptyString } }] }),
+        { status: suite.StatusOk, headers: { [suite.ContentTypeHeader]: suite.JsonContentType } },
       ),
     });
 
     const result = await client.complete({
-      model: 'openrouter/model',
-      messages: [{ role: 'user', content: 'Hi' }],
+      model: suite.Model,
+      messages: suite.SingleMessages,
       stage: SpendStage.Scribe,
     });
 
-    assert.equal(result.text, '');
-    const record = readSingleRecord(logPath);
-    assert.match(record.header, /\| campaign=none \| model=openrouter\/model \| status=ok \| finish=none \| tokens=none$/);
-    assert.equal(record.body, '');
+    assert.equal(result.text, suite.EmptyString);
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(record.campaignId, null);
+    assert.equal(record.model, suite.Model);
+    assert.equal(record.status, ReplyStatus.Ok);
+    assert.equal(record.finishReason, null);
+    assert.equal(record.usage, null);
+    assert.equal(record.reply, suite.EmptyString);
   });
 
-  it('logs a retried 503 body first and then the successful reply', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
+  it('logs a retried 503 body with attempt 1 first and then the successful reply with attempt 2', async () => {
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const { wait } = createRecordedWait();
-    let attemptCount = 0;
+    let attemptCount = suite.ZeroIndex;
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog,
       retryOptions: { wait },
       fetchImpl: async () => {
-        attemptCount += 1;
-        if (attemptCount === 1) {
-          return new Response('<html>upstream down</html>', { status: 503 });
+        attemptCount += suite.FirstAttempt;
+        if (attemptCount === suite.FirstAttempt) {
+          return new Response(suite.UpstreamDownBody, { status: suite.StatusUnavailable });
         }
-        return createCompletionResponse('Second try reply');
+        return createCompletionResponse(suite.SecondTryReply);
       },
     });
 
     const result = await client.complete({
-      model: 'openrouter/model',
-      messages: [{ role: 'user', content: 'Hi' }],
+      model: suite.Model,
+      messages: suite.SingleMessages,
       stage: SpendStage.Mind,
-      campaignId: 'camp-9',
+      campaignId: suite.CampaignNineId,
     });
 
-    assert.equal(result.text, 'Second try reply');
-    const content = fs.readFileSync(logPath, 'utf8');
-    const recordHeaders = content.split('\n').filter((line) => line.startsWith('=== '));
-    assert.equal(recordHeaders.length, 2);
-    assert.match(recordHeaders[0], /status=http 503 \| finish=none \| tokens=none$/);
-    assert.match(recordHeaders[1], /status=ok \| finish=stop \| tokens=15\/7$/);
-    assert.ok(content.indexOf('<html>upstream down</html>') < content.indexOf('Second try reply'));
+    assert.equal(result.text, suite.SecondTryReply);
+    const records = readJsonlRecords(logDir);
+    assert.equal(records.length, suite.RetriedRecordCount);
+    assert.equal(records[suite.ZeroIndex].status, suite.Http503Status);
+    assert.equal(records[suite.ZeroIndex].attempt, suite.FirstAttempt);
+    assert.equal(records[suite.ZeroIndex].finishReason, null);
+    assert.equal(records[suite.ZeroIndex].usage, null);
+    assert.equal(records[suite.ZeroIndex].reply, suite.UpstreamDownBody);
+    assert.equal(typeof records[suite.ZeroIndex].durationMs, suite.NumberType);
+    assert.equal(records[suite.OneIndex].status, ReplyStatus.Ok);
+    assert.equal(records[suite.OneIndex].attempt, suite.SecondAttempt);
+    assert.equal(records[suite.OneIndex].finishReason, suite.FinishStop);
+    assert.deepEqual(records[suite.OneIndex].usage, {
+      promptTokens: suite.PromptTokens15,
+      completionTokens: suite.CompletionTokens7,
+      costUsd: null,
+    });
+    assert.equal(records[suite.OneIndex].reply, suite.SecondTryReply);
   });
 
   it('logs a 400 body and still rejects as before', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
-    const errorBody = JSON.stringify({ error: { message: 'Bad request details', code: 400 } });
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog,
-      fetchImpl: async () => new Response(errorBody, { status: 400 }),
+      fetchImpl: async () => new Response(suite.BadRequestBody, { status: suite.StatusBadRequest }),
     });
 
     await assert.rejects(
       () => client.complete({
-        model: 'openrouter/model',
-        messages: [{ role: 'user', content: 'Hi' }],
+        model: suite.Model,
+        messages: suite.SingleMessages,
         stage: SpendStage.Mind,
       }),
       (caughtError) => {
-        assert.equal(caughtError.status, 400);
+        assert.equal(caughtError.status, suite.StatusBadRequest);
         assert.equal(caughtError.retryable, false);
         return true;
       },
     );
 
-    const record = readSingleRecord(logPath);
-    assert.match(record.header, /status=http 400 \| finish=none \| tokens=none$/);
-    assert.equal(record.body, errorBody);
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(record.status, suite.Http400Status);
+    assert.equal(record.attempt, suite.FirstAttempt);
+    assert.equal(record.finishReason, null);
+    assert.equal(record.usage, null);
+    assert.equal(record.reply, suite.BadRequestBody);
   });
 
   it('logs a 200 body that is not JSON before rejecting', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog,
-      fetchImpl: async () => new Response('plain words, no json', { status: 200 }),
+      fetchImpl: async () => new Response(suite.NonJsonBody, { status: suite.StatusOk }),
     });
 
     await assert.rejects(
       () => client.complete({
-        model: 'openrouter/model',
-        messages: [{ role: 'user', content: 'Hi' }],
+        model: suite.Model,
+        messages: suite.SingleMessages,
         stage: SpendStage.Mind,
       }),
       /Malformed JSON response/,
     );
 
-    const record = readSingleRecord(logPath);
-    assert.match(record.header, /status=http 200 /);
-    assert.equal(record.body, 'plain words, no json');
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(record.status, suite.Http200Status);
+    assert.equal(record.attempt, suite.FirstAttempt);
+    assert.equal(record.reply, suite.NonJsonBody);
   });
 
   it('redacts the api key from a logged error body', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-secret-key',
+      apiKeyProvider: () => suite.SecretApiKey,
       replyLog,
-      fetchImpl: async () => new Response('echo sk-or-secret-key here', { status: 400 }),
+      fetchImpl: async () => new Response(suite.SecretEchoBody, { status: suite.StatusBadRequest }),
     });
 
     await assert.rejects(() => client.complete({
-      model: 'openrouter/model',
-      messages: [{ role: 'user', content: 'Hi' }],
+      model: suite.Model,
+      messages: suite.SingleMessages,
       stage: SpendStage.Mind,
     }));
 
-    assert.equal(fs.readFileSync(logPath, 'utf8').includes('sk-or-secret-key'), false);
+    const diskContent = fs.readFileSync(path.join(logDir, ReplyLog.Settings.GeneralFileName), suite.Encoding);
+    assert.equal(diskContent.includes(suite.SecretApiKey), false);
+    assert.equal(readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName).reply.includes(ReplyLog.Settings.RedactedToken), true);
   });
 
-  it('logs the full streamed text once at the end', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
-    const ssePayload = [
-      'data: {"choices":[{"delta":{"content":" Hello"}}]}\n\n',
-      'data: {"choices":[{"delta":{"content":" world \\n"},"finish_reason":"stop"}],"usage":{"prompt_tokens":4,"completion_tokens":2}}\n\n',
-      'data: [DONE]\n\n',
-    ].join('');
-    const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+  it('redacts non-sk-or custom api keys echoed in complete() and stream() replies', async () => {
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
+    const completeClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.CustomApiKey,
       replyLog,
-      fetchImpl: async () => new Response(createChunkedStream([ssePayload]), {
-        status: 200,
-        headers: { 'Content-Type': 'text/event-stream' },
+      fetchImpl: async () => createCompletionResponse(suite.CustomEchoReply),
+    });
+
+    await completeClient.complete({
+      model: suite.Model,
+      messages: suite.SingleMessages,
+      stage: SpendStage.Mind,
+    });
+
+    const streamClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.CustomApiKey,
+      replyLog,
+      fetchImpl: async () => new Response(createChunkedStream([suite.CustomStreamEchoPayload]), {
+        status: suite.StatusOk,
+        headers: suite.EventStreamHeaders,
+      }),
+    });
+
+    await streamClient.stream({
+      model: suite.ComposerModel,
+      messages: suite.SingleMessages,
+      stage: SpendStage.Composer,
+    });
+
+    const logFilePath = path.join(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(fs.readFileSync(logFilePath, suite.Encoding).includes(suite.CustomApiKey), false);
+    const records = readJsonlRecords(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(records.length, suite.RetriedRecordCount);
+    assert.equal(records[suite.ZeroIndex].reply, suite.CustomExpectedRedactedReply);
+    assert.equal(records[suite.OneIndex].reply, suite.CustomExpectedRedactedReply);
+  });
+
+  it('logs the full streamed text once at the end with costUsd', async () => {
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.TestApiKey,
+      replyLog,
+      fetchImpl: async () => new Response(createChunkedStream([suite.StreamPayload]), {
+        status: suite.StatusOk,
+        headers: suite.EventStreamHeaders,
       }),
     });
 
     const result = await client.stream({
-      model: 'openrouter/composer',
-      messages: [{ role: 'user', content: 'Hi' }],
+      model: suite.ComposerModel,
+      messages: suite.SingleMessages,
       stage: SpendStage.Composer,
-      campaignId: 'camp-3',
+      campaignId: suite.CampaignThreeId,
     });
 
-    assert.equal(result.text, ' Hello world \n');
-    const record = readSingleRecord(logPath);
-    assert.match(record.header, /stage=composer \| campaign=camp-3 \| model=openrouter\/composer \| status=ok \| finish=stop \| tokens=4\/2$/);
-    assert.equal(record.body, ' Hello world \n');
+    assert.equal(result.text, suite.StreamedText);
+    const record = readSingleRecord(logDir);
+    assert.equal(record.stage, SpendStage.Composer);
+    assert.equal(record.campaignId, suite.CampaignThreeId);
+    assert.equal(record.model, suite.ComposerModel);
+    assert.equal(record.status, ReplyStatus.Ok);
+    assert.equal(record.finishReason, suite.FinishStop);
+    assert.equal(record.attempt, suite.FirstAttempt);
+    assert.equal(typeof record.durationMs, suite.NumberType);
+    assert.deepEqual(record.usage, {
+      promptTokens: suite.PromptTokens4,
+      completionTokens: suite.CompletionTokens2,
+      costUsd: suite.StreamCostUsd,
+    });
+    assert.equal(record.reply, suite.StreamedText);
   });
 
-  it('logs the error and the partial text for a mid-stream error frame', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
-    const ssePayload = [
-      'data: {"choices":[{"delta":{"content":"Half a sent"}}]}\n\n',
-      'data: {"error":{"message":"Provider cut the stream","code":502}}\n\n',
-    ].join('');
+  it('logs the errorMessage and partial reply for a mid-stream error frame', async () => {
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog,
-      fetchImpl: async () => new Response(createChunkedStream([ssePayload]), {
-        status: 200,
-        headers: { 'Content-Type': 'text/event-stream' },
+      fetchImpl: async () => new Response(createChunkedStream([suite.MidStreamPayload]), {
+        status: suite.StatusOk,
+        headers: suite.EventStreamHeaders,
       }),
     });
 
     await assert.rejects(
       () => client.stream({
-        model: 'openrouter/composer',
-        messages: [{ role: 'user', content: 'Hi' }],
+        model: suite.ComposerModel,
+        messages: suite.SingleMessages,
         stage: SpendStage.Composer,
       }),
-      /Provider cut the stream/,
+      suite.MidStreamPattern,
     );
 
-    const record = readSingleRecord(logPath);
-    assert.match(record.header, /status=stream-error \| finish=none \| tokens=none$/);
-    assert.equal(record.body, 'error: Provider cut the stream\npartial text:\nHalf a sent');
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(record.status, ReplyStatus.StreamError);
+    assert.equal(record.finishReason, null);
+    assert.equal(record.usage, null);
+    assert.equal(record.errorMessage, suite.MidStreamErrorText);
+    assert.equal(record.reply, suite.PartialMidStreamText);
   });
 
   it('logs what arrived for an aborted stream', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const controller = new AbortController();
-    const ssePayload = [
-      'data: {"choices":[{"delta":{"content":"Before abort"}}]}\n\n',
-      'data: {"choices":[{"delta":{"content":" never seen"}}]}\n\n',
-    ].join('');
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog,
-      fetchImpl: async () => new Response(createChunkedStream([ssePayload]), {
-        status: 200,
-        headers: { 'Content-Type': 'text/event-stream' },
+      fetchImpl: async () => new Response(createChunkedStream([suite.AbortedStreamPayload]), {
+        status: suite.StatusOk,
+        headers: suite.EventStreamHeaders,
       }),
     });
 
     await assert.rejects(
       () => client.stream({
-        model: 'openrouter/composer',
-        messages: [{ role: 'user', content: 'Hi' }],
+        model: suite.ComposerModel,
+        messages: suite.SingleMessages,
         stage: SpendStage.Composer,
         signal: controller.signal,
         onDelta: () => {
           controller.abort();
         },
       }),
-      (caughtError) => caughtError.name === 'AbortError',
+      (caughtError) => caughtError.name === suite.AbortErrorName,
     );
 
-    const record = readSingleRecord(logPath);
-    assert.match(record.header, /status=aborted /);
-    assert.ok(record.body.endsWith('partial text:\nBefore abort'));
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(record.status, ReplyStatus.Aborted);
+    assert.equal(record.reply, suite.PartialAbortedText);
+    assert.equal(typeof record.errorMessage, suite.StringType);
   });
 
   it('logs the text received before a network drop', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog,
       fetchImpl: async () => new Response(
-        createChunkedStream(
-          ['data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n'],
-          { failAfterIndex: 1 },
-        ),
-        { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        createChunkedStream([suite.NetworkDropChunk], { failAfterIndex: suite.FirstAttempt }),
+        { status: suite.StatusOk, headers: suite.EventStreamHeaders },
       ),
     });
 
     await assert.rejects(() => client.stream({
-      model: 'openrouter/composer',
-      messages: [{ role: 'user', content: 'Hi' }],
+      model: suite.ComposerModel,
+      messages: suite.SingleMessages,
       stage: SpendStage.Composer,
     }));
 
-    const record = readSingleRecord(logPath);
-    assert.match(record.header, /status=network-error /);
-    assert.ok(record.body.endsWith('partial text:\nPartial'));
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(record.status, ReplyStatus.NetworkError);
+    assert.equal(record.reply, suite.PartialNetworkText);
+    assert.equal(typeof record.errorMessage, suite.StringType);
   });
 
   it('logs a streaming HTTP failure body', async () => {
-    const { logPath, replyLog } = createReplyLogFixture();
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog,
-      fetchImpl: async () => new Response('{"error":{"message":"No credits"}}', { status: 402 }),
+      fetchImpl: async () => new Response(suite.NoCreditsBody, { status: suite.StatusNoCredits }),
     });
 
     await assert.rejects(() => client.stream({
-      model: 'openrouter/composer',
-      messages: [{ role: 'user', content: 'Hi' }],
+      model: suite.ComposerModel,
+      messages: suite.SingleMessages,
       stage: SpendStage.Composer,
     }));
 
-    const record = readSingleRecord(logPath);
-    assert.match(record.header, /status=http 402 /);
-    assert.equal(record.body, '{"error":{"message":"No credits"}}');
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(record.status, suite.Http402Status);
+    assert.equal(record.reply, suite.NoCreditsBody);
+  });
+
+  it('logs sampling parameters and logContext fields while normalizing undefined and default reasoning', async () => {
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir, replyLog } = createReplyLogFixture();
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.TestApiKey,
+      replyLog,
+      fetchImpl: async () => createCompletionResponse(suite.Reply, suite.CostUsd),
+    });
+
+    await client.complete({
+      model: suite.Model,
+      messages: suite.SingleMessages,
+      stage: SpendStage.Mind,
+      campaignId: suite.CampaignNineId,
+      temperature: suite.Temperature,
+      minP: suite.MinP,
+      frequencyPenalty: suite.FrequencyPenalty,
+      presencePenalty: suite.PresencePenalty,
+      reasoning: ReasoningEffort.Medium,
+      maxTokens: suite.MaxTokens,
+      logContext: {
+        runId: `  ${suite.RunId}  `,
+        turnSeq: suite.TurnSeqFour,
+        action: ReplyLogAction.Play,
+        characterName: ` ${suite.CharacterName} `,
+        campaignTitle: ` ${suite.CampaignTitle} `,
+      },
+    });
+
+    const streamClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.TestApiKey,
+      replyLog,
+      fetchImpl: async () => new Response(createChunkedStream([suite.StreamPayload]), {
+        status: suite.StatusOk,
+        headers: suite.EventStreamHeaders,
+      }),
+    });
+
+    await streamClient.stream({
+      model: suite.ComposerModel,
+      messages: suite.SingleMessages,
+      stage: SpendStage.Composer,
+      campaignId: suite.CampaignNineId,
+      reasoning: ReasoningEffort.Default,
+      logContext: {
+        runId: undefined,
+        turnSeq: undefined,
+        action: undefined,
+        characterName: suite.WhitespaceOnly,
+        campaignTitle: undefined,
+      },
+    });
+
+    const records = readJsonlRecords(logDir);
+    assert.equal(records.length, suite.RetriedRecordCount);
+
+    assert.equal(records[suite.ZeroIndex].runId, suite.RunId);
+    assert.equal(records[suite.ZeroIndex].turnSeq, suite.TurnSeqFour);
+    assert.equal(records[suite.ZeroIndex].action, ReplyLogAction.Play);
+    assert.equal(records[suite.ZeroIndex].characterName, suite.CharacterName);
+    assert.equal(records[suite.ZeroIndex].campaignTitle, suite.CampaignTitle);
+    assert.deepEqual(records[suite.ZeroIndex].sampling, {
+      temperature: suite.Temperature,
+      minP: suite.MinP,
+      frequencyPenalty: suite.FrequencyPenalty,
+      presencePenalty: suite.PresencePenalty,
+      reasoning: ReasoningEffort.Medium,
+      maxTokens: suite.MaxTokens,
+    });
+
+    assert.equal(records[suite.OneIndex].runId, null);
+    assert.equal(records[suite.OneIndex].turnSeq, null);
+    assert.equal(records[suite.OneIndex].action, null);
+    assert.equal(records[suite.OneIndex].characterName, null);
+    assert.equal(records[suite.OneIndex].campaignTitle, null);
+    assert.equal(records[suite.OneIndex].sampling.reasoning, null);
+  });
+
+  it('rejects invalid logContext values with TypeError or RangeError', async () => {
+    const suite = REQUEST_LOG_SUITE;
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.TestApiKey,
+      fetchImpl: async () => createCompletionResponse(suite.Reply),
+    });
+
+    for (const badContext of suite.InvalidLogContexts) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.SingleMessages,
+          stage: SpendStage.Mind,
+          logContext: badContext,
+        }),
+        TypeError,
+      );
+    }
+
+    for (const badTurnSeq of suite.InvalidTurnSeqs) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.SingleMessages,
+          stage: SpendStage.Mind,
+          logContext: { turnSeq: badTurnSeq },
+        }),
+        RangeError,
+      );
+    }
+
+    for (const badField of suite.BadStringFieldValues) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.SingleMessages,
+          stage: SpendStage.Mind,
+          logContext: { runId: badField },
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.SingleMessages,
+          stage: SpendStage.Mind,
+          logContext: { characterName: badField },
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.SingleMessages,
+          stage: SpendStage.Mind,
+          logContext: { campaignTitle: badField },
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.SingleMessages,
+          stage: SpendStage.Mind,
+          logContext: { action: badField },
+        }),
+        TypeError,
+      );
+    }
+
+    await assert.rejects(
+      () => client.complete({
+        model: suite.Model,
+        messages: suite.SingleMessages,
+        stage: SpendStage.Mind,
+        logContext: { action: suite.UnknownAction },
+      }),
+      RangeError,
+    );
   });
 
   it('writes nothing and behaves the same with replyLog null', async () => {
-    const { logPath } = createReplyLogFixture();
+    const suite = REQUEST_LOG_SUITE;
+    const { logDir } = createReplyLogFixture();
     const client = new OpenRouterClient({
-      apiKeyProvider: () => 'sk-or-test-key',
+      apiKeyProvider: () => suite.TestApiKey,
       replyLog: null,
-      fetchImpl: async () => createCompletionResponse('Plain'),
+      fetchImpl: async () => createCompletionResponse(suite.PlainReply),
     });
 
     const result = await client.complete({
-      model: 'openrouter/model',
-      messages: [{ role: 'user', content: 'Hi' }],
+      model: suite.Model,
+      messages: suite.SingleMessages,
       stage: SpendStage.Mind,
     });
 
-    assert.equal(result.text, 'Plain');
-    assert.equal(fs.existsSync(logPath), false);
-    assert.equal(fs.existsSync(path.dirname(logPath)), false);
+    assert.equal(result.text, suite.PlainReply);
+    assert.equal(fs.existsSync(logDir), false);
+    assert.equal(fs.existsSync(path.dirname(logDir)), false);
   });
 
   it('rejects a replyLog without append()', () => {
+    const suite = REQUEST_LOG_SUITE;
     assert.throws(
-      () => new OpenRouterClient({ apiKeyProvider: () => 'sk-or-test-key', replyLog: {} }),
+      () => new OpenRouterClient({ apiKeyProvider: () => suite.TestApiKey, replyLog: {} }),
       TypeError,
     );
   });
 });
 
 describe('OpenRouterClient request log', () => {
-  it('logs the request messages in order above the reply for complete()', async () => {
+  it('logs the request messages in order for complete()', async () => {
     const suite = REQUEST_LOG_SUITE;
-    const { logPath, replyLog } = createReplyLogFixture();
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = createRequestLogClient(replyLog, true);
 
     const result = await client.complete({
@@ -2274,24 +2612,28 @@ describe('OpenRouterClient request log', () => {
     });
 
     assert.equal(result.text, suite.Reply);
-    const record = readSingleRecord(logPath);
-    assert.match(record.header, suite.OkHeaderPattern);
-    assert.equal(record.body, `${suite.FourMessagesSection}${suite.ReplyMarkerLine}${suite.Reply}`);
+    const record = readSingleRecord(logDir);
+    assert.equal(record.status, ReplyStatus.Ok);
+    assert.equal(record.finishReason, suite.FinishStop);
+    assert.deepEqual(record.requestMessages, suite.FourMessages);
+    assert.equal(record.reply, suite.Reply);
   });
 
   it('keeps message content byte for byte and logs the trimmed role', async () => {
     const suite = REQUEST_LOG_SUITE;
-    const { logPath, replyLog } = createReplyLogFixture();
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = createRequestLogClient(replyLog, true);
 
     await client.complete({ model: suite.Model, messages: suite.EdgeMessages, stage: SpendStage.Mind });
 
-    assert.equal(readSingleRecord(logPath).body, `${suite.EdgeSection}${suite.ReplyMarkerLine}${suite.Reply}`);
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.deepEqual(record.requestMessages, suite.ExpectedEdgeMessages);
+    assert.equal(record.reply, suite.Reply);
   });
 
-  it('logs the request once above the full streamed text', async () => {
+  it('logs the request once alongside the full streamed text', async () => {
     const suite = REQUEST_LOG_SUITE;
-    const { logPath, replyLog } = createReplyLogFixture();
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
       apiKeyProvider: () => suite.ApiKey,
       replyLog,
@@ -2309,15 +2651,14 @@ describe('OpenRouterClient request log', () => {
     });
 
     assert.equal(result.text, suite.StreamedText);
-    assert.equal(
-      readSingleRecord(logPath).body,
-      `${suite.FourMessagesSection}${suite.ReplyMarkerLine}${suite.StreamedText}`,
-    );
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.deepEqual(record.requestMessages, suite.FourMessages);
+    assert.equal(record.reply, suite.StreamedText);
   });
 
-  it('logs the request above the error and partial text of a mid-stream error', async () => {
+  it('logs the request alongside the error and partial text of a mid-stream error', async () => {
     const suite = REQUEST_LOG_SUITE;
-    const { logPath, replyLog } = createReplyLogFixture();
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = new OpenRouterClient({
       apiKeyProvider: () => suite.ApiKey,
       replyLog,
@@ -2333,13 +2674,13 @@ describe('OpenRouterClient request log', () => {
       suite.MidStreamPattern,
     );
 
-    assert.equal(
-      readSingleRecord(logPath).body,
-      `${suite.SingleSection}${suite.ReplyMarkerLine}${suite.MidStreamBody}`,
-    );
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.deepEqual(record.requestMessages, suite.SingleMessages);
+    assert.equal(record.errorMessage, suite.MidStreamErrorText);
+    assert.equal(record.reply, suite.PartialMidStreamText);
   });
 
-  it('logs the request above a complete() 400 body and a stream() 402 body', async () => {
+  it('logs the request alongside a complete() 400 body and a stream() 402 body', async () => {
     const suite = REQUEST_LOG_SUITE;
     const completeFixture = createReplyLogFixture();
     const completeClient = new OpenRouterClient({
@@ -2353,10 +2694,9 @@ describe('OpenRouterClient request log', () => {
       messages: suite.SingleMessages,
       stage: SpendStage.Mind,
     }));
-    assert.equal(
-      readSingleRecord(completeFixture.logPath).body,
-      `${suite.SingleSection}${suite.ReplyMarkerLine}${suite.BadRequestBody}`,
-    );
+    const completeRecord = readSingleRecord(completeFixture.logDir, ReplyLog.Settings.GeneralFileName);
+    assert.deepEqual(completeRecord.requestMessages, suite.SingleMessages);
+    assert.equal(completeRecord.reply, suite.BadRequestBody);
 
     const streamFixture = createReplyLogFixture();
     const streamClient = new OpenRouterClient({
@@ -2370,35 +2710,37 @@ describe('OpenRouterClient request log', () => {
       messages: suite.SingleMessages,
       stage: SpendStage.Composer,
     }));
-    assert.equal(
-      readSingleRecord(streamFixture.logPath).body,
-      `${suite.SingleSection}${suite.ReplyMarkerLine}${suite.NoCreditsBody}`,
-    );
+    const streamRecord = readSingleRecord(streamFixture.logDir, ReplyLog.Settings.GeneralFileName);
+    assert.deepEqual(streamRecord.requestMessages, suite.SingleMessages);
+    assert.equal(streamRecord.reply, suite.NoCreditsBody);
   });
 
   it('redacts the api key inside request message content', async () => {
     const suite = REQUEST_LOG_SUITE;
-    const { logPath, replyLog } = createReplyLogFixture();
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = createRequestLogClient(replyLog, true);
 
     await client.complete({ model: suite.Model, messages: suite.KeyMessages, stage: SpendStage.Mind });
 
-    assert.equal(fs.readFileSync(logPath, suite.Encoding).includes(suite.ApiKey), false);
-    assert.equal(readSingleRecord(logPath).body, `${suite.KeySection}${suite.ReplyMarkerLine}${suite.Reply}`);
+    const filePath = path.join(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(fs.readFileSync(filePath, suite.Encoding).includes(suite.ApiKey), false);
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.deepEqual(record.requestMessages, suite.ExpectedRedactedKeyMessages);
+    assert.equal(record.reply, suite.Reply);
   });
 
   it('writes the request into both records of a retried 503', async () => {
     const suite = REQUEST_LOG_SUITE;
-    const { logPath, replyLog } = createReplyLogFixture();
+    const { logDir, replyLog } = createReplyLogFixture();
     const { wait } = createRecordedWait();
-    let attemptCount = 0;
+    let attemptCount = suite.ZeroIndex;
     const client = new OpenRouterClient({
       apiKeyProvider: () => suite.ApiKey,
       replyLog,
       logRequests: true,
       retryOptions: { wait },
       fetchImpl: async () => {
-        attemptCount += 1;
+        attemptCount += suite.FirstAttempt;
         if (attemptCount === suite.FirstAttempt) {
           return new Response(suite.UpstreamDownBody, { status: suite.StatusUnavailable });
         }
@@ -2408,33 +2750,38 @@ describe('OpenRouterClient request log', () => {
 
     await client.complete({ model: suite.Model, messages: suite.SingleMessages, stage: SpendStage.Mind });
 
-    const content = fs.readFileSync(logPath, suite.Encoding);
-    const requestThenReply = `${suite.SingleSection}${suite.ReplyMarkerLine}`;
-    assert.equal(content.split(requestThenReply).length - 1, suite.RetriedRecordCount);
-    assert.equal(content.includes(`${requestThenReply}${suite.UpstreamDownBody}`), true);
-    assert.equal(content.includes(`${requestThenReply}${suite.Reply}`), true);
+    const records = readJsonlRecords(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(records.length, suite.RetriedRecordCount);
+    assert.deepEqual(records[suite.ZeroIndex].requestMessages, suite.SingleMessages);
+    assert.equal(records[suite.ZeroIndex].reply, suite.UpstreamDownBody);
+    assert.equal(records[suite.ZeroIndex].attempt, suite.FirstAttempt);
+    assert.deepEqual(records[suite.OneIndex].requestMessages, suite.SingleMessages);
+    assert.equal(records[suite.OneIndex].reply, suite.Reply);
+    assert.equal(records[suite.OneIndex].attempt, suite.SecondAttempt);
   });
 
   it('writes nothing with logRequests true and replyLog null', async () => {
     const suite = REQUEST_LOG_SUITE;
-    const { logPath } = createReplyLogFixture();
+    const { logDir } = createReplyLogFixture();
     const client = createRequestLogClient(null, true);
 
     const result = await client.complete({ model: suite.Model, messages: suite.FourMessages, stage: SpendStage.Mind });
 
     assert.equal(result.text, suite.Reply);
-    assert.equal(fs.existsSync(logPath), false);
-    assert.equal(fs.existsSync(path.dirname(logPath)), false);
+    assert.equal(fs.existsSync(logDir), false);
+    assert.equal(fs.existsSync(path.dirname(logDir)), false);
   });
 
-  it('keeps the reply-only body with logRequests false', async () => {
+  it('keeps requestMessages null with logRequests false', async () => {
     const suite = REQUEST_LOG_SUITE;
-    const { logPath, replyLog } = createReplyLogFixture();
+    const { logDir, replyLog } = createReplyLogFixture();
     const client = createRequestLogClient(replyLog, false);
 
     await client.complete({ model: suite.Model, messages: suite.FourMessages, stage: SpendStage.Mind });
 
-    assert.equal(readSingleRecord(logPath).body, suite.Reply);
+    const record = readSingleRecord(logDir, ReplyLog.Settings.GeneralFileName);
+    assert.equal(record.requestMessages, null);
+    assert.equal(record.reply, suite.Reply);
   });
 
   it('rejects a logRequests that is not a boolean', () => {

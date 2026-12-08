@@ -1,5 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { LogFileRotator } from './LogFileRotator.mjs';
 import { LogLevel } from './LogLevel.mjs';
 
 export class ServerLog {
@@ -8,13 +7,10 @@ export class ServerLog {
     DefaultMaxBackups: 2,
     FileMode: 0o600,
     DirMode: 0o700,
-    Encoding: 'utf8',
     Zero: 0,
-    One: 1,
     Space: ' ',
     Newline: '\n',
     Indent: '  ',
-    Dot: '.',
     Equals: '=',
     OpenBracket: '[',
     CloseBracket: ']',
@@ -27,8 +23,6 @@ export class ServerLog {
     OpenRouterKeyPattern: /\bsk-or-[A-Za-z0-9_-]{8,}\b/g,
     QuoteNeededPattern: /[\s"=\\]/,
     LineSplitPattern: /\r?\n/,
-    EnoentCode: 'ENOENT',
-    SymlinkErrorMessage: 'Refusing to write log through a symbolic link.',
     WriteFailurePrefix: '[server.log] Failed to write log file: ',
     WriteMethodName: 'write',
     TypeNames: Object.freeze({
@@ -255,49 +249,13 @@ export class ServerLog {
 
     if (this.#filePath !== null) {
       try {
-        fs.mkdirSync(path.dirname(this.#filePath), {
-          recursive: true,
-          mode: ServerLog.Settings.DirMode,
-        });
-        let existingStats = null;
-        try {
-          existingStats = fs.lstatSync(this.#filePath);
-        } catch (statError) {
-          if (statError?.code !== ServerLog.Settings.EnoentCode) {
-            throw statError;
-          }
-        }
-        if (existingStats !== null && existingStats.isSymbolicLink()) {
-          throw new Error(ServerLog.Settings.SymlinkErrorMessage);
-        }
-        const entryBytes = Buffer.byteLength(entry, ServerLog.Settings.Encoding);
-        if (
-          existingStats !== null &&
-          existingStats.isFile() &&
-          existingStats.size > ServerLog.Settings.Zero &&
-          existingStats.size + entryBytes > this.#maxBytes
-        ) {
-          if (this.#maxBackups === ServerLog.Settings.Zero) {
-            fs.rmSync(this.#filePath, { force: true });
-          } else {
-            fs.rmSync(`${this.#filePath}${ServerLog.Settings.Dot}${this.#maxBackups}`, { force: true });
-            for (
-              let backupIndex = this.#maxBackups - ServerLog.Settings.One;
-              backupIndex >= ServerLog.Settings.One;
-              backupIndex -= ServerLog.Settings.One
-            ) {
-              const sourceBackup = `${this.#filePath}${ServerLog.Settings.Dot}${backupIndex}`;
-              if (fs.existsSync(sourceBackup)) {
-                const targetBackup = `${this.#filePath}${ServerLog.Settings.Dot}${backupIndex + ServerLog.Settings.One}`;
-                fs.renameSync(sourceBackup, targetBackup);
-              }
-            }
-            fs.renameSync(this.#filePath, `${this.#filePath}${ServerLog.Settings.Dot}${ServerLog.Settings.One}`);
-          }
-        }
-        fs.appendFileSync(this.#filePath, entry, {
-          encoding: ServerLog.Settings.Encoding,
-          mode: ServerLog.Settings.FileMode,
+        LogFileRotator.appendWithRotation({
+          filePath: this.#filePath,
+          content: entry,
+          maxBytes: this.#maxBytes,
+          maxBackups: this.#maxBackups,
+          fileMode: ServerLog.Settings.FileMode,
+          dirMode: ServerLog.Settings.DirMode,
         });
       } catch (writeError) {
         const rawWriteMessage = writeError instanceof Error ? this.#safeString(writeError.message) : this.#safeString(writeError);

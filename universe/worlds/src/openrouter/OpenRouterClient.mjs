@@ -1,6 +1,7 @@
 import { AbortError } from '../store/AbortError.mjs';
 import { ReasoningEffort } from '../store/enums/ReasoningEffort.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { ReplyLogAction } from './ReplyLogAction.mjs';
 import { ReplyStatus } from './ReplyStatus.mjs';
 import { RetryPolicy } from './RetryPolicy.mjs';
 
@@ -13,12 +14,21 @@ export class OpenRouterClient {
     PenaltyMax: 2,
     StringType: 'string',
     NumberType: 'number',
+    ObjectType: 'object',
     PayloadFrequencyPenaltyKey: 'frequency_penalty',
     PayloadPresencePenaltyKey: 'presence_penalty',
     MinPError: 'minP must be a finite number between 0 and 1.',
     FrequencyPenaltyError: 'frequencyPenalty must be a finite number between -2 and 2.',
     PresencePenaltyError: 'presencePenalty must be a finite number between -2 and 2.',
     ReasoningTypeError: 'reasoning must be null or a ReasoningEffort string.',
+    LogContextTypeError: 'logContext must be null or a plain object.',
+    LogContextTurnSeqError: 'logContext.turnSeq must be null or a positive safe integer.',
+    LogContextActionError: 'logContext.action must be null or a string.',
+    LogContextFieldDescriptors: Object.freeze([
+      Object.freeze({ key: 'runId', errorMessage: 'logContext.runId must be null or a string.' }),
+      Object.freeze({ key: 'characterName', errorMessage: 'logContext.characterName must be null or a string.' }),
+      Object.freeze({ key: 'campaignTitle', errorMessage: 'logContext.campaignTitle must be null or a string.' }),
+    ]),
   });
 
   #replyLog;
@@ -133,7 +143,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @returns {Promise<Readonly<{text: string, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
@@ -142,7 +152,8 @@ export class OpenRouterClient {
     const serializedBody = JSON.stringify(prepared.payload);
 
     const completionResult = await RetryPolicy.runWithRetry(
-      async () => {
+      async (attempt) => {
+        const attemptStartedAt = Date.now();
         const fetchInit = {
           method: 'POST',
           headers: prepared.headers,
@@ -169,7 +180,7 @@ export class OpenRouterClient {
         AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
 
         if (!response.ok) {
-          this.#logBody(prepared, response.status, bodyText);
+          this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
           throw this.#createHttpError(response.status, bodyText, prepared.signal, prepared.apiKey);
         }
 
@@ -177,7 +188,7 @@ export class OpenRouterClient {
         try {
           parsedBody = JSON.parse(bodyText);
         } catch (parseError) {
-          this.#logBody(prepared, response.status, bodyText);
+          this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
           const safeParseMessage = this.#redactSecret(parseError.message, prepared.apiKey);
           const malformedError = new Error(`Malformed JSON response from OpenRouter: ${safeParseMessage}`);
           malformedError.retryable = false;
@@ -185,7 +196,7 @@ export class OpenRouterClient {
         }
 
         if (parsedBody === null || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
-          this.#logBody(prepared, response.status, bodyText);
+          this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
           const invalidShapeError = new Error('OpenRouter response JSON must be an object.');
           invalidShapeError.retryable = false;
           throw invalidShapeError;
@@ -202,7 +213,7 @@ export class OpenRouterClient {
           (parsedBody.error !== undefined && parsedBody.error !== null) ||
           (firstChoice !== null && firstChoice.error !== undefined && firstChoice.error !== null)
         ) {
-          this.#logBody(prepared, response.status, bodyText);
+          this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
           throw this.#createHttpError(response.status, bodyText, prepared.signal, prepared.apiKey);
         }
 
@@ -241,7 +252,7 @@ export class OpenRouterClient {
         }
 
         if (typeof messageContent !== 'string') {
-          this.#logBody(prepared, response.status, bodyText);
+          this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
           const missingContentError = new Error('OpenRouter response is missing choices[0].message.content string.');
           missingContentError.retryable = false;
           throw missingContentError;
@@ -254,6 +265,8 @@ export class OpenRouterClient {
         this.#logReply(prepared, {
           status: ReplyStatus.Ok,
           finishReason,
+          attempt,
+          durationMs: Math.max(OpenRouterClient.Settings.Zero, Date.now() - attemptStartedAt),
           usage: parsedBody.usage !== undefined && parsedBody.usage !== null ? usage : null,
           text: messageContent,
         });
@@ -290,7 +303,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @returns {Promise<Readonly<{text: string, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
@@ -300,7 +313,8 @@ export class OpenRouterClient {
     const serializedBody = JSON.stringify(prepared.payload);
 
     const streamResult = await RetryPolicy.runWithRetry(
-      async () => {
+      async (attempt) => {
+        const attemptStartedAt = Date.now();
         const fetchInit = {
           method: 'POST',
           headers: prepared.headers,
@@ -326,7 +340,7 @@ export class OpenRouterClient {
             throw this.#sanitizeError(readBodyError, prepared.apiKey);
           }
           AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
-          this.#logBody(prepared, response.status, bodyText);
+          this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
           throw this.#createHttpError(response.status, bodyText, prepared.signal, prepared.apiKey);
         }
 
@@ -340,7 +354,7 @@ export class OpenRouterClient {
             throw this.#sanitizeError(readBodyError, prepared.apiKey);
           }
           AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
-          this.#logBody(prepared, response.status, bodyText);
+          this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
           throw this.#createHttpError(response.status, bodyText, prepared.signal, prepared.apiKey);
         }
 
@@ -593,7 +607,7 @@ export class OpenRouterClient {
                 parsedNonSse.choices[0].error !== undefined &&
                 parsedNonSse.choices[0].error !== null;
 
-              this.#logBody(prepared, response.status, trimmedNonSse);
+              this.#logBody(prepared, response.status, trimmedNonSse, attempt, attemptStartedAt);
               if (hasTopLevelError || hasChoiceError) {
                 throw this.#createHttpError(response.status, trimmedNonSse, prepared.signal, prepared.apiKey);
               }
@@ -613,6 +627,8 @@ export class OpenRouterClient {
           this.#logReply(prepared, {
             status: ReplyStatus.Ok,
             finishReason,
+            attempt,
+            durationMs: Math.max(OpenRouterClient.Settings.Zero, Date.now() - attemptStartedAt),
             usage: receivedUsage ? usage : null,
             text: accumulatedText,
           });
@@ -639,6 +655,8 @@ export class OpenRouterClient {
             this.#logReply(prepared, {
               status: failureStatus,
               finishReason,
+              attempt,
+              durationMs: Math.max(OpenRouterClient.Settings.Zero, Date.now() - attemptStartedAt),
               usage: receivedUsage ? usage : null,
               text: accumulatedText,
               errorMessage: this.#redactSecret(String(sanitizedError?.message ?? sanitizedError), prepared.apiKey),
@@ -699,9 +717,9 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {boolean} isStream
-   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, frequency_penalty?: number, presence_penalty?: number, reasoning?: {effort: string, exclude: boolean}, max_tokens?: number, response_format?: Record<string, unknown>}}>}
+   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, frequency_penalty?: number, presence_penalty?: number, reasoning?: {effort: string, exclude: boolean}, max_tokens?: number, response_format?: Record<string, unknown>}}>}
    * @throws {Error}
    */
   async #prepareRequest(requestOptions, isStream) {
@@ -724,6 +742,7 @@ export class OpenRouterClient {
       signal = null,
       stage,
       campaignId = null,
+      logContext = null,
       onRetry = null,
     } = requestOptions;
 
@@ -828,6 +847,55 @@ export class OpenRouterClient {
       throw new TypeError('onRetry must be null or a function.');
     }
 
+    const normalizedLogContext = {
+      runId: null,
+      turnSeq: null,
+      action: null,
+      characterName: null,
+      campaignTitle: null,
+    };
+    if (logContext !== null && logContext !== undefined) {
+      if (typeof logContext !== clientSettings.ObjectType || Array.isArray(logContext)) {
+        throw new TypeError(clientSettings.LogContextTypeError);
+      }
+      for (const fieldDescriptor of clientSettings.LogContextFieldDescriptors) {
+        const rawFieldValue = logContext[fieldDescriptor.key];
+        if (rawFieldValue !== null && rawFieldValue !== undefined) {
+          if (typeof rawFieldValue !== clientSettings.StringType) {
+            throw new TypeError(fieldDescriptor.errorMessage);
+          }
+          const trimmedFieldValue = rawFieldValue.trim();
+          normalizedLogContext[fieldDescriptor.key] = trimmedFieldValue.length > clientSettings.Zero
+            ? trimmedFieldValue
+            : null;
+        }
+      }
+      if (logContext.turnSeq !== null && logContext.turnSeq !== undefined) {
+        if (!Number.isSafeInteger(logContext.turnSeq) || logContext.turnSeq <= clientSettings.Zero) {
+          throw new RangeError(clientSettings.LogContextTurnSeqError);
+        }
+        normalizedLogContext.turnSeq = logContext.turnSeq;
+      }
+      if (logContext.action !== null && logContext.action !== undefined) {
+        if (typeof logContext.action !== clientSettings.StringType) {
+          throw new TypeError(clientSettings.LogContextActionError);
+        }
+        ReplyLogAction.label(logContext.action);
+        normalizedLogContext.action = logContext.action;
+      }
+    }
+
+    const sampling = Object.freeze({
+      temperature: temperature ?? null,
+      minP: minP ?? null,
+      frequencyPenalty: frequencyPenalty ?? null,
+      presencePenalty: presencePenalty ?? null,
+      reasoning: reasoning === undefined || reasoning === null || reasoning === ReasoningEffort.Default
+        ? null
+        : reasoning,
+      maxTokens: maxTokens ?? null,
+    });
+
     const rawApiKey = await this.#apiKeyProvider();
     if (typeof rawApiKey !== 'string' || rawApiKey.trim().length === 0) {
       throw new Error('OpenRouter API key is missing.');
@@ -898,6 +966,8 @@ export class OpenRouterClient {
       model: normalizedModel,
       stage,
       campaignId: normalizedCampaignId,
+      logContext: Object.freeze(normalizedLogContext),
+      sampling,
       promptChars,
       signal: signal ?? null,
       onDelta: isStream ? onDelta : null,
@@ -913,12 +983,22 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{stage: string, campaignId: string | null, model: string, apiKey: string, payload: {messages: readonly {role: string, content: string}[]}}} prepared
-   * @param {{status: string, finishReason?: string | null, usage?: {promptTokens: number, completionTokens: number} | null, text: string, errorMessage?: string | null}} record
+   * @param {{stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, model: string, apiKey: string, payload: {messages: readonly {role: string, content: string}[]}}} prepared
+   * @param {{status: string, finishReason?: string | null, attempt?: number | null, durationMs?: number | null, usage?: {promptTokens: number, completionTokens: number, costUsd: number | null} | null, text: string, errorMessage?: string | null}} record
    * @returns {void}
-   * @throws {Error}
    */
-  #logReply(prepared, { status, finishReason = null, usage = null, text, errorMessage = null }) {
+  #logReply(
+    prepared,
+    {
+      status,
+      finishReason = null,
+      attempt = null,
+      durationMs = null,
+      usage = null,
+      text,
+      errorMessage = null,
+    },
+  ) {
     if (this.#replyLog === null) {
       return;
     }
@@ -930,27 +1010,38 @@ export class OpenRouterClient {
     this.#replyLog.append({
       stage: prepared.stage,
       campaignId: prepared.campaignId,
+      campaignTitle: prepared.logContext.campaignTitle,
+      runId: prepared.logContext.runId,
+      turnSeq: prepared.logContext.turnSeq,
+      action: prepared.logContext.action,
+      characterName: prepared.logContext.characterName,
       model: prepared.model,
+      sampling: prepared.sampling,
       status,
       finishReason,
+      attempt,
+      durationMs,
       usage,
-      text,
-      errorMessage,
+      reply: this.#redactSecret(text, prepared.apiKey),
+      errorMessage: errorMessage === null ? null : this.#redactSecret(errorMessage, prepared.apiKey),
       requestMessages,
     });
   }
 
   /**
-   * @param {{stage: string, campaignId: string | null, model: string, apiKey: string, payload: {messages: readonly {role: string, content: string}[]}}} prepared
+   * @param {{stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, model: string, apiKey: string, payload: {messages: readonly {role: string, content: string}[]}}} prepared
    * @param {number} httpStatus
    * @param {string} bodyText
+   * @param {number} attempt
+   * @param {number} attemptStartedAt
    * @returns {void}
-   * @throws {Error}
    */
-  #logBody(prepared, httpStatus, bodyText) {
+  #logBody(prepared, httpStatus, bodyText, attempt, attemptStartedAt) {
     this.#logReply(prepared, {
       status: ReplyStatus.http(httpStatus),
-      text: this.#redactSecret(bodyText, prepared.apiKey),
+      attempt,
+      durationMs: Math.max(OpenRouterClient.Settings.Zero, Date.now() - attemptStartedAt),
+      text: bodyText,
     });
   }
 

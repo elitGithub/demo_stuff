@@ -1085,7 +1085,8 @@ const ImporterFixture = Object.freeze({
   WalSuffix: '-wal',
   ShmSuffix: '-shm',
   SecretsFileName: 'secrets.json',
-  ReplyLogFileName: 'model-replies.log',
+  ReplyLogDirName: 'reply-logs',
+  GeneralReplyLogFileName: 'general.jsonl',
   SyncStateFileName: 'sync-state.json',
   ConflictsDirName: 'conflicts',
   ModelCacheFileName: 'openrouter-models-cache.json',
@@ -1145,7 +1146,7 @@ const ImporterFixture = Object.freeze({
 /**
  * @param {string} tempDir
  * @param {string | null} [envApiKey]
- * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: null, logReplies: boolean, logRequests: boolean, replyLogPath: string, modelCachePath: string}>}
+ * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: null, logReplies: boolean, logRequests: boolean, replyLogDir: string, modelCachePath: string}>}
  * @throws {TypeError}
  */
 function buildTestConfig(tempDir, envApiKey = null) {
@@ -1161,7 +1162,7 @@ function buildTestConfig(tempDir, envApiKey = null) {
     r2: null,
     logReplies: true,
     logRequests: true,
-    replyLogPath: path.join(tempDir, ImporterFixture.ReplyLogFileName),
+    replyLogDir: path.join(tempDir, ImporterFixture.ReplyLogDirName),
     modelCachePath: path.join(tempDir, ImporterFixture.ModelCacheFileName),
   });
 }
@@ -1562,7 +1563,10 @@ describe('ZetaPlotImporter', () => {
     const spendRow = inspectDb.prepare(ImporterFixture.SqlCountSpendForCampaign).get(result.campaignId);
     inspectDb.close();
     assert.equal(Number(spendRow.total), 4);
-    assert.equal(fs.existsSync(config.replyLogPath), true);
+    assert.equal(
+      fs.existsSync(path.join(config.replyLogDir, ImporterFixture.GeneralReplyLogFileName)),
+      true,
+    );
   });
 
   it('imports --with-history offline with strict speaker precedence, witness isolation warning, and dirty book', async (testContext) => {

@@ -35,9 +35,9 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ### Story Drive — Stages 3–5 (World State, NPC Personalities & Hooks)
 
-- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (approved 2026-12-05; Decision 9 amended 2026-12-07 for optional Prose Sample)
-- **Status:** Stages 1–2 done (`f04f685`, `0b15a54`). Stages 3–5 remain:
-  - **Stage 3:** Scene facts, busy level, setting, encounter table, and the gate.
+- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (approved 2026-12-05; Decision 9 amended 2026-12-07 for optional Prose Sample), `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md` (Stage 3 detailed spec, builder-reviewed 2026-12-08, awaiting operator approval)
+- **Status:** Stages 1–2 done (`f04f685`, `0b15a54`). Build order locked 2026-12-08: **Stage 3 -> Stage 4 -> Stage 5**:
+  - **Stage 3 (spec drafted, pending approval):** Scene facts, busy level, setting, 16-cell encounter table, the code gate, deterministic 24-hour accumulating clock (replacing random `1 in N` time roll), and deterministic `*[HH:MM, DayofWeek, Location]*` player scene-header parser.
   - **Stage 4 (`RP #7`):** NPC personality (`manner`/`wants`/`limit`) and persistent Ensemble `encounter_npcs` records.
   - **Stage 5:** Campaign hooks (saved, editable, sent to Director only).
 - **Goal:** Push the story forward from persistent NPC personalities, scene-keyed rolled encounters, and campaign hooks while keeping scene facts and personalities true.

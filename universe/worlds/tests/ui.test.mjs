@@ -1029,6 +1029,7 @@ function buildBrowserSettings() {
     maxRepliesPerCharacter: 1,
     replyReserve: 3000,
     brainRoundTurns: 50,
+    soloDirectorHistoryTurns: 24,
     apiKey: { configured: true, source: 'env' },
   };
 }
@@ -5473,6 +5474,84 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     assert.equal(savedPatches.length, 1);
     assert.equal(savedPatches[0].models[BrainUi.BrainSlot], BrainUi.StoredModel);
     assert.equal(savedPatches[0].brainRoundTurns, BrainUi.StoredTurns);
+  });
+
+  it('renders soloDirectorHistoryTurns input, validates 2..100, sends it on Save, and resets draft on Cancel', async () => {
+    const BrainUi = UiConstants.BrainUi;
+    const SoloHistoryUi = Object.freeze({
+      TurnsInput: '#settings-solo-director-history-turns',
+      TurnsLabel: 'Solo Director history (turns)',
+      TurnsError: 'Solo Director history (turns) must be an integer from 2 to 100.',
+      MinTurns: 2,
+      MaxTurns: 100,
+      DefaultTurns: 24,
+      BadTurns: Object.freeze(['', '1', '101', '12.5', '1e2', '-5']),
+      DraftValue: '48',
+      ValidPadded: '  36  ',
+      ValidParsed: 36,
+      CancelButton: '#settings-cancel',
+      ClickEvent: 'click',
+      ZeroCount: 0,
+      OneCount: 1,
+      CatalogCount: 2,
+    });
+    const savedPatches = [];
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(BrainUi.DrawerSelector);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(BrainUi.BackdropSelector),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async (patch) => {
+          savedPatches.push(patch);
+        },
+        onRefreshModels: async () => {},
+      },
+    });
+    const browserSettings = buildBrowserSettings();
+    drawer.setSettings(browserSettings);
+    drawer.setModelCatalog(buildCatalog(SoloHistoryUi.CatalogCount));
+    drawer.setTab(BrainUi.SettingsTab);
+
+    const labels = drawerEl.querySelectorAll(BrainUi.LabelSelector).map((label) => label.textContent);
+    assert.ok(labels.indexOf(SoloHistoryUi.TurnsLabel) > labels.indexOf(BrainUi.TurnsLabel));
+
+    const turnsInput = drawerEl.querySelector(SoloHistoryUi.TurnsInput);
+    assert.equal(turnsInput.type, BrainUi.InputType);
+    assert.equal(turnsInput.min, String(SoloHistoryUi.MinTurns));
+    assert.equal(turnsInput.max, String(SoloHistoryUi.MaxTurns));
+    assert.equal(turnsInput.step, BrainUi.Step);
+    assert.equal(turnsInput.value, String(SoloHistoryUi.DefaultTurns));
+
+    for (const badTurns of SoloHistoryUi.BadTurns) {
+      const currentInput = drawerEl.querySelector(SoloHistoryUi.TurnsInput);
+      currentInput.value = badTurns;
+      await currentInput.dispatchEvent(BrainUi.Event.Input);
+      await drawerEl.querySelector(BrainUi.FormSelector).dispatchEvent(BrainUi.Event.Submit);
+      assert.equal(savedPatches.length, SoloHistoryUi.ZeroCount, badTurns);
+      assert.ok(drawerEl.textContent.includes(SoloHistoryUi.TurnsError), badTurns);
+      assert.equal(drawerEl.querySelector(SoloHistoryUi.TurnsInput).value, badTurns);
+    }
+
+    const editedInput = drawerEl.querySelector(SoloHistoryUi.TurnsInput);
+    editedInput.value = SoloHistoryUi.DraftValue;
+    await editedInput.dispatchEvent(BrainUi.Event.Input);
+    await drawerEl.querySelector(SoloHistoryUi.CancelButton).dispatchEvent(SoloHistoryUi.ClickEvent);
+    assert.equal(
+      drawerEl.querySelector(SoloHistoryUi.TurnsInput).value,
+      String(SoloHistoryUi.DefaultTurns),
+    );
+
+    const validInput = drawerEl.querySelector(SoloHistoryUi.TurnsInput);
+    validInput.value = SoloHistoryUi.ValidPadded;
+    await validInput.dispatchEvent(BrainUi.Event.Input);
+    await drawerEl.querySelector(BrainUi.FormSelector).dispatchEvent(BrainUi.Event.Submit);
+    assert.equal(savedPatches.length, SoloHistoryUi.OneCount);
+    assert.equal(savedPatches[SoloHistoryUi.ZeroCount].soloDirectorHistoryTurns, SoloHistoryUi.ValidParsed);
   });
 
   it('shows Narrator model, validates and persists maxRepliesPerCharacter, replyReserve, and sceneStyles, and resets on Cancel', async () => {

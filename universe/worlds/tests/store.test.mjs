@@ -149,6 +149,7 @@ describe('SqliteStore settings and campaigns', () => {
         maxRepliesPerCharacter: 1,
         replyReserve: 3000,
         brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
+        soloDirectorHistoryTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
       });
 
       const updated = store.updateSettings({
@@ -266,6 +267,61 @@ describe('SqliteStore settings and campaigns', () => {
 
       const afterSlotSave = store.updateSettings({ models: { brainRound: BrainSettings.TrimmedModel } });
       assert.deepEqual(afterSlotSave.models, { ...BrainSettings.OldModels, brainRound: BrainSettings.TrimmedModel });
+    } finally {
+      store.close();
+    }
+  });
+
+  it('validates soloDirectorHistoryTurns in [2, 100], defaults to 24, and preserves saved value on refusals', () => {
+    const SoloHistorySuite = Object.freeze({
+      MemoryDb: ':memory:',
+      DefaultTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
+      MinTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsMin,
+      MaxTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsMax,
+      OtherOdds: 2,
+      InvalidTurns: Object.freeze([1, 101, 12.5, '24', null, Number.NaN, Number.POSITIVE_INFINITY, 0, -5]),
+      TurnsRefusal: 'soloDirectorHistoryTurns must be an integer from 2 to 100.',
+      UnknownKey: 'unknownKey',
+      UnknownValue: 1,
+    });
+    const store = new SqliteStore(SoloHistorySuite.MemoryDb);
+    try {
+      assert.equal(store.getSettings().soloDirectorHistoryTurns, SoloHistorySuite.DefaultTurns);
+      assert.equal(
+        store.updateSettings({ soloDirectorHistoryTurns: SoloHistorySuite.MinTurns }).soloDirectorHistoryTurns,
+        SoloHistorySuite.MinTurns,
+      );
+      assert.equal(
+        store.updateSettings({ soloDirectorHistoryTurns: SoloHistorySuite.DefaultTurns }).soloDirectorHistoryTurns,
+        SoloHistorySuite.DefaultTurns,
+      );
+      assert.equal(
+        store.updateSettings({ soloDirectorHistoryTurns: SoloHistorySuite.MaxTurns }).soloDirectorHistoryTurns,
+        SoloHistorySuite.MaxTurns,
+      );
+      const seqBeforeRefusals = store.getLocalChangeSeq();
+      for (const invalidValue of SoloHistorySuite.InvalidTurns) {
+        assert.throws(
+          () => store.updateSettings({ soloDirectorHistoryTurns: invalidValue }),
+          new RangeError(SoloHistorySuite.TurnsRefusal),
+        );
+      }
+      assert.throws(
+        () => store.updateSettings({
+          soloDirectorHistoryTurns: undefined,
+          [SoloHistorySuite.UnknownKey]: SoloHistorySuite.UnknownValue,
+        }),
+        RangeError,
+      );
+      assert.equal(
+        store.updateSettings({ soloDirectorHistoryTurns: undefined }).soloDirectorHistoryTurns,
+        SoloHistorySuite.MaxTurns,
+      );
+      assert.equal(store.getLocalChangeSeq(), seqBeforeRefusals);
+      assert.equal(
+        store.updateSettings({ publicOdds: SoloHistorySuite.OtherOdds }).soloDirectorHistoryTurns,
+        SoloHistorySuite.MaxTurns,
+      );
     } finally {
       store.close();
     }

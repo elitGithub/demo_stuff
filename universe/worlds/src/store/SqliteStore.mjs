@@ -238,6 +238,10 @@ export class SqliteStore {
       WHERE campaign_id = ? AND style = ?`,
     BrainRoundTurnsMin: 10,
     BrainRoundTurnsDefault: 50,
+    SoloDirectorHistoryTurnsKey: 'soloDirectorHistoryTurns',
+    SoloDirectorHistoryTurnsDefault: 24,
+    SoloDirectorHistoryTurnsMin: 2,
+    SoloDirectorHistoryTurnsMax: 100,
     LikeEscapeChar: '\\',
     ControlCharPattern: /\p{Cc}/u,
     EntryListKindOrder: Object.freeze([EntryKind.Direction, ...CardEntryRules.Settings.RequestOrder]),
@@ -501,7 +505,7 @@ export class SqliteStore {
   }
 
   /**
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number}}
    * @throws {SyntaxError}
    */
   getSettings() {
@@ -517,6 +521,7 @@ export class SqliteStore {
       maxRepliesPerCharacter: 1,
       replyReserve: 3000,
       brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
+      soloDirectorHistoryTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
     };
     const rows = this.#db.prepare('SELECT key, value_json FROM settings').all();
     for (const row of rows) {
@@ -536,7 +541,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} patch
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number}}
    * @throws {TypeError | RangeError | SyntaxError}
    */
   updateSettings(patch) {
@@ -555,6 +560,7 @@ export class SqliteStore {
       'maxRepliesPerCharacter',
       'replyReserve',
       'brainRoundTurns',
+      SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
     ]);
     const editableStyleSet = new Set(SceneStyle.EditableValues);
     const patchEntries = Object.entries(patch);
@@ -625,6 +631,17 @@ export class SqliteStore {
           if (!Number.isInteger(patchValue) || patchValue < SqliteStore.Settings.BrainRoundTurnsMin) {
             throw new RangeError(
               `${patchKey} must be an integer of at least ${SqliteStore.Settings.BrainRoundTurnsMin}.`,
+            );
+          }
+          updates.push([patchKey, JSON.stringify(patchValue)]);
+        } else if (patchKey === SqliteStore.Settings.SoloDirectorHistoryTurnsKey) {
+          if (
+            !Number.isInteger(patchValue) ||
+            patchValue < SqliteStore.Settings.SoloDirectorHistoryTurnsMin ||
+            patchValue > SqliteStore.Settings.SoloDirectorHistoryTurnsMax
+          ) {
+            throw new RangeError(
+              `${patchKey} must be an integer from ${SqliteStore.Settings.SoloDirectorHistoryTurnsMin} to ${SqliteStore.Settings.SoloDirectorHistoryTurnsMax}.`,
             );
           }
           updates.push([patchKey, JSON.stringify(patchValue)]);

@@ -138,6 +138,11 @@ export class Director {
     NoActivities: 0,
     ForbiddenKeys: Object.freeze(['__proto__', 'constructor', 'prototype']),
     HistoryMaxTurns: 8,
+    SoloHistoryMaxTurns: 24,
+    SoloHistoryMinTurns: 2,
+    SoloHistoryMaxTurnsCap: 100,
+    SoloHistoryTypeError: 'soloHistoryMaxTurns must be null or an integer.',
+    SoloHistoryRangeError: 'soloHistoryMaxTurns must be an integer from 2 to 100.',
     GlossaryHaystackTurns: 4,
     DefaultReplyReserve: 3000,
     SummaryMaxLength: 220,
@@ -322,7 +327,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -360,6 +365,7 @@ export class Director {
       signal = null,
       maxResponders = null,
       replyReserve = null,
+      soloHistoryMaxTurns = null,
       budget = null,
     } = options;
 
@@ -454,6 +460,21 @@ export class Director {
         throw new RangeError('replyReserve must be null or a positive integer.');
       }
     }
+    if (soloHistoryMaxTurns !== null) {
+      if (typeof soloHistoryMaxTurns !== 'number') {
+        throw new TypeError(settings.SoloHistoryTypeError);
+      }
+      if (
+        !Number.isInteger(soloHistoryMaxTurns) ||
+        soloHistoryMaxTurns < settings.SoloHistoryMinTurns ||
+        soloHistoryMaxTurns > settings.SoloHistoryMaxTurnsCap
+      ) {
+        throw new RangeError(settings.SoloHistoryRangeError);
+      }
+    }
+    const resolvedSoloHistoryMaxTurns = soloHistoryMaxTurns === null
+      ? settings.SoloHistoryMaxTurns
+      : soloHistoryMaxTurns;
     if (budget !== null) {
       if (
         typeof budget !== 'object' ||
@@ -597,8 +618,8 @@ export class Director {
       const forcedRelation = normalizedEncounterConfig.forcedRelation;
       const soloStrictRules = [
         '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
-        '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, ageBracket, and group stance. When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered. Otherwise, do not invent unprompted external arrivals.',
-        '3. Locked trait immutability: for any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, or status changes (or filling an unnamed NPC\'s name once), <npc_leave handle="..."/> when an active NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body.',
+        '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, ageBracket, and group stance. When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered. Otherwise, do not invent unprompted external arrivals. <npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely (phone calls, texts, group chats, letters, radio) or merely mentioned in conversation.',
+        '3. Locked trait immutability: for any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, or status changes (or filling an unnamed NPC\'s name once), <npc_leave handle="..."/> when an active NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body. <npc_return handle="..."/> is ONLY for bringing a listed handle from <departed_encounters> physically back into the current location—never for phone calls, texts, group chats, or off-screen mentions. NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat; when the player addresses an existing group or chat without naming everyone, leave membership to the Narrator and keep <narrator> free of guessed participant lists.',
         '4. Glossary canon: treat every definition in <glossary> as binding world canon. You may also draw from any term listed in Available glossary terms; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
         '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
         `6. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
@@ -758,7 +779,7 @@ export class Director {
       const historyWindow = HistoryWindow.build({
         turns: recentTurns,
         characterId: null,
-        maxTurns: settings.HistoryMaxTurns,
+        maxTurns: resolvedSoloHistoryMaxTurns,
         budget: effectiveBudget,
         usedTokens: usedForHistoryTokens,
         awayBeatMode: HistoryWindow.AwayBeatMode.Label,

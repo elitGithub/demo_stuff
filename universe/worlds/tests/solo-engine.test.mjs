@@ -1479,6 +1479,322 @@ describe('EncounterNpcRoster', () => {
       RangeError,
     );
   });
+
+  it('deduplicates active and departed named npc_add records while preserving distinct and unnamed adds', () => {
+    const DEDUP_SUITE = Object.freeze({
+      IdStudentOne: 'dedup-student-1',
+      IdCeoOne: 'dedup-ceo-1',
+      IdShaked: 'dedup-shaked',
+      IdAliceOne: 'dedup-alice-1',
+      IdMerchantOne: 'dedup-merchant-1',
+      IdMerchantTwo: 'dedup-merchant-2',
+      HandleStudentOne: 'student1',
+      HandleTalia: 'talia',
+      HandleTaliaCopy: 'talia-copy',
+      HandleCeoOne: 'ceo1',
+      HandleCeoOneSecond: 'ceo1-2',
+      HandleShaked: 'shaked',
+      HandleShakedAlt: 'shaked-alt',
+      HandleAliceOne: 'alice1',
+      HandleAliceOneSecond: 'alice1-2',
+      HandleMerchantOne: 'merchant-1',
+      HandleMerchantTwo: 'merchant-2',
+      HandleMerchantNew: 'merchant-new',
+      NameTalia: 'Talia',
+      NameCeo: 'CEO',
+      NameShakedFull: 'Shaked Bar-Sinai',
+      NameShakedFirst: 'Shaked',
+      NameAlice: 'Alice',
+      NameAl: 'Al',
+      NameMerchant: 'Merchant',
+      AppearanceStudentOne: 'Auburn ponytail, silver hoop earrings',
+      AppearanceCeoOne: 'Charcoal pinstripe suit, platinum watch',
+      AppearanceIgnoredOverride: 'Neon tracksuit override',
+      RoleStudent: 'Classmate',
+      RoleExecutive: 'Chief Executive',
+      RoleMerchant: 'Trader',
+      DemeanorWarm: 'Warm',
+      DemeanorPlayful: 'Playful',
+      StatusTexting: 'Texting',
+      StatusLaughing: 'Laughing',
+      StatusArrived: 'At the doorway',
+      SceneOne: 1,
+      SceneTwo: 2,
+      TurnTwo: 2,
+      TurnSix: 6,
+      TurnSeven: 7,
+      ZeroCount: 0,
+      OneCount: 1,
+      ThreeCount: 3,
+    });
+
+    const departedReactivation = EncounterNpcRoster.applyPlan({
+      preNpcs: [
+        buildNpcRow({
+          id: DEDUP_SUITE.IdStudentOne,
+          handle: DEDUP_SUITE.HandleStudentOne,
+          name: DEDUP_SUITE.NameTalia,
+          species: Fixture.HumanLabel,
+          gender: Fixture.FemaleLabel,
+          age: Fixture.EarlyTwentiesLabel,
+          appearance: DEDUP_SUITE.AppearanceStudentOne,
+          role: DEDUP_SUITE.RoleStudent,
+          active: false,
+          leftTurnSeq: DEDUP_SUITE.TurnTwo,
+          updatedAt: Fixture.TimestampEarly,
+        }),
+        buildNpcRow({
+          id: DEDUP_SUITE.IdCeoOne,
+          handle: DEDUP_SUITE.HandleCeoOne,
+          name: DEDUP_SUITE.NameCeo,
+          species: Fixture.HumanLabel,
+          gender: Fixture.FemaleLabel,
+          age: Fixture.AdultLabel,
+          appearance: DEDUP_SUITE.AppearanceCeoOne,
+          role: DEDUP_SUITE.RoleExecutive,
+          active: false,
+          leftTurnSeq: DEDUP_SUITE.TurnTwo,
+          updatedAt: Fixture.TimestampEarly,
+        }),
+        buildNpcRow({
+          id: DEDUP_SUITE.IdShaked,
+          handle: DEDUP_SUITE.HandleShaked,
+          name: DEDUP_SUITE.NameShakedFull,
+          species: Fixture.HumanLabel,
+          gender: Fixture.FemaleLabel,
+          age: Fixture.EarlyTwentiesLabel,
+          appearance: Fixture.AppearanceElf,
+          active: false,
+          leftTurnSeq: DEDUP_SUITE.TurnTwo,
+          updatedAt: Fixture.TimestampEarly,
+        }),
+        buildNpcRow({
+          id: DEDUP_SUITE.IdAliceOne,
+          handle: DEDUP_SUITE.HandleAliceOne,
+          name: DEDUP_SUITE.NameAlice,
+          active: false,
+          leftTurnSeq: DEDUP_SUITE.TurnTwo,
+          updatedAt: Fixture.TimestampEarly,
+        }),
+      ],
+      plan: {
+        npcAdds: [
+          {
+            handle: DEDUP_SUITE.HandleTalia,
+            name: DEDUP_SUITE.NameTalia,
+            species: Fixture.OrcLabel,
+            gender: Fixture.MaleLabel,
+            age: Fixture.ElderLabel,
+            appearance: DEDUP_SUITE.AppearanceIgnoredOverride,
+            status: DEDUP_SUITE.StatusArrived,
+          },
+          {
+            handle: DEDUP_SUITE.HandleCeoOne,
+            name: DEDUP_SUITE.NameCeo,
+            species: Fixture.ElfLabel,
+            appearance: DEDUP_SUITE.AppearanceIgnoredOverride,
+          },
+          {
+            handle: DEDUP_SUITE.HandleShaked,
+            name: DEDUP_SUITE.NameShakedFirst,
+            demeanor: DEDUP_SUITE.DemeanorWarm,
+          },
+          {
+            handle: DEDUP_SUITE.HandleAliceOne,
+            name: DEDUP_SUITE.NameAl,
+          },
+        ],
+      },
+      sceneNumber: DEDUP_SUITE.SceneTwo,
+      turnSeq: DEDUP_SUITE.TurnSix,
+      nowIso: Fixture.TimestampLater,
+    });
+
+    assert.equal(
+      departedReactivation.nextNpcs.find((npc) => npc.handle === DEDUP_SUITE.HandleTalia),
+      undefined,
+    );
+    assert.equal(
+      departedReactivation.nextNpcs.find((npc) => npc.handle === DEDUP_SUITE.HandleCeoOneSecond),
+      undefined,
+    );
+    const reactivatedStudent = departedReactivation.nextNpcs.find((npc) => npc.id === DEDUP_SUITE.IdStudentOne);
+    assert.equal(reactivatedStudent.handle, DEDUP_SUITE.HandleStudentOne);
+    assert.equal(reactivatedStudent.active, true);
+    assert.equal(reactivatedStudent.leftTurnSeq, null);
+    assert.equal(reactivatedStudent.species, Fixture.HumanLabel);
+    assert.equal(reactivatedStudent.gender, Fixture.FemaleLabel);
+    assert.equal(reactivatedStudent.age, Fixture.EarlyTwentiesLabel);
+    assert.equal(reactivatedStudent.appearance, DEDUP_SUITE.AppearanceStudentOne);
+    assert.equal(reactivatedStudent.status, DEDUP_SUITE.StatusArrived);
+    assert.equal(reactivatedStudent.updatedAt, Fixture.TimestampLater);
+
+    const reactivatedCeo = departedReactivation.nextNpcs.find((npc) => npc.id === DEDUP_SUITE.IdCeoOne);
+    assert.equal(reactivatedCeo.active, true);
+    assert.equal(reactivatedCeo.species, Fixture.HumanLabel);
+    assert.equal(reactivatedCeo.appearance, DEDUP_SUITE.AppearanceCeoOne);
+
+    const reactivatedShaked = departedReactivation.nextNpcs.find((npc) => npc.id === DEDUP_SUITE.IdShaked);
+    assert.equal(reactivatedShaked.active, true);
+    assert.equal(reactivatedShaked.name, DEDUP_SUITE.NameShakedFull);
+    assert.equal(reactivatedShaked.demeanor, DEDUP_SUITE.DemeanorWarm);
+
+    const shortPrefixNewNpc = departedReactivation.nextNpcs.find(
+      (npc) => npc.handle === DEDUP_SUITE.HandleAliceOneSecond,
+    );
+    assert.notEqual(shortPrefixNewNpc, undefined);
+    assert.equal(shortPrefixNewNpc.name, DEDUP_SUITE.NameAl);
+    assert.equal(departedReactivation.nextNpcs.find((npc) => npc.id === DEDUP_SUITE.IdAliceOne).active, false);
+    assert.deepEqual(
+      departedReactivation.arrivedNpcs.map((npc) => npc.handle),
+      [
+        DEDUP_SUITE.HandleStudentOne,
+        DEDUP_SUITE.HandleCeoOne,
+        DEDUP_SUITE.HandleShaked,
+        DEDUP_SUITE.HandleAliceOneSecond,
+      ],
+    );
+
+    const activeDedup = EncounterNpcRoster.applyPlan({
+      preNpcs: [
+        buildNpcRow({
+          id: DEDUP_SUITE.IdShaked,
+          handle: DEDUP_SUITE.HandleShaked,
+          name: DEDUP_SUITE.NameShakedFirst,
+          role: DEDUP_SUITE.RoleStudent,
+          demeanor: DEDUP_SUITE.DemeanorWarm,
+          status: DEDUP_SUITE.StatusArrived,
+          active: true,
+          updatedAt: Fixture.TimestampEarly,
+        }),
+      ],
+      plan: {
+        npcAdds: [
+          {
+            handle: DEDUP_SUITE.HandleShakedAlt,
+            name: DEDUP_SUITE.NameShakedFirst,
+            status: DEDUP_SUITE.StatusTexting,
+          },
+        ],
+      },
+      sceneNumber: DEDUP_SUITE.SceneTwo,
+      turnSeq: DEDUP_SUITE.TurnSix,
+      nowIso: Fixture.TimestampLater,
+    });
+    assert.equal(activeDedup.nextNpcs.length, DEDUP_SUITE.OneCount);
+    assert.equal(activeDedup.arrivedNpcs.length, DEDUP_SUITE.ZeroCount);
+    assert.equal(activeDedup.nextNpcs[DEDUP_SUITE.ZeroCount].handle, DEDUP_SUITE.HandleShaked);
+    assert.equal(activeDedup.nextNpcs[DEDUP_SUITE.ZeroCount].status, DEDUP_SUITE.StatusTexting);
+    assert.equal(activeDedup.nextNpcs[DEDUP_SUITE.ZeroCount].updatedAt, Fixture.TimestampLater);
+
+    const activeNoChange = EncounterNpcRoster.applyPlan({
+      preNpcs: activeDedup.nextNpcs,
+      plan: {
+        npcAdds: [
+          {
+            handle: DEDUP_SUITE.HandleShakedAlt,
+            name: DEDUP_SUITE.NameShakedFirst,
+            status: DEDUP_SUITE.StatusTexting,
+          },
+        ],
+      },
+      sceneNumber: DEDUP_SUITE.SceneTwo,
+      turnSeq: DEDUP_SUITE.TurnSeven,
+      nowIso: Fixture.TimestampThird,
+    });
+    assert.equal(activeNoChange.nextNpcs[DEDUP_SUITE.ZeroCount].updatedAt, Fixture.TimestampLater);
+
+    const ambiguousDeparted = EncounterNpcRoster.applyPlan({
+      preNpcs: [
+        buildNpcRow({
+          id: DEDUP_SUITE.IdMerchantOne,
+          handle: DEDUP_SUITE.HandleMerchantOne,
+          name: DEDUP_SUITE.NameMerchant,
+          role: DEDUP_SUITE.RoleMerchant,
+          active: false,
+          leftTurnSeq: DEDUP_SUITE.TurnTwo,
+        }),
+        buildNpcRow({
+          id: DEDUP_SUITE.IdMerchantTwo,
+          handle: DEDUP_SUITE.HandleMerchantTwo,
+          name: DEDUP_SUITE.NameMerchant,
+          role: DEDUP_SUITE.RoleMerchant,
+          active: false,
+          leftTurnSeq: DEDUP_SUITE.TurnTwo,
+        }),
+      ],
+      plan: {
+        npcAdds: [
+          {
+            handle: DEDUP_SUITE.HandleMerchantNew,
+            name: DEDUP_SUITE.NameMerchant,
+          },
+        ],
+      },
+      sceneNumber: DEDUP_SUITE.SceneTwo,
+      turnSeq: DEDUP_SUITE.TurnSix,
+      nowIso: Fixture.TimestampLater,
+    });
+    assert.equal(ambiguousDeparted.nextNpcs.length, DEDUP_SUITE.ThreeCount);
+    assert.equal(
+      ambiguousDeparted.nextNpcs.find((npc) => npc.handle === DEDUP_SUITE.HandleMerchantNew).active,
+      true,
+    );
+    assert.equal(ambiguousDeparted.arrivedNpcs.length, DEDUP_SUITE.OneCount);
+
+    const sameTurnReturnAndAdd = EncounterNpcRoster.applyPlan({
+      preNpcs: [
+        buildNpcRow({
+          id: DEDUP_SUITE.IdStudentOne,
+          handle: DEDUP_SUITE.HandleStudentOne,
+          name: DEDUP_SUITE.NameTalia,
+          active: false,
+          leftTurnSeq: DEDUP_SUITE.TurnTwo,
+        }),
+      ],
+      plan: {
+        npcReturns: [DEDUP_SUITE.HandleStudentOne],
+        npcAdds: [
+          {
+            handle: DEDUP_SUITE.HandleTalia,
+            name: DEDUP_SUITE.NameTalia,
+            demeanor: DEDUP_SUITE.DemeanorPlayful,
+          },
+        ],
+      },
+      sceneNumber: DEDUP_SUITE.SceneTwo,
+      turnSeq: DEDUP_SUITE.TurnSix,
+      nowIso: Fixture.TimestampLater,
+    });
+    assert.equal(sameTurnReturnAndAdd.nextNpcs.length, DEDUP_SUITE.OneCount);
+    assert.equal(sameTurnReturnAndAdd.nextNpcs[DEDUP_SUITE.ZeroCount].handle, DEDUP_SUITE.HandleStudentOne);
+    assert.equal(sameTurnReturnAndAdd.nextNpcs[DEDUP_SUITE.ZeroCount].active, true);
+    assert.equal(sameTurnReturnAndAdd.nextNpcs[DEDUP_SUITE.ZeroCount].demeanor, DEDUP_SUITE.DemeanorPlayful);
+
+    const sameTurnDuplicateAdd = EncounterNpcRoster.applyPlan({
+      preNpcs: [],
+      plan: {
+        npcAdds: [
+          {
+            handle: DEDUP_SUITE.HandleTalia,
+            name: DEDUP_SUITE.NameTalia,
+          },
+          {
+            handle: DEDUP_SUITE.HandleTaliaCopy,
+            name: DEDUP_SUITE.NameTalia,
+            status: DEDUP_SUITE.StatusLaughing,
+          },
+        ],
+      },
+      sceneNumber: DEDUP_SUITE.SceneOne,
+      turnSeq: DEDUP_SUITE.TurnTwo,
+      nowIso: Fixture.TimestampEarly,
+    });
+    assert.equal(sameTurnDuplicateAdd.nextNpcs.length, DEDUP_SUITE.OneCount);
+    assert.equal(sameTurnDuplicateAdd.nextNpcs[DEDUP_SUITE.ZeroCount].handle, DEDUP_SUITE.HandleTalia);
+    assert.equal(sameTurnDuplicateAdd.nextNpcs[DEDUP_SUITE.ZeroCount].status, DEDUP_SUITE.StatusLaughing);
+    assert.equal(sameTurnDuplicateAdd.arrivedNpcs.length, DEDUP_SUITE.OneCount);
+  });
 });
 
 const TOKEN_PHRASE_SUITE = Object.freeze({
@@ -5687,6 +6003,270 @@ describe('Wave 4 Task 3: Solo Narrator prose controls, proseSample, RequestBudge
         }),
         suite.BudgetExceededPattern,
       );
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+});
+
+describe('Solo Director physical-presence rules and configurable history window', () => {
+  const SOLO_HYGIENE_SUITE = Object.freeze({
+    NpcAddPhysicalFragment: '<npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely',
+    NpcReturnPhysicalFragment: '<npc_return handle="..."/> is ONLY for bringing a listed handle from <departed_encounters> physically back into the current location—never for phone calls, texts, group chats, or off-screen mentions.',
+    NoGuessDepartedFragment: 'NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat',
+    RuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+    PlaceNativeRuleFragment: 'When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place',
+    DirectorReply: [
+      `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+      `<situation>${Fixture.SituationBridgeFour}</situation>`,
+      Fixture.InputPlayerTag,
+      Fixture.EncounterNoTag,
+      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+      `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+    ].join(Fixture.LineSeparator),
+    EnsembleDirectorReply: [
+      `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+      `<situation>${Fixture.SituationBridgeFour}</situation>`,
+      Fixture.InputPlayerTag,
+      `<present>${Fixture.PlayerSlug}</present>`,
+      Fixture.RemoteEmptyTag,
+      Fixture.EncounterNoTag,
+      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+      `<narrator>${Fixture.NarratorDirEnsemble}</narrator>`,
+      `<style>${SceneStyle.None}</style>`,
+    ].join(Fixture.LineSeparator),
+    SeedCount: 30,
+    TurnOneNumber: 1,
+    TurnSixNumber: 6,
+    TurnSevenNumber: 7,
+    TurnTwentyTwoNumber: 22,
+    TurnTwentyThreeNumber: 23,
+    TurnTwentyFourNumber: 24,
+    TurnTwentyFiveNumber: 25,
+    TurnTwentySixNumber: 26,
+    TurnTwentySevenNumber: 27,
+    TurnFourNumber: 4,
+    TurnFiveNumber: 5,
+    CustomSix: 6,
+    CustomFour: 4,
+    CustomTwentyEight: 28,
+    DefaultSoloTurns: 24,
+    SceneOne: 1,
+    CallZero: 0,
+    CallOne: 1,
+    CallTwo: 2,
+    CallThree: 3,
+    SystemIdx: 0,
+    UserIdx: 1,
+    OneStart: 1,
+    TurnLabelPrefix: 'MarkerTurn_',
+    TurnLabelSuffix: '_',
+    InvalidTypeValues: Object.freeze(['24', Object.freeze({}), true]),
+    InvalidRangeValues: Object.freeze([1, 101, 12.5, Number.NaN, Number.POSITIVE_INFINITY]),
+    TwoModulo: 2,
+    OneRemainder: 1,
+    UserTurnOne: 'Check messages on my phone.',
+    UserTurnTwo: 'Walk out into the hallway.',
+    LargeContextTokens: 65536,
+  });
+
+  /**
+   * @param {number} count
+   * @param {string} playerId
+   * @param {string} playerName
+   * @returns {Array<object>}
+   */
+  function buildTurnList(count, playerId, playerName) {
+    const turns = [];
+    for (let index = SOLO_HYGIENE_SUITE.OneStart; index <= count; index += SOLO_HYGIENE_SUITE.OneStart) {
+      const markerText = `${SOLO_HYGIENE_SUITE.TurnLabelPrefix}${index}${SOLO_HYGIENE_SUITE.TurnLabelSuffix}`;
+      const isUser = index % SOLO_HYGIENE_SUITE.TwoModulo === SOLO_HYGIENE_SUITE.OneRemainder;
+      turns.push({
+        seq: index,
+        role: isUser ? TurnRole.User : TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        rawText: markerText,
+        sceneNumber: SOLO_HYGIENE_SUITE.SceneOne,
+        witnessIds: [playerId],
+        beats: [
+          {
+            speakerType: isUser ? SpeakerType.Player : SpeakerType.Narrator,
+            characterId: isUser ? playerId : null,
+            speakerName: isUser ? playerName : Fixture.SpeakerNarrator,
+            text: markerText,
+            witnessIds: [playerId],
+          },
+        ],
+      });
+    }
+    return turns;
+  }
+
+  /**
+   * @param {number} turnNumber
+   * @returns {string}
+   */
+  function markerFor(turnNumber) {
+    return `${SOLO_HYGIENE_SUITE.TurnLabelPrefix}${turnNumber}${SOLO_HYGIENE_SUITE.TurnLabelSuffix}`;
+  }
+
+  it('includes physical-presence rules for npc_add and npc_return and no-guessing rule in Solo Director system prompt', async () => {
+    const suite = SOLO_HYGIENE_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: suite.DirectorReply }],
+        soloWorld.store,
+      );
+      await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: soloWorld.campaign,
+        player: soloWorld.player,
+        client,
+      }));
+      const systemPrompt = calls[suite.CallZero].payload.messages[suite.SystemIdx].content;
+      assert.equal(systemPrompt.includes(suite.PlaceNativeRuleFragment), true);
+      assert.equal(systemPrompt.includes(suite.NpcAddPhysicalFragment), true);
+      assert.equal(systemPrompt.includes(suite.NpcReturnPhysicalFragment), true);
+      assert.equal(systemPrompt.includes(suite.NoGuessDepartedFragment), true);
+      assert.equal(systemPrompt.includes(suite.RuleSevenSolo), true);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
+  it('defaults Solo Director history to 24 turns, honors soloHistoryMaxTurns, validates bounds, and keeps Ensemble at 8', async () => {
+    const suite = SOLO_HYGIENE_SUITE;
+    const soloWorld = createSoloWorld();
+    const ensembleWorld = createEnsembleWorld();
+    try {
+      const soloTurns = buildTurnList(suite.SeedCount, soloWorld.player.id, soloWorld.player.name);
+      const ensembleTurns = buildTurnList(suite.SeedCount, ensembleWorld.player.id, ensembleWorld.player.name);
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: suite.DirectorReply },
+        { text: suite.DirectorReply },
+        { text: suite.DirectorReply },
+        { text: suite.DirectorReply },
+      ], soloWorld.store);
+      const { client: ensembleClient, calls: ensembleCalls } = createScriptedOpenRouterClient(
+        [{ text: suite.EnsembleDirectorReply }],
+        ensembleWorld.store,
+      );
+
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign: soloWorld.campaign, player: soloWorld.player, client },
+        { recentTurns: soloTurns },
+      ));
+      const omittedUser = calls[suite.CallZero].payload.messages[suite.UserIdx].content;
+      assert.equal(omittedUser.includes(markerFor(suite.TurnSevenNumber)), true);
+      assert.equal(omittedUser.includes(markerFor(suite.TurnSixNumber)), false);
+
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign: soloWorld.campaign, player: soloWorld.player, client },
+        { recentTurns: soloTurns, soloHistoryMaxTurns: null },
+      ));
+      const nullUser = calls[suite.CallOne].payload.messages[suite.UserIdx].content;
+      assert.equal(nullUser.includes(markerFor(suite.TurnSevenNumber)), true);
+      assert.equal(nullUser.includes(markerFor(suite.TurnSixNumber)), false);
+
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign: soloWorld.campaign, player: soloWorld.player, client },
+        { recentTurns: soloTurns, soloHistoryMaxTurns: suite.CustomSix },
+      ));
+      const sixUser = calls[suite.CallTwo].payload.messages[suite.UserIdx].content;
+      assert.equal(sixUser.includes(markerFor(suite.TurnTwentyFiveNumber)), true);
+      assert.equal(sixUser.includes(markerFor(suite.TurnTwentyFourNumber)), false);
+
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign: soloWorld.campaign, player: soloWorld.player, client },
+        { recentTurns: soloTurns, soloHistoryMaxTurns: suite.SeedCount },
+      ));
+      const thirtyUser = calls[suite.CallThree].payload.messages[suite.UserIdx].content;
+      assert.equal(thirtyUser.includes(markerFor(suite.TurnOneNumber)), true);
+
+      await Director.planTurn({
+        campaign: ensembleWorld.campaign,
+        characters: [ensembleWorld.player],
+        preState: ensembleWorld.campaign.sceneState,
+        recentTurns: ensembleTurns,
+        turnInput: suite.UserTurnOne,
+        mode: TurnMode.Normal,
+        encounterRoll: Fixture.EncounterRollIdle,
+        model: Fixture.ModelDirector,
+        client: ensembleClient,
+        soloHistoryMaxTurns: suite.DefaultSoloTurns,
+      });
+      const ensembleUser = ensembleCalls[suite.CallZero].payload.messages[suite.UserIdx].content;
+      assert.equal(ensembleUser.includes(markerFor(suite.TurnTwentyThreeNumber)), true);
+      assert.equal(ensembleUser.includes(markerFor(suite.TurnTwentyTwoNumber)), false);
+
+      for (const badType of suite.InvalidTypeValues) {
+        await assert.rejects(
+          () => Director.planTurn(buildSoloPlanTurnOptions(
+            { campaign: soloWorld.campaign, player: soloWorld.player, client },
+            { soloHistoryMaxTurns: badType },
+          )),
+          TypeError,
+        );
+      }
+      for (const badRange of suite.InvalidRangeValues) {
+        await assert.rejects(
+          () => Director.planTurn(buildSoloPlanTurnOptions(
+            { campaign: soloWorld.campaign, player: soloWorld.player, client },
+            { soloHistoryMaxTurns: badRange },
+          )),
+          RangeError,
+        );
+      }
+    } finally {
+      soloWorld.store.close();
+      ensembleWorld.store.close();
+    }
+  });
+
+  it('forwards settings.soloDirectorHistoryTurns from SqliteStore through TurnEngine to Solo Director', async () => {
+    const suite = SOLO_HYGIENE_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      soloWorld.store.importTurns(
+        soloWorld.campaign.id,
+        buildTurnList(suite.SeedCount, soloWorld.player.id, soloWorld.player.name),
+      );
+      soloWorld.store.updateSettings({ soloDirectorHistoryTurns: suite.CustomFour });
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: suite.DirectorReply },
+        buildNarrationStream(Fixture.NarrationFour),
+        { text: suite.DirectorReply },
+        buildNarrationStream(Fixture.NarrationFour),
+      ], soloWorld.store);
+
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        random: RandomSequence.of(Fixture.NoDraws),
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: suite.LargeContextTokens,
+          [Fixture.ModelComposer]: suite.LargeContextTokens,
+        }),
+      });
+
+      await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: suite.UserTurnOne,
+      });
+      const firstDirectorUser = calls[suite.CallZero].payload.messages[suite.UserIdx].content;
+      assert.equal(firstDirectorUser.includes(markerFor(suite.TurnTwentySevenNumber)), true);
+      assert.equal(firstDirectorUser.includes(markerFor(suite.TurnTwentySixNumber)), false);
+
+      soloWorld.store.updateSettings({ soloDirectorHistoryTurns: suite.CustomTwentyEight });
+      await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: suite.UserTurnTwo,
+      });
+      const secondDirectorUser = calls[suite.CallTwo].payload.messages[suite.UserIdx].content;
+      assert.equal(secondDirectorUser.includes(markerFor(suite.TurnFiveNumber)), true);
+      assert.equal(secondDirectorUser.includes(markerFor(suite.TurnFourNumber)), false);
     } finally {
       soloWorld.store.close();
     }

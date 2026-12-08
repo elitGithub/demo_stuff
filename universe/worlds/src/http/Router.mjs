@@ -44,6 +44,7 @@ export class Router {
     'maxRepliesPerCharacter',
     'replyReserve',
     'brainRoundTurns',
+    SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
     'openRouterApiKey',
   ]);
   static #SettingsContextLabel = 'settings';

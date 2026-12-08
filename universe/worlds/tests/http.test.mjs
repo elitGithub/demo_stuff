@@ -2697,6 +2697,53 @@ describe('Model availability over HTTP', () => {
     assert.equal(otherKeySave.json.models[BrainHttp.BrainSlot], BrainHttp.Blank);
   });
 
+  it('PUT /api/settings validates soloDirectorHistoryTurns in [2, 100], keeps saved value on refusals, and GET shows default 24', async () => {
+    const SoloHistoryHttp = Object.freeze({
+      DefaultTurns: 24,
+      MinTurns: 2,
+      MaxTurns: 100,
+      InvalidTurns: Object.freeze([1, 101, 12.5, '24', null]),
+      TurnsRefusal: 'soloDirectorHistoryTurns must be an integer from 2 to 100.',
+    });
+    const context = await startModelServer({ catalogOptions: { answerProvider: deadAnswer } });
+    const fresh = (await send(context, BrainHttp.MethodGet, BrainHttp.SettingsPath)).json;
+    assert.equal(fresh.soloDirectorHistoryTurns, SoloHistoryHttp.DefaultTurns);
+
+    const acceptedMin = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+      soloDirectorHistoryTurns: SoloHistoryHttp.MinTurns,
+    });
+    assert.equal(acceptedMin.status, BrainHttp.Status.Ok);
+    assert.equal(acceptedMin.json.soloDirectorHistoryTurns, SoloHistoryHttp.MinTurns);
+
+    const acceptedDefault = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+      soloDirectorHistoryTurns: SoloHistoryHttp.DefaultTurns,
+    });
+    assert.equal(acceptedDefault.status, BrainHttp.Status.Ok);
+    assert.equal(acceptedDefault.json.soloDirectorHistoryTurns, SoloHistoryHttp.DefaultTurns);
+
+    const acceptedMax = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+      soloDirectorHistoryTurns: SoloHistoryHttp.MaxTurns,
+    });
+    assert.equal(acceptedMax.status, BrainHttp.Status.Ok);
+    assert.equal(acceptedMax.json.soloDirectorHistoryTurns, SoloHistoryHttp.MaxTurns);
+
+    for (const invalidValue of SoloHistoryHttp.InvalidTurns) {
+      const refused = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+        soloDirectorHistoryTurns: invalidValue,
+      });
+      assert.equal(refused.status, BrainHttp.Status.BadRequest, String(invalidValue));
+      assert.equal(refused.json.error, SoloHistoryHttp.TurnsRefusal, String(invalidValue));
+    }
+    const afterRefusals = (await send(context, BrainHttp.MethodGet, BrainHttp.SettingsPath)).json;
+    assert.equal(afterRefusals.soloDirectorHistoryTurns, SoloHistoryHttp.MaxTurns);
+
+    const otherKeySave = await send(context, BrainHttp.MethodPut, BrainHttp.SettingsPath, {
+      publicOdds: BrainHttp.OtherOdds,
+    });
+    assert.equal(otherKeySave.status, BrainHttp.Status.Ok);
+    assert.equal(otherKeySave.json.soloDirectorHistoryTurns, SoloHistoryHttp.MaxTurns);
+  });
+
   it('PUT /api/settings validates maxRepliesPerCharacter and replyReserve and GET shows the new defaults', async () => {
     const context = await startModelServer({ catalogOptions: { answerProvider: deadAnswer } });
 

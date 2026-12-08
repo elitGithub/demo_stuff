@@ -96,6 +96,69 @@ export class EncounterNpcRoster {
   }
 
   /**
+   * @param {unknown} existingName
+   * @param {unknown} candidateName
+   * @param {{allowPrefix?: boolean}} [options]
+   * @returns {boolean}
+   */
+  static #namesMatch(existingName, candidateName, { allowPrefix = false } = {}) {
+    if (typeof existingName !== 'string' || typeof candidateName !== 'string') {
+      return false;
+    }
+    const left = existingName.trim().toLowerCase();
+    const right = candidateName.trim().toLowerCase();
+    if (left.length === 0 || right.length === 0) {
+      return false;
+    }
+    if (left === right) {
+      return true;
+    }
+    if (!allowPrefix) {
+      return false;
+    }
+    const space = EncounterNpcRoster.Settings.Space;
+    return left.startsWith(`${right}${space}`) || right.startsWith(`${left}${space}`);
+  }
+
+  /**
+   * @param {object} targetNpc
+   * @param {{name?: string, role?: string, demeanor?: string, status?: string}} fields
+   * @param {string} nowIso
+   * @param {{forceTimestamp?: boolean}} [options]
+   * @returns {void}
+   */
+  static #updateMutableFields(targetNpc, fields, nowIso, { forceTimestamp = false } = {}) {
+    const emptyText = EncounterNpcRoster.Settings.EmptyText;
+    const {
+      name = emptyText,
+      role = emptyText,
+      demeanor = emptyText,
+      status = emptyText,
+    } = fields;
+    let changed = false;
+    const existingNameEmpty = typeof targetNpc.name !== 'string' || targetNpc.name.length === 0;
+    if (existingNameEmpty && name.length > 0) {
+      targetNpc.name = name;
+      changed = true;
+    }
+    if (role.length > 0 && targetNpc.role !== role) {
+      targetNpc.role = role;
+      changed = true;
+    }
+    if (demeanor.length > 0 && targetNpc.demeanor !== demeanor) {
+      targetNpc.demeanor = demeanor;
+      changed = true;
+    }
+    if (status.length > 0 && targetNpc.status !== status) {
+      targetNpc.status = status;
+      changed = true;
+    }
+    if (forceTimestamp || changed) {
+      targetNpc.updatedAt = nowIso;
+    }
+  }
+
+  /**
    * @param {Array<object>} workingNpcs
    * @param {unknown} rawHandle
    * @param {unknown} rawName
@@ -115,9 +178,8 @@ export class EncounterNpcRoster {
     if (cleanName.length === 0) {
       return null;
     }
-    const foldedName = cleanName.toLowerCase();
     const activeMatches = workingNpcs.filter((npc) => {
-      return npc.active === true && npc.name.length > 0 && npc.name.toLowerCase() === foldedName;
+      return npc.active === true && EncounterNpcRoster.#namesMatch(npc.name, cleanName);
     });
     return activeMatches.length === 1 ? activeMatches[0] : null;
   }
@@ -330,16 +392,12 @@ export class EncounterNpcRoster {
       const cleanRole = EncounterNpcRoster.#sanitizeText(returnEntry.role, settings.MaxFieldLength);
       const cleanDemeanor = EncounterNpcRoster.#sanitizeText(returnEntry.demeanor, settings.MaxFieldLength);
       const cleanStatus = EncounterNpcRoster.#sanitizeText(returnEntry.status, settings.MaxStatusLength);
-      if (cleanRole.length > 0) {
-        targetNpc.role = cleanRole;
-      }
-      if (cleanDemeanor.length > 0) {
-        targetNpc.demeanor = cleanDemeanor;
-      }
-      if (cleanStatus.length > 0) {
-        targetNpc.status = cleanStatus;
-      }
-      targetNpc.updatedAt = nowIso;
+      EncounterNpcRoster.#updateMutableFields(
+        targetNpc,
+        { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+        nowIso,
+        { forceTimestamp: true },
+      );
       arrivedIds.add(targetNpc.id);
       leftIds.delete(targetNpc.id);
     }
@@ -368,26 +426,63 @@ export class EncounterNpcRoster {
         : undefined;
 
       if (existingActive !== undefined) {
-        let changed = false;
-        if (existingActive.name.length === 0 && cleanName.length > 0) {
-          existingActive.name = cleanName;
-          changed = true;
+        EncounterNpcRoster.#updateMutableFields(
+          existingActive,
+          { name: cleanName, role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+          nowIso,
+        );
+        continue;
+      }
+
+      if (cleanName.length > 0) {
+        const activeNameMatches = workingNpcs.filter((npc) => {
+          return npc.active === true && EncounterNpcRoster.#namesMatch(npc.name, cleanName);
+        });
+        if (activeNameMatches.length === 1) {
+          EncounterNpcRoster.#updateMutableFields(
+            activeNameMatches[0],
+            { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+            nowIso,
+          );
+          continue;
         }
-        if (cleanRole.length > 0 && existingActive.role !== cleanRole) {
-          existingActive.role = cleanRole;
-          changed = true;
+      }
+
+      let departedMatch = explicitHandleSlug.length > 0 && cleanName.length > 0
+        ? workingNpcs.find((npc) => {
+            return (
+              npc.active === false &&
+              !createdThisTurnIds.has(npc.id) &&
+              npc.handle === baseHandle &&
+              EncounterNpcRoster.#namesMatch(npc.name, cleanName, { allowPrefix: true })
+            );
+          })
+        : undefined;
+
+      if (departedMatch === undefined && cleanName.length > 0) {
+        const departedNameMatches = workingNpcs.filter((npc) => {
+          return (
+            npc.active === false &&
+            !createdThisTurnIds.has(npc.id) &&
+            EncounterNpcRoster.#namesMatch(npc.name, cleanName)
+          );
+        });
+        if (departedNameMatches.length === 1) {
+          departedMatch = departedNameMatches[0];
         }
-        if (cleanDemeanor.length > 0 && existingActive.demeanor !== cleanDemeanor) {
-          existingActive.demeanor = cleanDemeanor;
-          changed = true;
-        }
-        if (cleanStatus.length > 0 && existingActive.status !== cleanStatus) {
-          existingActive.status = cleanStatus;
-          changed = true;
-        }
-        if (changed) {
-          existingActive.updatedAt = nowIso;
-        }
+      }
+
+      if (departedMatch !== undefined) {
+        departedMatch.active = true;
+        departedMatch.leftTurnSeq = null;
+        EncounterNpcRoster.#updateMutableFields(
+          departedMatch,
+          { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+          nowIso,
+          { forceTimestamp: true },
+        );
+        arrivedIds.add(departedMatch.id);
+        leftIds.delete(departedMatch.id);
         continue;
       }
 
@@ -428,27 +523,11 @@ export class EncounterNpcRoster {
       const cleanRole = EncounterNpcRoster.#sanitizeText(rawUpdate.role, settings.MaxFieldLength);
       const cleanDemeanor = EncounterNpcRoster.#sanitizeText(rawUpdate.demeanor, settings.MaxFieldLength);
       const cleanStatus = EncounterNpcRoster.#sanitizeText(rawUpdate.status, settings.MaxStatusLength);
-
-      let changed = false;
-      if (targetNpc.name.length === 0 && cleanName.length > 0) {
-        targetNpc.name = cleanName;
-        changed = true;
-      }
-      if (cleanRole.length > 0 && targetNpc.role !== cleanRole) {
-        targetNpc.role = cleanRole;
-        changed = true;
-      }
-      if (cleanDemeanor.length > 0 && targetNpc.demeanor !== cleanDemeanor) {
-        targetNpc.demeanor = cleanDemeanor;
-        changed = true;
-      }
-      if (cleanStatus.length > 0 && targetNpc.status !== cleanStatus) {
-        targetNpc.status = cleanStatus;
-        changed = true;
-      }
-      if (changed) {
-        targetNpc.updatedAt = nowIso;
-      }
+      EncounterNpcRoster.#updateMutableFields(
+        targetNpc,
+        { name: cleanName, role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+        nowIso,
+      );
     }
 
     for (const rawLeave of npcLeaves) {

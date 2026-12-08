@@ -239,6 +239,11 @@ export class InspectorDrawer {
   static #BrainRoundTurnsLabel = 'Turns a brain round reads in full';
   static #BrainRoundTurnsMin = 10;
   static #DefaultBrainRoundTurns = 50;
+  static #SoloDirectorHistoryTurnsInputId = 'settings-solo-director-history-turns';
+  static #SoloDirectorHistoryTurnsLabel = 'Solo Director history (turns)';
+  static #DefaultSoloDirectorHistoryTurns = 24;
+  static #SoloDirectorHistoryTurnsMin = 2;
+  static #SoloDirectorHistoryTurnsMax = 100;
   static #IntegerPattern = /^\d+$/;
   static #SceneStyleMetaClass = 'item-meta scene-style-meta';
   static #SceneStyleStatusClass = 'scene-style-status';
@@ -300,6 +305,8 @@ export class InspectorDrawer {
     SelectTag: 'select',
     SearchType: 'search',
     TextType: 'text',
+    NumberType: 'number',
+    IntegerStep: '1',
     SubmitType: 'submit',
     InputEvent: 'input',
     ChangeEvent: 'change',
@@ -473,6 +480,7 @@ export class InspectorDrawer {
       maxRepliesPerCharacter: String(InspectorDrawer.#DefaultMaxReplies),
       replyReserve: String(InspectorDrawer.#DefaultReplyReserve),
       brainRoundTurns: String(InspectorDrawer.#DefaultBrainRoundTurns),
+      soloDirectorHistoryTurns: String(InspectorDrawer.#DefaultSoloDirectorHistoryTurns),
       pedantEnabled: true,
       dailyWarnUsd: '',
       openRouterApiKey: '',
@@ -3072,6 +3080,20 @@ export class InspectorDrawer {
         });
         oddsGrid.append(this.#buildField(InspectorDrawer.#BrainRoundTurnsLabel, brainRoundTurnsInput));
 
+        const soloDirectorHistoryTurnsInput = this.#documentRef.createElement(InspectorDrawer.#SettingsText.InputTag);
+        soloDirectorHistoryTurnsInput.id = InspectorDrawer.#SoloDirectorHistoryTurnsInputId;
+        soloDirectorHistoryTurnsInput.type = InspectorDrawer.#SettingsText.NumberType;
+        soloDirectorHistoryTurnsInput.min = String(InspectorDrawer.#SoloDirectorHistoryTurnsMin);
+        soloDirectorHistoryTurnsInput.max = String(InspectorDrawer.#SoloDirectorHistoryTurnsMax);
+        soloDirectorHistoryTurnsInput.step = InspectorDrawer.#SettingsText.IntegerStep;
+        soloDirectorHistoryTurnsInput.className = InspectorDrawer.#SettingsText.ControlClass;
+        soloDirectorHistoryTurnsInput.value = draft.soloDirectorHistoryTurns;
+        soloDirectorHistoryTurnsInput.disabled = busy;
+        soloDirectorHistoryTurnsInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
+          draft.soloDirectorHistoryTurns = soloDirectorHistoryTurnsInput.value;
+        });
+        oddsGrid.append(this.#buildField(InspectorDrawer.#SoloDirectorHistoryTurnsLabel, soloDirectorHistoryTurnsInput));
+
         settingsForm.append(oddsGrid);
 
         const pedantRow = this.#documentRef.createElement('label');
@@ -3227,6 +3249,11 @@ export class InspectorDrawer {
           const replyReserve = Number.parseInt(trimmedReplyReserve, InspectorDrawer.#SettingsNumbers.DecimalRadix);
           const trimmedBrainRoundTurns = draft.brainRoundTurns.trim();
           const brainRoundTurns = Number.parseInt(trimmedBrainRoundTurns, InspectorDrawer.#SettingsNumbers.DecimalRadix);
+          const trimmedSoloDirectorHistoryTurns = draft.soloDirectorHistoryTurns.trim();
+          const soloDirectorHistoryTurns = Number.parseInt(
+            trimmedSoloDirectorHistoryTurns,
+            InspectorDrawer.#SettingsNumbers.DecimalRadix,
+          );
           if (!InspectorDrawer.#IntegerPattern.test(draft.publicOdds.trim()) || !Number.isSafeInteger(publicOdds) || publicOdds < InspectorDrawer.#SettingsNumbers.Zero) {
             this.#settingsData.error = InspectorDrawer.#SettingsText.PublicOddsError;
             this.render();
@@ -3270,6 +3297,16 @@ export class InspectorDrawer {
             this.render();
             return;
           }
+          if (
+            !InspectorDrawer.#IntegerPattern.test(trimmedSoloDirectorHistoryTurns) ||
+            !Number.isSafeInteger(soloDirectorHistoryTurns) ||
+            soloDirectorHistoryTurns < InspectorDrawer.#SoloDirectorHistoryTurnsMin ||
+            soloDirectorHistoryTurns > InspectorDrawer.#SoloDirectorHistoryTurnsMax
+          ) {
+            this.#settingsData.error = `${InspectorDrawer.#SoloDirectorHistoryTurnsLabel} must be an integer from ${InspectorDrawer.#SoloDirectorHistoryTurnsMin} to ${InspectorDrawer.#SoloDirectorHistoryTurnsMax}.`;
+            this.render();
+            return;
+          }
 
           let dailyWarnUsd = null;
           const trimmedWarn = draft.dailyWarnUsd.trim();
@@ -3298,6 +3335,7 @@ export class InspectorDrawer {
             maxRepliesPerCharacter,
             replyReserve,
             brainRoundTurns,
+            soloDirectorHistoryTurns,
             pedantEnabled: draft.pedantEnabled,
             dailyWarnUsd,
           };
@@ -3648,6 +3686,9 @@ export class InspectorDrawer {
     this.#settingsData.draft.maxRepliesPerCharacter = String(settings.maxRepliesPerCharacter);
     this.#settingsData.draft.replyReserve = String(settings.replyReserve);
     this.#settingsData.draft.brainRoundTurns = String(settings.brainRoundTurns);
+    this.#settingsData.draft.soloDirectorHistoryTurns = String(
+      settings.soloDirectorHistoryTurns ?? InspectorDrawer.#DefaultSoloDirectorHistoryTurns,
+    );
     this.#settingsData.draft.pedantEnabled = settings.pedantEnabled;
     this.#settingsData.draft.dailyWarnUsd = settings.dailyWarnUsd === null
       ? InspectorDrawer.#EmptyText

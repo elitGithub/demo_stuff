@@ -1057,6 +1057,7 @@ export class TurnEngine {
       signal,
       budget: directorBudget,
       replyReserve: settings.replyReserve,
+      soloHistoryMaxTurns: settings.soloDirectorHistoryTurns,
     });
     for (const spendId of planResult.spendIds) {
       if (typeof spendId === 'string' && spendId.length > 0) {

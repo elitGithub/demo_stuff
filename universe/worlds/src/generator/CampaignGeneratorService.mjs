@@ -1,6 +1,7 @@
 import { Director } from '../engine/Director.mjs';
 import { EncounterNpcRoster } from '../engine/EncounterNpcRoster.mjs';
 import { EncounterRoller } from '../engine/EncounterRoller.mjs';
+import { ProseGuidance } from '../engine/ProseGuidance.mjs';
 import { TagReader } from '../engine/TagReader.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
@@ -21,6 +22,7 @@ import { TurnMode } from '../store/enums/TurnMode.mjs';
 export class CampaignGeneratorService {
   static Settings = Object.freeze({
     EmptyText: '',
+    Zero: 0,
     Space: ' ',
     Newline: '\n',
     SectionSeparator: '\n\n',
@@ -56,6 +58,8 @@ export class CampaignGeneratorService {
     BoolYes: 'yes',
     BoolTrue: 'true',
     SecretPremisePrefix: 'Secret premise (GM / player-only — do NOT reveal through NPCs unless revealed in play): ',
+    ProseTargetPrefix: 'PROSE TARGET: ',
+    ProseSampleHeader: 'PROSE STYLE SAMPLE (match this narrative voice, cadence, and diction — do not copy its events or characters):',
     Tag: Object.freeze({
       Title: 'title',
       Premise: 'premise',
@@ -893,6 +897,19 @@ export class CampaignGeneratorService {
 
     const normalizedConfig = encounterConfig !== null ? EncounterConfig.fromObject(encounterConfig) : null;
     const isSolo = campaignType === CampaignType.Solo;
+    const storeSettings = SqliteStore.Settings;
+    const prose = ProseGuidance.resolve({
+      replyLength: scenario.replyLength,
+      prosePov: scenario.prosePov,
+      proseTense: scenario.proseTense,
+      proseSample: scenario.proseSample,
+    });
+    if (storeSettings.ProseSampleForbiddenPattern.test(prose.proseSample)) {
+      throw new RangeError(storeSettings.ProseMessages.ProseSampleChars);
+    }
+    if (Array.from(prose.proseSample).length > storeSettings.MaxProseSampleLength) {
+      throw new RangeError(storeSettings.ProseMessages.ProseSampleLength);
+    }
 
     const systemLines = [
       'You are writing the opening scene narration for a roleplay campaign.',
@@ -926,6 +943,20 @@ export class CampaignGeneratorService {
     }
     if (draftText.trim().length > 0) {
       userSections.push(`PLAYER DRAFT TO KEEP AS WRITTEN:\n${draftText.trim()}`);
+    }
+    if (
+      scenario.replyLength !== undefined ||
+      scenario.prosePov !== undefined ||
+      scenario.proseTense !== undefined
+    ) {
+      const proseVoice = ProseGuidance.narratorRuleVoice(prose.prosePov, prose.proseTense);
+      const paragraphTarget = isSolo
+        ? ProseGuidance.soloStageParagraphTarget(prose.replyLength)
+        : ProseGuidance.ensembleStageParagraphTarget(prose.replyLength);
+      userSections.push(`${settings.ProseTargetPrefix}${proseVoice} book prose (${paragraphTarget}).`);
+    }
+    if (prose.trimmedProseSample.length > settings.Zero) {
+      userSections.push(`${settings.ProseSampleHeader}${settings.Newline}${prose.trimmedProseSample}`);
     }
 
     const rawReply = await this.#callModel({

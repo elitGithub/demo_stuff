@@ -16,7 +16,9 @@ import { Director } from '../src/engine/Director.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
+import { ProseGuidance } from '../src/engine/ProseGuidance.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
+import { CampaignGeneratorService } from '../src/generator/CampaignGeneratorService.mjs';
 import { RateLimiter } from '../src/http/RateLimiter.mjs';
 import { Router } from '../src/http/Router.mjs';
 import { Security } from '../src/http/Security.mjs';
@@ -11977,5 +11979,146 @@ describe(WAVE_4_SAMPLING_HTTP_SUITE.SuiteName, () => {
 
     assert.deepEqual(store.getSettings().sampling, settingsJson.sampling);
     assert.deepEqual(store.getCampaign(createdCampaign.id).sampling, patchedCampaign.sampling);
+  });
+});
+
+const WAVE_4_OPENING_HTTP_SUITE = Object.freeze({
+  SuiteName: 'Wave 4 Task 3: POST /api/generator/opening prose target and proseSample',
+  TestOpeningProseControls: 'forwards proseTarget and proseSample on POST /api/generator/opening, omits when absent/blank, and returns 400 on invalid prose inputs',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  RoleUser: 'user',
+  DirectorModel: 'openai/gpt-4o-mini',
+  MemoryDb: ':memory:',
+  ApiKey: 'sk-test-w4-opening-http',
+  OpeningPath: '/api/generator/opening',
+  MethodPost: 'POST',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  ScenarioTitle: 'Brass Quay',
+  ScenarioPremise: 'Tidewater smugglers keep lanterns shrouded until midnight.',
+  ProseSamplePadded: '  Lantern oil hissed against the damp iron rail.\n\nNo guard looked down from the parapet.  ',
+  ProseSampleTrimmed: 'Lantern oil hissed against the damp iron rail.\n\nNo guard looked down from the parapet.',
+  BlankSample: '   \n\t  ',
+  ControlCharSample: 'Bad\u0000control',
+  OverlengthChar: 'a',
+  OverlengthCount: SqliteStore.Settings.MaxProseSampleLength + 1,
+  OpeningXml: '<scene location="Brass Quay" day="1" time_label="Night" scene_type="public"/><opening>Lanterns sway above the slick cobbles.</opening>',
+  InvalidScenarios: Object.freeze([
+    Object.freeze({ title: 'Brass Quay', replyLength: 'tiny' }),
+    Object.freeze({ title: 'Brass Quay', prosePov: 'first_person' }),
+    Object.freeze({ title: 'Brass Quay', proseTense: 'future' }),
+    Object.freeze({ title: 'Brass Quay', proseSample: null }),
+    Object.freeze({ title: 'Brass Quay', proseSample: 42 }),
+  ]),
+});
+
+describe(WAVE_4_OPENING_HTTP_SUITE.SuiteName, () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  it(WAVE_4_OPENING_HTTP_SUITE.TestOpeningProseControls, async () => {
+    const suite = WAVE_4_OPENING_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(suite.MemoryDb);
+    store.updateSettings({
+      models: { director: suite.DirectorModel },
+      pedantEnabled: false,
+    });
+    const { client, calls } = createScriptedOpenRouterClient([
+      { text: suite.OpeningXml },
+      { text: suite.OpeningXml },
+    ], {
+      store,
+      apiKeyProvider: () => suite.ApiKey,
+    });
+    const fake = createFakeModelCatalog({ modelIds: [suite.DirectorModel] });
+    await fake.catalog.listModels();
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+
+    const withProseRes = await fetch(`${started.url}${suite.OpeningPath}`, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({
+        campaignType: CampaignType.Solo,
+        scenario: {
+          title: suite.ScenarioTitle,
+          premise: suite.ScenarioPremise,
+          replyLength: ReplyLength.Compact,
+          prosePov: ProsePov.SecondPerson,
+          proseTense: ProseTense.Present,
+          proseSample: suite.ProseSamplePadded,
+        },
+      }),
+    });
+    assert.equal(withProseRes.status, suite.StatusOk);
+    const firstUser = calls[suite.Zero].payload.messages.find((msg) => msg.role === suite.RoleUser).content;
+    const expectedTarget = `${CampaignGeneratorService.Settings.ProseTargetPrefix}${ProseGuidance.narratorRuleVoice(ProsePov.SecondPerson, ProseTense.Present)} book prose (${ProseGuidance.soloStageParagraphTarget(ReplyLength.Compact)}).`;
+    assert.equal(firstUser.includes(expectedTarget), true);
+    assert.equal(firstUser.includes(CampaignGeneratorService.Settings.ProseSampleHeader), true);
+    assert.equal(firstUser.includes(suite.ProseSampleTrimmed), true);
+
+    const withoutProseRes = await fetch(`${started.url}${suite.OpeningPath}`, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({
+        campaignType: CampaignType.Ensemble,
+        scenario: {
+          title: suite.ScenarioTitle,
+          premise: suite.ScenarioPremise,
+          proseSample: suite.BlankSample,
+        },
+      }),
+    });
+    assert.equal(withoutProseRes.status, suite.StatusOk);
+    const secondUser = calls[suite.One].payload.messages.find((msg) => msg.role === suite.RoleUser).content;
+    assert.equal(secondUser.includes(CampaignGeneratorService.Settings.ProseTargetPrefix), false);
+    assert.equal(secondUser.includes(CampaignGeneratorService.Settings.ProseSampleHeader), false);
+
+    const invalidCases = [
+      ...suite.InvalidScenarios,
+      { title: suite.ScenarioTitle, proseSample: suite.ControlCharSample },
+      { title: suite.ScenarioTitle, proseSample: suite.OverlengthChar.repeat(suite.OverlengthCount) },
+    ];
+    for (const badScenario of invalidCases) {
+      const badRes = await fetch(`${started.url}${suite.OpeningPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          campaignType: CampaignType.Solo,
+          scenario: badScenario,
+        }),
+      });
+      assert.equal(badRes.status, suite.StatusBadRequest);
+    }
+    assert.equal(calls.length, suite.Two);
   });
 });

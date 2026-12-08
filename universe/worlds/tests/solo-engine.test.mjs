@@ -12,6 +12,7 @@ import { Narrator } from '../src/engine/Narrator.mjs';
 import { OpeningTurnParser } from '../src/engine/OpeningTurnParser.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
+import { ProseGuidance } from '../src/engine/ProseGuidance.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
@@ -26,7 +27,10 @@ import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { ProsePov } from '../src/store/enums/ProsePov.mjs';
+import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
+import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RuleStage } from '../src/store/enums/RuleStage.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
@@ -5466,6 +5470,223 @@ describe('RP #4 Task 2: Solo secret isolation and player summary split', () => {
           SOLO_SECRET_SUITE.FirstIndex,
         );
       }
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+});
+
+describe('Wave 4 Task 3: Solo Narrator prose controls, proseSample, RequestBudget, and stray tag strip', () => {
+  const SOLO_PROSE_SUITE = Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    RoleUser: 'user',
+    RoleAssistant: 'assistant',
+    Rule3Prefix: '3. ',
+    CampaignId: 'solo-wave4-camp',
+    Premise: 'Rain drums on the copper dome of the bathhouse.',
+    PlayerName: 'Rowan',
+    ThisTurn: 'I set the lantern on the stone bench and listen.',
+    OpeningAssistant: 'Steam curls around the bronze spouts before the door creaks.',
+    EarlierUser: 'Earlier step onto the wet tile.',
+    EarlierAssistant: 'A clerk glances up from a tall ledger.',
+    ProseSamplePadded: '  Copper pipes ticked as steam bled from the valves.\n\nNo clerk looked up twice.  ',
+    ProseSampleTrimmed: 'Copper pipes ticked as steam bled from the valves.\n\nNo clerk looked up twice.',
+    BlankSamples: Object.freeze(['', '   ', '\n\t']),
+    InvalidProseValues: Object.freeze(['short', null, 42, 'toString']),
+    TightContextTokens: 600,
+    LargeContextTokens: 128000,
+    FillerSentence: 'Water trickles over mossy limestone beside the rusted gate.',
+    FillerRepeatCount: 30,
+    DirectorReply: [
+      `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+      `<situation>${Fixture.SituationBridgeFour}</situation>`,
+      Fixture.InputPlayerTag,
+      Fixture.EncounterNoTag,
+      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+      `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+    ].join(Fixture.LineSeparator),
+    NarratorStrayReply: '<scene_end>\n  <meta>  \nI <3 you, the clerk muttered, and 3 < 5 held true.\n\n\n</narration>\n<done>',
+    NarratorCleanedExpected: 'I <3 you, the clerk muttered, and 3 < 5 held true.',
+    BudgetExceededPattern: /Mandatory prompt exceeds context budget/,
+  });
+
+  /**
+   * @param {string} systemPrompt
+   * @returns {ReadonlyArray<string>}
+   */
+  function readSoloRuleLines(systemPrompt) {
+    return TagReader.read(systemPrompt, Narrator.Settings.Tag.Rules)[SOLO_PROSE_SUITE.Zero].body
+      .split(Narrator.Settings.LineSeparator)
+      .map((line) => line.trim())
+      .filter((line) => line.length > SOLO_PROSE_SUITE.Zero);
+  }
+
+  it('adapts Solo Narrator.buildMessages across ReplyLength, SecondPerson POV, and Present tense and injects proseSample with strict alternation', () => {
+    const suite = SOLO_PROSE_SUITE;
+    for (const replyLength of ReplyLength.AllValues) {
+      const messages = Narrator.buildMessages({
+        campaign: {
+          id: suite.CampaignId,
+          premise: suite.Premise,
+          replyLength,
+        },
+        campaignType: CampaignType.Solo,
+        playerName: suite.PlayerName,
+        thisTurn: suite.ThisTurn,
+      });
+      const rules = readSoloRuleLines(messages[suite.Zero].content);
+      const rule3 = rules.find((line) => line.startsWith(suite.Rule3Prefix));
+      const finalUser = messages[messages.length - suite.One].content;
+      assert.equal(rule3.includes(ProseGuidance.soloRuleParagraphTarget(replyLength)), true);
+      assert.equal(finalUser.includes(ProseGuidance.soloStageParagraphTarget(replyLength)), true);
+    }
+
+    const secondPresent = Narrator.buildMessages({
+      campaign: {
+        id: suite.CampaignId,
+        premise: suite.Premise,
+        replyLength: ReplyLength.Standard,
+        prosePov: ProsePov.SecondPerson,
+        proseTense: ProseTense.Present,
+      },
+      campaignType: CampaignType.Solo,
+      playerName: suite.PlayerName,
+      thisTurn: suite.ThisTurn,
+    });
+    const secondPresentRules = readSoloRuleLines(secondPresent[suite.Zero].content);
+    const rule3 = secondPresentRules.find((line) => line.startsWith(suite.Rule3Prefix));
+    assert.equal(rule3.includes(ProseGuidance.narratorRuleVoice(ProsePov.SecondPerson, ProseTense.Present)), true);
+    assert.equal(rule3.includes(ProseGuidance.soloDialogueExample(ProseTense.Present)), true);
+    assert.equal(rule3.includes(Narrator.Settings.SecondPersonAgencySentence.trim()), true);
+    assert.equal(
+      secondPresent[secondPresent.length - suite.One].content.includes(
+        ProseGuidance.narratorStageVoice(ProsePov.SecondPerson, ProseTense.Present),
+      ),
+      true,
+    );
+
+    const historyCases = [
+      [],
+      [{ role: suite.RoleAssistant, content: suite.OpeningAssistant }],
+      [{ role: suite.RoleUser, content: suite.EarlierUser }],
+      [
+        { role: suite.RoleUser, content: suite.EarlierUser },
+        { role: suite.RoleAssistant, content: suite.EarlierAssistant },
+      ],
+    ];
+    for (const historyMessages of historyCases) {
+      const messages = Narrator.buildMessages({
+        campaign: {
+          id: suite.CampaignId,
+          premise: suite.Premise,
+          proseSample: suite.ProseSamplePadded,
+        },
+        campaignType: CampaignType.Solo,
+        playerName: suite.PlayerName,
+        historyMessages,
+        thisTurn: suite.ThisTurn,
+      });
+      NarratorMessageShape.assertAlternates(messages);
+      assert.equal(messages[suite.One].role, suite.RoleUser);
+      assert.equal(messages[suite.One].content, ProseGuidance.Settings.NarratorCalibrationUserLine);
+      assert.equal(messages[suite.Two].role, suite.RoleAssistant);
+      assert.equal(messages[suite.Two].content, suite.ProseSampleTrimmed);
+    }
+
+    for (const blankSample of suite.BlankSamples) {
+      const messages = Narrator.buildMessages({
+        campaign: {
+          id: suite.CampaignId,
+          premise: suite.Premise,
+          proseSample: blankSample,
+        },
+        campaignType: CampaignType.Solo,
+        playerName: suite.PlayerName,
+        thisTurn: suite.ThisTurn,
+      });
+      NarratorMessageShape.assertAlternates(messages);
+      assert.equal(messages.length, suite.Two);
+    }
+
+    for (const badValue of suite.InvalidProseValues) {
+      assert.throws(
+        () => Narrator.buildMessages({
+          campaign: { id: suite.CampaignId, premise: suite.Premise, replyLength: badValue },
+          campaignType: CampaignType.Solo,
+          thisTurn: suite.ThisTurn,
+        }),
+        RangeError,
+      );
+    }
+  });
+
+  it('wires Solo prose controls through TurnEngine, strips stray tag lines from Solo Narrator output, and budgets proseSample', async () => {
+    const suite = SOLO_PROSE_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      soloWorld.store.updateCampaign(soloWorld.campaign.id, {
+        replyLength: ReplyLength.Novelistic,
+        prosePov: ProsePov.SecondPerson,
+        proseTense: ProseTense.Present,
+        proseSample: suite.ProseSamplePadded,
+      });
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: suite.DirectorReply },
+        { type: Fixture.StreamEntryType, text: suite.NarratorStrayReply },
+      ], soloWorld.store);
+
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        random: RandomSequence.of(Fixture.NoDraws),
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: suite.LargeContextTokens,
+          [Fixture.ModelComposer]: suite.LargeContextTokens,
+        }),
+      });
+      const result = await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: suite.ThisTurn,
+      });
+
+      const narratorMessages = calls[suite.One].payload.messages;
+      NarratorMessageShape.assertAlternates(narratorMessages);
+      assert.equal(narratorMessages[suite.One].content, ProseGuidance.Settings.NarratorCalibrationUserLine);
+      assert.equal(narratorMessages[suite.Two].content, suite.ProseSampleTrimmed);
+      assert.equal(
+        narratorMessages[suite.Zero].content.includes(
+          ProseGuidance.soloRuleParagraphTarget(ReplyLength.Novelistic),
+        ),
+        true,
+      );
+      assert.equal(result.assistantTurn.beats[suite.Zero].text, suite.NarratorCleanedExpected);
+
+      soloWorld.store.updateCampaign(soloWorld.campaign.id, {
+        proseSample: suite.FillerSentence.repeat(suite.FillerRepeatCount),
+      });
+      const tightClient = createScriptedOpenRouterClient([{ text: suite.DirectorReply }], soloWorld.store);
+      const tightEngine = new TurnEngine({
+        store: soloWorld.store,
+        client: tightClient.client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        random: RandomSequence.of(Fixture.NoDraws),
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: suite.LargeContextTokens,
+          [Fixture.ModelComposer]: suite.TightContextTokens,
+        }),
+      });
+      await assert.rejects(
+        () => tightEngine.runTurn({
+          campaignId: soloWorld.campaign.id,
+          text: suite.ThisTurn,
+        }),
+        suite.BudgetExceededPattern,
+      );
     } finally {
       soloWorld.store.close();
     }

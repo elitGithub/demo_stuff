@@ -23,6 +23,7 @@ import { Narrator } from '../src/engine/Narrator.mjs';
 import { NarratorBeatSplitter } from '../src/engine/NarratorBeatSplitter.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
+import { ProseGuidance } from '../src/engine/ProseGuidance.mjs';
 import { ReplyStream } from '../src/engine/ReplyStream.mjs';
 import { ReplyStreamSplitter } from '../src/engine/ReplyStreamSplitter.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
@@ -57,7 +58,10 @@ import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
+import { ProsePov } from '../src/store/enums/ProsePov.mjs';
+import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
+import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { RuleStage } from '../src/store/enums/RuleStage.mjs';
@@ -21583,7 +21587,7 @@ describe('Wave 3 Task 3: Tagless Narrator & clean story stream', () => {
     WrappedWalkOnReply: '<narration>\n@Slaver: "Nine."\n</narration>',
     StrippedWalkOnReply: '@Slaver: "Nine."',
     EarlyClosedReply: '<narration>\nThe fire burned low.\n</narration>\n\n@Laura: "Third bell."',
-    StrippedEarlyClosedReply: 'The fire burned low.\n\n\n@Laura: "Third bell."',
+    StrippedEarlyClosedReply: 'The fire burned low.\n\n@Laura: "Third bell."',
     WalkOnPrefix: '@Slaver:',
     TruncatedClosePrefixReply: 'Lantern light pooled.</nar',
     TruncatedCloseNewlineReply: 'Lantern light pooled.\n</narration',
@@ -21720,7 +21724,10 @@ describe('Wave 3 Task 3: Tagless Narrator & clean story stream', () => {
       });
       const joinedDeltas = streamedDeltas.join(Narrator.Settings.EmptyText);
       assert.equal(result.narration, streamCase.expected);
-      assert.equal(streamCase.exactRawDeltas ? joinedDeltas : joinedDeltas.trim(), result.narration);
+      assert.equal(
+        streamCase.exactRawDeltas ? joinedDeltas : Narrator.stripStrayTagLines(joinedDeltas),
+        result.narration,
+      );
       if (streamCase.startsWithPrefix !== null) {
         assert.equal(joinedDeltas.startsWith(streamCase.startsWithPrefix), true);
       }
@@ -21760,7 +21767,10 @@ describe('Wave 3 Task 3: Tagless Narrator & clean story stream', () => {
       });
       const joinedDeltas = streamedDeltas.join(Narrator.Settings.EmptyText);
       assert.equal(result.narration, streamCase.expected);
-      assert.equal(streamCase.exactRawDeltas ? joinedDeltas : joinedDeltas.trim(), result.narration);
+      assert.equal(
+        streamCase.exactRawDeltas ? joinedDeltas : Narrator.stripStrayTagLines(joinedDeltas),
+        result.narration,
+      );
     }
 
     const attrDeltas = [];
@@ -23201,5 +23211,503 @@ describe('RP #4 Task 2: secret premise isolation and CharacterBrain glossary', (
         TypeError,
       );
     }
+  });
+});
+
+const WAVE_4_PROSE_ENGINE_SUITE = Object.freeze({
+  SuiteName: 'Wave 4 Task 3: Ensemble Narrator & CharacterBrain prose controls, proseSample, and stray tag strip',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  CampaignId: 'camp-wave4-prose',
+  Premise: 'An iron lantern sways over the wet cobblestones of the salt quay.',
+  PlayerName: 'Kael',
+  ThisTurn: 'I unlatch the brass lantern and step beneath the archway.',
+  EarlierUser: 'Earlier user beat in the rain.',
+  EarlierAssistant: 'Earlier assistant beat beside the wharf.',
+  OpeningAssistant: 'Salt fog drifts across the quay before anyone speaks.',
+  ProseSamplePadded: '  Rain hammered the slate roofs in quick, metallic bursts.\n\nNo lantern lasted long on the outer pier.  ',
+  ProseSampleTrimmed: 'Rain hammered the slate roofs in quick, metallic bursts.\n\nNo lantern lasted long on the outer pier.',
+  ProseSampleUniqueToken: 'METALLIC_QUAY_CALIBRATION_CADENCE',
+  ProseSampleWithToken: 'METALLIC_QUAY_CALIBRATION_CADENCE.\n\nSalt fog pooled around the bollards.',
+  BlankSamples: Object.freeze(['', '   ', '\n\t  ']),
+  InvalidProseValues: Object.freeze(['bad', null, 42, 'toString']),
+  InvalidSampleValues: Object.freeze([null, 42, Object.freeze({}), Object.freeze([])]),
+  CharCardData: Object.freeze({
+    personalitySummary: 'Sharp-eyed harbor clerk who keeps dry ledgers in wet weather.',
+  }),
+  CharacterMeta: Object.freeze({ name: 'Lize' }),
+  Direction: Object.freeze({ reacting: 'Kael unlatching the brass lantern', beatGoal: 'Size up his soaked coat.' }),
+  RuleOnePrefix: '1. ',
+  RuleFivePrefix: '5. ',
+  RoleSystem: 'system',
+  RoleUser: 'user',
+  RoleAssistant: 'assistant',
+  ModelMini: 'openai/gpt-4.1-mini',
+  ModelMain: 'openai/gpt-4.1',
+  Context128k: 128000,
+  TightContextTokens: 600,
+  ReplyReserve: 120,
+  FillerRepeatCount: 25,
+  FillerSentence: 'The tide climbs the pilings inch by inch as carts rattle over the cobbles.',
+  DirectorGoal: 'React to Kael stepping beneath the archway.',
+  NarratorDirective: 'Keep the rain and dockside walk-on brisk.',
+  LizeThought: 'He wants shelter, not conversation.',
+  LizeReply: 'Lize lowered her slate without looking up.',
+  EmptyTagStreamInput: '<scene_end>\n  </narration>  \r\n<meta>\r\n',
+  MixedStrayTagInput: [
+    '  <scene_start>  ',
+    '@Slaver: "Move," he barked, though I <3 you stays intact when 3 < 5.',
+    '',
+    '<meta>',
+    '',
+    '',
+    '<tag> inline prose survives while <a><b> survives too.',
+    '',
+    '@: Rain ticked off the iron awning.',
+    '</narration>',
+  ].join('\r\n'),
+  MixedStrayTagExpected: [
+    '@Slaver: "Move," he barked, though I <3 you stays intact when 3 < 5.',
+    '',
+    '<tag> inline prose survives while <a><b> survives too.',
+    '',
+    '@: Rain ticked off the iron awning.',
+  ].join('\n'),
+  NarratorEmptyErrorPattern: /Narrator returned an empty narration/i,
+  BudgetExceededPattern: /Mandatory prompt exceeds context budget/,
+  SlaverBeatName: 'Slaver',
+  SlaverBeatFragment: '"Move," he barked',
+  AwningFragment: 'Rain ticked off the iron awning.',
+  ThirdPersonSelfFragment: 'Keep Lize\'s own narration in third person while referring to Kael as "you".',
+  FallbackThirdPersonSelfFragment: 'Keep Lize\'s own narration in third person while referring to the player character as "you".',
+});
+
+describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
+  /**
+   * @param {readonly Readonly<{role: string, content: string}>[]} messages
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertStrictAlternation(messages) {
+    assert.equal(messages[WAVE_4_PROSE_ENGINE_SUITE.Zero].role, WAVE_4_PROSE_ENGINE_SUITE.RoleSystem);
+    for (let index = WAVE_4_PROSE_ENGINE_SUITE.One; index < messages.length; index += WAVE_4_PROSE_ENGINE_SUITE.One) {
+      const expectedRole = index % WAVE_4_PROSE_ENGINE_SUITE.Two === WAVE_4_PROSE_ENGINE_SUITE.One
+        ? WAVE_4_PROSE_ENGINE_SUITE.RoleUser
+        : WAVE_4_PROSE_ENGINE_SUITE.RoleAssistant;
+      assert.equal(messages[index].role, expectedRole);
+    }
+    assert.equal(
+      messages[messages.length - WAVE_4_PROSE_ENGINE_SUITE.One].role,
+      WAVE_4_PROSE_ENGINE_SUITE.RoleUser,
+    );
+  }
+
+  /**
+   * @param {string} systemPrompt
+   * @returns {ReadonlyArray<string>}
+   */
+  function readNarratorRuleLines(systemPrompt) {
+    return TagReader.read(systemPrompt, Narrator.Settings.Tag.Rules)[WAVE_4_PROSE_ENGINE_SUITE.Zero].body
+      .split(Narrator.Settings.LineSeparator)
+      .map((line) => line.trim())
+      .filter((line) => line.length > WAVE_4_PROSE_ENGINE_SUITE.Zero);
+  }
+
+  /**
+   * @param {string} systemPrompt
+   * @returns {ReadonlyArray<string>}
+   */
+  function readCharacterRuleLines(systemPrompt) {
+    return TagReader.read(systemPrompt, CharacterBrain.Settings.Tag.Rules)[WAVE_4_PROSE_ENGINE_SUITE.Zero].body
+      .split(CharacterBrain.Settings.LineSeparator)
+      .map((line) => line.trim())
+      .filter((line) => line.length > WAVE_4_PROSE_ENGINE_SUITE.Zero);
+  }
+
+  it('adapts Ensemble Narrator.buildMessages across ReplyLength, SecondPerson POV, and Present tense and rejects invalid prose inputs', () => {
+    const suite = WAVE_4_PROSE_ENGINE_SUITE;
+    for (const replyLength of ReplyLength.AllValues) {
+      const messages = Narrator.buildMessages({
+        campaign: {
+          id: suite.CampaignId,
+          premise: suite.Premise,
+          replyLength,
+        },
+        campaignType: CampaignType.Ensemble,
+        playerName: suite.PlayerName,
+        thisTurn: suite.ThisTurn,
+      });
+      const rules = readNarratorRuleLines(messages[suite.Zero].content);
+      const rule5 = rules.find((line) => line.startsWith(suite.RuleFivePrefix));
+      const finalUser = messages[messages.length - suite.One].content;
+      assert.equal(rule5.includes(ProseGuidance.ensembleNarratorRuleParagraphTarget(replyLength)), true);
+      assert.equal(finalUser.includes(ProseGuidance.ensembleStageParagraphTarget(replyLength)), true);
+    }
+
+    const secondPresentMessages = Narrator.buildMessages({
+      campaign: {
+        id: suite.CampaignId,
+        premise: suite.Premise,
+        replyLength: ReplyLength.Novelistic,
+        prosePov: ProsePov.SecondPerson,
+        proseTense: ProseTense.Present,
+      },
+      campaignType: CampaignType.Ensemble,
+      playerName: suite.PlayerName,
+      thisTurn: suite.ThisTurn,
+    });
+    const secondPresentRules = readNarratorRuleLines(secondPresentMessages[suite.Zero].content);
+    const rule1 = secondPresentRules.find((line) => line.startsWith(suite.RuleOnePrefix));
+    const rule5 = secondPresentRules.find((line) => line.startsWith(suite.RuleFivePrefix));
+    const expectedVoice = ProseGuidance.narratorRuleVoice(ProsePov.SecondPerson, ProseTense.Present);
+    const expectedStageVoice = ProseGuidance.narratorStageVoice(ProsePov.SecondPerson, ProseTense.Present);
+    assert.equal(rule1.includes(expectedVoice), true);
+    assert.equal(rule5.includes(expectedVoice), true);
+    assert.equal(rule5.includes(Narrator.Settings.SecondPersonAgencySentence.trim()), true);
+    assert.equal(secondPresentMessages[secondPresentMessages.length - suite.One].content.includes(expectedStageVoice), true);
+
+    assert.throws(() => ProseGuidance.resolve(null), TypeError);
+    assert.throws(() => ProseGuidance.resolve([]), TypeError);
+    assert.throws(() => ProseGuidance.resolve(new Date(suite.Zero)), TypeError);
+
+    for (const badValue of suite.InvalidProseValues) {
+      assert.throws(
+        () => Narrator.buildMessages({
+          campaign: { id: suite.CampaignId, premise: suite.Premise, replyLength: badValue },
+          campaignType: CampaignType.Ensemble,
+          thisTurn: suite.ThisTurn,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => Narrator.buildMessages({
+          campaign: { id: suite.CampaignId, premise: suite.Premise, prosePov: badValue },
+          campaignType: CampaignType.Ensemble,
+          thisTurn: suite.ThisTurn,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => Narrator.buildMessages({
+          campaign: { id: suite.CampaignId, premise: suite.Premise, proseTense: badValue },
+          campaignType: CampaignType.Ensemble,
+          thisTurn: suite.ThisTurn,
+        }),
+        RangeError,
+      );
+    }
+
+    for (const badSample of suite.InvalidSampleValues) {
+      assert.throws(
+        () => Narrator.buildMessages({
+          campaign: { id: suite.CampaignId, premise: suite.Premise, proseSample: badSample },
+          campaignType: CampaignType.Ensemble,
+          thisTurn: suite.ThisTurn,
+        }),
+        TypeError,
+      );
+    }
+  });
+
+  it('injects proseSample as a native user/assistant calibration pair before mergedHistory with strict alternation and omits blank samples', () => {
+    const suite = WAVE_4_PROSE_ENGINE_SUITE;
+    const historyCases = [
+      [],
+      [{ role: suite.RoleAssistant, content: suite.OpeningAssistant }],
+      [{ role: suite.RoleUser, content: suite.EarlierUser }],
+      [
+        { role: suite.RoleUser, content: suite.EarlierUser },
+        { role: suite.RoleAssistant, content: suite.EarlierAssistant },
+      ],
+      [
+        { role: suite.RoleUser, content: suite.EarlierUser },
+        { role: suite.RoleAssistant, content: suite.EarlierAssistant },
+        { role: suite.RoleUser, content: suite.ThisTurn },
+      ],
+    ];
+
+    for (const historyMessages of historyCases) {
+      const messages = Narrator.buildMessages({
+        campaign: {
+          id: suite.CampaignId,
+          premise: suite.Premise,
+          proseSample: suite.ProseSamplePadded,
+        },
+        campaignType: CampaignType.Ensemble,
+        playerName: suite.PlayerName,
+        historyMessages,
+        thisTurn: suite.ThisTurn,
+      });
+      assertStrictAlternation(messages);
+      assert.equal(messages[suite.One].role, suite.RoleUser);
+      assert.equal(messages[suite.One].content, ProseGuidance.Settings.NarratorCalibrationUserLine);
+      assert.equal(messages[suite.Two].role, suite.RoleAssistant);
+      assert.equal(messages[suite.Two].content, suite.ProseSampleTrimmed);
+    }
+
+    for (const blankSample of suite.BlankSamples) {
+      const messages = Narrator.buildMessages({
+        campaign: {
+          id: suite.CampaignId,
+          premise: suite.Premise,
+          proseSample: blankSample,
+        },
+        campaignType: CampaignType.Ensemble,
+        playerName: suite.PlayerName,
+        thisTurn: suite.ThisTurn,
+      });
+      assertStrictAlternation(messages);
+      assert.equal(messages.length, suite.Two);
+      assert.equal(
+        messages.some((msg) => msg.content.includes(ProseGuidance.Settings.NarratorCalibrationUserLine)),
+        false,
+      );
+    }
+  });
+
+  it('budgets proseSample inside Ensemble TurnEngine under RequestBudget and isolates it from CharacterBrain', async () => {
+    const suite = WAVE_4_PROSE_ENGINE_SUITE;
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = world;
+      store.updateCampaign(campaign.id, {
+        replyLength: ReplyLength.Compact,
+        prosePov: ProsePov.SecondPerson,
+        proseTense: ProseTense.Present,
+        proseSample: suite.ProseSampleWithToken,
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lize.id],
+        },
+      });
+      const fillerTurns = Array.from({ length: suite.Four }, (unusedItem, idx) => historyTurnRow({
+        role: idx % suite.Two === suite.Zero ? TurnRole.User : TurnRole.Assistant,
+        beats: [
+          idx % suite.Two === suite.Zero
+            ? historyBeat(SpeakerType.Player, null, `${suite.FillerSentence.repeat(suite.Two)} #${idx}`)
+            : historyBeat(SpeakerType.Narrator, null, `${suite.FillerSentence.repeat(suite.Two)} #${idx}`),
+        ],
+        witnessIds: [frost.id, lize.id],
+      }));
+      seedHistoryTurns(world, fillerTurns);
+
+      const catalog = createContextCatalog({
+        [suite.ModelMini]: suite.Context128k,
+        [suite.ModelMain]: suite.Context128k,
+      });
+      const { client, calls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: suite.DirectorGoal }],
+            narratorDirective: suite.NarratorDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.AwningFragment),
+        buildBrainStreamEntry({ thoughts: suite.LizeThought, reply: suite.LizeReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: catalog,
+      });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.ThisTurn });
+
+      const narratorMessages = calls[suite.One].payload.messages;
+      assertStrictAlternation(narratorMessages);
+      assert.equal(narratorMessages[suite.One].content, ProseGuidance.Settings.NarratorCalibrationUserLine);
+      assert.equal(narratorMessages[suite.Two].content, suite.ProseSampleWithToken);
+
+      const brainMessages = calls[suite.Two].payload.messages;
+      const brainJoined = brainMessages.map((msg) => msg.content).join(CharacterBrain.Settings.LineSeparator);
+      assert.equal(brainJoined.includes(suite.ProseSampleUniqueToken), false);
+      assert.equal(brainJoined.includes(ProseGuidance.Settings.NarratorCalibrationUserLine), false);
+
+      const tightCatalog = createContextCatalog({
+        [suite.ModelMini]: suite.Context128k,
+        [suite.ModelMain]: suite.TightContextTokens,
+      });
+      const oversizeSample = suite.FillerSentence.repeat(suite.FillerRepeatCount);
+      store.updateCampaign(campaign.id, { proseSample: oversizeSample });
+      const overflowClient = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            responders: [],
+            narratorDirective: suite.NarratorDirective,
+          }),
+        },
+      ], { store });
+      const tightEngine = new TurnEngine({
+        store,
+        client: overflowClient.client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: tightCatalog,
+      });
+      await assert.rejects(
+        () => tightEngine.runTurn({ campaignId: campaign.id, text: suite.ThisTurn }),
+        suite.BudgetExceededPattern,
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('strips standalone stray tag-only lines in Narrator.stripStrayTagLines, Narrator.narrate, and Ensemble TurnEngine while preserving inline < and @Name: beats', async () => {
+    const suite = WAVE_4_PROSE_ENGINE_SUITE;
+    assert.equal(Narrator.stripStrayTagLines(suite.MixedStrayTagInput), suite.MixedStrayTagExpected);
+    assert.equal(Narrator.stripStrayTagLines(suite.EmptyTagStreamInput), Narrator.Settings.EmptyText);
+    assert.throws(() => Narrator.stripStrayTagLines(null), TypeError);
+
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = world;
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lize.id],
+        },
+      });
+      const catalog = createContextCatalog({
+        [suite.ModelMini]: suite.Context128k,
+        [suite.ModelMain]: suite.Context128k,
+      });
+      const { client } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: suite.DirectorGoal }],
+            narratorDirective: suite.NarratorDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.MixedStrayTagInput),
+        buildBrainStreamEntry({ thoughts: suite.LizeThought, reply: suite.LizeReply }),
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            responders: [],
+            narratorDirective: suite.NarratorDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.EmptyTagStreamInput),
+      ], { store });
+
+      const directNarrate = await Narrator.narrate({
+        campaign,
+        campaignType: CampaignType.Ensemble,
+        playerName: suite.PlayerName,
+        thisTurn: suite.ThisTurn,
+        model: suite.ModelMain,
+        replyReserve: suite.ReplyReserve,
+        client: createScriptedClient([buildNarratorStreamEntry(suite.MixedStrayTagInput)], { store }).client,
+      });
+      assert.equal(directNarrate.narration, suite.MixedStrayTagExpected);
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: catalog,
+      });
+      const firstResult = await engine.runTurn({ campaignId: campaign.id, text: suite.ThisTurn });
+      const assistantBeats = firstResult.assistantTurn.beats;
+      assert.equal(assistantBeats.length, suite.Three);
+      assert.equal(assistantBeats[suite.Zero].speakerType, SpeakerType.Character);
+      assert.equal(assistantBeats[suite.Zero].speakerName, suite.SlaverBeatName);
+      assert.equal(assistantBeats[suite.Zero].text.includes(suite.SlaverBeatFragment), true);
+      assert.equal(
+        assistantBeats[suite.Zero].text.includes(
+          suite.MixedStrayTagExpected.split(Narrator.Settings.LineSeparator)[suite.Two],
+        ),
+        true,
+      );
+      assert.equal(assistantBeats[suite.One].speakerType, SpeakerType.Narrator);
+      assert.equal(assistantBeats[suite.One].text, suite.AwningFragment);
+
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: campaign.id, text: suite.ThisTurn }),
+        suite.NarratorEmptyErrorPattern,
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('applies ReplyLength, ProseTense, and SecondPerson POV in CharacterBrain.buildMessages without ever emitting campaign.proseSample', () => {
+    const suite = WAVE_4_PROSE_ENGINE_SUITE;
+    for (const replyLength of ReplyLength.AllValues) {
+      const messages = CharacterBrain.buildMessages({
+        campaign: {
+          id: suite.CampaignId,
+          premise: suite.Premise,
+          replyLength,
+          proseSample: suite.ProseSampleWithToken,
+        },
+        character: suite.CharacterMeta,
+        card: suite.CharCardData,
+        playerName: suite.PlayerName,
+        direction: suite.Direction,
+        thisTurn: suite.ThisTurn,
+      });
+      const joined = messages.map((msg) => msg.content).join(CharacterBrain.Settings.LineSeparator);
+      assert.equal(joined.includes(suite.ProseSampleUniqueToken), false);
+      const rules = readCharacterRuleLines(messages[suite.Zero].content);
+      assert.equal(rules[suite.One].includes(ProseGuidance.characterBrainRuleParagraphTarget(replyLength)), true);
+      assert.equal(
+        messages[messages.length - suite.One].content.includes(ProseGuidance.ensembleStageParagraphTarget(replyLength)),
+        true,
+      );
+    }
+
+    const secondPresentNamed = CharacterBrain.buildMessages({
+      campaign: {
+        id: suite.CampaignId,
+        premise: suite.Premise,
+        replyLength: ReplyLength.Compact,
+        prosePov: ProsePov.SecondPerson,
+        proseTense: ProseTense.Present,
+        proseSample: suite.ProseSampleWithToken,
+      },
+      character: suite.CharacterMeta,
+      card: suite.CharCardData,
+      playerName: suite.PlayerName,
+      direction: suite.Direction,
+      thisTurn: suite.ThisTurn,
+    });
+    const namedRule2 = readCharacterRuleLines(secondPresentNamed[suite.Zero].content)[suite.One];
+    assert.equal(namedRule2.includes(ProseGuidance.characterRuleVoice(ProseTense.Present)), true);
+    assert.equal(namedRule2.includes(ProseGuidance.characterDialogueExample(ProseTense.Present)), true);
+    assert.equal(namedRule2.includes(suite.ThirdPersonSelfFragment), true);
+    assert.equal(
+      secondPresentNamed[secondPresentNamed.length - suite.One].content.includes(
+        ProseGuidance.characterStageVoice(ProseTense.Present),
+      ),
+      true,
+    );
+
+    const secondPresentNullPlayer = CharacterBrain.buildMessages({
+      campaign: {
+        id: suite.CampaignId,
+        premise: suite.Premise,
+        prosePov: ProsePov.SecondPerson,
+        proseTense: ProseTense.Past,
+      },
+      character: suite.CharacterMeta,
+      card: suite.CharCardData,
+      playerName: null,
+      direction: suite.Direction,
+      thisTurn: suite.ThisTurn,
+    });
+    const nullRule2 = readCharacterRuleLines(secondPresentNullPlayer[suite.Zero].content)[suite.One];
+    assert.equal(nullRule2.includes(suite.FallbackThirdPersonSelfFragment), true);
   });
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { CampaignGeneratorService } from '../src/generator/CampaignGeneratorService.mjs';
+import { ProseGuidance } from '../src/engine/ProseGuidance.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { CardEntryRules } from '../src/store/CardEntryRules.mjs';
@@ -9,7 +10,10 @@ import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
+import { ProsePov } from '../src/store/enums/ProsePov.mjs';
+import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
+import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
@@ -1115,5 +1119,215 @@ describe('CampaignGeneratorService', () => {
       ).content;
       assert.equal(blankUserPrompt.includes(secretSuite.Prefix), false);
     }
+  });
+
+  it('Wave 4 Task 3: includes PROSE TARGET and PROSE STYLE SAMPLE in generateOpening, omits when absent/blank, validates strictly, and isolates proseSample from other methods', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      Six: 6,
+      Seven: 7,
+      Eight: 8,
+      Nine: 9,
+      MaxSampleCodepoints: SqliteStore.Settings.MaxProseSampleLength,
+      AstralChar: '\u{20000}',
+      NewlineChar: '\n',
+      TabChar: '\t',
+      AngleText: 'I <3 the tide.',
+      ControlCharSample: 'Bad\u0000control',
+      ControlCharBellSample: 'Bad\u0007bell',
+      SampleToken: 'GENERATOR_PROSE_CADENCE_88',
+      SamplePadded: '  GENERATOR_PROSE_CADENCE_88.\n\nLantern oil hissed on the wet iron.  ',
+      SampleTrimmed: 'GENERATOR_PROSE_CADENCE_88.\n\nLantern oil hissed on the wet iron.',
+      BlankSamples: Object.freeze(['', '   ', '\n\t']),
+      InvalidEnums: Object.freeze(['bad', null, 42, 'toString']),
+      NonStringSamples: Object.freeze([null, 42, Object.freeze([]), Object.freeze({})]),
+    });
+    const { store, calls, service } = createHarness([
+      GeneratorFixture.OpeningXml,
+      GeneratorFixture.OpeningXml,
+      GeneratorFixture.OpeningXml,
+      GeneratorFixture.OpeningXml,
+      GeneratorFixture.OpeningXml,
+      GeneratorFixture.OpeningXml,
+      GeneratorFixture.PlayerXml,
+      GeneratorFixture.CharacterXml,
+      GeneratorFixture.FieldXml,
+      GeneratorFixture.EncounterConfigXml,
+      GeneratorFixture.GlossaryXml,
+      GeneratorFixture.RolledNpcsXml,
+    ]);
+
+    const soloScenario = Object.freeze({
+      title: GeneratorFixture.TitleExpected,
+      premise: GeneratorFixture.PremiseExpected,
+      replyLength: ReplyLength.Novelistic,
+      prosePov: ProsePov.SecondPerson,
+      proseTense: ProseTense.Present,
+      proseSample: suite.SamplePadded,
+    });
+    await service.generateOpening({
+      campaignType: CampaignType.Solo,
+      scenario: soloScenario,
+    });
+    const soloUser = calls[suite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    const expectedSoloTarget = `${CampaignGeneratorService.Settings.ProseTargetPrefix}${ProseGuidance.narratorRuleVoice(ProsePov.SecondPerson, ProseTense.Present)} book prose (${ProseGuidance.soloStageParagraphTarget(ReplyLength.Novelistic)}).`;
+    assert.equal(soloUser.includes(expectedSoloTarget), true);
+    assert.equal(soloUser.includes(CampaignGeneratorService.Settings.ProseSampleHeader), true);
+    assert.equal(soloUser.includes(suite.SampleTrimmed), true);
+
+    await service.generateOpening({
+      campaignType: CampaignType.Ensemble,
+      scenario: {
+        title: GeneratorFixture.TitleExpected,
+        premise: GeneratorFixture.PremiseExpected,
+        replyLength: ReplyLength.Compact,
+      },
+    });
+    const ensembleUser = calls[suite.One].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    const expectedEnsembleTarget = `${CampaignGeneratorService.Settings.ProseTargetPrefix}${ProseGuidance.narratorRuleVoice(ProsePov.Default, ProseTense.Default)} book prose (${ProseGuidance.ensembleStageParagraphTarget(ReplyLength.Compact)}).`;
+    assert.equal(ensembleUser.includes(expectedEnsembleTarget), true);
+    assert.equal(ensembleUser.includes(CampaignGeneratorService.Settings.ProseSampleHeader), false);
+
+    const exactMaxSample = `${suite.AstralChar.repeat(suite.MaxSampleCodepoints - suite.AngleText.length - suite.Two)}${suite.NewlineChar}${suite.TabChar}${suite.AngleText}`;
+    await service.generateOpening({
+      campaignType: CampaignType.Solo,
+      scenario: {
+        title: GeneratorFixture.TitleExpected,
+        premise: GeneratorFixture.PremiseExpected,
+        proseSample: exactMaxSample,
+      },
+    });
+    const maxSampleUser = calls[suite.Two].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(maxSampleUser.includes(CampaignGeneratorService.Settings.ProseSampleHeader), true);
+    assert.equal(maxSampleUser.includes(CampaignGeneratorService.Settings.ProseTargetPrefix), false);
+
+    for (const [offset, blankSample] of suite.BlankSamples.entries()) {
+      await service.generateOpening({
+        campaignType: CampaignType.Solo,
+        scenario: {
+          title: GeneratorFixture.TitleExpected,
+          premise: GeneratorFixture.PremiseExpected,
+          proseSample: blankSample,
+        },
+      });
+      const blankUser = calls[suite.Three + offset].payload.messages.find(
+        (msg) => msg.role === GeneratorFixture.RoleUser,
+      ).content;
+      assert.equal(blankUser.includes(CampaignGeneratorService.Settings.ProseTargetPrefix), false);
+      assert.equal(blankUser.includes(CampaignGeneratorService.Settings.ProseSampleHeader), false);
+    }
+
+    const genPlayer = await service.generatePlayer({ scenario: soloScenario });
+    const genChar = await service.generateCharacter({
+      scenario: soloScenario,
+      player: genPlayer,
+      existingCast: [],
+    });
+    await service.regenerateCharacterField({
+      scenario: soloScenario,
+      player: genPlayer,
+      characterDraft: genChar,
+      fieldName: GeneratorFixture.FieldHair,
+    });
+    await service.generateEncounterConfig({
+      scenario: soloScenario,
+      player: genPlayer,
+      regionPrompt: GeneratorFixture.RegionPrompt,
+    });
+    await service.generateGlossary({
+      scenario: soloScenario,
+      player: genPlayer,
+    });
+    const persistedCampaign = store.createCampaign({
+      campaignType: CampaignType.Solo,
+      title: GeneratorFixture.TitleExpected,
+      premise: GeneratorFixture.PremiseExpected,
+      replyLength: ReplyLength.Novelistic,
+      prosePov: ProsePov.SecondPerson,
+      proseTense: ProseTense.Present,
+      proseSample: suite.SampleTrimmed,
+      encounterConfig: EncounterConfig.fromObject({}).toObject(),
+    });
+    await service.generateEncounterNpcs({
+      campaign: persistedCampaign,
+      activeNpcs: [],
+    });
+
+    for (const isolatedIndex of [
+      suite.Six,
+      suite.Seven,
+      suite.Eight,
+      suite.Nine,
+      suite.Nine + suite.One,
+      suite.Nine + suite.Two,
+    ]) {
+      const isolatedUser = calls[isolatedIndex].payload.messages.find(
+        (msg) => msg.role === GeneratorFixture.RoleUser,
+      ).content;
+      assert.equal(isolatedUser.includes(suite.SampleToken), false);
+      assert.equal(isolatedUser.includes(CampaignGeneratorService.Settings.ProseSampleHeader), false);
+      assert.equal(isolatedUser.includes(CampaignGeneratorService.Settings.ProseTargetPrefix), false);
+    }
+
+    for (const badValue of suite.InvalidEnums) {
+      await assert.rejects(
+        () => service.generateOpening({
+          scenario: { title: GeneratorFixture.TitleExpected, replyLength: badValue },
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => service.generateOpening({
+          scenario: { title: GeneratorFixture.TitleExpected, prosePov: badValue },
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => service.generateOpening({
+          scenario: { title: GeneratorFixture.TitleExpected, proseTense: badValue },
+        }),
+        RangeError,
+      );
+    }
+
+    for (const nonString of suite.NonStringSamples) {
+      await assert.rejects(
+        () => service.generateOpening({
+          scenario: { title: GeneratorFixture.TitleExpected, proseSample: nonString },
+        }),
+        TypeError,
+      );
+    }
+
+    await assert.rejects(
+      () => service.generateOpening({
+        scenario: { title: GeneratorFixture.TitleExpected, proseSample: suite.ControlCharSample },
+      }),
+      RangeError,
+    );
+    await assert.rejects(
+      () => service.generateOpening({
+        scenario: { title: GeneratorFixture.TitleExpected, proseSample: suite.ControlCharBellSample },
+      }),
+      RangeError,
+    );
+    await assert.rejects(
+      () => service.generateOpening({
+        scenario: {
+          title: GeneratorFixture.TitleExpected,
+          proseSample: suite.AstralChar.repeat(suite.MaxSampleCodepoints + suite.One),
+        },
+      }),
+      RangeError,
+    );
   });
 });

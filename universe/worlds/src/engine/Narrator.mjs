@@ -1,4 +1,5 @@
 import { CampaignType } from '../store/enums/CampaignType.mjs';
+import { ProsePov } from '../store/enums/ProsePov.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
@@ -6,6 +7,7 @@ import { Clock } from './Clock.mjs';
 import { HistoryMessages } from './HistoryMessages.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
+import { ProseGuidance } from './ProseGuidance.mjs';
 import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
@@ -41,9 +43,11 @@ export class Narrator {
       StyleText: 'styleText',
       Direction: 'direction',
       ForcedRelation: 'forcedRelation',
+      StripText: 'text',
     }),
     RoleSystem: 'system',
     RoleUser: 'user',
+    RoleAssistant: 'assistant',
     OpeningLeadIn: HistoryWindow.Settings.OpeningLeadIn,
     EmptyHistoryMessages: Object.freeze([]),
     EmptyCastNames: Object.freeze([]),
@@ -51,6 +55,11 @@ export class Narrator {
     SectionSeparator: '\n\n',
     EmptyText: '',
     Zero: 0,
+    StrayTagLinePattern: /^<[^<>]*>$/,
+    ExcessBlankLinesPattern: /\n{3,}/g,
+    CarriageReturnPattern: /\r\n?/g,
+    SecondPersonAgencySentence:
+      ' Address and refer to the player character as "you" without ever deciding what "you" say, choose, do, or think.',
     DefaultPlayerLabel: 'the player character',
     PlayerNameTypeError: 'playerName must be null or a string.',
     CastNamesTypeError: 'castNames must be an array of strings.',
@@ -78,7 +87,27 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[]}} [options]
+   * @param {string} text
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static stripStrayTagLines(text) {
+    const settings = Narrator.Settings;
+    const normalized = ArgumentCheck.requireString(text, settings.Field.StripText).replace(
+      settings.CarriageReturnPattern,
+      settings.LineSeparator,
+    );
+    const keptLines = normalized
+      .split(settings.LineSeparator)
+      .filter((line) => !settings.StrayTagLinePattern.test(line.trim()));
+    return keptLines
+      .join(settings.LineSeparator)
+      .replace(settings.ExcessBlankLinesPattern, settings.SectionSeparator)
+      .trim();
+  }
+
+  /**
+   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[]}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -138,6 +167,20 @@ export class Narrator {
     if (campaign.styleNotes !== undefined) {
       ArgumentCheck.requireString(campaign.styleNotes, settings.Field.CampaignStyleNotes);
     }
+    const prose = ProseGuidance.resolve({
+      replyLength: campaign.replyLength,
+      prosePov: campaign.prosePov,
+      proseTense: campaign.proseTense,
+      proseSample: campaign.proseSample,
+    });
+    const narratorRuleVoice = ProseGuidance.narratorRuleVoice(prose.prosePov, prose.proseTense);
+    const narratorStageVoice = ProseGuidance.narratorStageVoice(prose.prosePov, prose.proseTense);
+    const soloRuleParagraphTarget = ProseGuidance.soloRuleParagraphTarget(prose.replyLength);
+    const soloDialogueExample = ProseGuidance.soloDialogueExample(prose.proseTense);
+    const ensembleRuleParagraphTarget = ProseGuidance.ensembleNarratorRuleParagraphTarget(prose.replyLength);
+    const secondPersonHint = prose.prosePov === ProsePov.SecondPerson
+      ? settings.SecondPersonAgencySentence
+      : settings.EmptyText;
 
     const trimmedPlayerName = playerName === null ? settings.EmptyText : playerName.trim();
     const playerRef = trimmedPlayerName.length > settings.Zero
@@ -189,16 +232,16 @@ export class Narrator {
       ? [
           `1. Role, "Yes, and" & room to play: You bring the world, active NPCs, and walk-ons to life while the player controls ${playerRef}. Embrace "yes, and"—accept what the player just introduced and feel free to expand the moment by 1–2 beats with lively NPC dialogue, physical movement, grounded props, and fresh hooks.`,
           `2. ${playerOwnershipRule}`,
-          `3. Prose style & richness: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Aim for 3–5 full, lively paragraphs mixing dialogue, physical action, and sensory texture before pausing at a clear opening for ${playerShort}.`,
+          `3. Prose style & richness: Write continuous ${narratorRuleVoice} book prose with double-quoted ("...") dialogue woven naturally into action (for example, ${soloDialogueExample}). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Aim for ${soloRuleParagraphTarget} mixing dialogue, physical action, and sensory texture before pausing at a clear opening for ${playerShort}.${secondPersonHint}`,
           `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
           '5. Stage note: Treat [Stage note] as loose creative intent for this turn, never prose to echo or a script that limits your details.',
         ]
       : [
-          '1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture and lively walk-on NPCs, expanding the beat with grounded props and movement. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in third-person past-tense book prose; start a new line with @: to return to scene narration.',
+          `1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture and lively walk-on NPCs, expanding the beat with grounded props and movement. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in ${narratorRuleVoice} book prose; start a new line with @: to return to scene narration.`,
           ensembleCastBoundaryRule,
           `3. ${playerOwnershipRule}`,
           `4. Canon & stage note: Treat <glossary>, <story_state>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon. Treat [Stage note] as loose creative intent for this turn, not prose to echo.`,
-          '5. Prose style & richness: Write 2–3 full, lively paragraphs of continuous third-person past-tense book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).',
+          `5. Prose style & richness: Write ${ensembleRuleParagraphTarget} of continuous ${narratorRuleVoice} book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).${secondPersonHint}`,
         ];
     if (trimmedForcedRelation.length > settings.Zero) {
       rulesLines.push(
@@ -248,10 +291,13 @@ export class Narrator {
     if (trimmedDirection.length > settings.Zero) {
       stageLines.push(`${settings.IntentPrefix}${trimmedDirection}`);
     }
+    const stageParagraphTarget = isSolo
+      ? ProseGuidance.soloStageParagraphTarget(prose.replyLength)
+      : ProseGuidance.ensembleStageParagraphTarget(prose.replyLength);
     stageLines.push(
       isSolo
-        ? `Yes, and: build directly on ${playerShort}'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for ${playerShort}.`
-        : `Yes, and: build on ${playerShort}'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and active walk-on beats, leaving named cast replies and ${playerShort}'s next move open.`,
+        ? `Yes, and: build directly on ${playerShort}'s latest move with ${stageParagraphTarget} of ${narratorStageVoice} prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for ${playerShort}.`
+        : `Yes, and: build on ${playerShort}'s latest move with ${stageParagraphTarget} of ${narratorStageVoice} prose, vivid room texture, and active walk-on beats, leaving named cast replies and ${playerShort}'s next move open.`,
     );
     const stageNoteBlock = [settings.StageNoteOpen, ...stageLines, settings.StageNoteClose].join(settings.LineSeparator);
     const rawFinalUser = trimmedThisTurn.length > settings.Zero
@@ -264,15 +310,29 @@ export class Narrator {
       { sectionSeparator: settings.SectionSeparator },
     );
 
+    const proseCalibrationMessages = prose.trimmedProseSample.length > settings.Zero
+      ? Object.freeze([
+          Object.freeze({
+            role: settings.RoleUser,
+            content: ProseGuidance.Settings.NarratorCalibrationUserLine,
+          }),
+          Object.freeze({
+            role: settings.RoleAssistant,
+            content: prose.trimmedProseSample,
+          }),
+        ])
+      : settings.EmptyHistoryMessages;
+
     return Object.freeze([
       Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
+      ...proseCalibrationMessages,
       ...mergedHistory,
       Object.freeze({ role: settings.RoleUser, content: combinedFinalUser }),
     ]);
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -356,7 +416,7 @@ export class Narrator {
       stripWrapperTag: settings.Tag.Narration,
     });
 
-    const narration = resolvedVisible.trim();
+    const narration = Narrator.stripStrayTagLines(resolvedVisible);
 
     return Object.freeze({
       narration,

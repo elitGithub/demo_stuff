@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-08 (RP Tuning Wave 4 Tasks 1–2)
+Last updated: 2026-12-08 (RP Tuning Wave 4 Tasks 1–3)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -35,7 +35,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 ### RP Tuning Wave 4 (`RP #16`)
 
 - **Reference:** `docs/superpowers/specs/2026-12-08-rp-tuning-wave-4-design.md`, `docs/superpowers/plans/2026-12-08-rp-tuning-wave-4.md`, `docs/RP-TUNING-LEDGER.md` (`#16` locked decisions W1–W4)
-- **Status:** In progress — Tasks 1–2 done (Task 1 `0cb8120`: enums, schema v7, `SqliteStore` & `Router` prose fields; Task 2 ready: per-slot `frequencyPenalty`, `presencePenalty` & `reasoning` end-to-end); Task 3 (engine prose controls, `proseSample` & stray tag strip) next.
+- **Status:** In progress — Tasks 1–2 committed (`0cb8120` enums, schema v7, `SqliteStore` & `Router` prose fields; `875108a` per-slot `frequencyPenalty`, `presencePenalty` & `reasoning` end-to-end); Task 3 ready (engine prose controls, `ProseGuidance`, `proseSample`, `generateOpening` & stray tag strip); Task 4 (UI & full verification sweep) next.
 - **Goal:** Squeeze the maximum RP quality out of prompts and sampling (Reply Length / POV / Tense / optional Prose Sample overriding Story Drive Decision 9, OpenRouter reasoning suppression, gentle `frequencyPenalty` / `presencePenalty`, stray tag-only line strip per Narrator Dialogue Decision 8) before moving to world-state and major features.
 
 ---

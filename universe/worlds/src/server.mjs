@@ -8,6 +8,7 @@ import { CampaignGeneratorService } from './generator/CampaignGeneratorService.m
 import { RateLimiter } from './http/RateLimiter.mjs';
 import { Router } from './http/Router.mjs';
 import { Security } from './http/Security.mjs';
+import { ServerLog } from './logging/ServerLog.mjs';
 import { ModelAvailabilityService } from './openrouter/ModelAvailabilityService.mjs';
 import { ModelCatalog } from './openrouter/ModelCatalog.mjs';
 import { OpenRouterClient } from './openrouter/OpenRouterClient.mjs';
@@ -23,6 +24,62 @@ import { R2Transport } from './sync/R2Transport.mjs';
 import { WorldSync } from './sync/WorldSync.mjs';
 
 export class WorldsServer {
+  static Settings = Object.freeze({
+    LogScope: Object.freeze({
+      ServerBoot: 'server.boot',
+      SyncPull: 'sync.pull',
+      ServerListen: 'server.listen',
+      CatalogRefresh: 'catalog.refresh',
+      ServerSignal: 'server.signal',
+      SyncShutdown: 'sync.shutdown',
+      ServerStop: 'server.stop',
+      ServerFatal: 'server.fatal',
+    }),
+    SyncMode: Object.freeze({
+      R2: 'r2',
+      LocalOnly: 'local_only',
+    }),
+    SyncStatus: Object.freeze({
+      Ready: 'ready',
+      Offline: 'offline',
+      Conflict: 'conflict',
+      Ok: 'ok',
+    }),
+    BootPhase: Object.freeze({
+      Config: 'config',
+      Startup: 'startup',
+    }),
+    Signal: Object.freeze({
+      Sigint: 'SIGINT',
+      Sigterm: 'SIGTERM',
+    }),
+    FatalEvent: Object.freeze({
+      UncaughtException: 'uncaughtException',
+      UnhandledRejection: 'unhandledRejection',
+    }),
+    LogMethod: Object.freeze({
+      Info: 'info',
+      Warn: 'warn',
+    }),
+    LoopbackHost: '127.0.0.1',
+    HttpPrefix: 'http://',
+    Colon: ':',
+    LocalDirName: 'local',
+    ServerLogFileName: 'worlds.log',
+    ParentRelative: '..',
+    ExitFailureCode: 1,
+    Newline: '\n',
+    TypeNames: Object.freeze({
+      Object: 'object',
+      Function: 'function',
+      Boolean: 'boolean',
+    }),
+    Messages: Object.freeze({
+      InvalidServerLog: 'serverLog must be null or provide info(), warn(), and error().',
+    }),
+  });
+  static #LoggedErrors = new WeakSet();
+
   #config;
   #store;
   #ownsStore;
@@ -32,12 +89,13 @@ export class WorldsServer {
   #httpServer;
   #activeControllers;
   #csrfToken;
+  #serverLog;
   #boundPort = null;
   #closed = false;
   #stopPromise = null;
 
   /**
-   * @param {{config: object, store: object, ownsStore: boolean, syncService: object | null, router: Router, modelCatalog: ModelCatalog, httpServer: import('node:http').Server, activeControllers: Set<AbortController>, csrfToken: string}} options
+   * @param {{config: object, store: object, ownsStore: boolean, syncService: object | null, router: Router, modelCatalog: ModelCatalog, httpServer: import('node:http').Server, activeControllers: Set<AbortController>, csrfToken: string, serverLog?: object | null}} options
    */
   constructor({
     config,
@@ -49,6 +107,7 @@ export class WorldsServer {
     httpServer,
     activeControllers,
     csrfToken,
+    serverLog = null,
   }) {
     this.#config = config;
     this.#store = store;
@@ -59,10 +118,11 @@ export class WorldsServer {
     this.#httpServer = httpServer;
     this.#activeControllers = activeControllers;
     this.#csrfToken = csrfToken;
+    this.#serverLog = serverLog;
   }
 
   /**
-   * @param {{config?: object | null, store?: object | null, client?: object | null, syncService?: object | null, publicDir?: string, csrfToken?: string, rateLimiter?: RateLimiter, modelCatalog?: ModelCatalog}} [options]
+   * @param {{config?: object | null, store?: object | null, client?: object | null, syncService?: object | null, publicDir?: string, csrfToken?: string, rateLimiter?: RateLimiter, modelCatalog?: ModelCatalog, serverLog?: object | null}} [options]
    * @returns {Promise<WorldsServer>}
    * @throws {Error}
    */
@@ -80,6 +140,7 @@ export class WorldsServer {
       csrfToken = Security.generateCsrfToken(),
       rateLimiter = new RateLimiter(),
       modelCatalog = null,
+      serverLog = null,
     } = options;
 
     const resolvedConfig = config ?? WorldsConfig.load();
@@ -101,11 +162,30 @@ export class WorldsServer {
     if (typeof csrfToken !== 'string' || csrfToken.length === 0) {
       throw new RangeError('csrfToken must be a non-empty string.');
     }
+    if (serverLog !== null) {
+      if (
+        typeof serverLog !== WorldsServer.Settings.TypeNames.Object ||
+        Array.isArray(serverLog) ||
+        typeof serverLog.info !== WorldsServer.Settings.TypeNames.Function ||
+        typeof serverLog.warn !== WorldsServer.Settings.TypeNames.Function ||
+        typeof serverLog.error !== WorldsServer.Settings.TypeNames.Function
+      ) {
+        throw new TypeError(WorldsServer.Settings.Messages.InvalidServerLog);
+      }
+    }
 
     const ownsStore = store === null;
     if (ownsStore) {
       fs.mkdirSync(resolvedConfig.localDir, { recursive: true, mode: 0o700 });
     }
+
+    serverLog?.info(WorldsServer.Settings.LogScope.ServerBoot, {
+      port: resolvedConfig.port,
+      syncMode: resolvedConfig.r2 ? WorldsServer.Settings.SyncMode.R2 : WorldsServer.Settings.SyncMode.LocalOnly,
+      bucket: resolvedConfig.r2?.bucket ?? null,
+      logReplies: resolvedConfig.logReplies,
+      logRequests: resolvedConfig.logRequests,
+    });
 
     let syncStatus = {
       mode: resolvedConfig.r2 ? 'configured' : 'local_only',
@@ -113,14 +193,38 @@ export class WorldsServer {
     };
 
     if (syncService !== null && ownsStore) {
-      const pullResult = await syncService.pullOnStartup({
-        dbPath: resolvedConfig.dbPath,
-        syncStatePath: resolvedConfig.syncStatePath,
-        conflictsDir: resolvedConfig.conflictsDir,
+      let pullResult;
+      try {
+        pullResult = await syncService.pullOnStartup({
+          dbPath: resolvedConfig.dbPath,
+          syncStatePath: resolvedConfig.syncStatePath,
+          conflictsDir: resolvedConfig.conflictsDir,
+        });
+      } catch (pullError) {
+        serverLog?.error(
+          WorldsServer.Settings.LogScope.SyncPull,
+          { bucket: resolvedConfig.r2?.bucket ?? null },
+          pullError,
+        );
+        WorldsServer.#markLoggedError(pullError);
+        throw pullError;
+      }
+      syncStatus = pullResult !== null && typeof pullResult === WorldsServer.Settings.TypeNames.Object
+        ? { mode: WorldsServer.Settings.SyncMode.R2, ...pullResult }
+        : { mode: WorldsServer.Settings.SyncMode.R2, status: WorldsServer.Settings.SyncStatus.Ready };
+      const hasIssue = syncStatus.status === WorldsServer.Settings.SyncStatus.Offline ||
+        Boolean(syncStatus.warning) ||
+        Boolean(syncStatus.conflictBackupPath);
+      const pullLogMethod = hasIssue
+        ? WorldsServer.Settings.LogMethod.Warn
+        : WorldsServer.Settings.LogMethod.Info;
+      serverLog?.[pullLogMethod](WorldsServer.Settings.LogScope.SyncPull, {
+        status: syncStatus.status,
+        head: syncStatus.head ?? null,
+        offline: Boolean(syncStatus.offline),
+        conflictBackupPath: syncStatus.conflictBackupPath ?? null,
+        warning: syncStatus.warning ?? null,
       });
-      syncStatus = pullResult !== null && typeof pullResult === 'object'
-        ? { mode: 'r2', ...pullResult }
-        : { mode: 'r2', status: 'ready' };
     } else if (syncService !== null) {
       syncStatus = typeof syncService.getStatus === 'function'
         ? syncService.getStatus()
@@ -221,6 +325,7 @@ export class WorldsServer {
         getSyncStatus,
         modelCatalog: activeModelCatalog,
         modelAvailability,
+        serverLog,
       });
 
       const httpServer = http.createServer((request, response) => {
@@ -237,6 +342,7 @@ export class WorldsServer {
         httpServer,
         activeControllers,
         csrfToken,
+        serverLog,
       });
     } catch (initError) {
       if (ownsStore) {
@@ -275,28 +381,131 @@ export class WorldsServer {
   }
 
   /**
+   * @param {unknown} error
+   * @returns {boolean}
+   */
+  static #canTrackError(error) {
+    return (
+      error !== null &&
+      (typeof error === WorldsServer.Settings.TypeNames.Object ||
+        typeof error === WorldsServer.Settings.TypeNames.Function)
+    );
+  }
+
+  /**
+   * @param {unknown} error
+   * @returns {void}
+   */
+  static #markLoggedError(error) {
+    if (WorldsServer.#canTrackError(error)) {
+      WorldsServer.#LoggedErrors.add(error);
+    }
+  }
+
+  /**
+   * @param {unknown} error
+   * @returns {boolean}
+   */
+  static isLoggedError(error) {
+    return WorldsServer.#canTrackError(error) && WorldsServer.#LoggedErrors.has(error);
+  }
+
+  /**
+   * @param {Readonly<{logServer?: boolean, serverLogPath?: string | null, r2?: {accessKey?: string, secret?: string} | null, envApiKey?: string | null, secretsPath?: string}>} config
+   * @returns {ServerLog}
+   * @throws {TypeError | RangeError}
+   */
+  static createCliLog(config) {
+    return new ServerLog({
+      filePath: config.logServer ? config.serverLogPath : null,
+      mirrorToConsole: true,
+      secretsProvider: () => {
+        const secrets = [
+          config.r2?.accessKey,
+          config.r2?.secret,
+          config.envApiKey,
+        ];
+        try {
+          const resolved = WorldsConfig.resolveApiKey(config);
+          secrets.push(resolved.key);
+        } catch {
+        }
+        return secrets;
+      },
+    });
+  }
+
+  /**
+   * @param {{exit?: (code: number) => void}} [options]
    * @returns {Promise<void>}
    * @throws {Error}
    */
-  static async runCli() {
-    const config = WorldsConfig.load();
-    const syncService = config.r2 !== null
-      ? new WorldSync({
-          transport: new R2Transport(config.r2),
-          bucket: config.r2.bucket,
-        })
-      : null;
-    const server = await WorldsServer.create({ config, syncService });
+  static async runCli({ exit = process.exit } = {}) {
+    let config;
     try {
-      if (syncService !== null) {
-        const syncStatus = syncService.getStatus();
-        if (syncStatus.warning) {
-          process.stderr.write(`Worlds sync warning: ${syncStatus.warning}\n`);
-        }
-      }
+      config = WorldsConfig.load();
+    } catch (loadError) {
+      const fallbackPath = path.resolve(
+        import.meta.dirname,
+        WorldsServer.Settings.ParentRelative,
+        WorldsServer.Settings.LocalDirName,
+        WorldsServer.Settings.ServerLogFileName,
+      );
+      const fallbackLog = new ServerLog({
+        filePath: fallbackPath,
+        mirrorToConsole: true,
+      });
+      fallbackLog.error(
+        WorldsServer.Settings.LogScope.ServerBoot,
+        { phase: WorldsServer.Settings.BootPhase.Config },
+        loadError,
+      );
+      WorldsServer.#markLoggedError(loadError);
+      throw loadError;
+    }
+
+    const cliLog = WorldsServer.createCliLog(config);
+
+    /**
+     * @param {Error} fatalError
+     * @returns {void}
+     */
+    const onUncaughtException = (fatalError) => {
+      cliLog.error(
+        WorldsServer.Settings.LogScope.ServerFatal,
+        { event: WorldsServer.Settings.FatalEvent.UncaughtException },
+        fatalError,
+      );
+      exit(WorldsServer.Settings.ExitFailureCode);
+    };
+
+    /**
+     * @param {unknown} rejectionReason
+     * @returns {void}
+     */
+    const onUnhandledRejection = (rejectionReason) => {
+      cliLog.error(
+        WorldsServer.Settings.LogScope.ServerFatal,
+        { event: WorldsServer.Settings.FatalEvent.UnhandledRejection },
+        rejectionReason,
+      );
+      process.exitCode = WorldsServer.Settings.ExitFailureCode;
+    };
+
+    process.on(WorldsServer.Settings.FatalEvent.UncaughtException, onUncaughtException);
+    process.on(WorldsServer.Settings.FatalEvent.UnhandledRejection, onUnhandledRejection);
+
+    let server = null;
+    try {
+      const syncService = config.r2 !== null
+        ? new WorldSync({
+            transport: new R2Transport(config.r2),
+            bucket: config.r2.bucket,
+          })
+        : null;
+      server = await WorldsServer.create({ config, syncService, serverLog: cliLog });
       WorldsServer.seedDefaultModelsIfEmpty(server.store, server.modelCatalog);
-      const started = await server.start();
-      process.stdout.write(`Worlds listening on ${started.url}\n`);
+      await server.start();
 
       await new Promise((resolve, reject) => {
         let shuttingDown = false;
@@ -305,28 +514,57 @@ export class WorldsServer {
          * @returns {void}
          */
         const cleanupSignals = () => {
-          process.off('SIGINT', onSignal);
-          process.off('SIGTERM', onSignal);
+          process.off(WorldsServer.Settings.Signal.Sigint, onSigint);
+          process.off(WorldsServer.Settings.Signal.Sigterm, onSigterm);
         };
 
         /**
+         * @param {string} signalName
          * @returns {void}
          */
-        const onSignal = () => {
+        const handleSignal = (signalName) => {
           if (shuttingDown) {
             return;
           }
           shuttingDown = true;
           cleanupSignals();
+          cliLog.info(WorldsServer.Settings.LogScope.ServerSignal, { signal: signalName });
           server.stop().then(resolve, reject);
         };
 
-        process.on('SIGINT', onSignal);
-        process.on('SIGTERM', onSignal);
+        /**
+         * @returns {void}
+         */
+        const onSigint = () => {
+          handleSignal(WorldsServer.Settings.Signal.Sigint);
+        };
+
+        /**
+         * @returns {void}
+         */
+        const onSigterm = () => {
+          handleSignal(WorldsServer.Settings.Signal.Sigterm);
+        };
+
+        process.on(WorldsServer.Settings.Signal.Sigint, onSigint);
+        process.on(WorldsServer.Settings.Signal.Sigterm, onSigterm);
       });
     } catch (cliError) {
-      await server.stop();
+      if (!WorldsServer.isLoggedError(cliError)) {
+        cliLog.error(
+          WorldsServer.Settings.LogScope.ServerBoot,
+          { phase: WorldsServer.Settings.BootPhase.Startup },
+          cliError,
+        );
+        WorldsServer.#markLoggedError(cliError);
+      }
+      if (server !== null) {
+        await server.stop();
+      }
       throw cliError;
+    } finally {
+      process.off(WorldsServer.Settings.FatalEvent.UncaughtException, onUncaughtException);
+      process.off(WorldsServer.Settings.FatalEvent.UnhandledRejection, onUnhandledRejection);
     }
   }
 
@@ -396,6 +634,12 @@ export class WorldsServer {
        */
       const onError = (listenError) => {
         this.#httpServer.off('listening', onListening);
+        this.#serverLog?.error(
+          WorldsServer.Settings.LogScope.ServerListen,
+          { port: this.#config.port },
+          listenError,
+        );
+        WorldsServer.#markLoggedError(listenError);
         reject(listenError);
       };
 
@@ -418,18 +662,27 @@ export class WorldsServer {
     }
     this.#boundPort = address.port;
     this.#router.setPort(this.#boundPort);
+    const listenUrl = `${WorldsServer.Settings.HttpPrefix}${WorldsServer.Settings.LoopbackHost}${WorldsServer.Settings.Colon}${this.#boundPort}`;
+    this.#serverLog?.info(WorldsServer.Settings.LogScope.ServerListen, {
+      url: listenUrl,
+      port: this.#boundPort,
+    });
 
     this.#modelCatalog.listModels({ refresh: false }).catch((checkError) => {
       if (AbortError.is(checkError)) {
         return;
       }
-      console.error(`Model availability check failed: ${checkError instanceof Error ? checkError.message : String(checkError)}`);
+      if (this.#serverLog !== null) {
+        this.#serverLog.warn(WorldsServer.Settings.LogScope.CatalogRefresh, {}, checkError);
+      } else {
+        console.error(`Model availability check failed: ${checkError instanceof Error ? checkError.message : String(checkError)}`);
+      }
     });
 
     return Object.freeze({
-      host: '127.0.0.1',
+      host: WorldsServer.Settings.LoopbackHost,
       port: this.#boundPort,
-      url: `http://127.0.0.1:${this.#boundPort}`,
+      url: listenUrl,
       csrfToken: this.#csrfToken,
     });
   }
@@ -477,16 +730,36 @@ export class WorldsServer {
           const timeoutHandle = setTimeout(() => {
             syncController.abort(new Error('Shutdown cloud sync timed out.'));
           }, timeoutMs);
+          let pushResult;
           try {
-            await this.#syncService.pushSnapshot({
+            pushResult = await this.#syncService.pushSnapshot({
               store: this.#store,
               syncStatePath: this.#config.syncStatePath,
               signal: syncController.signal,
             });
+          } catch (pushError) {
+            this.#serverLog?.error(
+              WorldsServer.Settings.LogScope.SyncShutdown,
+              { timeoutMs },
+              pushError,
+            );
+            WorldsServer.#markLoggedError(pushError);
+            throw pushError;
           } finally {
             clearTimeout(timeoutHandle);
           }
+          const isConflict = pushResult?.status === WorldsServer.Settings.SyncStatus.Conflict;
+          const shutdownLogMethod = isConflict
+            ? WorldsServer.Settings.LogMethod.Warn
+            : WorldsServer.Settings.LogMethod.Info;
+          this.#serverLog?.[shutdownLogMethod](WorldsServer.Settings.LogScope.SyncShutdown, {
+            status: pushResult?.status ?? WorldsServer.Settings.SyncStatus.Ok,
+            saved: typeof pushResult?.saved === WorldsServer.Settings.TypeNames.Boolean ? pushResult.saved : true,
+            head: pushResult?.head ?? null,
+            message: pushResult?.message ?? null,
+          });
         }
+        this.#serverLog?.info(WorldsServer.Settings.LogScope.ServerStop, { port: this.#boundPort });
       } finally {
         if (this.#ownsStore) {
           this.#store.close();
@@ -501,7 +774,10 @@ export class WorldsServer {
 
 if (WorldsServer.isEntryPoint(process.argv[1], import.meta.url)) {
   WorldsServer.runCli().catch((bootError) => {
-    process.stderr.write(`${bootError instanceof Error ? bootError.message : String(bootError)}\n`);
-    process.exitCode = 1;
+    if (!WorldsServer.isLoggedError(bootError)) {
+      const rawMessage = bootError instanceof Error ? bootError.message : String(bootError);
+      process.stderr.write(`${rawMessage}${WorldsServer.Settings.Newline}`);
+    }
+    process.exitCode = WorldsServer.Settings.ExitFailureCode;
   });
 }

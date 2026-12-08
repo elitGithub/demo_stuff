@@ -10,6 +10,7 @@ import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
+import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
@@ -148,6 +149,10 @@ export class Router {
       'premise',
       'secretPremise',
       'styleNotes',
+      'replyLength',
+      'prosePov',
+      'proseTense',
+      'proseSample',
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',
@@ -330,6 +335,37 @@ export class Router {
     OocNudgeTypeError: 'oocNudge must be null or a string.',
     EmptyText: '',
   });
+  static #Logging = Object.freeze({
+    Scope: Object.freeze({
+      SyncManual: 'sync.manual',
+      HttpError: 'http.error',
+      SseError: 'sse.error',
+    }),
+    Status: Object.freeze({
+      LocalOnly: 'local_only',
+      Conflict: 'conflict',
+      Saved: 'saved',
+    }),
+    Event: Object.freeze({
+      Error: 'error',
+    }),
+    StatusCodeOk: 200,
+    StatusCodeConflict: 409,
+    StatusCodePayloadTooLarge: 413,
+    StatusCodeServerError: 500,
+    EmptyText: '',
+    LocalOnlyMessage: 'Cloud sync is not configured.',
+    ConflictMessage: 'The other PC saved newer changes.',
+    ConnectionCloseHeaders: Object.freeze({ Connection: 'close' }),
+    EmptyHeaders: Object.freeze({}),
+    TypeNames: Object.freeze({
+      String: 'string',
+      Object: 'object',
+      Function: 'function',
+      Boolean: 'boolean',
+    }),
+    InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
+  });
 
   #config;
   #store;
@@ -348,12 +384,13 @@ export class Router {
   #getSyncStatus;
   #modelCatalog;
   #modelAvailability;
+  #serverLog;
   #exclusiveCampaignOps = new Set();
   #ruleDefaults = new RuleDefaults();
   #activeCampaignLlmCounts = new Map();
 
   /**
-   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object}} options
+   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} options
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -379,6 +416,7 @@ export class Router {
       getSyncStatus = null,
       modelCatalog,
       modelAvailability,
+      serverLog = null,
     } = options;
 
     if (config === null || typeof config !== 'object') {
@@ -451,6 +489,17 @@ export class Router {
         'modelAvailability must provide checkSlotChanges(), checkOverrideChange() and blockingMessage().',
       );
     }
+    if (serverLog !== null) {
+      if (
+        typeof serverLog !== Router.#Logging.TypeNames.Object ||
+        Array.isArray(serverLog) ||
+        typeof serverLog.info !== Router.#Logging.TypeNames.Function ||
+        typeof serverLog.warn !== Router.#Logging.TypeNames.Function ||
+        typeof serverLog.error !== Router.#Logging.TypeNames.Function
+      ) {
+        throw new TypeError(Router.#Logging.InvalidServerLogMessage);
+      }
+    }
 
     this.#config = config;
     this.#store = store;
@@ -469,6 +518,7 @@ export class Router {
     this.#getSyncStatus = getSyncStatus;
     this.#modelCatalog = modelCatalog;
     this.#modelAvailability = modelAvailability;
+    this.#serverLog = serverLog;
   }
 
   /**
@@ -490,6 +540,9 @@ export class Router {
    */
   async handle(request, response) {
     const extraSecrets = [];
+    let method = Router.#Logging.EmptyText;
+    let pathname = Router.#Logging.EmptyText;
+    let syncErrorLogged = false;
     try {
       if (!Security.isValidLoopbackHost(request.headers?.host, this.#port)) {
         this.#sendJson(response, 403, { error: 'Forbidden: invalid Host header.' });
@@ -516,7 +569,9 @@ export class Router {
         return;
       }
 
-      const method = typeof request.method === 'string' ? request.method.toUpperCase() : '';
+      method = typeof request.method === Router.#Logging.TypeNames.String
+        ? request.method.toUpperCase()
+        : Router.#Logging.EmptyText;
       if (!Router.#AllowedMethods.has(method)) {
         this.#sendJson(response, 405, { error: 'Method not allowed.' });
         return;
@@ -531,7 +586,7 @@ export class Router {
         }
       }
 
-      const pathname = parsedUrl.pathname;
+      pathname = parsedUrl.pathname;
       const isApiRoute = pathname === '/api' || pathname.startsWith('/api/');
 
       if (!isApiRoute) {
@@ -803,34 +858,65 @@ export class Router {
         }
         await Security.readJsonBody(request, { allowEmpty: true });
         if (this.#syncService === null) {
-          this.#sendJson(response, 200, {
-            status: 'local_only',
+          this.#serverLog?.info(Router.#Logging.Scope.SyncManual, {
+            status: Router.#Logging.Status.LocalOnly,
             saved: false,
-            message: 'Cloud sync is not configured.',
+          });
+          this.#sendJson(response, Router.#Logging.StatusCodeOk, {
+            status: Router.#Logging.Status.LocalOnly,
+            saved: false,
+            message: Router.#Logging.LocalOnlyMessage,
           });
           return;
         }
 
-        const syncResult = await this.#runWithAbortController(request, response, async (signal) => {
-          return await this.#syncService.pushSnapshot({
-            store: this.#store,
-            syncStatePath: this.#config.syncStatePath,
-            signal,
+        let syncResult;
+        try {
+          syncResult = await this.#runWithAbortController(request, response, async (signal) => {
+            return await this.#syncService.pushSnapshot({
+              store: this.#store,
+              syncStatePath: this.#config.syncStatePath,
+              signal,
+            });
           });
-        });
+        } catch (syncError) {
+          if (!AbortError.is(syncError)) {
+            this.#serverLog?.error(
+              Router.#Logging.Scope.SyncManual,
+              { method, path: pathname },
+              syncError,
+            );
+            syncErrorLogged = true;
+          }
+          throw syncError;
+        }
 
-        if (syncResult?.status === 'conflict') {
-          this.#sendJson(response, 409, {
-            status: 'conflict',
+        if (syncResult?.status === Router.#Logging.Status.Conflict) {
+          this.#serverLog?.warn(Router.#Logging.Scope.SyncManual, {
+            status: Router.#Logging.Status.Conflict,
             saved: false,
-            error: syncResult.message ?? 'The other PC saved newer changes.',
+            head: syncResult.head ?? null,
+            message: syncResult.message ?? null,
+          });
+          this.#sendJson(response, Router.#Logging.StatusCodeConflict, {
+            status: Router.#Logging.Status.Conflict,
+            saved: false,
+            error: syncResult.message ?? Router.#Logging.ConflictMessage,
             ...syncResult,
           });
           return;
         }
 
-        this.#sendJson(response, 200, {
-          saved: typeof syncResult?.saved === 'boolean' ? syncResult.saved : true,
+        const savedFlag = typeof syncResult?.saved === Router.#Logging.TypeNames.Boolean
+          ? syncResult.saved
+          : true;
+        this.#serverLog?.info(Router.#Logging.Scope.SyncManual, {
+          status: syncResult?.status ?? Router.#Logging.Status.Saved,
+          saved: savedFlag,
+          head: syncResult?.head ?? null,
+        });
+        this.#sendJson(response, Router.#Logging.StatusCodeOk, {
+          saved: savedFlag,
           ...syncResult,
         });
         return;
@@ -1634,7 +1720,7 @@ export class Router {
                   await emit({ event: eventName, data: payload });
                 },
               });
-            }, { sendTurnDone: false });
+            }, { sendTurnDone: false, campaignId });
           });
           return;
         }
@@ -1805,7 +1891,7 @@ export class Router {
                   signal,
                   emit,
                 });
-              }, { sendTurnDone: true });
+              }, { sendTurnDone: true, campaignId });
             });
             return;
           }
@@ -1860,7 +1946,7 @@ export class Router {
                 signal,
                 emit,
               });
-            }, { sendTurnDone: true });
+            }, { sendTurnDone: true, campaignId });
           });
           return;
         }
@@ -2560,11 +2646,25 @@ export class Router {
 
       this.#sendJson(response, 404, { error: 'Not found.' });
     } catch (error) {
+      const statusCode = this.#mapErrorStatusCode(error, Router.#Logging.StatusCodeServerError);
+      if (
+        statusCode >= Router.#Logging.StatusCodeServerError &&
+        !syncErrorLogged &&
+        !AbortError.is(error)
+      ) {
+        this.#serverLog?.error(
+          Router.#Logging.Scope.HttpError,
+          { method, path: pathname, statusCode },
+          error,
+          extraSecrets,
+        );
+      }
       if (!response.headersSent && !response.writableEnded && !response.destroyed) {
-        const statusCode = this.#mapErrorStatusCode(error, 500);
         const rawMessage = error instanceof Error ? error.message : String(error);
         const safeMessage = this.#redactMessage(rawMessage, extraSecrets);
-        const extraHeaders = statusCode === 413 ? { Connection: 'close' } : {};
+        const extraHeaders = statusCode === Router.#Logging.StatusCodePayloadTooLarge
+          ? Router.#Logging.ConnectionCloseHeaders
+          : Router.#Logging.EmptyHeaders;
         this.#sendJson(response, statusCode, { error: safeMessage }, extraHeaders);
         return;
       }
@@ -3125,11 +3225,11 @@ export class Router {
    * @param {import('node:http').IncomingMessage} request
    * @param {import('node:http').ServerResponse} response
    * @param {(signal: AbortSignal, emit: (payload: {event: string, data: unknown}) => Promise<void>) => Promise<object>} executor
-   * @param {{sendTurnDone: boolean}} options
+   * @param {{sendTurnDone: boolean, campaignId?: string | null}} options
    * @returns {Promise<void>}
    * @throws {TypeError}
    */
-  async #runSseStream(request, response, executor, { sendTurnDone }) {
+  async #runSseStream(request, response, executor, { sendTurnDone, campaignId = null }) {
     const sse = new SseStream({ request, response });
     const requestController = new AbortController();
     this.#activeControllers.add(requestController);
@@ -3185,9 +3285,16 @@ export class Router {
       }
     } catch (turnError) {
       if (!sse.signal.aborted && !requestController.signal.aborted) {
-        const statusCode = this.#mapErrorStatusCode(turnError, 500);
+        const statusCode = this.#mapErrorStatusCode(turnError, Router.#Logging.StatusCodeServerError);
+        if (statusCode >= Router.#Logging.StatusCodeServerError) {
+          this.#serverLog?.error(
+            Router.#Logging.Scope.SseError,
+            { campaignId, statusCode },
+            turnError,
+          );
+        }
         const rawMessage = turnError instanceof Error ? turnError.message : String(turnError);
-        sse.send('error', {
+        sse.send(Router.#Logging.Event.Error, {
           statusCode,
           message: this.#redactMessage(rawMessage),
         });

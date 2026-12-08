@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-08 (RP #4 Done)
+Last updated: 2026-12-08 (Server & Sync Logging Done)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -25,7 +25,8 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | RP Tuning Wave 2 (Solo book prose & Ensemble cast isolation, Ensemble `@Name:` walk-on splitting + separate beat cards, per-campaign model/sampling settings + global default editor, contrast/typography) | `docs/RP-TUNING-LEDGER.md` | Done | `0c3ea29` |
 | Pedant & Scribe Hygiene (deterministic Pedant guards, Scribe anti-bloat, bulk Dismiss All; covers Major Task #2 part 3) | `docs/superpowers/specs/2026-12-07-pedant-scribe-hygiene-design.md` | Done | `f14cf10` |
 | RP Tuning Wave 3 (lean positive rules, unclamped `SceneStyle`, State & Intent Director without `length` clamp, tagless Narrator, native multi-turn `CharacterBrain` history + few-shot voice priming, Edit Campaign reset buttons, per-tab campaign pinning) | `docs/RP-TUNING-LEDGER.md` | Done (Task 6) | `f538c63` |
-| RP #4 Secret Isolation (`secretPremise` schema v6, hidden `CardFiling` `features`, `<glossary>` in `CharacterBrain`, Solo `<player>` privacy split, generator/Zeta importer/UI support) | `docs/superpowers/specs/2026-12-07-rp4-secret-isolation-design.md`, `docs/superpowers/plans/2026-12-07-rp4-secret-isolation.md` | Done (Tasks 1–4) | — |
+| RP #4 Secret Isolation (`secretPremise` schema v6, hidden `CardFiling` `features`, `<glossary>` in `CharacterBrain`, Solo `<player>` privacy split, generator/Zeta importer/UI support) | `docs/superpowers/specs/2026-12-07-rp4-secret-isolation-design.md`, `docs/superpowers/plans/2026-12-07-rp4-secret-isolation.md` | Done (Tasks 1–4) | `2bd5fb1` |
+| Server & Sync Logging (`local/worlds.log` rotating structured log, `WORLDS_LOG_SERVER`, boot/shutdown/R2 sync/HTTP 5xx/SSE 5xx/fatal crash logging, secret redaction) | `docs/superpowers/specs/2026-12-08-server-logging-design.md`, `docs/superpowers/plans/2026-12-08-server-logging.md` | Done (Task 1) | `—` |
 
 ---
 
@@ -33,8 +34,8 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ### RP Tuning Wave 4 (`RP #16`)
 
-- **Reference:** `docs/superpowers/specs/2026-12-08-rp-tuning-wave-4-design.md`, `docs/RP-TUNING-LEDGER.md` (`#16` locked decisions W1–W4)
-- **Status:** Next (brainstorm decisions W1–W4 locked 2026-12-08; design spec drafted for builder-review and operator approval).
+- **Reference:** `docs/superpowers/specs/2026-12-08-rp-tuning-wave-4-design.md`, `docs/superpowers/plans/2026-12-08-rp-tuning-wave-4.md`, `docs/RP-TUNING-LEDGER.md` (`#16` locked decisions W1–W4)
+- **Status:** In progress — Task 1 (enums, schema v7, `SqliteStore` & `Router` prose fields) ready for commit; Task 2 (per-slot penalties & `reasoning` end-to-end) next.
 - **Goal:** Squeeze the maximum RP quality out of prompts and sampling (Reply Length / POV / Tense / optional Prose Sample overriding Story Drive Decision 9, OpenRouter reasoning suppression, gentle `frequencyPenalty` / `presencePenalty`, stray tag-only line strip per Narrator Dialogue Decision 8) before moving to world-state and major features.
 
 ---
@@ -106,6 +107,14 @@ Living index of completed foundations and upcoming major initiatives discussed f
   - Direct Book Editing in Inspector (`RP #17`: edit text, toggle pinned/hidden, end/delete/bulk-delete subjects, facts, relations, threads without routing through an LLM).
   - UI component deduplication (~30 repeated blocks found 2026-12-04).
   - Any UI polish for Wave 4 controls, World Lorebook pages, or speaker card avatars/images.
+
+---
+
+### Strict TypeScript Migration (Then Evaluate NestJS)
+
+- **Reference:** `src/`, `tests/`, `package.json`
+- **Status:** Queued after **UI & Workspace Overhaul** (ruled 2026-12-08; not yet brainstormed/specified).
+- **Goal:** Migrate the backend from raw JS + manual runtime/JSDoc checks to strict TypeScript first (`strict: true`, real enums and readonly DTO types) to eliminate raw-JS boilerplate and type-boundary bugs, then evaluate whether a subsequent NestJS migration is worth its framework/rewrite cost for stricter architectural enforcement.
 
 ---
 

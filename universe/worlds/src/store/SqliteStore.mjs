@@ -25,6 +25,9 @@ import { FindingKind } from './enums/FindingKind.mjs';
 import { FindingStatus } from './enums/FindingStatus.mjs';
 import { ProposalAction } from './enums/ProposalAction.mjs';
 import { ProposalState } from './enums/ProposalState.mjs';
+import { ProsePov } from './enums/ProsePov.mjs';
+import { ProseTense } from './enums/ProseTense.mjs';
+import { ReplyLength } from './enums/ReplyLength.mjs';
 import { RoundCharacterState } from './enums/RoundCharacterState.mjs';
 import { RoundState } from './enums/RoundState.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
@@ -60,6 +63,25 @@ export class SqliteStore {
     EmptyText: '',
     SecretPremiseKey: 'secretPremise',
     SecretPremiseStringError: 'secretPremise must be a string.',
+    MaxProseSampleLength: 2000,
+    ProseSampleForbiddenPattern: /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/,
+    ProseKeys: Object.freeze({
+      ReplyLength: 'replyLength',
+      ProsePov: 'prosePov',
+      ProseTense: 'proseTense',
+      ProseSample: 'proseSample',
+    }),
+    ProseDefaults: Object.freeze({
+      replyLength: ReplyLength.Default,
+      prosePov: ProsePov.Default,
+      proseTense: ProseTense.Default,
+      proseSample: '',
+    }),
+    ProseMessages: Object.freeze({
+      ProseSampleString: 'proseSample must be a string.',
+      ProseSampleLength: 'proseSample must be at most 2000 characters.',
+      ProseSampleChars: 'proseSample must not contain NUL or control characters.',
+    }),
     GlossaryCursorKeys: Object.freeze(['alwaysActive', 'position', 'id']),
     EncounterNpcCursorKeys: Object.freeze(['active', 'introducedTurnSeq', 'id']),
     GlossaryAllowedKeys: Object.freeze(['term', 'aliases', 'definition', 'alwaysActive']),
@@ -91,6 +113,10 @@ export class SqliteStore {
       'premise',
       'secretPremise',
       'styleNotes',
+      'replyLength',
+      'prosePov',
+      'proseTense',
+      'proseSample',
       'encounterConfig',
       'encounterPublicOdds',
       'encounterPrivateOdds',
@@ -148,6 +174,10 @@ export class SqliteStore {
       'premise',
       'secretPremise',
       'styleNotes',
+      'replyLength',
+      'prosePov',
+      'proseTense',
+      'proseSample',
       'encounterConfig',
       'encounterPublicOdds',
       'encounterPrivateOdds',
@@ -355,12 +385,14 @@ export class SqliteStore {
     BrainCastOrderSql: 'ORDER BY name ASC, id ASC',
     SelectAllCampaignModelsSql: 'SELECT models_json FROM campaigns',
     InsertCampaignSql: `INSERT INTO campaigns (
-      id, title, premise, secret_premise, style_notes, player_character_id, scene_state_json,
-      encounter_public_odds, encounter_private_odds, scribe_interval, time_roll_odds,
-      campaign_type, encounter_config_json, models_json, sampling_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
+      prose_sample, player_character_id, scene_state_json, encounter_public_odds,
+      encounter_private_odds, scribe_interval, time_roll_odds, campaign_type,
+      encounter_config_json, models_json, sampling_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignSql: `UPDATE campaigns
-      SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, player_character_id = ?,
+      SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, reply_length = ?,
+          prose_pov = ?, prose_tense = ?, prose_sample = ?, player_character_id = ?,
           scene_state_json = ?, encounter_config_json = ?, encounter_public_odds = ?,
           encounter_private_odds = ?, scribe_interval = ?, time_roll_odds = ?,
           models_json = ?, sampling_json = ?, updated_at = ?
@@ -695,6 +727,12 @@ export class SqliteStore {
     if (typeof styleNotes !== 'string') {
       throw new TypeError('styleNotes must be a string.');
     }
+    const {
+      replyLength,
+      prosePov,
+      proseTense,
+      proseSample,
+    } = this.#validateProseSettings(dto, SqliteStore.Settings.ProseDefaults);
 
     const campaignType = dto.campaignType === undefined ? CampaignType.Ensemble : dto.campaignType;
     CampaignType.label(campaignType);
@@ -777,6 +815,10 @@ export class SqliteStore {
         premise,
         secretPremise,
         styleNotes,
+        replyLength,
+        prosePov,
+        proseTense,
+        proseSample,
         JSON.stringify(sceneState),
         encounterPublicOdds,
         encounterPrivateOdds,
@@ -816,6 +858,10 @@ export class SqliteStore {
       'premise',
       SqliteStore.Settings.SecretPremiseKey,
       'styleNotes',
+      SqliteStore.Settings.ProseKeys.ReplyLength,
+      SqliteStore.Settings.ProseKeys.ProsePov,
+      SqliteStore.Settings.ProseKeys.ProseTense,
+      SqliteStore.Settings.ProseKeys.ProseSample,
       'playerCharacterId',
       'sceneState',
       'encounterConfig',
@@ -868,6 +914,12 @@ export class SqliteStore {
         }
         styleNotes = patch.styleNotes;
       }
+      const {
+        replyLength,
+        prosePov,
+        proseTense,
+        proseSample,
+      } = this.#validateProseSettings(patch, existing);
       let playerCharacterId = existing.playerCharacterId;
       if (patch.playerCharacterId !== undefined) {
         if (patch.playerCharacterId !== null) {
@@ -936,6 +988,10 @@ export class SqliteStore {
         premise,
         secretPremise,
         styleNotes,
+        replyLength,
+        prosePov,
+        proseTense,
+        proseSample,
         playerCharacterId,
         JSON.stringify(sceneState),
         encounterConfigJson,
@@ -5533,6 +5589,38 @@ export class SqliteStore {
   }
 
   /**
+   * @param {Record<string, unknown>} input
+   * @param {{replyLength: string, prosePov: string, proseTense: string, proseSample: string}} fallback
+   * @returns {{replyLength: string, prosePov: string, proseTense: string, proseSample: string}}
+   * @throws {TypeError | RangeError}
+   */
+  #validateProseSettings(input, fallback) {
+    const settings = SqliteStore.Settings;
+    const replyLength = input.replyLength === undefined ? fallback.replyLength : input.replyLength;
+    ReplyLength.label(replyLength);
+    const prosePov = input.prosePov === undefined ? fallback.prosePov : input.prosePov;
+    ProsePov.label(prosePov);
+    const proseTense = input.proseTense === undefined ? fallback.proseTense : input.proseTense;
+    ProseTense.label(proseTense);
+    const proseSample = input.proseSample === undefined ? fallback.proseSample : input.proseSample;
+    if (typeof proseSample !== 'string') {
+      throw new TypeError(settings.ProseMessages.ProseSampleString);
+    }
+    if (settings.ProseSampleForbiddenPattern.test(proseSample)) {
+      throw new RangeError(settings.ProseMessages.ProseSampleChars);
+    }
+    if (Array.from(proseSample).length > settings.MaxProseSampleLength) {
+      throw new RangeError(settings.ProseMessages.ProseSampleLength);
+    }
+    return {
+      replyLength,
+      prosePov,
+      proseTense,
+      proseSample,
+    };
+  }
+
+  /**
    * @param {Record<string, unknown>} row
    * @param {{models: Record<string, string>, sampling: Record<string, {temperature: number | null, minP: number | null}>}} defaultSettings
    * @returns {object}
@@ -5545,6 +5633,10 @@ export class SqliteStore {
       premise: row.premise,
       secretPremise: row.secret_premise,
       styleNotes: row.style_notes,
+      replyLength: row.reply_length,
+      prosePov: row.prose_pov,
+      proseTense: row.prose_tense,
+      proseSample: row.prose_sample,
       playerCharacterId: row.player_character_id,
       sceneState: this.#parseSceneState(row.scene_state_json),
       campaignType: row.campaign_type,

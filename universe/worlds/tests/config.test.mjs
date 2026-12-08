@@ -17,6 +17,13 @@ const REQUEST_SWITCH_SUITE = Object.freeze({
   EnvFileOff: 'WORLDS_LOG_REQUESTS=0\n',
   Encoding: 'utf8',
 });
+const SERVER_LOG_CONFIG_SUITE = Object.freeze({
+  Variable: 'WORLDS_LOG_SERVER',
+  EnvFileOff: 'WORLDS_LOG_SERVER=0\n',
+  ServerLogFileName: 'worlds.log',
+  LocalDirName: 'local',
+  InvalidPrefix: 'Invalid WORLDS_LOG_SERVER: ',
+});
 
 /**
  * @returns {string}
@@ -190,6 +197,32 @@ describe('WorldsConfig.load', () => {
     const config = WorldsConfig.load({ rootDir, env: {} });
     assert.equal(config.modelCachePath, path.join(config.localDir, 'openrouter-models-cache.json'));
     assert.equal(config.modelCachePath, path.join(rootDir, 'local', 'openrouter-models-cache.json'));
+  });
+
+  it('reads WORLDS_LOG_SERVER and places serverLogPath in localDir', () => {
+    const rootDir = createTempDir();
+    const switchSuite = REQUEST_SWITCH_SUITE;
+    const logSuite = SERVER_LOG_CONFIG_SUITE;
+
+    const defaultConfig = WorldsConfig.load({ rootDir, env: {} });
+    assert.equal(defaultConfig.logServer, true);
+    assert.equal(defaultConfig.serverLogPath, path.join(defaultConfig.localDir, logSuite.ServerLogFileName));
+    assert.equal(defaultConfig.serverLogPath, path.join(rootDir, logSuite.LocalDirName, logSuite.ServerLogFileName));
+
+    assert.equal(WorldsConfig.load({ rootDir, env: { [logSuite.Variable]: switchSuite.Empty } }).logServer, true);
+    assert.equal(WorldsConfig.load({ rootDir, env: { [logSuite.Variable]: switchSuite.On } }).logServer, true);
+    assert.equal(WorldsConfig.load({ rootDir, env: { [logSuite.Variable]: switchSuite.Off } }).logServer, false);
+
+    for (const badValue of switchSuite.BadValues) {
+      assert.throws(
+        () => WorldsConfig.load({ rootDir, env: { [logSuite.Variable]: badValue } }),
+        new RangeError(`${logSuite.InvalidPrefix}${badValue}`),
+      );
+    }
+
+    fs.writeFileSync(path.join(rootDir, switchSuite.EnvFileName), logSuite.EnvFileOff, switchSuite.Encoding);
+    assert.equal(WorldsConfig.load({ rootDir, env: {} }).logServer, false);
+    assert.equal(WorldsConfig.load({ rootDir, env: { [logSuite.Variable]: switchSuite.On } }).logServer, true);
   });
 
   it('rejects partial, non-string, or malformed R2 credentials and accepts valid all-four credentials', () => {

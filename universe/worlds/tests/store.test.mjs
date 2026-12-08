@@ -20,6 +20,10 @@ import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
+import { ProsePov } from '../src/store/enums/ProsePov.mjs';
+import { ProseTense } from '../src/store/enums/ProseTense.mjs';
+import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
+import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
@@ -1865,8 +1869,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 6,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6]),
+      LatestVersion: 7,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -8978,7 +8982,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 6,
+  ExpectedLatest: 7,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9086,6 +9090,270 @@ describe(SECRET_PREMISE_STORE_SUITE.SuiteName, () => {
         );
       }
       assert.equal(store.getCampaign(createdWithSecret.id).secretPremise, suite.UpdatedSecretPremise);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
+  SuiteName: 'Wave 4 prose enums, v7 schema upgrade, and SqliteStore prose persistence',
+  TestEnums: 'freezes ReplyLength, ProsePov, ProseTense, and ReasoningEffort, maps all labels, and throws RangeError on invalid values',
+  TestUpgrade: 'upgrades v6 and partially upgraded v6 databases to v7 with default prose fields without bumping local_change_seq',
+  TestCrudAndValidation: 'persists and validates replyLength, prosePov, proseTense, and 2000-codepoint proseSample across create, update, and wizard create',
+  MemoryDb: ':memory:',
+  TempPrefix: 'worlds-store-wave4-prose-',
+  FullUpgradeDbName: 'v6-full-upgrade.sqlite',
+  PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
+  ExpectedLatest: 7,
+  EmptyText: '',
+  CampaignTitle: 'Ashen Spire',
+  OtherCampaignTitle: 'Default Prose',
+  WizardTitle: 'Wizard Prose',
+  PublicPremise: 'A salt-crusted lighthouse.',
+  StyleNotes: 'Sparse sentences.',
+  AstralChar: '\u{1D49C}',
+  SamplePrefix: 'Line 1\nLine 2\r\n\t"Quoted" \'single\' <angle> & ',
+  MaxCodepoints: 2000,
+  OverLimitCodepoints: 2001,
+  WizardProseSample: 'Wizard prose sample.\nSecond line with <tag-like> words.',
+  UpdatedProseSample: 'Updated prose sample.\nRain on slate.',
+  InvalidEnumValues: Object.freeze(['invalid', 'toString', '__proto__', null, 42, '']),
+  EnumFields: Object.freeze([
+    SqliteStore.Settings.ProseKeys.ReplyLength,
+    SqliteStore.Settings.ProseKeys.ProsePov,
+    SqliteStore.Settings.ProseKeys.ProseTense,
+  ]),
+  InvalidSampleTypes: Object.freeze([123, null, Object.freeze({}), Object.freeze([]), true]),
+  ForbiddenSampleChars: Object.freeze(['\u0000', '\u0007', '\u000b', '\u000c', '\u001b', '\u007f']),
+  DropAllProseColumnsSql: `
+    ALTER TABLE campaigns DROP COLUMN reply_length;
+    ALTER TABLE campaigns DROP COLUMN prose_pov;
+    ALTER TABLE campaigns DROP COLUMN prose_tense;
+    ALTER TABLE campaigns DROP COLUMN prose_sample;
+  `,
+  DropPartialProseColumnsSql: `
+    ALTER TABLE campaigns DROP COLUMN prose_pov;
+    ALTER TABLE campaigns DROP COLUMN prose_tense;
+    ALTER TABLE campaigns DROP COLUMN prose_sample;
+  `,
+  SetVersionSixSql: 'PRAGMA user_version = 6',
+  ExpectedReplyLengthLabels: Object.freeze({
+    [ReplyLength.Compact]: 'Compact',
+    [ReplyLength.Standard]: 'Standard',
+    [ReplyLength.Detailed]: 'Detailed',
+    [ReplyLength.Novelistic]: 'Novelistic',
+  }),
+  ExpectedProsePovLabels: Object.freeze({
+    [ProsePov.ThirdPerson]: 'Third person',
+    [ProsePov.SecondPerson]: 'Second person',
+  }),
+  ExpectedProseTenseLabels: Object.freeze({
+    [ProseTense.Past]: 'Past',
+    [ProseTense.Present]: 'Present',
+  }),
+  ExpectedReasoningLabels: Object.freeze({
+    [ReasoningEffort.Default]: 'Provider default',
+    [ReasoningEffort.None]: 'Off (none)',
+    [ReasoningEffort.Minimal]: 'Minimal',
+    [ReasoningEffort.Low]: 'Low',
+    [ReasoningEffort.Medium]: 'Medium',
+    [ReasoningEffort.High]: 'High',
+  }),
+});
+
+describe(WAVE_4_PROSE_STORE_SUITE.SuiteName, () => {
+  it(WAVE_4_PROSE_STORE_SUITE.TestEnums, () => {
+    const suite = WAVE_4_PROSE_STORE_SUITE;
+    const enumSpecs = [
+      { enumObj: ReplyLength, labels: suite.ExpectedReplyLengthLabels, defaultValue: ReplyLength.Detailed },
+      { enumObj: ProsePov, labels: suite.ExpectedProsePovLabels, defaultValue: ProsePov.ThirdPerson },
+      { enumObj: ProseTense, labels: suite.ExpectedProseTenseLabels, defaultValue: ProseTense.Past },
+      { enumObj: ReasoningEffort, labels: suite.ExpectedReasoningLabels, defaultValue: ReasoningEffort.Default },
+    ];
+    for (const spec of enumSpecs) {
+      assert.equal(Object.isFrozen(spec.enumObj), true);
+      assert.equal(Object.isFrozen(spec.enumObj.AllValues), true);
+      assert.equal(spec.enumObj.Default, spec.defaultValue);
+      assert.deepEqual(spec.enumObj.AllValues, Object.keys(spec.labels));
+      for (const value of spec.enumObj.AllValues) {
+        assert.equal(spec.enumObj.label(value), spec.labels[value]);
+      }
+      for (const badValue of suite.InvalidEnumValues) {
+        assert.throws(() => spec.enumObj.label(badValue), RangeError);
+      }
+    }
+  });
+
+  it(WAVE_4_PROSE_STORE_SUITE.TestUpgrade, () => {
+    const suite = WAVE_4_PROSE_STORE_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+
+    const migrationPlans = [
+      { dbName: suite.FullUpgradeDbName, dropSql: suite.DropAllProseColumnsSql },
+      { dbName: suite.PartialUpgradeDbName, dropSql: suite.DropPartialProseColumnsSql },
+    ];
+    for (const plan of migrationPlans) {
+      const dbPath = path.join(tempDir, plan.dbName);
+      const seedStore = new SqliteStore(dbPath);
+      let campaignId;
+      let seqBefore;
+      try {
+        campaignId = seedStore.createCampaign({
+          title: suite.CampaignTitle,
+          premise: suite.PublicPremise,
+          styleNotes: suite.StyleNotes,
+        }).id;
+        seqBefore = seedStore.getLocalChangeSeq();
+      } finally {
+        seedStore.close();
+      }
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.exec(plan.dropSql);
+        rawDb.exec(suite.SetVersionSixSql);
+      } finally {
+        rawDb.close();
+      }
+
+      const upgraded = new SqliteStore(dbPath);
+      try {
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatest);
+        assert.equal(upgraded.getLocalChangeSeq(), seqBefore);
+        const campaign = upgraded.getCampaign(campaignId);
+        assert.equal(campaign.title, suite.CampaignTitle);
+        assert.equal(campaign.premise, suite.PublicPremise);
+        assert.equal(campaign.styleNotes, suite.StyleNotes);
+        assert.equal(campaign.replyLength, ReplyLength.Default);
+        assert.equal(campaign.prosePov, ProsePov.Default);
+        assert.equal(campaign.proseTense, ProseTense.Default);
+        assert.equal(campaign.proseSample, suite.EmptyText);
+      } finally {
+        upgraded.close();
+      }
+    }
+  });
+
+  it(WAVE_4_PROSE_STORE_SUITE.TestCrudAndValidation, () => {
+    const suite = WAVE_4_PROSE_STORE_SUITE;
+    const prefixCodepoints = Array.from(suite.SamplePrefix).length;
+    const maxSample = `${suite.SamplePrefix}${suite.AstralChar.repeat(suite.MaxCodepoints - prefixCodepoints)}`;
+    const overLimitSample = `${suite.SamplePrefix}${suite.AstralChar.repeat(suite.OverLimitCodepoints - prefixCodepoints)}`;
+    assert.equal(Array.from(maxSample).length, suite.MaxCodepoints);
+    assert.equal(Array.from(overLimitSample).length, suite.OverLimitCodepoints);
+
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const createdDefault = store.createCampaign({ title: suite.OtherCampaignTitle });
+      assert.equal(createdDefault.replyLength, ReplyLength.Default);
+      assert.equal(createdDefault.prosePov, ProsePov.Default);
+      assert.equal(createdDefault.proseTense, ProseTense.Default);
+      assert.equal(createdDefault.proseSample, suite.EmptyText);
+
+      const createdCustom = store.createCampaign({
+        title: suite.CampaignTitle,
+        replyLength: ReplyLength.Compact,
+        prosePov: ProsePov.SecondPerson,
+        proseTense: ProseTense.Present,
+        proseSample: maxSample,
+      });
+      assert.equal(createdCustom.replyLength, ReplyLength.Compact);
+      assert.equal(createdCustom.prosePov, ProsePov.SecondPerson);
+      assert.equal(createdCustom.proseTense, ProseTense.Present);
+      assert.equal(createdCustom.proseSample, maxSample);
+      const reloadedCustom = store.getCampaign(createdCustom.id);
+      assert.equal(reloadedCustom.replyLength, ReplyLength.Compact);
+      assert.equal(reloadedCustom.prosePov, ProsePov.SecondPerson);
+      assert.equal(reloadedCustom.proseTense, ProseTense.Present);
+      assert.equal(reloadedCustom.proseSample, maxSample);
+
+      const unrelatedPatch = store.updateCampaign(createdCustom.id, { styleNotes: suite.StyleNotes });
+      assert.equal(unrelatedPatch.replyLength, ReplyLength.Compact);
+      assert.equal(unrelatedPatch.prosePov, ProsePov.SecondPerson);
+      assert.equal(unrelatedPatch.proseTense, ProseTense.Present);
+      assert.equal(unrelatedPatch.proseSample, maxSample);
+
+      const updatedProse = store.updateCampaign(createdCustom.id, {
+        replyLength: ReplyLength.Novelistic,
+        prosePov: ProsePov.ThirdPerson,
+        proseTense: ProseTense.Past,
+        proseSample: suite.UpdatedProseSample,
+      });
+      assert.equal(updatedProse.replyLength, ReplyLength.Novelistic);
+      assert.equal(updatedProse.prosePov, ProsePov.ThirdPerson);
+      assert.equal(updatedProse.proseTense, ProseTense.Past);
+      assert.equal(updatedProse.proseSample, suite.UpdatedProseSample);
+
+      const wizardCreated = store.createCampaignFromWizard({
+        title: suite.WizardTitle,
+        replyLength: ReplyLength.Standard,
+        prosePov: ProsePov.SecondPerson,
+        proseTense: ProseTense.Present,
+        proseSample: suite.WizardProseSample,
+      });
+      assert.equal(wizardCreated.campaign.replyLength, ReplyLength.Standard);
+      assert.equal(wizardCreated.campaign.prosePov, ProsePov.SecondPerson);
+      assert.equal(wizardCreated.campaign.proseTense, ProseTense.Present);
+      assert.equal(wizardCreated.campaign.proseSample, suite.WizardProseSample);
+
+      for (const fieldName of suite.EnumFields) {
+        for (const badEnum of suite.InvalidEnumValues) {
+          assert.throws(
+            () => store.createCampaign({ title: suite.CampaignTitle, [fieldName]: badEnum }),
+            RangeError,
+          );
+          assert.throws(
+            () => store.updateCampaign(createdCustom.id, { [fieldName]: badEnum }),
+            RangeError,
+          );
+          assert.throws(
+            () => store.createCampaignFromWizard({ title: suite.WizardTitle, [fieldName]: badEnum }),
+            RangeError,
+          );
+        }
+      }
+
+      for (const badType of suite.InvalidSampleTypes) {
+        assert.throws(
+          () => store.createCampaign({ title: suite.CampaignTitle, proseSample: badType }),
+          TypeError,
+        );
+        assert.throws(
+          () => store.updateCampaign(createdCustom.id, { proseSample: badType }),
+          TypeError,
+        );
+        assert.throws(
+          () => store.createCampaignFromWizard({ title: suite.WizardTitle, proseSample: badType }),
+          TypeError,
+        );
+      }
+
+      const rangeInvalidSamples = [
+        overLimitSample,
+        ...suite.ForbiddenSampleChars.map((badChar) => `${suite.StyleNotes}${badChar}`),
+      ];
+      for (const badSample of rangeInvalidSamples) {
+        assert.throws(
+          () => store.createCampaign({ title: suite.CampaignTitle, proseSample: badSample }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.updateCampaign(createdCustom.id, { proseSample: badSample }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.createCampaignFromWizard({ title: suite.WizardTitle, proseSample: badSample }),
+          RangeError,
+        );
+      }
+
+      const persistedAfterErrors = store.getCampaign(createdCustom.id);
+      assert.equal(persistedAfterErrors.replyLength, ReplyLength.Novelistic);
+      assert.equal(persistedAfterErrors.prosePov, ProsePov.ThirdPerson);
+      assert.equal(persistedAfterErrors.proseTense, ProseTense.Past);
+      assert.equal(persistedAfterErrors.proseSample, suite.UpdatedProseSample);
     } finally {
       store.close();
     }

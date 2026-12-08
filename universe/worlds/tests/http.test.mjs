@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { Readable } from 'node:stream';
 import { after, describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { BrainRoundEvent } from '../src/brain/BrainRoundEvent.mjs';
@@ -20,6 +21,8 @@ import { RateLimiter } from '../src/http/RateLimiter.mjs';
 import { Router } from '../src/http/Router.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { SseStream } from '../src/http/SseStream.mjs';
+import { LogLevel } from '../src/logging/LogLevel.mjs';
+import { ServerLog } from '../src/logging/ServerLog.mjs';
 import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
 import { ModelAvailabilityService } from '../src/openrouter/ModelAvailabilityService.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
@@ -37,6 +40,9 @@ import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
+import { ProsePov } from '../src/store/enums/ProsePov.mjs';
+import { ProseTense } from '../src/store/enums/ProseTense.mjs';
+import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { RuleStage } from '../src/store/enums/RuleStage.mjs';
@@ -10866,5 +10872,893 @@ describe(SECRET_PREMISE_HTTP_SUITE.SuiteName, () => {
     assert.equal(store.listCampaigns().total, campaignCountBeforeBad);
     assert.equal(store.getCampaign(created.json.id).secretPremise, suite.PatchedSecretPremise);
     assert.equal(campaignCountBeforeBad > suite.Zero, true);
+  });
+});
+
+const PROSE_CONTROLS_HTTP_SUITE = Object.freeze({
+  SuiteName: 'Campaign prose controls HTTP API',
+  TestRoundTripAndValidation: 'accepts and persists replyLength, prosePov, proseTense, and proseSample on POST, wizard, and PATCH, and returns 400 on invalid inputs',
+  ApiKey: 'sk-test-prose-controls-http',
+  OkDirector: 'ok/prose-dir',
+  OkComposer: 'ok/prose-comp',
+  CampaignsPath: '/api/campaigns',
+  WizardPath: '/api/campaigns/from-wizard',
+  PathSeparator: '/',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  CampaignTitle: 'Prose Controls Campaign',
+  DefaultCampaignTitle: 'Prose Defaults Campaign',
+  WizardTitle: 'Prose Controls Wizard',
+  PublicPremise: 'Fog rolls across the breakwater.',
+  UnrelatedStyleNotes: 'Crisp maritime detail.',
+  EmptyText: '',
+  AstralChar: '\u{1D49C}',
+  SamplePrefix: 'First line.\nSecond line\r\n\t"Dialogue" <inline> & ',
+  MaxCodepoints: 2000,
+  OverLimitCodepoints: 2001,
+  PatchedProseSample: 'Patched prose voice.\nShorter cadence.',
+  WizardProseSample: 'Wizard prose sample.\nSecond line.',
+  Zero: 0,
+  InvalidEnumValues: Object.freeze(['bogus', 'toString', null, 99]),
+  EnumFields: Object.freeze([
+    SqliteStore.Settings.ProseKeys.ReplyLength,
+    SqliteStore.Settings.ProseKeys.ProsePov,
+    SqliteStore.Settings.ProseKeys.ProseTense,
+  ]),
+  InvalidSampleValues: Object.freeze([42, null, Object.freeze({ nested: true }), Object.freeze(['a']), 'bad\u0000nul', 'bad\u001besc']),
+  Status: Object.freeze({
+    Ok: 200,
+    Created: 201,
+    BadRequest: 400,
+  }),
+});
+
+describe(PROSE_CONTROLS_HTTP_SUITE.SuiteName, () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @param {{started: {url: string}, headers: Record<string, string>}} context
+   * @param {string} method
+   * @param {string} routePath
+   * @param {unknown} payload
+   * @returns {Promise<{status: number, json: Record<string, unknown>}>}
+   * @throws {Error}
+   */
+  async function sendJsonRequest(context, method, routePath, payload) {
+    const response = await fetch(`${context.started.url}${routePath}`, {
+      method,
+      headers: context.headers,
+      body: JSON.stringify(payload),
+    });
+    return { status: response.status, json: await response.json() };
+  }
+
+  it(PROSE_CONTROLS_HTTP_SUITE.TestRoundTripAndValidation, async () => {
+    const suite = PROSE_CONTROLS_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.OkDirector,
+        composer: suite.OkComposer,
+        main: suite.OkComposer,
+        recurring: suite.OkComposer,
+        scribe: suite.OkComposer,
+        brainRound: suite.OkComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const fake = createFakeModelCatalog({
+      modelIds: [suite.OkDirector, suite.OkComposer],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const context = {
+      started,
+      headers: {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      },
+    };
+
+    const prefixCodepoints = Array.from(suite.SamplePrefix).length;
+    const maxSample = `${suite.SamplePrefix}${suite.AstralChar.repeat(suite.MaxCodepoints - prefixCodepoints)}`;
+    const overLimitSample = `${suite.SamplePrefix}${suite.AstralChar.repeat(suite.OverLimitCodepoints - prefixCodepoints)}`;
+
+    const createdDefaults = await sendJsonRequest(context, suite.MethodPost, suite.CampaignsPath, {
+      title: suite.DefaultCampaignTitle,
+    });
+    assert.equal(createdDefaults.status, suite.Status.Created);
+    assert.equal(createdDefaults.json.replyLength, ReplyLength.Default);
+    assert.equal(createdDefaults.json.prosePov, ProsePov.Default);
+    assert.equal(createdDefaults.json.proseTense, ProseTense.Default);
+    assert.equal(createdDefaults.json.proseSample, suite.EmptyText);
+
+    const createdCustom = await sendJsonRequest(context, suite.MethodPost, suite.CampaignsPath, {
+      title: suite.CampaignTitle,
+      premise: suite.PublicPremise,
+      replyLength: ReplyLength.Novelistic,
+      prosePov: ProsePov.SecondPerson,
+      proseTense: ProseTense.Present,
+      proseSample: maxSample,
+    });
+    assert.equal(createdCustom.status, suite.Status.Created);
+    assert.equal(createdCustom.json.replyLength, ReplyLength.Novelistic);
+    assert.equal(createdCustom.json.prosePov, ProsePov.SecondPerson);
+    assert.equal(createdCustom.json.proseTense, ProseTense.Present);
+    assert.equal(createdCustom.json.proseSample, maxSample);
+    const storedCustom = store.getCampaign(createdCustom.json.id);
+    assert.equal(storedCustom.replyLength, ReplyLength.Novelistic);
+    assert.equal(storedCustom.prosePov, ProsePov.SecondPerson);
+    assert.equal(storedCustom.proseTense, ProseTense.Present);
+    assert.equal(storedCustom.proseSample, maxSample);
+
+    const patchPath = `${suite.CampaignsPath}${suite.PathSeparator}${createdCustom.json.id}`;
+    const unrelatedPatched = await sendJsonRequest(context, suite.MethodPatch, patchPath, {
+      styleNotes: suite.UnrelatedStyleNotes,
+    });
+    assert.equal(unrelatedPatched.status, suite.Status.Ok);
+    assert.equal(unrelatedPatched.json.replyLength, ReplyLength.Novelistic);
+    assert.equal(unrelatedPatched.json.prosePov, ProsePov.SecondPerson);
+    assert.equal(unrelatedPatched.json.proseTense, ProseTense.Present);
+    assert.equal(unrelatedPatched.json.proseSample, maxSample);
+
+    const patchedProse = await sendJsonRequest(context, suite.MethodPatch, patchPath, {
+      replyLength: ReplyLength.Compact,
+      prosePov: ProsePov.ThirdPerson,
+      proseTense: ProseTense.Past,
+      proseSample: suite.PatchedProseSample,
+    });
+    assert.equal(patchedProse.status, suite.Status.Ok);
+    assert.equal(patchedProse.json.replyLength, ReplyLength.Compact);
+    assert.equal(patchedProse.json.prosePov, ProsePov.ThirdPerson);
+    assert.equal(patchedProse.json.proseTense, ProseTense.Past);
+    assert.equal(patchedProse.json.proseSample, suite.PatchedProseSample);
+
+    const wizardCreated = await sendJsonRequest(context, suite.MethodPost, suite.WizardPath, {
+      title: suite.WizardTitle,
+      premise: suite.PublicPremise,
+      replyLength: ReplyLength.Standard,
+      prosePov: ProsePov.SecondPerson,
+      proseTense: ProseTense.Present,
+      proseSample: suite.WizardProseSample,
+    });
+    assert.equal(wizardCreated.status, suite.Status.Created);
+    assert.equal(wizardCreated.json.campaign.replyLength, ReplyLength.Standard);
+    assert.equal(wizardCreated.json.campaign.prosePov, ProsePov.SecondPerson);
+    assert.equal(wizardCreated.json.campaign.proseTense, ProseTense.Present);
+    assert.equal(wizardCreated.json.campaign.proseSample, suite.WizardProseSample);
+    assert.equal(store.getCampaign(wizardCreated.json.campaign.id).proseSample, suite.WizardProseSample);
+
+    const campaignCountBeforeBad = store.listCampaigns().total;
+    const badPayloads = [];
+    for (const enumField of suite.EnumFields) {
+      for (const badEnum of suite.InvalidEnumValues) {
+        badPayloads.push({ [enumField]: badEnum });
+      }
+    }
+    for (const badSample of [overLimitSample, ...suite.InvalidSampleValues]) {
+      badPayloads.push({ proseSample: badSample });
+    }
+    for (const badFields of badPayloads) {
+      const badCreate = await sendJsonRequest(context, suite.MethodPost, suite.CampaignsPath, {
+        title: suite.CampaignTitle,
+        ...badFields,
+      });
+      assert.equal(badCreate.status, suite.Status.BadRequest);
+
+      const badPatch = await sendJsonRequest(context, suite.MethodPatch, patchPath, badFields);
+      assert.equal(badPatch.status, suite.Status.BadRequest);
+
+      const badWizard = await sendJsonRequest(context, suite.MethodPost, suite.WizardPath, {
+        title: suite.WizardTitle,
+        ...badFields,
+      });
+      assert.equal(badWizard.status, suite.Status.BadRequest);
+    }
+    assert.equal(store.listCampaigns().total, campaignCountBeforeBad);
+    assert.equal(campaignCountBeforeBad > suite.Zero, true);
+    const persistedAfterBad = store.getCampaign(createdCustom.json.id);
+    assert.equal(persistedAfterBad.replyLength, ReplyLength.Compact);
+    assert.equal(persistedAfterBad.prosePov, ProsePov.ThirdPerson);
+    assert.equal(persistedAfterBad.proseTense, ProseTense.Past);
+    assert.equal(persistedAfterBad.proseSample, suite.PatchedProseSample);
+  });
+});
+
+const SERVER_LOG_HTTP_SUITE = Object.freeze({
+  SuiteName: 'ServerLog HTTP & Lifecycle Integration',
+  TestLifecycleAndSync: 'logs boot, pull outcomes, listen, idempotency, catalog.refresh, shutdown sync, stop, and redacts R2 secrets even with malformed secrets.json',
+  TestRouterRoutes: 'logs sync.manual, http.error (including post-headers and extraSecrets), and sse.error with campaignId while skipping 4xx and aborts',
+  TestLoggerValidation: 'validates injected serverLog on WorldsServer.create and Router',
+  FixedIso: '2026-12-08T10:30:00.000Z',
+  LogFileName: 'worlds.log',
+  Encoding: 'utf8',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  AbortEvent: 'abort',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPut: 'PUT',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  Paths: Object.freeze({
+    Health: '/api/health',
+    Missing: '/api/nonexistent-route',
+    Settings: '/api/settings',
+    SyncSave: '/api/sync/save',
+    Campaigns: '/api/campaigns',
+    TurnsSegment: 'turns',
+    Slash: '/',
+  }),
+  Status: Object.freeze({
+    Ok: 200,
+    Created: 201,
+    BadRequest: 400,
+    NotFound: 404,
+    Conflict: 409,
+    InternalError: 500,
+  }),
+  Secrets: Object.freeze({
+    EnvKey: 'sk-env-lifecycle-999',
+    R2Account: 'acct-log-123',
+    R2AccessKey: 'R2ACCESSKEYLOG999',
+    R2Secret: 'r2-secret-value-xyz-999',
+    R2Bucket: 'worlds-log-bucket',
+    CandidateApiKey: 'sk-unsaved-put-secret-555',
+    MalformedJson: '{bad json',
+  }),
+  Messages: Object.freeze({
+    PullConflictWarning: 'Remote diverged; conflict backup created.',
+    PullError: 'R2 pull failed with R2ACCESSKEYLOG999 and r2-secret-value-xyz-999',
+    ShutdownConflict: 'Remote head changed before shutdown.',
+    ShutdownTimeout: 'Shutdown cloud sync timed out.',
+    ManualSyncError: 'Manual R2 push exploded.',
+    StoreSettingsErrorPrefix: 'Failed saving settings with ',
+    PostHeadersError: 'Post-headers stream write crashed.',
+    SseTurnError: 'Simulated SSE turn failure.',
+    InvalidLogger: 'bad-logger',
+    CampaignTitle: 'Logging Test Campaign',
+    UserTurnText: 'Inspect the harbor.',
+    DirectorModel: 'ok/dir',
+    ComposerModel: 'ok/comp',
+    DeadFileName: 'missing-cache.json',
+    CacheFileName: 'cache.json',
+  }),
+  SyncHeadOne: 'head-1',
+  SyncHeadTwo: 'head-2',
+  ConflictBackupPath: '/tmp/conflict-backup.sqlite',
+  OfflineStatus: 'offline',
+  InSyncStatus: 'in_sync',
+  SavedStatus: 'saved',
+  ConflictStatus: 'conflict',
+  LocalOnlyStatus: 'local_only',
+  Scopes: Object.freeze({
+    SyncManual: 'sync.manual',
+    HttpError: 'http.error',
+    SseError: 'sse.error',
+  }),
+  Fields: Object.freeze({
+    StatusPrefix: 'status=',
+    SavedFalse: 'saved=false',
+    MethodPrefix: 'method=',
+    PathPrefix: 'path=',
+    StatusCodePrefix: 'statusCode=',
+    CampaignIdPrefix: 'campaignId=',
+    DetailKey: 'detail',
+  }),
+  AbortDelayMs: 15,
+  FakeTimeoutMs: 5000,
+  CatalogPollTimeoutMs: 3000,
+});
+
+describe(SERVER_LOG_HTTP_SUITE.SuiteName, () => {
+  /**
+   * @returns {{stdout: {write: (text: string) => boolean, chunks: string[]}, stderr: {write: (text: string) => boolean, chunks: string[]}}}
+   */
+  function createCapturedStreams() {
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    return {
+      stdout: {
+        chunks: stdoutChunks,
+        /**
+         * @param {string} text
+         * @returns {boolean}
+         */
+        write(text) {
+          stdoutChunks.push(text);
+          return true;
+        },
+      },
+      stderr: {
+        chunks: stderrChunks,
+        /**
+         * @param {string} text
+         * @returns {boolean}
+         */
+        write(text) {
+          stderrChunks.push(text);
+          return true;
+        },
+      },
+    };
+  }
+
+  /**
+   * @param {import('node:test').TestContext} testContext
+   * @param {{r2?: object | null, envApiKey?: string | null}} [options]
+   * @returns {{tempRoot: string, config: object, publicDir: string, serverLog: ServerLog, logPath: string, streams: ReturnType<typeof createCapturedStreams>}}
+   */
+  function createLoggingEnvironment(testContext, { r2 = null, envApiKey = SERVER_LOG_HTTP_SUITE.Secrets.EnvKey } = {}) {
+    const baseEnv = createTempEnvironment({ envApiKey });
+    testContext.after(() => {
+      fs.rmSync(baseEnv.tempRoot, { recursive: true, force: true });
+    });
+    const logPath = path.join(baseEnv.config.localDir, SERVER_LOG_HTTP_SUITE.LogFileName);
+    const config = Object.freeze({
+      ...baseEnv.config,
+      r2,
+      logReplies: false,
+      logRequests: false,
+      logServer: true,
+      serverLogPath: logPath,
+    });
+    const streams = createCapturedStreams();
+    const serverLog = new ServerLog({
+      filePath: logPath,
+      clock: () => new Date(SERVER_LOG_HTTP_SUITE.FixedIso),
+      secretsProvider: () => [
+        config.r2?.accessKey,
+        config.r2?.secret,
+        config.envApiKey,
+      ],
+      stdout: streams.stdout,
+      stderr: streams.stderr,
+    });
+    return {
+      tempRoot: baseEnv.tempRoot,
+      config,
+      publicDir: baseEnv.publicDir,
+      serverLog,
+      logPath,
+      streams,
+    };
+  }
+
+  it(SERVER_LOG_HTTP_SUITE.TestLoggerValidation, async (testContext) => {
+    const suite = SERVER_LOG_HTTP_SUITE;
+    const env = createLoggingEnvironment(testContext);
+    await assert.rejects(
+      () => WorldsServer.create({
+        config: env.config,
+        publicDir: env.publicDir,
+        modelCatalog: createFakeModelCatalog().catalog,
+        serverLog: suite.Messages.InvalidLogger,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => WorldsServer.create({
+        config: env.config,
+        publicDir: env.publicDir,
+        modelCatalog: createFakeModelCatalog().catalog,
+        serverLog: { info: () => {}, warn: () => {} },
+      }),
+      TypeError,
+    );
+
+    const store = new SqliteStore(env.config.dbPath);
+    testContext.after(() => store.close());
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      publicDir: env.publicDir,
+      modelCatalog: createFakeModelCatalog().catalog,
+    });
+    await server.stop();
+  });
+
+  it(SERVER_LOG_HTTP_SUITE.TestLifecycleAndSync, async (testContext) => {
+    const suite = SERVER_LOG_HTTP_SUITE;
+    const r2Config = Object.freeze({
+      account: suite.Secrets.R2Account,
+      accessKey: suite.Secrets.R2AccessKey,
+      secret: suite.Secrets.R2Secret,
+      bucket: suite.Secrets.R2Bucket,
+    });
+
+    const cliEnv = createLoggingEnvironment(testContext, { r2: r2Config });
+    fs.writeFileSync(cliEnv.config.secretsPath, suite.Secrets.MalformedJson, suite.Encoding);
+    const mockedStderr = testContext.mock.method(process.stderr, ServerLog.Settings.WriteMethodName, () => true);
+    const cliLog = WorldsServer.createCliLog(cliEnv.config);
+    cliLog.error(WorldsServer.Settings.LogScope.SyncPull, {
+      [suite.Fields.DetailKey]: `${suite.Secrets.R2AccessKey} ${suite.Secrets.R2Secret} ${suite.Secrets.EnvKey}`,
+    });
+    const cliLogText = fs.readFileSync(cliEnv.logPath, suite.Encoding);
+    assert.equal(cliLogText.includes(suite.Secrets.R2AccessKey), false);
+    assert.equal(cliLogText.includes(suite.Secrets.R2Secret), false);
+    assert.equal(cliLogText.includes(suite.Secrets.EnvKey), false);
+    assert.equal(mockedStderr.mock.calls.length, suite.One);
+    const stderrWritten = String(mockedStderr.mock.calls[suite.Zero].arguments[suite.Zero]);
+    assert.equal(stderrWritten.includes(suite.Secrets.R2AccessKey), false);
+    assert.equal(stderrWritten.includes(suite.Secrets.R2Secret), false);
+    assert.equal(stderrWritten.includes(suite.Secrets.EnvKey), false);
+
+    const okEnv = createLoggingEnvironment(testContext, { r2: r2Config });
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.Messages.DirectorModel],
+    });
+    const okSyncService = {
+      /**
+       * @returns {Promise<object>}
+       */
+      async pullOnStartup() {
+        return { status: suite.InSyncStatus, head: suite.SyncHeadOne, offline: false };
+      },
+      /**
+       * @returns {Promise<object>}
+       */
+      async pushSnapshot() {
+        return { status: suite.SavedStatus, saved: true, head: suite.SyncHeadTwo };
+      },
+    };
+    const okServer = await WorldsServer.create({
+      config: okEnv.config,
+      syncService: okSyncService,
+      publicDir: okEnv.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+      serverLog: okEnv.serverLog,
+    });
+    await okServer.start();
+    await okServer.start();
+    await okServer.stop({ timeoutMs: suite.FakeTimeoutMs });
+
+    const okLines = fs.readFileSync(okEnv.logPath, suite.Encoding).trimEnd().split(ServerLog.Settings.Newline);
+    assert.equal(okLines.filter((line) => line.includes(`[${WorldsServer.Settings.LogScope.ServerBoot}]`)).length, suite.One);
+    assert.equal(okLines.filter((line) => line.includes(`[${WorldsServer.Settings.LogScope.SyncPull}]`)).length, suite.One);
+    assert.equal(okLines.filter((line) => line.includes(`[${WorldsServer.Settings.LogScope.ServerListen}]`)).length, suite.One);
+    assert.equal(okLines.filter((line) => line.includes(`[${WorldsServer.Settings.LogScope.SyncShutdown}]`)).length, suite.One);
+    assert.equal(okLines.filter((line) => line.includes(`[${WorldsServer.Settings.LogScope.ServerStop}]`)).length, suite.One);
+    assert.equal(okLines.some((line) => line.includes(`[${LogLevel.Info}] [${WorldsServer.Settings.LogScope.SyncPull}] status=${suite.InSyncStatus}`)), true);
+
+    const warnEnv = createLoggingEnvironment(testContext, { r2: r2Config });
+    const symlinkedCachePath = path.join(warnEnv.config.localDir, suite.Messages.CacheFileName);
+    const failingCatalog = createFakeModelCatalog({
+      cachePath: symlinkedCachePath,
+      modelIds: [suite.Messages.DirectorModel],
+    });
+    fs.symlinkSync(path.join(warnEnv.config.localDir, suite.Messages.DeadFileName), symlinkedCachePath);
+    const warnSyncService = {
+      /**
+       * @returns {Promise<object>}
+       */
+      async pullOnStartup() {
+        return {
+          status: suite.OfflineStatus,
+          head: null,
+          offline: true,
+          conflictBackupPath: suite.ConflictBackupPath,
+          warning: suite.Messages.PullConflictWarning,
+        };
+      },
+      /**
+       * @returns {Promise<object>}
+       */
+      async pushSnapshot() {
+        return {
+          status: suite.ConflictStatus,
+          saved: false,
+          head: suite.SyncHeadTwo,
+          message: suite.Messages.ShutdownConflict,
+        };
+      },
+    };
+    const warnServer = await WorldsServer.create({
+      config: warnEnv.config,
+      syncService: warnSyncService,
+      publicDir: warnEnv.publicDir,
+      modelCatalog: failingCatalog.catalog,
+      serverLog: warnEnv.serverLog,
+    });
+    await warnServer.start();
+    await waitUntil(() => {
+      const text = fs.readFileSync(warnEnv.logPath, suite.Encoding);
+      return text.includes(`[${WorldsServer.Settings.LogScope.CatalogRefresh}]`);
+    }, suite.CatalogPollTimeoutMs);
+    await warnServer.stop({ timeoutMs: suite.FakeTimeoutMs });
+
+    const warnText = fs.readFileSync(warnEnv.logPath, suite.Encoding);
+    assert.equal(warnText.includes(`[${LogLevel.Warn}] [${WorldsServer.Settings.LogScope.SyncPull}]`), true);
+    assert.equal(warnText.includes(`[${LogLevel.Warn}] [${WorldsServer.Settings.LogScope.CatalogRefresh}]`), true);
+    assert.equal(warnText.includes(`[${LogLevel.Warn}] [${WorldsServer.Settings.LogScope.SyncShutdown}]`), true);
+
+    const pullFailEnv = createLoggingEnvironment(testContext, { r2: r2Config });
+    await assert.rejects(
+      () => WorldsServer.create({
+        config: pullFailEnv.config,
+        syncService: {
+          /**
+           * @returns {Promise<never>}
+           * @throws {Error}
+           */
+          async pullOnStartup() {
+            throw new Error(suite.Messages.PullError);
+          },
+          /**
+           * @returns {Promise<void>}
+           */
+          async pushSnapshot() {},
+        },
+        publicDir: pullFailEnv.publicDir,
+        modelCatalog: createFakeModelCatalog().catalog,
+        serverLog: pullFailEnv.serverLog,
+      }),
+    );
+    const pullFailText = fs.readFileSync(pullFailEnv.logPath, suite.Encoding);
+    assert.equal(pullFailText.includes(`[${LogLevel.Error}] [${WorldsServer.Settings.LogScope.SyncPull}]`), true);
+    assert.equal(pullFailText.includes(suite.Secrets.R2AccessKey), false);
+    assert.equal(pullFailText.includes(suite.Secrets.R2Secret), false);
+
+    const listenFailEnv = createLoggingEnvironment(testContext);
+    const blockerServer = http.createServer();
+    await new Promise((resolve) => blockerServer.listen(suite.Zero, WorldsServer.Settings.LoopbackHost, resolve));
+    testContext.after(() => new Promise((resolve) => blockerServer.close(resolve)));
+    const occupiedPort = blockerServer.address().port;
+    const listenFailServer = await WorldsServer.create({
+      config: { ...listenFailEnv.config, port: occupiedPort },
+      publicDir: listenFailEnv.publicDir,
+      modelCatalog: createFakeModelCatalog().catalog,
+      serverLog: listenFailEnv.serverLog,
+    });
+    await assert.rejects(() => listenFailServer.start());
+    await listenFailServer.stop();
+    const listenFailText = fs.readFileSync(listenFailEnv.logPath, suite.Encoding);
+    assert.equal(listenFailText.includes(`[${LogLevel.Error}] [${WorldsServer.Settings.LogScope.ServerListen}]`), true);
+
+    const stopFailEnv = createLoggingEnvironment(testContext, { r2: r2Config });
+    const stopFailServer = await WorldsServer.create({
+      config: stopFailEnv.config,
+      syncService: {
+        /**
+         * @returns {Promise<object>}
+         */
+        async pullOnStartup() {
+          return { status: suite.InSyncStatus };
+        },
+        /**
+         * @returns {Promise<never>}
+         * @throws {Error}
+         */
+        async pushSnapshot() {
+          throw new Error(suite.Messages.ShutdownTimeout);
+        },
+      },
+      publicDir: stopFailEnv.publicDir,
+      modelCatalog: createFakeModelCatalog().catalog,
+      serverLog: stopFailEnv.serverLog,
+    });
+    await stopFailServer.start();
+    await assert.rejects(() => stopFailServer.stop({ timeoutMs: suite.FakeTimeoutMs }));
+    const stopFailText = fs.readFileSync(stopFailEnv.logPath, suite.Encoding);
+    assert.equal(stopFailText.includes(`[${LogLevel.Error}] [${WorldsServer.Settings.LogScope.SyncShutdown}]`), true);
+    assert.equal(stopFailText.includes(`[${WorldsServer.Settings.LogScope.ServerStop}]`), false);
+  });
+
+  it(SERVER_LOG_HTTP_SUITE.TestRouterRoutes, async (testContext) => {
+    const suite = SERVER_LOG_HTTP_SUITE;
+    const env = createLoggingEnvironment(testContext);
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.Messages.DirectorModel,
+        composer: suite.Messages.ComposerModel,
+        main: suite.Messages.ComposerModel,
+        recurring: suite.Messages.ComposerModel,
+        scribe: suite.Messages.ComposerModel,
+        brainRound: suite.Messages.ComposerModel,
+      },
+      pedantEnabled: false,
+    });
+
+    let syncBehavior = suite.SavedStatus;
+    const syncService = {
+      /**
+       * @returns {Promise<object>}
+       */
+      async pullOnStartup() {
+        return { status: suite.InSyncStatus };
+      },
+      /**
+       * @returns {Promise<object>}
+       * @throws {Error}
+       */
+      async pushSnapshot() {
+        if (syncBehavior === suite.ConflictStatus) {
+          return { status: suite.ConflictStatus, head: suite.SyncHeadTwo, message: suite.Messages.ShutdownConflict };
+        }
+        if (syncBehavior === LogLevel.Error) {
+          throw new Error(suite.Messages.ManualSyncError);
+        }
+        return { status: suite.SavedStatus, saved: true, head: suite.SyncHeadOne };
+      },
+    };
+
+    let signalAbortableStarted;
+    const abortableStartedPromise = new Promise((resolve) => {
+      signalAbortableStarted = resolve;
+    });
+    const { client } = createScriptedOpenRouterClient([
+      { type: ERROR_HANDLER_TYPE, status: suite.Status.InternalError, message: suite.Messages.SseTurnError },
+      { type: ERROR_HANDLER_TYPE, status: suite.Status.InternalError, message: suite.Messages.SseTurnError },
+      ({ init }) => {
+        signalAbortableStarted();
+        return new Promise((resolve, reject) => {
+          init.signal.addEventListener(suite.AbortEvent, () => {
+            reject(new AbortError(AbortError.Settings.TurnMessage));
+          }, { once: true });
+        });
+      },
+    ], { store });
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.Messages.DirectorModel, suite.Messages.ComposerModel],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      syncService,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+      serverLog: env.serverLog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      await server.stop();
+      store.close();
+    });
+
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+
+    const savedSync = await fetch(`${started.url}${suite.Paths.SyncSave}`, {
+      method: suite.MethodPost,
+      headers,
+    });
+    assert.equal(savedSync.status, suite.Status.Ok);
+
+    syncBehavior = suite.ConflictStatus;
+    const conflictSync = await fetch(`${started.url}${suite.Paths.SyncSave}`, {
+      method: suite.MethodPost,
+      headers,
+    });
+    assert.equal(conflictSync.status, suite.Status.Conflict);
+
+    syncBehavior = LogLevel.Error;
+    const erroredSync = await fetch(`${started.url}${suite.Paths.SyncSave}`, {
+      method: suite.MethodPost,
+      headers,
+    });
+    assert.equal(erroredSync.status, suite.Status.InternalError);
+    syncBehavior = suite.SavedStatus;
+
+    const notFoundRes = await fetch(`${started.url}${suite.Paths.Missing}`);
+    assert.equal(notFoundRes.status, suite.Status.NotFound);
+
+    const badSettingsRes = await fetch(`${started.url}${suite.Paths.Settings}`, {
+      method: suite.MethodPut,
+      headers,
+      body: JSON.stringify({ unknownKey: suite.One }),
+    });
+    assert.equal(badSettingsRes.status, suite.Status.BadRequest);
+
+    const createdCampaignRes = await fetch(`${started.url}${suite.Paths.Campaigns}`, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ title: suite.Messages.CampaignTitle }),
+    });
+    assert.equal(createdCampaignRes.status, suite.Status.Created);
+    const createdCampaign = await createdCampaignRes.json();
+
+    const sseErrorRes = await fetch(
+      `${started.url}${suite.Paths.Campaigns}${suite.Paths.Slash}${createdCampaign.id}${suite.Paths.Slash}${suite.Paths.TurnsSegment}`,
+      {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ text: suite.Messages.UserTurnText }),
+      },
+    );
+    assert.equal(sseErrorRes.status, suite.Status.Ok);
+    await sseErrorRes.text();
+
+    const abortController = new AbortController();
+    const abortedSseRes = await fetch(
+      `${started.url}${suite.Paths.Campaigns}${suite.Paths.Slash}${createdCampaign.id}${suite.Paths.Slash}${suite.Paths.TurnsSegment}`,
+      {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ text: suite.Messages.UserTurnText }),
+        signal: abortController.signal,
+      },
+    );
+    assert.equal(abortedSseRes.status, suite.Status.Ok);
+    const abortedBodyPromise = abortedSseRes.text();
+    await abortableStartedPromise;
+    abortController.abort();
+    await assert.rejects(abortedBodyPromise, (abortErr) => AbortError.is(abortErr));
+    await new Promise((resolve) => setTimeout(resolve, suite.AbortDelayMs * suite.Two));
+
+    const originalUpdateSettings = store.updateSettings.bind(store);
+    store.updateSettings = () => {
+      throw new Error(`${suite.Messages.StoreSettingsErrorPrefix}${suite.Secrets.CandidateApiKey}`);
+    };
+    const putFailRes = await fetch(`${started.url}${suite.Paths.Settings}`, {
+      method: suite.MethodPut,
+      headers,
+      body: JSON.stringify({ openRouterApiKey: suite.Secrets.CandidateApiKey }),
+    });
+    assert.equal(putFailRes.status, suite.Status.InternalError);
+    store.updateSettings = originalUpdateSettings;
+
+    const routerOnlyEnv = createLoggingEnvironment(testContext);
+    const routerStore = new SqliteStore(routerOnlyEnv.config.dbPath);
+    testContext.after(() => routerStore.close());
+    const routerFake = createFakeModelCatalog({
+      modelIds: [suite.Messages.DirectorModel, suite.Messages.ComposerModel],
+    });
+    const routerTurnEngine = {
+      /**
+       * @returns {boolean}
+       */
+      isInFlight() {
+        return false;
+      },
+    };
+    const baseRouterOptions = {
+      config: routerOnlyEnv.config,
+      store: routerStore,
+      scribeService: {},
+      pedantService: {},
+      museService: {},
+      brainRoundService: { plan: () => {}, run: async () => {}, status: () => ({}) },
+      turnEngine: routerTurnEngine,
+      syncService: null,
+      publicDir: routerOnlyEnv.publicDir,
+      csrfToken: started.csrfToken,
+      port: started.port,
+      modelCatalog: routerFake.catalog,
+      modelAvailability: {
+        /**
+         * @returns {Promise<Array>}
+         */
+        checkSlotChanges: async () => [],
+        /**
+         * @returns {Promise<Array>}
+         */
+        checkOverrideChange: async () => [],
+        /**
+         * @returns {null}
+         */
+        blockingMessage: () => null,
+      },
+    };
+    assert.throws(
+      () => new Router({ ...baseRouterOptions, serverLog: suite.Messages.InvalidLogger }),
+      TypeError,
+    );
+    const router = new Router({
+      ...baseRouterOptions,
+      serverLog: routerOnlyEnv.serverLog,
+    });
+    const postHeadersReq = Object.assign(Readable.from([]), {
+      headers: {
+        host: `${WorldsServer.Settings.LoopbackHost}:${started.port}`,
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+      },
+      method: suite.MethodPost,
+      url: suite.Paths.SyncSave,
+      socket: { remoteAddress: WorldsServer.Settings.LoopbackHost },
+    });
+    const localSyncRes = {
+      headersSent: false,
+      writableEnded: false,
+      destroyed: false,
+      statusCode: suite.Zero,
+      /**
+       * @param {number} code
+       * @returns {void}
+       */
+      writeHead(code) {
+        this.statusCode = code;
+        this.headersSent = true;
+      },
+      /**
+       * @returns {void}
+       */
+      end() {
+        this.writableEnded = true;
+      },
+    };
+    await router.handle(postHeadersReq, localSyncRes);
+    assert.equal(localSyncRes.statusCode, suite.Status.Ok);
+
+    const postHeadersFailReq = {
+      headers: { host: `${WorldsServer.Settings.LoopbackHost}:${started.port}` },
+      method: suite.MethodGet,
+      url: suite.Paths.Health,
+      socket: { remoteAddress: WorldsServer.Settings.LoopbackHost },
+    };
+    const postHeadersFailRes = {
+      headersSent: true,
+      writableEnded: false,
+      destroyed: false,
+      /**
+       * @returns {void}
+       */
+      writeHead() {},
+      /**
+       * @returns {void}
+       */
+      end() {
+        this.writableEnded = true;
+      },
+    };
+    routerStore.getDailySpend = () => {
+      throw new Error(suite.Messages.PostHeadersError);
+    };
+    await router.handle(postHeadersFailReq, postHeadersFailRes);
+
+    const mainLogText = fs.readFileSync(env.logPath, suite.Encoding);
+    const mainLogLines = mainLogText.trimEnd().split(ServerLog.Settings.Newline);
+    const syncManualErrorLines = mainLogLines.filter((line) => line.includes(`[${LogLevel.Error}] [${suite.Scopes.SyncManual}]`));
+    const httpErrorLines = mainLogLines.filter((line) => line.includes(`[${LogLevel.Error}] [${suite.Scopes.HttpError}]`));
+    const sseErrorLines = mainLogLines.filter((line) => line.includes(`[${LogLevel.Error}] [${suite.Scopes.SseError}]`));
+    assert.equal(mainLogText.includes(`[${LogLevel.Info}] [${suite.Scopes.SyncManual}] ${suite.Fields.StatusPrefix}${suite.SavedStatus}`), true);
+    assert.equal(mainLogText.includes(`[${LogLevel.Warn}] [${suite.Scopes.SyncManual}] ${suite.Fields.StatusPrefix}${suite.ConflictStatus}`), true);
+    assert.equal(syncManualErrorLines.length, suite.One);
+    assert.equal(httpErrorLines.some((line) => line.includes(`${suite.Fields.PathPrefix}${suite.Paths.SyncSave}`)), false);
+    assert.equal(httpErrorLines.some((line) => line.includes(`${suite.Fields.PathPrefix}${suite.Paths.Missing}`)), false);
+    assert.equal(httpErrorLines.some((line) => line.includes(`${suite.Fields.PathPrefix}${suite.Paths.Settings}`)), true);
+    assert.equal(mainLogText.includes(suite.Secrets.CandidateApiKey), false);
+    assert.equal(sseErrorLines.length, suite.One);
+    assert.equal(
+      mainLogText.includes(`[${LogLevel.Error}] [${suite.Scopes.SseError}] ${suite.Fields.CampaignIdPrefix}${createdCampaign.id} ${suite.Fields.StatusCodePrefix}${suite.Status.InternalError}`),
+      true,
+    );
+
+    const routerLogText = fs.readFileSync(routerOnlyEnv.logPath, suite.Encoding);
+    assert.equal(routerLogText.includes(`[${LogLevel.Info}] [${suite.Scopes.SyncManual}] ${suite.Fields.StatusPrefix}${suite.LocalOnlyStatus} ${suite.Fields.SavedFalse}`), true);
+    assert.equal(routerLogText.includes(`[${LogLevel.Error}] [${suite.Scopes.HttpError}] ${suite.Fields.MethodPrefix}${suite.MethodGet} ${suite.Fields.PathPrefix}${suite.Paths.Health} ${suite.Fields.StatusCodePrefix}${suite.Status.InternalError}`), true);
   });
 });

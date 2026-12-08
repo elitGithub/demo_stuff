@@ -4,7 +4,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 6;
+  static Latest = 7;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -26,6 +26,14 @@ export class SchemaUpgrades {
     BackfillSamplingJsonSql: "UPDATE campaigns SET sampling_json = ? WHERE sampling_json = '{}'",
     SecretPremiseColumn: 'secret_premise',
     AddSecretPremiseSql: "ALTER TABLE campaigns ADD COLUMN secret_premise TEXT NOT NULL DEFAULT ''",
+    ReplyLengthColumn: 'reply_length',
+    ProsePovColumn: 'prose_pov',
+    ProseTenseColumn: 'prose_tense',
+    ProseSampleColumn: 'prose_sample',
+    AddReplyLengthSql: "ALTER TABLE campaigns ADD COLUMN reply_length TEXT NOT NULL DEFAULT 'detailed'",
+    AddProsePovSql: "ALTER TABLE campaigns ADD COLUMN prose_pov TEXT NOT NULL DEFAULT 'third_person'",
+    AddProseTenseSql: "ALTER TABLE campaigns ADD COLUMN prose_tense TEXT NOT NULL DEFAULT 'past'",
+    AddProseSampleSql: "ALTER TABLE campaigns ADD COLUMN prose_sample TEXT NOT NULL DEFAULT ''",
   });
 
   static steps = Object.freeze([
@@ -158,6 +166,30 @@ export class SchemaUpgrades {
         const settings = SchemaUpgrades.Settings;
         if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.SecretPremiseColumn)) {
           db.exec(settings.AddSecretPremiseSql);
+        }
+      },
+    }),
+    Object.freeze({
+      version: 7,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.ReplyLengthColumn)) {
+          db.exec(settings.AddReplyLengthSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.ProsePovColumn)) {
+          db.exec(settings.AddProsePovSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.ProseTenseColumn)) {
+          db.exec(settings.AddProseTenseSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.ProseSampleColumn)) {
+          db.exec(settings.AddProseSampleSql);
         }
       },
     }),

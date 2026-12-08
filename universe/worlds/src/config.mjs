@@ -8,6 +8,8 @@ export class WorldsConfig {
   static #SwitchOff = '0';
   static #LogRepliesVariable = 'WORLDS_LOG_REPLIES';
   static #LogRequestsVariable = 'WORLDS_LOG_REQUESTS';
+  static #LogServerVariable = 'WORLDS_LOG_SERVER';
+  static #ServerLogFileName = 'worlds.log';
 
   /**
    * @param {string} content
@@ -24,7 +26,7 @@ export class WorldsConfig {
 
   /**
    * @param {{rootDir?: string, env?: Record<string, string | undefined>}} options
-   * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: Readonly<{account: string, accessKey: string, secret: string, bucket: string}> | null, logReplies: boolean, logRequests: boolean, replyLogPath: string, modelCachePath: string}>}
+   * @returns {Readonly<{port: number, rootDir: string, localDir: string, dbPath: string, secretsPath: string, syncStatePath: string, conflictsDir: string, envApiKey: string | null, r2: Readonly<{account: string, accessKey: string, secret: string, bucket: string}> | null, logReplies: boolean, logRequests: boolean, logServer: boolean, replyLogPath: string, serverLogPath: string, modelCachePath: string}>}
    * @throws {Error}
    */
   static load({ rootDir = path.resolve(import.meta.dirname, '..'), env = process.env } = {}) {
@@ -62,6 +64,7 @@ export class WorldsConfig {
 
     const logReplies = WorldsConfig.#readOnOffSwitch(merged, WorldsConfig.#LogRepliesVariable);
     const logRequests = WorldsConfig.#readOnOffSwitch(merged, WorldsConfig.#LogRequestsVariable);
+    const logServer = WorldsConfig.#readOnOffSwitch(merged, WorldsConfig.#LogServerVariable);
 
     const r2Values = [
       merged.R2_ACCOUNT_ID,
@@ -118,7 +121,9 @@ export class WorldsConfig {
       r2,
       logReplies,
       logRequests,
+      logServer,
       replyLogPath: path.join(localDir, 'model-replies.log'),
+      serverLogPath: path.join(localDir, WorldsConfig.#ServerLogFileName),
       modelCachePath: path.join(localDir, 'openrouter-models-cache.json'),
     });
   }

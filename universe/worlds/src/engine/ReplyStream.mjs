@@ -284,7 +284,7 @@ export class ReplyStream {
   }
 
   /**
-   * @param {{model: string, messages: readonly object[], temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, stage: string, campaignId: string, splitterOptions?: {visibleTag: string, hiddenTags?: readonly string[]} | null, stripWrapperTag?: string | null}} options
+   * @param {{model: string, messages: readonly object[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, stage: string, campaignId: string, splitterOptions?: {visibleTag: string, hiddenTags?: readonly string[]} | null, stripWrapperTag?: string | null}} options
    * @returns {Promise<Readonly<{raw: string, visible: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | AbortError}
    */
@@ -293,6 +293,9 @@ export class ReplyStream {
     messages,
     temperature = null,
     minP = null,
+    frequencyPenalty = null,
+    presencePenalty = null,
+    reasoning = null,
     replyReserve,
     client,
     signal,
@@ -347,6 +350,9 @@ export class ReplyStream {
       messages,
       temperature,
       minP,
+      frequencyPenalty,
+      presencePenalty,
+      reasoning,
       maxTokens: replyReserve,
       stage,
       campaignId,

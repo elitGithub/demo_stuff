@@ -322,7 +322,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -354,6 +354,9 @@ export class Director {
       client,
       temperature = null,
       minP = null,
+      frequencyPenalty = null,
+      presencePenalty = null,
+      reasoning = null,
       signal = null,
       maxResponders = null,
       replyReserve = null,
@@ -1026,6 +1029,9 @@ export class Director {
       messages,
       temperature,
       minP,
+      frequencyPenalty,
+      presencePenalty,
+      reasoning,
       ...(replyReserve === null ? {} : { maxTokens: replyReserve }),
       stage: SpendStage.Director,
       campaignId: campaign.id,

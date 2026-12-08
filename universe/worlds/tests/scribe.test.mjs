@@ -26,6 +26,7 @@ import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
+import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -8608,6 +8609,9 @@ describe('Player overrules in the Scribe', () => {
 describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRoundService', () => {
   const SamplingSuite = Object.freeze({
     MinPKey: 'min_p',
+    FrequencyPenaltyKey: 'frequency_penalty',
+    PresencePenaltyKey: 'presence_penalty',
+    ReasoningKey: 'reasoning',
     Zero: 0,
     FirstIndex: 0,
     SecondIndex: 1,
@@ -8630,17 +8634,65 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
     ThreadId: 'T1',
     ThreadText: 'Mara promised to inspect the harbor lock.',
     MuseReply: 'LINE: @: A watch bell rings near the harbor lock.',
-    ScribeCaseOne: Object.freeze({ temperature: 0, minP: 0.07 }),
-    ScribeCaseTwo: Object.freeze({ temperature: 0.25, minP: null }),
-    PedantMuseCaseOne: Object.freeze({ temperature: 0, minP: null }),
-    PedantMuseCaseTwo: Object.freeze({ temperature: 0.15, minP: 0 }),
+    ScribeCaseOne: Object.freeze({
+      temperature: 0,
+      minP: 0.07,
+      frequencyPenalty: 0.25,
+      presencePenalty: -0.15,
+      reasoning: ReasoningEffort.Low,
+    }),
+    ScribeCaseTwo: Object.freeze({
+      temperature: 0.25,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: 0,
+      reasoning: ReasoningEffort.Default,
+    }),
+    PedantMuseCaseOne: Object.freeze({
+      temperature: 0,
+      minP: null,
+      frequencyPenalty: 0.2,
+      presencePenalty: 0.1,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    PedantMuseCaseTwo: Object.freeze({
+      temperature: 0.15,
+      minP: 0,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Default,
+    }),
     BrainCaseOne: Object.freeze({
-      brainRound: Object.freeze({ temperature: 0, minP: 0.09 }),
-      scribe: Object.freeze({ temperature: 0.18, minP: null }),
+      brainRound: Object.freeze({
+        temperature: 0,
+        minP: 0.09,
+        frequencyPenalty: 0.3,
+        presencePenalty: -0.2,
+        reasoning: ReasoningEffort.Medium,
+      }),
+      scribe: Object.freeze({
+        temperature: 0.18,
+        minP: null,
+        frequencyPenalty: 0.05,
+        presencePenalty: 0,
+        reasoning: ReasoningEffort.None,
+      }),
     }),
     BrainCaseTwo: Object.freeze({
-      brainRound: Object.freeze({ temperature: 0.45, minP: null }),
-      scribe: Object.freeze({ temperature: 0, minP: 0.03 }),
+      brainRound: Object.freeze({
+        temperature: 0.45,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Default,
+      }),
+      scribe: Object.freeze({
+        temperature: 0,
+        minP: 0.03,
+        frequencyPenalty: -0.1,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.Minimal,
+      }),
     }),
     EmptyList: Object.freeze([]),
     EmptyTurnSummary: Object.freeze({
@@ -8657,17 +8709,31 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
 
   /**
    * @param {object} payload
-   * @param {number} expectedTemperature
-   * @param {number | null} expectedMinP
+   * @param {{temperature: number, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}} expectedSampling
    * @returns {void}
    * @throws {Error}
    */
-  function assertPayloadSampling(payload, expectedTemperature, expectedMinP) {
-    assert.equal(payload.temperature, expectedTemperature);
-    if (expectedMinP === null) {
+  function assertPayloadSampling(payload, expectedSampling) {
+    assert.equal(payload.temperature, expectedSampling.temperature);
+    if (expectedSampling.minP === null) {
       assert.equal(Object.hasOwn(payload, SamplingSuite.MinPKey), false);
     } else {
-      assert.equal(payload.min_p, expectedMinP);
+      assert.equal(payload.min_p, expectedSampling.minP);
+    }
+    if (expectedSampling.frequencyPenalty === null) {
+      assert.equal(Object.hasOwn(payload, SamplingSuite.FrequencyPenaltyKey), false);
+    } else {
+      assert.equal(payload.frequency_penalty, expectedSampling.frequencyPenalty);
+    }
+    if (expectedSampling.presencePenalty === null) {
+      assert.equal(Object.hasOwn(payload, SamplingSuite.PresencePenaltyKey), false);
+    } else {
+      assert.equal(payload.presence_penalty, expectedSampling.presencePenalty);
+    }
+    if (expectedSampling.reasoning === ReasoningEffort.Default) {
+      assert.equal(Object.hasOwn(payload, SamplingSuite.ReasoningKey), false);
+    } else {
+      assert.deepEqual(payload.reasoning, { effort: expectedSampling.reasoning, exclude: true });
     }
   }
 
@@ -8697,11 +8763,7 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
 
       assert.equal(firstBatch.calls.length, SamplingSuite.ThreeCalls);
       for (const callPayload of firstBatch.calls) {
-        assertPayloadSampling(
-          callPayload,
-          SamplingSuite.ScribeCaseOne.temperature,
-          SamplingSuite.ScribeCaseOne.minP,
-        );
+        assertPayloadSampling(callPayload, SamplingSuite.ScribeCaseOne);
       }
 
       importTurnRun({
@@ -8725,11 +8787,7 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
 
       assert.equal(secondBatch.calls.length, SamplingSuite.TwoCalls);
       for (const callPayload of secondBatch.calls) {
-        assertPayloadSampling(
-          callPayload,
-          SamplingSuite.ScribeCaseTwo.temperature,
-          SamplingSuite.ScribeCaseTwo.minP,
-        );
+        assertPayloadSampling(callPayload, SamplingSuite.ScribeCaseTwo);
       }
     } finally {
       store.close();
@@ -8788,16 +8846,8 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
       });
 
       assert.equal(firstBatch.calls.length, SamplingSuite.TwoCalls);
-      assertPayloadSampling(
-        firstBatch.calls[SamplingSuite.FirstIndex],
-        SamplingSuite.PedantMuseCaseOne.temperature,
-        SamplingSuite.PedantMuseCaseOne.minP,
-      );
-      assertPayloadSampling(
-        firstBatch.calls[SamplingSuite.SecondIndex],
-        SamplingSuite.PedantMuseCaseOne.temperature,
-        SamplingSuite.PedantMuseCaseOne.minP,
-      );
+      assertPayloadSampling(firstBatch.calls[SamplingSuite.FirstIndex], SamplingSuite.PedantMuseCaseOne);
+      assertPayloadSampling(firstBatch.calls[SamplingSuite.SecondIndex], SamplingSuite.PedantMuseCaseOne);
 
       store.updateCampaign(campaign.id, { sampling: { scribe: SamplingSuite.PedantMuseCaseTwo } });
       const secondBatch = createFakeClient([BudgetSuite.PedantNone, SamplingSuite.MuseReply]);
@@ -8811,16 +8861,8 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
       });
 
       assert.equal(secondBatch.calls.length, SamplingSuite.TwoCalls);
-      assertPayloadSampling(
-        secondBatch.calls[SamplingSuite.FirstIndex],
-        SamplingSuite.PedantMuseCaseTwo.temperature,
-        SamplingSuite.PedantMuseCaseTwo.minP,
-      );
-      assertPayloadSampling(
-        secondBatch.calls[SamplingSuite.SecondIndex],
-        SamplingSuite.PedantMuseCaseTwo.temperature,
-        SamplingSuite.PedantMuseCaseTwo.minP,
-      );
+      assertPayloadSampling(secondBatch.calls[SamplingSuite.FirstIndex], SamplingSuite.PedantMuseCaseTwo);
+      assertPayloadSampling(secondBatch.calls[SamplingSuite.SecondIndex], SamplingSuite.PedantMuseCaseTwo);
     } finally {
       store.close();
     }
@@ -8901,16 +8943,8 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
 
       await firstService.run({ campaignId: campaign.id, characterIds: [mara.id] });
       assert.equal(firstClient.calls.length, SamplingSuite.TwoCalls);
-      assertPayloadSampling(
-        firstClient.calls[SamplingSuite.FirstIndex],
-        SamplingSuite.BrainCaseOne.scribe.temperature,
-        SamplingSuite.BrainCaseOne.scribe.minP,
-      );
-      assertPayloadSampling(
-        firstClient.calls[SamplingSuite.SecondIndex],
-        SamplingSuite.BrainCaseOne.brainRound.temperature,
-        SamplingSuite.BrainCaseOne.brainRound.minP,
-      );
+      assertPayloadSampling(firstClient.calls[SamplingSuite.FirstIndex], SamplingSuite.BrainCaseOne.scribe);
+      assertPayloadSampling(firstClient.calls[SamplingSuite.SecondIndex], SamplingSuite.BrainCaseOne.brainRound);
 
       importTurnRun({
         store,
@@ -8937,16 +8971,8 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
 
       await secondService.run({ campaignId: campaign.id, characterIds: [mara.id] });
       assert.equal(secondClient.calls.length, SamplingSuite.TwoCalls);
-      assertPayloadSampling(
-        secondClient.calls[SamplingSuite.FirstIndex],
-        SamplingSuite.BrainCaseTwo.scribe.temperature,
-        SamplingSuite.BrainCaseTwo.scribe.minP,
-      );
-      assertPayloadSampling(
-        secondClient.calls[SamplingSuite.SecondIndex],
-        SamplingSuite.BrainCaseTwo.brainRound.temperature,
-        SamplingSuite.BrainCaseTwo.brainRound.minP,
-      );
+      assertPayloadSampling(secondClient.calls[SamplingSuite.FirstIndex], SamplingSuite.BrainCaseTwo.scribe);
+      assertPayloadSampling(secondClient.calls[SamplingSuite.SecondIndex], SamplingSuite.BrainCaseTwo.brainRound);
     } finally {
       store.close();
     }
@@ -8972,12 +8998,36 @@ const PER_CAMPAIGN_SCRIBE_SUITE = Object.freeze({
     brainRound: '',
   }),
   CampaignASampling: Object.freeze({
-    scribe: Object.freeze({ temperature: 0, minP: 0.05 }),
-    brainRound: Object.freeze({ temperature: 0.25, minP: 0.04 }),
+    scribe: Object.freeze({
+      temperature: 0,
+      minP: 0.05,
+      frequencyPenalty: 0.1,
+      presencePenalty: 0.2,
+      reasoning: ReasoningEffort.Low,
+    }),
+    brainRound: Object.freeze({
+      temperature: 0.25,
+      minP: 0.04,
+      frequencyPenalty: -0.15,
+      presencePenalty: 0.25,
+      reasoning: ReasoningEffort.Medium,
+    }),
   }),
   CampaignBSampling: Object.freeze({
-    scribe: Object.freeze({ temperature: 0.45, minP: null }),
-    brainRound: Object.freeze({ temperature: 0.6, minP: 0.1 }),
+    scribe: Object.freeze({
+      temperature: 0.45,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    brainRound: Object.freeze({
+      temperature: 0.6,
+      minP: 0.1,
+      frequencyPenalty: 0.3,
+      presencePenalty: -0.05,
+      reasoning: ReasoningEffort.Default,
+    }),
   }),
   RowanSlug: 'rowan-b',
   RowanName: 'Rowan',

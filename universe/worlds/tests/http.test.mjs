@@ -42,6 +42,7 @@ import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
+import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
@@ -9967,12 +9968,48 @@ describe('Per-slot sampling HTTP settings API', () => {
   const SamplingHttp = Object.freeze({
     ApiKey: 'sk-test-sampling-http',
     ExpectedDefaults: Object.freeze({
-      director: Object.freeze({ temperature: 0.3, minP: null }),
-      composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-      main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-      recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-      scribe: Object.freeze({ temperature: 0.2, minP: null }),
-      brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+      director: Object.freeze({
+        temperature: 0.3,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      composer: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.None,
+      }),
+      main: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.None,
+      }),
+      recurring: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.None,
+      }),
+      scribe: Object.freeze({
+        temperature: 0.2,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      brainRound: Object.freeze({
+        temperature: 0.3,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
     }),
     PartialPatch: Object.freeze({
       sampling: Object.freeze({
@@ -10126,9 +10163,33 @@ const PER_CAMPAIGN_HTTP_SUITE = Object.freeze({
   OriginHeader: 'origin',
   CsrfHeader: 'x-worlds-csrf',
   DirectorPromptText: 'Focus on salvage.',
-  GlobalSampling: Object.freeze({ director: Object.freeze({ temperature: 0.3, minP: null }) }),
-  CampaignASampling: Object.freeze({ director: Object.freeze({ temperature: 0.15, minP: 0.04 }) }),
-  CampaignBSampling: Object.freeze({ director: Object.freeze({ temperature: 0.9, minP: 0.12 }) }),
+  GlobalSampling: Object.freeze({
+    director: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+  }),
+  CampaignASampling: Object.freeze({
+    director: Object.freeze({
+      temperature: 0.15,
+      minP: 0.04,
+      frequencyPenalty: 0.25,
+      presencePenalty: -0.1,
+      reasoning: ReasoningEffort.Low,
+    }),
+  }),
+  CampaignBSampling: Object.freeze({
+    director: Object.freeze({
+      temperature: 0.9,
+      minP: 0.12,
+      frequencyPenalty: 0,
+      presencePenalty: 0.4,
+      reasoning: ReasoningEffort.Medium,
+    }),
+  }),
   BadModelPayloads: Object.freeze([
     Object.freeze({ models: null }),
     Object.freeze({ models: [] }),
@@ -11760,5 +11821,161 @@ describe(SERVER_LOG_HTTP_SUITE.SuiteName, () => {
     const routerLogText = fs.readFileSync(routerOnlyEnv.logPath, suite.Encoding);
     assert.equal(routerLogText.includes(`[${LogLevel.Info}] [${suite.Scopes.SyncManual}] ${suite.Fields.StatusPrefix}${suite.LocalOnlyStatus} ${suite.Fields.SavedFalse}`), true);
     assert.equal(routerLogText.includes(`[${LogLevel.Error}] [${suite.Scopes.HttpError}] ${suite.Fields.MethodPrefix}${suite.MethodGet} ${suite.Fields.PathPrefix}${suite.Paths.Health} ${suite.Fields.StatusCodePrefix}${suite.Status.InternalError}`), true);
+  });
+});
+
+const WAVE_4_SAMPLING_HTTP_SUITE = Object.freeze({
+  SuiteName: 'Wave 4 per-slot penalties and reasoning HTTP API',
+  TestRoundTripAndValidation: 'persists frequencyPenalty, presencePenalty, and reasoning on PUT /api/settings and PATCH /api/campaigns/:id and rejects invalid values with 400',
+  ApiKey: 'sk-test-w4-sampling-http',
+  CampaignTitle: 'Wave 4 Sampling HTTP',
+  SettingsPath: '/api/settings',
+  CampaignsPath: '/api/campaigns',
+  PathSeparator: '/',
+  MethodPut: 'PUT',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusBadRequest: 400,
+  SettingsPatch: Object.freeze({
+    sampling: Object.freeze({
+      composer: Object.freeze({
+        frequencyPenalty: -2,
+        presencePenalty: 2,
+        reasoning: ReasoningEffort.Default,
+      }),
+      director: Object.freeze({
+        frequencyPenalty: 0.25,
+        presencePenalty: -0.35,
+        reasoning: ReasoningEffort.High,
+      }),
+    }),
+  }),
+  CampaignPatch: Object.freeze({
+    sampling: Object.freeze({
+      main: Object.freeze({
+        frequencyPenalty: 0,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Medium,
+      }),
+      scribe: Object.freeze({
+        frequencyPenalty: -0.5,
+        presencePenalty: 0.5,
+        reasoning: ReasoningEffort.Low,
+      }),
+    }),
+  }),
+  InvalidPayloads: Object.freeze([
+    Object.freeze({ sampling: Object.freeze({ composer: Object.freeze({ frequencyPenalty: -2.01 }) }) }),
+    Object.freeze({ sampling: Object.freeze({ composer: Object.freeze({ frequencyPenalty: 2.01 }) }) }),
+    Object.freeze({ sampling: Object.freeze({ composer: Object.freeze({ frequencyPenalty: '0.1' }) }) }),
+    Object.freeze({ sampling: Object.freeze({ composer: Object.freeze({ presencePenalty: -2.01 }) }) }),
+    Object.freeze({ sampling: Object.freeze({ composer: Object.freeze({ presencePenalty: 2.01 }) }) }),
+    Object.freeze({ sampling: Object.freeze({ composer: Object.freeze({ presencePenalty: true }) }) }),
+    Object.freeze({ sampling: Object.freeze({ director: Object.freeze({ reasoning: null }) }) }),
+    Object.freeze({ sampling: Object.freeze({ director: Object.freeze({ reasoning: 42 }) }) }),
+    Object.freeze({ sampling: Object.freeze({ director: Object.freeze({ reasoning: 'turbo' }) }) }),
+    Object.freeze({ sampling: Object.freeze({ director: Object.freeze({ reasoning: 'toString' }) }) }),
+  ]),
+});
+
+describe(WAVE_4_SAMPLING_HTTP_SUITE.SuiteName, () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  it(WAVE_4_SAMPLING_HTTP_SUITE.TestRoundTripAndValidation, async () => {
+    const suite = WAVE_4_SAMPLING_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const { client } = createScriptedOpenRouterClient([], {
+      store,
+      apiKeyProvider: () => suite.ApiKey,
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: createFakeModelCatalog().catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+
+    const settingsRes = await fetch(`${started.url}${suite.SettingsPath}`, {
+      method: suite.MethodPut,
+      headers,
+      body: JSON.stringify(suite.SettingsPatch),
+    });
+    assert.equal(settingsRes.status, suite.StatusOk);
+    const settingsJson = await settingsRes.json();
+    assert.equal(settingsJson.sampling.composer.frequencyPenalty, suite.SettingsPatch.sampling.composer.frequencyPenalty);
+    assert.equal(settingsJson.sampling.composer.presencePenalty, suite.SettingsPatch.sampling.composer.presencePenalty);
+    assert.equal(settingsJson.sampling.composer.reasoning, suite.SettingsPatch.sampling.composer.reasoning);
+    assert.equal(settingsJson.sampling.director.frequencyPenalty, suite.SettingsPatch.sampling.director.frequencyPenalty);
+    assert.equal(settingsJson.sampling.director.presencePenalty, suite.SettingsPatch.sampling.director.presencePenalty);
+    assert.equal(settingsJson.sampling.director.reasoning, suite.SettingsPatch.sampling.director.reasoning);
+
+    const createRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ title: suite.CampaignTitle }),
+    });
+    assert.equal(createRes.status, suite.StatusCreated);
+    const createdCampaign = await createRes.json();
+    assert.deepEqual(createdCampaign.sampling, settingsJson.sampling);
+
+    const campaignUrl = `${started.url}${suite.CampaignsPath}${suite.PathSeparator}${createdCampaign.id}`;
+    const patchRes = await fetch(campaignUrl, {
+      method: suite.MethodPatch,
+      headers,
+      body: JSON.stringify(suite.CampaignPatch),
+    });
+    assert.equal(patchRes.status, suite.StatusOk);
+    const patchedCampaign = await patchRes.json();
+    assert.equal(patchedCampaign.sampling.main.frequencyPenalty, suite.CampaignPatch.sampling.main.frequencyPenalty);
+    assert.equal(patchedCampaign.sampling.main.presencePenalty, suite.CampaignPatch.sampling.main.presencePenalty);
+    assert.equal(patchedCampaign.sampling.main.reasoning, suite.CampaignPatch.sampling.main.reasoning);
+    assert.equal(patchedCampaign.sampling.scribe.frequencyPenalty, suite.CampaignPatch.sampling.scribe.frequencyPenalty);
+    assert.equal(patchedCampaign.sampling.scribe.presencePenalty, suite.CampaignPatch.sampling.scribe.presencePenalty);
+    assert.equal(patchedCampaign.sampling.scribe.reasoning, suite.CampaignPatch.sampling.scribe.reasoning);
+
+    for (const invalidPayload of suite.InvalidPayloads) {
+      const badSettings = await fetch(`${started.url}${suite.SettingsPath}`, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify(invalidPayload),
+      });
+      assert.equal(badSettings.status, suite.StatusBadRequest);
+
+      const badCampaign = await fetch(campaignUrl, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify(invalidPayload),
+      });
+      assert.equal(badCampaign.status, suite.StatusBadRequest);
+    }
+
+    assert.deepEqual(store.getSettings().sampling, settingsJson.sampling);
+    assert.deepEqual(store.getCampaign(createdCampaign.id).sampling, patchedCampaign.sampling);
   });
 });

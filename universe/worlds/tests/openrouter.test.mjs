@@ -7,6 +7,7 @@ import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
 import { RetryPolicy } from '../src/openrouter/RetryPolicy.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
+import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 
@@ -2459,6 +2460,26 @@ const SAMPLING_SUITE = Object.freeze({
   OmittedMinPValues: Object.freeze([null, undefined]),
   SentMinPValues: Object.freeze([0, 0.06]),
   MinPField: 'min_p',
+  FrequencyPenaltyField: 'frequency_penalty',
+  PresencePenaltyField: 'presence_penalty',
+  ReasoningField: 'reasoning',
+  InvalidPenaltyValues: Object.freeze([-2.01, 2.01, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '0.1', {}]),
+  InvalidReasoningTypeValues: Object.freeze([123, true, {}, []]),
+  InvalidReasoningRangeValues: Object.freeze(['turbo', 'toString', '__proto__', '']),
+  OmittedValues: Object.freeze([null, undefined]),
+  SentPenalties: Object.freeze([
+    Object.freeze({ input: -2, expected: -2 }),
+    Object.freeze({ input: -0, expected: 0 }),
+    Object.freeze({ input: 0.15, expected: 0.15 }),
+    Object.freeze({ input: 2, expected: 2 }),
+  ]),
+  ActiveReasoningEfforts: Object.freeze([
+    ReasoningEffort.None,
+    ReasoningEffort.Minimal,
+    ReasoningEffort.Low,
+    ReasoningEffort.Medium,
+    ReasoningEffort.High,
+  ]),
   ZeroCalls: 0,
   ZeroIndex: 0,
   SecondIndex: 1,
@@ -2552,6 +2573,185 @@ describe('OpenRouterClient sampling parameters', () => {
       });
       assert.equal(capturedPayloads[suite.ZeroIndex].min_p, sentMinP);
       assert.equal(capturedPayloads[suite.SecondIndex].min_p, sentMinP);
+    }
+  });
+
+  it('rejects invalid frequencyPenalty, presencePenalty, and reasoning on complete() and stream() without calling fetch', async () => {
+    const suite = SAMPLING_SUITE;
+    let fetchCalls = suite.ZeroCalls;
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      fetchImpl: async () => {
+        fetchCalls += suite.Increment;
+        return createCompletionResponse(suite.ReplyText);
+      },
+    });
+
+    for (const invalidPenalty of suite.InvalidPenaltyValues) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Composer,
+          frequencyPenalty: invalidPenalty,
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => client.stream({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Composer,
+          frequencyPenalty: invalidPenalty,
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Composer,
+          presencePenalty: invalidPenalty,
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => client.stream({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Composer,
+          presencePenalty: invalidPenalty,
+        }),
+        RangeError,
+      );
+    }
+
+    for (const badTypeReasoning of suite.InvalidReasoningTypeValues) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Director,
+          reasoning: badTypeReasoning,
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => client.stream({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Composer,
+          reasoning: badTypeReasoning,
+        }),
+        TypeError,
+      );
+    }
+
+    for (const badRangeReasoning of suite.InvalidReasoningRangeValues) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Director,
+          reasoning: badRangeReasoning,
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => client.stream({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Composer,
+          reasoning: badRangeReasoning,
+        }),
+        RangeError,
+      );
+    }
+
+    assert.equal(fetchCalls, suite.ZeroCalls);
+  });
+
+  it('sends frequency_penalty, presence_penalty, and excluded reasoning on complete() and stream() and omits null/undefined/default', async () => {
+    const suite = SAMPLING_SUITE;
+    const capturedPayloads = [];
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      fetchImpl: async (url, init) => {
+        const parsed = JSON.parse(init.body);
+        capturedPayloads.push(parsed);
+        if (parsed.stream) {
+          return new Response(createChunkedStream([suite.StreamChunk]), {
+            status: suite.StatusOk,
+            headers: suite.EventStreamHeaders,
+          });
+        }
+        return createCompletionResponse(suite.ReplyText);
+      },
+    });
+
+    for (const omittedReasoning of [...suite.OmittedValues, ReasoningEffort.Default]) {
+      capturedPayloads.length = suite.ZeroCalls;
+      await client.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Director,
+        frequencyPenalty: null,
+        presencePenalty: undefined,
+        reasoning: omittedReasoning,
+      });
+      await client.stream({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        frequencyPenalty: undefined,
+        presencePenalty: null,
+        reasoning: omittedReasoning,
+      });
+      for (const payload of capturedPayloads) {
+        assert.equal(Object.hasOwn(payload, suite.FrequencyPenaltyField), false);
+        assert.equal(Object.hasOwn(payload, suite.PresencePenaltyField), false);
+        assert.equal(Object.hasOwn(payload, suite.ReasoningField), false);
+      }
+    }
+
+    for (const penaltyEntry of suite.SentPenalties) {
+      capturedPayloads.length = suite.ZeroCalls;
+      await client.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Director,
+        frequencyPenalty: penaltyEntry.input,
+        presencePenalty: penaltyEntry.input,
+      });
+      await client.stream({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        frequencyPenalty: penaltyEntry.input,
+        presencePenalty: penaltyEntry.input,
+      });
+      for (const payload of capturedPayloads) {
+        assert.equal(Object.is(payload.frequency_penalty, penaltyEntry.expected), true);
+        assert.equal(Object.is(payload.presence_penalty, penaltyEntry.expected), true);
+      }
+    }
+
+    for (const effortValue of suite.ActiveReasoningEfforts) {
+      capturedPayloads.length = suite.ZeroCalls;
+      await client.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Director,
+        reasoning: effortValue,
+      });
+      await client.stream({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        reasoning: effortValue,
+      });
+      assert.deepEqual(capturedPayloads[suite.ZeroIndex].reasoning, { effort: effortValue, exclude: true });
+      assert.deepEqual(capturedPayloads[suite.SecondIndex].reasoning, { effort: effortValue, exclude: true });
     }
   });
 });

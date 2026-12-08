@@ -9,6 +9,7 @@ import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
+import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
@@ -212,16 +213,49 @@ const GeneratorFixture = Object.freeze({
   ContentTypeHeader: 'content-type',
   JsonMime: 'application/json',
   MinPKey: 'min_p',
-  SamplingFirst: Object.freeze({ temperature: 0, minP: 0.05 }),
-  SamplingSecond: Object.freeze({ temperature: 0.45, minP: null }),
+  FrequencyPenaltyKey: 'frequency_penalty',
+  PresencePenaltyKey: 'presence_penalty',
+  ReasoningKey: 'reasoning',
+  SamplingFirst: Object.freeze({
+    temperature: 0,
+    minP: 0.05,
+    frequencyPenalty: -0,
+    presencePenalty: 0.2,
+    reasoning: ReasoningEffort.Low,
+  }),
+  SamplingSecond: Object.freeze({
+    temperature: 0.45,
+    minP: null,
+    frequencyPenalty: null,
+    presencePenalty: null,
+    reasoning: ReasoningEffort.Default,
+  }),
   OkStatus: 200,
   PerCampaignSuite: Object.freeze({
     GlobalModel: 'gen/global-dir',
     CampaignAModel: 'gen/camp-a-dir',
     CampaignBModel: 'gen/camp-b-dir',
-    GlobalSampling: Object.freeze({ temperature: 0.3, minP: null }),
-    CampaignASampling: Object.freeze({ temperature: 0.12, minP: 0.04 }),
-    CampaignBSampling: Object.freeze({ temperature: 0.95, minP: 0.14 }),
+    GlobalSampling: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    CampaignASampling: Object.freeze({
+      temperature: 0.12,
+      minP: 0.04,
+      frequencyPenalty: 0.25,
+      presencePenalty: -0.1,
+      reasoning: ReasoningEffort.Medium,
+    }),
+    CampaignBSampling: Object.freeze({
+      temperature: 0.95,
+      minP: 0.14,
+      frequencyPenalty: null,
+      presencePenalty: 0.3,
+      reasoning: ReasoningEffort.Default,
+    }),
     CampaignATitle: 'Gen Campaign A',
     CampaignBTitle: 'Gen Campaign B',
     MockCampaignId: 'mock-gen-camp',
@@ -821,12 +855,21 @@ describe('CampaignGeneratorService', () => {
     assert.equal(calls.length, GeneratorFixture.One);
     assert.equal(calls[GeneratorFixture.Zero].payload.temperature, GeneratorFixture.Zero);
     assert.equal(calls[GeneratorFixture.Zero].payload.min_p, GeneratorFixture.SamplingFirst.minP);
+    assert.equal(Object.is(calls[GeneratorFixture.Zero].payload.frequency_penalty, GeneratorFixture.Zero), true);
+    assert.equal(calls[GeneratorFixture.Zero].payload.presence_penalty, GeneratorFixture.SamplingFirst.presencePenalty);
+    assert.deepEqual(calls[GeneratorFixture.Zero].payload.reasoning, {
+      effort: GeneratorFixture.SamplingFirst.reasoning,
+      exclude: true,
+    });
 
     store.updateSettings({ sampling: { director: GeneratorFixture.SamplingSecond } });
     await service.generateScenario({ plotIdea: GeneratorFixture.PlotIdea });
     assert.equal(calls.length, GeneratorFixture.Two);
     assert.equal(calls[GeneratorFixture.One].payload.temperature, GeneratorFixture.SamplingSecond.temperature);
     assert.equal(Object.hasOwn(calls[GeneratorFixture.One].payload, GeneratorFixture.MinPKey), false);
+    assert.equal(Object.hasOwn(calls[GeneratorFixture.One].payload, GeneratorFixture.FrequencyPenaltyKey), false);
+    assert.equal(Object.hasOwn(calls[GeneratorFixture.One].payload, GeneratorFixture.PresencePenaltyKey), false);
+    assert.equal(Object.hasOwn(calls[GeneratorFixture.One].payload, GeneratorFixture.ReasoningKey), false);
   });
 
   it('uses global director settings when campaignId is null and isolated campaign settings per campaign', async () => {
@@ -856,16 +899,31 @@ describe('CampaignGeneratorService', () => {
     await service.generateScenario({ plotIdea: GeneratorFixture.PlotIdea });
     assert.equal(calls[GeneratorFixture.Zero].payload.model, perSuite.GlobalModel);
     assert.equal(calls[GeneratorFixture.Zero].payload.temperature, perSuite.GlobalSampling.temperature);
+    assert.equal(Object.hasOwn(calls[GeneratorFixture.Zero].payload, GeneratorFixture.FrequencyPenaltyKey), false);
+    assert.equal(Object.hasOwn(calls[GeneratorFixture.Zero].payload, GeneratorFixture.PresencePenaltyKey), false);
+    assert.deepEqual(calls[GeneratorFixture.Zero].payload.reasoning, {
+      effort: perSuite.GlobalSampling.reasoning,
+      exclude: true,
+    });
 
     await service.generateGlossary({ campaignId: campA.id, scenario: perSuite.Scenario });
     assert.equal(calls[GeneratorFixture.One].payload.model, perSuite.CampaignAModel);
     assert.equal(calls[GeneratorFixture.One].payload.temperature, perSuite.CampaignASampling.temperature);
     assert.equal(calls[GeneratorFixture.One].payload.min_p, perSuite.CampaignASampling.minP);
+    assert.equal(calls[GeneratorFixture.One].payload.frequency_penalty, perSuite.CampaignASampling.frequencyPenalty);
+    assert.equal(calls[GeneratorFixture.One].payload.presence_penalty, perSuite.CampaignASampling.presencePenalty);
+    assert.deepEqual(calls[GeneratorFixture.One].payload.reasoning, {
+      effort: perSuite.CampaignASampling.reasoning,
+      exclude: true,
+    });
 
     await service.generateGlossary({ campaignId: campB.id, scenario: perSuite.Scenario });
     assert.equal(calls[perSuite.Two].payload.model, perSuite.CampaignBModel);
     assert.equal(calls[perSuite.Two].payload.temperature, perSuite.CampaignBSampling.temperature);
     assert.equal(calls[perSuite.Two].payload.min_p, perSuite.CampaignBSampling.minP);
+    assert.equal(Object.hasOwn(calls[perSuite.Two].payload, GeneratorFixture.FrequencyPenaltyKey), false);
+    assert.equal(calls[perSuite.Two].payload.presence_penalty, perSuite.CampaignBSampling.presencePenalty);
+    assert.equal(Object.hasOwn(calls[perSuite.Two].payload, GeneratorFixture.ReasoningKey), false);
 
     const mockCalls = [];
     const mockStoreWithoutGetCampaign = {

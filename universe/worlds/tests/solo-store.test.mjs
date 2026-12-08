@@ -10,6 +10,7 @@ import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
+import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -1400,11 +1401,29 @@ const SOLO_MODEL_SETTINGS_SUITE = Object.freeze({
     composer: 'solo-a/comp',
   }),
   SoloASamplingOverride: Object.freeze({
-    director: Object.freeze({ temperature: 0.25, minP: 0.04 }),
-    composer: Object.freeze({ temperature: 0.9, minP: null }),
+    director: Object.freeze({
+      temperature: 0.25,
+      minP: 0.04,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    composer: Object.freeze({
+      temperature: 0.9,
+      minP: null,
+      frequencyPenalty: 0.2,
+      presencePenalty: 0.1,
+      reasoning: ReasoningEffort.None,
+    }),
   }),
   WizardComposerModel: 'solo-wizard/comp',
-  WizardComposerSampling: Object.freeze({ temperature: 0.88, minP: 0.09 }),
+  WizardComposerSampling: Object.freeze({
+    temperature: 0.88,
+    minP: 0.09,
+    frequencyPenalty: 0.15,
+    presencePenalty: 0.15,
+    reasoning: ReasoningEffort.None,
+  }),
   BadModelPatch: Object.freeze({ unknownSlot: 'ok/model' }),
   BadSamplingPatch: Object.freeze({ director: Object.freeze({ temperature: 3 }) }),
 });

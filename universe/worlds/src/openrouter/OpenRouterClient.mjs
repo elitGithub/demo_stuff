@@ -1,13 +1,24 @@
 import { AbortError } from '../store/AbortError.mjs';
+import { ReasoningEffort } from '../store/enums/ReasoningEffort.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ReplyStatus } from './ReplyStatus.mjs';
 import { RetryPolicy } from './RetryPolicy.mjs';
 
 export class OpenRouterClient {
   static Settings = Object.freeze({
+    Zero: 0,
     MinPMin: 0,
     MinPMax: 1,
+    PenaltyMin: -2,
+    PenaltyMax: 2,
+    StringType: 'string',
+    NumberType: 'number',
+    PayloadFrequencyPenaltyKey: 'frequency_penalty',
+    PayloadPresencePenaltyKey: 'presence_penalty',
     MinPError: 'minP must be a finite number between 0 and 1.',
+    FrequencyPenaltyError: 'frequencyPenalty must be a finite number between -2 and 2.',
+    PresencePenaltyError: 'presencePenalty must be a finite number between -2 and 2.',
+    ReasoningTypeError: 'reasoning must be null or a ReasoningEffort string.',
   });
 
   #replyLog;
@@ -122,7 +133,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @returns {Promise<Readonly<{text: string, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
@@ -279,7 +290,7 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, maxTokens?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @returns {Promise<Readonly<{text: string, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
@@ -688,12 +699,13 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {boolean} isStream
-   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, max_tokens?: number, response_format?: Record<string, unknown>}}>}
+   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, promptChars: number, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, frequency_penalty?: number, presence_penalty?: number, reasoning?: {effort: string, exclude: boolean}, max_tokens?: number, response_format?: Record<string, unknown>}}>}
    * @throws {Error}
    */
   async #prepareRequest(requestOptions, isStream) {
+    const clientSettings = OpenRouterClient.Settings;
     if (requestOptions === null || typeof requestOptions !== 'object' || Array.isArray(requestOptions)) {
       throw new TypeError('Request options must be a plain object.');
     }
@@ -703,6 +715,9 @@ export class OpenRouterClient {
       messages,
       temperature,
       minP,
+      frequencyPenalty,
+      presencePenalty,
+      reasoning,
       maxTokens,
       responseFormat,
       onDelta = null,
@@ -753,13 +768,43 @@ export class OpenRouterClient {
     }
     if (minP !== undefined && minP !== null) {
       if (
-        typeof minP !== 'number' ||
+        typeof minP !== clientSettings.NumberType ||
         !Number.isFinite(minP) ||
-        minP < OpenRouterClient.Settings.MinPMin ||
-        minP > OpenRouterClient.Settings.MinPMax
+        minP < clientSettings.MinPMin ||
+        minP > clientSettings.MinPMax
       ) {
-        throw new RangeError(OpenRouterClient.Settings.MinPError);
+        throw new RangeError(clientSettings.MinPError);
       }
+    }
+    const penaltyEntries = [
+      {
+        value: frequencyPenalty,
+        payloadKey: clientSettings.PayloadFrequencyPenaltyKey,
+        errorMessage: clientSettings.FrequencyPenaltyError,
+      },
+      {
+        value: presencePenalty,
+        payloadKey: clientSettings.PayloadPresencePenaltyKey,
+        errorMessage: clientSettings.PresencePenaltyError,
+      },
+    ];
+    for (const penaltyEntry of penaltyEntries) {
+      if (penaltyEntry.value !== undefined && penaltyEntry.value !== null) {
+        if (
+          typeof penaltyEntry.value !== clientSettings.NumberType ||
+          !Number.isFinite(penaltyEntry.value) ||
+          penaltyEntry.value < clientSettings.PenaltyMin ||
+          penaltyEntry.value > clientSettings.PenaltyMax
+        ) {
+          throw new RangeError(penaltyEntry.errorMessage);
+        }
+      }
+    }
+    if (reasoning !== undefined && reasoning !== null) {
+      if (typeof reasoning !== clientSettings.StringType) {
+        throw new TypeError(clientSettings.ReasoningTypeError);
+      }
+      ReasoningEffort.label(reasoning);
     }
     if (maxTokens !== undefined && maxTokens !== null) {
       if (!Number.isInteger(maxTokens) || maxTokens <= 0) {
@@ -805,6 +850,19 @@ export class OpenRouterClient {
     }
     if (minP !== undefined && minP !== null) {
       payload.min_p = minP;
+    }
+    for (const penaltyEntry of penaltyEntries) {
+      if (penaltyEntry.value !== undefined && penaltyEntry.value !== null) {
+        payload[penaltyEntry.payloadKey] = penaltyEntry.value === clientSettings.Zero
+          ? clientSettings.Zero
+          : penaltyEntry.value;
+      }
+    }
+    if (reasoning !== undefined && reasoning !== null && reasoning !== ReasoningEffort.Default) {
+      payload.reasoning = {
+        effort: reasoning,
+        exclude: true,
+      };
     }
     if (maxTokens !== undefined && maxTokens !== null) {
       payload.max_tokens = maxTokens;

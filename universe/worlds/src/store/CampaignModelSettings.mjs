@@ -1,30 +1,107 @@
 import { CharacterCard } from './CharacterCard.mjs';
+import { ReasoningEffort } from './enums/ReasoningEffort.mjs';
 
 export class CampaignModelSettings {
+  static #SamplingFields = Object.freeze({
+    Temperature: 'temperature',
+    MinP: 'minP',
+    FrequencyPenalty: 'frequencyPenalty',
+    PresencePenalty: 'presencePenalty',
+    Reasoning: 'reasoning',
+  });
+
+  static #SamplingBounds = Object.freeze({
+    MinTemperature: 0,
+    MaxTemperature: 2,
+    MinPMin: 0,
+    MinPMax: 1,
+    MinPenalty: -2,
+    MaxPenalty: 2,
+  });
+
   static Settings = Object.freeze({
     ModelsKey: 'models',
     SamplingKey: 'sampling',
     Slots: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']),
     SlotSet: Object.freeze(new Set(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound'])),
-    SamplingFields: Object.freeze({
-      Temperature: 'temperature',
-      MinP: 'minP',
+    SamplingFields: CampaignModelSettings.#SamplingFields,
+    SamplingFieldKeys: Object.freeze([
+      CampaignModelSettings.#SamplingFields.Temperature,
+      CampaignModelSettings.#SamplingFields.MinP,
+      CampaignModelSettings.#SamplingFields.FrequencyPenalty,
+      CampaignModelSettings.#SamplingFields.PresencePenalty,
+      CampaignModelSettings.#SamplingFields.Reasoning,
+    ]),
+    SamplingFieldSet: Object.freeze(new Set([
+      CampaignModelSettings.#SamplingFields.Temperature,
+      CampaignModelSettings.#SamplingFields.MinP,
+      CampaignModelSettings.#SamplingFields.FrequencyPenalty,
+      CampaignModelSettings.#SamplingFields.PresencePenalty,
+      CampaignModelSettings.#SamplingFields.Reasoning,
+    ])),
+    SamplingBounds: CampaignModelSettings.#SamplingBounds,
+    NumericFieldBounds: Object.freeze({
+      [CampaignModelSettings.#SamplingFields.Temperature]: Object.freeze([
+        CampaignModelSettings.#SamplingBounds.MinTemperature,
+        CampaignModelSettings.#SamplingBounds.MaxTemperature,
+      ]),
+      [CampaignModelSettings.#SamplingFields.MinP]: Object.freeze([
+        CampaignModelSettings.#SamplingBounds.MinPMin,
+        CampaignModelSettings.#SamplingBounds.MinPMax,
+      ]),
+      [CampaignModelSettings.#SamplingFields.FrequencyPenalty]: Object.freeze([
+        CampaignModelSettings.#SamplingBounds.MinPenalty,
+        CampaignModelSettings.#SamplingBounds.MaxPenalty,
+      ]),
+      [CampaignModelSettings.#SamplingFields.PresencePenalty]: Object.freeze([
+        CampaignModelSettings.#SamplingBounds.MinPenalty,
+        CampaignModelSettings.#SamplingBounds.MaxPenalty,
+      ]),
     }),
-    SamplingFieldKeys: Object.freeze(['temperature', 'minP']),
-    SamplingFieldSet: Object.freeze(new Set(['temperature', 'minP'])),
-    SamplingBounds: Object.freeze({
-      MinTemperature: 0,
-      MaxTemperature: 2,
-      MinPMin: 0,
-      MinPMax: 1,
-    }),
+    ReasoningSet: Object.freeze(new Set(ReasoningEffort.AllValues)),
     DefaultSampling: Object.freeze({
-      director: Object.freeze({ temperature: 0.3, minP: null }),
-      composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-      main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-      recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-      scribe: Object.freeze({ temperature: 0.2, minP: null }),
-      brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+      director: Object.freeze({
+        temperature: 0.3,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      composer: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.None,
+      }),
+      main: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.None,
+      }),
+      recurring: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.None,
+      }),
+      scribe: Object.freeze({
+        temperature: 0.2,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      brainRound: Object.freeze({
+        temperature: 0.3,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
     }),
     EmptyText: '',
     Zero: 0,
@@ -88,6 +165,13 @@ export class CampaignModelSettings {
       samplingRange(fieldPath, minValue, maxValue) {
         return `${fieldPath} must be null or a finite number between ${minValue} and ${maxValue}.`;
       },
+      /**
+       * @param {string} fieldPath
+       * @returns {string}
+       */
+      reasoningType(fieldPath) {
+        return `${fieldPath} must be a string.`;
+      },
     }),
   });
 
@@ -107,7 +191,7 @@ export class CampaignModelSettings {
   }
 
   /**
-   * @returns {{director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}}
+   * @returns {{director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}}
    */
   static defaultSampling() {
     const settings = CampaignModelSettings.Settings;
@@ -157,12 +241,11 @@ export class CampaignModelSettings {
 
   /**
    * @param {unknown} rawValue
-   * @param {Record<string, {temperature: number | null, minP: number | null}> | null} [fallbackSampling]
-   * @returns {{director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}}
+   * @param {Record<string, {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string}> | null} [fallbackSampling]
+   * @returns {{director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}}
    */
   static normalizeSampling(rawValue, fallbackSampling = null) {
     const settings = CampaignModelSettings.Settings;
-    const bounds = settings.SamplingBounds;
     const fields = settings.SamplingFields;
     const baseSampling = fallbackSampling !== null && CharacterCard.isPlainObject(fallbackSampling)
       ? fallbackSampling
@@ -179,27 +262,16 @@ export class CampaignModelSettings {
         if (candidateSlot === null) {
           continue;
         }
-        if (
-          CampaignModelSettings.isValidSamplingValue(
-            candidateSlot[fields.Temperature],
-            bounds.MinTemperature,
-            bounds.MaxTemperature,
-          )
-        ) {
-          normalized[slotKey].temperature = candidateSlot[fields.Temperature] === settings.Zero
-            ? settings.Zero
-            : candidateSlot[fields.Temperature];
+        for (const [fieldKey, [minValue, maxValue]] of Object.entries(settings.NumericFieldBounds)) {
+          if (CampaignModelSettings.isValidSamplingValue(candidateSlot[fieldKey], minValue, maxValue)) {
+            normalized[slotKey][fieldKey] = candidateSlot[fieldKey] === settings.Zero
+              ? settings.Zero
+              : candidateSlot[fieldKey];
+          }
         }
-        if (
-          CampaignModelSettings.isValidSamplingValue(
-            candidateSlot[fields.MinP],
-            bounds.MinPMin,
-            bounds.MinPMax,
-          )
-        ) {
-          normalized[slotKey].minP = candidateSlot[fields.MinP] === settings.Zero
-            ? settings.Zero
-            : candidateSlot[fields.MinP];
+        const candidateReasoning = candidateSlot[fields.Reasoning];
+        if (typeof candidateReasoning === settings.TypeNames.String && settings.ReasoningSet.has(candidateReasoning)) {
+          normalized[slotKey][fields.Reasoning] = candidateReasoning;
         }
       }
     }
@@ -240,14 +312,13 @@ export class CampaignModelSettings {
   }
 
   /**
-   * @param {Record<string, {temperature: number | null, minP: number | null}>} currentSampling
+   * @param {Record<string, {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string}>} currentSampling
    * @param {unknown} patchValue
-   * @returns {{sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, changed: boolean}}
+   * @returns {{sampling: {director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}, changed: boolean}}
    * @throws {TypeError | RangeError}
    */
   static mergeSamplingPatch(currentSampling, patchValue) {
     const settings = CampaignModelSettings.Settings;
-    const bounds = settings.SamplingBounds;
     const messages = settings.Messages;
     CampaignModelSettings.#assertPlainObject(patchValue, settings.SamplingKey, settings.SlotSet);
     const nextSampling = CampaignModelSettings.normalizeSampling(currentSampling);
@@ -265,10 +336,17 @@ export class CampaignModelSettings {
         if (fieldValue === undefined) {
           continue;
         }
-        const isTemperature = fieldKey === settings.SamplingFields.Temperature;
-        const minValue = isTemperature ? bounds.MinTemperature : bounds.MinPMin;
-        const maxValue = isTemperature ? bounds.MaxTemperature : bounds.MinPMax;
         const fieldPath = `${settings.SamplingKey}${settings.Dot}${slotName}${settings.Dot}${fieldKey}`;
+        if (fieldKey === settings.SamplingFields.Reasoning) {
+          if (typeof fieldValue !== settings.TypeNames.String) {
+            throw new TypeError(messages.reasoningType(fieldPath));
+          }
+          ReasoningEffort.label(fieldValue);
+          nextSampling[slotName][fieldKey] = fieldValue;
+          changed = true;
+          continue;
+        }
+        const [minValue, maxValue] = settings.NumericFieldBounds[fieldKey];
         if (fieldValue !== null) {
           if (typeof fieldValue !== settings.TypeNames.Number) {
             throw new TypeError(messages.samplingType(fieldPath));
@@ -287,8 +365,8 @@ export class CampaignModelSettings {
   /**
    * @param {object} store
    * @param {string | null | undefined} campaignId
-   * @param {{models?: Record<string, string>, sampling?: Record<string, {temperature: number | null, minP: number | null}>} | null} [globalSettings]
-   * @returns {{models: Record<string, string>, sampling: Record<string, {temperature: number | null, minP: number | null}>}}
+   * @param {{models?: Record<string, string>, sampling?: Record<string, {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string}>} | null} [globalSettings]
+   * @returns {{models: Record<string, string>, sampling: Record<string, {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}}
    */
   static resolveForCampaign(store, campaignId, globalSettings = null) {
     const settings = CampaignModelSettings.Settings;

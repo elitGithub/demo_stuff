@@ -159,7 +159,7 @@ export class BrainRoundService {
 
   /**
    * @param {{campaignId: string, characterIds?: readonly string[] | null}} options
-   * @returns {Readonly<{model: string, scribeModel: string, maxTurns: number, replyReserve: number, roundSampling: Readonly<{temperature: number | null, minP: number | null}>, summarySampling: Readonly<{temperature: number | null, minP: number | null}>, toSeq: number, characters: readonly Readonly<{characterId: string, name: string, fromSeq: number, firstRound: boolean, newTurns: number, draft: boolean}>[], needsScribe: boolean}>}
+   * @returns {Readonly<{model: string, scribeModel: string, maxTurns: number, replyReserve: number, roundSampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>, summarySampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>, toSeq: number, characters: readonly Readonly<{characterId: string, name: string, fromSeq: number, firstRound: boolean, newTurns: number, draft: boolean}>[], needsScribe: boolean}>}
    * @throws {Error}
    */
   plan({ campaignId, characterIds = null }) {
@@ -214,10 +214,16 @@ export class BrainRoundService {
       roundSampling: Object.freeze({
         temperature: roundSampling.temperature,
         minP: roundSampling.minP,
+        frequencyPenalty: roundSampling.frequencyPenalty,
+        presencePenalty: roundSampling.presencePenalty,
+        reasoning: roundSampling.reasoning,
       }),
       summarySampling: Object.freeze({
         temperature: summarySampling.temperature,
         minP: summarySampling.minP,
+        frequencyPenalty: summarySampling.frequencyPenalty,
+        presencePenalty: summarySampling.presencePenalty,
+        reasoning: summarySampling.reasoning,
       }),
       toSeq: newest.length === settings.Count.None ? settings.EmptySeq : newest[settings.Index.First].seq,
       characters: Object.freeze(chosen.map((item) => Object.freeze({
@@ -530,6 +536,9 @@ export class BrainRoundService {
             messages: [...request.messages],
             temperature: planned.roundSampling.temperature,
             minP: planned.roundSampling.minP,
+            frequencyPenalty: planned.roundSampling.frequencyPenalty,
+            presencePenalty: planned.roundSampling.presencePenalty,
+            reasoning: planned.roundSampling.reasoning,
             maxTokens: planned.replyReserve,
             stage: SpendStage.Mind,
             campaignId,
@@ -687,7 +696,7 @@ export class BrainRoundService {
   }
 
   /**
-   * @param {{planned: {scribeModel: string, replyReserve: number, summarySampling: Readonly<{temperature: number | null, minP: number | null}>}, campaignId: string, name: string, turns: readonly object[], signal: AbortSignal | null}} options
+   * @param {{planned: {scribeModel: string, replyReserve: number, summarySampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}, campaignId: string, name: string, turns: readonly object[], signal: AbortSignal | null}} options
    * @returns {Promise<{lines: readonly string[], spendId: string | null}>}
    * @throws {Error}
    */
@@ -697,6 +706,9 @@ export class BrainRoundService {
       messages: [...this.#summaryMessages(name, turns)],
       temperature: planned.summarySampling.temperature,
       minP: planned.summarySampling.minP,
+      frequencyPenalty: planned.summarySampling.frequencyPenalty,
+      presencePenalty: planned.summarySampling.presencePenalty,
+      reasoning: planned.summarySampling.reasoning,
       maxTokens: planned.replyReserve,
       stage: SpendStage.Scribe,
       campaignId,

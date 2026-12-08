@@ -5,6 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { AbortError } from '../src/store/AbortError.mjs';
+import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../src/store/CardEntryRules.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
@@ -8521,12 +8522,48 @@ describe('SqliteStore brain rounds: changed turns', () => {
 
 const SAMPLING_STORE_SUITE = Object.freeze({
   Defaults: Object.freeze({
-    director: Object.freeze({ temperature: 0.3, minP: null }),
-    composer: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-    main: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-    recurring: Object.freeze({ temperature: 0.7, minP: 0.06 }),
-    scribe: Object.freeze({ temperature: 0.2, minP: null }),
-    brainRound: Object.freeze({ temperature: 0.3, minP: null }),
+    director: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    composer: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.None,
+    }),
+    main: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.None,
+    }),
+    recurring: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.None,
+    }),
+    scribe: Object.freeze({
+      temperature: 0.2,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    brainRound: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
   }),
   SamplingKey: 'sampling',
   UpdatedComposerTemp: 0.85,
@@ -8667,19 +8704,61 @@ const CAMPAIGN_MODEL_SETTINGS_SUITE = Object.freeze({
     brainRound: 'global/brain-1',
   }),
   InitialGlobalSampling: Object.freeze({
-    director: Object.freeze({ temperature: 0.4, minP: 0.05 }),
-    composer: Object.freeze({ temperature: 0.8, minP: 0.08 }),
-    main: Object.freeze({ temperature: 0.75, minP: 0.07 }),
-    recurring: Object.freeze({ temperature: 0.72, minP: 0.06 }),
-    scribe: Object.freeze({ temperature: 0.15, minP: null }),
-    brainRound: Object.freeze({ temperature: 0.25, minP: 0.02 }),
+    director: Object.freeze({
+      temperature: 0.4,
+      minP: 0.05,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    composer: Object.freeze({
+      temperature: 0.8,
+      minP: 0.08,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.None,
+    }),
+    main: Object.freeze({
+      temperature: 0.75,
+      minP: 0.07,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.None,
+    }),
+    recurring: Object.freeze({
+      temperature: 0.72,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.None,
+    }),
+    scribe: Object.freeze({
+      temperature: 0.15,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    brainRound: Object.freeze({
+      temperature: 0.25,
+      minP: 0.02,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
   }),
   NextGlobalModels: Object.freeze({
     director: 'global/dir-2',
     composer: 'global/comp-2',
   }),
   NextGlobalSampling: Object.freeze({
-    director: Object.freeze({ temperature: 0.55, minP: null }),
+    director: Object.freeze({
+      temperature: 0.55,
+      minP: null,
+      frequencyPenalty: 0.2,
+      presencePenalty: -0.1,
+      reasoning: ReasoningEffort.Low,
+    }),
   }),
   CampaignAModelPatch: Object.freeze({
     director: 'camp-a/dir',
@@ -8687,12 +8766,30 @@ const CAMPAIGN_MODEL_SETTINGS_SUITE = Object.freeze({
   }),
   CampaignAModelTrimmedScribe: 'camp-a/scribe',
   CampaignASamplingPatch: Object.freeze({
-    director: Object.freeze({ temperature: 0, minP: 0.12 }),
-    composer: Object.freeze({ temperature: 1.1, minP: null }),
+    director: Object.freeze({
+      temperature: 0,
+      minP: 0.12,
+      frequencyPenalty: 0.1,
+      presencePenalty: 0.2,
+      reasoning: ReasoningEffort.Medium,
+    }),
+    composer: Object.freeze({
+      temperature: 1.1,
+      minP: null,
+      frequencyPenalty: 0,
+      presencePenalty: 0.3,
+      reasoning: ReasoningEffort.Default,
+    }),
   }),
   CampaignACreatedDirector: 'created-a/dir',
   WizardDirector: 'wizard/dir',
-  WizardSamplingDirector: Object.freeze({ temperature: 0.1, minP: 0.03 }),
+  WizardSamplingDirector: Object.freeze({
+    temperature: 0.1,
+    minP: 0.03,
+    frequencyPenalty: -0.25,
+    presencePenalty: 0.4,
+    reasoning: ReasoningEffort.High,
+  }),
   ZeroValue: 0,
   OneValue: 1,
   LastBulkIndex: 54,
@@ -9354,6 +9451,189 @@ describe(WAVE_4_PROSE_STORE_SUITE.SuiteName, () => {
       assert.equal(persistedAfterErrors.prosePov, ProsePov.ThirdPerson);
       assert.equal(persistedAfterErrors.proseTense, ProseTense.Past);
       assert.equal(persistedAfterErrors.proseSample, suite.UpdatedProseSample);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const WAVE_4_SAMPLING_STORE_SUITE = Object.freeze({
+  SuiteName: 'Wave 4 per-slot frequencyPenalty, presencePenalty, and reasoning normalization and validation',
+  TestLegacy: 'preserves legacy temperature and minP while inheriting Wave 4 defaults across normalizeSampling and SQLite reads',
+  TestBoundsAndErrors: 'normalizes -0 to 0, accepts boundary penalties and all ReasoningEffort values, and rejects invalid penalties and reasoning without bumping local_change_seq',
+  MemoryDb: ':memory:',
+  TempPrefix: 'worlds-store-w4-sampling-',
+  DbName: 'legacy-sampling.sqlite',
+  SamplingKey: 'sampling',
+  UpdateCampaignSamplingSql: 'UPDATE campaigns SET sampling_json = ? WHERE id = ?',
+  CampaignTitle: 'Legacy Sampling Campaign',
+  LegacyTemperature: 0.9,
+  LegacyMinP: 0.1,
+  LegacyDirectorTemperature: 0.45,
+  LegacyDirectorMinP: 0.04,
+  NegativeZero: -0,
+  PositiveZero: 0,
+  BoundaryLow: -2,
+  BoundaryHigh: 2,
+  DefaultProsePenalty: 0.15,
+  InvalidPenaltyTypePatches: Object.freeze([
+    Object.freeze({ composer: Object.freeze({ frequencyPenalty: '0.1' }) }),
+    Object.freeze({ composer: Object.freeze({ frequencyPenalty: {} }) }),
+    Object.freeze({ composer: Object.freeze({ presencePenalty: true }) }),
+    Object.freeze({ composer: Object.freeze({ presencePenalty: [] }) }),
+    Object.freeze({ director: Object.freeze({ reasoning: null }) }),
+    Object.freeze({ director: Object.freeze({ reasoning: 123 }) }),
+    Object.freeze({ director: Object.freeze({ reasoning: {} }) }),
+    Object.freeze({ director: Object.freeze({ reasoning: true }) }),
+  ]),
+  InvalidPenaltyRangePatches: Object.freeze([
+    Object.freeze({ composer: Object.freeze({ frequencyPenalty: -2.01 }) }),
+    Object.freeze({ composer: Object.freeze({ frequencyPenalty: 2.01 }) }),
+    Object.freeze({ composer: Object.freeze({ frequencyPenalty: Number.NaN }) }),
+    Object.freeze({ composer: Object.freeze({ frequencyPenalty: Number.POSITIVE_INFINITY }) }),
+    Object.freeze({ composer: Object.freeze({ presencePenalty: -2.01 }) }),
+    Object.freeze({ composer: Object.freeze({ presencePenalty: 2.01 }) }),
+    Object.freeze({ composer: Object.freeze({ presencePenalty: Number.NEGATIVE_INFINITY }) }),
+    Object.freeze({ director: Object.freeze({ reasoning: 'turbo' }) }),
+    Object.freeze({ director: Object.freeze({ reasoning: 'toString' }) }),
+    Object.freeze({ director: Object.freeze({ reasoning: '__proto__' }) }),
+    Object.freeze({ director: Object.freeze({ reasoning: '' }) }),
+  ]),
+});
+
+describe(WAVE_4_SAMPLING_STORE_SUITE.SuiteName, () => {
+  it(WAVE_4_SAMPLING_STORE_SUITE.TestLegacy, () => {
+    const suite = WAVE_4_SAMPLING_STORE_SUITE;
+    const legacyBlob = {
+      composer: { temperature: suite.LegacyTemperature, minP: suite.LegacyMinP },
+      main: { temperature: suite.LegacyTemperature, minP: suite.LegacyMinP },
+      recurring: { temperature: suite.LegacyTemperature, minP: suite.LegacyMinP },
+      director: { temperature: suite.LegacyDirectorTemperature, minP: suite.LegacyDirectorMinP },
+      scribe: { temperature: suite.LegacyDirectorTemperature, minP: null },
+      brainRound: { temperature: suite.LegacyDirectorTemperature, minP: null },
+    };
+
+    const normalizedDirect = CampaignModelSettings.normalizeSampling(legacyBlob);
+    assert.deepEqual(normalizedDirect.composer, {
+      temperature: suite.LegacyTemperature,
+      minP: suite.LegacyMinP,
+      frequencyPenalty: suite.DefaultProsePenalty,
+      presencePenalty: suite.DefaultProsePenalty,
+      reasoning: ReasoningEffort.None,
+    });
+    assert.deepEqual(normalizedDirect.main, {
+      temperature: suite.LegacyTemperature,
+      minP: suite.LegacyMinP,
+      frequencyPenalty: suite.DefaultProsePenalty,
+      presencePenalty: suite.DefaultProsePenalty,
+      reasoning: ReasoningEffort.None,
+    });
+    assert.deepEqual(normalizedDirect.recurring, {
+      temperature: suite.LegacyTemperature,
+      minP: suite.LegacyMinP,
+      frequencyPenalty: suite.DefaultProsePenalty,
+      presencePenalty: suite.DefaultProsePenalty,
+      reasoning: ReasoningEffort.None,
+    });
+    assert.deepEqual(normalizedDirect.director, {
+      temperature: suite.LegacyDirectorTemperature,
+      minP: suite.LegacyDirectorMinP,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    });
+    assert.deepEqual(normalizedDirect.scribe, {
+      temperature: suite.LegacyDirectorTemperature,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    });
+    assert.deepEqual(normalizedDirect.brainRound, {
+      temperature: suite.LegacyDirectorTemperature,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    });
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    const seedStore = new SqliteStore(dbPath);
+    let campaignId;
+    try {
+      campaignId = seedStore.createCampaign({ title: suite.CampaignTitle }).id;
+    } finally {
+      seedStore.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.prepare(BrainSettings.InsertSettingSql).run(suite.SamplingKey, JSON.stringify(legacyBlob));
+      rawDb.prepare(suite.UpdateCampaignSamplingSql).run(JSON.stringify(legacyBlob), campaignId);
+    } finally {
+      rawDb.close();
+    }
+
+    const reopened = new SqliteStore(dbPath);
+    try {
+      const globalLoaded = reopened.getSettings();
+      assert.deepEqual(globalLoaded.sampling, normalizedDirect);
+      const campaignLoaded = reopened.getCampaign(campaignId);
+      assert.deepEqual(campaignLoaded.sampling, normalizedDirect);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it(WAVE_4_SAMPLING_STORE_SUITE.TestBoundsAndErrors, () => {
+    const suite = WAVE_4_SAMPLING_STORE_SUITE;
+    const negZeroNormalized = CampaignModelSettings.normalizeSampling({
+      composer: { frequencyPenalty: suite.NegativeZero, presencePenalty: suite.NegativeZero },
+    });
+    assert.equal(Object.is(negZeroNormalized.composer.frequencyPenalty, suite.PositiveZero), true);
+    assert.equal(Object.is(negZeroNormalized.composer.presencePenalty, suite.PositiveZero), true);
+
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const camp = store.createCampaign({ title: suite.CampaignTitle });
+      const mergedNegZero = store.updateCampaign(camp.id, {
+        sampling: {
+          composer: { frequencyPenalty: suite.NegativeZero, presencePenalty: suite.NegativeZero },
+        },
+      });
+      assert.equal(Object.is(mergedNegZero.sampling.composer.frequencyPenalty, suite.PositiveZero), true);
+      assert.equal(Object.is(mergedNegZero.sampling.composer.presencePenalty, suite.PositiveZero), true);
+
+      const boundaryUpdated = store.updateSettings({
+        sampling: {
+          composer: { frequencyPenalty: suite.BoundaryLow, presencePenalty: suite.BoundaryHigh },
+          director: { frequencyPenalty: null, presencePenalty: suite.BoundaryLow },
+        },
+      });
+      assert.equal(boundaryUpdated.sampling.composer.frequencyPenalty, suite.BoundaryLow);
+      assert.equal(boundaryUpdated.sampling.composer.presencePenalty, suite.BoundaryHigh);
+      assert.equal(boundaryUpdated.sampling.director.frequencyPenalty, null);
+      assert.equal(boundaryUpdated.sampling.director.presencePenalty, suite.BoundaryLow);
+
+      for (const reasoningValue of ReasoningEffort.AllValues) {
+        const updatedReasoning = store.updateCampaign(camp.id, {
+          sampling: { director: { reasoning: reasoningValue } },
+        });
+        assert.equal(updatedReasoning.sampling.director.reasoning, reasoningValue);
+      }
+
+      const seqBefore = store.getLocalChangeSeq();
+      for (const badTypePatch of suite.InvalidPenaltyTypePatches) {
+        assert.throws(() => store.updateSettings({ sampling: badTypePatch }), TypeError);
+        assert.throws(() => store.updateCampaign(camp.id, { sampling: badTypePatch }), TypeError);
+      }
+      for (const badRangePatch of suite.InvalidPenaltyRangePatches) {
+        assert.throws(() => store.updateSettings({ sampling: badRangePatch }), RangeError);
+        assert.throws(() => store.updateCampaign(camp.id, { sampling: badRangePatch }), RangeError);
+      }
+      assert.equal(store.getLocalChangeSeq(), seqBefore);
     } finally {
       store.close();
     }

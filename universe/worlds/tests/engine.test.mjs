@@ -57,6 +57,7 @@ import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
+import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { RuleStage } from '../src/store/enums/RuleStage.mjs';
@@ -19442,6 +19443,9 @@ describe('TurnEngine per-slot sampling forwarding', () => {
     ColletteThoughts: 'Lighten the mood.',
     ColletteReply: '"And the stew pot is still intact," *Collette calls out.*',
     MinPKey: 'min_p',
+    FrequencyPenaltyKey: 'frequency_penalty',
+    PresencePenaltyKey: 'presence_penalty',
+    ReasoningKey: 'reasoning',
     CallCount: 4,
     DirectorIndex: 0,
     ComposerIndex: 1,
@@ -19450,21 +19454,69 @@ describe('TurnEngine per-slot sampling forwarding', () => {
     ZeroValue: 0,
     EmptyRandomRolls: Object.freeze([]),
     FirstCase: Object.freeze({
-      director: Object.freeze({ temperature: 0, minP: null }),
-      composer: Object.freeze({ temperature: 0.85, minP: 0 }),
-      main: Object.freeze({ temperature: 0.65, minP: 0.12 }),
-      recurring: Object.freeze({ temperature: 1.15, minP: 0.04 }),
+      director: Object.freeze({
+        temperature: 0,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      composer: Object.freeze({
+        temperature: 0.85,
+        minP: 0,
+        frequencyPenalty: -0,
+        presencePenalty: 0.25,
+        reasoning: ReasoningEffort.None,
+      }),
+      main: Object.freeze({
+        temperature: 0.65,
+        minP: 0.12,
+        frequencyPenalty: 0.3,
+        presencePenalty: -0.2,
+        reasoning: ReasoningEffort.Low,
+      }),
+      recurring: Object.freeze({
+        temperature: 1.15,
+        minP: 0.04,
+        frequencyPenalty: -0.15,
+        presencePenalty: 0.4,
+        reasoning: ReasoningEffort.Medium,
+      }),
     }),
     SecondCase: Object.freeze({
-      director: Object.freeze({ temperature: 0.4, minP: 0.08 }),
-      composer: Object.freeze({ temperature: 0, minP: null }),
-      main: Object.freeze({ temperature: 0, minP: null }),
-      recurring: Object.freeze({ temperature: 0.9, minP: 0.15 }),
+      director: Object.freeze({
+        temperature: 0.4,
+        minP: 0.08,
+        frequencyPenalty: 0.1,
+        presencePenalty: 0.05,
+        reasoning: ReasoningEffort.Default,
+      }),
+      composer: Object.freeze({
+        temperature: 0,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Default,
+      }),
+      main: Object.freeze({
+        temperature: 0,
+        minP: null,
+        frequencyPenalty: 0.2,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Default,
+      }),
+      recurring: Object.freeze({
+        temperature: 0.9,
+        minP: 0.15,
+        frequencyPenalty: null,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.High,
+      }),
     }),
   });
 
   /**
-   * @param {Readonly<{director: Readonly<{temperature: number | null, minP: number | null}>, composer: Readonly<{temperature: number | null, minP: number | null}>, main: Readonly<{temperature: number | null, minP: number | null}>, recurring: Readonly<{temperature: number | null, minP: number | null}>}>} samplingConfig
+   * @param {Readonly<{director: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>, composer: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>, main: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>, recurring: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}>} samplingConfig
    * @returns {Promise<readonly {payload: object}[]>}
    * @throws {Error}
    */
@@ -19514,23 +19566,62 @@ describe('TurnEngine per-slot sampling forwarding', () => {
     assert.equal(firstCalls.length, suite.CallCount);
     assert.equal(firstCalls[suite.DirectorIndex].payload.temperature, suite.ZeroValue);
     assert.equal(Object.hasOwn(firstCalls[suite.DirectorIndex].payload, suite.MinPKey), false);
+    assert.equal(Object.hasOwn(firstCalls[suite.DirectorIndex].payload, suite.FrequencyPenaltyKey), false);
+    assert.equal(Object.hasOwn(firstCalls[suite.DirectorIndex].payload, suite.PresencePenaltyKey), false);
+    assert.deepEqual(firstCalls[suite.DirectorIndex].payload.reasoning, {
+      effort: suite.FirstCase.director.reasoning,
+      exclude: true,
+    });
     assert.equal(firstCalls[suite.ComposerIndex].payload.temperature, suite.FirstCase.composer.temperature);
     assert.equal(firstCalls[suite.ComposerIndex].payload.min_p, suite.ZeroValue);
+    assert.equal(Object.is(firstCalls[suite.ComposerIndex].payload.frequency_penalty, suite.ZeroValue), true);
+    assert.equal(firstCalls[suite.ComposerIndex].payload.presence_penalty, suite.FirstCase.composer.presencePenalty);
+    assert.deepEqual(firstCalls[suite.ComposerIndex].payload.reasoning, {
+      effort: suite.FirstCase.composer.reasoning,
+      exclude: true,
+    });
     assert.equal(firstCalls[suite.MainIndex].payload.temperature, suite.FirstCase.main.temperature);
     assert.equal(firstCalls[suite.MainIndex].payload.min_p, suite.FirstCase.main.minP);
+    assert.equal(firstCalls[suite.MainIndex].payload.frequency_penalty, suite.FirstCase.main.frequencyPenalty);
+    assert.equal(firstCalls[suite.MainIndex].payload.presence_penalty, suite.FirstCase.main.presencePenalty);
+    assert.deepEqual(firstCalls[suite.MainIndex].payload.reasoning, {
+      effort: suite.FirstCase.main.reasoning,
+      exclude: true,
+    });
     assert.equal(firstCalls[suite.RecurringIndex].payload.temperature, suite.FirstCase.recurring.temperature);
     assert.equal(firstCalls[suite.RecurringIndex].payload.min_p, suite.FirstCase.recurring.minP);
+    assert.equal(firstCalls[suite.RecurringIndex].payload.frequency_penalty, suite.FirstCase.recurring.frequencyPenalty);
+    assert.equal(firstCalls[suite.RecurringIndex].payload.presence_penalty, suite.FirstCase.recurring.presencePenalty);
+    assert.deepEqual(firstCalls[suite.RecurringIndex].payload.reasoning, {
+      effort: suite.FirstCase.recurring.reasoning,
+      exclude: true,
+    });
 
     const secondCalls = await runEnsembleSamplingTurn(suite.SecondCase);
     assert.equal(secondCalls.length, suite.CallCount);
     assert.equal(secondCalls[suite.DirectorIndex].payload.temperature, suite.SecondCase.director.temperature);
     assert.equal(secondCalls[suite.DirectorIndex].payload.min_p, suite.SecondCase.director.minP);
+    assert.equal(secondCalls[suite.DirectorIndex].payload.frequency_penalty, suite.SecondCase.director.frequencyPenalty);
+    assert.equal(secondCalls[suite.DirectorIndex].payload.presence_penalty, suite.SecondCase.director.presencePenalty);
+    assert.equal(Object.hasOwn(secondCalls[suite.DirectorIndex].payload, suite.ReasoningKey), false);
     assert.equal(secondCalls[suite.ComposerIndex].payload.temperature, suite.ZeroValue);
     assert.equal(Object.hasOwn(secondCalls[suite.ComposerIndex].payload, suite.MinPKey), false);
+    assert.equal(Object.hasOwn(secondCalls[suite.ComposerIndex].payload, suite.FrequencyPenaltyKey), false);
+    assert.equal(Object.hasOwn(secondCalls[suite.ComposerIndex].payload, suite.PresencePenaltyKey), false);
+    assert.equal(Object.hasOwn(secondCalls[suite.ComposerIndex].payload, suite.ReasoningKey), false);
     assert.equal(secondCalls[suite.MainIndex].payload.temperature, suite.ZeroValue);
     assert.equal(Object.hasOwn(secondCalls[suite.MainIndex].payload, suite.MinPKey), false);
+    assert.equal(secondCalls[suite.MainIndex].payload.frequency_penalty, suite.SecondCase.main.frequencyPenalty);
+    assert.equal(Object.hasOwn(secondCalls[suite.MainIndex].payload, suite.PresencePenaltyKey), false);
+    assert.equal(Object.hasOwn(secondCalls[suite.MainIndex].payload, suite.ReasoningKey), false);
     assert.equal(secondCalls[suite.RecurringIndex].payload.temperature, suite.SecondCase.recurring.temperature);
     assert.equal(secondCalls[suite.RecurringIndex].payload.min_p, suite.SecondCase.recurring.minP);
+    assert.equal(Object.hasOwn(secondCalls[suite.RecurringIndex].payload, suite.FrequencyPenaltyKey), false);
+    assert.equal(secondCalls[suite.RecurringIndex].payload.presence_penalty, suite.SecondCase.recurring.presencePenalty);
+    assert.deepEqual(secondCalls[suite.RecurringIndex].payload.reasoning, {
+      effort: suite.SecondCase.recurring.reasoning,
+      exclude: true,
+    });
   });
 });
 

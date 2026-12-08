@@ -2422,7 +2422,15 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
 
       assert.equal(calls.length, 2);
       assert.equal(calls[0].payload.messages[1].content.includes(Fixture.PlayerSectionMarker), false);
-      assert.equal(calls[1].payload.messages.every((message) => !message.content.includes(Fixture.PlayerTagOpen)), true);
+      assert.equal(
+        calls[1].payload.messages.every((message) => {
+          return (
+            TagReader.read(message.content, Narrator.Settings.Tag.Player).length === 0 &&
+            !message.content.includes(`${Fixture.PlayerTagOpen}${Fixture.LineSeparator}`)
+          );
+        }),
+        true,
+      );
       assert.equal(result.userTurn.beats[0].speakerType, SpeakerType.Narrator);
       assert.equal(result.userTurn.beats[0].characterId, null);
       assert.equal(result.assistantTurn.beats[0].text, Fixture.NarrationZeroChars);
@@ -5233,6 +5241,185 @@ describe('Solo Narrator history wrapping and Director place-native guard', () =>
       assert.equal(assistantHistory.content.includes(suite.NestedNarration), false);
       assert.equal(assistantHistory.content.includes(`<${Narrator.Settings.Tag.Narration}>`), false);
       assert.equal(assistantHistory.content.includes(`</${Narrator.Settings.Tag.Narration}>`), false);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+});
+
+describe('RP #4 Task 2: Solo secret isolation and player summary split', () => {
+  const SOLO_SECRET_SUITE = Object.freeze({
+    PlayerName: 'Rowan',
+    AliasOne: 'Ash',
+    AliasTwo: 'The Courier',
+    Age: '29',
+    Hair: 'Dark copper',
+    Eyes: 'Hazel',
+    Height: '5 ft 10 in',
+    Body: 'Lean',
+    Face: 'Weathered',
+    Features: 'Burn scar across left knuckles.',
+    Personality: 'Guarded and patient.',
+    Traits: 'Counts exits before sitting.',
+    Scenario: 'Smuggles dispatches across the northern pass.',
+    CharacterNote: 'Keeps a false bottom in his satchel.',
+    SecretPremise: 'SOLO_SECRET_77: Rowan is the missing heir to the borderlands.',
+    BlankValues: Object.freeze(['', '   ']),
+    PremiseHeading: 'CAMPAIGN PREMISE:',
+    StyleNotesHeading: 'STYLE NOTES:',
+    RightRulePrefix: 'RIGHT:',
+    OutputRulePrefix: '6. Output:',
+    DirectorReply: [
+      `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
+      `<situation>${Fixture.SituationBridgeFour}</situation>`,
+      Fixture.InputPlayerTag,
+      Fixture.EncounterNoTag,
+      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+      `<narrator>${Fixture.NarratorDirFour}</narrator>`,
+    ].join(Fixture.LineSeparator),
+    FirstIndex: 0,
+    UserIndex: 1,
+    OneCount: 1,
+    TwoCount: 2,
+  });
+
+  it('Director.formatPlayerSummary separates visible appearance from private details without leading newlines', () => {
+    const fullSummary = Director.formatPlayerSummary({
+      name: SOLO_SECRET_SUITE.PlayerName,
+      aliases: [SOLO_SECRET_SUITE.AliasOne, SOLO_SECRET_SUITE.AliasTwo],
+      card: {
+        age: SOLO_SECRET_SUITE.Age,
+        hair: SOLO_SECRET_SUITE.Hair,
+        eyes: SOLO_SECRET_SUITE.Eyes,
+        height: SOLO_SECRET_SUITE.Height,
+        body: SOLO_SECRET_SUITE.Body,
+        face: SOLO_SECRET_SUITE.Face,
+        features: SOLO_SECRET_SUITE.Features,
+        personalitySummary: SOLO_SECRET_SUITE.Personality,
+        traits: SOLO_SECRET_SUITE.Traits,
+        scenario: SOLO_SECRET_SUITE.Scenario,
+        characterNote: SOLO_SECRET_SUITE.CharacterNote,
+      },
+    });
+    const expectedFull = [
+      `Name: ${SOLO_SECRET_SUITE.PlayerName} (also: ${SOLO_SECRET_SUITE.AliasOne}, ${SOLO_SECRET_SUITE.AliasTwo})`,
+      `Age: ${SOLO_SECRET_SUITE.Age}`,
+      `Hair: ${SOLO_SECRET_SUITE.Hair}`,
+      `Eyes: ${SOLO_SECRET_SUITE.Eyes}`,
+      `Height: ${SOLO_SECRET_SUITE.Height}`,
+      `Body: ${SOLO_SECRET_SUITE.Body}`,
+      `Face: ${SOLO_SECRET_SUITE.Face}`,
+      Director.Settings.PlayerPrivateHeading,
+      `Features: ${SOLO_SECRET_SUITE.Features}`,
+      `Personality: ${SOLO_SECRET_SUITE.Personality}`,
+      `Traits: ${SOLO_SECRET_SUITE.Traits}`,
+      `Background: ${SOLO_SECRET_SUITE.Scenario}`,
+      `Notes: ${SOLO_SECRET_SUITE.CharacterNote}`,
+    ].join(Director.Settings.LineSeparator);
+    assert.equal(fullSummary, expectedFull);
+
+    const privateOnlySummary = Director.formatPlayerSummary({
+      name: Director.Settings.EmptyText,
+      card: {
+        traits: SOLO_SECRET_SUITE.Traits,
+        characterNote: SOLO_SECRET_SUITE.CharacterNote,
+      },
+    });
+    assert.equal(privateOnlySummary.startsWith(Fixture.LineSeparator), false);
+    assert.equal(
+      privateOnlySummary,
+      [
+        Director.Settings.PlayerPrivateHeading,
+        `Traits: ${SOLO_SECRET_SUITE.Traits}`,
+        `Notes: ${SOLO_SECRET_SUITE.CharacterNote}`,
+      ].join(Director.Settings.LineSeparator),
+    );
+
+    const visibleOnlySummary = Director.formatPlayerSummary({
+      name: SOLO_SECRET_SUITE.PlayerName,
+      card: { hair: SOLO_SECRET_SUITE.Hair },
+    });
+    assert.equal(visibleOnlySummary.includes(Director.Settings.PlayerPrivateHeading), false);
+    assert.equal(
+      visibleOnlySummary,
+      [`Name: ${SOLO_SECRET_SUITE.PlayerName}`, `Hair: ${SOLO_SECRET_SUITE.Hair}`].join(
+        Director.Settings.LineSeparator,
+      ),
+    );
+
+    assert.equal(Director.formatPlayerSummary(null), Director.Settings.EmptyText);
+    assert.equal(Director.formatPlayerSummary(undefined), Director.Settings.EmptyText);
+    assert.equal(Director.formatPlayerSummary({ name: Director.Settings.EmptyText, card: {} }), Director.Settings.EmptyText);
+  });
+
+  it('includes secretPremise in Solo Director and Narrator when non-empty, omits when blank, and places SoloSecretRule right before 6. Output:', async () => {
+    const soloWorld = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: SOLO_SECRET_SUITE.DirectorReply },
+        { text: SOLO_SECRET_SUITE.DirectorReply },
+        { text: SOLO_SECRET_SUITE.DirectorReply },
+      ], soloWorld.store);
+
+      await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: { ...soloWorld.campaign, secretPremise: SOLO_SECRET_SUITE.SecretPremise },
+        player: soloWorld.player,
+        client,
+      }));
+      const withSecretUser = calls[SOLO_SECRET_SUITE.FirstIndex].payload.messages[SOLO_SECRET_SUITE.UserIndex].content;
+      const premisePos = withSecretUser.indexOf(SOLO_SECRET_SUITE.PremiseHeading);
+      const secretPos = withSecretUser.indexOf(Director.Settings.SecretPremiseHeading);
+      const stylePos = withSecretUser.indexOf(SOLO_SECRET_SUITE.StyleNotesHeading);
+      assert.equal(secretPos > premisePos, true);
+      assert.equal(stylePos > secretPos, true);
+      assert.equal(withSecretUser.includes(SOLO_SECRET_SUITE.SecretPremise), true);
+
+      for (const [blankIndex, blankSecret] of SOLO_SECRET_SUITE.BlankValues.entries()) {
+        await Director.planTurn(buildSoloPlanTurnOptions({
+          campaign: { ...soloWorld.campaign, secretPremise: blankSecret },
+          player: soloWorld.player,
+          client,
+        }));
+        const blankUser = calls[SOLO_SECRET_SUITE.OneCount + blankIndex].payload.messages[SOLO_SECRET_SUITE.UserIndex].content;
+        assert.equal(blankUser.includes(Director.Settings.SecretPremiseHeading), false);
+      }
+
+      const narratorWithSecret = Narrator.buildMessages({
+        campaign: { ...soloWorld.campaign, secretPremise: SOLO_SECRET_SUITE.SecretPremise },
+        campaignType: CampaignType.Solo,
+        playerName: soloWorld.player.name,
+        playerSummary: Director.formatPlayerSummary(soloWorld.player),
+        thisTurn: Fixture.PlayerActionMiss,
+      })[SOLO_SECRET_SUITE.FirstIndex].content;
+      const campaignClosePos = narratorWithSecret.indexOf(`</${Narrator.Settings.Tag.Campaign}>`);
+      const secretOpenPos = narratorWithSecret.indexOf(`<${Narrator.Settings.Tag.SecretPremise}>`);
+      assert.equal(secretOpenPos > campaignClosePos, true);
+      assert.equal(
+        TagReader.read(narratorWithSecret, Narrator.Settings.Tag.SecretPremise)[SOLO_SECRET_SUITE.FirstIndex].body.trim(),
+        SOLO_SECRET_SUITE.SecretPremise,
+      );
+
+      const ruleLines = TagReader.read(narratorWithSecret, Narrator.Settings.Tag.Rules)[SOLO_SECRET_SUITE.FirstIndex].body
+        .split(Narrator.Settings.LineSeparator)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+      const outputIndex = ruleLines.findIndex((line) => line.startsWith(SOLO_SECRET_SUITE.OutputRulePrefix));
+      assert.equal(outputIndex > SOLO_SECRET_SUITE.OneCount, true);
+      assert.equal(ruleLines[outputIndex - SOLO_SECRET_SUITE.OneCount], Narrator.Settings.SoloSecretRule);
+      assert.equal(ruleLines[outputIndex - SOLO_SECRET_SUITE.TwoCount].startsWith(SOLO_SECRET_SUITE.RightRulePrefix), true);
+
+      for (const blankSecret of SOLO_SECRET_SUITE.BlankValues) {
+        const blankNarratorSystem = Narrator.buildMessages({
+          campaign: { ...soloWorld.campaign, secretPremise: blankSecret },
+          campaignType: CampaignType.Solo,
+          playerName: soloWorld.player.name,
+          thisTurn: Fixture.PlayerActionMiss,
+        })[SOLO_SECRET_SUITE.FirstIndex].content;
+        assert.equal(
+          TagReader.read(blankNarratorSystem, Narrator.Settings.Tag.SecretPremise).length,
+          SOLO_SECRET_SUITE.FirstIndex,
+        );
+      }
     } finally {
       soloWorld.store.close();
     }

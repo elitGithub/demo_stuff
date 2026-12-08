@@ -25,6 +25,7 @@ export class CharacterBrain {
       Rules: 'rules',
       CampaignRules: RuleLines.Settings.BlockTag,
       PlayerOverrules: PlayerOverrules.Settings.BlockTag,
+      Glossary: 'glossary',
       StoryState: 'story_state',
       History: 'history',
       Portrayal: 'portrayal',
@@ -34,6 +35,7 @@ export class CharacterBrain {
       CampaignPremise: 'campaign.premise',
       CampaignStyleNotes: 'campaign.styleNotes',
       CharacterName: 'character.name',
+      GlossaryText: 'glossaryText',
       StoryState: 'storyState',
       History: 'history',
       ThisTurn: 'thisTurn',
@@ -63,6 +65,8 @@ export class CharacterBrain {
     PlayerNameTypeError: 'playerName must be null or a string.',
     DirectionObjectError: 'direction must be a plain object.',
     LorebookRule: 'Your lorebook is what you have come to feel, believe and want. Let it colour what you say and do; do not recite it.',
+    CanonRuleWithGlossary: 'Act only on what is in your story state, world glossary, and what you witnessed.',
+    CanonRuleWithoutGlossary: 'Act only on what is in your story state and what you witnessed.',
     RoleSystem: 'system',
     RoleUser: 'user',
     RoleAssistant: 'assistant',
@@ -192,7 +196,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -208,6 +212,7 @@ export class CharacterBrain {
       card,
       entries = settings.EmptyEntries,
       playerName = null,
+      glossaryText = settings.EmptyText,
       storyState = settings.EmptyText,
       history = settings.EmptyText,
       historyMessages = settings.EmptyHistoryMessages,
@@ -247,6 +252,7 @@ export class CharacterBrain {
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError(settings.PlayerNameTypeError);
     }
+    const trimmedGlossaryText = ArgumentCheck.requireString(glossaryText, settings.Field.GlossaryText).trim();
     const trimmedStoryState = ArgumentCheck.requireString(storyState, settings.Field.StoryState).trim();
     const trimmedHistory = ArgumentCheck.requireString(history, settings.Field.History).trim();
     const normalizedHistory = HistoryMessages.normalize(historyMessages, {
@@ -295,7 +301,7 @@ export class CharacterBrain {
       `Play "yes, and" in character with room to expand: accept what just happened and move the exchange forward by 1–2 beats—even when ${characterName} resists, challenges, or sets terms, give a vivid reaction, physical movement, counter-move, or fresh hook.`,
       `Write ${characterName}'s spoken dialogue in "double quotes" woven naturally into continuous third-person past-tense book prose (for example, "Nine," she said, setting the brush down on the wet stone), unless <${settings.Tag.CampaignRules}> ask for *asterisk* actions. Aim for 2–3 full, expressive paragraphs.`,
       boundaryLine,
-      'Act only on what is in your story state and what you witnessed.',
+      trimmedGlossaryText.length > settings.Zero ? settings.CanonRuleWithGlossary : settings.CanonRuleWithoutGlossary,
       ...(lorebookLines.length > settings.Zero ? [settings.LorebookRule] : []),
       `Start directly with <${settings.Tag.Thoughts}>. Keep <${settings.Tag.Thoughts}> brief (1–2 punchy sentences of raw private intent, never a summary of your reply). Write nothing before <${settings.Tag.Thoughts}> or after </${settings.Tag.Next}>. Answer in exactly this shape:`,
       `<${settings.Tag.Thoughts}>1–2 short private sentences on what ${characterName} feels and wants now</${settings.Tag.Thoughts}>`,
@@ -305,6 +311,9 @@ export class CharacterBrain {
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.PlayerOverrules, overruleLines));
     systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
+    if (trimmedGlossaryText.length > settings.Zero) {
+      systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+    }
     if (trimmedStoryState.length > settings.Zero) {
       systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
     }
@@ -369,7 +378,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -385,6 +394,7 @@ export class CharacterBrain {
       card,
       entries = settings.EmptyEntries,
       playerName = null,
+      glossaryText = settings.EmptyText,
       storyState = settings.EmptyText,
       history = settings.EmptyText,
       historyMessages = settings.EmptyHistoryMessages,
@@ -415,6 +425,7 @@ export class CharacterBrain {
       card,
       entries,
       playerName,
+      glossaryText,
       storyState,
       history,
       historyMessages,

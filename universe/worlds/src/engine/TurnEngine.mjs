@@ -5,6 +5,7 @@ import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
+import { CharacterCard } from '../store/CharacterCard.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { RuleStage } from '../store/enums/RuleStage.mjs';
@@ -1748,17 +1749,28 @@ export class TurnEngine {
       let brainEmittedDelta = false;
       let brainResult = null;
       try {
+        const characterScenario = typeof character.card?.scenario === 'string'
+          ? CharacterCard.requestValue(character.card.scenario)
+          : engineSettings.EmptyText;
+        const characterGlossaryHaystack = [
+          sliceScene.location,
+          characterNamedText,
+          playerNote,
+          brainDirection.beatGoal,
+          characterScenario,
+        ].filter((part) => part.trim().length > 0).join(engineSettings.LineSeparator);
         const brainContext = this.#assembleBudgetedContext({
           roleLabel: character.name,
           model: brainModel,
           budget: brainBudget,
-          buildMessages: (unusedGlossaryText, storyStateText, historyMessages) => {
+          buildMessages: (glossaryText, storyStateText, historyMessages) => {
             return CharacterBrain.buildMessages({
               campaign,
               character,
               card: character.card,
               entries: entriesByCharacterId.get(character.id),
               playerName,
+              glossaryText,
               storyState: storyStateText,
               historyMessages,
               thisTurn: characterThisTurn,
@@ -1786,6 +1798,8 @@ export class TurnEngine {
           historyTurns: priorTurns,
           historyCharacterId: character.id,
           historyMaxTurns,
+          glossaryEntries,
+          glossaryHaystack: characterGlossaryHaystack,
           historyMode: engineSettings.HistoryMode.Messages,
         });
         const brainSampling = character.tier === CharacterTier.Recurring
@@ -1797,6 +1811,7 @@ export class TurnEngine {
           card: character.card,
           entries: entriesByCharacterId.get(character.id),
           playerName,
+          glossaryText: brainContext.glossaryText,
           storyState: brainContext.storyState,
           historyMessages: brainContext.historyMessages,
           thisTurn: characterThisTurn,

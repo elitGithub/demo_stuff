@@ -22719,3 +22719,396 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
     }
   });
 });
+
+describe('RP #4 Task 2: secret premise isolation and CharacterBrain glossary', () => {
+  const SECRET_SUITE = Object.freeze({
+    CampaignId: 'camp-rp4-secret',
+    Premise: 'An autumn trade caravan crossing the border pass.',
+    SecretPremise: 'SECRET_TOKEN_99: Frost is actually an undercover crown inquisitor.',
+    SecretKeyword: 'Obsidian Seal',
+    SecretPremiseWithKeyword: 'SECRET_TOKEN_99: Frost carries the Obsidian Seal beneath his cloak.',
+    SecretEntryDefinition: 'Royal inquisitor insignia hidden inside cloak linings.',
+    AlwaysTerm: 'Border Law',
+    AlwaysDefinition: 'Every caravan cart pays a brass toll at sundown.',
+    WitnessedTerm: 'Lantern Guild',
+    WitnessedDefinition: 'Watchers who signal pass closures with green oil.',
+    UnmatchedTerm: 'Sunken Crypt',
+    UnmatchedDefinition: 'A sealed tomb beneath the old ford.',
+    LizeScenario: 'Guards the Lantern Guild cipher ledger.',
+    LizeThought: 'Keep the toll books steady.',
+    LizeReply: '"Pay the toll and pass," she said.',
+    NarratorDirective: 'Keep the wind steady against the caravan.',
+    NarratorLine: 'Wind rattled the caravan canvas.',
+    DirectorGoal: 'Inspect the cart manifest.',
+    TurnInput: 'Frost: "I check the axle and nod to Lize."',
+    StyleNotes: 'Grounded low-fantasy prose.',
+    CharacterName: 'Lize',
+    PlayerName: 'Frost',
+    ReactingSlug: 'frost',
+    ForcedRelation: 'Guarded',
+    OutputRulePrefix: '6. Output:',
+    GlossaryTextSample: 'Border Law: Every caravan cart pays a brass toll.',
+    StoryStateSample: 'Location: Oak Bedroom\nLize watches the door.',
+    PremiseHeading: 'CAMPAIGN PREMISE:',
+    OverruleSample: 'No magic weapons in the caravan.',
+    EmptyText: '',
+    ModelMini: 'openai/gpt-4.1-mini',
+    ModelMain: 'openai/gpt-4.1',
+    Context128k: 128000,
+    ReplyReserve: 3000,
+    SystemIndex: 0,
+    UserIndex: 1,
+    FirstIndex: 0,
+    OneCount: 1,
+    DirectorCallIndex: 0,
+    NarratorCallIndex: 1,
+    BrainCallIndex: 2,
+    ThreeCalls: 3,
+    EnsembleEncounterRoll: Object.freeze({
+      triggered: false,
+      forced: false,
+      plausibilityRequired: false,
+      targetKind: null,
+      stance: null,
+    }),
+    BlankValues: Object.freeze(['', '   ']),
+    InvalidStringValues: Object.freeze([42, null, Object.freeze({}), Object.freeze([])]),
+  });
+
+  /**
+   * @param {ReadonlyArray<Readonly<{role: string, content: string}>>} messages
+   * @returns {string}
+   */
+  function joinMessageContents(messages) {
+    return messages.map((message) => message.content).join(CharacterBrain.Settings.LineSeparator);
+  }
+
+  /**
+   * @param {string} systemPrompt
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError | RangeError}
+   */
+  function readRuleLines(systemPrompt) {
+    const blocks = TagReader.read(systemPrompt, Narrator.Settings.Tag.Rules);
+    return blocks[SECRET_SUITE.FirstIndex].body
+      .split(Narrator.Settings.LineSeparator)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+  }
+
+  it('never leaks campaign.secretPremise into CharacterBrain.buildMessages or BrainRoundRequest.buildMessages', () => {
+    const campaign = {
+      id: SECRET_SUITE.CampaignId,
+      premise: SECRET_SUITE.Premise,
+      secretPremise: SECRET_SUITE.SecretPremise,
+      styleNotes: SECRET_SUITE.StyleNotes,
+    };
+
+    const brainMessages = CharacterBrain.buildMessages({
+      campaign,
+      character: { name: SECRET_SUITE.CharacterName },
+      card: CharacterCard.empty(),
+      playerName: SECRET_SUITE.PlayerName,
+      direction: { reacting: SECRET_SUITE.ReactingSlug, beatGoal: SECRET_SUITE.DirectorGoal },
+    });
+    const brainJoined = joinMessageContents(brainMessages);
+    assert.equal(brainJoined.includes(SECRET_SUITE.SecretPremise), false);
+    assert.equal(brainJoined.includes(Narrator.Settings.Tag.SecretPremise), false);
+
+    const roundResult = BrainRoundRequest.buildMessages({
+      campaign,
+      character: { name: SECRET_SUITE.CharacterName },
+      card: CharacterCard.empty(),
+      entries: [],
+      draft: false,
+      storyState: SECRET_SUITE.StoryStateSample,
+      earlier: [],
+      witnessed: SECRET_SUITE.TurnInput,
+    });
+    const roundJoined = joinMessageContents(roundResult.messages);
+    assert.equal(roundJoined.includes(SECRET_SUITE.SecretPremise), false);
+    assert.equal(roundJoined.includes(Narrator.Settings.Tag.SecretPremise), false);
+  });
+
+  it('injects glossary before story_state, toggles canon rule, and rejects non-string glossaryText in CharacterBrain.buildMessages', () => {
+    const baseOptions = {
+      campaign: {
+        id: SECRET_SUITE.CampaignId,
+        premise: SECRET_SUITE.Premise,
+        styleNotes: SECRET_SUITE.StyleNotes,
+      },
+      character: { name: SECRET_SUITE.CharacterName },
+      card: CharacterCard.empty(),
+      playerName: SECRET_SUITE.PlayerName,
+      storyState: SECRET_SUITE.StoryStateSample,
+      direction: { reacting: SECRET_SUITE.ReactingSlug, beatGoal: SECRET_SUITE.DirectorGoal },
+    };
+
+    const withoutGlossarySystem = CharacterBrain.buildMessages(baseOptions)[SECRET_SUITE.SystemIndex].content;
+    assert.equal(withoutGlossarySystem.includes(CharacterBrain.Settings.CanonRuleWithoutGlossary), true);
+    assert.equal(withoutGlossarySystem.includes(CharacterBrain.Settings.CanonRuleWithGlossary), false);
+    assert.equal(
+      TagReader.read(withoutGlossarySystem, CharacterBrain.Settings.Tag.Glossary).length,
+      SECRET_SUITE.FirstIndex,
+    );
+
+    const withGlossarySystem = CharacterBrain.buildMessages({
+      ...baseOptions,
+      glossaryText: SECRET_SUITE.GlossaryTextSample,
+    })[SECRET_SUITE.SystemIndex].content;
+    assert.equal(withGlossarySystem.includes(CharacterBrain.Settings.CanonRuleWithGlossary), true);
+    assert.equal(withGlossarySystem.includes(CharacterBrain.Settings.CanonRuleWithoutGlossary), false);
+    const glossaryOpen = `<${CharacterBrain.Settings.Tag.Glossary}>`;
+    const storyOpen = `<${CharacterBrain.Settings.Tag.StoryState}>`;
+    const glossaryIndex = withGlossarySystem.indexOf(glossaryOpen);
+    const storyIndex = withGlossarySystem.indexOf(storyOpen);
+    assert.equal(glossaryIndex >= SECRET_SUITE.FirstIndex, true);
+    assert.equal(storyIndex > glossaryIndex, true);
+    assert.equal(
+      TagReader.read(withGlossarySystem, CharacterBrain.Settings.Tag.Glossary)[SECRET_SUITE.FirstIndex].body.includes(
+        SECRET_SUITE.GlossaryTextSample,
+      ),
+      true,
+    );
+
+    for (const badValue of SECRET_SUITE.InvalidStringValues) {
+      assert.throws(
+        () => CharacterBrain.buildMessages({ ...baseOptions, glossaryText: badValue }),
+        TypeError,
+      );
+    }
+  });
+
+  it('isolates secretPremise and secret-only glossary entries from CharacterBrain while wiring Always and witnessed entries in TurnEngine Ensemble', async () => {
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = world;
+      store.updateCampaign(campaign.id, {
+        secretPremise: SECRET_SUITE.SecretPremiseWithKeyword,
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lize.id],
+        },
+      });
+      store.updateCharacter(campaign.id, lize.id, {
+        card: {
+          ...lize.card,
+          scenario: SECRET_SUITE.LizeScenario,
+        },
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: SECRET_SUITE.AlwaysTerm,
+        aliases: [],
+        definition: SECRET_SUITE.AlwaysDefinition,
+        alwaysActive: true,
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: SECRET_SUITE.WitnessedTerm,
+        aliases: [],
+        definition: SECRET_SUITE.WitnessedDefinition,
+        alwaysActive: false,
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: SECRET_SUITE.SecretKeyword,
+        aliases: [],
+        definition: SECRET_SUITE.SecretEntryDefinition,
+        alwaysActive: false,
+      });
+      store.createGlossaryEntry(campaign.id, {
+        term: SECRET_SUITE.UnmatchedTerm,
+        aliases: [],
+        definition: SECRET_SUITE.UnmatchedDefinition,
+        alwaysActive: false,
+      });
+
+      const catalog = createContextCatalog({
+        [SECRET_SUITE.ModelMini]: SECRET_SUITE.Context128k,
+        [SECRET_SUITE.ModelMain]: SECRET_SUITE.Context128k,
+      });
+      const { client, calls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: SECRET_SUITE.DirectorGoal }],
+            narratorDirective: SECRET_SUITE.NarratorDirective,
+          }),
+        },
+        buildNarratorStreamEntry(SECRET_SUITE.NarratorLine),
+        buildBrainStreamEntry({ thoughts: SECRET_SUITE.LizeThought, reply: SECRET_SUITE.LizeReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: catalog,
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: SECRET_SUITE.TurnInput });
+
+      assert.equal(calls.length, SECRET_SUITE.ThreeCalls);
+      const directorUser = calls[SECRET_SUITE.DirectorCallIndex].payload.messages[SECRET_SUITE.UserIndex].content;
+      assert.equal(directorUser.includes(Director.Settings.SecretPremiseHeading), true);
+      assert.equal(directorUser.includes(SECRET_SUITE.SecretPremiseWithKeyword), true);
+
+      const narratorSystem = calls[SECRET_SUITE.NarratorCallIndex].payload.messages[SECRET_SUITE.SystemIndex].content;
+      assert.equal(
+        TagReader.read(narratorSystem, Narrator.Settings.Tag.SecretPremise)[SECRET_SUITE.FirstIndex].body.trim(),
+        SECRET_SUITE.SecretPremiseWithKeyword,
+      );
+
+      const brainMessages = calls[SECRET_SUITE.BrainCallIndex].payload.messages;
+      const brainJoined = joinMessageContents(brainMessages);
+      assert.equal(brainJoined.includes(SECRET_SUITE.SecretPremiseWithKeyword), false);
+      assert.equal(brainJoined.includes(SECRET_SUITE.SecretKeyword), false);
+      assert.equal(brainJoined.includes(SECRET_SUITE.SecretEntryDefinition), false);
+      assert.equal(brainJoined.includes(SECRET_SUITE.UnmatchedTerm), false);
+      assert.equal(brainJoined.includes(SECRET_SUITE.UnmatchedDefinition), false);
+
+      const brainSystem = brainMessages[SECRET_SUITE.SystemIndex].content;
+      assert.equal(brainSystem.includes(CharacterBrain.Settings.CanonRuleWithGlossary), true);
+      assert.equal(brainSystem.includes(CharacterBrain.Settings.CanonRuleWithoutGlossary), false);
+      const glossaryBlock = TagReader.read(brainSystem, CharacterBrain.Settings.Tag.Glossary)[SECRET_SUITE.FirstIndex];
+      assert.equal(glossaryBlock.body.includes(SECRET_SUITE.AlwaysDefinition), true);
+      assert.equal(glossaryBlock.body.includes(SECRET_SUITE.WitnessedDefinition), true);
+      const glossaryPos = brainSystem.indexOf(`<${CharacterBrain.Settings.Tag.Glossary}>`);
+      const storyStatePos = brainSystem.indexOf(`<${CharacterBrain.Settings.Tag.StoryState}>`);
+      assert.equal(glossaryPos >= SECRET_SUITE.FirstIndex, true);
+      assert.equal(storyStatePos > glossaryPos, true);
+
+      const probeBudget = RequestBudget.create({
+        contextLength: SECRET_SUITE.Context128k,
+        replyReserve: SECRET_SUITE.ReplyReserve,
+        charsPerToken: RequestBudget.StartingCharsPerToken,
+      });
+      const usedTokens = brainMessages.reduce(
+        (total, message) => total + probeBudget.estimate(message.content),
+        SECRET_SUITE.FirstIndex,
+      );
+      assert.equal(usedTokens <= probeBudget.limitTokens, true);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('includes secretPremise in Ensemble Director and Narrator when non-empty, omits when blank, places EnsembleSecretRule before 6. Output:, and rejects non-string secretPremise', async () => {
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = world;
+      const planReply = buildTaggedDirectorPlan({
+        presentSlugs: [frost.slug, lize.slug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: lize.slug, beatGoal: SECRET_SUITE.DirectorGoal }],
+        narratorDirective: SECRET_SUITE.EmptyText,
+      });
+      const { client, calls } = createScriptedClient([
+        { text: planReply },
+        { text: planReply },
+        { text: planReply },
+      ], { store });
+
+      const baseDirectorOptions = {
+        characters: [frost, lize],
+        preState: campaign.sceneState,
+        turnInput: SECRET_SUITE.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: SECRET_SUITE.EnsembleEncounterRoll,
+        overruleLines: [SECRET_SUITE.OverruleSample],
+        model: SECRET_SUITE.ModelMini,
+        client,
+      };
+
+      await Director.planTurn({
+        ...baseDirectorOptions,
+        campaign: { ...campaign, secretPremise: SECRET_SUITE.SecretPremise },
+      });
+      const withSecretUser = calls[SECRET_SUITE.FirstIndex].payload.messages[SECRET_SUITE.UserIndex].content;
+      const premisePos = withSecretUser.indexOf(SECRET_SUITE.PremiseHeading);
+      const secretPos = withSecretUser.indexOf(Director.Settings.SecretPremiseHeading);
+      const overrulePos = withSecretUser.indexOf(Director.Settings.PlayerOverrulesHeader);
+      assert.equal(secretPos > premisePos, true);
+      assert.equal(overrulePos > secretPos, true);
+      assert.equal(withSecretUser.includes(SECRET_SUITE.SecretPremise), true);
+
+      for (const [blankIndex, blankSecret] of SECRET_SUITE.BlankValues.entries()) {
+        await Director.planTurn({
+          ...baseDirectorOptions,
+          campaign: { ...campaign, secretPremise: blankSecret },
+        });
+        const blankUser = calls[SECRET_SUITE.OneCount + blankIndex].payload.messages[SECRET_SUITE.UserIndex].content;
+        assert.equal(blankUser.includes(Director.Settings.SecretPremiseHeading), false);
+      }
+    } finally {
+      world.store.close();
+    }
+
+    const withSecretSystem = Narrator.buildMessages({
+      campaign: {
+        id: SECRET_SUITE.CampaignId,
+        premise: SECRET_SUITE.Premise,
+        secretPremise: SECRET_SUITE.SecretPremise,
+      },
+      campaignType: CampaignType.Ensemble,
+      playerName: SECRET_SUITE.PlayerName,
+      thisTurn: SECRET_SUITE.TurnInput,
+    })[SECRET_SUITE.SystemIndex].content;
+    const campaignClosePos = withSecretSystem.indexOf(`</${Narrator.Settings.Tag.Campaign}>`);
+    const secretOpenPos = withSecretSystem.indexOf(`<${Narrator.Settings.Tag.SecretPremise}>`);
+    assert.equal(campaignClosePos >= SECRET_SUITE.FirstIndex, true);
+    assert.equal(secretOpenPos > campaignClosePos, true);
+    assert.equal(
+      TagReader.read(withSecretSystem, Narrator.Settings.Tag.SecretPremise)[SECRET_SUITE.FirstIndex].body.trim(),
+      SECRET_SUITE.SecretPremise,
+    );
+
+    const ruleLinesDefault = readRuleLines(withSecretSystem);
+    const defaultOutputIndex = ruleLinesDefault.findIndex((line) => line.startsWith(SECRET_SUITE.OutputRulePrefix));
+    assert.equal(defaultOutputIndex > SECRET_SUITE.FirstIndex, true);
+    assert.equal(ruleLinesDefault[defaultOutputIndex - SECRET_SUITE.OneCount], Narrator.Settings.EnsembleSecretRule);
+
+    const withForcedSystem = Narrator.buildMessages({
+      campaign: { id: SECRET_SUITE.CampaignId, premise: SECRET_SUITE.Premise },
+      campaignType: CampaignType.Ensemble,
+      playerName: SECRET_SUITE.PlayerName,
+      forcedRelation: SECRET_SUITE.ForcedRelation,
+      thisTurn: SECRET_SUITE.TurnInput,
+    })[SECRET_SUITE.SystemIndex].content;
+    const ruleLinesForced = readRuleLines(withForcedSystem);
+    const forcedOutputIndex = ruleLinesForced.findIndex((line) => line.startsWith(SECRET_SUITE.OutputRulePrefix));
+    assert.equal(forcedOutputIndex > SECRET_SUITE.FirstIndex, true);
+    assert.equal(ruleLinesForced[forcedOutputIndex - SECRET_SUITE.OneCount], Narrator.Settings.EnsembleSecretRule);
+
+    for (const blankSecret of SECRET_SUITE.BlankValues) {
+      const blankSystem = Narrator.buildMessages({
+        campaign: {
+          id: SECRET_SUITE.CampaignId,
+          premise: SECRET_SUITE.Premise,
+          secretPremise: blankSecret,
+        },
+        campaignType: CampaignType.Ensemble,
+        playerName: SECRET_SUITE.PlayerName,
+        thisTurn: SECRET_SUITE.TurnInput,
+      })[SECRET_SUITE.SystemIndex].content;
+      assert.equal(
+        TagReader.read(blankSystem, Narrator.Settings.Tag.SecretPremise).length,
+        SECRET_SUITE.FirstIndex,
+      );
+    }
+
+    for (const badSecret of SECRET_SUITE.InvalidStringValues) {
+      assert.throws(
+        () => Narrator.buildMessages({
+          campaign: {
+            id: SECRET_SUITE.CampaignId,
+            premise: SECRET_SUITE.Premise,
+            secretPremise: badSecret,
+          },
+          campaignType: CampaignType.Ensemble,
+          thisTurn: SECRET_SUITE.TurnInput,
+        }),
+        TypeError,
+      );
+    }
+  });
+});

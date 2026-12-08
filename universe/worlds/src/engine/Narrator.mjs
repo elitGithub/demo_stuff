@@ -16,6 +16,7 @@ export class Narrator {
   static Settings = Object.freeze({
     Tag: Object.freeze({
       Campaign: 'campaign',
+      SecretPremise: 'secret_premise',
       Rules: 'rules',
       CampaignRules: RuleLines.Settings.BlockTag,
       PlayerOverrules: PlayerOverrules.Settings.BlockTag,
@@ -29,6 +30,7 @@ export class Narrator {
     Field: Object.freeze({
       CampaignId: 'campaign.id',
       CampaignPremise: 'campaign.premise',
+      CampaignSecretPremise: 'campaign.secretPremise',
       CampaignStyleNotes: 'campaign.styleNotes',
       PlayerSummary: 'playerSummary',
       SceneStateText: 'sceneStateText',
@@ -58,6 +60,8 @@ export class Narrator {
     StageNoteOpen: '[Stage note]',
     StageNoteClose: '[/Stage note]',
     IntentPrefix: 'Intent: ',
+    SoloSecretRule: 'Secret boundaries: Treat <secret_premise> and private <player> details as GM-only knowledge—NPCs and walk-ons NEVER know, suspect, or reference them unless explicitly revealed in play.',
+    EnsembleSecretRule: 'Secret boundaries: Treat <secret_premise> as GM-only knowledge—walk-ons and non-cast NPCs NEVER know, suspect, or reference anything in <secret_premise> unless explicitly revealed in play.',
   });
 
   /**
@@ -74,7 +78,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[]}} [options]
+   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[]}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -124,6 +128,13 @@ export class Narrator {
     if (campaign.premise !== undefined) {
       ArgumentCheck.requireString(campaign.premise, settings.Field.CampaignPremise);
     }
+    let trimmedSecretPremise = settings.EmptyText;
+    if (campaign.secretPremise !== undefined) {
+      trimmedSecretPremise = ArgumentCheck.requireString(
+        campaign.secretPremise,
+        settings.Field.CampaignSecretPremise,
+      ).trim();
+    }
     if (campaign.styleNotes !== undefined) {
       ArgumentCheck.requireString(campaign.styleNotes, settings.Field.CampaignStyleNotes);
     }
@@ -162,6 +173,7 @@ export class Narrator {
     const systemSections = [[roleLine, RuleLines.Settings.AuthorityLine].join(settings.LineSeparator)];
 
     systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Campaign, CampaignLines.premise(campaign)));
+    systemSections.push(...TagBlock.wrapTextIfAny(settings.Tag.SecretPremise, trimmedSecretPremise));
 
     if (isSolo && trimmedPlayerSummary.length > settings.Zero) {
       const playerHeader = trimmedPlayerName.length > settings.Zero
@@ -197,10 +209,12 @@ export class Narrator {
       rulesLines.push(
         `WRONG: As ${playerShort} stepped inside, ${playerShort}'s eyes scanned the booth. "Must be closing soon," ${playerShort} mused.`,
         'RIGHT: Rain ticked against the streaked glass as the back door swung shut. A server in a stained apron set two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he said, nodding toward the corner booth.',
+        settings.SoloSecretRule,
         '6. Output: Write ONLY the in-scene prose directly—no XML tags, no headings, and no commentary before or after.',
       );
     } else {
       rulesLines.push(
+        settings.EnsembleSecretRule,
         '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
       );
     }
@@ -258,7 +272,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */

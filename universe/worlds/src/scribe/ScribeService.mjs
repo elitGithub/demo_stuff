@@ -95,7 +95,7 @@ export class ScribeService {
 
   /**
    * @param {string} campaignId
-   * @returns {{log: object, state: object, turns: Array<object>, messages: readonly object[], player: string, lastTurnSeq: number, dirty: boolean, premise: string}}
+   * @returns {{log: object, state: object, turns: Array<object>, messages: readonly object[], player: string, lastTurnSeq: number, dirty: boolean, premise: string, secretPremise: string}}
    * @throws {Error}
    */
   loadState(campaignId) {
@@ -160,6 +160,7 @@ export class ScribeService {
       lastTurnSeq,
       dirty,
       premise: campaign.premise,
+      secretPremise: typeof campaign.secretPremise === 'string' ? campaign.secretPremise : ScribeAnalyzer.Settings.Nothing,
     };
   }
 
@@ -623,7 +624,7 @@ export class ScribeService {
     AbortError.requireSignal(signal);
 
     const loaded = this.loadState(campaignId);
-    const { log, turns, messages, player, premise } = loaded;
+    const { log, turns, messages, player, premise, secretPremise } = loaded;
     let state = loaded.state;
     const initialRevision = log.revision;
 
@@ -843,7 +844,7 @@ export class ScribeService {
         const candidateTurns = unreadTurns.slice(cursor, batchEdge);
         const candidateIds = new Set(candidateTurns.map((turn) => turn.id));
         const candidateMessages = messages.filter((message) => candidateIds.has(message.id));
-        const candidatePrompt = ScribeAnalyzer.input(state, player, candidateMessages, profile, premise);
+        const candidatePrompt = ScribeAnalyzer.input(state, player, candidateMessages, profile, premise, secretPremise);
         const candidateRepairPrompt = buildRepairPrompt(candidatePrompt, analyzerSettings.Nothing);
         if (!budget.fits(systemTokens, candidateRepairPrompt)) {
           if (candidateTurns.length === 1) {
@@ -1027,6 +1028,7 @@ export class ScribeService {
       loaded.player,
       [{ text: instruction.trim(), position: promptPosition }],
       loaded.premise,
+      loaded.secretPremise,
     );
 
     const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId).sampling.scribe;

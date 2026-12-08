@@ -11021,3 +11021,197 @@ describe(CARD_HIDDEN_FEATURES_SUITE.SuiteName, () => {
   });
 });
 
+describe('RP #4 Task 2: Scribe secret premise isolation', () => {
+  const SCRIBE_SECRET_SUITE = Object.freeze({
+    CampaignId: 'camp-scribe-secret',
+    Premise: 'A quiet harbor town bound by smuggling oaths.',
+    SecretPremise: 'SCRIBE_SECRET_42: The harbor master secretly forged the quarantine seal.',
+    BlankValues: Object.freeze(['', '   ']),
+    PlayerAction: 'Rowan checks the harbor bell.',
+    NarrationReply: 'Frost settles on the pier planks.',
+    TellInstruction: 'Rowan hides a brass cipher key in his boot.',
+    StoryAnswer: '=== FACTS\nRowan | trait | keeps a brass cipher key | hidden | #1\n',
+    TellAnswer: '=== FACTS\nRowan | belonging | brass cipher key | hidden | #1\n',
+    FirstCall: 0,
+    SecondCall: 1,
+    UserMessageIndex: 1,
+    NotePosition: 1,
+    SceneOne: 1,
+    EmptyProfile: null,
+  });
+
+  /**
+   * @param {{secretPremise?: string}} [options]
+   * @returns {{store: SqliteStore, campaign: object, rowan: object}}
+   * @throws {Error}
+   */
+  function createSecretScribeWorld({ secretPremise = SCRIBE_SECRET_SUITE.SecretPremise } = {}) {
+    const { store, campaign, rowan } = createSeededCampaign();
+    store.updateCampaign(campaign.id, {
+      premise: SCRIBE_SECRET_SUITE.Premise,
+      secretPremise,
+    });
+    store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: {
+        mode: TurnMode.Normal,
+        rawText: SCRIBE_SECRET_SUITE.PlayerAction,
+        sceneNumber: SCRIBE_SECRET_SUITE.SceneOne,
+        witnessIds: [rowan.id],
+      },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: rowan.id,
+        speakerName: rowan.name,
+        text: SCRIBE_SECRET_SUITE.PlayerAction,
+      },
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: SCRIBE_SECRET_SUITE.NarrationReply,
+        sceneNumber: SCRIBE_SECRET_SUITE.SceneOne,
+        witnessIds: [rowan.id],
+      },
+      assistantBeats: [
+        {
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: SpeakerType.label(SpeakerType.Narrator),
+          text: SCRIBE_SECRET_SUITE.NarrationReply,
+        },
+      ],
+      nextSceneState: {
+        ...campaign.sceneState,
+        sceneType: SceneType.Public,
+        presentIds: [rowan.id],
+        remoteIds: [],
+      },
+    });
+    return { store, campaign: store.getCampaign(campaign.id), rowan };
+  }
+
+  it('ScribeAnalyzer.input and notesInput include SecretPremise heading when non-empty and omit when blank', () => {
+    const { store, campaign } = createSecretScribeWorld();
+    try {
+      const service = new ScribeService({ store });
+      const loaded = service.loadState(campaign.id);
+      const headings = ScribeAnalyzer.Settings.Headings;
+      const secretSection = ScribeAnalyzer.section(headings.SecretPremise, [SCRIBE_SECRET_SUITE.SecretPremise]);
+
+      const storyUser = ScribeAnalyzer.input(
+        loaded.state,
+        loaded.player,
+        loaded.messages,
+        SCRIBE_SECRET_SUITE.EmptyProfile,
+        loaded.premise,
+        SCRIBE_SECRET_SUITE.SecretPremise,
+      );
+      assert.equal(storyUser.includes(secretSection), true);
+      assert.equal(storyUser.indexOf(headings.Premise) < storyUser.indexOf(secretSection), true);
+      assert.equal(storyUser.indexOf(secretSection) < storyUser.indexOf(headings.Subjects), true);
+
+      const notesUser = ScribeAnalyzer.notesInput(
+        loaded.state,
+        loaded.player,
+        [{ text: SCRIBE_SECRET_SUITE.TellInstruction, position: SCRIBE_SECRET_SUITE.NotePosition }],
+        loaded.premise,
+        SCRIBE_SECRET_SUITE.SecretPremise,
+      );
+      assert.equal(notesUser.includes(secretSection), true);
+      assert.equal(notesUser.indexOf(headings.Premise) < notesUser.indexOf(secretSection), true);
+      assert.equal(notesUser.indexOf(secretSection) < notesUser.indexOf(headings.Subjects), true);
+
+      for (const blankSecret of SCRIBE_SECRET_SUITE.BlankValues) {
+        const blankStoryUser = ScribeAnalyzer.input(
+          loaded.state,
+          loaded.player,
+          loaded.messages,
+          SCRIBE_SECRET_SUITE.EmptyProfile,
+          loaded.premise,
+          blankSecret,
+        );
+        const blankNotesUser = ScribeAnalyzer.notesInput(
+          loaded.state,
+          loaded.player,
+          [{ text: SCRIBE_SECRET_SUITE.TellInstruction, position: SCRIBE_SECRET_SUITE.NotePosition }],
+          loaded.premise,
+          blankSecret,
+        );
+        assert.equal(blankStoryUser.includes(headings.SecretPremise), false);
+        assert.equal(blankNotesUser.includes(headings.SecretPremise), false);
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  /**
+   * @param {string} secretPremise
+   * @returns {Promise<{storyUser: string, tellUser: string}>}
+   * @throws {Error}
+   */
+  async function runUpdateAndTell(secretPremise) {
+    const world = createSecretScribeWorld({ secretPremise });
+    try {
+      const { client, calls } = createFakeClient(
+        [SCRIBE_SECRET_SUITE.StoryAnswer, SCRIBE_SECRET_SUITE.TellAnswer],
+        { store: world.store },
+      );
+      const service = new ScribeService({ store: world.store, client });
+      await service.updateMemory({ campaignId: world.campaign.id });
+      const storyUser = calls[SCRIBE_SECRET_SUITE.FirstCall].messages[SCRIBE_SECRET_SUITE.UserMessageIndex].content;
+
+      await service.tellPreview({
+        campaignId: world.campaign.id,
+        instruction: SCRIBE_SECRET_SUITE.TellInstruction,
+      });
+      const tellUser = calls[SCRIBE_SECRET_SUITE.SecondCall].messages[SCRIBE_SECRET_SUITE.UserMessageIndex].content;
+      return { storyUser, tellUser };
+    } finally {
+      world.store.close();
+    }
+  }
+
+  it('ScribeService.updateMemory and tellPreview forward campaign.secretPremise and omit when blank', async () => {
+    const headings = ScribeAnalyzer.Settings.Headings;
+    const expectedSection = ScribeAnalyzer.section(headings.SecretPremise, [SCRIBE_SECRET_SUITE.SecretPremise]);
+
+    const populated = await runUpdateAndTell(SCRIBE_SECRET_SUITE.SecretPremise);
+    assert.equal(populated.storyUser.includes(expectedSection), true);
+    assert.equal(populated.tellUser.includes(expectedSection), true);
+
+    for (const blankSecret of SCRIBE_SECRET_SUITE.BlankValues) {
+      const blankResult = await runUpdateAndTell(blankSecret);
+      assert.equal(blankResult.storyUser.includes(headings.SecretPremise), false);
+      assert.equal(blankResult.tellUser.includes(headings.SecretPremise), false);
+    }
+
+    const legacyStore = {
+      /**
+       * @returns {{id: string, playerCharacterId: null, premise: string}}
+       */
+      getCampaign() {
+        return {
+          id: SCRIBE_SECRET_SUITE.CampaignId,
+          playerCharacterId: null,
+          premise: SCRIBE_SECRET_SUITE.Premise,
+        };
+      },
+      /**
+       * @returns {{items: Array<object>, nextCursor: null}}
+       */
+      listTurns() {
+        return { items: [], nextCursor: null };
+      },
+      /**
+       * @returns {null}
+       */
+      getScribeBook() {
+        return null;
+      },
+    };
+    const legacyService = new ScribeService({ store: legacyStore });
+    const legacyLoaded = legacyService.loadState(SCRIBE_SECRET_SUITE.CampaignId);
+    assert.equal(legacyLoaded.secretPremise, ScribeAnalyzer.Settings.Nothing);
+  });
+});
+

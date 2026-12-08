@@ -166,19 +166,23 @@ export class Director {
     DefaultStance: 'unplanned',
     DefaultTargetKind: 'stranger',
     DefaultPlayerLabel: 'the player character',
-    PlayerSummaryFields: Object.freeze([
+    PlayerVisibleFields: Object.freeze([
       Object.freeze({ key: 'age', label: 'Age' }),
       Object.freeze({ key: 'hair', label: 'Hair' }),
       Object.freeze({ key: 'eyes', label: 'Eyes' }),
       Object.freeze({ key: 'height', label: 'Height' }),
       Object.freeze({ key: 'body', label: 'Body' }),
       Object.freeze({ key: 'face', label: 'Face' }),
+    ]),
+    PlayerPrivateFields: Object.freeze([
       Object.freeze({ key: 'features', label: 'Features' }),
       Object.freeze({ key: 'personalitySummary', label: 'Personality' }),
       Object.freeze({ key: 'traits', label: 'Traits' }),
       Object.freeze({ key: 'scenario', label: 'Background' }),
       Object.freeze({ key: 'characterNote', label: 'Notes' }),
     ]),
+    PlayerPrivateHeading: 'Private player details (hidden from NPCs unless revealed in play):',
+    SecretPremiseHeading: 'SECRET PREMISE (GM / player-only — do NOT reveal to NPCs or cast unless revealed in play):',
     StyleDescriptions: Object.freeze({
       [SceneStyle.Explicit]: 'sexual activity in vivid physical detail, filtered through the campaign premise and tone',
       [SceneStyle.Combat]: 'blow-by-blow fighting, footing, weapons, injuries, momentum',
@@ -231,6 +235,32 @@ export class Director {
   }
 
   /**
+   * @param {object | null | undefined} card
+   * @param {ReadonlyArray<Readonly<{key: string, label: string}>>} fieldSpecs
+   * @returns {Array<string>}
+   */
+  static #collectPlayerFieldLines(card, fieldSpecs) {
+    const settings = Director.Settings;
+    if (card === null || card === undefined || typeof card !== 'object') {
+      return [];
+    }
+    const lines = [];
+    for (const fieldSpec of fieldSpecs) {
+      const rawField = card[fieldSpec.key];
+      if (typeof rawField !== 'string') {
+        continue;
+      }
+      const normalized = CharacterCard.requestValue(rawField)
+        .replace(settings.WhitespacePattern, settings.Space)
+        .trim();
+      if (normalized.length > 0) {
+        lines.push(`${fieldSpec.label}: ${normalized}`);
+      }
+    }
+    return lines;
+  }
+
+  /**
    * @param {object | null | undefined} playerChar
    * @returns {string}
    */
@@ -239,7 +269,7 @@ export class Director {
     if (playerChar === null || playerChar === undefined || typeof playerChar !== 'object') {
       return settings.EmptyText;
     }
-    const lines = [];
+    const visibleLines = [];
     const trimmedName = typeof playerChar.name === 'string' ? playerChar.name.trim() : settings.EmptyText;
     const aliasList = Array.isArray(playerChar.aliases)
       ? playerChar.aliases
@@ -250,23 +280,18 @@ export class Director {
       const aliasSuffix = aliasList.length > 0
         ? ` (also: ${aliasList.join(settings.CommaSpaceSeparator)})`
         : settings.EmptyText;
-      lines.push(`Name: ${trimmedName}${aliasSuffix}`);
+      visibleLines.push(`Name: ${trimmedName}${aliasSuffix}`);
     }
-    if (playerChar.card !== null && playerChar.card !== undefined && typeof playerChar.card === 'object') {
-      for (const fieldSpec of settings.PlayerSummaryFields) {
-        const rawField = playerChar.card[fieldSpec.key];
-        if (typeof rawField !== 'string') {
-          continue;
-        }
-        const normalized = CharacterCard.requestValue(rawField)
-          .replace(settings.WhitespacePattern, settings.Space)
-          .trim();
-        if (normalized.length > 0) {
-          lines.push(`${fieldSpec.label}: ${normalized}`);
-        }
-      }
+    visibleLines.push(...Director.#collectPlayerFieldLines(playerChar.card, settings.PlayerVisibleFields));
+    const privateLines = Director.#collectPlayerFieldLines(playerChar.card, settings.PlayerPrivateFields);
+    const sections = [];
+    if (visibleLines.length > 0) {
+      sections.push(visibleLines.join(settings.LineSeparator));
     }
-    return lines.join(settings.LineSeparator);
+    if (privateLines.length > 0) {
+      sections.push([settings.PlayerPrivateHeading, ...privateLines].join(settings.LineSeparator));
+    }
+    return sections.join(settings.LineSeparator);
   }
 
   /**
@@ -483,6 +508,9 @@ export class Director {
     const premiseBody = typeof campaign.premise === 'string' && campaign.premise.trim().length > 0
       ? campaign.premise.trim()
       : settings.NoneLabel;
+    const secretPremiseBody = typeof campaign.secretPremise === 'string' && campaign.secretPremise.trim().length > 0
+      ? campaign.secretPremise.trim()
+      : settings.EmptyText;
 
     const inputLines = [
       `mode: ${mode}`,
@@ -625,8 +653,11 @@ export class Director {
       };
       const soloFixedBefore = [
         `CAMPAIGN PREMISE:\n${premiseBody}`,
-        `STYLE NOTES:\n${styleNotesBody}`,
       ];
+      if (secretPremiseBody.length > 0) {
+        soloFixedBefore.push(`${settings.SecretPremiseHeading}${settings.LineSeparator}${secretPremiseBody}`);
+      }
+      soloFixedBefore.push(`STYLE NOTES:\n${styleNotesBody}`);
       if (playerSummaryText.length > 0) {
         soloFixedBefore.push(`PLAYER CHARACTER:\n${playerSummaryText}`);
       }
@@ -860,6 +891,9 @@ export class Director {
       systemPrompt = buildEnsemblePrompt(false);
 
       const fixedBeforeHistory = [`CAMPAIGN PREMISE:\n${premiseBody}`];
+      if (secretPremiseBody.length > 0) {
+        fixedBeforeHistory.push(`${settings.SecretPremiseHeading}${settings.LineSeparator}${secretPremiseBody}`);
+      }
       if (overruleLines.length > 0) {
         fixedBeforeHistory.push(`${settings.PlayerOverrulesHeader}${overruleLines.join(settings.LineSeparator)}`);
       }

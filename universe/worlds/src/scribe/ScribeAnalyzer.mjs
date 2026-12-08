@@ -23,6 +23,7 @@ export const ScribeAnalyzer = Object.freeze({
       Player: 'PLAYER CHARACTER:',
       Profile: 'PLAYER CHARACTER PROFILE:',
       Premise: 'CAMPAIGN PREMISE:',
+      SecretPremise: 'SECRET PREMISE (GM / player-only — mark any facts derived from here hidden unless revealed in-scene):',
       Subjects: 'SUBJECTS:',
       Ledger: 'LEDGER:',
       Scenes: 'LAST SCENES:',
@@ -266,14 +267,22 @@ export const ScribeAnalyzer = Object.freeze({
 
   /**
    * @param {string} premise
+   * @param {string} [secretPremise]
    * @returns {readonly string[]}
    * @throws {TypeError}
    */
-  premised(premise) {
+  premised(premise, secretPremise = ScribeAnalyzer.Settings.Nothing) {
+    const headings = ScribeAnalyzer.Settings.Headings;
+    const sections = [];
     const trimmedPremise = premise.trim();
-    return trimmedPremise.length === 0
-      ? TagBlock.Settings.NoLines
-      : [ScribeAnalyzer.section(ScribeAnalyzer.Settings.Headings.Premise, [trimmedPremise])];
+    if (trimmedPremise.length > 0) {
+      sections.push(ScribeAnalyzer.section(headings.Premise, [trimmedPremise]));
+    }
+    const trimmedSecretPremise = secretPremise.trim();
+    if (trimmedSecretPremise.length > 0) {
+      sections.push(ScribeAnalyzer.section(headings.SecretPremise, [trimmedSecretPremise]));
+    }
+    return sections.length === 0 ? TagBlock.Settings.NoLines : Object.freeze(sections);
   },
 
   /**
@@ -511,9 +520,18 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {readonly object[]} stretch
    * @param {string | null} [profile]
    * @param {string} [premise]
+   * @param {string} [secretPremise]
    * @returns {string}
+   * @throws {TypeError}
    */
-  input(state, player, stretch, profile = null, premise = ScribeAnalyzer.Settings.Nothing) {
+  input(
+    state,
+    player,
+    stretch,
+    profile = null,
+    premise = ScribeAnalyzer.Settings.Nothing,
+    secretPremise = ScribeAnalyzer.Settings.Nothing,
+  ) {
     const settings = ScribeAnalyzer.Settings;
     const headings = settings.Headings;
     const first = stretch[0].position;
@@ -621,7 +639,7 @@ export const ScribeAnalyzer = Object.freeze({
     return [
       named,
       ...profiled,
-      ...ScribeAnalyzer.premised(premise),
+      ...ScribeAnalyzer.premised(premise, secretPremise),
       ...known,
       ScribeAnalyzer.section(headings.Scenes, scenes),
       ScribeAnalyzer.section(headings.Nights, nights),
@@ -637,9 +655,17 @@ export const ScribeAnalyzer = Object.freeze({
    * @param {string} player
    * @param {readonly object[]} notes
    * @param {string} [premise]
+   * @param {string} [secretPremise]
    * @returns {string}
+   * @throws {TypeError}
    */
-  notesInput(state, player, notes, premise = ScribeAnalyzer.Settings.Nothing) {
+  notesInput(
+    state,
+    player,
+    notes,
+    premise = ScribeAnalyzer.Settings.Nothing,
+    secretPremise = ScribeAnalyzer.Settings.Nothing,
+  ) {
     const settings = ScribeAnalyzer.Settings;
     const text = notes.map((note) => note.text).join(settings.Newline);
     const lines = notes.map((note) => settings.NumberOpen + note.position + settings.NumberClose + note.text);
@@ -647,7 +673,7 @@ export const ScribeAnalyzer = Object.freeze({
     const [named, ...known] = ScribeAnalyzer.opening(state, player, chosen, settings.NoLimit);
     return [
       named,
-      ...ScribeAnalyzer.premised(premise),
+      ...ScribeAnalyzer.premised(premise, secretPremise),
       ...known,
       ScribeAnalyzer.section(settings.Headings.Notes, lines),
     ].join(settings.BlankLine);

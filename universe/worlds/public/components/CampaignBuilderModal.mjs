@@ -313,6 +313,7 @@ export class CampaignBuilderModal {
     GenerateScenarioBtn: 'builder-generate-scenario-btn',
     ScenarioTitleInput: 'builder-scenario-title',
     ScenarioPremiseInput: 'builder-scenario-premise',
+    ScenarioSecretPremiseInput: 'builder-scenario-secret-premise',
     ScenarioStyleInput: 'builder-scenario-style',
     HookInputPrefix: 'builder-hook-input-',
     HookRemovePrefix: 'builder-hook-remove-',
@@ -516,6 +517,8 @@ export class CampaignBuilderModal {
     TitlePlaceholder: 'Campaign title',
     PremiseLabel: 'Premise',
     PremisePlaceholder: 'Setting, core stakes, and starting situation',
+    SecretPremiseLabel: 'Secret premise (hidden from cast)',
+    SecretPremisePlaceholder: 'Private player setup, hidden backstory, or GM secrets NPCs do not know yet',
     StyleNotesLabel: 'Style notes',
     StyleNotesPlaceholder: 'Tone, prose pacing, and style instructions',
     HooksLabel: 'Story hooks',
@@ -847,6 +850,7 @@ export class CampaignBuilderModal {
         hooksCount: String(CampaignBuilderModal.#Defaults.HooksCount),
         title: CampaignBuilderModal.#Empty,
         premise: CampaignBuilderModal.#Empty,
+        secretPremise: CampaignBuilderModal.#Empty,
         styleNotes: CampaignBuilderModal.#Empty,
         hooks: [],
         generated: false,
@@ -1209,16 +1213,21 @@ export class CampaignBuilderModal {
   }
 
   /**
-   * @returns {{title: string, premise: string, styleNotes: string, hooks: Array<string>}}
+   * @param {{includeSecretPremise?: boolean}} [options]
+   * @returns {{title: string, premise: string, secretPremise?: string, styleNotes: string, hooks: Array<string>}}
    */
-  #buildScenarioContext() {
+  #buildScenarioContext({ includeSecretPremise = false } = {}) {
     const scenario = this.#state.scenario;
-    return {
+    const context = {
       title: scenario.title.trim(),
       premise: scenario.premise,
       styleNotes: scenario.styleNotes,
       hooks: scenario.hooks.map((hookItem) => hookItem.trim()).filter((hookItem) => hookItem.length > 0),
     };
+    if (includeSecretPremise === true) {
+      context.secretPremise = scenario.secretPremise;
+    }
+    return context;
   }
 
   /**
@@ -2064,6 +2073,7 @@ export class CampaignBuilderModal {
                   : String(CampaignBuilderModal.#Defaults.HooksCount),
                 title: typeof draft.scenario.title === 'string' ? draft.scenario.title : CampaignBuilderModal.#Empty,
                 premise: typeof draft.scenario.premise === 'string' ? draft.scenario.premise : CampaignBuilderModal.#Empty,
+                secretPremise: typeof draft.scenario.secretPremise === 'string' ? draft.scenario.secretPremise : CampaignBuilderModal.#Empty,
                 styleNotes: typeof draft.scenario.styleNotes === 'string' ? draft.scenario.styleNotes : CampaignBuilderModal.#Empty,
                 hooks: Array.isArray(draft.scenario.hooks)
                   ? draft.scenario.hooks.filter((hookItem) => typeof hookItem === 'string')
@@ -2374,6 +2384,7 @@ export class CampaignBuilderModal {
                   }
                   state.scenario.title = typeof generated.title === 'string' ? generated.title : CampaignBuilderModal.#Empty;
                   state.scenario.premise = typeof generated.premise === 'string' ? generated.premise : CampaignBuilderModal.#Empty;
+                  state.scenario.secretPremise = typeof generated.secretPremise === 'string' ? generated.secretPremise : CampaignBuilderModal.#Empty;
                   state.scenario.styleNotes = typeof generated.styleNotes === 'string' ? generated.styleNotes : CampaignBuilderModal.#Empty;
                   state.scenario.hooks = Array.isArray(generated.hooks)
                     ? generated.hooks.filter((hookItem) => typeof hookItem === 'string')
@@ -2414,6 +2425,20 @@ export class CampaignBuilderModal {
         },
       });
       section.append(this.#createField(CampaignBuilderModal.#Text.PremiseLabel, premiseInput));
+
+      const secretPremiseInput = this.#createTextControl({
+        id: CampaignBuilderModal.#Ids.ScenarioSecretPremiseInput,
+        value: state.scenario.secretPremise,
+        disabled: isBusy,
+        multiline: true,
+        rows: CampaignBuilderModal.#Defaults.TextareaRows,
+        placeholder: CampaignBuilderModal.#Text.SecretPremisePlaceholder,
+        onInput: (nextValue) => {
+          state.scenario.secretPremise = nextValue;
+          this.#saveDraft();
+        },
+      });
+      section.append(this.#createField(CampaignBuilderModal.#Text.SecretPremiseLabel, secretPremiseInput));
 
       const styleInput = this.#createTextControl({
         id: CampaignBuilderModal.#Ids.ScenarioStyleInput,
@@ -2550,7 +2575,7 @@ export class CampaignBuilderModal {
                 CampaignBuilderModal.#Action.Player,
                 async (version) => {
                   const generated = await this.#callbacks.generatePlayer({
-                    scenario: this.#buildScenarioContext(),
+                    scenario: this.#buildScenarioContext({ includeSecretPremise: true }),
                     nameHint: state.playerNameHint.trim(),
                     concept: state.playerConcept.trim(),
                     modelOverride: this.#getModelOverride(),
@@ -4133,7 +4158,7 @@ export class CampaignBuilderModal {
         const configCheck = this.#validateAndBuildEncounterConfig();
         return {
           campaignType: state.campaignType,
-          scenario: this.#buildScenarioContext(),
+          scenario: this.#buildScenarioContext({ includeSecretPremise: true }),
           player: this.#buildPlayerContext(),
           cast: this.#buildCastContext(),
           encounterConfig: configCheck.ok ? configCheck.config : null,
@@ -4474,6 +4499,7 @@ export class CampaignBuilderModal {
                 campaignType: state.campaignType,
                 title: trimmedTitle,
                 premise: state.scenario.premise,
+                secretPremise: state.scenario.secretPremise,
                 styleNotes: state.scenario.styleNotes,
                 encounterConfig: configCheck.config,
                 encounterPublicOdds: state.publicOdds,

@@ -25300,3 +25300,347 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
     assert.deepEqual(harness.unexpected, []);
   });
 });
+
+const SECRET_ISOLATION_UI_SUITE = Object.freeze({
+  SuiteName: 'RP #4 Secret Isolation UI (CampaignModal & CampaignBuilderModal)',
+  TestCampaignModalCreate: 'CampaignModal create renders secretPremise right after premise, starts empty, and submits multiline input verbatim',
+  TestCampaignModalEdit: 'CampaignModal edit hydrates secretPremise, defaults missing/null to empty, disables while busy, and submits updates',
+  TestBuilderStepOneHydration: 'CampaignBuilderModal Step 1 renders secretPremise after premise, hydrates generateScenario, and persists to localStorage',
+  TestBuilderDraftRestore: 'CampaignBuilderModal resumes legacy drafts without secretPremise as empty and preserves drafts with secretPremise',
+  TestBuilderGeneratorIsolation: 'CampaignBuilderModal isolates secretPremise to generatePlayer, generateOpening, and final wizard payload only',
+  Empty: '',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  InvalidSecretNumber: 42,
+  FieldKey: Object.freeze({
+    SecretPremise: 'secretPremise',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    Form: 'form',
+    CampaignTitleInput: '#campaign-title-input',
+    CampaignPremiseInput: '#campaign-premise-input',
+    CampaignSecretInput: '#campaign-secret-premise-input',
+    BuilderSecretInput: '#builder-scenario-secret-premise',
+  }),
+  Event: Object.freeze({
+    Input: 'input',
+    Submit: 'submit',
+    Click: 'click',
+  }),
+  Sample: Object.freeze({
+    CreateTitle: 'Secret Isolation Create',
+    MultilineSecret: 'Hidden guild oath.\nLine two secret.',
+    InitialSecret: 'Original secret setup.',
+    UpdatedSecret: 'Updated secret setup.\nSecond line.',
+    DraftSecret: 'Persisted draft secret.',
+    ScenarioTitle: 'Guild Secrets',
+    ScenarioPremise: 'Public tavern opening.',
+    ScenarioStyle: 'Grounded prose.',
+    PlotIdea: 'A courier carries a hidden warrant.',
+  }),
+});
+
+describe(SECRET_ISOLATION_UI_SUITE.SuiteName, () => {
+  it(SECRET_ISOLATION_UI_SUITE.TestCampaignModalCreate, async () => {
+    const suite = SECRET_ISOLATION_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const savedPayloads = [];
+
+    const modal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async (payload, existing) => {
+        savedPayloads.push({ payload, existing });
+      },
+      onRequestDelete: () => {},
+    });
+
+    modal.open({
+      campaign: null,
+      settings: buildBrowserSettings(),
+      loadProtocol: loadFixtureProtocol,
+    });
+
+    const premiseInput = modalRoot.querySelector(suite.Selector.CampaignPremiseInput);
+    const secretInput = modalRoot.querySelector(suite.Selector.CampaignSecretInput);
+    assert.notEqual(premiseInput, null);
+    assert.notEqual(secretInput, null);
+    assert.equal(secretInput.value, suite.Empty);
+
+    const bodyChildren = premiseInput.parentNode.parentNode.children;
+    const premiseIndex = bodyChildren.indexOf(premiseInput.parentNode);
+    const secretIndex = bodyChildren.indexOf(secretInput.parentNode);
+    assert.equal(secretIndex, premiseIndex + suite.One);
+
+    modalRoot.querySelector(suite.Selector.CampaignTitleInput).value = suite.Sample.CreateTitle;
+    await modalRoot.querySelector(suite.Selector.CampaignTitleInput).dispatchEvent(suite.Event.Input);
+
+    secretInput.value = suite.Sample.MultilineSecret;
+    await secretInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(savedPayloads[suite.Zero].payload.secretPremise, suite.Sample.MultilineSecret);
+  });
+
+  it(SECRET_ISOLATION_UI_SUITE.TestCampaignModalEdit, async () => {
+    const suite = SECRET_ISOLATION_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const settings = buildBrowserSettings();
+    const savedPayloads = [];
+    let pendingGate = null;
+
+    const modal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async (payload, existing) => {
+        savedPayloads.push({ payload, existing });
+        if (pendingGate !== null) {
+          await pendingGate.promise;
+        }
+      },
+      onRequestDelete: () => {},
+    });
+
+    const missingSecretCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
+    delete missingSecretCampaign.secretPremise;
+    modal.open({
+      campaign: missingSecretCampaign,
+      settings,
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignSecretInput).value, suite.Empty);
+
+    const nullSecretCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo, {
+      secretPremise: null,
+    });
+    modal.open({
+      campaign: nullSecretCampaign,
+      settings,
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignSecretInput).value, suite.Empty);
+
+    const populatedCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo, {
+      secretPremise: suite.Sample.InitialSecret,
+    });
+    modal.open({
+      campaign: populatedCampaign,
+      settings,
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+    });
+    const secretInput = modalRoot.querySelector(suite.Selector.CampaignSecretInput);
+    assert.equal(secretInput.value, suite.Sample.InitialSecret);
+
+    secretInput.value = suite.Sample.UpdatedSecret;
+    await secretInput.dispatchEvent(suite.Event.Input);
+
+    pendingGate = createDeferred();
+    const pendingSubmit = modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignSecretInput).disabled, true);
+
+    pendingGate.resolve();
+    await pendingSubmit;
+
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(savedPayloads[suite.Zero].payload.secretPremise, suite.Sample.UpdatedSecret);
+  });
+
+  it(SECRET_ISOLATION_UI_SUITE.TestBuilderStepOneHydration, async () => {
+    const suite = SECRET_ISOLATION_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const mem = createMemoryStorage();
+    let scenarioResponse = {
+      title: suite.Sample.ScenarioTitle,
+      premise: suite.Sample.ScenarioPremise,
+      secretPremise: suite.Sample.MultilineSecret,
+      styleNotes: suite.Sample.ScenarioStyle,
+      hooks: [...BuilderUiSuite.Fixture.Hooks],
+    };
+
+    const { callbacks } = createBuilderCallbacks({
+      generateScenario: async () => scenarioResponse,
+    });
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: mem.storage,
+      callbacks,
+    });
+
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+
+    const premiseInput = modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput);
+    const secretInput = modalRoot.querySelector(suite.Selector.BuilderSecretInput);
+    assert.notEqual(premiseInput, null);
+    assert.notEqual(secretInput, null);
+    assert.equal(secretInput.value, suite.Empty);
+
+    const sectionChildren = premiseInput.parentNode.parentNode.children;
+    assert.equal(
+      sectionChildren.indexOf(secretInput.parentNode),
+      sectionChildren.indexOf(premiseInput.parentNode) + suite.One,
+    );
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).value = suite.Sample.PlotIdea;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.PlotIdeaInput).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(suite.Event.Click);
+
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Sample.MultilineSecret);
+    const storedAfterGenerate = JSON.parse(mem.store.get(BuilderUiSuite.DraftStorageKey));
+    assert.equal(storedAfterGenerate.scenario.secretPremise, suite.Sample.MultilineSecret);
+
+    scenarioResponse = {
+      title: suite.Sample.ScenarioTitle,
+      premise: suite.Sample.ScenarioPremise,
+      styleNotes: suite.Sample.ScenarioStyle,
+      hooks: [],
+    };
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Empty);
+
+    scenarioResponse = {
+      title: suite.Sample.ScenarioTitle,
+      premise: suite.Sample.ScenarioPremise,
+      secretPremise: suite.InvalidSecretNumber,
+      styleNotes: suite.Sample.ScenarioStyle,
+      hooks: [],
+    };
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateScenarioBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Empty);
+  });
+
+  it(SECRET_ISOLATION_UI_SUITE.TestBuilderDraftRestore, async () => {
+    const suite = SECRET_ISOLATION_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const { callbacks } = createBuilderCallbacks();
+
+    const legacyDraft = {
+      step: BuilderUiSuite.One,
+      highestStep: BuilderUiSuite.One,
+      campaignType: BuilderUiSuite.CampaignType.Solo,
+      scenario: {
+        plotIdea: BuilderUiSuite.Fixture.DraftPlotIdea,
+        hooksCount: BuilderUiSuite.Fixture.HooksCount,
+        title: BuilderUiSuite.Fixture.DraftTitle,
+        premise: BuilderUiSuite.Fixture.DraftPremise,
+        styleNotes: suite.Empty,
+        hooks: [],
+        generated: true,
+      },
+    };
+    const legacyMem = createMemoryStorage({ initialDraft: legacyDraft });
+    const legacyModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: legacyMem.storage,
+      callbacks,
+    });
+    legacyModal.open();
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Empty);
+    legacyModal.close();
+
+    const secretDraft = {
+      ...legacyDraft,
+      scenario: {
+        ...legacyDraft.scenario,
+        secretPremise: suite.Sample.DraftSecret,
+      },
+    };
+    const secretMem = createMemoryStorage({ initialDraft: secretDraft });
+    const secretModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: secretMem.storage,
+      callbacks,
+    });
+    secretModal.open();
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderSecretInput).value, suite.Sample.DraftSecret);
+    secretModal.close();
+  });
+
+  it(SECRET_ISOLATION_UI_SUITE.TestBuilderGeneratorIsolation, async () => {
+    const suite = SECRET_ISOLATION_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const { callbacks, calls } = createBuilderCallbacks();
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: null,
+      callbacks,
+    });
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Ensemble });
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = suite.Sample.ScenarioTitle;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).value = suite.Sample.ScenarioPremise;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(suite.Selector.BuilderSecretInput).value = suite.Sample.MultilineSecret;
+    await modalRoot.querySelector(suite.Selector.BuilderSecretInput).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GeneratePlayerBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generatePlayer.length, suite.One);
+    assert.equal(calls.generatePlayer[suite.Zero].scenario.secretPremise, suite.Sample.MultilineSecret);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2NextBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateCastBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generateCharacter.length, suite.One);
+    assert.equal(Object.hasOwn(calls.generateCharacter[suite.Zero].scenario, suite.FieldKey.SecretPremise), false);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenHairBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastRegenExampleBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.regenerateCharacterField.length, suite.Two);
+    assert.equal(
+      Object.hasOwn(calls.regenerateCharacterField[suite.Zero].scenario, suite.FieldKey.SecretPremise),
+      false,
+    );
+    assert.equal(
+      Object.hasOwn(calls.regenerateCharacterField[suite.One].scenario, suite.FieldKey.SecretPremise),
+      false,
+    );
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastAcceptBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step3NextBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateEncounterBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generateEncounterConfig.length, suite.One);
+    assert.equal(
+      Object.hasOwn(calls.generateEncounterConfig[suite.Zero].scenario, suite.FieldKey.SecretPremise),
+      false,
+    );
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateGlossaryBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GlossaryRegenZeroBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generateGlossary.length, suite.Two);
+    assert.equal(Object.hasOwn(calls.generateGlossary[suite.Zero].scenario, suite.FieldKey.SecretPremise), false);
+    assert.equal(Object.hasOwn(calls.generateGlossary[suite.One].scenario, suite.FieldKey.SecretPremise), false);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.GenerateOpeningBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.generateOpening.length, suite.One);
+    assert.equal(calls.generateOpening[suite.Zero].scenario.secretPremise, suite.Sample.MultilineSecret);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(calls.createCampaignFromWizard.length, suite.One);
+    assert.equal(calls.createCampaignFromWizard[suite.Zero].secretPremise, suite.Sample.MultilineSecret);
+  });
+});

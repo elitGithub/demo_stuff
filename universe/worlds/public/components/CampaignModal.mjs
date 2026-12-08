@@ -50,6 +50,7 @@ export class CampaignModal {
     TypeSelect: 'campaign-type-select',
     TypeBadge: 'campaign-type-badge',
     PremiseInput: 'campaign-premise-input',
+    SecretPremiseInput: 'campaign-secret-premise-input',
     StyleInput: 'campaign-style-input',
     ForcedRelationInput: 'campaign-forced-relation-input',
     ForcedPresetPrefix: 'campaign-forced-preset-',
@@ -125,6 +126,8 @@ export class CampaignModal {
     TypeLabel: 'Campaign type',
     PremiseLabel: 'Premise',
     PremisePlaceholder: 'Setting, stakes, and starting situation',
+    SecretPremiseLabel: 'Secret premise (hidden from cast)',
+    SecretPremisePlaceholder: 'Private player setup, hidden backstory, or GM secrets NPCs do not know yet',
     StyleLabel: 'Style notes',
     StylePlaceholder: 'Tone, prose pacing, and style instructions',
     ForcedRelationLabel: 'Forced encounter relation',
@@ -190,6 +193,7 @@ export class CampaignModal {
     Div: 'div',
     HeadingThree: 'h3',
     Button: 'button',
+    Textarea: 'textarea',
   });
   static #ButtonType = Object.freeze({
     Button: 'button',
@@ -197,6 +201,7 @@ export class CampaignModal {
   static #Event = Object.freeze({
     Click: 'click',
     Keydown: 'keydown',
+    Input: 'input',
   });
   static #Key = Object.freeze({
     Escape: 'Escape',
@@ -282,6 +287,7 @@ export class CampaignModal {
         campaignType,
         title: isEdit ? String(campaign.title ?? '') : '',
         premise: isEdit ? String(campaign.premise ?? '') : '',
+        secretPremise: isEdit ? String(campaign.secretPremise ?? CampaignModal.#Empty) : CampaignModal.#Empty,
         styleNotes: isEdit ? String(campaign.styleNotes ?? '') : '',
         forcedRelation: initialForcedRelation,
         encounterPublicOdds: isEdit
@@ -545,6 +551,18 @@ export class CampaignModal {
       state.values.premise = premiseInput.value;
     });
     body.append(this.#createField(CampaignModal.#Text.PremiseLabel, premiseInput));
+
+    const secretPremiseInput = this.#documentRef.createElement(CampaignModal.#Tag.Textarea);
+    secretPremiseInput.id = CampaignModal.#Ids.SecretPremiseInput;
+    secretPremiseInput.className = CampaignModal.#Css.FieldControl;
+    secretPremiseInput.rows = CampaignModal.#Defaults.TitleRows;
+    secretPremiseInput.value = state.values.secretPremise;
+    secretPremiseInput.disabled = isBusy;
+    secretPremiseInput.placeholder = CampaignModal.#Text.SecretPremisePlaceholder;
+    secretPremiseInput.addEventListener(CampaignModal.#Event.Input, () => {
+      state.values.secretPremise = secretPremiseInput.value;
+    });
+    body.append(this.#createField(CampaignModal.#Text.SecretPremiseLabel, secretPremiseInput));
 
     const styleInput = this.#documentRef.createElement('textarea');
     styleInput.id = CampaignModal.#Ids.StyleInput;
@@ -1000,6 +1018,7 @@ export class CampaignModal {
       const payload = {
         title: trimmedTitle,
         premise: state.values.premise,
+        secretPremise: state.values.secretPremise,
         styleNotes: state.values.styleNotes,
         encounterPublicOdds: publicOdds,
         encounterPrivateOdds: privateOdds,

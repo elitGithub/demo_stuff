@@ -1,5 +1,9 @@
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
+import { BusyLevel } from '../store/enums/BusyLevel.mjs';
+import { Daylight } from '../store/enums/Daylight.mjs';
+import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
+import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 
 export const EncounterRoller = Object.freeze({
@@ -14,7 +18,69 @@ export const EncounterRoller = Object.freeze({
       Object.freeze({ label: 'friendly', weight: 1 }),
       Object.freeze({ label: 'chatter', weight: 1 }),
     ]),
+    Zero: 0,
+    ResolveOptionsError: 'resolveOdds options must be a plain object.',
   }),
+
+  /**
+   * @param {string} sceneType
+   * @param {number} publicOdds
+   * @param {number} privateOdds
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  validateBaseOdds(sceneType, publicOdds, privateOdds) {
+    SceneType.label(sceneType);
+    if (!Number.isInteger(publicOdds) || publicOdds < EncounterRoller.Settings.Zero) {
+      throw new RangeError(`publicOdds must be a non-negative integer: ${String(publicOdds)}`);
+    }
+    if (!Number.isInteger(privateOdds) || privateOdds < EncounterRoller.Settings.Zero) {
+      throw new RangeError(`privateOdds must be a non-negative integer: ${String(privateOdds)}`);
+    }
+  },
+
+  /**
+   * @param {{sceneType: string, publicOdds: number, privateOdds: number, encounterConfig?: EncounterConfig | Record<string, unknown> | null, busyLevel?: string | null, setting?: string | null, timeLabel?: string | null}} [options]
+   * @returns {number}
+   * @throws {TypeError | RangeError}
+   */
+  resolveOdds(options = {}) {
+    if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+      throw new TypeError(EncounterRoller.Settings.ResolveOptionsError);
+    }
+    const {
+      sceneType,
+      publicOdds,
+      privateOdds,
+      encounterConfig = null,
+      busyLevel = null,
+      setting = null,
+      timeLabel = null,
+    } = options;
+
+    EncounterRoller.validateBaseOdds(sceneType, publicOdds, privateOdds);
+    if (busyLevel !== null && busyLevel !== undefined) {
+      BusyLevel.label(busyLevel);
+    }
+    if (setting !== null && setting !== undefined) {
+      SceneSetting.label(setting);
+    }
+    const daylight = timeLabel !== null && timeLabel !== undefined
+      ? Daylight.fromTimeOfDay(TimeOfDay.fromText(timeLabel))
+      : Daylight.Day;
+    const normalizedConfig = encounterConfig !== null
+      ? EncounterConfig.fromObject(encounterConfig)
+      : EncounterConfig.empty();
+    const tableOdds = normalizedConfig.oddsFor({
+      busyLevel: busyLevel ?? null,
+      setting: setting ?? null,
+      daylight,
+    });
+    if (tableOdds !== null) {
+      return tableOdds;
+    }
+    return sceneType === SceneType.Private ? privateOdds : publicOdds;
+  },
 
   /**
    * @param {() => number} random
@@ -86,7 +152,7 @@ export const EncounterRoller = Object.freeze({
   },
 
   /**
-   * @param {{mode: string, sceneType: string, publicOdds: number, privateOdds: number, absentCast?: ReadonlyArray<unknown>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, random?: () => number}} [options]
+   * @param {{mode: string, sceneType: string, publicOdds: number, privateOdds: number, absentCast?: ReadonlyArray<unknown>, encounterConfig?: EncounterConfig | Record<string, unknown> | null, busyLevel?: string | null, setting?: string | null, timeLabel?: string | null, random?: () => number}} [options]
    * @returns {Readonly<{triggered: boolean, forced: boolean, plausibilityRequired: boolean, targetKind: 'cast' | 'stranger' | null, stance: string | null}>}
    * @throws {TypeError | RangeError}
    */
@@ -102,18 +168,13 @@ export const EncounterRoller = Object.freeze({
       privateOdds,
       absentCast = [],
       encounterConfig = null,
+      busyLevel = null,
+      setting = null,
+      timeLabel = null,
       random = Math.random,
     } = options;
 
     TurnMode.label(mode);
-    SceneType.label(sceneType);
-
-    if (!Number.isInteger(publicOdds) || publicOdds < 0) {
-      throw new RangeError(`publicOdds must be a non-negative integer: ${String(publicOdds)}`);
-    }
-    if (!Number.isInteger(privateOdds) || privateOdds < 0) {
-      throw new RangeError(`privateOdds must be a non-negative integer: ${String(privateOdds)}`);
-    }
     if (!Array.isArray(absentCast)) {
       throw new TypeError('absentCast must be an array.');
     }
@@ -124,6 +185,15 @@ export const EncounterRoller = Object.freeze({
     const normalizedConfig = encounterConfig !== null
       ? EncounterConfig.fromObject(encounterConfig)
       : EncounterConfig.empty();
+    const odds = EncounterRoller.resolveOdds({
+      sceneType,
+      publicOdds,
+      privateOdds,
+      encounterConfig: normalizedConfig,
+      busyLevel,
+      setting,
+      timeLabel,
+    });
 
     if (mode === TurnMode.Narrator) {
       return Object.freeze({
@@ -136,7 +206,6 @@ export const EncounterRoller = Object.freeze({
     }
 
     if (mode === TurnMode.Normal) {
-      const odds = sceneType === SceneType.Private ? privateOdds : publicOdds;
       if (!EncounterRoller.rollsOneIn(odds, random)) {
         return Object.freeze({
           triggered: false,
@@ -175,7 +244,7 @@ export const EncounterRoller = Object.freeze({
   },
 
   /**
-   * @param {{mode: string, sceneType: string, publicOdds: number, privateOdds: number, encounterConfig?: EncounterConfig | Record<string, unknown>, random?: () => number}} [options]
+   * @param {{mode: string, sceneType: string, publicOdds: number, privateOdds: number, encounterConfig?: EncounterConfig | Record<string, unknown>, busyLevel?: string | null, setting?: string | null, timeLabel?: string | null, random?: () => number}} [options]
    * @returns {Readonly<{triggered: boolean, forced: boolean, plausibilityRequired: boolean, targetKind: 'stranger' | null, stance: string | null, slots: ReadonlyArray<Readonly<{index: number, species: string | null, gender: string | null, ageBracket: string | null}>>}>}
    * @throws {TypeError | RangeError}
    */
@@ -195,23 +264,28 @@ export const EncounterRoller = Object.freeze({
       publicOdds,
       privateOdds,
       encounterConfig,
+      busyLevel = null,
+      setting = null,
+      timeLabel = null,
       random = Math.random,
     } = options;
 
     TurnMode.label(mode);
-    SceneType.label(sceneType);
-
-    if (!Number.isInteger(publicOdds) || publicOdds < 0) {
-      throw new RangeError(`publicOdds must be a non-negative integer: ${String(publicOdds)}`);
-    }
-    if (!Number.isInteger(privateOdds) || privateOdds < 0) {
-      throw new RangeError(`privateOdds must be a non-negative integer: ${String(privateOdds)}`);
-    }
+    EncounterRoller.validateBaseOdds(sceneType, publicOdds, privateOdds);
     if (typeof random !== 'function') {
       throw new TypeError('random must be a function.');
     }
 
     const normalizedConfig = EncounterConfig.fromObject(encounterConfig);
+    const odds = EncounterRoller.resolveOdds({
+      sceneType,
+      publicOdds,
+      privateOdds,
+      encounterConfig: normalizedConfig,
+      busyLevel,
+      setting,
+      timeLabel,
+    });
 
     if (mode === TurnMode.Narrator) {
       return Object.freeze({
@@ -225,7 +299,6 @@ export const EncounterRoller = Object.freeze({
     }
 
     if (mode === TurnMode.Normal) {
-      const odds = sceneType === SceneType.Private ? privateOdds : publicOdds;
       if (!EncounterRoller.rollsOneIn(odds, random)) {
         return Object.freeze({
           triggered: false,

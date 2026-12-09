@@ -135,9 +135,9 @@ Parses an intentional leading or standalone bracketed header at the start of the
 
 Rules:
 - Matches ONLY a leading bracketed header line at the very start of trimmed `rawText` (optional surrounding `*` or `_` emphasis markers, `[ ... ]`, followed by newline or end-of-string), so normal brackets mid-prose are never misparsed.
-- Splits the bracket interior on `,` (trimmed non-empty segments, 1..4 segments; ignored if it contains `<`, `>`, or control chars).
+- Splits the bracket interior on `,` (trimmed non-empty segments, 1..5 segments; ignored if it contains `<`, `>`, or control chars).
 - Classification of segments:
-  - **Time token (required — at least one, at most one):** `HH:MM` (24-hour `00:00`–`23:59`, or 12-hour `1:00 AM`–`12:59 PM`) OR an exact `TimeOfDay` name (`Dawn`..`Midnight`). Requiring a recognized time token ensures non-time bracketed notes like `[quietly]` or `[OOC: pause]` are never misparsed as scene headers.
+  - **Time token (required — at least one):** at most one wall-clock token (`HH:MM`, 24-hour `00:00`–`23:59`, or 12-hour `1:00 AM`–`12:59 PM`) AND at most one exact `TimeOfDay` name (`Dawn`..`Midnight`); both may appear together (e.g. `*[09:15, Morning, Tuesday, Haifa University]*`, with exact wall-clock driving `slotMinutes`). Requiring at least one recognized time token ensures non-time bracketed notes like `[quietly]` or `[OOC: pause]` are never misparsed as scene headers.
   - **Explicit day token (optional, at most one):** `Day N` (case-insensitive positive integer).
   - **Day-of-week token (optional, at most one):** standard English weekday (`Monday`..`Sunday` or 3-letter `Mon`..`Sun`, normalized to full TitleCase `'Monday'`..`'Sunday'`).
   - **Location token (optional):** remaining non-time, non-day, non-weekday segment(s) joined with `, ` (1..120 codepoints).
@@ -236,6 +236,9 @@ Pure frozen class evaluating every Director mutation against `preState`, `effect
   - Render `dayOfWeek` beside `Day {day}`, optional `Busy: {label} | Setting: {label}`, and `Scene facts:` lines right below the `Scene:` header inside `<story_state>` (budgeted cleanly under `RequestBudget`).
 - **Fixed binding line (`Narrator.mjs` & `CharacterBrain.mjs`):**
   - Pass optional `hasSceneFacts = false` (or detect `Scene facts:` in scene/story state) and append a separate rule line `'Scene facts are binding; a word\'s usual picture never beats what was written.'` ONLY when scene facts are present, keeping all existing Wave 3/4 verbatim rule assertions 100% intact when a scene has no facts.
+- **`[Stage note]` recency anchor (`Narrator.mjs`, `CharacterBrain.mjs`, `TurnEngine.mjs` — 2026-12-09 Option A amendment):**
+  - Accept optional `sceneAnchor = ''` (string) on `Narrator` and `CharacterBrain` (`buildMessages`, `narrate`, `reply`), rendered as a single line inside `[Stage note]` right after tone lines (omitted when empty).
+  - `TurnEngine` passes `Current scene: {location} | Day {day}[ ({dayOfWeek})], {timeLabel}[ ({HH:MM})]` (including zero-padded `HH:MM` when `PlayerSceneHeader` supplied wall-clock time, plus optional ` | Busy: {label}` / ` | Setting: {label}`) on every turn so current scene time sits right next to generation and beats stale prose deep in chat history.
 
 ---
 

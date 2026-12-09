@@ -10,11 +10,14 @@ import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
+import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { RuleStage } from '../store/enums/RuleStage.mjs';
+import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
@@ -30,8 +33,10 @@ import { Narrator } from './Narrator.mjs';
 import { NarratorBeatSplitter } from './NarratorBeatSplitter.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
+import { PlayerSceneHeader } from './PlayerSceneHeader.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
+import { SceneGate } from './SceneGate.mjs';
 import { SceneWants } from './SceneWants.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { StorySlice } from './StorySlice.mjs';
@@ -80,13 +85,40 @@ export class TurnEngine {
     SoloGlossaryHistoryTurns: 2,
     SoloScenePipeSeparator: ' | ',
     SoloSceneTimePrefix: 'Time: Day ',
+    SoloSceneDayOfWeekOpen: ' (',
+    SoloSceneDayOfWeekClose: ')',
+    SoloSceneBusyPrefix: 'Busy: ',
+    SoloSceneSettingPrefix: 'Setting: ',
+    SoloSceneFactsHeading: 'Scene facts:',
+    SoloSceneFactBulletPrefix: '- ',
+    SoloSceneFactSeparator: ': ',
+    SceneAnchorPrefix: 'Current scene: ',
+    SceneAnchorDayPrefix: 'Day ',
+    SceneAnchorBusyPrefix: 'Busy: ',
+    SceneAnchorSettingPrefix: 'Setting: ',
+    WallClockOpen: ' (',
+    WallClockColon: ':',
+    WallClockClose: ')',
+    PadWidth: 2,
+    PadChar: '0',
     SoloSceneSituationPrefix: 'Situation: ',
     SoloArrivedPrefix: 'Encounter NPCs arriving: ',
     SoloLeftPrefix: 'Encounter NPCs leaving: ',
-    NarrationMinimumActivities: 1,
-    ClockLinePrefix: 'The clock moves to ',
-    ClockLineDayInfix: ' of day ',
-    ClockLineSuffix: ' this turn.',
+    GateLogScope: 'scene.gate',
+    FactsField: 'facts',
+    DayField: 'day',
+    TimeLabelField: 'timeLabel',
+    OperatorEditableSceneFields: Object.freeze([
+      'day',
+      'timeLabel',
+      'dayOfWeek',
+      'location',
+      'sceneType',
+      'busyLevel',
+      'setting',
+      'facts',
+      'pinnedStyle',
+    ]),
     EmptyGlossaryEntries: Object.freeze([]),
     EmptyEncounterNpcs: Object.freeze([]),
     HistoryTag: CharacterBrain.Settings.Tag.History,
@@ -100,6 +132,7 @@ export class TurnEngine {
     One: 1,
     Two: 2,
     InvalidReplyLogMessage: 'replyLog must be null or provide appendTurn().',
+    InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
     DefaultPedantSummary: Object.freeze({
       ran: false,
       findingsCount: 0,
@@ -122,10 +155,11 @@ export class TurnEngine {
   #random;
   #modelCatalog;
   #replyLog;
+  #serverLog;
   #inFlight = new Set();
 
   /**
-   * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}, replyLog?: {appendTurn: (record: object) => void} | null}} options
+   * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}, replyLog?: {appendTurn: (record: object) => void} | null, serverLog?: {info: (scope: string, fields?: Record<string, unknown>) => void, warn: (scope: string, fields?: Record<string, unknown>) => void, error: (scope: string, fields?: Record<string, unknown>) => void} | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -141,6 +175,7 @@ export class TurnEngine {
       random = Math.random,
       modelCatalog,
       replyLog = null,
+      serverLog = null,
     } = options;
 
     if (store === null || typeof store !== 'object') {
@@ -181,6 +216,18 @@ export class TurnEngine {
     ) {
       throw new TypeError(TurnEngine.Settings.InvalidReplyLogMessage);
     }
+    if (
+      serverLog !== null &&
+      (
+        typeof serverLog !== TurnEngine.Settings.ObjectType ||
+        Array.isArray(serverLog) ||
+        typeof serverLog.info !== TurnEngine.Settings.FunctionType ||
+        typeof serverLog.warn !== TurnEngine.Settings.FunctionType ||
+        typeof serverLog.error !== TurnEngine.Settings.FunctionType
+      )
+    ) {
+      throw new TypeError(TurnEngine.Settings.InvalidServerLogMessage);
+    }
 
     this.#store = store;
     this.#client = client;
@@ -189,6 +236,7 @@ export class TurnEngine {
     this.#random = random;
     this.#modelCatalog = modelCatalog;
     this.#replyLog = replyLog;
+    this.#serverLog = serverLog;
   }
 
   /**
@@ -300,12 +348,54 @@ export class TurnEngine {
       }
 
       const { userTurn, assistantTurn } = latestPair;
-      const preState = userTurn.sceneStateBefore;
+      const preState = assistantTurn.sceneStateBefore ?? userTurn.sceneStateBefore;
       if (preState === null || typeof preState !== 'object') {
         throw new Error('Cannot regenerate: missing sceneStateBefore snapshot on latest user turn.');
       }
 
       const snapshot = this.#loadCampaignSnapshot(campaignId);
+      const engineSettings = TurnEngine.Settings;
+      let effectiveUserPreState = preState;
+      const afterState = assistantTurn.sceneStateAfter;
+      if (afterState !== null && afterState !== undefined && typeof afterState === engineSettings.ObjectType) {
+        const currentState = snapshot.campaign.sceneState;
+        const clonedPreState = structuredClone(preState);
+        let clockFieldEdited = false;
+        for (const fieldName of engineSettings.OperatorEditableSceneFields) {
+          const currentValue = currentState[fieldName];
+          const afterValue = afterState[fieldName];
+          let fieldDiffers;
+          if (fieldName === engineSettings.FactsField) {
+            const currentFacts = Array.isArray(currentValue) ? currentValue : [];
+            const afterFacts = Array.isArray(afterValue) ? afterValue : [];
+            fieldDiffers =
+              currentFacts.length !== afterFacts.length ||
+              currentFacts.some((factEntry, factIndex) => {
+                const afterEntry = afterFacts[factIndex];
+                return (
+                  afterEntry === undefined ||
+                  factEntry.key !== afterEntry.key ||
+                  factEntry.text !== afterEntry.text
+                );
+              });
+          } else {
+            fieldDiffers = (currentValue ?? null) !== (afterValue ?? null);
+          }
+          if (fieldDiffers) {
+            clonedPreState[fieldName] = fieldName === engineSettings.FactsField && Array.isArray(currentValue)
+              ? currentValue.map((factEntry) => Object.freeze({ key: factEntry.key, text: factEntry.text }))
+              : currentValue;
+            if (fieldName === engineSettings.DayField || fieldName === engineSettings.TimeLabelField) {
+              clockFieldEdited = true;
+            }
+          }
+        }
+        if (clockFieldEdited) {
+          clonedPreState.slotMinutes = engineSettings.Zero;
+        }
+        effectiveUserPreState = Object.freeze(clonedPreState);
+      }
+
       const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
       const remainingTurns = snapshot.allTurns.filter((turn) => turn.id !== assistantTurn.id);
       const priorTurns = remainingTurns.filter((turn) => turn.id !== userTurn.id);
@@ -335,7 +425,7 @@ export class TurnEngine {
         settings: snapshot.settings,
         allCharacters: snapshot.allCharacters,
         priorTurns,
-        preState,
+        preState: effectiveUserPreState,
         preEncounterNpcs,
         scribeState: previewState,
         existingUserTurn: userTurn,
@@ -1013,6 +1103,92 @@ export class TurnEngine {
 
     const normalizedOocNudge = oocNudge !== null && oocNudge.trim().length > 0 ? oocNudge.trim() : null;
     const playerNote = normalizedOocNudge ?? engineSettings.EmptyText;
+    const rawPlayerText = existingUserTurn !== null ? existingUserTurn.rawText : storedRawText;
+    const playerHeader = PlayerSceneHeader.parse(rawPlayerText);
+    let effectivePreState = preState;
+    let headerSceneChanged = false;
+    if (playerHeader !== null) {
+      const preClock = Clock.of(
+        preState.day,
+        preState.timeLabel,
+        preState.slotMinutes ?? engineSettings.Zero,
+      );
+      let headerClock;
+      if (playerHeader.hours !== null) {
+        headerClock = Clock.fromWallClock({
+          currentClock: preClock,
+          hours: playerHeader.hours,
+          minutes: playerHeader.minutes,
+          explicitDay: playerHeader.explicitDay,
+        });
+      } else {
+        const headerTimeOfDay = TimeOfDay.fromText(playerHeader.timeOfDay);
+        const targetDay = playerHeader.explicitDay !== null
+          ? playerHeader.explicitDay
+          : preClock.day;
+        const candidate = Clock.of(targetDay, TimeOfDay.label(headerTimeOfDay), engineSettings.Zero);
+        if (playerHeader.explicitDay === null && Clock.compare(candidate, preClock) < Clock.Settings.EqualComparison) {
+          headerClock = Clock.of(
+            preClock.day + engineSettings.One,
+            TimeOfDay.label(headerTimeOfDay),
+            engineSettings.Zero,
+          );
+        } else {
+          headerClock = candidate;
+        }
+      }
+
+      const baseDayOfWeek = preState.dayOfWeek ?? null;
+      let headerDayOfWeek;
+      if (playerHeader.dayOfWeek !== null) {
+        if (
+          playerHeader.explicitDay === null &&
+          baseDayOfWeek !== null &&
+          headerClock.day === preClock.day
+        ) {
+          const currentWeekdayIndex = Clock.Settings.Weekdays.findIndex(
+            (weekday) => weekday.toLowerCase() === baseDayOfWeek.trim().toLowerCase(),
+          );
+          const targetWeekdayIndex = Clock.Settings.Weekdays.findIndex(
+            (weekday) => weekday.toLowerCase() === playerHeader.dayOfWeek.toLowerCase(),
+          );
+          if (
+            currentWeekdayIndex >= engineSettings.Zero &&
+            targetWeekdayIndex >= engineSettings.Zero &&
+            targetWeekdayIndex !== currentWeekdayIndex
+          ) {
+            const weekdayDelta = (targetWeekdayIndex - currentWeekdayIndex + Clock.Settings.Weekdays.length) %
+              Clock.Settings.Weekdays.length;
+            headerClock = Clock.of(
+              headerClock.day + weekdayDelta,
+              Clock.timeLabel(headerClock),
+              headerClock.slotMinutes,
+            );
+          }
+        }
+        headerDayOfWeek = playerHeader.dayOfWeek;
+      } else {
+        headerDayOfWeek = Clock.advanceWeekday(baseDayOfWeek, headerClock.day - preClock.day);
+      }
+
+      const headerLocationChanged =
+        playerHeader.location !== null &&
+        playerHeader.location.trim().toLowerCase() !== preState.location.trim().toLowerCase();
+      headerSceneChanged = headerLocationChanged;
+      effectivePreState = Object.freeze({
+        ...preState,
+        sceneNumber: headerLocationChanged ? preState.sceneNumber + engineSettings.One : preState.sceneNumber,
+        day: headerClock.day,
+        timeLabel: Clock.timeLabel(headerClock),
+        slotMinutes: headerClock.slotMinutes,
+        dayOfWeek: headerDayOfWeek,
+        location: playerHeader.location !== null ? playerHeader.location : preState.location,
+        busyLevel: headerLocationChanged ? null : (preState.busyLevel ?? null),
+        setting: headerLocationChanged ? null : (preState.setting ?? null),
+        facts: headerLocationChanged ? Object.freeze([]) : (preState.facts ?? Object.freeze([])),
+        activeWalkOns: headerLocationChanged ? Object.freeze([]) : preState.activeWalkOns,
+      });
+    }
 
     const lastPriorTurn = priorTurns.length > engineSettings.Zero
       ? priorTurns[priorTurns.length - engineSettings.One]
@@ -1078,19 +1254,25 @@ export class TurnEngine {
     const encounterRoll = profile.usesEncounterNpcs
       ? EncounterRoller.rollSoloEncounter({
           mode: effectiveMode,
-          sceneType: preState.sceneType,
+          sceneType: effectivePreState.sceneType,
           publicOdds: campaign.encounterPublicOdds,
           privateOdds: campaign.encounterPrivateOdds,
           encounterConfig: campaign.encounterConfig,
+          busyLevel: effectivePreState.busyLevel ?? null,
+          setting: effectivePreState.setting ?? null,
+          timeLabel: effectivePreState.timeLabel,
           random: this.#random,
         })
       : EncounterRoller.rollEncounter({
           mode: effectiveMode,
-          sceneType: preState.sceneType,
+          sceneType: effectivePreState.sceneType,
           publicOdds: campaign.encounterPublicOdds,
           privateOdds: campaign.encounterPrivateOdds,
           absentCast: absentNonPlayerCast,
           encounterConfig: campaign.encounterConfig,
+          busyLevel: effectivePreState.busyLevel ?? null,
+          setting: effectivePreState.setting ?? null,
+          timeLabel: effectivePreState.timeLabel,
           random: this.#random,
         });
 
@@ -1128,10 +1310,11 @@ export class TurnEngine {
     const planResult = await Director.planTurn({
       campaign,
       characters: allCharacters,
-      preState,
+      preState: effectivePreState,
       recentTurns: priorTurns,
       turnInput: directorTurnInput,
       mode: effectiveMode,
+      playerHeader,
       oocNudge: normalizedOocNudge,
       encounterRoll,
       openThreadTitles,
@@ -1195,37 +1378,70 @@ export class TurnEngine {
       effectiveMode = TurnMode.Narrator;
     }
 
-    const carriedPin = plan.sceneChanged ? null : preState.pinnedStyle;
+    const arrivingCastCount = [...nextParticipantSet].filter((characterId) => {
+      return !preParticipantSet.has(characterId) && characterId !== campaign.playerCharacterId;
+    }).length;
+    const encounterArrived = plan.encounterAccepted || (
+      profile.usesEncounterNpcs
+        ? (!plan.directorMissed && (plan.npcAdds.length > engineSettings.Zero || plan.npcReturns.length > engineSettings.Zero))
+        : (plan.walkOnsEnter.length > engineSettings.Zero || arrivingCastCount > engineSettings.Zero)
+    );
+    const autoAdvanceClock = campaign.autoAdvanceClock ?? (campaign.timeRollOdds > engineSettings.Zero);
+    const gateResult = SceneGate.evaluate({
+      preState,
+      effectivePreState,
+      playerText: rawPlayerText,
+      mode: effectiveMode,
+      playerHeader,
+      headerSceneChanged,
+      encounterArrived,
+      autoAdvanceClock,
+      plan,
+    });
+    if (gateResult.rejectedChanges.length > engineSettings.Zero) {
+      this.#serverLog?.info(engineSettings.GateLogScope, {
+        campaignId: campaign.id,
+        turnSeq: targetTurnSeq,
+        rejectedChanges: gateResult.rejectedChanges,
+      });
+    }
+    const gatedPlanPayload = {
+      ...plan,
+      sceneChanged: gateResult.sceneChanged,
+      location: gateResult.nextLocation,
+      gateRejections: gateResult.rejectedChanges,
+    };
+    const gatedPlan = Object.freeze(gatedPlanPayload);
+
+    const carriedPin = gateResult.sceneChanged ? null : (preState.pinnedStyle ?? null);
     const effectiveStyle = carriedPin !== null ? carriedPin : plan.style;
     const styleText = effectiveStyle === SceneStyle.None
       ? engineSettings.EmptyText
       : campaign.sceneStyles[effectiveStyle];
     const narratorStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Narrator, effectiveStyle);
     const characterStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Character, effectiveStyle);
-    const preClock = Clock.of(preState.day, preState.timeLabel);
-    const activityCount = effectiveMode === TurnMode.Narrator
-      ? Math.max(plan.activityCount, engineSettings.NarrationMinimumActivities)
-      : plan.activityCount;
-    const rolledClock = Clock.advance(preClock, Clock.rollSteps({
-      count: activityCount,
-      odds: campaign.timeRollOdds,
-      random: this.#random,
-    }));
-    const nextClock = Clock.later(rolledClock, plan.clockReport === null ? preClock : plan.clockReport);
-    const clockLine = Clock.compare(nextClock, preClock) > Clock.Settings.EqualComparison
-      ? `${engineSettings.ClockLinePrefix}${Clock.timeLabel(nextClock)}${engineSettings.ClockLineDayInfix}${nextClock.day}${engineSettings.ClockLineSuffix}`
-      : engineSettings.EmptyText;
+    const clockLine = gateResult.clockLine;
+    const nextSceneNumber = gateResult.sceneChanged
+      ? preState.sceneNumber + engineSettings.One
+      : preState.sceneNumber;
     const nextState = Object.freeze({
       ...planResult.nextState,
-      day: nextClock.day,
-      timeLabel: Clock.timeLabel(nextClock),
+      sceneNumber: nextSceneNumber,
+      day: gateResult.nextClock.day,
+      timeLabel: Clock.timeLabel(gateResult.nextClock),
+      slotMinutes: gateResult.nextClock.slotMinutes,
+      dayOfWeek: gateResult.nextDayOfWeek,
+      location: gateResult.nextLocation,
+      busyLevel: gateResult.nextBusyLevel,
+      setting: gateResult.nextSetting,
+      facts: gateResult.nextFacts,
       style: effectiveStyle,
       pinnedStyle: carriedPin,
     });
 
     loggedScene = {
       number: nextState.sceneNumber,
-      changed: plan.sceneChanged,
+      changed: gateResult.sceneChanged,
       type: nextState.sceneType,
       location: nextState.location,
       day: nextState.day,
@@ -1248,7 +1464,7 @@ export class TurnEngine {
       } else {
         const rosterResult = EncounterNpcRoster.applyPlan({
           preNpcs: preEncounterNpcs,
-          plan,
+          plan: gatedPlan,
           sceneNumber: nextState.sceneNumber,
           turnSeq: targetTurnSeq,
         });
@@ -1261,7 +1477,7 @@ export class TurnEngine {
     await this.#emitEvent(emit, engineSettings.Event.Phase, {
       phase: engineSettings.Phase.DirectorDone,
       sceneState: nextState,
-      plan,
+      plan: gatedPlan,
     });
 
     if (profile.usesCharacterBrains) {
@@ -1274,7 +1490,7 @@ export class TurnEngine {
       }
     }
 
-    const arrivingSet = plan.sceneChanged
+    const arrivingSet = gateResult.sceneChanged
       ? new Set()
       : new Set([...nextParticipantSet].filter((characterId) => !preParticipantSet.has(characterId)));
 
@@ -1283,7 +1499,7 @@ export class TurnEngine {
       : existingUserTurn.beats.some((beat) => beat.speakerType === SpeakerType.Player);
 
     let sceneUserWitnessIds;
-    if (plan.sceneChanged) {
+    if (gateResult.sceneChanged) {
       sceneUserWitnessIds = [...nextParticipantSet];
     } else {
       const userWitnessSet = new Set(preParticipantSet);
@@ -1323,11 +1539,38 @@ export class TurnEngine {
 
     const presentSubjectIds = this.#collectSubjectIds(nextState.presentIds, nonArchivedById);
     const remoteSubjectIds = this.#collectSubjectIds(nextState.remoteIds, nonArchivedById);
+    const hasSceneFacts = Array.isArray(nextState.facts) && nextState.facts.length > engineSettings.Zero;
+    const anchorDayOfWeekPart =
+      typeof nextState.dayOfWeek === engineSettings.StringType && nextState.dayOfWeek.trim().length > engineSettings.Zero
+        ? `${engineSettings.SoloSceneDayOfWeekOpen}${nextState.dayOfWeek.trim()}${engineSettings.SoloSceneDayOfWeekClose}`
+        : engineSettings.EmptyText;
+    const anchorWallClockPart =
+      playerHeader !== null && playerHeader.hours !== null
+        ? `${engineSettings.WallClockOpen}${String(playerHeader.hours).padStart(engineSettings.PadWidth, engineSettings.PadChar)}${engineSettings.WallClockColon}${String(playerHeader.minutes).padStart(engineSettings.PadWidth, engineSettings.PadChar)}${engineSettings.WallClockClose}`
+        : engineSettings.EmptyText;
+    const sceneAnchorParts = [];
+    if (nextState.location.trim().length > engineSettings.Zero) {
+      sceneAnchorParts.push(nextState.location.trim());
+    }
+    sceneAnchorParts.push(
+      `${engineSettings.SceneAnchorDayPrefix}${nextState.day}${anchorDayOfWeekPart}${engineSettings.CommaSpace}${nextState.timeLabel}${anchorWallClockPart}`,
+    );
+    if (nextState.busyLevel !== null && nextState.busyLevel !== undefined) {
+      sceneAnchorParts.push(`${engineSettings.SceneAnchorBusyPrefix}${BusyLevel.label(nextState.busyLevel)}`);
+    }
+    if (nextState.setting !== null && nextState.setting !== undefined) {
+      sceneAnchorParts.push(`${engineSettings.SceneAnchorSettingPrefix}${SceneSetting.label(nextState.setting)}`);
+    }
+    const sceneAnchor = `${engineSettings.SceneAnchorPrefix}${sceneAnchorParts.join(engineSettings.SoloScenePipeSeparator)}`;
     const sliceScene = {
       location: nextState.location,
       day: nextState.day,
+      dayOfWeek: nextState.dayOfWeek ?? null,
       timeLabel: nextState.timeLabel,
       sceneType: nextState.sceneType,
+      busyLevel: nextState.busyLevel ?? null,
+      setting: nextState.setting ?? null,
+      facts: nextState.facts ?? Object.freeze([]),
       situation: plan.situation,
     };
     const turnsById = new Map(priorTurns.map((turn) => [turn.id, turn]));
@@ -1421,12 +1664,34 @@ export class TurnEngine {
         if (nextState.location.trim().length > 0) {
           sceneHeaderParts.push(nextState.location.trim());
         }
+        const dayOfWeekSuffix = typeof nextState.dayOfWeek === engineSettings.StringType && nextState.dayOfWeek.trim().length > engineSettings.Zero
+          ? `${engineSettings.SoloSceneDayOfWeekOpen}${nextState.dayOfWeek.trim()}${engineSettings.SoloSceneDayOfWeekClose}`
+          : engineSettings.EmptyText;
+        const dayText = `${engineSettings.SoloSceneTimePrefix}${nextState.day}${dayOfWeekSuffix}`;
         const timeText = nextState.timeLabel.trim().length > 0
-          ? `${engineSettings.SoloSceneTimePrefix}${nextState.day}${engineSettings.CommaSpace}${nextState.timeLabel.trim()}`
-          : `${engineSettings.SoloSceneTimePrefix}${nextState.day}`;
+          ? `${dayText}${engineSettings.CommaSpace}${nextState.timeLabel.trim()}`
+          : dayText;
         sceneHeaderParts.push(timeText);
         sceneHeaderParts.push(nextState.sceneType);
         const sceneStateLines = [sceneHeaderParts.join(engineSettings.SoloScenePipeSeparator)];
+        const soloEnvironmentParts = [];
+        if (nextState.busyLevel !== null && nextState.busyLevel !== undefined) {
+          soloEnvironmentParts.push(`${engineSettings.SoloSceneBusyPrefix}${BusyLevel.label(nextState.busyLevel)}`);
+        }
+        if (nextState.setting !== null && nextState.setting !== undefined) {
+          soloEnvironmentParts.push(`${engineSettings.SoloSceneSettingPrefix}${SceneSetting.label(nextState.setting)}`);
+        }
+        if (soloEnvironmentParts.length > engineSettings.Zero) {
+          sceneStateLines.push(soloEnvironmentParts.join(engineSettings.SoloScenePipeSeparator));
+        }
+        if (hasSceneFacts) {
+          sceneStateLines.push(engineSettings.SoloSceneFactsHeading);
+          for (const factEntry of nextState.facts) {
+            sceneStateLines.push(
+              `${engineSettings.SoloSceneFactBulletPrefix}${factEntry.key}${engineSettings.SoloSceneFactSeparator}${factEntry.text}`,
+            );
+          }
+        }
         if (plan.situation.length > 0) {
           sceneStateLines.push(`${engineSettings.SoloSceneSituationPrefix}${plan.situation}`);
         }
@@ -1443,9 +1708,11 @@ export class TurnEngine {
           historyMessages: Narrator.Settings.EmptyHistoryMessages,
           thisTurn: userTurnText,
           styleText,
+          sceneAnchor,
           clockLine,
           direction: narratorDirection,
           forcedRelation,
+          hasSceneFacts,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
           overruleLines,
@@ -1515,9 +1782,11 @@ export class TurnEngine {
                 historyMessages: Narrator.Settings.EmptyHistoryMessages,
                 thisTurn: userTurnText,
                 styleText,
+                sceneAnchor,
                 clockLine,
                 direction: narratorDirection,
                 forcedRelation,
+                hasSceneFacts,
                 ruleLines: narratorRuleLines,
                 styleRuleLines: narratorStyleRuleLines,
                 overruleLines,
@@ -1545,9 +1814,11 @@ export class TurnEngine {
           historyMessages: Narrator.Settings.EmptyHistoryMessages,
           thisTurn: userTurnText,
           styleText,
+          sceneAnchor,
           clockLine,
           direction: narratorDirection,
           forcedRelation,
+          hasSceneFacts,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
           overruleLines,
@@ -1573,9 +1844,11 @@ export class TurnEngine {
           historyMessages: soloHistoryWindow.messages,
           thisTurn: userTurnText,
           styleText,
+          sceneAnchor,
           clockLine,
           direction: narratorDirection,
           forcedRelation,
+          hasSceneFacts,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
           overruleLines,
@@ -1633,9 +1906,11 @@ export class TurnEngine {
               historyMessages,
               thisTurn: userTurnText,
               styleText,
+              sceneAnchor,
               clockLine,
               direction: narratorDirection,
               forcedRelation,
+              hasSceneFacts,
               ruleLines: narratorRuleLines,
               styleRuleLines: narratorStyleRuleLines,
               overruleLines,
@@ -1667,9 +1942,11 @@ export class TurnEngine {
           historyMessages: narratorContext.historyMessages,
           thisTurn: userTurnText,
           styleText,
+          sceneAnchor,
           clockLine,
           direction: narratorDirection,
           forcedRelation,
+          hasSceneFacts,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
           overruleLines,
@@ -1895,7 +2172,9 @@ export class TurnEngine {
               historyMessages,
               thisTurn: characterThisTurn,
               styleText,
+              sceneAnchor,
               clockLine,
+              hasSceneFacts,
               ruleLines: characterRuleLines,
               styleRuleLines: characterStyleRuleLines,
               overruleLines,
@@ -1936,7 +2215,9 @@ export class TurnEngine {
           historyMessages: brainContext.historyMessages,
           thisTurn: characterThisTurn,
           styleText,
+          sceneAnchor,
           clockLine,
+          hasSceneFacts,
           ruleLines: characterRuleLines,
           styleRuleLines: characterStyleRuleLines,
           overruleLines,
@@ -2101,7 +2382,7 @@ export class TurnEngine {
       rawText: assistantRawText,
       sceneNumber: nextState.sceneNumber,
       witnessIds: witnessIdsList,
-      directorPlan: plan,
+      directorPlan: gatedPlan,
       truncated: anyTruncated,
     };
 
@@ -2117,6 +2398,7 @@ export class TurnEngine {
           assistantBeats,
           nextSceneState: nextState,
           spendIds: [...collectedSpendIds],
+          sceneStateBefore: preState,
           ...(profile.usesEncounterNpcs ? { nextEncounterNpcs } : {}),
         });
         return { userTurn: this.#store.getTurn(campaign.id, existingUserTurn.id), assistantTurn };
@@ -2192,7 +2474,7 @@ export class TurnEngine {
       const scribeLogContext = Object.freeze({ ...turnLogContext, turnSeq: committed.assistantTurn.seq });
       let willRunScribe = false;
       let upToSeq = null;
-      if (plan.sceneChanged) {
+      if (gateResult.sceneChanged) {
         const priorSceneMaxSeq = [...priorTurns, committed.userTurn, committed.assistantTurn]
           .filter((turn) => turn.sceneNumber < nextState.sceneNumber)
           .reduce((maxSeq, turn) => Math.max(maxSeq, turn.seq), engineSettings.Zero);
@@ -2277,7 +2559,7 @@ export class TurnEngine {
       userTurn: committed.userTurn,
       assistantTurn: committed.assistantTurn,
       sceneState: nextState,
-      plan,
+      plan: gatedPlan,
       truncated: anyTruncated,
       ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
     });

@@ -10,7 +10,7 @@ export class PlayerSceneHeader {
     One: 1,
     GroupTwo: 2,
     GroupThree: 3,
-    MaxSegments: 4,
+    MaxSegments: 5,
     MaxLocationLength: 120,
     AmMarker: 'am',
     MinHour24: 0,
@@ -75,7 +75,8 @@ export class PlayerSceneHeader {
       return null;
     }
 
-    let timeCount = settings.Zero;
+    let wallClockCount = settings.Zero;
+    let namedTimeCount = settings.Zero;
     let hours = null;
     let minutes = null;
     let timeOfDay = null;
@@ -106,7 +107,7 @@ export class PlayerSceneHeader {
             hours = rawHour === settings.MaxHour12 ? settings.MaxHour12 : rawHour + settings.TwelveHourOffset;
           }
           minutes = parsedMinute;
-          timeCount += settings.One;
+          wallClockCount += settings.One;
           continue;
         }
 
@@ -126,14 +127,14 @@ export class PlayerSceneHeader {
         }
         hours = parsedHour;
         minutes = parsedMinute;
-        timeCount += settings.One;
+        wallClockCount += settings.One;
         continue;
       }
 
       const namedTime = TimeOfDay.fromName(segment);
       if (namedTime !== null) {
         timeOfDay = namedTime;
-        timeCount += settings.One;
+        namedTimeCount += settings.One;
         continue;
       }
 
@@ -159,7 +160,9 @@ export class PlayerSceneHeader {
     }
 
     if (
-      timeCount !== settings.One ||
+      wallClockCount > settings.One ||
+      namedTimeCount > settings.One ||
+      wallClockCount + namedTimeCount === settings.Zero ||
       dayCount > settings.One ||
       weekdayCount > settings.One
     ) {

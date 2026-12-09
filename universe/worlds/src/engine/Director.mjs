@@ -1,11 +1,14 @@
 import { AbortError } from '../store/AbortError.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
+import { BusyLevel } from '../store/enums/BusyLevel.mjs';
+import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TimeCause } from '../store/enums/TimeCause.mjs';
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
+import { TurnDuration } from '../store/enums/TurnDuration.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
 import { Clock } from './Clock.mjs';
@@ -39,7 +42,11 @@ export class Director {
     NpcStay: 'npc_stay',
     NpcReturn: 'npc_return',
     Time: 'time',
-    Activities: 'activities',
+    Duration: 'duration',
+    Busy: 'busy',
+    Setting: 'setting',
+    Fact: 'fact',
+    FactDrop: 'fact_drop',
   });
 
   static #AttrNames = Object.freeze({
@@ -59,6 +66,8 @@ export class Director {
     Demeanor: 'demeanor',
     Status: 'status',
     Cause: 'cause',
+    Key: 'key',
+    Carry: 'carry',
   });
 
   static #PacingModes = Object.freeze({
@@ -91,7 +100,11 @@ export class Director {
       Director.#TagNames.Direction,
       Director.#TagNames.Style,
       Director.#TagNames.Time,
-      Director.#TagNames.Activities,
+      Director.#TagNames.Duration,
+      Director.#TagNames.Busy,
+      Director.#TagNames.Setting,
+      Director.#TagNames.Fact,
+      Director.#TagNames.FactDrop,
     ]),
     SoloRecognisedTags: Object.freeze([
       Director.#TagNames.Scene,
@@ -107,7 +120,11 @@ export class Director {
       Director.#TagNames.NpcStay,
       Director.#TagNames.NpcReturn,
       Director.#TagNames.Time,
-      Director.#TagNames.Activities,
+      Director.#TagNames.Duration,
+      Director.#TagNames.Busy,
+      Director.#TagNames.Setting,
+      Director.#TagNames.Fact,
+      Director.#TagNames.FactDrop,
     ]),
     Attr: Director.#AttrNames,
     Pacing: Object.freeze({
@@ -132,10 +149,25 @@ export class Director {
     ReactingPlayer: 'player',
     ClockFormatLines: Object.freeze([
       '<scene changed="yes|no">{place} | day {n} | {time of day} | public|private</scene>',
-      '<time cause="player|story">{short reason, only when the clock moves}</time>',
-      '<activities>{n}</activities>',
+      '<duration>moment|short|medium|long</duration>',
+      '<busy>empty|sparse|busy|packed</busy>',
+      '<setting>indoors|outdoors</setting>',
+      '<time cause="player|story">{short reason — OPTIONAL: omit unless time jumped by hours via sleep, long travel, or explicit player time-skip}</time>',
+      '<fact key="{short-key}">{short scene fact; optional carry="yes" on scene change}</fact>',
+      '<fact_drop key="{short-key}"/>',
     ]),
-    NoActivities: 0,
+    EncounterTableKey: 'encounterTable',
+    UnsetLabel: '(unset)',
+    CurrentSceneStateHeader: 'CURRENT SCENE STATE (preState):\n',
+    SceneFactsHeader: 'Scene facts:',
+    PlayerSceneHeaderPrefix: 'PLAYER SCENE HEADER (already applied — keep this time/location): ',
+    PlayerHeaderTypeError: 'playerHeader must be null or an object with a rawHeader string.',
+    FactBulletPrefix: '- ',
+    FactColonSeparator: ': ',
+    StringType: 'string',
+    ObjectType: 'object',
+    Zero: 0,
+    Radix: 10,
     ForbiddenKeys: Object.freeze(['__proto__', 'constructor', 'prototype']),
     HistoryMaxTurns: 8,
     SoloHistoryMaxTurns: 24,
@@ -210,14 +242,7 @@ export class Director {
      * @returns {RegExp}
      */
     get DayValuePattern() {
-      return /^(?:day\s+)?(\d+)$/i;
-    },
-
-    /**
-     * @returns {RegExp}
-     */
-    get ActivityCountPattern() {
-      return /^\d+$/;
+      return /^(?:day\s+)?(\d+)(?:\s*\([^)]*\))?$/i;
     },
 
     /**
@@ -225,9 +250,56 @@ export class Director {
      */
     get TimeRule() {
       const steps = TimeOfDay.labels().join(Director.Settings.CommaSpaceSeparator);
-      return `Time: the clock in CURRENT SCENE STATE moves only forward, and only when the player's text moves it (cause player) or the story takes time: travel, sleep, a long wait (cause story). When it moves, write the new day and time of day in <scene> and add <time cause="player|story">{short reason}</time>; otherwise keep both as they are. Times of day, in order: ${steps}. After Midnight comes Dawn of the next day. In <activities> write how many things in this turn take time (walking somewhere, eating, haggling, a fight); talk alone counts 0.`;
+      return `Time: the clock in CURRENT SCENE STATE moves only forward. Always emit <duration> with one of moment, short, medium, or long for elapsed beat time (moment ~2m brief talk/glance, short ~10m fuller chat/walk, medium ~30m meal/skirmish/errand, long ~60m extended search/trek). The <time> tag is OPTIONAL — omit it unless time jumped by hours via sleep, long travel, or an explicit player time-skip; never emit <time> for ordinary conversation or short actions. When <time> is emitted, write the new day and time of day in <scene>; otherwise keep day and time of day as they are. Times of day, in order: ${steps}. After Midnight comes Dawn of the next day.`;
     },
   });
+
+  /**
+   * @param {object} preState
+   * @param {Record<string, unknown>} extraFields
+   * @returns {string}
+   */
+  static #formatSceneStateSection(preState, extraFields) {
+    const settings = Director.Settings;
+    const trimmedDayOfWeek = typeof preState.dayOfWeek === settings.StringType
+      ? preState.dayOfWeek.trim()
+      : settings.EmptyText;
+    const busyLabel = typeof preState.busyLevel === settings.StringType && BusyLevel.fromName(preState.busyLevel) !== null
+      ? BusyLevel.label(preState.busyLevel)
+      : settings.UnsetLabel;
+    const settingLabel = typeof preState.setting === settings.StringType && SceneSetting.fromName(preState.setting) !== null
+      ? SceneSetting.label(preState.setting)
+      : settings.UnsetLabel;
+    const payload = {
+      sceneNumber: preState.sceneNumber,
+      day: preState.day,
+      ...(trimmedDayOfWeek.length > settings.Zero ? { dayOfWeek: trimmedDayOfWeek } : {}),
+      timeLabel: preState.timeLabel,
+      location: preState.location,
+      sceneType: preState.sceneType,
+      busyLevel: busyLabel,
+      setting: settingLabel,
+      ...extraFields,
+    };
+    const lines = [`${settings.CurrentSceneStateHeader}${JSON.stringify(payload)}`];
+    if (Array.isArray(preState.facts)) {
+      const factLines = preState.facts
+        .filter(
+          (fact) =>
+            fact !== null &&
+            typeof fact === settings.ObjectType &&
+            typeof fact.key === settings.StringType &&
+            typeof fact.text === settings.StringType &&
+            fact.key.trim().length > settings.Zero &&
+            fact.text.trim().length > settings.Zero,
+        )
+        .map((fact) => `${settings.FactBulletPrefix}${fact.key.trim()}${settings.FactColonSeparator}${fact.text.trim()}`);
+      if (factLines.length > settings.Zero) {
+        lines.push(settings.SceneFactsHeader, ...factLines);
+      }
+    }
+    return lines.join(settings.LineSeparator);
+  }
 
   /**
    * @param {Readonly<Record<string, string>>} attributes
@@ -327,7 +399,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} options
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -344,6 +416,7 @@ export class Director {
       recentTurns = [],
       turnInput,
       mode,
+      playerHeader = null,
       oocNudge = null,
       encounterRoll,
       openThreadTitles = [],
@@ -405,6 +478,16 @@ export class Director {
       throw new TypeError('turnInput must be a string.');
     }
     TurnMode.label(mode);
+    if (
+      playerHeader !== null &&
+      (
+        typeof playerHeader !== settings.ObjectType ||
+        Array.isArray(playerHeader) ||
+        typeof playerHeader.rawHeader !== settings.StringType
+      )
+    ) {
+      throw new TypeError(settings.PlayerHeaderTypeError);
+    }
     if (oocNudge !== null && typeof oocNudge !== 'string') {
       throw new TypeError('oocNudge must be null or a string.');
     }
@@ -668,14 +751,9 @@ export class Director {
         ? campaign.styleNotes.trim()
         : settings.NoneLabel;
       const playerSummaryText = Director.formatPlayerSummary(playerChar);
-      const soloSceneStatePayload = {
-        sceneNumber: preState.sceneNumber,
-        day: preState.day,
-        timeLabel: preState.timeLabel,
-        location: preState.location,
-        sceneType: preState.sceneType,
-        ...(resolvedPriorSituation.length > 0 ? { situation: resolvedPriorSituation } : {}),
-      };
+      const promptEncounterConfig = Object.fromEntries(
+        Object.entries(normalizedEncounterConfig).filter(([fieldKey]) => fieldKey !== settings.EncounterTableKey),
+      );
       const soloFixedBefore = [
         `CAMPAIGN PREMISE:\n${premiseBody}`,
       ];
@@ -687,8 +765,11 @@ export class Director {
         soloFixedBefore.push(`PLAYER CHARACTER:\n${playerSummaryText}`);
       }
       soloFixedBefore.push(
-        `CURRENT SCENE STATE (preState):\n${JSON.stringify(soloSceneStatePayload)}`,
-        `ENCOUNTER CONFIG:\n${JSON.stringify(normalizedEncounterConfig)}`,
+        Director.#formatSceneStateSection(
+          preState,
+          resolvedPriorSituation.length > 0 ? { situation: resolvedPriorSituation } : {},
+        ),
+        `ENCOUNTER CONFIG:\n${JSON.stringify(promptEncounterConfig)}`,
       );
 
       const soloFixedAfter = [
@@ -700,8 +781,11 @@ export class Director {
           stance: encounterRoll.stance,
           slots: encounterRoll.slots,
         })}`,
-        `CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`,
       ];
+      if (playerHeader !== null && playerHeader.rawHeader.trim().length > settings.Zero) {
+        soloFixedAfter.push(`${settings.PlayerSceneHeaderPrefix}${playerHeader.rawHeader.trim()}`);
+      }
+      soloFixedAfter.push(`CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`);
 
       const mandatoryUserText = [
         ...soloFixedBefore,
@@ -923,17 +1007,12 @@ export class Director {
         fixedBeforeHistory.push(`${settings.PlayerOverrulesHeader}${overruleLines.join(settings.LineSeparator)}`);
       }
       fixedBeforeHistory.push(
-        `CURRENT SCENE STATE (preState):\n${JSON.stringify({
-          sceneNumber: preState.sceneNumber,
-          day: preState.day,
-          timeLabel: preState.timeLabel,
-          location: preState.location,
-          sceneType: preState.sceneType,
+        Director.#formatSceneStateSection(preState, {
           presentSlugs: prePresentSlugs,
           remoteSlugs: preRemoteSlugs,
           activeWalkOns: preState.activeWalkOns,
           offscreenNotes: preState.offscreenNotes,
-        })}`,
+        }),
         `CAST ROSTER:\n${rosterLines.length > 0 ? rosterLines.join(settings.LineSeparator) : settings.NoneLabel}`,
         `ACTIVE WALK-ONS:\n${preState.activeWalkOns.length > 0 ? preState.activeWalkOns.join(settings.CommaSpaceSeparator) : settings.NoneLabel}`,
         `OPEN THREADS:\n${openThreadTitles.length > 0 ? openThreadTitles.map((title) => `- ${title}`).join(settings.LineSeparator) : settings.NoneLabel}`,
@@ -948,8 +1027,11 @@ export class Director {
           stance: encounterRoll.stance,
           absentCastCandidates: absentNonPlayerCast,
         })}`,
-        `CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`,
       ];
+      if (playerHeader !== null && playerHeader.rawHeader.trim().length > settings.Zero) {
+        fixedAfterHistory.push(`${settings.PlayerSceneHeaderPrefix}${playerHeader.rawHeader.trim()}`);
+      }
+      fixedAfterHistory.push(`CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`);
 
       const beforeHistorySections = [...fixedBeforeHistory];
 
@@ -1102,7 +1184,11 @@ export class Director {
     const npcStayHandles = [];
     const npcReturns = [];
     let clockReport = null;
-    let activityCount = settings.NoActivities;
+    let duration = TurnDuration.Default;
+    let busyLevel = null;
+    let setting = null;
+    const factOps = [];
+    const factDrops = [];
 
     if (directorMissed) {
       presentIds = [...preState.presentIds];
@@ -1156,8 +1242,8 @@ export class Director {
         if (sceneParts.length > 1) {
           const dayMatch = settings.DayValuePattern.exec(sceneParts[1]);
           if (dayMatch !== null) {
-            const parsedDay = Number.parseInt(dayMatch[1], 10);
-            if (Number.isInteger(parsedDay)) {
+            const parsedDay = Number.parseInt(dayMatch[1], settings.Radix);
+            if (Number.isSafeInteger(parsedDay) && parsedDay >= Clock.Settings.MinimumDay) {
               reportedDay = parsedDay;
             }
           }
@@ -1176,20 +1262,60 @@ export class Director {
       const [timeTag] = tagMap.get(settings.Tag.Time);
       if (timeTag !== undefined && reportedTime !== null) {
         const cause = TimeCause.fromName(Director.#readAttr(timeTag.attributes, settings.Attr.Cause));
-        const reportedClock = Object.freeze({ day: reportedDay, timeOfDay: reportedTime });
+        const reportedClock = Clock.of(reportedDay, TimeOfDay.label(reportedTime), Clock.Settings.DefaultSlotMinutes);
+        const preClock = Clock.of(
+          preState.day,
+          preState.timeLabel,
+          preState.slotMinutes ?? Clock.Settings.DefaultSlotMinutes,
+        );
         if (
           cause !== null &&
-          Clock.compare(reportedClock, Clock.of(preState.day, preState.timeLabel)) > Clock.Settings.EqualComparison
+          Clock.compare(reportedClock, preClock) > Clock.Settings.EqualComparison
         ) {
-          clockReport = Object.freeze({ ...reportedClock, cause, reason: timeTag.body.trim() });
+          clockReport = Object.freeze({
+            day: reportedClock.day,
+            timeOfDay: reportedClock.timeOfDay,
+            cause,
+            reason: timeTag.body.trim(),
+          });
         }
       }
 
-      const [activityTag] = tagMap.get(settings.Tag.Activities);
-      if (activityTag !== undefined) {
-        const activityText = activityTag.body.trim();
-        if (settings.ActivityCountPattern.test(activityText)) {
-          activityCount = Number(activityText);
+      const [durationTag] = tagMap.get(settings.Tag.Duration);
+      if (durationTag !== undefined) {
+        const parsedDuration = TurnDuration.fromName(durationTag.body);
+        if (parsedDuration !== null) {
+          duration = parsedDuration;
+        }
+      }
+
+      const [busyTag] = tagMap.get(settings.Tag.Busy);
+      if (busyTag !== undefined) {
+        const parsedBusy = BusyLevel.fromName(busyTag.body);
+        if (parsedBusy !== null) {
+          busyLevel = parsedBusy;
+        }
+      }
+
+      const [settingTag] = tagMap.get(settings.Tag.Setting);
+      if (settingTag !== undefined) {
+        const parsedSetting = SceneSetting.fromName(settingTag.body);
+        if (parsedSetting !== null) {
+          setting = parsedSetting;
+        }
+      }
+
+      for (const factTag of tagMap.get(settings.Tag.Fact)) {
+        const key = Director.#readAttr(factTag.attributes, settings.Attr.Key);
+        const carry = Director.#readAttr(factTag.attributes, settings.Attr.Carry).toLowerCase() === settings.Bool.Yes;
+        factOps.push(Object.freeze({ key, text: factTag.body.trim(), carry }));
+      }
+
+      for (const dropTag of tagMap.get(settings.Tag.FactDrop)) {
+        const attrKey = Director.#readAttr(dropTag.attributes, settings.Attr.Key);
+        const dropKey = attrKey.length > settings.Zero ? attrKey : dropTag.body.trim();
+        if (dropKey.length > settings.Zero) {
+          factDrops.push(dropKey);
         }
       }
 
@@ -1631,7 +1757,11 @@ export class Director {
       narratorDirective,
       directorMissed,
       clockReport,
-      activityCount,
+      duration,
+      busyLevel,
+      setting,
+      factOps: Object.freeze(factOps),
+      factDrops: Object.freeze(factDrops),
       style,
       npcAdds: Object.freeze(npcAdds),
       npcUpdates: Object.freeze(npcUpdates),

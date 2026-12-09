@@ -37,6 +37,7 @@ import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TimeCause } from '../src/store/enums/TimeCause.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
+import { TurnDuration } from '../src/store/enums/TurnDuration.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
@@ -3570,10 +3571,14 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
         assert.equal(calls.length, SOLO_REQUEST_SUITE.RequestCount);
         assert.equal(styleRuleLines.length > 0, true);
         const endText = NarratorMessageShape.finalUserContent(calls[SOLO_REQUEST_SUITE.NarratorIndex].payload.messages);
+        const anchorNeedle = `${Narrator.Settings.StageNoteOpen}${Narrator.Settings.LineSeparator}${expectedToneBlock}${Narrator.Settings.LineSeparator}${TurnEngine.Settings.SceneAnchorPrefix}`;
+        const anchorStart = endText.indexOf(anchorNeedle);
+        assert.equal(anchorStart >= TurnEngine.Settings.Zero, true);
+        const afterAnchorPrefix = endText.slice(anchorStart + anchorNeedle.length);
+        const lineBreakIndex = afterAnchorPrefix.indexOf(Narrator.Settings.LineSeparator);
+        assert.equal(lineBreakIndex >= TurnEngine.Settings.Zero, true);
         assert.equal(
-          endText.includes(
-            `${Narrator.Settings.StageNoteOpen}${Narrator.Settings.LineSeparator}${expectedToneBlock}${Narrator.Settings.LineSeparator}${Narrator.Settings.IntentPrefix}`,
-          ),
+          afterAnchorPrefix.slice(lineBreakIndex + Narrator.Settings.LineSeparator.length).startsWith(Narrator.Settings.IntentPrefix),
           true,
         );
       } finally {
@@ -5249,8 +5254,8 @@ describe('Solo Director clock report', () => {
     NoonScene: `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | Noon | ${SceneType.Public}</scene>`,
     PlayerTime: '<time cause="player">They wait at the gate until noon.</time>',
     PlayerReason: 'They wait at the gate until noon.',
-    TwoActivities: '<activities>2</activities>',
-    TwoActivityCount: 2,
+    PlayerWaitUntilNoon: 'We wait at the gate until noon.',
+    ShortDurationTag: '<duration>short</duration>',
     DayOne: 1,
     SoloRuleNumber: 10,
     SituationLine: `<situation>${Fixture.SituationBridgeFour}</situation>`,
@@ -5316,7 +5321,7 @@ describe('Solo Director clock report', () => {
       });
       const result = await engine.runTurn({
         campaignId: soloWorld.campaign.id,
-        text: Fixture.PlayerActionFourApproaching,
+        text: suite.PlayerWaitUntilNoon,
       });
       return { result, calls };
     } finally {
@@ -5324,16 +5329,16 @@ describe('Solo Director clock report', () => {
     }
   }
 
-  it('reports a later clock with a cause and counts activities on the Solo Director', async () => {
+  it('reports a later clock with a cause and parses duration on the Solo Director', async () => {
     const suite = SOLO_CLOCK_SUITE;
-    const { result } = await runSoloClockDirector([suite.NoonScene, suite.PlayerTime, suite.TwoActivities]);
+    const { result } = await runSoloClockDirector([suite.NoonScene, suite.PlayerTime, suite.ShortDurationTag]);
     assert.deepEqual(result.plan.clockReport, {
       day: suite.DayOne,
       timeOfDay: TimeOfDay.Noon,
       cause: TimeCause.Player,
       reason: suite.PlayerReason,
     });
-    assert.equal(result.plan.activityCount, suite.TwoActivityCount);
+    assert.equal(result.plan.duration, TurnDuration.Short);
     assert.equal(result.nextState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
   });
 

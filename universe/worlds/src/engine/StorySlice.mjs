@@ -4,6 +4,8 @@ import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { BusyLevel } from '../store/enums/BusyLevel.mjs';
+import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
@@ -14,6 +16,11 @@ export class StorySlice {
     CloseTag: '</story_state>',
     LocationPrefix: 'Location: ',
     TimeDayPrefix: 'Time: Day ',
+    BusyPrefix: 'Busy: ',
+    SettingPrefix: 'Setting: ',
+    SceneFactsHeading: 'Scene facts:',
+    DayOfWeekOpen: ' (',
+    DayOfWeekClose: ')',
     PresentPrefix: 'Present: ',
     RemotePrefix: 'Remote: ',
     SituationPrefix: 'Situation: ',
@@ -31,7 +38,14 @@ export class StorySlice {
     OriginallySuffix: ')',
     LineSeparator: '\n',
     EmptyText: '',
+    Zero: 0,
+    StringType: 'string',
     BelongingCategory: 'belonging',
+    DayOfWeekTypeError: 'scene.dayOfWeek must be null or a string.',
+    BusyLevelTypeError: 'scene.busyLevel must be null or a string.',
+    SettingTypeError: 'scene.setting must be null or a string.',
+    FactsArrayError: 'scene.facts must be an array.',
+    FactEntryError: 'Each scene.facts entry must be a plain object with string key and text.',
   });
 
   /**
@@ -204,7 +218,7 @@ export class StorySlice {
   }
 
   /**
-   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null}} [options]
+   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, dayOfWeek?: string | null, timeLabel: string, sceneType: string, busyLevel?: string | null, setting?: string | null, facts?: ReadonlyArray<{key: string, text: string}>, situation: string} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null}} [options]
    * @returns {Readonly<{text: string, tokens: number}>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -281,6 +295,35 @@ export class StorySlice {
       SceneType.label(scene.sceneType);
       if (typeof scene.situation !== 'string') {
         throw new TypeError('scene.situation must be a string.');
+      }
+      if (scene.dayOfWeek !== undefined && scene.dayOfWeek !== null && typeof scene.dayOfWeek !== settings.StringType) {
+        throw new TypeError(settings.DayOfWeekTypeError);
+      }
+      if (scene.busyLevel !== undefined && scene.busyLevel !== null) {
+        if (typeof scene.busyLevel !== settings.StringType) {
+          throw new TypeError(settings.BusyLevelTypeError);
+        }
+        BusyLevel.label(scene.busyLevel);
+      }
+      if (scene.setting !== undefined && scene.setting !== null) {
+        if (typeof scene.setting !== settings.StringType) {
+          throw new TypeError(settings.SettingTypeError);
+        }
+        SceneSetting.label(scene.setting);
+      }
+      if (scene.facts !== undefined) {
+        if (!Array.isArray(scene.facts)) {
+          throw new TypeError(settings.FactsArrayError);
+        }
+        for (const factEntry of scene.facts) {
+          if (
+            !StorySlice.#isPlainObject(factEntry) ||
+            typeof factEntry.key !== settings.StringType ||
+            typeof factEntry.text !== settings.StringType
+          ) {
+            throw new TypeError(settings.FactEntryError);
+          }
+        }
       }
     }
     if (!Array.isArray(presentSubjectIds) || presentSubjectIds.some((subjectId) => typeof subjectId !== 'string')) {
@@ -360,12 +403,34 @@ export class StorySlice {
     }
 
     const section1Lines = [];
+    let sceneFactLines = [];
     if (scene !== null) {
       const trimmedTimeLabel = scene.timeLabel.trim();
       const trimmedSituation = scene.situation.trim();
+      const trimmedDayOfWeek = typeof scene.dayOfWeek === settings.StringType
+        ? scene.dayOfWeek.trim()
+        : settings.EmptyText;
+      const dayDisplay = trimmedDayOfWeek.length > settings.Zero
+        ? `${scene.day}${settings.DayOfWeekOpen}${trimmedDayOfWeek}${settings.DayOfWeekClose}`
+        : `${scene.day}`;
       section1Lines.push(
-        `${settings.LocationPrefix}${scene.location.trim()}${settings.PipeSeparator}${settings.TimeDayPrefix}${scene.day}${trimmedTimeLabel.length > 0 ? `${settings.CommaSeparator}${trimmedTimeLabel}` : settings.EmptyText}${settings.PipeSeparator}${scene.sceneType}`,
+        `${settings.LocationPrefix}${scene.location.trim()}${settings.PipeSeparator}${settings.TimeDayPrefix}${dayDisplay}${trimmedTimeLabel.length > 0 ? `${settings.CommaSeparator}${trimmedTimeLabel}` : settings.EmptyText}${settings.PipeSeparator}${scene.sceneType}`,
       );
+      const environmentParts = [];
+      if (scene.busyLevel !== undefined && scene.busyLevel !== null) {
+        environmentParts.push(`${settings.BusyPrefix}${BusyLevel.label(scene.busyLevel)}`);
+      }
+      if (scene.setting !== undefined && scene.setting !== null) {
+        environmentParts.push(`${settings.SettingPrefix}${SceneSetting.label(scene.setting)}`);
+      }
+      if (environmentParts.length > settings.Zero) {
+        section1Lines.push(environmentParts.join(settings.PipeSeparator));
+      }
+      if (Array.isArray(scene.facts)) {
+        sceneFactLines = scene.facts
+          .filter((fact) => fact.key.trim().length > settings.Zero && fact.text.trim().length > settings.Zero)
+          .map((fact) => `${settings.BulletPrefix}${fact.key.trim()}${settings.ColonSeparator}${fact.text.trim()}`);
+      }
       if (presentSurvivors.length > 0) {
         section1Lines.push(
           `${settings.PresentPrefix}${presentSurvivors.map((subject) => subject.label).join(settings.CommaSeparator)}`,
@@ -388,6 +453,19 @@ export class StorySlice {
         return Object.freeze({ text: stoppedText, tokens: budget.estimate(stoppedText) });
       }
       acceptedLines.push(headerLine);
+    }
+
+    if (
+      StorySlice.#appendHeadedLines({
+        heading: settings.SceneFactsHeading,
+        lines: sceneFactLines,
+        budget,
+        usedTokens,
+        acceptedLines,
+      })
+    ) {
+      const stoppedText = StorySlice.#wrapLines(acceptedLines);
+      return Object.freeze({ text: stoppedText, tokens: budget.estimate(stoppedText) });
     }
 
     const activeIndexed = [];

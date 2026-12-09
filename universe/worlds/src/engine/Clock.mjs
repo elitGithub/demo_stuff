@@ -1,5 +1,4 @@
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
-import { EncounterRoller } from './EncounterRoller.mjs';
 
 export class Clock {
   static Settings = Object.freeze({
@@ -49,9 +48,6 @@ export class Clock {
     DayDeltaRangeMessage: 'dayDelta must be an integer: ',
     StepsMessage: 'steps must be a non-negative integer: ',
     MinutesAddMessage: 'minutes must be a non-negative integer: ',
-    CountMessage: 'count must be a non-negative integer: ',
-    OddsMessage: 'odds must be a non-negative integer: ',
-    RandomMessage: 'random must be a function.',
     BlockTag: 'clock',
     LineField: 'clockLine',
   });
@@ -245,22 +241,6 @@ export class Clock {
    */
   static later(first, second) {
     return Clock.compare(first, second) >= Clock.Settings.EqualComparison ? first : second;
-  }
-
-  /**
-   * @param {{count: number, odds: number, random: () => number}} options
-   * @returns {number}
-   * @throws {TypeError | RangeError}
-   */
-  static rollSteps({ count, odds, random }) {
-    Clock.#requireCount(count, Clock.Settings.CountMessage);
-    Clock.#requireCount(odds, Clock.Settings.OddsMessage);
-    if (typeof random !== 'function') {
-      throw new TypeError(Clock.Settings.RandomMessage);
-    }
-    return Array.from({ length: count }, () => EncounterRoller.rollsOneIn(odds, random))
-      .filter(Boolean)
-      .length;
   }
 
   /**

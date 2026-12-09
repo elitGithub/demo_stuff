@@ -42,6 +42,7 @@ export class CharacterBrain {
       History: 'history',
       ThisTurn: 'thisTurn',
       StyleText: 'styleText',
+      SceneAnchor: 'sceneAnchor',
       PlayerNote: 'playerNote',
       DirectionReacting: 'direction.reacting',
       DirectionBeatGoal: 'direction.beatGoal',
@@ -82,6 +83,9 @@ export class CharacterBrain {
     EmptyText: '',
     Zero: 0,
     StringType: 'string',
+    BooleanType: 'boolean',
+    HasSceneFactsTypeError: 'hasSceneFacts must be a boolean.',
+    SceneFactsBindingRule: 'Scene facts are binding; a word\'s usual picture never beats what was written.',
     StageNoteOpen: '[Stage note]',
     StageNoteClose: '[/Stage note]',
     PlayerNotePrefix: 'Player note: ',
@@ -200,7 +204,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -222,13 +226,19 @@ export class CharacterBrain {
       historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
+      sceneAnchor = settings.EmptyText,
       clockLine = settings.EmptyText,
+      hasSceneFacts = false,
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
       playerNote = settings.EmptyText,
       direction,
     } = options;
+
+    if (typeof hasSceneFacts !== settings.BooleanType) {
+      throw new TypeError(settings.HasSceneFactsTypeError);
+    }
 
     if (!Array.isArray(entries)) {
       throw new TypeError(settings.EntriesNotArrayMessage);
@@ -275,6 +285,7 @@ export class CharacterBrain {
     });
     const trimmedThisTurn = ArgumentCheck.requireString(thisTurn, settings.Field.ThisTurn).trim();
     const trimmedStyleText = ArgumentCheck.requireString(styleText, settings.Field.StyleText).trim();
+    const trimmedSceneAnchor = ArgumentCheck.requireString(sceneAnchor, settings.Field.SceneAnchor).trim();
     const trimmedClockLine = ArgumentCheck.requireString(clockLine, Clock.Settings.LineField).trim();
     const trimmedPlayerNote = ArgumentCheck.requireString(playerNote, settings.Field.PlayerNote).trim();
 
@@ -323,6 +334,7 @@ export class CharacterBrain {
       boundaryLine,
       trimmedGlossaryText.length > settings.Zero ? settings.CanonRuleWithGlossary : settings.CanonRuleWithoutGlossary,
       ...(lorebookLines.length > settings.Zero ? [settings.LorebookRule] : []),
+      ...(hasSceneFacts ? [settings.SceneFactsBindingRule] : []),
       `Start directly with <${settings.Tag.Thoughts}>. Keep <${settings.Tag.Thoughts}> brief (1–2 punchy sentences of raw private intent, never a summary of your reply). Write nothing before <${settings.Tag.Thoughts}> or after </${settings.Tag.Next}>. Answer in exactly this shape:`,
       `<${settings.Tag.Thoughts}>1–2 short private sentences on what ${characterName} feels and wants now</${settings.Tag.Thoughts}>`,
       `<${settings.Tag.Reply}>the full visible in-character reply</${settings.Tag.Reply}>`,
@@ -357,6 +369,9 @@ export class CharacterBrain {
     const stageLines = [
       ...ToneBlock.lines({ styleNotes: campaign.styleNotes, styleText: trimmedStyleText, styleRuleLines }),
     ];
+    if (trimmedSceneAnchor.length > settings.Zero) {
+      stageLines.push(trimmedSceneAnchor);
+    }
     if (trimmedClockLine.length > settings.Zero) {
       stageLines.push(trimmedClockLine);
     }
@@ -398,7 +413,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -420,7 +435,9 @@ export class CharacterBrain {
       historyMessages = settings.EmptyHistoryMessages,
       thisTurn = settings.EmptyText,
       styleText = settings.EmptyText,
+      sceneAnchor = settings.EmptyText,
       clockLine = settings.EmptyText,
+      hasSceneFacts = false,
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
@@ -455,7 +472,9 @@ export class CharacterBrain {
       historyMessages,
       thisTurn,
       styleText,
+      sceneAnchor,
       clockLine,
+      hasSceneFacts,
       ruleLines,
       styleRuleLines,
       overruleLines,

@@ -3,7 +3,7 @@
 Date: 2026-12-09
 Scope: `universe/worlds`
 Design Spec: `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md` (approved & amended 2026-12-09)
-Status: Approved by operator (2026-12-09) — Task 1 complete (commit-ready); Tasks 2–3 pending
+Status: Approved by operator (2026-12-09) — Tasks 1–2 + Option A complete (commit-ready); Task 3 pending
 
 ## Code-Law & Gate Checklist (Applies to Every Task)
 

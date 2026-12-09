@@ -208,6 +208,30 @@ const Fixture = Object.freeze({
         rawHeader: '*[Day 3, Dawn, North Gate]*',
       }),
     }),
+    Object.freeze({
+      raw: '*[09:15, Morning, Tuesday, Haifa University]*',
+      expected: Object.freeze({
+        hours: 9,
+        minutes: 15,
+        timeOfDay: TimeOfDay.Morning,
+        explicitDay: null,
+        dayOfWeek: 'Tuesday',
+        location: 'Haifa University',
+        rawHeader: '*[09:15, Morning, Tuesday, Haifa University]*',
+      }),
+    }),
+    Object.freeze({
+      raw: '*[Day 2, 09:15, Morning, Tuesday, Haifa University]*',
+      expected: Object.freeze({
+        hours: 9,
+        minutes: 15,
+        timeOfDay: TimeOfDay.Morning,
+        explicitDay: 2,
+        dayOfWeek: 'Tuesday',
+        location: 'Haifa University',
+        rawHeader: '*[Day 2, 09:15, Morning, Tuesday, Haifa University]*',
+      }),
+    }),
   ]),
   RejectedHeaders: Object.freeze([
     '',
@@ -219,6 +243,7 @@ const Fixture = Object.freeze({
     '*[09:15, Tavern]',
     '[09:15, , Tavern]',
     '[09:15, 10:30, Tavern]',
+    '[Morning, Noon, Tavern]',
     '[09:15, Day 1, Day 2]',
     '[09:15, Day 0, Tavern]',
     '*[09:15, Day 9999999999999999999, Tavern]*',
@@ -232,7 +257,7 @@ const Fixture = Object.freeze({
     '[09:15, <script>]',
     '[09:15, bad>tag]',
     '[09:15, bad\u0007bell]',
-    `[09:15, Tuesday, Room 4, Ward, ${'A'.repeat(10)}]`,
+    `[09:15, Morning, Tuesday, Room 4, Ward, ${'A'.repeat(10)}]`,
     `[09:15, ${'L'.repeat(121)}]`,
   ]),
   ExpectedDefaultTable: Object.freeze({

@@ -3279,7 +3279,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, nextEncounterNpcs?: Array<Record<string, unknown>> | null}} payload
+   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, nextEncounterNpcs?: Array<Record<string, unknown>> | null, sceneStateBefore?: Record<string, unknown> | null}} payload
    * @returns {{id: string, campaignId: string, seq: number, role: string, mode: string, rawText: string, oocNudge: string | null, sceneNumber: number, witnessIds: Array<string>, sceneStateBefore: object | null, sceneStateAfter: object | null, encounterNpcsBefore: Array<object> | null, directorPlan: object | null, truncated: boolean, createdAt: string, beats: Array<object>}}
    * @throws {Error}
    */
@@ -3291,6 +3291,7 @@ export class SqliteStore {
     nextSceneState,
     spendIds,
     nextEncounterNpcs = null,
+    sceneStateBefore = null,
   }) {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     this.#validateNonEmptyString(userTurnId, 'userTurnId');
@@ -3301,6 +3302,9 @@ export class SqliteStore {
       throw new RangeError('assistantBeats must be a non-empty array.');
     }
     const normalizedNextSceneState = this.#normalizeSceneState(nextSceneState, null);
+    const normalizedSceneStateBefore = sceneStateBefore === null
+      ? null
+      : this.#normalizeSceneState(sceneStateBefore, null);
     const validSpendIds = this.#validateStringArray(spendIds, 'spendIds');
     const validatedNextNpcs = nextEncounterNpcs === null
       ? null
@@ -3332,7 +3336,9 @@ export class SqliteStore {
         turnId: assistantTurnId,
         seq: Number(latestRow.seq) + 1,
         validated: validatedAssistant,
-        sceneBeforeJson: campaignRow.scene_state_json,
+        sceneBeforeJson: normalizedSceneStateBefore === null
+          ? campaignRow.scene_state_json
+          : JSON.stringify(normalizedSceneStateBefore),
         sceneAfterJson: JSON.stringify(normalizedNextSceneState),
         encounterNpcsBeforeJson: null,
         spendIds: validSpendIds,

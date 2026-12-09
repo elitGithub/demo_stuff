@@ -299,6 +299,7 @@ export class WorldsServer {
         pedantService,
         modelCatalog: activeModelCatalog,
         replyLog: activeReplyLog,
+        serverLog,
       });
       const campaignGeneratorService = new CampaignGeneratorService({
         store: activeStore,

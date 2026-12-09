@@ -19,19 +19,29 @@ const Suite = Object.freeze({
   TenSteps: 10,
   TwentySteps: 20,
   InvalidCounts: Object.freeze([-1, 1.5, Number.NaN, '2']),
+  MorningDuration: 300,
+  DawnDuration: 60,
+  TenMinutes: 10,
+  FiftyMinutes: 50,
+  SixtyMinutes: 60,
+  NightHour: 23,
+  ThirtyMinutes: 30,
+  OneFiftyMinutes: 150,
+  EightHour: 8,
+  MondayLabel: 'Monday',
+  TuesdayLabel: 'Tuesday',
+  TwoDaysDelta: 2,
+  WednesdayLabel: 'Wednesday',
   Odds: 4,
   NoOdds: 0,
   OddsOne: 1,
-  Count: 3,
   NoCount: 0,
   SingleCount: 1,
   BelowDraw: 0.1,
   AtDraw: 0.25,
   AboveDraw: 0.9,
-  OutOfRangeDraw: 1,
   UnknownValue: 'nowhere',
   NotText: 42,
-  NotFunction: 'random',
   TieText: 'dawn till dusk',
   PaddedEvening: ' evening ',
   UpperPlayer: ' PLAYER ',
@@ -208,47 +218,29 @@ describe('Clock', () => {
     assert.equal(Clock.timeLabel(Clock.of(Suite.Day, Suite.PaddedEvening)), TimeOfDay.label(TimeOfDay.Evening));
   });
 
-  it('rollSteps counts hits with one draw per item', () => {
-    const none = scriptedRandom([]);
-    assert.equal(Clock.rollSteps({ count: Suite.NoCount, odds: Suite.Odds, random: none.random }), Suite.NoCount);
-    assert.equal(none.drawCount(), Suite.NoCount);
+  it('removes rollSteps and provides 24h slotDurationMinutes, addMinutes, fromWallClock, and advanceWeekday', () => {
+    assert.equal(Clock.rollSteps, undefined);
+    assert.equal(Clock.slotDurationMinutes(TimeOfDay.Dawn), Suite.DawnDuration);
+    assert.equal(Clock.slotDurationMinutes(TimeOfDay.Morning), Suite.MorningDuration);
 
-    const single = scriptedRandom([Suite.BelowDraw]);
-    assert.equal(Clock.rollSteps({ count: Suite.SingleCount, odds: Suite.Odds, random: single.random }), Suite.SingleCount);
-    assert.equal(single.drawCount(), Suite.SingleCount);
-
-    const miss = scriptedRandom([Suite.AboveDraw]);
-    assert.equal(Clock.rollSteps({ count: Suite.SingleCount, odds: Suite.Odds, random: miss.random }), Suite.NoCount);
-
-    const several = scriptedRandom([Suite.BelowDraw, Suite.AboveDraw, Suite.BelowDraw]);
-    assert.equal(
-      Clock.rollSteps({ count: Suite.Count, odds: Suite.Odds, random: several.random }),
-      Suite.Count - Suite.SingleCount,
+    const morningStart = Clock.of(Suite.Day, TimeOfDay.label(TimeOfDay.Morning), Suite.NoSteps);
+    assert.deepEqual(Clock.addMinutes(morningStart, Suite.TenMinutes), Clock.of(Suite.Day, TimeOfDay.label(TimeOfDay.Morning), Suite.TenMinutes));
+    assert.deepEqual(
+      Clock.addMinutes(Clock.of(Suite.Day, TimeOfDay.label(TimeOfDay.Midnight), Suite.MorningDuration - Suite.TenMinutes), Suite.SixtyMinutes),
+      Clock.of(Suite.NextDay, TimeOfDay.label(TimeOfDay.Dawn), Suite.FiftyMinutes),
     );
-    assert.equal(several.drawCount(), Suite.Count);
-  });
 
-  it('rollSteps with odds 0 never draws', () => {
-    assert.equal(Clock.rollSteps({ count: Suite.Count, odds: Suite.NoOdds, random: failingRandom }), Suite.NoCount);
-  });
-
-  it('rollSteps throws on a draw outside [0, 1)', () => {
-    const outside = scriptedRandom([Suite.OutOfRangeDraw]);
-    assert.throws(
-      () => Clock.rollSteps({ count: Suite.SingleCount, odds: Suite.Odds, random: outside.random }),
-      RangeError,
+    const nightClock = Clock.of(Suite.Day, TimeOfDay.label(TimeOfDay.Night), Suite.NoSteps);
+    assert.deepEqual(
+      Clock.fromWallClock({ currentClock: nightClock, hours: Suite.EightHour, minutes: Suite.ThirtyMinutes }),
+      Clock.of(Suite.NextDay, TimeOfDay.label(TimeOfDay.Morning), Suite.OneFiftyMinutes),
     );
-  });
-
-  it('rollSteps refuses bad arguments', () => {
-    for (const bad of Suite.InvalidCounts) {
-      assert.throws(() => Clock.rollSteps({ count: bad, odds: Suite.Odds, random: failingRandom }), RangeError);
-      assert.throws(() => Clock.rollSteps({ count: Suite.Count, odds: bad, random: failingRandom }), RangeError);
-    }
-    assert.throws(
-      () => Clock.rollSteps({ count: Suite.Count, odds: Suite.Odds, random: Suite.NotFunction }),
-      TypeError,
+    assert.deepEqual(
+      Clock.fromWallClock({ currentClock: nightClock, hours: Suite.NightHour, minutes: Suite.ThirtyMinutes, explicitDay: Suite.PreviousDay }),
+      Clock.of(Suite.PreviousDay, TimeOfDay.label(TimeOfDay.Night), Suite.OneFiftyMinutes),
     );
+    assert.equal(Clock.advanceWeekday(Suite.MondayLabel, Suite.TwoDaysDelta), Suite.WednesdayLabel);
+    assert.equal(Clock.advanceWeekday(Suite.TuesdayLabel, Suite.NoSteps), Suite.TuesdayLabel);
   });
 });
 

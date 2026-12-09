@@ -71,6 +71,7 @@ import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TimeCause } from '../src/store/enums/TimeCause.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
+import { TurnDuration } from '../src/store/enums/TurnDuration.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
@@ -6962,20 +6963,17 @@ const DIRECTOR_CLOCK_SUITE = Object.freeze({
   NoDayScene: '<scene changed="no">Oak Bedroom |  | Night | private</scene>',
   DawnDayThreeScene: '<scene changed="no">Oak Bedroom | day 3 | Dawn | private</scene>',
   PlayerTime: '<time cause="player">They wait for nightfall.</time>',
-  StoryTime: '<time cause="story">The watch changes.</time>',
+  StoryTime: '<time cause="story">Hours later the watch changes.</time>',
   UnknownCauseTime: '<time cause="magic">A spell passes the hours.</time>',
   PlayerReason: 'They wait for nightfall.',
-  StoryReason: 'The watch changes.',
-  ZeroActivities: '<activities>0</activities>',
-  OneActivity: '<activities>1</activities>',
-  ThreeActivities: '<activities>3</activities>',
-  SpacedThreeActivities: '<activities> 3 </activities>',
-  NegativeActivities: '<activities>-2</activities>',
-  WordActivities: '<activities>two</activities>',
-  FractionActivities: '<activities>1.5</activities>',
-  NoActivityCount: 0,
-  OneActivityCount: 1,
-  ThreeActivityCount: 3,
+  StoryReason: 'Hours later the watch changes.',
+  MomentDuration: '<duration>moment</duration>',
+  ShortDuration: '<duration>short</duration>',
+  MediumDuration: '<duration>medium</duration>',
+  LongDuration: '<duration>long</duration>',
+  SpacedMediumDuration: '<duration> medium </duration>',
+  InvalidDuration: '<duration>forever</duration>',
+  EmptyDuration: '<duration></duration>',
   UntaggedReply: 'The Director forgot every tag.',
   NoExtraLines: Object.freeze([]),
   PresentSlugs: Object.freeze(['frost', 'lize']),
@@ -7791,41 +7789,41 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
     });
   });
 
-  it('counts the activities of a turn', async () => {
+  it('parses turn duration tags with fallback to default', async () => {
     const suite = DIRECTOR_CLOCK_SUITE;
     const cases = [
-      { lines: [suite.NightScene, suite.ZeroActivities], count: suite.NoActivityCount },
-      { lines: [suite.NightScene, suite.OneActivity], count: suite.OneActivityCount },
-      { lines: [suite.NightScene, suite.ThreeActivities], count: suite.ThreeActivityCount },
-      { lines: [suite.NightScene, suite.SpacedThreeActivities], count: suite.ThreeActivityCount },
-      { lines: [suite.NightScene], count: suite.NoActivityCount },
-      { lines: [suite.NightScene, suite.NegativeActivities], count: suite.NoActivityCount },
-      { lines: [suite.NightScene, suite.WordActivities], count: suite.NoActivityCount },
-      { lines: [suite.NightScene, suite.FractionActivities], count: suite.NoActivityCount },
+      { lines: [suite.NightScene, suite.MomentDuration], duration: TurnDuration.Moment },
+      { lines: [suite.NightScene, suite.ShortDuration], duration: TurnDuration.Short },
+      { lines: [suite.NightScene, suite.MediumDuration], duration: TurnDuration.Medium },
+      { lines: [suite.NightScene, suite.LongDuration], duration: TurnDuration.Long },
+      { lines: [suite.NightScene, suite.SpacedMediumDuration], duration: TurnDuration.Medium },
+      { lines: [suite.NightScene], duration: TurnDuration.Default },
+      { lines: [suite.NightScene, suite.InvalidDuration], duration: TurnDuration.Default },
+      { lines: [suite.NightScene, suite.EmptyDuration], duration: TurnDuration.Default },
     ];
-    for (const { lines, count } of cases) {
+    for (const { lines, duration } of cases) {
       const { result } = await runClockDirector(lines, suite.EveningClock, TurnMode.Normal);
-      assert.equal(result.plan.activityCount, count);
+      assert.equal(result.plan.duration, duration);
     }
   });
 
-  it('reports its own activity count on a narration turn, a reply without tags included', async () => {
+  it('reports its parsed duration on a narration turn and defaults on untagged miss', async () => {
     const suite = DIRECTOR_CLOCK_SUITE;
     const cases = [
-      { lines: [suite.NightScene, suite.ZeroActivities], count: suite.NoActivityCount },
-      { lines: [suite.NightScene], count: suite.NoActivityCount },
-      { lines: [suite.NightScene, suite.ThreeActivities], count: suite.ThreeActivityCount },
+      { lines: [suite.NightScene, suite.MomentDuration], duration: TurnDuration.Moment },
+      { lines: [suite.NightScene], duration: TurnDuration.Default },
+      { lines: [suite.NightScene, suite.LongDuration], duration: TurnDuration.Long },
     ];
-    for (const { lines, count } of cases) {
+    for (const { lines, duration } of cases) {
       const { result } = await runClockDirector(lines, suite.EveningClock, TurnMode.Narrator);
-      assert.equal(result.plan.activityCount, count);
+      assert.equal(result.plan.duration, duration);
     }
     const { result: untaggedNarration } = await runClockDirector(
       [suite.UntaggedReply],
       suite.EveningClock,
       TurnMode.Narrator,
     );
-    assert.equal(untaggedNarration.plan.activityCount, suite.NoActivityCount);
+    assert.equal(untaggedNarration.plan.duration, TurnDuration.Default);
     assert.equal(untaggedNarration.plan.directorMissed, true);
     assert.equal(untaggedNarration.plan.clockReport, null);
   });
@@ -7911,12 +7909,19 @@ describe('Director clock report through TurnEngine', () => {
 describe('Clock roll and clock line through TurnEngine', () => {
   const CLOCK_ROLL_SUITE = Object.freeze({
     RollOdds: 4,
-    Hit: 0.1,
-    Miss: 0.9,
+    ZeroMinutes: 0,
+    TwoMinutes: 2,
+    FiveMinutes: 5,
+    TenMinutes: 10,
+    NightBoundaryMinutes: 150,
+    LongNightBoundaryMinutes: 130,
+    CrossSlotMinutes: 175,
+    MidnightBoundaryMinutes: 250,
     NoDraws: Object.freeze([]),
     DayTwo: 2,
     LizeReply: 'Lize nods and keeps watch.',
     NarrationText: '@: The evening wears on.',
+    HoursLaterPlayerText: 'Hours later, we watch the gate.',
     EnsemblePlan: Object.freeze({
       presentSlugs: DIRECTOR_CLOCK_SUITE.PresentSlugs,
       pacing: Director.Settings.Pacing.FocusedOne,
@@ -7959,12 +7964,21 @@ describe('Clock roll and clock line through TurnEngine', () => {
   }
 
   /**
-   * @param {{handlers: ReadonlyArray<object>, draws: ReadonlyArray<number>, timeRollOdds: number}} options
+   * @param {{handlers: ReadonlyArray<object>, draws: ReadonlyArray<number>, timeRollOdds: number, timeLabel?: string, slotMinutes?: number}} options
    * @returns {{fixture: object, engine: TurnEngine, calls: Array<object>}}
    * @throws {Error}
    */
-  function createRollEngine({ handlers, draws, timeRollOdds }) {
+  function createRollEngine({ handlers, draws, timeRollOdds, timeLabel = null, slotMinutes = null }) {
     const fixture = createWorldFixture({ timeRollOdds });
+    if (timeLabel !== null || slotMinutes !== null) {
+      fixture.store.updateCampaign(fixture.campaign.id, {
+        sceneState: {
+          ...fixture.campaign.sceneState,
+          ...(timeLabel !== null ? { timeLabel } : {}),
+          ...(slotMinutes !== null ? { slotMinutes } : {}),
+        },
+      });
+    }
     const { client, calls } = createScriptedClient(handlers, { store: fixture.store });
     const engine = new TurnEngine({
       store: fixture.store,
@@ -7990,15 +8004,26 @@ describe('Clock roll and clock line through TurnEngine', () => {
   }
 
   /**
-   * @param {{planOptions: object, extraLines: ReadonlyArray<string>, draws: ReadonlyArray<number>, timeRollOdds: number, text: string, withLize: boolean}} options
+   * @param {{planOptions: object, extraLines: ReadonlyArray<string>, draws: ReadonlyArray<number>, timeRollOdds: number, text: string, withLize: boolean, timeLabel?: string, slotMinutes?: number}} options
    * @returns {Promise<{result: object, calls: Array<object>}>}
    * @throws {Error}
    */
-  async function runRollTurn({ planOptions, extraLines, draws, timeRollOdds, text, withLize }) {
+  async function runRollTurn({
+    planOptions,
+    extraLines,
+    draws,
+    timeRollOdds,
+    text,
+    withLize,
+    timeLabel = null,
+    slotMinutes = null,
+  }) {
     const world = createRollEngine({
       handlers: buildTurnHandlers(planOptions, extraLines, withLize),
       draws,
       timeRollOdds,
+      timeLabel,
+      slotMinutes,
     });
     try {
       const result = await runPlayerTurn(world, text);
@@ -8008,7 +8033,7 @@ describe('Clock roll and clock line through TurnEngine', () => {
     }
   }
 
-  it('draws nothing and adds no clock block on a turn without activities', async () => {
+  it('accumulates moment minutes inside the current slot and adds no clock block', async () => {
     const suite = CLOCK_ROLL_SUITE;
     const { result, calls } = await runRollTurn({
       planOptions: suite.EnsemblePlan,
@@ -8020,51 +8045,57 @@ describe('Clock roll and clock line through TurnEngine', () => {
     });
     const [, narratorCall, lizeCall] = calls;
     assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+    assert.equal(result.sceneState.slotMinutes, suite.TwoMinutes);
     assert.equal(ClockPromptText.hasNoBlock(narratorCall.payload.messages), true);
     assert.equal(ClockPromptText.hasNoBlock(lizeCall.payload.messages), true);
   });
 
-  it('moves one step on one hit and gives the Narrator and every character the clock line before the tone block', async () => {
+  it('accumulates across a slot boundary and gives the Narrator and every character the clock line before the tone block', async () => {
     const suite = CLOCK_ROLL_SUITE;
     const { result, calls } = await runRollTurn({
       planOptions: suite.EnsemblePlan,
-      extraLines: [DIRECTOR_CLOCK_SUITE.OneActivity],
-      draws: [suite.Hit],
+      extraLines: [DIRECTOR_CLOCK_SUITE.MediumDuration],
+      draws: suite.NoDraws,
       timeRollOdds: suite.RollOdds,
       text: DIRECTOR_CLOCK_SUITE.PlayerText,
       withLize: true,
+      slotMinutes: suite.NightBoundaryMinutes,
     });
     const [, narratorCall, lizeCall] = calls;
     const night = TimeOfDay.label(TimeOfDay.Night);
     assert.equal(result.plan.clockReport, null);
     assert.equal(result.sceneState.day, DIRECTOR_CLOCK_SUITE.DayOne);
     assert.equal(result.sceneState.timeLabel, night);
+    assert.equal(result.sceneState.slotMinutes, suite.ZeroMinutes);
     assert.equal(result.assistantTurn.sceneStateAfter.timeLabel, night);
     assert.equal(ClockPromptText.hasLineInStageNote(narratorCall.payload.messages, suite.NightLine), true);
     assert.equal(ClockPromptText.hasLineInStageNote(lizeCall.payload.messages, suite.NightLine), true);
   });
 
-  it('moves two steps on three activities with two hits', async () => {
+  it('accumulates a long 60m duration across a slot boundary into Midnight', async () => {
     const suite = CLOCK_ROLL_SUITE;
     const { result, calls } = await runRollTurn({
       planOptions: suite.EnsemblePlan,
-      extraLines: [DIRECTOR_CLOCK_SUITE.ThreeActivities],
-      draws: [suite.Hit, suite.Miss, suite.Hit],
+      extraLines: [DIRECTOR_CLOCK_SUITE.LongDuration],
+      draws: suite.NoDraws,
       timeRollOdds: suite.RollOdds,
       text: DIRECTOR_CLOCK_SUITE.PlayerText,
       withLize: true,
+      timeLabel: TimeOfDay.label(TimeOfDay.Night),
+      slotMinutes: suite.LongNightBoundaryMinutes,
     });
     const [, narratorCall] = calls;
     assert.equal(result.sceneState.day, DIRECTOR_CLOCK_SUITE.DayOne);
     assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Midnight));
+    assert.equal(result.sceneState.slotMinutes, suite.TenMinutes);
     assert.equal(ClockPromptText.hasLineInStageNote(narratorCall.payload.messages, suite.MidnightLine), true);
   });
 
-  it('never moves the clock on a narration turn when the odds are 0', async () => {
+  it('skips passive minute accumulation on a narration turn when autoAdvanceClock is off', async () => {
     const suite = CLOCK_ROLL_SUITE;
     const { result, calls } = await runRollTurn({
       planOptions: suite.NarratorOnlyPlan,
-      extraLines: [DIRECTOR_CLOCK_SUITE.ThreeActivities],
+      extraLines: [DIRECTOR_CLOCK_SUITE.LongDuration],
       draws: suite.NoDraws,
       timeRollOdds: NO_TIME_ROLL_ODDS,
       text: suite.NarrationText,
@@ -8073,91 +8104,112 @@ describe('Clock roll and clock line through TurnEngine', () => {
     const [, narratorCall] = calls;
     assert.equal(result.userTurn.mode, TurnMode.Narrator);
     assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+    assert.equal(result.sceneState.slotMinutes, suite.ZeroMinutes);
     assert.equal(ClockPromptText.hasNoBlock(narratorCall.payload.messages), true);
   });
 
-  it('counts a narration turn as one activity at the roll while the Director reports its own count', async () => {
+  it('enforces the 10m narration minimum while the Director reports moment duration', async () => {
     const suite = CLOCK_ROLL_SUITE;
     const { result } = await runRollTurn({
       planOptions: suite.NarratorOnlyPlan,
-      extraLines: [DIRECTOR_CLOCK_SUITE.ZeroActivities],
-      draws: [suite.Hit],
+      extraLines: [DIRECTOR_CLOCK_SUITE.MomentDuration],
+      draws: suite.NoDraws,
       timeRollOdds: suite.RollOdds,
       text: suite.NarrationText,
       withLize: false,
     });
     assert.equal(result.userTurn.mode, TurnMode.Narrator);
-    assert.equal(result.plan.activityCount, DIRECTOR_CLOCK_SUITE.NoActivityCount);
-    assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Night));
+    assert.equal(result.plan.duration, TurnDuration.Moment);
+    assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+    assert.equal(result.sceneState.slotMinutes, suite.TenMinutes);
   });
 
-  it('counts a cut-away turn as a narration turn, and Regenerate rolls again from the snapshot clock', async () => {
+  it('counts a cut-away turn as a narration turn, and Regenerate accumulates cleanly from the snapshot clock', async () => {
     const suite = CLOCK_ROLL_SUITE;
     const world = createRollEngine({
       handlers: [
         ...buildTurnHandlers(suite.CutAwayPlan, DIRECTOR_CLOCK_SUITE.NoExtraLines, false),
         ...buildTurnHandlers(suite.CutAwayPlan, DIRECTOR_CLOCK_SUITE.NoExtraLines, false),
       ],
-      draws: [suite.Hit, suite.Hit],
+      draws: suite.NoDraws,
       timeRollOdds: suite.RollOdds,
+      slotMinutes: suite.CrossSlotMinutes,
     });
     try {
       const night = TimeOfDay.label(TimeOfDay.Night);
       const firstRun = await runPlayerTurn(world, DIRECTOR_CLOCK_SUITE.PlayerText);
       assert.equal(firstRun.userTurn.mode, TurnMode.Narrator);
-      assert.equal(firstRun.plan.activityCount, DIRECTOR_CLOCK_SUITE.NoActivityCount);
+      assert.equal(firstRun.plan.duration, TurnDuration.Default);
       assert.equal(firstRun.sceneState.timeLabel, night);
+      assert.equal(firstRun.sceneState.slotMinutes, suite.FiveMinutes);
       const regenerated = await world.engine.regenerateLastTurn({ campaignId: world.fixture.campaign.id });
       assert.equal(regenerated.userTurn.sceneStateBefore.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
       assert.equal(regenerated.sceneState.day, DIRECTOR_CLOCK_SUITE.DayOne);
       assert.equal(regenerated.sceneState.timeLabel, night);
+      assert.equal(regenerated.sceneState.slotMinutes, suite.FiveMinutes);
     } finally {
       world.fixture.store.close();
     }
   });
 
-  it('takes the later of the roll and the Director report, each way round', async () => {
+  it('takes the later of accumulated minutes and gated Director report, each way round', async () => {
     const suite = CLOCK_ROLL_SUITE;
-    const { result: rollLater, calls: rollLaterCalls } = await runRollTurn({
-      planOptions: { ...suite.NarratorOnlyPlan, timeLabel: TimeOfDay.label(TimeOfDay.Night) },
-      extraLines: [DIRECTOR_CLOCK_SUITE.StoryTime, DIRECTOR_CLOCK_SUITE.ThreeActivities],
-      draws: [suite.Hit, suite.Hit, suite.Hit],
+    const { result: accumulatedLater, calls: accumulatedLaterCalls } = await runRollTurn({
+      planOptions: {
+        ...suite.NarratorOnlyPlan,
+        day: suite.DayTwo,
+        timeLabel: TimeOfDay.label(TimeOfDay.Dawn),
+      },
+      extraLines: [DIRECTOR_CLOCK_SUITE.StoryTime, DIRECTOR_CLOCK_SUITE.LongDuration],
+      draws: suite.NoDraws,
       timeRollOdds: suite.RollOdds,
-      text: DIRECTOR_CLOCK_SUITE.PlayerText,
+      text: suite.HoursLaterPlayerText,
       withLize: false,
+      timeLabel: TimeOfDay.label(TimeOfDay.Midnight),
+      slotMinutes: suite.MidnightBoundaryMinutes,
     });
-    const [, rollLaterNarratorCall] = rollLaterCalls;
-    assert.equal(rollLater.plan.clockReport.timeOfDay, TimeOfDay.Night);
-    assert.equal(rollLater.sceneState.day, suite.DayTwo);
-    assert.equal(rollLater.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Dawn));
-    assert.equal(ClockPromptText.hasLineInStageNote(rollLaterNarratorCall.payload.messages, suite.DawnDayTwoLine), true);
+    const [, accumulatedLaterNarratorCall] = accumulatedLaterCalls;
+    assert.equal(accumulatedLater.plan.clockReport.timeOfDay, TimeOfDay.Dawn);
+    assert.equal(accumulatedLater.sceneState.day, suite.DayTwo);
+    assert.equal(accumulatedLater.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Dawn));
+    assert.equal(accumulatedLater.sceneState.slotMinutes, suite.TenMinutes);
+    assert.equal(
+      ClockPromptText.hasLineInStageNote(accumulatedLaterNarratorCall.payload.messages, suite.DawnDayTwoLine),
+      true,
+    );
+
     const { result: reportLater } = await runRollTurn({
       planOptions: { ...suite.NarratorOnlyPlan, timeLabel: TimeOfDay.label(TimeOfDay.Midnight) },
-      extraLines: [DIRECTOR_CLOCK_SUITE.StoryTime, DIRECTOR_CLOCK_SUITE.OneActivity],
-      draws: [suite.Hit],
+      extraLines: [DIRECTOR_CLOCK_SUITE.StoryTime, DIRECTOR_CLOCK_SUITE.MomentDuration],
+      draws: suite.NoDraws,
       timeRollOdds: suite.RollOdds,
-      text: DIRECTOR_CLOCK_SUITE.PlayerText,
+      text: suite.HoursLaterPlayerText,
       withLize: false,
     });
     assert.equal(reportLater.sceneState.day, DIRECTOR_CLOCK_SUITE.DayOne);
     assert.equal(reportLater.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Midnight));
+    assert.equal(reportLater.sceneState.slotMinutes, suite.ZeroMinutes);
   });
 
   it('restores the clock from sceneStateBefore when the last turn is deleted', async () => {
     const suite = CLOCK_ROLL_SUITE;
     const world = createRollEngine({
-      handlers: buildTurnHandlers(suite.EnsemblePlan, [DIRECTOR_CLOCK_SUITE.OneActivity], true),
-      draws: [suite.Hit],
+      handlers: buildTurnHandlers(suite.EnsemblePlan, [DIRECTOR_CLOCK_SUITE.ShortDuration], true),
+      draws: suite.NoDraws,
       timeRollOdds: suite.RollOdds,
+      slotMinutes: suite.CrossSlotMinutes,
     });
     try {
       const evening = TimeOfDay.label(TimeOfDay.Evening);
       const moved = await runPlayerTurn(world, DIRECTOR_CLOCK_SUITE.PlayerText);
       assert.equal(moved.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Night));
+      assert.equal(moved.sceneState.slotMinutes, suite.FiveMinutes);
       const campaignId = world.fixture.campaign.id;
       const deleted = world.engine.deleteLastTurnPair({ campaignId });
       assert.equal(deleted.restoredSceneState.timeLabel, evening);
+      assert.equal(deleted.restoredSceneState.slotMinutes, suite.CrossSlotMinutes);
       assert.equal(world.fixture.store.getCampaign(campaignId).sceneState.timeLabel, evening);
+      assert.equal(world.fixture.store.getCampaign(campaignId).sceneState.slotMinutes, suite.CrossSlotMinutes);
     } finally {
       world.fixture.store.close();
     }
@@ -13864,10 +13916,14 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           const nextPrefix = stage.stage === RuleStage.Narrator
             ? stage.settings.IntentPrefix
             : stage.settings.ReactingPrefix;
+          const anchorNeedle = `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${TurnEngine.Settings.SceneAnchorPrefix}`;
+          const anchorStart = endText.indexOf(anchorNeedle);
+          assert.equal(anchorStart >= TurnEngine.Settings.Zero, true);
+          const afterAnchorPrefix = endText.slice(anchorStart + anchorNeedle.length);
+          const lineBreakIndex = afterAnchorPrefix.indexOf(stage.settings.LineSeparator);
+          assert.equal(lineBreakIndex >= TurnEngine.Settings.Zero, true);
           assert.equal(
-            endText.includes(
-              `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${nextPrefix}`,
-            ),
+            afterAnchorPrefix.slice(lineBreakIndex + stage.settings.LineSeparator.length).startsWith(nextPrefix),
             true,
           );
           assert.equal(endText.includes(`<${ToneBlock.Settings.BlockTag}>`), false);
@@ -13898,10 +13954,14 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           const nextPrefix = stage.stage === RuleStage.Narrator
             ? stage.settings.IntentPrefix
             : stage.settings.ReactingPrefix;
+          const anchorNeedle = `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${TurnEngine.Settings.SceneAnchorPrefix}`;
+          const anchorStart = endText.indexOf(anchorNeedle);
+          assert.equal(anchorStart >= TurnEngine.Settings.Zero, true);
+          const afterAnchorPrefix = endText.slice(anchorStart + anchorNeedle.length);
+          const lineBreakIndex = afterAnchorPrefix.indexOf(stage.settings.LineSeparator);
+          assert.equal(lineBreakIndex >= TurnEngine.Settings.Zero, true);
           assert.equal(
-            endText.includes(
-              `${stage.settings.StageNoteOpen}${stage.settings.LineSeparator}${expectedToneLines}${stage.settings.LineSeparator}${nextPrefix}`,
-            ),
+            afterAnchorPrefix.slice(lineBreakIndex + stage.settings.LineSeparator.length).startsWith(nextPrefix),
             true,
           );
           assert.equal(endText.includes(`<${ToneBlock.Settings.BlockTag}>`), false);
@@ -22736,6 +22796,7 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
         RuleStage.Character,
         { campaignType: CampaignType.Ensemble },
       );
+      const expectedSceneAnchor = `${TurnEngine.Settings.SceneAnchorPrefix}${campaign.sceneState.location}${TurnEngine.Settings.SoloScenePipeSeparator}${TurnEngine.Settings.SceneAnchorDayPrefix}${campaign.sceneState.day}${TurnEngine.Settings.CommaSpace}${campaign.sceneState.timeLabel}`;
       const baseMessages = CharacterBrain.buildMessages({
         campaign,
         character: updatedLize,
@@ -22743,6 +22804,7 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
         playerName: frost.name,
         storyState: TASK5_SUITE.EmptyText,
         ruleLines: tightRuleLines,
+        sceneAnchor: expectedSceneAnchor,
         thisTurn: TASK5_SUITE.EmptyText,
         direction: {
           reacting: frost.slug,

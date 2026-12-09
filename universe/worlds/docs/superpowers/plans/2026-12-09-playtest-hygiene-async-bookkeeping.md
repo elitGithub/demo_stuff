@@ -3,7 +3,7 @@
 Date: 2026-12-09
 Scope: `universe/worlds`
 Design Spec: `docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md` (approved 2026-12-09)
-Status: Approved by operator (2026-12-09) — Tasks 1–2 complete (commit-ready); Task 3 pending
+Status: Approved by operator (2026-12-09) — Tasks 1–3 complete
 
 ## Code-Law & Gate Checklist (Applies to Every Task)
 

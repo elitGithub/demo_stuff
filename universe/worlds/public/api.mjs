@@ -75,6 +75,12 @@ export class WorldsApi {
     PathSuffix: '/findings/dismiss-all',
   });
 
+  static #Bookkeeping = Object.freeze({
+    MethodGet: 'GET',
+    PathPrefix: '/api/campaigns/',
+    PathSuffix: '/bookkeeping',
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -931,6 +937,20 @@ export class WorldsApi {
       'PATCH',
       `/api/campaigns/${encodeURIComponent(campaignId)}/turns/${encodeURIComponent(turnId)}`,
       { body, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{pending: boolean, lastCompletedSeq: number, lastError: string | null}>}
+   * @throws {Error}
+   */
+  async getBookkeepingStatus(campaignId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Bookkeeping.MethodGet,
+      `${WorldsApi.#Bookkeeping.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Bookkeeping.PathSuffix}`,
+      { signal },
     );
   }
 

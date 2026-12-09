@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-09 (Epistemic Boundary & Private Player Thoughts complete)
+Last updated: 2026-12-10 (Playtest Hygiene, Model Defaults & Async Post-Turn Bookkeeping complete)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -31,6 +31,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | Per-Campaign Structured Playtest Reply Log & CLI Reader (`local/reply-logs/<slug>-<shortId>.jsonl` + `general.jsonl`, shared `LogFileRotator`, `call`/`turn` JSONL records, call-site `logContext`, `ReplyLogReader` & `scripts/read-replies.mjs`) | `docs/superpowers/specs/2026-12-08-playtest-reply-log-design.md`, `docs/superpowers/plans/2026-12-08-playtest-reply-log.md` | Done (Tasks 1–3) | `3ba0338`, `a465453` + Task 3 |
 | Story Drive Stage 3 (`BusyLevel`, `SceneSetting`, `Daylight`, `TurnDuration`, 16-cell `EncounterConfig` table, 24h accumulating `Clock`, `PlayerSceneHeader` parser, `SceneGate`, authoritative manual Scene saves on Regenerate, `autoAdvanceClock`, Scene facts/busy/setting & 16-cell table UI) | `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md`, `docs/superpowers/plans/2026-12-09-story-drive-stage-3.md` | Done (Tasks 1–3) | `e1fe64b`, `476d8c9` + Task 3 |
 | Epistemic Boundary & Private Player Thoughts (`((...))`) | `docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md`, `docs/superpowers/plans/2026-12-09-mind-reading-boundary.md` | Done (Tasks 1–2) | `c42696e` + Task 2 |
+| Playtest Hygiene, Model Defaults & Async Post-Turn Bookkeeping (`RP #18` partial, `RP #21`, Scribe subject-label guard, Ensemble quiet-room walk-ons, Zeta Turn-1 presence) | `docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`, `docs/superpowers/plans/2026-12-09-playtest-hygiene-async-bookkeeping.md` | Done (Tasks 1–3) | Pending |
 
 ---
 
@@ -82,12 +83,10 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ### Scribe / Pedant / Muse Pipeline, Latency & Model Defaults (`RP #18`, `RP #21`)
 
-- **Reference:** `src/openrouter/recommended-models.json`, `src/engine/TurnEngine.mjs`, `src/scribe/ScribeService.mjs`, `src/scribe/PedantService.mjs`, `src/scribe/MuseService.mjs`, `public/app.mjs`, `docs/RP-TUNING-LEDGER.md` (`#18`, `#21`)
-- **Status:** Consolidated 2026-12-07; expanded 2026-12-09 after `f6827d13` playtest latency audit (supersedes `docs/PROMPTS-TO-CHECK.md` and old Major Task #2 parts 3–4; Pedant deterministic guards shipped in `d533cfb`–`f14cf10`; Major Task #2 part 1 *Editable Prompt Protocol Templates* closed as covered by per-campaign rules/styles + Wave 4).
+- **Reference:** `src/openrouter/recommended-models.json`, `src/engine/TurnEngine.mjs`, `src/scribe/ScribeService.mjs`, `src/scribe/PedantService.mjs`, `src/scribe/MuseService.mjs`, `public/app.mjs`, `docs/RP-TUNING-LEDGER.md` (`#18`, `#21`), `docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`
+- **Status:** Consolidated 2026-12-07; expanded 2026-12-09 after `f6827d13` playtest latency audit (supersedes `docs/PROMPTS-TO-CHECK.md` and old Major Task #2 parts 3–4; Pedant deterministic guards shipped in `d533cfb`–`f14cf10`; Major Task #2 part 1 *Editable Prompt Protocol Templates* closed as covered by per-campaign rules/styles + Wave 4). **`RP #21` async post-turn bookkeeping, `hermes-4-405b` removal (`google/gemini-3.8-flash` + `deepseek/deepseek-v4.1-flash-1017` defaults), and logic-stage `maxTokens` caps (`Director = 1500`, `Pedant = 1500`, `Scribe = 3000`, `BrainRound = 2500`) shipped 2026-12-10; dedicated Pedant slot, Muse audit, and periodic book pass remain queued.**
 - **Goal:**
-  - Remove `nousresearch/hermes-4-405b` from `recommended-models.json` and tune model defaults after playtesting (current strongest RP model tested: `deepseek/deepseek-v4.1-flash-1017`; `hermes-4-405b` ignores `reasoning: { effort: 'minimal', exclude: true }`, leaks uncapped prose CoT into `message.content`, and hit `8000` tokens / 202s in a Director loop on `f6827d13` Turn #5).
-  - Fine-tune per-stage token caps / sampling guards so Director, Pedant, and Scribe cannot burn 8,000 tokens in runaway loops.
-  - Evaluate **async post-turn bookkeeping** (`RP #21`): unlock the chat/composer right on `committed` instead of holding the SSE stream open for 50–77s while Pedant and Scribe finish, with clean concurrency/ordering before the next turn runs.
+  - ~~Remove `nousresearch/hermes-4-405b` from `recommended-models.json` and tune model defaults~~ **(shipped 2026-12-10)**; ~~cap logic-stage `maxTokens`~~ **(shipped 2026-12-10)**; ~~ship server-managed async post-turn bookkeeping (`RP #21`)~~ **(shipped 2026-12-10)**.
   - Evaluate a dedicated Pedant model slot / multi-model flow (uncensored extractor + strict Stage-2 contradiction verifier / refusal fallback).
   - Audit `MuseService` prompts/parsers and add the Reply Tuning Project 3 periodic scene-scoped book pass + format-miss reformat retries.
 
@@ -124,3 +123,4 @@ Living index of completed foundations and upcoming major initiatives discussed f
 - **Single-box regeneration & image/avatar generation:** Deferred until after unified speaker cards and UI overhaul (`README.md`).
 - **Solo `encounter_npcs` `remote` presence tier (Option C from 2026-12-09 brainstorm, `docs/superpowers/specs/2026-12-09-solo-director-npc-hygiene-design.md`):** Parked future idea to add a `remote` presence state (mirroring Ensemble's `<remote>`) to Solo `encounter_npcs` for persistent phone/group-chat contacts without marking them physically present.
 - **Layer 3 fast/decision-model private-thought vs. public-action classifier (`docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md`):** Parked until playtesting shows whether Layer 1 epistemic rules + Layer 2 `((...))` private thought delimiters need automatic classification.
+- **Multi-model refusal / explicit-content routing (`docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`):** Rather than refusing consenting-adult scenes or letting models invent unapproved explicit scenarios, route/fallback to an uncensored model or retry with guidance to keep prose non-explicit and strictly within player-approved bounds.

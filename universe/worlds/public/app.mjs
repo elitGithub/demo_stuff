@@ -10,12 +10,14 @@ import { InspectorDrawer } from './components/InspectorDrawer.mjs';
 
 export class WorldsApp {
   static BrainRefreshDebounceMs = 500;
+  static BookkeepingPollIntervalMs = 1500;
 
   static #Phase = Object.freeze({
     Directing: 'directing',
     DirectorDone: 'director_done',
     Narrating: 'narrating',
     Replying: 'replying',
+    Bookkeeping: 'bookkeeping',
   });
 
   static #PhaseLabel = Object.freeze({
@@ -23,6 +25,7 @@ export class WorldsApp {
     DirectorDone: 'Scene planned...',
     Narrating: 'Narrating...',
     Replying: 'Replying...',
+    Bookkeeping: 'Finishing memory update...',
   });
 
   static #SseEvent = Object.freeze({
@@ -164,11 +167,14 @@ export class WorldsApp {
   #brainStatus = null;
   #brainRefreshDebounceMs;
   #brainRefreshTimer = null;
+  #bookkeepingPollIntervalMs;
+  #bookkeepingPollTimer = null;
+  #bookkeepingPollToken = 0;
   #glossaryLoadSeq = 0;
   #encountersLoadSeq = 0;
 
   /**
-   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, brainRefreshDebounceMs?: number}} options
+   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -181,6 +187,7 @@ export class WorldsApp {
       documentRef = null,
       windowRef = null,
       brainRefreshDebounceMs = WorldsApp.BrainRefreshDebounceMs,
+      bookkeepingPollIntervalMs = WorldsApp.BookkeepingPollIntervalMs,
     } = options;
     if (api === null || typeof api !== 'object') {
       throw new TypeError('WorldsApi instance is required.');
@@ -191,6 +198,7 @@ export class WorldsApp {
 
     this.#api = api;
     this.#brainRefreshDebounceMs = brainRefreshDebounceMs;
+    this.#bookkeepingPollIntervalMs = bookkeepingPollIntervalMs;
     this.#rootElement = rootElement;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#windowRef = windowRef ?? (typeof window !== 'undefined' ? window : null);
@@ -1516,6 +1524,17 @@ export class WorldsApp {
               );
             }),
         ]);
+        try {
+          const bookkeepingStatus = await this.#api.getBookkeepingStatus(campaignId);
+          if (
+            loadSeq === this.#campaignLoadSeq &&
+            this.#activeCampaignId === campaignId &&
+            bookkeepingStatus?.pending === true
+          ) {
+            this.#startBookkeepingPoll(campaignId, loadSeq);
+          }
+        } catch {
+        }
       }
     } catch (loadError) {
       if (loadSeq !== this.#campaignLoadSeq || this.#activeCampaignId !== campaignId) {
@@ -1531,10 +1550,88 @@ export class WorldsApp {
   /**
    * @returns {void}
    */
+  #stopBookkeepingPoll() {
+    this.#bookkeepingPollToken += WorldsApp.#BrainCount.Step;
+    if (this.#bookkeepingPollTimer !== null) {
+      clearTimeout(this.#bookkeepingPollTimer);
+      this.#bookkeepingPollTimer = null;
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} loadSeq
+   * @returns {void}
+   */
+  #startBookkeepingPoll(campaignId, loadSeq) {
+    this.#stopBookkeepingPoll();
+    const pollToken = this.#bookkeepingPollToken;
+
+    /**
+     * @returns {void}
+     */
+    const scheduleTick = () => {
+      this.#bookkeepingPollTimer = setTimeout(async () => {
+        this.#bookkeepingPollTimer = null;
+        if (
+          pollToken !== this.#bookkeepingPollToken ||
+          this.#activeCampaignId !== campaignId ||
+          loadSeq !== this.#campaignLoadSeq
+        ) {
+          return;
+        }
+        try {
+          const status = await this.#api.getBookkeepingStatus(campaignId);
+          if (
+            pollToken !== this.#bookkeepingPollToken ||
+            this.#activeCampaignId !== campaignId ||
+            loadSeq !== this.#campaignLoadSeq
+          ) {
+            return;
+          }
+          if (status?.pending === true) {
+            scheduleTick();
+            return;
+          }
+          this.#stopBookkeepingPoll();
+          await Promise.all([
+            this.#refreshFindings(campaignId, { loadSeq }),
+            this.#refreshMemory(campaignId, { loadSeq }),
+            this.#refreshRulings(campaignId, { loadSeq }),
+          ]);
+          if (
+            pollToken !== this.#bookkeepingPollToken ||
+            this.#activeCampaignId !== campaignId ||
+            loadSeq !== this.#campaignLoadSeq
+          ) {
+            return;
+          }
+          this.#requestBrainRefresh(campaignId);
+          if (
+            typeof status?.lastError === WorldsApp.#ValueType.String &&
+            status.lastError.length > WorldsApp.#Zero
+          ) {
+            this.#composerBar.setAlert(status.lastError, { level: WorldsApp.#BannerLevel.Warning });
+          }
+        } catch {
+          if (pollToken === this.#bookkeepingPollToken) {
+            this.#stopBookkeepingPoll();
+          }
+        }
+      }, this.#bookkeepingPollIntervalMs);
+    };
+
+    scheduleTick();
+  }
+
+  /**
+   * @returns {void}
+   */
   #cancelCampaignLoads() {
     this.#campaignLoadSeq += 1;
     this.#castRequestSeq += 1;
     this.#brainListSeq += 1;
+    this.#stopBookkeepingPoll();
     this.#storeBrainStatus(null);
     if (this.#brainRefreshTimer !== null) {
       clearTimeout(this.#brainRefreshTimer);
@@ -2400,6 +2497,7 @@ export class WorldsApp {
     }
 
     const campaignId = campaign.id;
+    this.#stopBookkeepingPoll();
     const controller = new AbortController();
     this.#activeTurnController = controller;
     this.#composerBar.setStreaming(true);
@@ -2450,6 +2548,8 @@ export class WorldsApp {
                 this.#composerBar.setPhase(
                   speakerName.length > WorldsApp.#Zero ? `${speakerName} is replying...` : WorldsApp.#PhaseLabel.Replying,
                 );
+              } else if (data.phase === WorldsApp.#Phase.Bookkeeping) {
+                this.#composerBar.setPhase(WorldsApp.#PhaseLabel.Bookkeeping);
               }
             }
             break;
@@ -2496,12 +2596,16 @@ export class WorldsApp {
           case WorldsApp.#SseEvent.Done: {
             this.#applyTurnState(data?.sceneState, data?.encounterNpcs);
             if (!this.#isSoloCampaign()) {
-              await Promise.all([
-                this.#refreshFindings(campaignId),
-                this.#refreshMemory(campaignId),
-                this.#refreshRulings(campaignId),
-              ]);
-              this.#requestBrainRefresh(campaignId);
+              if (data?.bookkeepingPending === true) {
+                this.#startBookkeepingPoll(campaignId, this.#campaignLoadSeq);
+              } else {
+                await Promise.all([
+                  this.#refreshFindings(campaignId),
+                  this.#refreshMemory(campaignId),
+                  this.#refreshRulings(campaignId),
+                ]);
+                this.#requestBrainRefresh(campaignId);
+              }
             }
             break;
           }

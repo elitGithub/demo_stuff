@@ -368,6 +368,29 @@ export class Router {
     }),
     InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
   });
+  static #Bookkeeping = Object.freeze({
+    Segment: 'bookkeeping',
+    CampaignsSegment: 'campaigns',
+    MethodGet: 'GET',
+    SegmentCount: 4,
+    CampaignsIndex: 1,
+    CampaignIdIndex: 2,
+    RouteSegmentIndex: 3,
+    StatusOk: 200,
+    StatusMethodNotAllowed: 405,
+    StatusConflict: 409,
+    StatusNotFound: 404,
+    Zero: 0,
+    One: 1,
+    FunctionType: 'function',
+    StringType: 'string',
+    MethodNotAllowedMessage: 'Method not allowed.',
+    DefaultIdleStatus: Object.freeze({
+      pending: false,
+      lastCompletedSeq: 0,
+      lastError: null,
+    }),
+  });
 
   #config;
   #store;
@@ -680,19 +703,28 @@ export class Router {
             ))
         );
 
-      const clientKey = typeof request.socket?.remoteAddress === 'string' && request.socket.remoteAddress.length > 0
-        ? request.socket.remoteAddress
-        : '127.0.0.1';
-      const limitBucket = isLlmRoute ? RateLimiter.Bucket.Llm : RateLimiter.Bucket.Api;
-      const limitResult = this.#rateLimiter.consume(limitBucket, clientKey);
-      if (!limitResult.allowed) {
-        this.#sendJson(
-          response,
-          429,
-          { error: 'Rate limit exceeded. Try again shortly.' },
-          { 'Retry-After': String(limitResult.retryAfterSeconds) },
-        );
-        return;
+      const isBookkeepingStatusRoute =
+        method === Router.#Bookkeeping.MethodGet &&
+        segments.length === Router.#Bookkeeping.SegmentCount &&
+        segments[Router.#Bookkeeping.CampaignsIndex] === Router.#Bookkeeping.CampaignsSegment &&
+        segments[Router.#Bookkeeping.CampaignIdIndex].length > Router.#Bookkeeping.Zero &&
+        segments[Router.#Bookkeeping.RouteSegmentIndex] === Router.#Bookkeeping.Segment;
+
+      if (!isBookkeepingStatusRoute) {
+        const clientKey = typeof request.socket?.remoteAddress === 'string' && request.socket.remoteAddress.length > 0
+          ? request.socket.remoteAddress
+          : '127.0.0.1';
+        const limitBucket = isLlmRoute ? RateLimiter.Bucket.Llm : RateLimiter.Bucket.Api;
+        const limitResult = this.#rateLimiter.consume(limitBucket, clientKey);
+        if (!limitResult.allowed) {
+          this.#sendJson(
+            response,
+            429,
+            { error: 'Rate limit exceeded. Try again shortly.' },
+            { 'Retry-After': String(limitResult.retryAfterSeconds) },
+          );
+          return;
+        }
       }
 
       const searchParams = parsedUrl.searchParams;
@@ -1317,14 +1349,26 @@ export class Router {
           if (method === 'DELETE') {
             this.#requireCampaign(campaignId);
             this.#requireIdleCampaign(campaignId);
-            if ((this.#activeCampaignLlmCounts.get(campaignId) ?? 0) > 0) {
-              throw this.#createHttpError(409, `An LLM operation is currently active for campaign ${campaignId}.`);
+            if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.Zero) {
+              throw this.#createHttpError(
+                Router.#Bookkeeping.StatusConflict,
+                `An LLM operation is currently active for campaign ${campaignId}.`,
+              );
             }
-            const deleted = this.#store.deleteCampaign(campaignId);
+            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.One) {
+                throw this.#createHttpError(
+                  Router.#Bookkeeping.StatusConflict,
+                  `An LLM operation is currently active for campaign ${campaignId}.`,
+                );
+              }
+              await this.#abortCampaignBookkeeping(campaignId, { clearStatus: true });
+              return this.#store.deleteCampaign(campaignId);
+            });
             if (!deleted) {
-              throw this.#createHttpError(404, `Campaign not found: ${campaignId}`);
+              throw this.#createHttpError(Router.#Bookkeeping.StatusNotFound, `Campaign not found: ${campaignId}`);
             }
-            this.#sendJson(response, 200, { deleted: true });
+            this.#sendJson(response, Router.#Bookkeeping.StatusOk, { deleted: true });
             return;
           }
           this.#sendJson(response, 405, { error: 'Method not allowed.' });
@@ -1404,23 +1448,26 @@ export class Router {
             });
             this.#requireIdleCampaign(campaignId);
 
-            const created = this.#store.runTransaction(() => {
-              if (typeof body.name === 'string' && body.name.trim().length > 0) {
-                this.#store.assertUniqueCharacterName(campaignId, body.name);
-              }
-              let character = this.#store.createCharacter(campaignId, body);
-              const latestCampaign = this.#store.getCampaign(campaignId);
-              if (character.isPlayer && latestCampaign !== null) {
-                if (
-                  latestCampaign.playerCharacterId !== null &&
-                  latestCampaign.playerCharacterId !== character.id
-                ) {
-                  this.#store.updateCharacter(campaignId, latestCampaign.playerCharacterId, { isPlayer: false });
+            const created = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#store.runTransaction(() => {
+                if (typeof body.name === 'string' && body.name.trim().length > 0) {
+                  this.#store.assertUniqueCharacterName(campaignId, body.name);
                 }
-                this.#store.updateCampaign(campaignId, { playerCharacterId: character.id });
-              }
-              character = this.#syncCharacterInBook(campaignId, character, CharacterCard.empty());
-              return { ...character, bookHints: this.#bookHints(campaignId, character) };
+                let character = this.#store.createCharacter(campaignId, body);
+                const latestCampaign = this.#store.getCampaign(campaignId);
+                if (character.isPlayer && latestCampaign !== null) {
+                  if (
+                    latestCampaign.playerCharacterId !== null &&
+                    latestCampaign.playerCharacterId !== character.id
+                  ) {
+                    this.#store.updateCharacter(campaignId, latestCampaign.playerCharacterId, { isPlayer: false });
+                  }
+                  this.#store.updateCampaign(campaignId, { playerCharacterId: character.id });
+                }
+                character = this.#syncCharacterInBook(campaignId, character, CharacterCard.empty());
+                return { ...character, bookHints: this.#bookHints(campaignId, character) };
+              });
             });
 
             this.#sendJson(response, 201, { ...created, warnings: createWarnings });
@@ -1714,6 +1761,7 @@ export class Router {
 
           await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
             await this.#runSseStream(request, response, async (signal, emit) => {
+              await this.#awaitCampaignBookkeeping(campaignId, { signal });
               return await this.#brainRoundService.run({
                 campaignId,
                 characterIds,
@@ -1777,40 +1825,43 @@ export class Router {
             });
             this.#requireIdleCampaign(campaignId);
 
-            const updated = this.#store.runTransaction(() => {
-              const freshExisting = this.#store.getCharacter(campaignId, characterId);
-              if (freshExisting === null) {
-                throw this.#createHttpError(404, `Character not found: ${characterId}`);
-              }
-              const willBeArchived =
-                body.archived === true || (freshExisting.archived === true && body.archived !== false);
-              if (body.isPlayer === true && willBeArchived) {
-                throw this.#createHttpError(400, 'Archived character cannot be marked as active player.');
-              }
-              const effectivePatch = body.archived === true && freshExisting.isPlayer === true
-                ? { ...body, isPlayer: false }
-                : body;
+            const updated = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#store.runTransaction(() => {
+                const freshExisting = this.#store.getCharacter(campaignId, characterId);
+                if (freshExisting === null) {
+                  throw this.#createHttpError(404, `Character not found: ${characterId}`);
+                }
+                const willBeArchived =
+                  body.archived === true || (freshExisting.archived === true && body.archived !== false);
+                if (body.isPlayer === true && willBeArchived) {
+                  throw this.#createHttpError(400, 'Archived character cannot be marked as active player.');
+                }
+                const effectivePatch = body.archived === true && freshExisting.isPlayer === true
+                  ? { ...body, isPlayer: false }
+                  : body;
 
-              let character = this.#store.updateCharacter(campaignId, characterId, effectivePatch);
-              if (character === null) {
-                throw this.#createHttpError(404, `Character not found: ${characterId}`);
-              }
-              const latestCampaign = this.#store.getCampaign(campaignId);
-              if (character.isPlayer && latestCampaign !== null) {
-                if (
-                  latestCampaign.playerCharacterId !== null &&
-                  latestCampaign.playerCharacterId !== character.id
-                ) {
-                  this.#store.updateCharacter(campaignId, latestCampaign.playerCharacterId, { isPlayer: false });
+                let character = this.#store.updateCharacter(campaignId, characterId, effectivePatch);
+                if (character === null) {
+                  throw this.#createHttpError(404, `Character not found: ${characterId}`);
                 }
-                if (latestCampaign.playerCharacterId !== character.id) {
-                  this.#store.updateCampaign(campaignId, { playerCharacterId: character.id });
+                const latestCampaign = this.#store.getCampaign(campaignId);
+                if (character.isPlayer && latestCampaign !== null) {
+                  if (
+                    latestCampaign.playerCharacterId !== null &&
+                    latestCampaign.playerCharacterId !== character.id
+                  ) {
+                    this.#store.updateCharacter(campaignId, latestCampaign.playerCharacterId, { isPlayer: false });
+                  }
+                  if (latestCampaign.playerCharacterId !== character.id) {
+                    this.#store.updateCampaign(campaignId, { playerCharacterId: character.id });
+                  }
+                } else if (!character.isPlayer && latestCampaign !== null && latestCampaign.playerCharacterId === character.id) {
+                  this.#store.updateCampaign(campaignId, { playerCharacterId: null });
                 }
-              } else if (!character.isPlayer && latestCampaign !== null && latestCampaign.playerCharacterId === character.id) {
-                this.#store.updateCampaign(campaignId, { playerCharacterId: null });
-              }
-              character = this.#syncCharacterInBook(campaignId, character, freshExisting.card);
-              return { ...character, bookHints: this.#bookHints(campaignId, character) };
+                character = this.#syncCharacterInBook(campaignId, character, freshExisting.card);
+                return { ...character, bookHints: this.#bookHints(campaignId, character) };
+              });
             });
 
             this.#sendJson(response, 200, { ...updated, warnings: updateWarnings });
@@ -1823,7 +1874,10 @@ export class Router {
               throw this.#createHttpError(404, `Character not found: ${characterId}`);
             }
             this.#requireIdleCampaign(campaignId);
-            const deleted = this.#store.deleteCharacter(campaignId, characterId);
+            const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#store.deleteCharacter(campaignId, characterId);
+            });
             if (!deleted) {
               throw this.#createHttpError(404, `Character not found: ${characterId}`);
             }
@@ -1831,6 +1885,31 @@ export class Router {
             return;
           }
           this.#sendJson(response, 405, { error: 'Method not allowed.' });
+          return;
+        }
+
+        if (
+          segments.length === Router.#Bookkeeping.SegmentCount &&
+          segments[Router.#Bookkeeping.RouteSegmentIndex] === Router.#Bookkeeping.Segment
+        ) {
+          if (method !== Router.#Bookkeeping.MethodGet) {
+            this.#sendJson(response, Router.#Bookkeeping.StatusMethodNotAllowed, {
+              error: Router.#Bookkeeping.MethodNotAllowedMessage,
+            });
+            return;
+          }
+          this.#requireCampaign(campaignId);
+          const status = typeof this.#turnEngine.getBookkeepingStatus === Router.#Bookkeeping.FunctionType
+            ? this.#turnEngine.getBookkeepingStatus(campaignId)
+            : Router.#Bookkeeping.DefaultIdleStatus;
+          const lastError = typeof status.lastError === Router.#Bookkeeping.StringType
+            ? this.#redactMessage(status.lastError)
+            : null;
+          this.#sendJson(response, Router.#Bookkeeping.StatusOk, {
+            pending: Boolean(status.pending),
+            lastCompletedSeq: status.lastCompletedSeq,
+            lastError,
+          });
           return;
         }
 
@@ -1964,7 +2043,10 @@ export class Router {
             throw this.#createHttpError(404, 'No latest turn pair available to delete.');
           }
           this.#requireIdleCampaign(campaignId);
-          const deleted = this.#turnEngine.deleteLastTurnPair({ campaignId });
+          const deleted = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#abortCampaignBookkeeping(campaignId);
+            return this.#turnEngine.deleteLastTurnPair({ campaignId });
+          });
           this.#sendJson(response, 200, deleted);
           return;
         }
@@ -1989,11 +2071,14 @@ export class Router {
             throw this.#createHttpError(400, 'beatId must be null or a non-empty string.');
           }
           this.#requireIdleCampaign(campaignId);
-          const updatedTurn = this.#turnEngine.editTurn({
-            campaignId,
-            turnId,
-            text: body.text,
-            beatId: body.beatId ?? null,
+          const updatedTurn = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#abortCampaignBookkeeping(campaignId);
+            return this.#turnEngine.editTurn({
+              campaignId,
+              turnId,
+              text: body.text,
+              beatId: body.beatId ?? null,
+            });
           });
           this.#sendJson(response, 200, updatedTurn);
           return;
@@ -2172,6 +2257,7 @@ export class Router {
 
           const memoryResult = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
+              await this.#awaitCampaignBookkeeping(campaignId, { signal });
               return await this.#scribeService.updateMemory({ campaignId, signal });
             });
           });
@@ -2213,6 +2299,7 @@ export class Router {
           if (body.action === 'preview') {
             const preview = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
               return await this.#runWithAbortController(request, response, async (signal) => {
+                await this.#awaitCampaignBookkeeping(campaignId, { signal });
                 return await this.#scribeService.tellPreview({
                   campaignId,
                   instruction: body.instruction,
@@ -2225,9 +2312,12 @@ export class Router {
           }
 
           try {
-            const committed = this.#scribeService.tellCommit({
-              campaignId,
-              operations: body.operations,
+            const committed = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#scribeService.tellCommit({
+                campaignId,
+                operations: body.operations,
+              });
             });
             this.#sendJson(response, 200, committed);
           } catch (tellError) {
@@ -2276,6 +2366,7 @@ export class Router {
 
           const suggestion = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
+              await this.#awaitCampaignBookkeeping(campaignId, { signal });
               return await this.#museService.suggestDevelopment({
                 campaignId,
                 excludeThreadIds,
@@ -2329,7 +2420,10 @@ export class Router {
             Router.#Findings.DismissAllOperation,
           );
           this.#requireIdleCampaign(campaignId);
-          const result = this.#pedantService.dismissAllOpenFindings(campaignId);
+          const result = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            await this.#awaitCampaignBookkeeping(campaignId);
+            return this.#pedantService.dismissAllOpenFindings(campaignId);
+          });
           this.#sendJson(response, Router.#Findings.StatusOk, result);
           return;
         }
@@ -2360,11 +2454,14 @@ export class Router {
           this.#requireIdleCampaign(campaignId);
 
           try {
-            const resolvedFinding = this.#pedantService.resolveFinding({
-              campaignId,
-              findingId,
-              action: body.action,
-              replacementText: body.replacementText ?? null,
+            const resolvedFinding = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+              await this.#awaitCampaignBookkeeping(campaignId);
+              return this.#pedantService.resolveFinding({
+                campaignId,
+                findingId,
+                action: body.action,
+                replacementText: body.replacementText ?? null,
+              });
             });
             this.#sendJson(response, 200, resolvedFinding);
           } catch (resolveError) {
@@ -2913,6 +3010,30 @@ export class Router {
 
   /**
    * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #awaitCampaignBookkeeping(campaignId, options = {}) {
+    if (typeof this.#turnEngine.awaitBookkeeping === Router.#Bookkeeping.FunctionType) {
+      await this.#turnEngine.awaitBookkeeping(campaignId, options);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{clearStatus?: boolean}} [options]
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #abortCampaignBookkeeping(campaignId, options = {}) {
+    if (typeof this.#turnEngine.abortBookkeeping === Router.#Bookkeeping.FunctionType) {
+      await this.#turnEngine.abortBookkeeping(campaignId, options);
+    }
+  }
+
+  /**
+   * @param {string} campaignId
    * @returns {void}
    * @throws {Error}
    */
@@ -3282,6 +3403,7 @@ export class Router {
           sceneState: result.sceneState,
           findings,
           memoryUpdated,
+          bookkeepingPending: Boolean(result?.bookkeepingPending),
           ...(result.encounterNpcs !== undefined ? { encounterNpcs: result.encounterNpcs } : {}),
         });
       }

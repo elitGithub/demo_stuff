@@ -37,6 +37,8 @@ import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { WitnessFilter } from '../src/engine/WitnessFilter.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
+import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
+import { ReplyLogRecordType } from '../src/openrouter/ReplyLogRecordType.mjs';
 import { PedantService } from '../src/scribe/PedantService.mjs';
 import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
@@ -1336,6 +1338,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       text: 'Where is your brother?',
       mode: TurnMode.Normal,
     });
+    await engine.awaitBookkeeping(campaign.id);
     assert.equal(store.listTurns(campaign.id).total, 2);
 
     await assert.rejects(
@@ -1347,6 +1350,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
     assert.equal(afterFailedRegen.assistantTurn.beats[0].text, '"My brother went to Redwall."');
 
     const regenResult = await engine.regenerateLastTurn({ campaignId: campaign.id });
+    await engine.awaitBookkeeping(campaign.id);
     assert.equal(regenResult.assistantTurn.beats[0].text, '"He took the northern road."');
 
     const secondRegenBrainPrompt = JSON.stringify(calls[6].payload.messages);
@@ -1404,6 +1408,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
 
     await engine.runTurn({ campaignId: campaign.id, text: 'Frost lights the candle.' });
     await engine.runTurn({ campaignId: campaign.id, text: 'We step out into the courtyard.' });
+    await engine.awaitBookkeeping(campaign.id);
 
     const scribePrompt = JSON.stringify(calls[4].payload.messages);
     assert.equal(scribePrompt.includes('Scene 1 candle flickers'), true);
@@ -1461,9 +1466,11 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
     assert.equal(committedTurn.userTurn.mode, TurnMode.Narrator);
     assert.equal(committedTurn.userTurn.rawText, '@: *The wind rattles the shutter.*');
     assert.equal(events.some((item) => item.event === TurnEngine.Settings.Event.Committed), true);
-    const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
-    assert.equal(warnings.length, 1);
-    assert.equal(warnings[0].data.stage, SpendStage.Pedant);
+    assert.equal(committedTurn.bookkeepingPending, true);
+    await failingStep4Engine.awaitBookkeeping(campaign.id);
+    const step4Status = failingStep4Engine.getBookkeepingStatus(campaign.id);
+    assert.equal(step4Status.pending, false);
+    assert.equal(step4Status.lastError, 'Pedant offline');
 
     await assert.rejects(
       () => engine.runTurn({ campaignId: campaign.id, text: '   ', mode: TurnMode.Normal }),
@@ -1529,11 +1536,12 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       assert.equal(store.listTurns(campaign.id).total, 2);
       assert.equal(committedTurn.userTurn.mode, TurnMode.Narrator);
       assert.equal(events.some((item) => item.event === TurnEngine.Settings.Event.Committed), true);
+      assert.equal(committedTurn.bookkeepingPending, true);
+      await engine.awaitBookkeeping(campaign.id);
       assert.equal(calls.length, 2);
-      const warnings = events.filter((item) => item.event === TurnEngine.Settings.Event.Warning);
-      assert.equal(warnings.length, 1);
-      assert.equal(warnings[0].data.stage, SpendStage.Pedant);
-      assert.match(warnings[0].data.message, PEDANT_OVERFLOW_PATTERN);
+      const overflowStatus = engine.getBookkeepingStatus(campaign.id);
+      assert.equal(overflowStatus.pending, false);
+      assert.match(overflowStatus.lastError, PEDANT_OVERFLOW_PATTERN);
     } finally {
       store.close();
     }
@@ -1659,6 +1667,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       text: 'Hold on, Lize.',
       mode: TurnMode.Encounter,
     });
+    await cycleEngine.awaitBookkeeping(campaign.id);
     assert.equal(firstMultiBeatTurn.userTurn.witnessIds.includes(fixture.collette.id), false);
     assert.equal(firstMultiBeatTurn.assistantTurn.beats[0].witnessIds.includes(fixture.collette.id), true);
     assert.equal(firstMultiBeatTurn.assistantTurn.beats[1].witnessIds.includes(fixture.collette.id), true);
@@ -1677,6 +1686,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       text: 'Hold on, Lize.',
       mode: TurnMode.Encounter,
     });
+    await cycleEngine.awaitBookkeeping(campaign.id);
     assert.throws(
       () => cycleEngine.editTurn({
         campaignId: campaign.id,
@@ -1793,6 +1803,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
     const scribeService = new ScribeService({ store, client });
     const engine = new TurnEngine({ store, client, scribeService, modelCatalog: createContextCatalog() });
     const initial = await engine.runTurn({ campaignId: campaign.id, text: 'Look at the candle.' });
+    await engine.awaitBookkeeping(campaign.id);
     store.insertFindings(campaign.id, initial.assistantTurn.id, [
       { kind: FindingKind.Contradiction, summary: 'Key check' },
     ]);
@@ -1884,8 +1895,10 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
 
     await engine.runTurn({ campaignId: campaign.id, text: 'Where is the cipher?' });
     await engine.runTurn({ campaignId: campaign.id, text: 'Did you hear footsteps?' });
+    await engine.awaitBookkeeping(campaign.id);
 
     await engine.regenerateLastTurn({ campaignId: campaign.id });
+    await engine.awaitBookkeeping(campaign.id);
 
     const regenBrainCall = calls[7];
     const regenBrainPrompt = JSON.stringify(regenBrainCall.payload.messages);
@@ -2462,6 +2475,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
         events.push({ event, data });
       },
     });
+    await engine.awaitBookkeeping(fixture.campaign.id);
     return { fixture, result, calls, events };
   };
 
@@ -3176,6 +3190,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
         text: mixedInput,
         mode: TurnMode.Normal,
       });
+      await engine.awaitBookkeeping(campaign.id);
 
       const scribePrompt = calls[AT_SUITE.IndexThree].payload.messages[AT_SUITE.IndexOne].content;
       assert.equal(scribePrompt.includes(AT_SUITE.LizeHairBlack), true);
@@ -3360,6 +3375,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
         text: `@${AT_SUITE.FrostName}: ${AT_SUITE.SameTurnFrostLine}${AT_SUITE.LineSeparator}@${AT_SUITE.ViolaName}: ${AT_SUITE.SameTurnViolaLine}`,
         mode: TurnMode.Normal,
       });
+      await engine.awaitBookkeeping(campaign.id);
 
       assert.deepEqual(
         [...result.userTurn.beats[AT_SUITE.IndexZero].witnessIds].sort(),
@@ -13191,6 +13207,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       });
 
       const firstRun = await lifecycleEngine.runTurn({ campaignId: campaign.id, text: 'Draw steel!' });
+      await lifecycleEngine.awaitBookkeeping(campaign.id);
       assert.equal(firstRun.sceneState.style, SceneStyle.Banter);
       assert.equal(firstRun.sceneState.pinnedStyle, SceneStyle.Banter);
       assert.equal(store.getScribeBook(campaign.id).lastTurnSeq, 2);
@@ -24034,6 +24051,581 @@ describe(PLAYTEST_HYGIENE_TASK1_SUITE.SuiteName, () => {
       } finally {
         fixture.store.close();
       }
+    }
+  });
+});
+
+const ASYNC_BOOKKEEPING_ENGINE_SUITE = Object.freeze({
+  SuiteName: 'TurnEngine async post-turn bookkeeping (RP #21)',
+  TestDetachedReturnAndNextTurnOrdering: 'resolves runTurn immediately with bookkeepingPending, blocks next runTurn with bookkeeping phase, and preserves first job on waiter abort',
+  TestRegenerateAbortAndDirectConflicts: 'aborts and drains slow Pedant/Scribe on regenerateLastTurn without late SQLite writes, and rejects direct delete/edit while pending',
+  TestErrorsAndReplyLog: 'records background error in status and ReplyLog without unhandled rejection, clears lastError on intentional abort, and validates arguments',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  SeqTwo: 2,
+  TempDirPrefix: 'worlds-async-bk-',
+  TurnOneInput: 'Ask about the harbor ledger.',
+  TurnTwoInput: 'Ask about the second ship.',
+  TurnThreeInput: 'Check the vault door.',
+  NarratorLineOne: 'Lanterns sway above the pier.',
+  NarratorLineTwo: 'Rain beads along the slate roof.',
+  NarratorLineThree: 'The iron bolt shifts.',
+  ScribeFactOne: 'FRESH_HARBOR_LEDGER_FACT',
+  ScribeFactTwo: 'SECOND_TURN_FACT',
+  SupersededFact: 'LATE_SUPERSEDED_FACT',
+  SupersededFindingSummary: 'Late superseded contradiction',
+  RegenCleanFact: 'CLEAN_REGEN_BOOK_FACT',
+  SeedSubjectTrait: 'carries brass passkey',
+  PedantFailureMessage: 'Pedant service unreachable',
+  ScribeFailureMessage: 'Scribe service unreachable',
+  WaiterAbortReason: 'Player cancelled next turn wait',
+  EmptyString: '   ',
+  JsonContentType: 'application/json',
+  OkStatus: 200,
+  Encoding: 'utf8',
+  JsonlExtension: '.jsonl',
+  PedantDirective: 'Check turn one.',
+  RegenDirective: 'Regenerate turn one.',
+});
+
+describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
+  /**
+   * @returns {{promise: Promise<unknown>, resolve: (value?: unknown) => void, reject: (reason?: unknown) => void}}
+   */
+  function createDeferredGate() {
+    let resolveFn = null;
+    let rejectFn = null;
+    const promise = new Promise((resolvePromise, rejectPromise) => {
+      resolveFn = resolvePromise;
+      rejectFn = rejectPromise;
+    });
+    return { promise, resolve: resolveFn, reject: rejectFn };
+  }
+
+  /**
+   * @param {object} store
+   * @param {string} campaignId
+   * @param {object} frost
+   * @param {object} lize
+   * @returns {void}
+   * @throws {Error}
+   */
+  function seedBookSubject(store, campaignId, frost, lize) {
+    const log = ScribeLogCore.create();
+    let state = ScribeReplay.run(log, []);
+    for (const character of [frost, lize]) {
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: character.scribeSubjectId,
+        name: character.name,
+        aliases: character.aliases,
+      });
+      state = ScribeReplay.run(log, []);
+    }
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.AddFact,
+      subject: lize.scribeSubjectId,
+      category: ScribeCategory.Names.Trait,
+      target: null,
+      text: ASYNC_BOOKKEEPING_ENGINE_SUITE.SeedSubjectTrait,
+      hidden: false,
+      cite: null,
+      position: ASYNC_BOOKKEEPING_ENGINE_SUITE.Zero,
+      decided: true,
+    });
+    store.saveScribeBook(campaignId, {
+      bookJson: JSON.stringify(log),
+      lastTurnSeq: ASYNC_BOOKKEEPING_ENGINE_SUITE.Zero,
+      dirty: false,
+    });
+  }
+
+  it(ASYNC_BOOKKEEPING_ENGINE_SUITE.TestDetachedReturnAndNextTurnOrdering, async () => {
+    const suite = ASYNC_BOOKKEEPING_ENGINE_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.One, pedantEnabled: true });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      seedBookSubject(store, campaign.id, frost, lize);
+
+      const pedantStarted = createDeferredGate();
+      const pedantRelease = createDeferredGate();
+      const scribeStarted = createDeferredGate();
+      const scribeRelease = createDeferredGate();
+      let scribeCallCount = suite.Zero;
+
+      const { client, calls } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.PedantDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarratorLineOne),
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.PedantDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarratorLineTwo),
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.PedantDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarratorLineThree),
+      ], { store });
+
+      const baseScribe = new ScribeService({ store, client });
+      const scribeWrapper = {
+        /**
+         * @param {string} targetCampaignId
+         * @returns {object}
+         */
+        loadState(targetCampaignId) {
+          return baseScribe.loadState(targetCampaignId);
+        },
+        /**
+         * @param {{campaignId: string, upToSeq?: number, logContext?: object, signal?: AbortSignal | null}} input
+         * @returns {Promise<object>}
+         */
+        async updateMemory(input) {
+          scribeCallCount += suite.One;
+          if (scribeCallCount === suite.One) {
+            scribeStarted.resolve();
+            await scribeRelease.promise;
+            const loaded = baseScribe.loadState(input.campaignId);
+            ScribeLogCore.rule(loaded.log, loaded.state, {
+              type: ScribeLogCore.Ruling.AddFact,
+              subject: lize.scribeSubjectId,
+              category: ScribeCategory.Names.Trait,
+              target: null,
+              text: suite.ScribeFactOne,
+              hidden: false,
+              cite: null,
+              position: suite.SeqTwo,
+              decided: true,
+            });
+            store.saveScribeBook(input.campaignId, {
+              bookJson: JSON.stringify(loaded.log),
+              lastTurnSeq: suite.SeqTwo,
+              dirty: false,
+            });
+            return { updated: true, operationsAdded: suite.One, scenesAdded: suite.Zero, refused: [] };
+          }
+          const loaded = baseScribe.loadState(input.campaignId);
+          ScribeLogCore.rule(loaded.log, loaded.state, {
+            type: ScribeLogCore.Ruling.AddFact,
+            subject: lize.scribeSubjectId,
+            category: ScribeCategory.Names.Trait,
+            target: null,
+            text: suite.ScribeFactTwo,
+            hidden: false,
+            cite: null,
+            position: loaded.lastTurnSeq + suite.Two,
+            decided: true,
+          });
+          store.saveScribeBook(input.campaignId, {
+            bookJson: JSON.stringify(loaded.log),
+            lastTurnSeq: loaded.lastTurnSeq + suite.Two,
+            dirty: false,
+          });
+          return { updated: true, operationsAdded: suite.One, scenesAdded: suite.Zero, refused: [] };
+        },
+      };
+
+      const pedantStub = {
+        /**
+         * @returns {Promise<Array<object>>}
+         */
+        async checkTurn() {
+          pedantStarted.resolve();
+          await pedantRelease.promise;
+          return [];
+        },
+      };
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: scribeWrapper,
+        pedantService: pedantStub,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const turnOneEvents = [];
+      const turnOneResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.TurnOneInput,
+        emit: (eventItem) => {
+          turnOneEvents.push(eventItem);
+        },
+      });
+
+      assert.equal(turnOneResult.bookkeepingPending, true);
+      assert.equal(engine.isInFlight(campaign.id), false);
+      assert.equal(engine.isBookkeepingPending(campaign.id), true);
+      assert.deepEqual(engine.getBookkeepingStatus(campaign.id), {
+        pending: true,
+        lastCompletedSeq: suite.Zero,
+        lastError: null,
+      });
+
+      await pedantStarted.promise;
+      assert.equal(
+        turnOneEvents.some(
+          (eventItem) =>
+            eventItem.event === TurnEngine.Settings.Event.Findings ||
+            eventItem.event === TurnEngine.Settings.Event.MemoryUpdated ||
+            eventItem.event === TurnEngine.Settings.Event.Warning,
+        ),
+        false,
+      );
+
+      const waiterAbortController = new AbortController();
+      const abortedWaitEvents = [];
+      const waitingTurnPromise = engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.TurnTwoInput,
+        signal: waiterAbortController.signal,
+        emit: (eventItem) => {
+          abortedWaitEvents.push(eventItem);
+        },
+      });
+      await Promise.resolve();
+      waiterAbortController.abort(new Error(suite.WaiterAbortReason));
+      await assert.rejects(() => waitingTurnPromise, (error) => AbortError.is(error));
+      assert.equal(
+        abortedWaitEvents.some(
+          (eventItem) =>
+            eventItem.event === TurnEngine.Settings.Event.Phase &&
+            eventItem.data.phase === TurnEngine.Settings.Phase.Bookkeeping,
+        ),
+        true,
+      );
+      assert.equal(engine.isInFlight(campaign.id), false);
+      assert.equal(engine.isBookkeepingPending(campaign.id), true);
+
+      pedantRelease.resolve();
+      await scribeStarted.promise;
+
+      const turnTwoEvents = [];
+      const turnTwoPromise = engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.TurnTwoInput,
+        emit: (eventItem) => {
+          turnTwoEvents.push(eventItem);
+        },
+      });
+      await Promise.resolve();
+      scribeRelease.resolve();
+      const turnTwoResult = await turnTwoPromise;
+
+      assert.equal(
+        turnTwoEvents.some(
+          (eventItem) =>
+            eventItem.event === TurnEngine.Settings.Event.Phase &&
+            eventItem.data.phase === TurnEngine.Settings.Phase.Bookkeeping,
+        ),
+        true,
+      );
+      assert.equal(
+        turnOneEvents.some(
+          (eventItem) =>
+            eventItem.event === TurnEngine.Settings.Event.Findings ||
+            eventItem.event === TurnEngine.Settings.Event.MemoryUpdated,
+        ),
+        false,
+      );
+
+      const directorCallForTurnTwo = calls[suite.Two].payload.messages
+        .map((message) => message.content)
+        .join(TurnEngine.Settings.LineSeparator);
+      assert.equal(directorCallForTurnTwo.includes(suite.ScribeFactOne), true);
+      assert.equal(turnTwoResult.bookkeepingPending, true);
+
+      await engine.awaitBookkeeping(campaign.id);
+      assert.equal(engine.isBookkeepingPending(campaign.id), false);
+      const finalStatus = engine.getBookkeepingStatus(campaign.id);
+      assert.equal(finalStatus.pending, false);
+      assert.equal(finalStatus.lastCompletedSeq, turnTwoResult.assistantTurn.seq);
+      assert.equal(finalStatus.lastError, null);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(ASYNC_BOOKKEEPING_ENGINE_SUITE.TestRegenerateAbortAndDirectConflicts, async () => {
+    const suite = ASYNC_BOOKKEEPING_ENGINE_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.One, pedantEnabled: true });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      seedBookSubject(store, campaign.id, frost, lize);
+
+      const pedantStarted = createDeferredGate();
+      let pedantRunCount = suite.Zero;
+      let lateSupersededWriteObserved = false;
+
+      const { client } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.PedantDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarratorLineOne),
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.RegenDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarratorLineTwo),
+      ], { store });
+
+      const baseScribe = new ScribeService({ store, client });
+      const scribeWrapper = {
+        /**
+         * @param {string} targetCampaignId
+         * @returns {object}
+         */
+        loadState(targetCampaignId) {
+          return baseScribe.loadState(targetCampaignId);
+        },
+        /**
+         * @param {{campaignId: string, signal?: AbortSignal | null}} input
+         * @returns {Promise<object>}
+         */
+        async updateMemory(input) {
+          if (input.signal?.aborted) {
+            throw new AbortError(TurnEngine.Settings.BookkeepingAbortMessage);
+          }
+          const loaded = baseScribe.loadState(input.campaignId);
+          ScribeLogCore.rule(loaded.log, loaded.state, {
+            type: ScribeLogCore.Ruling.AddFact,
+            subject: lize.scribeSubjectId,
+            category: ScribeCategory.Names.Trait,
+            target: null,
+            text: suite.RegenCleanFact,
+            hidden: false,
+            cite: null,
+            position: suite.SeqTwo,
+            decided: true,
+          });
+          store.saveScribeBook(input.campaignId, {
+            bookJson: JSON.stringify(loaded.log),
+            lastTurnSeq: suite.SeqTwo,
+            dirty: false,
+          });
+          return { updated: true, operationsAdded: suite.One, scenesAdded: suite.Zero, refused: [] };
+        },
+      };
+
+      const pedantStub = {
+        /**
+         * @param {{campaignId: string, turn: object, signal?: AbortSignal | null}} input
+         * @returns {Promise<Array<object>>}
+         */
+        async checkTurn(input) {
+          pedantRunCount += suite.One;
+          if (pedantRunCount === suite.One) {
+            pedantStarted.resolve();
+            await new Promise((resolveWait, rejectWait) => {
+              if (input.signal?.aborted) {
+                rejectWait(new AbortError(TurnEngine.Settings.BookkeepingAbortMessage));
+                return;
+              }
+              input.signal?.addEventListener(
+                TurnEngine.Settings.AbortEvent,
+                () => {
+                  rejectWait(new AbortError(TurnEngine.Settings.BookkeepingAbortMessage));
+                },
+                { once: true },
+              );
+            });
+            lateSupersededWriteObserved = true;
+            store.insertFindings(input.campaignId, input.turn.id, [
+              { kind: FindingKind.Contradiction, summary: suite.SupersededFindingSummary },
+            ]);
+          }
+          return [];
+        },
+      };
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: scribeWrapper,
+        pedantService: pedantStub,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const firstTurn = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.TurnOneInput,
+      });
+      await pedantStarted.promise;
+
+      assert.throws(
+        () => engine.deleteLastTurnPair({ campaignId: campaign.id }),
+        (error) => error instanceof ConflictError && error.message === TurnEngine.Settings.BookkeepingConflictMessage,
+      );
+      assert.throws(
+        () => engine.editTurn({
+          campaignId: campaign.id,
+          turnId: firstTurn.assistantTurn.id,
+          text: suite.NarratorLineTwo,
+        }),
+        (error) => error instanceof ConflictError && error.message === TurnEngine.Settings.BookkeepingConflictMessage,
+      );
+
+      const regenTurn = await engine.regenerateLastTurn({ campaignId: campaign.id });
+      assert.equal(regenTurn.bookkeepingPending, true);
+      await engine.awaitBookkeeping(campaign.id);
+
+      assert.equal(lateSupersededWriteObserved, false);
+      assert.equal(store.listFindings(campaign.id).total, suite.Zero);
+      const bookState = baseScribe.loadState(campaign.id).state;
+      assert.equal(bookState.facts.some((fact) => fact.text === suite.SupersededFact), false);
+      assert.equal(bookState.facts.some((fact) => fact.text === suite.RegenCleanFact), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(ASYNC_BOOKKEEPING_ENGINE_SUITE.TestErrorsAndReplyLog, async (testContext) => {
+    const suite = ASYNC_BOOKKEEPING_ENGINE_SUITE;
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempDirPrefix));
+    testContext.after(() => {
+      fs.rmSync(logDir, { recursive: true, force: true });
+    });
+    const fixture = createWorldFixture({ scribeInterval: suite.One, pedantEnabled: true });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      seedBookSubject(store, campaign.id, frost, lize);
+      const replyLog = new ReplyLog({ logDir });
+      const pedantGate = createDeferredGate();
+      let pedantInvocation = suite.Zero;
+
+      const { client } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.PedantDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarratorLineOne),
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.PedantDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarratorLineTwo),
+      ], { store });
+
+      const baseScribe = new ScribeService({ store, client });
+      const scribeStub = {
+        /**
+         * @param {string} targetCampaignId
+         * @returns {object}
+         */
+        loadState(targetCampaignId) {
+          return baseScribe.loadState(targetCampaignId);
+        },
+        /**
+         * @returns {Promise<object>}
+         */
+        async updateMemory() {
+          throw new Error(suite.ScribeFailureMessage);
+        },
+      };
+      const pedantStub = {
+        /**
+         * @param {{signal?: AbortSignal | null}} input
+         * @returns {Promise<Array<object>>}
+         */
+        async checkTurn(input) {
+          pedantInvocation += suite.One;
+          if (pedantInvocation === suite.One) {
+            throw new Error(suite.PedantFailureMessage);
+          }
+          await new Promise((resolveWait, rejectWait) => {
+            if (input.signal?.aborted) {
+              rejectWait(new AbortError(TurnEngine.Settings.BookkeepingAbortMessage));
+              return;
+            }
+            input.signal?.addEventListener(
+              TurnEngine.Settings.AbortEvent,
+              () => {
+                rejectWait(new AbortError(TurnEngine.Settings.BookkeepingAbortMessage));
+              },
+              { once: true },
+            );
+            pedantGate.resolve();
+          });
+          return [];
+        },
+      };
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: scribeStub,
+        pedantService: pedantStub,
+        modelCatalog: createContextCatalog(),
+        replyLog,
+      });
+
+      assert.throws(() => engine.isBookkeepingPending(suite.EmptyString), RangeError);
+      assert.throws(() => engine.getBookkeepingStatus(suite.EmptyString), RangeError);
+      await assert.rejects(() => engine.awaitBookkeeping(suite.EmptyString), RangeError);
+      await assert.rejects(() => engine.awaitBookkeeping(campaign.id, null), TypeError);
+      await assert.rejects(() => engine.abortBookkeeping(campaign.id, { clearStatus: suite.EmptyString }), TypeError);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnOneInput });
+      await engine.awaitBookkeeping(campaign.id);
+
+      const errorStatus = engine.getBookkeepingStatus(campaign.id);
+      assert.equal(errorStatus.pending, false);
+      assert.equal(errorStatus.lastCompletedSeq, suite.SeqTwo);
+      assert.equal(errorStatus.lastError, suite.PedantFailureMessage);
+
+      const jsonlFiles = fs.readdirSync(logDir).filter((fileName) => fileName.endsWith(suite.JsonlExtension));
+      const allTurnRecords = [];
+      for (const fileName of jsonlFiles) {
+        const lines = fs.readFileSync(path.join(logDir, fileName), suite.Encoding)
+          .trim()
+          .split(TurnEngine.Settings.LineSeparator)
+          .filter((lineText) => lineText.length > suite.Zero)
+          .map((lineText) => JSON.parse(lineText));
+        for (const entry of lines) {
+          if (entry.type === ReplyLogRecordType.Turn) {
+            allTurnRecords.push(entry);
+          }
+        }
+      }
+      assert.equal(allTurnRecords.length, suite.One);
+      assert.equal(allTurnRecords[suite.Zero].pedant.error, suite.PedantFailureMessage);
+      assert.equal(allTurnRecords[suite.Zero].scribe.error, suite.ScribeFailureMessage);
+      assert.deepEqual(allTurnRecords[suite.Zero].warnings, [suite.PedantFailureMessage, suite.ScribeFailureMessage]);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnTwoInput });
+      await pedantGate.promise;
+      await engine.abortBookkeeping(campaign.id);
+      const abortedStatus = engine.getBookkeepingStatus(campaign.id);
+      assert.equal(abortedStatus.pending, false);
+      assert.equal(abortedStatus.lastError, null);
+    } finally {
+      fixture.store.close();
     }
   });
 });

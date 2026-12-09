@@ -90,12 +90,13 @@ export class WorldsServer {
   #activeControllers;
   #csrfToken;
   #serverLog;
+  #turnEngine;
   #boundPort = null;
   #closed = false;
   #stopPromise = null;
 
   /**
-   * @param {{config: object, store: object, ownsStore: boolean, syncService: object | null, router: Router, modelCatalog: ModelCatalog, httpServer: import('node:http').Server, activeControllers: Set<AbortController>, csrfToken: string, serverLog?: object | null}} options
+   * @param {{config: object, store: object, ownsStore: boolean, syncService: object | null, router: Router, modelCatalog: ModelCatalog, httpServer: import('node:http').Server, activeControllers: Set<AbortController>, csrfToken: string, serverLog?: object | null, turnEngine?: object | null}} options
    */
   constructor({
     config,
@@ -108,6 +109,7 @@ export class WorldsServer {
     activeControllers,
     csrfToken,
     serverLog = null,
+    turnEngine = null,
   }) {
     this.#config = config;
     this.#store = store;
@@ -119,6 +121,7 @@ export class WorldsServer {
     this.#activeControllers = activeControllers;
     this.#csrfToken = csrfToken;
     this.#serverLog = serverLog;
+    this.#turnEngine = turnEngine;
   }
 
   /**
@@ -351,6 +354,7 @@ export class WorldsServer {
         activeControllers,
         csrfToken,
         serverLog,
+        turnEngine,
       });
     } catch (initError) {
       if (ownsStore) {
@@ -731,6 +735,13 @@ export class WorldsServer {
               this.#httpServer.closeIdleConnections();
             }
           });
+        }
+
+        if (
+          this.#turnEngine !== null &&
+          typeof this.#turnEngine.abortAllBookkeeping === WorldsServer.Settings.TypeNames.Function
+        ) {
+          await this.#turnEngine.abortAllBookkeeping();
         }
 
         if (this.#syncService !== null) {

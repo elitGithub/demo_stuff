@@ -54,6 +54,7 @@ export class TurnEngine {
       DirectorDone: 'director_done',
       Narrating: 'narrating',
       Replying: 'replying',
+      Bookkeeping: 'bookkeeping',
     }),
     Event: Object.freeze({
       Phase: 'phase',
@@ -133,11 +134,26 @@ export class TurnEngine {
     ObjectType: 'object',
     FunctionType: 'function',
     StringType: 'string',
+    BooleanType: 'boolean',
     Zero: 0,
     One: 1,
     Two: 2,
     InvalidReplyLogMessage: 'replyLog must be null or provide appendTurn().',
     InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
+    BookkeepingConflictMessage: 'Post-turn bookkeeping is still running for this campaign.',
+    BookkeepingAbortMessage: 'Post-turn bookkeeping aborted.',
+    BookkeepingWaitAbortMessage: 'Turn aborted while waiting for post-turn bookkeeping.',
+    BookkeepingLogScope: 'turn.bookkeeping',
+    AbortEvent: 'abort',
+    CampaignIdRequiredMessage: 'campaignId must be a non-empty string.',
+    AwaitBookkeepingOptionsMessage: 'awaitBookkeeping options must be a plain object.',
+    AbortBookkeepingOptionsMessage: 'abortBookkeeping options must be a plain object.',
+    ClearStatusBooleanMessage: 'clearStatus must be a boolean.',
+    IdleBookkeepingStatus: Object.freeze({
+      pending: false,
+      lastCompletedSeq: 0,
+      lastError: null,
+    }),
     DefaultPedantSummary: Object.freeze({
       ran: false,
       findingsCount: 0,
@@ -162,6 +178,8 @@ export class TurnEngine {
   #replyLog;
   #serverLog;
   #inFlight = new Set();
+  #bookkeepingJobs = new Map();
+  #bookkeepingStatus = new Map();
 
   /**
    * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}, replyLog?: {appendTurn: (record: object) => void} | null, serverLog?: {info: (scope: string, fields?: Record<string, unknown>) => void, warn: (scope: string, fields?: Record<string, unknown>) => void, error: (scope: string, fields?: Record<string, unknown>) => void} | null}} [options]
@@ -250,10 +268,115 @@ export class TurnEngine {
    * @throws {RangeError}
    */
   isInFlight(campaignId) {
-    if (typeof campaignId !== 'string' || campaignId.trim().length === 0) {
-      throw new RangeError('campaignId must be a non-empty string.');
-    }
+    this.#assertCampaignId(campaignId);
     return this.#inFlight.has(campaignId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  isBookkeepingPending(campaignId) {
+    this.#assertCampaignId(campaignId);
+    return this.#bookkeepingJobs.has(campaignId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Readonly<{pending: boolean, lastCompletedSeq: number, lastError: string | null}>}
+   * @throws {RangeError}
+   */
+  getBookkeepingStatus(campaignId) {
+    this.#assertCampaignId(campaignId);
+    return this.#bookkeepingStatus.get(campaignId) ?? TurnEngine.Settings.IdleBookkeepingStatus;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<void>}
+   * @throws {TypeError | RangeError | AbortError}
+   */
+  async awaitBookkeeping(campaignId, options = {}) {
+    this.#assertCampaignId(campaignId);
+    this.#assertPlainObject(options, TurnEngine.Settings.AwaitBookkeepingOptionsMessage);
+    const { signal = null } = options;
+    AbortError.requireSignal(signal);
+    if (signal !== null && signal.aborted) {
+      throw new AbortError(TurnEngine.Settings.BookkeepingWaitAbortMessage);
+    }
+
+    const job = this.#bookkeepingJobs.get(campaignId);
+    if (job === undefined) {
+      return;
+    }
+    if (signal === null) {
+      await job.promise;
+      return;
+    }
+
+    let onAbort = null;
+    try {
+      await Promise.race([
+        job.promise,
+        new Promise((resolveWait, rejectWait) => {
+          onAbort = () => {
+            rejectWait(new AbortError(TurnEngine.Settings.BookkeepingWaitAbortMessage));
+          };
+          signal.addEventListener(TurnEngine.Settings.AbortEvent, onAbort, { once: true });
+        }),
+      ]);
+    } finally {
+      if (onAbort !== null) {
+        signal.removeEventListener(TurnEngine.Settings.AbortEvent, onAbort);
+      }
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{clearStatus?: boolean}} [options]
+   * @returns {Promise<void>}
+   * @throws {TypeError | RangeError}
+   */
+  async abortBookkeeping(campaignId, options = {}) {
+    this.#assertCampaignId(campaignId);
+    this.#assertPlainObject(options, TurnEngine.Settings.AbortBookkeepingOptionsMessage);
+    const { clearStatus = false } = options;
+    if (typeof clearStatus !== TurnEngine.Settings.BooleanType) {
+      throw new TypeError(TurnEngine.Settings.ClearStatusBooleanMessage);
+    }
+
+    const job = this.#bookkeepingJobs.get(campaignId);
+    if (job !== undefined) {
+      if (!job.controller.signal.aborted) {
+        job.controller.abort(new AbortError(TurnEngine.Settings.BookkeepingAbortMessage));
+      }
+      await job.promise;
+    }
+    if (clearStatus === true) {
+      this.#bookkeepingStatus.delete(campaignId);
+    }
+  }
+
+  /**
+   * @returns {Promise<void>}
+   */
+  async abortAllBookkeeping() {
+    const jobs = [];
+    for (const campaignId of [...this.#bookkeepingJobs.keys()]) {
+      const job = this.#bookkeepingJobs.get(campaignId);
+      if (job !== undefined) {
+        if (!job.controller.signal.aborted) {
+          job.controller.abort(new AbortError(TurnEngine.Settings.BookkeepingAbortMessage));
+        }
+        jobs.push(job);
+      }
+    }
+    if (jobs.length > TurnEngine.Settings.Zero) {
+      await Promise.allSettled(jobs.map((job) => job.promise));
+    }
   }
 
   /**
@@ -294,6 +417,13 @@ export class TurnEngine {
       }
 
       this.#throwIfAborted(signal);
+      if (this.#bookkeepingJobs.has(campaignId)) {
+        await this.#emitEvent(emit, TurnEngine.Settings.Event.Phase, {
+          phase: TurnEngine.Settings.Phase.Bookkeeping,
+        });
+        await this.awaitBookkeeping(campaignId, { signal });
+        this.#throwIfAborted(signal);
+      }
 
       const snapshot = this.#loadCampaignSnapshot(campaignId);
       const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
@@ -345,6 +475,8 @@ export class TurnEngine {
         throw new TypeError('emit must be null or a function.');
       }
 
+      this.#throwIfAborted(signal);
+      await this.abortBookkeeping(campaignId);
       this.#throwIfAborted(signal);
 
       const latestPair = this.#store.getLatestTurnPair(campaignId);
@@ -492,6 +624,9 @@ export class TurnEngine {
 
     this.#acquireLock(campaignId);
     try {
+      if (this.#bookkeepingJobs.has(campaignId)) {
+        throw new ConflictError(TurnEngine.Settings.BookkeepingConflictMessage);
+      }
       const deleted = this.#store.runTransaction(() => {
         const latestPair = this.#store.getLatestTurnPair(campaignId);
         if (latestPair === null || latestPair.userTurn === null || latestPair.assistantTurn === null) {
@@ -549,6 +684,9 @@ export class TurnEngine {
 
     this.#acquireLock(campaignId);
     try {
+      if (this.#bookkeepingJobs.has(campaignId)) {
+        throw new ConflictError(TurnEngine.Settings.BookkeepingConflictMessage);
+      }
       if (typeof turnId !== 'string' || turnId.trim().length === 0) {
         throw new RangeError('turnId must be a non-empty string.');
       }
@@ -622,14 +760,38 @@ export class TurnEngine {
   }
 
   /**
+   * @param {unknown} campaignId
+   * @returns {void}
+   * @throws {RangeError}
+   */
+  #assertCampaignId(campaignId) {
+    if (
+      typeof campaignId !== TurnEngine.Settings.StringType ||
+      campaignId.trim().length === TurnEngine.Settings.Zero
+    ) {
+      throw new RangeError(TurnEngine.Settings.CampaignIdRequiredMessage);
+    }
+  }
+
+  /**
+   * @param {unknown} options
+   * @param {string} message
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  #assertPlainObject(options, message) {
+    if (options === null || typeof options !== TurnEngine.Settings.ObjectType || Array.isArray(options)) {
+      throw new TypeError(message);
+    }
+  }
+
+  /**
    * @param {string} campaignId
    * @returns {void}
    * @throws {Error}
    */
   #acquireLock(campaignId) {
-    if (typeof campaignId !== 'string' || campaignId.trim().length === 0) {
-      throw new RangeError('campaignId must be a non-empty string.');
-    }
+    this.#assertCampaignId(campaignId);
     if (this.#inFlight.has(campaignId)) {
       throw new ConflictError(`A turn operation is already in flight for campaign ${campaignId}.`);
     }
@@ -2493,45 +2655,17 @@ export class TurnEngine {
       ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
     });
 
-    if (
+    const willRunPedant =
       profile.runsPedant &&
-      (signal === null || !signal.aborted) &&
       this.#pedantService !== null &&
-      settings.pedantEnabled
-    ) {
-      if (
-        scribeState !== null &&
-        (scribeState.facts.length > engineSettings.Zero || scribeState.subjects.length > engineSettings.Zero)
-      ) {
-        pedantSummary.ran = true;
-        try {
-          const findings = await this.#pedantService.checkTurn({
-            campaignId: campaign.id,
-            turn: committed.assistantTurn,
-            beats: committed.assistantTurn.beats,
-            logContext: Object.freeze({ ...turnLogContext, turnSeq: committed.assistantTurn.seq }),
-            signal,
-          });
-          pedantSummary.findingsCount = Array.isArray(findings) ? findings.length : engineSettings.Zero;
-          if (Array.isArray(findings) && findings.length > engineSettings.Zero) {
-            await this.#emitEvent(emit, engineSettings.Event.Findings, findings);
-          }
-        } catch (pedantError) {
-          const pedantWarning = pedantError instanceof Error ? pedantError.message : String(pedantError);
-          pedantSummary.error = pedantWarning;
-          turnWarnings.push(pedantWarning);
-          await this.#emitEvent(emit, engineSettings.Event.Warning, {
-            stage: SpendStage.Pedant,
-            message: pedantWarning,
-          });
-        }
-      }
-    }
+      settings.pedantEnabled &&
+      scribeState !== null &&
+      (scribeState.facts.length > engineSettings.Zero || scribeState.subjects.length > engineSettings.Zero);
 
-    if (profile.runsScribe && (signal === null || !signal.aborted)) {
-      const scribeLogContext = Object.freeze({ ...turnLogContext, turnSeq: committed.assistantTurn.seq });
-      let willRunScribe = false;
-      let upToSeq = null;
+    const scribeLogContext = Object.freeze({ ...turnLogContext, turnSeq: committed.assistantTurn.seq });
+    let willRunScribe = false;
+    let upToSeq = null;
+    if (profile.runsScribe) {
       if (gateResult.sceneChanged) {
         const priorSceneMaxSeq = [...priorTurns, committed.userTurn, committed.assistantTurn]
           .filter((turn) => turn.sceneNumber < nextState.sceneNumber)
@@ -2546,46 +2680,153 @@ export class TurnEngine {
       ) {
         willRunScribe = true;
       }
-      if (willRunScribe) {
-        scribeSummary.ran = true;
+    }
+
+    if ((willRunPedant || willRunScribe) && (signal === null || !signal.aborted)) {
+      const jobController = new AbortController();
+      const previousStatus = this.#bookkeepingStatus.get(campaign.id) ?? engineSettings.IdleBookkeepingStatus;
+      const jobEntry = {
+        promise: null,
+        controller: jobController,
+        turnSeq: committed.assistantTurn.seq,
+      };
+      this.#bookkeepingJobs.set(campaign.id, jobEntry);
+      this.#bookkeepingStatus.set(
+        campaign.id,
+        Object.freeze({
+          pending: true,
+          lastCompletedSeq: previousStatus.lastCompletedSeq,
+          lastError: null,
+        }),
+      );
+
+      jobEntry.promise = (async () => {
         try {
-          const memoryResult = upToSeq !== null
-            ? await this.#scribeService.updateMemory({
+          if (willRunPedant && !jobController.signal.aborted) {
+            pedantSummary.ran = true;
+            try {
+              const findings = await this.#pedantService.checkTurn({
                 campaignId: campaign.id,
-                upToSeq,
+                turn: committed.assistantTurn,
+                beats: committed.assistantTurn.beats,
                 logContext: scribeLogContext,
-                signal,
-              })
-            : await this.#scribeService.updateMemory({
-                campaignId: campaign.id,
-                logContext: scribeLogContext,
-                signal,
+                signal: jobController.signal,
               });
-          if (memoryResult !== null && typeof memoryResult === engineSettings.ObjectType) {
-            scribeSummary.updated = memoryResult.updated === true;
-            scribeSummary.operationsAdded = Number.isInteger(memoryResult.operationsAdded)
-              ? memoryResult.operationsAdded
-              : engineSettings.Zero;
-            scribeSummary.scenesAdded = Number.isInteger(memoryResult.scenesAdded)
-              ? memoryResult.scenesAdded
-              : engineSettings.Zero;
-            scribeSummary.refusedCount = Array.isArray(memoryResult.refused)
-              ? memoryResult.refused.length
-              : engineSettings.Zero;
-            if (memoryResult.updated === true) {
-              await this.#emitEvent(emit, engineSettings.Event.MemoryUpdated, memoryResult);
+              pedantSummary.findingsCount = Array.isArray(findings) ? findings.length : engineSettings.Zero;
+            } catch (pedantError) {
+              if (!AbortError.is(pedantError) && !jobController.signal.aborted) {
+                const pedantWarning = pedantError instanceof Error ? pedantError.message : String(pedantError);
+                pedantSummary.error = pedantWarning;
+                turnWarnings.push(pedantWarning);
+                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                  campaignId: campaign.id,
+                  turnSeq: committed.assistantTurn.seq,
+                  stage: SpendStage.Pedant,
+                  message: pedantWarning,
+                });
+              }
             }
           }
-        } catch (scribeError) {
-          const scribeWarning = scribeError instanceof Error ? scribeError.message : String(scribeError);
-          scribeSummary.error = scribeWarning;
-          turnWarnings.push(scribeWarning);
-          await this.#emitEvent(emit, engineSettings.Event.Warning, {
-            stage: SpendStage.Scribe,
-            message: scribeWarning,
-          });
+
+          if (willRunScribe && !jobController.signal.aborted) {
+            scribeSummary.ran = true;
+            try {
+              const memoryResult = upToSeq !== null
+                ? await this.#scribeService.updateMemory({
+                    campaignId: campaign.id,
+                    upToSeq,
+                    logContext: scribeLogContext,
+                    signal: jobController.signal,
+                  })
+                : await this.#scribeService.updateMemory({
+                    campaignId: campaign.id,
+                    logContext: scribeLogContext,
+                    signal: jobController.signal,
+                  });
+              if (memoryResult !== null && typeof memoryResult === engineSettings.ObjectType) {
+                scribeSummary.updated = memoryResult.updated === true;
+                scribeSummary.operationsAdded = Number.isInteger(memoryResult.operationsAdded)
+                  ? memoryResult.operationsAdded
+                  : engineSettings.Zero;
+                scribeSummary.scenesAdded = Number.isInteger(memoryResult.scenesAdded)
+                  ? memoryResult.scenesAdded
+                  : engineSettings.Zero;
+                scribeSummary.refusedCount = Array.isArray(memoryResult.refused)
+                  ? memoryResult.refused.length
+                  : engineSettings.Zero;
+              }
+            } catch (scribeError) {
+              if (!AbortError.is(scribeError) && !jobController.signal.aborted) {
+                const scribeWarning = scribeError instanceof Error ? scribeError.message : String(scribeError);
+                scribeSummary.error = scribeWarning;
+                turnWarnings.push(scribeWarning);
+                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                  campaignId: campaign.id,
+                  turnSeq: committed.assistantTurn.seq,
+                  stage: SpendStage.Scribe,
+                  message: scribeWarning,
+                });
+              }
+            }
+          }
+        } finally {
+          try {
+            this.#logTurnSummary({
+              campaignId: campaign.id,
+              campaignTitle: campaign.title ?? null,
+              runId,
+              turnSeq: loggedTurnSeq,
+              userTurnId: committedUserTurnId,
+              assistantTurnId: committedAssistantTurnId,
+              action,
+              status: ReplyLogTurnStatus.Committed,
+              mode: effectiveMode,
+              playerInput: loggedPlayerInput,
+              oocNudge: normalizedOocNudge,
+              scene: loggedScene,
+              director: loggedDirector,
+              beats: this.#mapBeatsForLog(committed.assistantTurn.beats),
+              truncated: anyTruncated,
+              pedant: pedantSummary,
+              scribe: scribeSummary,
+              warnings: turnWarnings,
+              errorMessage: null,
+            });
+          } catch (logError) {
+            this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+              campaignId: campaign.id,
+              turnSeq: committed.assistantTurn.seq,
+              message: logError instanceof Error ? logError.message : String(logError),
+            });
+          }
+          const lastError =
+            !jobController.signal.aborted && turnWarnings.length > engineSettings.Zero
+              ? turnWarnings[engineSettings.Zero]
+              : null;
+          if (this.#bookkeepingJobs.get(campaign.id) === jobEntry) {
+            this.#bookkeepingJobs.delete(campaign.id);
+            this.#bookkeepingStatus.set(
+              campaign.id,
+              Object.freeze({
+                pending: false,
+                lastCompletedSeq: committed.assistantTurn.seq,
+                lastError,
+              }),
+            );
+          }
         }
-      }
+      })();
+
+      turnLogged = true;
+      return Object.freeze({
+        userTurn: committed.userTurn,
+        assistantTurn: committed.assistantTurn,
+        sceneState: nextState,
+        plan: gatedPlan,
+        truncated: anyTruncated,
+        bookkeepingPending: true,
+        ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
+      });
     }
 
     if (!turnLogged) {
@@ -2619,6 +2860,7 @@ export class TurnEngine {
       sceneState: nextState,
       plan: gatedPlan,
       truncated: anyTruncated,
+      bookkeepingPending: false,
       ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
     });
     } catch (turnError) {

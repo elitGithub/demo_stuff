@@ -52,12 +52,14 @@ const UnusedApi = Object.freeze({});
 
 const HarnessDefaults = Object.freeze({
   BrainRefreshDebounceMs: 0,
+  BookkeepingPollIntervalMs: 15,
   OkStatus: 200,
   MatchGroupIndex: 1,
   SecondCampaignId: 'camp-2',
   SecondCampaignTitle: 'Second',
   ModelsKey: 'models',
   BrainStatusRoute: /^GET \/api\/campaigns\/camp-[12]\/brain$/,
+  BookkeepingStatusRoute: /^GET \/api\/campaigns\/[^/]+\/bookkeeping$/,
   CampaignPatchRoute: /^PATCH \/api\/campaigns\/(camp-[12])$/,
   ProtocolRoute: /^GET \/api\/(?:protocol\/defaults|campaigns\/camp-[12]\/protocol)$/,
   Protocol: Object.freeze({
@@ -72,6 +74,11 @@ const HarnessDefaults = Object.freeze({
     running: false,
     modelConfigured: true,
     lastRound: null,
+  }),
+  IdleBookkeepingStatus: Object.freeze({
+    pending: false,
+    lastCompletedSeq: 0,
+    lastError: null,
   }),
 });
 
@@ -1152,7 +1159,7 @@ function listAlertTexts(root, levelClass) {
 }
 
 /**
- * @param {{brainRefreshDebounceMs?: number, catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean, routeOverride?: ((request: object) => Promise<{status: number, body: object} | null> | {status: number, body: object} | null) | null, ignoreAbortForOverride?: boolean, windowRef?: Window | object | null}} [options]
+ * @param {{brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number, catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean, routeOverride?: ((request: object) => Promise<{status: number, body: object} | null> | {status: number, body: object} | null) | null, ignoreAbortForOverride?: boolean, windowRef?: Window | object | null}} [options]
  * @returns {{app: WorldsApp, shell: object, documentRef: object, requests: Array<object>, unexpected: Array<string>}}
  * @throws {TypeError}
  */
@@ -1175,6 +1182,7 @@ function createBrowserHarness({
   ignoreAbortForOverride = false,
   windowRef = null,
   brainRefreshDebounceMs = HarnessDefaults.BrainRefreshDebounceMs,
+  bookkeepingPollIntervalMs = HarnessDefaults.BookkeepingPollIntervalMs,
 } = {}) {
   const { documentRef, createRootShell } = createFakeDomEnvironment();
   const shell = createRootShell();
@@ -1281,6 +1289,9 @@ function createBrowserHarness({
       if (HarnessDefaults.BrainStatusRoute.test(routeKey)) {
         return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.ZeroBrainStatus);
       }
+      if (HarnessDefaults.BookkeepingStatusRoute.test(routeKey)) {
+        return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.IdleBookkeepingStatus);
+      }
       if (HarnessDefaults.ProtocolRoute.test(routeKey)) {
         return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.Protocol);
       }
@@ -1293,7 +1304,14 @@ function createBrowserHarness({
     },
   });
 
-  const app = new WorldsApp({ api, rootElement: shell, documentRef, windowRef, brainRefreshDebounceMs });
+  const app = new WorldsApp({
+    api,
+    rootElement: shell,
+    documentRef,
+    windowRef,
+    brainRefreshDebounceMs,
+    bookkeepingPollIntervalMs,
+  });
   return { app, shell, documentRef, requests, unexpected };
 }
 
@@ -27587,5 +27605,391 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
     assert.equal(patchBodies.length, Stage3UiSuite.One);
     assert.equal(patchBodies[Stage3UiSuite.Zero].sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Dawn));
     assert.equal(Object.hasOwn(patchBodies[Stage3UiSuite.Zero].sceneState, Stage3UiSuite.Text.SlotMinutesKey), false);
+  });
+});
+
+const AsyncBookkeepingUiSuite = Object.freeze({
+  SuiteName: 'WorldsApp async post-turn bookkeeping polling (RP #21)',
+  TestPendingPollAndWarning: 'unlocks composer immediately on done with bookkeepingPending, shows bookkeeping phase label, polls until settled, refreshes Findings & Book, and surfaces lastError warning',
+  TestSwitchCampaignPollIsolation: 'cancels old campaign bookkeeping poll on switch and attaches polling when selecting a pending campaign',
+  ExpectedPollIntervalMs: 1500,
+  FastPollIntervalMs: 15,
+  BookkeepingPhaseLabel: 'Finishing memory update...',
+  CampaignOneId: 'camp-1',
+  CampaignTwoId: 'camp-2',
+  Routes: Object.freeze({
+    CampOneTurns: '/api/campaigns/camp-1/turns',
+    CampOneBookkeeping: '/api/campaigns/camp-1/bookkeeping',
+    CampOneFindings: '/api/campaigns/camp-1/findings',
+    CampOneMemory: '/api/campaigns/camp-1/memory',
+    CampTwoBookkeeping: '/api/campaigns/camp-2/bookkeeping',
+    CampTwoFindings: '/api/campaigns/camp-2/findings',
+  }),
+  Selectors: Object.freeze({
+    ComposerBar: '#composer-bar',
+    ComposerInput: '#composer-text-input',
+    PhaseBanner: '.phase-banner',
+    InlineAlert: '.inline-alert',
+    WarningClass: 'is-warning',
+    FindingsBadge: '#findings-badge',
+    CampaignSelect: '#campaign-select',
+  }),
+  Events: Object.freeze({
+    Input: 'input',
+    Click: 'click',
+    Change: 'change',
+    Phase: 'phase',
+    Committed: 'committed',
+    Done: 'done',
+  }),
+  Buttons: Object.freeze({
+    Send: 'Send',
+  }),
+  Headers: Object.freeze({
+    ContentType: 'content-type',
+  }),
+  ContentTypeSse: 'text/event-stream',
+  HttpOk: 200,
+  PlayerInput: 'Check the customs ledger.',
+  WarningText: 'Pedant check timed out.',
+  StaleCampaignWarning: 'Stale campaign one warning.',
+  BookSubjectName: 'Harbor Master',
+  FindingSummaryOne: 'Badge contradiction one',
+  FindingSummaryTwo: 'Campaign two finding',
+  FindingIdOne: 'finding-1',
+  FindingIdTwo: 'finding-2',
+  SubjectIdOne: 'subj-1',
+  UserTurnId: 'turn-u-1',
+  AssistantTurnId: 'turn-a-1',
+  AssistantText: 'Lantern light flickers on the pier.',
+  SseLinePrefixEvent: 'event: ',
+  SseLinePrefixData: '\ndata: ',
+  SseFrameEnd: '\n\n',
+  SseEventListSeparator: '',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  SeqTwo: 2,
+  BadgeOne: '1',
+  BadgeHiddenClass: 'is-hidden',
+});
+
+describe(AsyncBookkeepingUiSuite.SuiteName, () => {
+  /**
+   * @param {Array<{event: string, data: object}>} events
+   * @returns {Response}
+   */
+  function createSseTurnResponse(events) {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      /**
+       * @param {ReadableStreamDefaultController<Uint8Array>} controller
+       * @returns {void}
+       */
+      start(controller) {
+        for (const streamEvent of events) {
+          const frame = `${AsyncBookkeepingUiSuite.SseLinePrefixEvent}${streamEvent.event}${AsyncBookkeepingUiSuite.SseLinePrefixData}${JSON.stringify(streamEvent.data)}${AsyncBookkeepingUiSuite.SseFrameEnd}`;
+          controller.enqueue(encoder.encode(frame));
+        }
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: AsyncBookkeepingUiSuite.HttpOk,
+      headers: { [AsyncBookkeepingUiSuite.Headers.ContentType]: AsyncBookkeepingUiSuite.ContentTypeSse },
+    });
+  }
+
+  /**
+   * @param {string} id
+   * @param {string} summary
+   * @returns {object}
+   */
+  function buildOpenFinding(id, summary) {
+    return {
+      id,
+      kind: FindingKind.Contradiction,
+      summary,
+      status: 'open',
+      turnId: AsyncBookkeepingUiSuite.AssistantTurnId,
+    };
+  }
+
+  it(AsyncBookkeepingUiSuite.TestPendingPollAndWarning, async () => {
+    const suite = AsyncBookkeepingUiSuite;
+    assert.equal(WorldsApp.BookkeepingPollIntervalMs, suite.ExpectedPollIntervalMs);
+
+    let bookkeepingPending = true;
+    let bookkeepingLastError = null;
+    let bookkeepingSeq = suite.Zero;
+    let pollCalls = suite.Zero;
+    const phaseBannerHistory = [];
+    const memoryRequestsAfterDone = [];
+    let turnSent = false;
+
+    const harness = createBrowserHarness({
+      bookkeepingPollIntervalMs: suite.FastPollIntervalMs,
+      routeOverride: (request) => {
+        if (request.path === suite.Routes.CampOneTurns) {
+          turnSent = true;
+          return createSseTurnResponse([
+            {
+              event: suite.Events.Phase,
+              data: { phase: TurnEngine.Settings.Phase.Bookkeeping },
+            },
+            {
+              event: suite.Events.Committed,
+              data: {
+                sceneState: BrowserCampaign.sceneState,
+                userTurn: {
+                  id: suite.UserTurnId,
+                  seq: suite.One,
+                  role: TurnRole.User,
+                  mode: TurnMode.Normal,
+                  rawText: suite.PlayerInput,
+                  beats: [
+                    {
+                      id: 'b-u-1',
+                      seq: suite.One,
+                      speakerType: SpeakerType.Player,
+                      speakerName: 'Frost',
+                      text: suite.PlayerInput,
+                    },
+                  ],
+                },
+                assistantTurn: {
+                  id: suite.AssistantTurnId,
+                  seq: suite.SeqTwo,
+                  role: TurnRole.Assistant,
+                  mode: TurnMode.Normal,
+                  rawText: suite.AssistantText,
+                  beats: [
+                    {
+                      id: 'b-a-1',
+                      seq: suite.One,
+                      speakerType: SpeakerType.Narrator,
+                      speakerName: 'Narrator',
+                      text: suite.AssistantText,
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              event: suite.Events.Done,
+              data: {
+                sceneState: BrowserCampaign.sceneState,
+                bookkeepingPending: true,
+              },
+            },
+          ]);
+        }
+        if (request.path === suite.Routes.CampOneBookkeeping) {
+          if (turnSent) {
+            pollCalls += suite.One;
+          }
+          return {
+            status: suite.HttpOk,
+            body: {
+              pending: bookkeepingPending,
+              lastCompletedSeq: bookkeepingSeq,
+              lastError: bookkeepingLastError,
+            },
+          };
+        }
+        if (request.path === suite.Routes.CampOneFindings) {
+          const items = bookkeepingPending
+            ? []
+            : [buildOpenFinding(suite.FindingIdOne, suite.FindingSummaryOne)];
+          return {
+            status: suite.HttpOk,
+            body: buildPage(items),
+          };
+        }
+        if (request.path === suite.Routes.CampOneMemory) {
+          if (turnSent) {
+            memoryRequestsAfterDone.push(request.path);
+          }
+          const subjects = bookkeepingPending
+            ? []
+            : [{ id: suite.SubjectIdOne, name: suite.BookSubjectName, kind: 'character' }];
+          return {
+            status: suite.HttpOk,
+            body: {
+              ...buildPage(subjects),
+              section: 'subjects',
+              dirty: false,
+              lastTurnSeq: bookkeepingSeq,
+              turnsSinceScribe: suite.Zero,
+              counts: {
+                subjects: subjects.length,
+                facts: suite.Zero,
+                relations: suite.Zero,
+                threads: suite.Zero,
+                rulings: suite.Zero,
+              },
+            },
+          };
+        }
+        return null;
+      },
+    });
+
+    const composerBar = harness.shell.querySelector(suite.Selectors.ComposerBar);
+    const phaseBanner = composerBar.querySelector(suite.Selectors.PhaseBanner);
+    const originalSetText = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(phaseBanner), 'textContent');
+    if (originalSetText?.set) {
+      let currentPhaseText = phaseBanner.textContent;
+      Object.defineProperty(phaseBanner, 'textContent', {
+        /**
+         * @returns {string}
+         */
+        get() {
+          return currentPhaseText;
+        },
+        /**
+         * @param {string} nextValue
+         * @returns {void}
+         */
+        set(nextValue) {
+          currentPhaseText = String(nextValue ?? suite.SseEventListSeparator);
+          if (currentPhaseText.length > suite.Zero) {
+            phaseBannerHistory.push(currentPhaseText);
+          }
+        },
+      });
+    }
+
+    await harness.app.init();
+
+    const textInput = harness.shell.querySelector(suite.Selectors.ComposerInput);
+    const sendButton = findButton(composerBar, suite.Buttons.Send);
+    const findingsBadge = harness.shell.querySelector(suite.Selectors.FindingsBadge);
+
+    textInput.value = suite.PlayerInput;
+    await textInput.dispatchEvent(suite.Events.Input);
+    await sendButton.dispatchEvent(suite.Events.Click);
+
+    assert.equal(phaseBannerHistory.includes(suite.BookkeepingPhaseLabel), true);
+    assert.equal(textInput.disabled, false);
+    assert.equal(findingsBadge.classList.contains(suite.BadgeHiddenClass), true);
+    assert.equal(memoryRequestsAfterDone.length, suite.Zero);
+
+    await waitUntil(() => pollCalls >= suite.One);
+    assert.equal(findingsBadge.classList.contains(suite.BadgeHiddenClass), true);
+
+    bookkeepingPending = false;
+    bookkeepingSeq = suite.SeqTwo;
+    bookkeepingLastError = suite.WarningText;
+
+    await waitUntil(() => {
+      return !findingsBadge.classList.contains(suite.BadgeHiddenClass) &&
+        composerBar.querySelector(suite.Selectors.InlineAlert).textContent === suite.WarningText;
+    });
+
+    assert.equal(findingsBadge.textContent, suite.BadgeOne);
+    assert.equal(
+      composerBar.querySelector(suite.Selectors.InlineAlert).classList.contains(suite.Selectors.WarningClass),
+      true,
+    );
+    assert.equal(memoryRequestsAfterDone.length >= suite.Two, true);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(AsyncBookkeepingUiSuite.TestSwitchCampaignPollIsolation, async () => {
+    const suite = AsyncBookkeepingUiSuite;
+    let campOnePending = true;
+    let campOneLastError = null;
+    let campTwoPollCount = suite.Zero;
+    let campTwoPending = true;
+    let campOneRefreshedAfterSwitch = false;
+
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      bookkeepingPollIntervalMs: suite.FastPollIntervalMs,
+      routeOverride: (request) => {
+        if (request.path === suite.Routes.CampOneTurns) {
+          return createSseTurnResponse([
+            {
+              event: suite.Events.Done,
+              data: {
+                sceneState: BrowserCampaign.sceneState,
+                bookkeepingPending: true,
+              },
+            },
+          ]);
+        }
+        if (request.path === suite.Routes.CampOneBookkeeping) {
+          return {
+            status: suite.HttpOk,
+            body: {
+              pending: campOnePending,
+              lastCompletedSeq: suite.Zero,
+              lastError: campOneLastError,
+            },
+          };
+        }
+        if (request.path === suite.Routes.CampOneFindings) {
+          if (!campOnePending) {
+            campOneRefreshedAfterSwitch = true;
+          }
+          return {
+            status: suite.HttpOk,
+            body: buildPage([]),
+          };
+        }
+        if (request.path === suite.Routes.CampTwoBookkeeping) {
+          campTwoPollCount += suite.One;
+          return {
+            status: suite.HttpOk,
+            body: {
+              pending: campTwoPending,
+              lastCompletedSeq: campTwoPending ? suite.Zero : suite.SeqTwo,
+              lastError: null,
+            },
+          };
+        }
+        if (request.path === suite.Routes.CampTwoFindings) {
+          const items = campTwoPending
+            ? []
+            : [buildOpenFinding(suite.FindingIdTwo, suite.FindingSummaryTwo)];
+          return {
+            status: suite.HttpOk,
+            body: buildPage(items),
+          };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+
+    const composerBar = harness.shell.querySelector(suite.Selectors.ComposerBar);
+    const textInput = harness.shell.querySelector(suite.Selectors.ComposerInput);
+    const sendButton = findButton(composerBar, suite.Buttons.Send);
+    const findingsBadge = harness.shell.querySelector(suite.Selectors.FindingsBadge);
+
+    textInput.value = suite.PlayerInput;
+    await textInput.dispatchEvent(suite.Events.Input);
+    await sendButton.dispatchEvent(suite.Events.Click);
+
+    const campaignSelect = harness.shell.querySelector(suite.Selectors.CampaignSelect);
+    campaignSelect.value = suite.CampaignTwoId;
+    await campaignSelect.dispatchEvent(suite.Events.Change);
+
+    campOnePending = false;
+    campOneLastError = suite.StaleCampaignWarning;
+    assert.equal(findingsBadge.classList.contains(suite.BadgeHiddenClass), true);
+
+    await waitUntil(() => campTwoPollCount >= suite.Two);
+    campTwoPending = false;
+
+    await waitUntil(() => findingsBadge.textContent === suite.BadgeOne);
+    assert.equal(campOneRefreshedAfterSwitch, false);
+    assert.notEqual(
+      composerBar.querySelector(suite.Selectors.InlineAlert).textContent,
+      suite.StaleCampaignWarning,
+    );
+    assert.deepEqual(harness.unexpected, []);
   });
 });

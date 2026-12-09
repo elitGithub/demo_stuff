@@ -540,6 +540,7 @@ describe('TurnEngine reply log correlation & summary records', () => {
       text: Suite.TurnOneText,
       oocNudge: Suite.TurnOneOoc,
     });
+    await engine.awaitBookkeeping(campaign.id);
 
     const recordsAfterPlay = readAllJsonlRecords(logDir);
     const playCalls = recordsAfterPlay.filter((entry) => entry.type === ReplyLogRecordType.Call);
@@ -637,6 +638,7 @@ describe('TurnEngine reply log correlation & summary records', () => {
     assert.equal(playCalls[Suite.Two].characterName, Suite.MirraName);
 
     const regenResult = await engine.regenerateLastTurn({ campaignId: campaign.id });
+    await engine.awaitBookkeeping(campaign.id);
     const recordsAfterRegen = readAllJsonlRecords(logDir);
     const regenTurns = recordsAfterRegen.filter((entry) => entry.type === ReplyLogRecordType.Turn);
     assert.equal(regenTurns.length, Suite.Two);
@@ -812,6 +814,7 @@ describe('TurnEngine reply log correlation & summary records', () => {
     const engine = new TurnEngine({ store, client, scribeService, pedantService, modelCatalog, replyLog });
 
     await engine.runTurn({ campaignId: campaign.id, text: Suite.TurnOneText });
+    await engine.awaitBookkeeping(campaign.id);
 
     const turnRecords = readAllJsonlRecords(logDir).filter((entry) => entry.type === ReplyLogRecordType.Turn);
     assert.equal(turnRecords.length, Suite.One);

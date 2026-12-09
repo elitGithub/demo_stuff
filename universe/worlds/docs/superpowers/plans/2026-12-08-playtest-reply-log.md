@@ -3,7 +3,7 @@
 Date: 2026-12-08
 Scope: `universe/worlds`
 Design Spec: `docs/superpowers/specs/2026-12-08-playtest-reply-log-design.md` (approved 2026-12-08)
-Status: Approved by operator (2026-12-08) — Task 1 complete (awaiting commit); Tasks 2–3 pending
+Status: Approved by operator (2026-12-08) — Task 1 committed (`3ba0338`); Task 2 complete (awaiting commit); Task 3 pending
 
 ## Code-Law Checklist (Applies to Every Task, Including Tests)
 

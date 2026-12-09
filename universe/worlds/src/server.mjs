@@ -298,6 +298,7 @@ export class WorldsServer {
         scribeService,
         pedantService,
         modelCatalog: activeModelCatalog,
+        replyLog: activeReplyLog,
       });
       const campaignGeneratorService = new CampaignGeneratorService({
         store: activeStore,

@@ -1,3 +1,4 @@
+import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
@@ -233,6 +234,7 @@ export class MuseService {
       reasoning: scribeSampling.reasoning,
       stage: SpendStage.Muse,
       campaignId,
+      logContext: Object.freeze({ action: ReplyLogAction.MuseSuggest }),
       signal,
     });
 

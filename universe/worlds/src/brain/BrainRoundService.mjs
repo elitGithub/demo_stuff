@@ -3,6 +3,7 @@ import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { StorySlice } from '../engine/StorySlice.mjs';
 import { WitnessFilter } from '../engine/WitnessFilter.mjs';
+import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
@@ -385,7 +386,14 @@ export class BrainRoundService {
                 contextLength: this.#modelCatalog.contextLength(planned.scribeModel),
               }));
             }
-            const rewritten = await this.#summarise({ planned, campaignId, name, turns: rangeTurns, signal });
+            const rewritten = await this.#summarise({
+              planned,
+              campaignId,
+              roundId: round.id,
+              name,
+              turns: rangeTurns,
+              signal,
+            });
             unstoredSpendId = rewritten.spendId;
             if (rewritten.lines.length === settings.Count.None) {
               throw new Error(messages.olderTurnsFailed(name));
@@ -425,7 +433,14 @@ export class BrainRoundService {
                 if (batch.length === settings.Count.None) {
                   throw new Error(messages.tooLong(stretchTurns[cursor].seq));
                 }
-                const batchSummary = await this.#summarise({ planned, campaignId, name, turns: batch, signal });
+                const batchSummary = await this.#summarise({
+                  planned,
+                  campaignId,
+                  roundId: round.id,
+                  name,
+                  turns: batch,
+                  signal,
+                });
                 unstoredSpendId = batchSummary.spendId;
                 if (batchSummary.lines.length === settings.Count.None) {
                   throw new Error(messages.olderTurnsFailed(name));
@@ -542,6 +557,11 @@ export class BrainRoundService {
             maxTokens: planned.replyReserve,
             stage: SpendStage.Mind,
             campaignId,
+            logContext: Object.freeze({
+              runId: round.id,
+              action: ReplyLogAction.BrainRound,
+              characterName: name,
+            }),
             signal,
           });
           unstoredSpendId = result.spendId;
@@ -696,11 +716,11 @@ export class BrainRoundService {
   }
 
   /**
-   * @param {{planned: {scribeModel: string, replyReserve: number, summarySampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}, campaignId: string, name: string, turns: readonly object[], signal: AbortSignal | null}} options
+   * @param {{planned: {scribeModel: string, replyReserve: number, summarySampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}, campaignId: string, roundId: string, name: string, turns: readonly object[], signal: AbortSignal | null}} options
    * @returns {Promise<{lines: readonly string[], spendId: string | null}>}
    * @throws {Error}
    */
-  async #summarise({ planned, campaignId, name, turns, signal }) {
+  async #summarise({ planned, campaignId, roundId, name, turns, signal }) {
     const result = await this.#client.complete({
       model: planned.scribeModel,
       messages: [...this.#summaryMessages(name, turns)],
@@ -712,6 +732,11 @@ export class BrainRoundService {
       maxTokens: planned.replyReserve,
       stage: SpendStage.Scribe,
       campaignId,
+      logContext: Object.freeze({
+        runId: roundId,
+        action: ReplyLogAction.BrainSummary,
+        characterName: name,
+      }),
       signal,
     });
     return { lines: BrainSummaryRequest.read(result.text), spendId: result.spendId };

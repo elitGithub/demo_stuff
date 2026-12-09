@@ -332,7 +332,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, direction?: string, forcedRelation?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -369,6 +369,7 @@ export class Narrator {
       reasoning = null,
       replyReserve,
       client,
+      logContext = null,
       signal = null,
       onDelta = null,
     } = options;
@@ -412,6 +413,7 @@ export class Narrator {
       onDelta,
       stage: SpendStage.Composer,
       campaignId,
+      logContext,
       splitterOptions: null,
       stripWrapperTag: settings.Tag.Narration,
     });

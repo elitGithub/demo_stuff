@@ -3,6 +3,7 @@ import { EncounterNpcRoster } from '../engine/EncounterNpcRoster.mjs';
 import { EncounterRoller } from '../engine/EncounterRoller.mjs';
 import { ProseGuidance } from '../engine/ProseGuidance.mjs';
 import { TagReader } from '../engine/TagReader.mjs';
+import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { AbortError } from '../store/AbortError.mjs';
@@ -266,6 +267,7 @@ export class CampaignGeneratorService {
       campaignId: null,
       modelOverride,
       signal,
+      action: ReplyLogAction.GenerateScenario,
     });
 
     const title = this.#sanitizeText(
@@ -352,6 +354,7 @@ export class CampaignGeneratorService {
       campaignId: null,
       modelOverride,
       signal,
+      action: ReplyLogAction.GeneratePlayer,
     });
 
     const parsed = this.#parseCharacterProfile({
@@ -426,6 +429,7 @@ export class CampaignGeneratorService {
       campaignId: null,
       modelOverride,
       signal,
+      action: ReplyLogAction.GenerateCharacter,
     });
 
     const takenSlugs = new Set([ScribeAnswer.Settings.NarratorName]);
@@ -540,6 +544,7 @@ export class CampaignGeneratorService {
       campaignId: null,
       modelOverride,
       signal,
+      action: ReplyLogAction.RegenerateCharacterField,
     });
 
     const value = this.#readFirstTagBody(rawReply, settings.Tag.Value);
@@ -608,6 +613,7 @@ export class CampaignGeneratorService {
       campaignId,
       modelOverride,
       signal,
+      action: ReplyLogAction.GenerateEncounterConfig,
     });
 
     let matchedTagCount = 0;
@@ -756,6 +762,7 @@ export class CampaignGeneratorService {
       campaignId,
       modelOverride,
       signal,
+      action: ReplyLogAction.GenerateGlossary,
     });
 
     const entryTags = TagReader.read(rawReply, settings.Tag.Entry);
@@ -965,6 +972,7 @@ export class CampaignGeneratorService {
       campaignId: null,
       modelOverride,
       signal,
+      action: ReplyLogAction.GenerateOpening,
     });
 
     const sceneTags = TagReader.read(rawReply, settings.Tag.Scene);
@@ -1146,6 +1154,7 @@ export class CampaignGeneratorService {
       campaignId: campaign.id,
       modelOverride,
       signal,
+      action: ReplyLogAction.GenerateEncounterNpcs,
     });
 
     const takenHandles = new Set(activeHandles.map((handle) => EncounterNpcRoster.normalizeHandle(handle)));
@@ -1203,11 +1212,11 @@ export class CampaignGeneratorService {
   }
 
   /**
-   * @param {{systemPrompt: string, userSections: ReadonlyArray<string>, campaignId: string | null, modelOverride: string | null, signal: AbortSignal | null}} options
+   * @param {{systemPrompt: string, userSections: ReadonlyArray<string>, campaignId: string | null, modelOverride: string | null, signal: AbortSignal | null, action: string}} options
    * @returns {Promise<string>}
    * @throws {TypeError | Error}
    */
-  async #callModel({ systemPrompt, userSections, campaignId, modelOverride, signal }) {
+  async #callModel({ systemPrompt, userSections, campaignId, modelOverride, signal, action }) {
     const settings = CampaignGeneratorService.Settings;
     if (modelOverride !== null && modelOverride !== undefined && typeof modelOverride !== 'string') {
       throw new TypeError(settings.Messages.InvalidModelOverride);
@@ -1243,6 +1252,7 @@ export class CampaignGeneratorService {
       maxTokens: storeSettings.replyReserve,
       stage: SpendStage.Director,
       campaignId,
+      logContext: Object.freeze({ action }),
       signal,
     });
 

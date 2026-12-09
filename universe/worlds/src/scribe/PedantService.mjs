@@ -1,4 +1,6 @@
 import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { ReplyLog } from '../openrouter/ReplyLog.mjs';
+import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
@@ -225,11 +227,11 @@ export class PedantService {
   }
 
   /**
-   * @param {{campaignId: string, turn: object, beats?: ReadonlyArray<object> | null, signal?: AbortSignal | null}} options
+   * @param {{campaignId: string, turn: object, beats?: ReadonlyArray<object> | null, signal?: AbortSignal | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null}} options
    * @returns {Promise<Array<object>>}
    * @throws {Error}
    */
-  async checkTurn({ campaignId, turn, beats = null, signal = null } = {}) {
+  async checkTurn({ campaignId, turn, beats = null, signal = null, logContext = null } = {}) {
     if (typeof campaignId !== 'string' || campaignId.trim().length === 0) {
       throw new RangeError('campaignId must be a non-empty string.');
     }
@@ -240,6 +242,7 @@ export class PedantService {
       throw new TypeError('beats must be null or an array.');
     }
     AbortError.requireSignal(signal);
+    const resolvedLogContext = ReplyLog.mergeContext(logContext, ReplyLogAction.PedantCheck);
 
     const turnWithBeats = beats !== null ? { ...turn, beats } : turn;
     if (turnWithBeats.role === TurnRole.User) {
@@ -474,6 +477,7 @@ export class PedantService {
       maxTokens: replyReserve,
       stage: SpendStage.Pedant,
       campaignId,
+      logContext: resolvedLogContext,
       signal,
     });
 

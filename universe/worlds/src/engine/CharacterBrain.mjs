@@ -81,6 +81,7 @@ export class CharacterBrain {
     ColonSeparator: ': ',
     EmptyText: '',
     Zero: 0,
+    StringType: 'string',
     StageNoteOpen: '[Stage note]',
     StageNoteClose: '[/Stage note]',
     PlayerNotePrefix: 'Player note: ',
@@ -397,7 +398,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, clockLine?: string, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -433,6 +434,7 @@ export class CharacterBrain {
       reasoning = null,
       replyReserve,
       client,
+      logContext = null,
       signal = null,
       onDelta = null,
     } = options;
@@ -461,6 +463,21 @@ export class CharacterBrain {
       direction,
     });
 
+    let replyLogContext;
+    if (logContext === null || logContext === undefined) {
+      replyLogContext = { characterName: character.name };
+    } else if (CharacterBrain.#isPlainObject(logContext)) {
+      const hasCharacterName =
+        typeof logContext.characterName === settings.StringType &&
+        logContext.characterName.trim().length > settings.Zero;
+      replyLogContext = {
+        ...logContext,
+        characterName: hasCharacterName ? logContext.characterName : character.name,
+      };
+    } else {
+      replyLogContext = logContext;
+    }
+
     const { raw, visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({
       model,
       messages,
@@ -475,6 +492,7 @@ export class CharacterBrain {
       onDelta,
       stage: SpendStage.Mind,
       campaignId,
+      logContext: replyLogContext,
       splitterOptions: { visibleTag: settings.Tag.Reply, hiddenTags: [settings.Tag.Thoughts, settings.Tag.Next] },
     });
 

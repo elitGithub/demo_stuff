@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
+import { ReplyLogTurnStatus } from '../openrouter/ReplyLogTurnStatus.mjs';
 import { ScribeIntakeAdapter } from '../scribe/ScribeIntakeAdapter.mjs';
 import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
@@ -90,6 +93,26 @@ export class TurnEngine {
     HistoryMode: Object.freeze({ Text: 'text', Messages: 'messages' }),
     NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
     NarratorLabel: SpeakerType.label(SpeakerType.Narrator),
+    ObjectType: 'object',
+    FunctionType: 'function',
+    StringType: 'string',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    InvalidReplyLogMessage: 'replyLog must be null or provide appendTurn().',
+    DefaultPedantSummary: Object.freeze({
+      ran: false,
+      findingsCount: 0,
+      error: null,
+    }),
+    DefaultScribeSummary: Object.freeze({
+      ran: false,
+      updated: false,
+      operationsAdded: 0,
+      scenesAdded: 0,
+      refusedCount: 0,
+      error: null,
+    }),
   });
 
   #store;
@@ -98,10 +121,11 @@ export class TurnEngine {
   #pedantService;
   #random;
   #modelCatalog;
+  #replyLog;
   #inFlight = new Set();
 
   /**
-   * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}}} options
+   * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}, replyLog?: {appendTurn: (record: object) => void} | null}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -116,6 +140,7 @@ export class TurnEngine {
       pedantService = null,
       random = Math.random,
       modelCatalog,
+      replyLog = null,
     } = options;
 
     if (store === null || typeof store !== 'object') {
@@ -146,6 +171,16 @@ export class TurnEngine {
     ) {
       throw new TypeError('modelCatalog must provide a contextLength() method.');
     }
+    if (
+      replyLog !== null &&
+      (
+        typeof replyLog !== TurnEngine.Settings.ObjectType ||
+        Array.isArray(replyLog) ||
+        typeof replyLog.appendTurn !== TurnEngine.Settings.FunctionType
+      )
+    ) {
+      throw new TypeError(TurnEngine.Settings.InvalidReplyLogMessage);
+    }
 
     this.#store = store;
     this.#client = client;
@@ -153,6 +188,7 @@ export class TurnEngine {
     this.#pedantService = pedantService;
     this.#random = random;
     this.#modelCatalog = modelCatalog;
+    this.#replyLog = replyLog;
   }
 
   /**
@@ -859,6 +895,39 @@ export class TurnEngine {
   }
 
   /**
+   * @param {ReadonlyArray<{speakerType: string, speakerName?: string | null, text: string, mindPacket?: {thoughts?: string | null, next?: string | null} | null}>} beats
+   * @returns {Array<Readonly<{speakerType: string, speakerName: string | null, text: string, thoughts: string | null, next: string | null}>>}
+   */
+  #mapBeatsForLog(beats) {
+    const engineSettings = TurnEngine.Settings;
+    return beats.map((beat) => {
+      const rawThoughts = beat.mindPacket?.thoughts;
+      const thoughts =
+        typeof rawThoughts === engineSettings.StringType && rawThoughts.length > engineSettings.Zero
+          ? rawThoughts
+          : null;
+      return Object.freeze({
+        speakerType: beat.speakerType,
+        speakerName: beat.speakerName ?? null,
+        text: beat.text,
+        thoughts,
+        next: beat.mindPacket?.next ?? null,
+      });
+    });
+  }
+
+  /**
+   * @param {{campaignId: string, campaignTitle: string | null, runId: string, turnSeq: number | null, userTurnId: string | null, assistantTurnId: string | null, action: string, status: string, mode: string, playerInput: string, oocNudge: string | null, scene: object | null, director: object | null, beats: readonly object[], truncated: boolean, pedant: object, scribe: object, warnings: readonly string[], errorMessage: string | null}} record
+   * @returns {void}
+   */
+  #logTurnSummary(record) {
+    if (this.#replyLog === null) {
+      return;
+    }
+    this.#replyLog.appendTurn(record);
+  }
+
+  /**
    * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, mode: string, oocNudge: string | null, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
    * @returns {Promise<Readonly<{userTurn: object, assistantTurn: object, sceneState: object, plan: object, truncated: boolean, encounterNpcs?: ReadonlyArray<object>}>>}
    * @throws {Error}
@@ -945,6 +1014,34 @@ export class TurnEngine {
     const normalizedOocNudge = oocNudge !== null && oocNudge.trim().length > 0 ? oocNudge.trim() : null;
     const playerNote = normalizedOocNudge ?? engineSettings.EmptyText;
 
+    const lastPriorTurn = priorTurns.length > engineSettings.Zero
+      ? priorTurns[priorTurns.length - engineSettings.One]
+      : null;
+    const runId = randomUUID();
+    const action = existingUserTurn !== null ? ReplyLogAction.Regenerate : ReplyLogAction.Play;
+    const targetTurnSeq = existingUserTurn !== null
+      ? existingUserTurn.seq + engineSettings.One
+      : (lastPriorTurn !== null ? lastPriorTurn.seq : engineSettings.Zero) + engineSettings.Two;
+    const turnLogContext = Object.freeze({
+      runId,
+      turnSeq: targetTurnSeq,
+      action,
+      campaignTitle: campaign.title ?? null,
+    });
+    const loggedPlayerInput = existingUserTurn !== null ? existingUserTurn.rawText : storedRawText;
+    let loggedScene = null;
+    let loggedDirector = null;
+    let loggedTurnSeq = targetTurnSeq;
+    let committedUserTurnId = null;
+    let committedAssistantTurnId = null;
+    const assistantBeats = [];
+    let anyTruncated = false;
+    const pedantSummary = { ...engineSettings.DefaultPedantSummary };
+    const scribeSummary = { ...engineSettings.DefaultScribeSummary };
+    const turnWarnings = [];
+    let turnLogged = false;
+
+    try {
     const directorModel = typeof settings.models.director === 'string'
       ? settings.models.director.trim()
       : engineSettings.EmptyText;
@@ -1005,7 +1102,6 @@ export class TurnEngine {
           .map((thread) => thread.text)
       : [];
 
-    const lastPriorTurn = priorTurns.length > 0 ? priorTurns[priorTurns.length - 1] : null;
     const priorSituation =
       lastPriorTurn !== null &&
       lastPriorTurn.directorPlan !== null &&
@@ -1054,6 +1150,7 @@ export class TurnEngine {
       frequencyPenalty: settings.sampling.director.frequencyPenalty,
       presencePenalty: settings.sampling.director.presencePenalty,
       reasoning: settings.sampling.director.reasoning,
+      logContext: turnLogContext,
       signal,
       budget: directorBudget,
       replyReserve: settings.replyReserve,
@@ -1126,12 +1223,26 @@ export class TurnEngine {
       pinnedStyle: carriedPin,
     });
 
+    loggedScene = {
+      number: nextState.sceneNumber,
+      changed: plan.sceneChanged,
+      type: nextState.sceneType,
+      location: nextState.location,
+      day: nextState.day,
+      timeLabel: nextState.timeLabel,
+      style: nextState.style,
+    };
+    loggedDirector = {
+      missed: plan.directorMissed,
+      intent: plan.narratorDirective ?? engineSettings.EmptyText,
+      situation: plan.situation ?? engineSettings.EmptyText,
+      responders: plan.responders.map((responder) => responder.name ?? responder.slug),
+    };
+
     let nextEncounterNpcs = null;
     let arrivedEncounterNpcs = engineSettings.EmptyEncounterNpcs;
     let leftEncounterNpcs = engineSettings.EmptyEncounterNpcs;
     if (profile.usesEncounterNpcs) {
-      const lastPriorSeq = lastPriorTurn !== null ? lastPriorTurn.seq : 0;
-      const targetTurnSeq = existingUserTurn !== null ? existingUserTurn.seq + 1 : lastPriorSeq + 2;
       if (plan.directorMissed) {
         nextEncounterNpcs = preEncounterNpcs;
       } else {
@@ -1223,9 +1334,7 @@ export class TurnEngine {
     const witnessIdsList = [...nextParticipantSet];
 
     const failureReasons = [];
-    const assistantBeats = [];
     const earlierBoxes = [];
-    let anyTruncated = false;
     let nextStreamBeatIndex = 0;
 
     const shouldRunNarrator =
@@ -1585,6 +1694,7 @@ export class TurnEngine {
           reasoning: settings.sampling.composer.reasoning,
           replyReserve: settings.replyReserve,
           client: this.#client,
+          logContext: turnLogContext,
           signal,
           onDelta: emit === null
             ? null
@@ -1618,6 +1728,7 @@ export class TurnEngine {
         const errorMessage = narratorError instanceof Error ? narratorError.message : String(narratorError);
         const narratorWarning = `${engineSettings.NarratorFailedPrefix}${errorMessage}`;
         failureReasons.push(narratorWarning);
+        turnWarnings.push(narratorWarning);
         await this.#emitEvent(emit, engineSettings.Event.Warning, {
           stage: SpendStage.Composer,
           message: narratorWarning,
@@ -1641,6 +1752,7 @@ export class TurnEngine {
           if (finalizedBeats.length === 0) {
             nextStreamBeatIndex = Math.max(nextStreamBeatIndex, splitFinish.nextBeatIndex);
             failureReasons.push(engineSettings.NarratorEmptyText);
+            turnWarnings.push(engineSettings.NarratorEmptyText);
             await this.#emitEvent(emit, engineSettings.Event.Warning, {
               stage: SpendStage.Composer,
               message: engineSettings.NarratorEmptyText,
@@ -1672,6 +1784,7 @@ export class TurnEngine {
             nextStreamBeatIndex += 1;
           }
           failureReasons.push(engineSettings.NarratorEmptyText);
+          turnWarnings.push(engineSettings.NarratorEmptyText);
           await this.#emitEvent(emit, engineSettings.Event.Warning, {
             stage: SpendStage.Composer,
             message: engineSettings.NarratorEmptyText,
@@ -1837,6 +1950,7 @@ export class TurnEngine {
           reasoning: brainSampling.reasoning,
           replyReserve: settings.replyReserve,
           client: this.#client,
+          logContext: Object.freeze({ ...turnLogContext, characterName: character.name }),
           signal,
           onDelta: emit === null
             ? null
@@ -1859,6 +1973,7 @@ export class TurnEngine {
         const errorMessage = brainError instanceof Error ? brainError.message : String(brainError);
         const failedWarning = `${character.name}${engineSettings.FailedInfix}${errorMessage}`;
         failureReasons.push(failedWarning);
+        turnWarnings.push(failedWarning);
         await this.#emitEvent(emit, engineSettings.Event.Warning, {
           stage: SpendStage.Mind,
           message: failedWarning,
@@ -1875,6 +1990,7 @@ export class TurnEngine {
         }
         const emptyWarning = `${character.name}${engineSettings.EmptyReplySuffix}`;
         failureReasons.push(emptyWarning);
+        turnWarnings.push(emptyWarning);
         await this.#emitEvent(emit, engineSettings.Event.Warning, {
           stage: SpendStage.Mind,
           message: emptyWarning,
@@ -2026,6 +2142,10 @@ export class TurnEngine {
       });
     });
 
+    committedUserTurnId = committed.userTurn.id;
+    committedAssistantTurnId = committed.assistantTurn.id;
+    loggedTurnSeq = committed.assistantTurn.seq;
+
     await this.#emitEvent(emit, engineSettings.Event.Committed, {
       userTurn: committed.userTurn,
       assistantTurn: committed.assistantTurn,
@@ -2039,58 +2159,118 @@ export class TurnEngine {
       this.#pedantService !== null &&
       settings.pedantEnabled
     ) {
-      if (scribeState !== null && (scribeState.facts.length > 0 || scribeState.subjects.length > 0)) {
+      if (
+        scribeState !== null &&
+        (scribeState.facts.length > engineSettings.Zero || scribeState.subjects.length > engineSettings.Zero)
+      ) {
+        pedantSummary.ran = true;
         try {
           const findings = await this.#pedantService.checkTurn({
             campaignId: campaign.id,
             turn: committed.assistantTurn,
             beats: committed.assistantTurn.beats,
+            logContext: Object.freeze({ ...turnLogContext, turnSeq: committed.assistantTurn.seq }),
             signal,
           });
-          if (Array.isArray(findings) && findings.length > 0) {
+          pedantSummary.findingsCount = Array.isArray(findings) ? findings.length : engineSettings.Zero;
+          if (Array.isArray(findings) && findings.length > engineSettings.Zero) {
             await this.#emitEvent(emit, engineSettings.Event.Findings, findings);
           }
         } catch (pedantError) {
+          const pedantWarning = pedantError instanceof Error ? pedantError.message : String(pedantError);
+          pedantSummary.error = pedantWarning;
+          turnWarnings.push(pedantWarning);
           await this.#emitEvent(emit, engineSettings.Event.Warning, {
             stage: SpendStage.Pedant,
-            message: pedantError instanceof Error ? pedantError.message : String(pedantError),
+            message: pedantWarning,
           });
         }
       }
     }
 
     if (profile.runsScribe && (signal === null || !signal.aborted)) {
-      try {
-        let memoryResult = null;
-        if (plan.sceneChanged) {
-          const priorSceneMaxSeq = [...priorTurns, committed.userTurn, committed.assistantTurn]
-            .filter((turn) => turn.sceneNumber < nextState.sceneNumber)
-            .reduce((maxSeq, turn) => Math.max(maxSeq, turn.seq), 0);
-          if (priorSceneMaxSeq > 0) {
-            memoryResult = await this.#scribeService.updateMemory({
-              campaignId: campaign.id,
-              upToSeq: priorSceneMaxSeq,
-              signal,
-            });
+      const scribeLogContext = Object.freeze({ ...turnLogContext, turnSeq: committed.assistantTurn.seq });
+      let willRunScribe = false;
+      let upToSeq = null;
+      if (plan.sceneChanged) {
+        const priorSceneMaxSeq = [...priorTurns, committed.userTurn, committed.assistantTurn]
+          .filter((turn) => turn.sceneNumber < nextState.sceneNumber)
+          .reduce((maxSeq, turn) => Math.max(maxSeq, turn.seq), engineSettings.Zero);
+        if (priorSceneMaxSeq > engineSettings.Zero) {
+          willRunScribe = true;
+          upToSeq = priorSceneMaxSeq;
+        }
+      } else if (
+        campaign.scribeInterval > engineSettings.Zero &&
+        this.#store.countTurnsSinceScribe(campaign.id) >= campaign.scribeInterval
+      ) {
+        willRunScribe = true;
+      }
+      if (willRunScribe) {
+        scribeSummary.ran = true;
+        try {
+          const memoryResult = upToSeq !== null
+            ? await this.#scribeService.updateMemory({
+                campaignId: campaign.id,
+                upToSeq,
+                logContext: scribeLogContext,
+                signal,
+              })
+            : await this.#scribeService.updateMemory({
+                campaignId: campaign.id,
+                logContext: scribeLogContext,
+                signal,
+              });
+          if (memoryResult !== null && typeof memoryResult === engineSettings.ObjectType) {
+            scribeSummary.updated = memoryResult.updated === true;
+            scribeSummary.operationsAdded = Number.isInteger(memoryResult.operationsAdded)
+              ? memoryResult.operationsAdded
+              : engineSettings.Zero;
+            scribeSummary.scenesAdded = Number.isInteger(memoryResult.scenesAdded)
+              ? memoryResult.scenesAdded
+              : engineSettings.Zero;
+            scribeSummary.refusedCount = Array.isArray(memoryResult.refused)
+              ? memoryResult.refused.length
+              : engineSettings.Zero;
+            if (memoryResult.updated === true) {
+              await this.#emitEvent(emit, engineSettings.Event.MemoryUpdated, memoryResult);
+            }
           }
-        } else if (
-          campaign.scribeInterval > 0 &&
-          this.#store.countTurnsSinceScribe(campaign.id) >= campaign.scribeInterval
-        ) {
-          memoryResult = await this.#scribeService.updateMemory({
-            campaignId: campaign.id,
-            signal,
+        } catch (scribeError) {
+          const scribeWarning = scribeError instanceof Error ? scribeError.message : String(scribeError);
+          scribeSummary.error = scribeWarning;
+          turnWarnings.push(scribeWarning);
+          await this.#emitEvent(emit, engineSettings.Event.Warning, {
+            stage: SpendStage.Scribe,
+            message: scribeWarning,
           });
         }
-        if (memoryResult !== null && memoryResult.updated === true) {
-          await this.#emitEvent(emit, engineSettings.Event.MemoryUpdated, memoryResult);
-        }
-      } catch (scribeError) {
-        await this.#emitEvent(emit, engineSettings.Event.Warning, {
-          stage: SpendStage.Scribe,
-          message: scribeError instanceof Error ? scribeError.message : String(scribeError),
-        });
       }
+    }
+
+    if (!turnLogged) {
+      turnLogged = true;
+      this.#logTurnSummary({
+        campaignId: campaign.id,
+        campaignTitle: campaign.title ?? null,
+        runId,
+        turnSeq: loggedTurnSeq,
+        userTurnId: committedUserTurnId,
+        assistantTurnId: committedAssistantTurnId,
+        action,
+        status: ReplyLogTurnStatus.Committed,
+        mode: effectiveMode,
+        playerInput: loggedPlayerInput,
+        oocNudge: normalizedOocNudge,
+        scene: loggedScene,
+        director: loggedDirector,
+        beats: this.#mapBeatsForLog(committed.assistantTurn.beats),
+        truncated: anyTruncated,
+        pedant: pedantSummary,
+        scribe: scribeSummary,
+        warnings: turnWarnings,
+        errorMessage: null,
+      });
     }
 
     return Object.freeze({
@@ -2101,5 +2281,35 @@ export class TurnEngine {
       truncated: anyTruncated,
       ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
     });
+    } catch (turnError) {
+      if (!turnLogged) {
+        turnLogged = true;
+        const failureStatus = AbortError.is(turnError) || signal?.aborted === true
+          ? ReplyLogTurnStatus.Aborted
+          : ReplyLogTurnStatus.Failed;
+        this.#logTurnSummary({
+          campaignId: campaign.id,
+          campaignTitle: campaign.title ?? null,
+          runId,
+          turnSeq: loggedTurnSeq,
+          userTurnId: committedUserTurnId,
+          assistantTurnId: committedAssistantTurnId,
+          action,
+          status: failureStatus,
+          mode: effectiveMode,
+          playerInput: loggedPlayerInput,
+          oocNudge: normalizedOocNudge,
+          scene: loggedScene,
+          director: loggedDirector,
+          beats: this.#mapBeatsForLog(assistantBeats),
+          truncated: anyTruncated,
+          pedant: pedantSummary,
+          scribe: scribeSummary,
+          warnings: turnWarnings,
+          errorMessage: turnError instanceof Error ? turnError.message : String(turnError),
+        });
+      }
+      throw turnError;
+    }
   }
 }

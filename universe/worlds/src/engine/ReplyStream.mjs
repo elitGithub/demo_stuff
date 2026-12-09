@@ -284,7 +284,7 @@ export class ReplyStream {
   }
 
   /**
-   * @param {{model: string, messages: readonly object[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, stage: string, campaignId: string, splitterOptions?: {visibleTag: string, hiddenTags?: readonly string[]} | null, stripWrapperTag?: string | null}} options
+   * @param {{model: string, messages: readonly object[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, stage: string, campaignId: string, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, splitterOptions?: {visibleTag: string, hiddenTags?: readonly string[]} | null, stripWrapperTag?: string | null}} options
    * @returns {Promise<Readonly<{raw: string, visible: string, truncated: boolean, spendId: string | null}>>}
    * @throws {TypeError | RangeError | AbortError}
    */
@@ -302,6 +302,7 @@ export class ReplyStream {
     onDelta,
     stage,
     campaignId,
+    logContext = null,
     splitterOptions = null,
     stripWrapperTag = null,
   }) {
@@ -356,6 +357,7 @@ export class ReplyStream {
       maxTokens: replyReserve,
       stage,
       campaignId,
+      logContext,
       signal,
       /**
        * @param {string} deltaChunk

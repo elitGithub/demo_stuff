@@ -69,6 +69,7 @@ export class ReplyLog {
       InvalidCampaignTitleResolver: 'ReplyLog campaignTitleResolver must be null or a function.',
       InvalidClock: 'ReplyLog clock must be a function.',
       InvalidStderr: 'ReplyLog stderr must provide write().',
+      InvalidLogContext: 'logContext must be null or a plain object.',
     }),
   });
 
@@ -79,6 +80,32 @@ export class ReplyLog {
   #clock;
   #stderr;
   #resolvedPaths = new Map();
+
+  /**
+   * @param {{runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null | undefined} logContext
+   * @param {string} defaultAction
+   * @param {{overrideAction?: boolean}} [options]
+   * @returns {Readonly<{runId?: string | null, turnSeq?: number | null, action: string, characterName?: string | null, campaignTitle?: string | null}>}
+   * @throws {TypeError}
+   */
+  static mergeContext(logContext, defaultAction, { overrideAction = false } = {}) {
+    if (logContext !== null && logContext !== undefined) {
+      const prototype = typeof logContext === ReplyLog.Settings.TypeNames.Object && !Array.isArray(logContext)
+        ? Object.getPrototypeOf(logContext)
+        : undefined;
+      if (prototype !== Object.prototype && prototype !== null) {
+        throw new TypeError(ReplyLog.Settings.Messages.InvalidLogContext);
+      }
+    }
+    const baseContext = logContext ?? {};
+    const resolvedAction = overrideAction
+      ? defaultAction
+      : (baseContext.action ?? defaultAction);
+    return Object.freeze({
+      ...baseContext,
+      action: resolvedAction,
+    });
+  }
 
   /**
    * @param {{logDir: string, maxBytes?: number, maxBackups?: number, campaignTitleResolver?: ((campaignId: string) => string | null | undefined) | null, clock?: () => Date, stderr?: {write: (text: string) => unknown}}} options

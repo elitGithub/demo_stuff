@@ -1,5 +1,7 @@
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { ReplyLog } from '../openrouter/ReplyLog.mjs';
+import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
@@ -613,15 +615,17 @@ export class ScribeService {
   }
 
   /**
-   * @param {{campaignId: string, upToSeq?: number | null, signal?: AbortSignal | null, profile?: string | null}} options
+   * @param {{campaignId: string, upToSeq?: number | null, signal?: AbortSignal | null, profile?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null}} options
    * @returns {Promise<Readonly<{log: object, state: object, lastTurnSeq: number, updated: boolean, scenesAdded: number, operationsAdded: number, refused: readonly object[]}>>}
    * @throws {Error}
    */
-  async updateMemory({ campaignId, upToSeq = null, signal = null, profile = null } = {}) {
+  async updateMemory({ campaignId, upToSeq = null, signal = null, profile = null, logContext = null } = {}) {
     if (upToSeq !== null && (!Number.isInteger(upToSeq) || upToSeq < 1)) {
       throw new RangeError('upToSeq must be null or a positive integer.');
     }
     AbortError.requireSignal(signal);
+    const primaryLogContext = ReplyLog.mergeContext(logContext, ReplyLogAction.ScribeUpdate);
+    const repairLogContext = ReplyLog.mergeContext(logContext, ReplyLogAction.ScribeRepair, { overrideAction: true });
 
     const loaded = this.loadState(campaignId);
     const { log, turns, messages, player, premise, secretPremise } = loaded;
@@ -874,6 +878,7 @@ export class ScribeService {
         maxTokens: replyReserve,
         stage: SpendStage.Scribe,
         campaignId,
+        logContext: primaryLogContext,
         signal,
       });
 
@@ -910,6 +915,7 @@ export class ScribeService {
             maxTokens: replyReserve,
             stage: SpendStage.Scribe,
             campaignId,
+            logContext: repairLogContext,
             signal,
           });
           if (answer.truncated !== true) {
@@ -1051,6 +1057,7 @@ export class ScribeService {
       reasoning: scribeSampling.reasoning,
       stage: SpendStage.Scribe,
       campaignId,
+      logContext: Object.freeze({ action: ReplyLogAction.ScribeTell }),
       signal,
     });
 

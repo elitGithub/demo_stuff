@@ -1,4 +1,5 @@
 import { TagReader } from '../engine/TagReader.mjs';
+import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
@@ -371,6 +372,7 @@ export class ZetaPlotStructurer {
       maxTokens: replyReserve,
       stage: SpendStage.Director,
       campaignId: null,
+      logContext: Object.freeze({ action: ReplyLogAction.ZetaImport }),
       signal,
     });
     return typeof completion?.text === 'string' ? completion.text.trim() : settings.EmptyString;

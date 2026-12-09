@@ -108,7 +108,7 @@ export class CampaignModal {
     ForcedClearButton: 'campaign-forced-clear',
     PublicOddsInput: 'campaign-public-odds-input',
     PrivateOddsInput: 'campaign-private-odds-input',
-    TimeRollOddsInput: 'campaign-time-roll-odds-input',
+    AutoAdvanceClockInput: 'campaign-auto-advance-clock',
     ScribeIntervalInput: 'campaign-scribe-interval-input',
     PlayerSelect: 'campaign-player-select',
     BuilderButton: 'campaign-open-builder-btn',
@@ -140,7 +140,6 @@ export class CampaignModal {
     FieldGroup: 'field-group',
     FieldLabel: 'field-label',
     FieldControl: 'field-control',
-    FieldControlLoading: 'field-control is-loading',
     RequiredMarker: 'required-marker',
     GridTwo: 'form-grid-two',
     AlertDanger: 'inline-alert is-danger',
@@ -190,7 +189,7 @@ export class CampaignModal {
     ForcedRelationPlaceholder: 'Optional baseline attitude for new encounters',
     PublicOddsLabel: 'Public odds (1/N, 0=off)',
     PrivateOddsLabel: 'Private odds (1/N, 0=off)',
-    TimeRollOddsLabel: 'Time roll (1/N, 0=off)',
+    AutoAdvanceClockLabel: 'Auto-advance clock',
     ScribeIntervalLabel: 'Scribe interval (0=manual)',
     PlayerLabel: 'Player character',
     PlayerNoneOption: '(None - Ensemble / Spectator)',
@@ -220,7 +219,6 @@ export class CampaignModal {
     TitleRequired: 'Title is required.',
     PublicOddsInvalid: 'Public encounter odds must be a non-negative integer.',
     PrivateOddsInvalid: 'Private encounter odds must be a non-negative integer.',
-    TimeRollOddsInvalid: 'Time roll odds must be a non-negative integer.',
     ScribeIntervalInvalid: 'Scribe interval must be a non-negative integer.',
     ForcedRelationLength: `Forced encounter relation must be at most ${CampaignModal.#Defaults.MaxForcedRelationLength} characters.`,
     ForcedRelationChars: 'Forced encounter relation must not contain <, >, or control characters.',
@@ -233,7 +231,6 @@ export class CampaignModal {
   static #ProseSampleForbiddenPattern = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
   static #ScrollSelector = '.modal-card';
   static #Empty = '';
-  static #MinOdds = 0;
   static #ZeroLength = 0;
   static #DecimalRadix = 10;
   static #StateKey = Object.freeze({
@@ -251,6 +248,9 @@ export class CampaignModal {
   static #Tag = Object.freeze({
     Div: 'div',
     HeadingThree: 'h3',
+    Label: 'label',
+    Span: 'span',
+    Input: 'input',
     Button: 'button',
     Textarea: 'textarea',
     Select: 'select',
@@ -258,6 +258,9 @@ export class CampaignModal {
   });
   static #ButtonType = Object.freeze({
     Button: 'button',
+  });
+  static #InputType = Object.freeze({
+    Checkbox: 'checkbox',
   });
   static #Event = Object.freeze({
     Click: 'click',
@@ -269,6 +272,7 @@ export class CampaignModal {
     Escape: 'Escape',
   });
   static #ValueType = Object.freeze({
+    Boolean: 'boolean',
     Function: 'function',
     String: 'string',
   });
@@ -370,7 +374,11 @@ export class CampaignModal {
         encounterPrivateOdds: isEdit
           ? String(campaign.encounterPrivateOdds ?? CampaignModal.#Defaults.PrivateOdds)
           : String(settings?.privateOdds ?? CampaignModal.#Defaults.PrivateOdds),
-        timeRollOdds: isEdit ? String(campaign.timeRollOdds) : CampaignModal.#Empty,
+        autoAdvanceClock: isEdit
+          ? (typeof campaign.autoAdvanceClock === CampaignModal.#ValueType.Boolean
+              ? campaign.autoAdvanceClock
+              : campaign.timeRollOdds !== CampaignModal.#ZeroLength)
+          : true,
         scribeInterval: initialScribeInterval,
         playerCharacterId: isEdit && typeof campaign.playerCharacterId === 'string'
           ? campaign.playerCharacterId
@@ -431,9 +439,6 @@ export class CampaignModal {
           loaded: protocol.sceneStyles[option.value],
           text: protocol.sceneStyles[option.value],
         }));
-        if (state.campaign === null) {
-          state.values.timeRollOdds = String(protocol.timeRollOdds);
-        }
         state.protocolPhase = CampaignModal.#ProtocolPhase.Loaded;
         this.#renderKeepingFocus();
       },
@@ -503,8 +508,6 @@ export class CampaignModal {
       && state.protocolPhase === CampaignModal.#ProtocolPhase.Loaded
       && typeof state.loadDefaultProtocol === CampaignModal.#ValueType.Function;
     const isSolo = state.values.campaignType === CampaignModal.#CampaignType.Solo;
-    const timeRollReady = isEdit || state.protocolPhase === CampaignModal.#ProtocolPhase.Loaded;
-    const timeRollLoading = !isEdit && state.protocolPhase === CampaignModal.#ProtocolPhase.Loading;
 
     const backdrop = this.#documentRef.createElement('div');
     backdrop.className = CampaignModal.#Css.Backdrop;
@@ -790,19 +793,6 @@ export class CampaignModal {
       }),
     ));
 
-    const timeRollOddsInput = this.#createNumberInput({
-      id: CampaignModal.#Ids.TimeRollOddsInput,
-      value: state.values.timeRollOdds,
-      disabled: isBusy || !timeRollReady,
-      onInput: (nextValue) => {
-        state.values.timeRollOdds = nextValue;
-      },
-    });
-    if (timeRollLoading) {
-      timeRollOddsInput.className = CampaignModal.#Css.FieldControlLoading;
-    }
-    oddsRow.append(this.#createField(CampaignModal.#Text.TimeRollOddsLabel, timeRollOddsInput));
-
     if (!isSolo) {
       oddsRow.append(this.#createField(
         CampaignModal.#Text.ScribeIntervalLabel,
@@ -818,6 +808,21 @@ export class CampaignModal {
     }
 
     body.append(oddsRow);
+
+    const autoAdvanceRow = this.#documentRef.createElement(CampaignModal.#Tag.Label);
+    autoAdvanceRow.className = CampaignModal.#Css.CheckboxRow;
+    const autoAdvanceBox = this.#documentRef.createElement(CampaignModal.#Tag.Input);
+    autoAdvanceBox.id = CampaignModal.#Ids.AutoAdvanceClockInput;
+    autoAdvanceBox.type = CampaignModal.#InputType.Checkbox;
+    autoAdvanceBox.checked = state.values.autoAdvanceClock;
+    autoAdvanceBox.disabled = isBusy;
+    autoAdvanceBox.addEventListener(CampaignModal.#Event.Change, () => {
+      state.values.autoAdvanceClock = autoAdvanceBox.checked;
+    });
+    const autoAdvanceText = this.#documentRef.createElement(CampaignModal.#Tag.Span);
+    autoAdvanceText.textContent = CampaignModal.#Text.AutoAdvanceClockLabel;
+    autoAdvanceRow.append(autoAdvanceBox, autoAdvanceText);
+    body.append(autoAdvanceRow);
 
     if (isEdit) {
       const playerSelect = this.#documentRef.createElement('select');
@@ -1115,12 +1120,12 @@ export class CampaignModal {
         return;
       }
 
-      const publicOdds = Number.parseInt(state.values.encounterPublicOdds, 10);
-      const privateOdds = Number.parseInt(state.values.encounterPrivateOdds, 10);
+      const publicOdds = Number.parseInt(state.values.encounterPublicOdds, CampaignModal.#DecimalRadix);
+      const privateOdds = Number.parseInt(state.values.encounterPrivateOdds, CampaignModal.#DecimalRadix);
       if (
         !CampaignModal.#DigitsPattern.test(state.values.encounterPublicOdds.trim()) ||
         !Number.isSafeInteger(publicOdds) ||
-        publicOdds < 0
+        publicOdds < CampaignModal.#ZeroLength
       ) {
         state.errorMessage = CampaignModal.#Errors.PublicOddsInvalid;
         this.#renderKeepingFocus();
@@ -1129,22 +1134,9 @@ export class CampaignModal {
       if (
         !CampaignModal.#DigitsPattern.test(state.values.encounterPrivateOdds.trim()) ||
         !Number.isSafeInteger(privateOdds) ||
-        privateOdds < 0
+        privateOdds < CampaignModal.#ZeroLength
       ) {
         state.errorMessage = CampaignModal.#Errors.PrivateOddsInvalid;
-        this.#renderKeepingFocus();
-        return;
-      }
-
-      const timeRollOdds = Number.parseInt(state.values.timeRollOdds, CampaignModal.#DecimalRadix);
-      if (
-        timeRollReady && (
-          !CampaignModal.#DigitsPattern.test(state.values.timeRollOdds.trim()) ||
-          !Number.isSafeInteger(timeRollOdds) ||
-          timeRollOdds < CampaignModal.#MinOdds
-        )
-      ) {
-        state.errorMessage = CampaignModal.#Errors.TimeRollOddsInvalid;
         this.#renderKeepingFocus();
         return;
       }
@@ -1155,11 +1147,11 @@ export class CampaignModal {
           ? Number(state.values.scribeInterval)
           : CampaignModal.#Defaults.SoloScribeInterval;
       } else {
-        scribeInterval = Number.parseInt(state.values.scribeInterval, 10);
+        scribeInterval = Number.parseInt(state.values.scribeInterval, CampaignModal.#DecimalRadix);
         if (
           !CampaignModal.#DigitsPattern.test(state.values.scribeInterval.trim()) ||
           !Number.isSafeInteger(scribeInterval) ||
-          scribeInterval < 0
+          scribeInterval < CampaignModal.#ZeroLength
         ) {
           state.errorMessage = CampaignModal.#Errors.ScribeIntervalInvalid;
           this.#renderKeepingFocus();
@@ -1178,11 +1170,9 @@ export class CampaignModal {
         proseSample: state.values.proseSample,
         encounterPublicOdds: publicOdds,
         encounterPrivateOdds: privateOdds,
+        autoAdvanceClock: state.values.autoAdvanceClock,
         scribeInterval,
       };
-      if (timeRollReady) {
-        payload.timeRollOdds = timeRollOdds;
-      }
       if (!isEdit) {
         payload.campaignType = state.values.campaignType;
         if (trimmedForcedRelation.length > 0) {

@@ -18760,7 +18760,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         StylePrefix: '#campaign-scene-style-',
         ResetRulesBtn: '#campaign-reset-rules-btn',
         ResetStylesBtn: '#campaign-reset-styles-btn',
-        TimeRollOddsInput: '#campaign-time-roll-odds-input',
+        AutoAdvanceClockInput: '#campaign-auto-advance-clock',
       }),
       Key: Object.freeze({
         Rules: 'rules',
@@ -18806,7 +18806,6 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         EditedStyleText: 'Banter with more teeth.  ',
         DraftStyleText: 'User drafted style text.',
         DraftRuleText: 'User drafted rule text.',
-        DraftTimeRollOdds: '19',
         InvalidDefaultLoader: 'not-a-function',
         CustomGroupKey: 'custom_group',
         CustomGroupLabel: 'Custom Campaign Group',
@@ -19287,7 +19286,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.notEqual(sections[SoloUiSuite.Sample.One].querySelector(RulesSuite.Css.ProtocolSectionHeader), null);
     });
 
-    it('resets rules to defaults with busy guards, preserves persisted custom rules, clears rule errors, and keeps styles/timeRollOdds', async () => {
+    it('resets rules to defaults with busy guards, preserves persisted custom rules, clears rule errors, and keeps styles/autoAdvanceClock', async () => {
       const { modal, modalRoot, documentRef } = createProtocolModalHarness();
       const { campaignProtocol, defaultProtocol } = buildResetProtocolFixtures();
       const resetGate = createDeferred();
@@ -19305,7 +19304,9 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.notEqual(modalRoot.querySelector(`${RulesSuite.Id.ErrorPrefix}${SecondRule.ruleId}`), null);
 
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), RulesSuite.Text.DraftStyleText);
-      await typeValue(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput), RulesSuite.Text.DraftTimeRollOdds);
+      const autoAdvanceBox = modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput);
+      autoAdvanceBox.checked = false;
+      await autoAdvanceBox.dispatchEvent(SoloUiSuite.Event.Change);
 
       const resetClickPromise = modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).dispatchEvent(SoloUiSuite.Event.Click);
       const pendingRulesBtn = modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn);
@@ -19315,7 +19316,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.equal(pendingRulesBtn.disabled, true);
       assert.equal(pendingStylesBtn.disabled, true);
       assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).disabled, true);
-      assert.equal(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput).disabled, true);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput).disabled, true);
       assert.equal(findButton(modalRoot, RulesSuite.Text.Close).disabled, true);
       assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Save).disabled, true);
       assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Cancel).disabled, true);
@@ -19342,10 +19343,10 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.ErrorPrefix}${SecondRule.ruleId}`), null);
       assert.deepEqual(readAlertTexts(modalRoot), []);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`).value, RulesSuite.Text.DraftStyleText);
-      assert.equal(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput).value, RulesSuite.Text.DraftTimeRollOdds);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput).checked, false);
     });
 
-    it('resets scene styles to defaults with busy guards, keeps rules/timeRollOdds untouched, supports cancel, and diffs Save against DB baseline', async () => {
+    it('resets scene styles to defaults with busy guards, keeps rules/autoAdvanceClock untouched, supports cancel, and diffs Save against DB baseline', async () => {
       const { modal, modalRoot, documentRef, savedPayloads } = createProtocolModalHarness();
       const { campaignProtocol, defaultProtocol } = buildResetProtocolFixtures();
       const styleGate = createDeferred();
@@ -19359,7 +19360,9 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       await waitForRules(modalRoot);
 
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`), RulesSuite.Text.DraftRuleText);
-      await typeValue(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput), RulesSuite.Text.DraftTimeRollOdds);
+      const autoAdvanceBox = modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput);
+      autoAdvanceBox.checked = false;
+      await autoAdvanceBox.dispatchEvent(SoloUiSuite.Event.Change);
 
       const styleClickPromise = modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn).dispatchEvent(SoloUiSuite.Event.Click);
       assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn).textContent, RulesSuite.Text.LoadingDefaults);
@@ -19374,7 +19377,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`).value, RulesSuite.Text.UpdatedBanterText);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Tension}`).value, RulesSuite.Text.UpdatedTensionText);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`).value, RulesSuite.Text.DraftRuleText);
-      assert.equal(modalRoot.querySelector(RulesSuite.Id.TimeRollOddsInput).value, RulesSuite.Text.DraftTimeRollOdds);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput).checked, false);
 
       await findButton(modalRoot, SoloUiSuite.ButtonLabel.Cancel).dispatchEvent(SoloUiSuite.Event.Click);
       assert.equal(modalRoot.querySelector(SoloUiSuite.Selector.Form), null);
@@ -19593,6 +19596,12 @@ const InspectorGeneratorUiSuite = Object.freeze({
       regionNotes: 'Elves guard every sea lock.',
       forcedRelation: 'Wary / guarded',
     }),
+    DefaultEncounterTable: Object.freeze({
+      empty: Object.freeze({ indoors: Object.freeze({ day: 30, night: 40 }), outdoors: Object.freeze({ day: 20, night: 30 }) }),
+      sparse: Object.freeze({ indoors: Object.freeze({ day: 15, night: 20 }), outdoors: Object.freeze({ day: 12, night: 15 }) }),
+      busy: Object.freeze({ indoors: Object.freeze({ day: 8, night: 12 }), outdoors: Object.freeze({ day: 6, night: 10 }) }),
+      packed: Object.freeze({ indoors: Object.freeze({ day: 5, night: 6 }), outdoors: Object.freeze({ day: 4, night: 5 }) }),
+    }),
     NpcOne: Object.freeze({
       handle: 'lock-elf',
       name: 'Lyra',
@@ -19771,8 +19780,11 @@ describe('In-Play Inspector Generators (GlossaryTab, EncountersTab, InspectorDra
     await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
     await host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveApply).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
     assert.equal(savedConfigs.length, InspectorGeneratorUiSuite.One);
-    assert.deepEqual(savedConfigs[InspectorGeneratorUiSuite.Zero].encounterConfig, InspectorGeneratorUiSuite.Sample.DerivedConfig);
-    assert.equal(savedConfigs[InspectorGeneratorUiSuite.Zero].timeRollOdds, soloCampaign.timeRollOdds);
+    assert.deepEqual(savedConfigs[InspectorGeneratorUiSuite.Zero].encounterConfig, {
+      ...InspectorGeneratorUiSuite.Sample.DerivedConfig,
+      encounterTable: InspectorGeneratorUiSuite.Sample.DefaultEncounterTable,
+    });
+    assert.equal(savedConfigs[InspectorGeneratorUiSuite.Zero].autoAdvanceClock, true);
     assert.equal(host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDerivePreview), null);
     assert.equal(
       host.querySelector(InspectorGeneratorUiSuite.Selector.EncountersForcedInput).value,
@@ -22339,8 +22351,8 @@ const ClockUiSuite = Object.freeze({
     Drawer: '#inspector-drawer',
     InspectorToggle: '#inspector-toggle-btn',
     SceneTime: '#scene-time-input',
-    EncountersTimeRoll: '#encounters-time-roll-odds',
-    CampaignTimeRoll: '#campaign-time-roll-odds-input',
+    EncountersAutoAdvance: '#encounters-auto-advance-clock',
+    CampaignAutoAdvance: '#campaign-auto-advance-clock',
   }),
   Selector: Object.freeze({
     Option: 'option',
@@ -22351,23 +22363,13 @@ const ClockUiSuite = Object.freeze({
   }),
   Label: Object.freeze({
     SceneTab: 'Scene',
-    TimeRoll: 'Time roll (1/N, 0=off)',
-  }),
-  Message: Object.freeze({
-    TimeRollInvalid: 'Time roll odds must be a non-negative integer.',
-    LoadFailure: 'Defaults route is down.',
+    AutoAdvanceClock: 'Auto-advance clock',
   }),
   Value: Object.freeze({
-    Empty: '',
-    ValidText: '9',
-    Valid: 9,
     NotAStep: 'late evening',
+    AutoAdvanceKey: 'autoAdvanceClock',
     TimeRollKey: 'timeRollOdds',
-    RefusedOdds: Object.freeze(['-1', '1.5', '']),
     NotSteps: Object.freeze(['late evening', 'dusk', '', null, undefined]),
-  }),
-  Css: Object.freeze({
-    Loading: 'is-loading',
   }),
   Status: Object.freeze({
     Ok: 200,
@@ -22523,7 +22525,7 @@ describe('Time of day choices and time roll odds in the browser', () => {
     assert.equal(modalRoot.querySelector(BuilderUiSuite.Selector.OpeningTimeLabelInput).value, TimeOfDay.label(TimeOfDay.Default));
   });
 
-  it('Encounters tab shows the campaign time roll odds, refuses a negative, fractional or empty value and saves a valid one', async () => {
+  it('Encounters tab shows the auto-advance clock checkbox hydrated from campaign and saves autoAdvanceClock', async () => {
     const { documentRef } = createFakeDomEnvironment();
     const host = documentRef.createElement(ClockUiSuite.Selector.Div);
     const savedConfigs = [];
@@ -22545,55 +22547,44 @@ describe('Time of day choices and time roll odds in the browser', () => {
     const soloCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
     tab.setCampaign(soloCampaign);
 
-    assert.equal(host.querySelector(ClockUiSuite.Id.EncountersTimeRoll).value, String(soloCampaign.timeRollOdds));
-    assert.equal(host.textContent.includes(ClockUiSuite.Label.TimeRoll), true);
+    const checkbox = host.querySelector(ClockUiSuite.Id.EncountersAutoAdvance);
+    assert.equal(checkbox.checked, true);
+    assert.equal(host.textContent.includes(ClockUiSuite.Label.AutoAdvanceClock), true);
 
-    for (const refusedText of ClockUiSuite.Value.RefusedOdds) {
-      await submitWithValue(host, ClockUiSuite.Id.EncountersTimeRoll, SoloUiSuite.Id.EncountersConfigForm, refusedText);
-      assert.equal(savedConfigs.length, SoloUiSuite.Sample.Zero);
-      assert.equal(host.textContent.includes(ClockUiSuite.Message.TimeRollInvalid), true);
-    }
+    checkbox.checked = false;
+    await checkbox.dispatchEvent(SoloUiSuite.Event.Change);
+    await host.querySelector(SoloUiSuite.Id.EncountersConfigForm).dispatchEvent(SoloUiSuite.Event.Submit);
 
-    await submitWithValue(
-      host,
-      ClockUiSuite.Id.EncountersTimeRoll,
-      SoloUiSuite.Id.EncountersConfigForm,
-      ClockUiSuite.Value.ValidText,
-    );
     assert.equal(savedConfigs.length, SoloUiSuite.Sample.One);
-    assert.equal(savedConfigs[SoloUiSuite.Sample.Zero].timeRollOdds, ClockUiSuite.Value.Valid);
+    assert.equal(savedConfigs[SoloUiSuite.Sample.Zero][ClockUiSuite.Value.AutoAdvanceKey], false);
+    assert.equal(Object.hasOwn(savedConfigs[SoloUiSuite.Sample.Zero], ClockUiSuite.Value.TimeRollKey), false);
   });
 
-  it('campaign window on edit shows the campaign time roll odds, refuses a negative, fractional or empty value and sends a valid one', async () => {
+  it('campaign window on edit hydrates auto-advance clock and saves autoAdvanceClock', async () => {
     const savedPayloads = [];
     const { modal, modalRoot } = createClockCampaignModal(async (payload) => {
       savedPayloads.push(payload);
     });
-    const campaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble);
+    const campaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
+      autoAdvanceClock: false,
+    });
     modal.open({ campaign, settings: null, characters: [], loadProtocol: loadFixtureProtocol });
 
-    const shownInput = modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll);
-    assert.equal(shownInput.value, String(campaign.timeRollOdds));
-    assert.equal(shownInput.disabled, false);
-    assert.equal(modalRoot.textContent.includes(ClockUiSuite.Label.TimeRoll), true);
+    const shownBox = modalRoot.querySelector(ClockUiSuite.Id.CampaignAutoAdvance);
+    assert.equal(shownBox.checked, false);
+    assert.equal(shownBox.disabled, false);
+    assert.equal(modalRoot.textContent.includes(ClockUiSuite.Label.AutoAdvanceClock), true);
 
-    for (const refusedText of ClockUiSuite.Value.RefusedOdds) {
-      await submitWithValue(modalRoot, ClockUiSuite.Id.CampaignTimeRoll, SoloUiSuite.Selector.Form, refusedText);
-      assert.equal(savedPayloads.length, SoloUiSuite.Sample.Zero);
-      assert.equal(modalRoot.textContent.includes(ClockUiSuite.Message.TimeRollInvalid), true);
-    }
+    shownBox.checked = true;
+    await shownBox.dispatchEvent(SoloUiSuite.Event.Change);
+    await modalRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
 
-    await submitWithValue(
-      modalRoot,
-      ClockUiSuite.Id.CampaignTimeRoll,
-      SoloUiSuite.Selector.Form,
-      ClockUiSuite.Value.ValidText,
-    );
     assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
-    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero].timeRollOdds, ClockUiSuite.Value.Valid);
+    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero][ClockUiSuite.Value.AutoAdvanceKey], true);
+    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero], ClockUiSuite.Value.TimeRollKey), false);
   });
 
-  it('campaign window on create waits for the defaults, then shows and sends their time roll odds; a failed load sends none', async () => {
+  it('campaign window on create defaults auto-advance clock to checked without waiting for defaults and sends autoAdvanceClock', async () => {
     const savedPayloads = [];
     const { modal, modalRoot } = createClockCampaignModal(async (payload) => {
       savedPayloads.push(payload);
@@ -22601,16 +22592,9 @@ describe('Time of day choices and time roll odds in the browser', () => {
     const defaultsGate = createDeferred();
     modal.open({ campaign: null, settings: null, loadProtocol: () => defaultsGate.promise });
 
-    const waitingInput = modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll);
-    assert.equal(waitingInput.value, ClockUiSuite.Value.Empty);
-    assert.equal(waitingInput.disabled, true);
-    assert.equal(waitingInput.classList.contains(ClockUiSuite.Css.Loading), true);
-
-    defaultsGate.resolve(HarnessDefaults.Protocol);
-    await waitUntil(() => modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll).disabled === false);
-    const loadedInput = modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll);
-    assert.equal(loadedInput.value, String(HarnessDefaults.Protocol.timeRollOdds));
-    assert.equal(loadedInput.classList.contains(ClockUiSuite.Css.Loading), false);
+    const initialBox = modalRoot.querySelector(ClockUiSuite.Id.CampaignAutoAdvance);
+    assert.equal(initialBox.checked, true);
+    assert.equal(initialBox.disabled, false);
 
     await submitWithValue(
       modalRoot,
@@ -22619,29 +22603,8 @@ describe('Time of day choices and time roll odds in the browser', () => {
       SoloUiSuite.Sample.TitleSolo,
     );
     assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
-    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero].timeRollOdds, HarnessDefaults.Protocol.timeRollOdds);
-
-    modal.open({
-      campaign: null,
-      settings: null,
-      loadProtocol: async () => {
-        throw new Error(ClockUiSuite.Message.LoadFailure);
-      },
-    });
-    await waitUntil(() => modalRoot.textContent.includes(ClockUiSuite.Message.LoadFailure));
-    const failedInput = modalRoot.querySelector(ClockUiSuite.Id.CampaignTimeRoll);
-    assert.equal(failedInput.value, ClockUiSuite.Value.Empty);
-    assert.equal(failedInput.disabled, true);
-    assert.equal(failedInput.classList.contains(ClockUiSuite.Css.Loading), false);
-
-    await submitWithValue(
-      modalRoot,
-      SoloUiSuite.Id.CampaignTitleInput,
-      SoloUiSuite.Selector.Form,
-      SoloUiSuite.Sample.TitleSolo,
-    );
-    assert.equal(savedPayloads.length, SoloUiSuite.Sample.Two);
-    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One], ClockUiSuite.Value.TimeRollKey), false);
+    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero][ClockUiSuite.Value.AutoAdvanceKey], true);
+    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero], ClockUiSuite.Value.TimeRollKey), false);
   });
 });
 
@@ -26513,5 +26476,738 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     assert.equal(savedGlobalSampling.scribe.presencePenalty, suite.Sample.EditedPresPenNum);
     assert.equal(savedGlobalSampling.composer.reasoning, suite.Reasoning.Medium);
     assert.equal(savedGlobalSampling.director.temperature, suite.Sample.LegacyDirectorTemp);
+  });
+});
+
+describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderModal, InspectorDrawer, WorldsApp)', () => {
+  const Stage3UiSuite = Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Empty: '',
+    Event: Object.freeze({
+      Click: 'click',
+      Input: 'input',
+      Change: 'change',
+      Submit: 'submit',
+      Toggle: 'toggle',
+    }),
+    Selector: Object.freeze({
+      Form: 'form',
+      Div: 'div',
+      Drawer: '#inspector-drawer',
+      InspectorToggle: '#inspector-toggle-btn',
+      ModalRoot: '#modal-root',
+      CampaignTitle: '#campaign-title-input',
+      CampaignAutoAdvance: '#campaign-auto-advance-clock',
+      EncountersAutoAdvance: '#encounters-auto-advance-clock',
+      EncountersConfigForm: '#encounters-config-form',
+      EncountersTableSection: '#encounters-table-section',
+      EncountersTablePrefix: '#encounters-table-',
+      EncountersTableReset: '#encounters-table-reset',
+      EncountersDeriveToggle: '#encounters-derive-toggle',
+      EncountersDeriveForm: '#encounters-derive-form',
+      EncountersDeriveApply: '#encounters-derive-preview-apply',
+      BuilderTableSection: '#builder-table-section',
+      BuilderTablePrefix: '#builder-table-',
+      BuilderTableReset: '#builder-table-reset',
+      BuilderGenEncounter: '#builder-generate-encounter-btn',
+      BuilderStep4Next: '#builder-step4-next-btn',
+      BuilderCreateBtn: '#builder-create-btn',
+      BuilderResumeBtn: '#builder-resume-draft-btn',
+      SceneTime: '#scene-time-input',
+      SceneBusy: '#scene-busy-select',
+      SceneSetting: '#scene-setting-select',
+      SceneDayOfWeek: '#scene-day-of-week-input',
+      SceneFactAdd: '#scene-fact-add-btn',
+      SceneFactKeyPrefix: '#scene-fact-key-',
+      SceneFactTextPrefix: '#scene-fact-text-',
+      SceneFactRemovePrefix: '#scene-fact-remove-',
+      DangerAlert: '.is-danger',
+      CheckboxRow: 'checkbox-row',
+    }),
+    Attr: Object.freeze({
+      Min: '0',
+      Max: '10000',
+      Step: '1',
+      MaxDayOfWeek: 32,
+      MaxFactKey: 40,
+      MaxFactText: 200,
+    }),
+    Text: Object.freeze({
+      AutoAdvanceLabel: 'Auto-advance clock',
+      TableTitle: 'Encounter odds table (16 cells)',
+      NeverHint: '0 = never',
+      SceneTab: 'Scene',
+      TitleSolo: 'Stage 3 Test Campaign',
+      DayOfWeekTrimmed: 'Tuesday',
+      DayOfWeekBlank: '   ',
+      DayOfWeekBadTag: 'Tue<sday>',
+      FactKeyWeather: '  Weather ',
+      FactKeyWeatherLower: 'weather',
+      FactTextWeather: '  Heavy rain outside. ',
+      FactTextWeatherTrimmed: 'Heavy rain outside.',
+      FactKeyLighting: 'lighting',
+      FactTextLighting: 'Dim hearthlight',
+      FactKeyDuplicateUpper: 'WEATHER',
+      FactKeyBadColon: 'door:status',
+      FactKeyBadTag: 'door<lock>',
+      FactTextBadTag: 'Locked <iron> bolt',
+      AstralChar: '\u{1F600}',
+      FactPrefix: 'fact_',
+      FactTextPrefix: 'Scene fact detail ',
+      FactRemovedError: 'Every scene fact must have a non-empty key.',
+      BusyEmpty: 'empty',
+      BusySparse: 'sparse',
+      BusyBusy: 'busy',
+      BusyPacked: 'packed',
+      SettingIndoors: 'indoors',
+      SettingOutdoors: 'outdoors',
+      DaylightDay: 'day',
+      DaylightNight: 'night',
+      TimeRollKey: 'timeRollOdds',
+      SlotMinutesKey: 'slotMinutes',
+      ForcedRelationWary: 'Wary / guarded',
+      RegionNotesText: 'Harbor region notes.',
+    }),
+    Counts: Object.freeze({
+      LegacyTimeOddsZero: 0,
+      LegacyTimeOddsFour: 4,
+      CustomCellNum: 77,
+      CustomCellText: '77',
+      OtherCellNum: 55,
+      OtherCellText: '55',
+      DerivedCellNum: 19,
+      PartialDraftCellText: '42',
+      PartialDraftCellNum: 42,
+      DayOfWeekOverLimit: 33,
+      FactKeyOverLimit: 41,
+      FactTextOverLimit: 201,
+      MaxFacts: 20,
+      SlotMinutesMorning: 120,
+    }),
+    InvalidCells: Object.freeze(['-1', '10001', '1.5', 'abc', '']),
+    BusyKeys: Object.freeze(['empty', 'sparse', 'busy', 'packed']),
+    CellPaths: Object.freeze([
+      Object.freeze(['indoors', 'day']),
+      Object.freeze(['indoors', 'night']),
+      Object.freeze(['outdoors', 'day']),
+      Object.freeze(['outdoors', 'night']),
+    ]),
+    DefaultTable: Object.freeze({
+      empty: Object.freeze({ indoors: Object.freeze({ day: 30, night: 40 }), outdoors: Object.freeze({ day: 20, night: 30 }) }),
+      sparse: Object.freeze({ indoors: Object.freeze({ day: 15, night: 20 }), outdoors: Object.freeze({ day: 12, night: 15 }) }),
+      busy: Object.freeze({ indoors: Object.freeze({ day: 8, night: 12 }), outdoors: Object.freeze({ day: 6, night: 10 }) }),
+      packed: Object.freeze({ indoors: Object.freeze({ day: 5, night: 6 }), outdoors: Object.freeze({ day: 4, night: 5 }) }),
+    }),
+    BusySelectPairs: Object.freeze([
+      ['', '(Unset)'],
+      ['empty', 'Empty'],
+      ['sparse', 'Sparse'],
+      ['busy', 'Busy'],
+      ['packed', 'Packed'],
+    ]),
+    SettingSelectPairs: Object.freeze([
+      ['', '(Unset)'],
+      ['indoors', 'Indoors'],
+      ['outdoors', 'Outdoors'],
+    ]),
+    StatusOk: 200,
+  });
+
+  /**
+   * @param {number} [overrideValue]
+   * @returns {object}
+   */
+  function buildUniformTable(overrideValue = Stage3UiSuite.Counts.DerivedCellNum) {
+    const table = {};
+    for (const busyKey of Stage3UiSuite.BusyKeys) {
+      table[busyKey] = {
+        [Stage3UiSuite.Text.SettingIndoors]: {},
+        [Stage3UiSuite.Text.SettingOutdoors]: {},
+      };
+      for (const [settingKey, daylightKey] of Stage3UiSuite.CellPaths) {
+        table[busyKey][settingKey][daylightKey] = overrideValue;
+      }
+    }
+    return table;
+  }
+
+  /**
+   * @param {object} root
+   * @param {string} prefix
+   * @param {object} expectedTable
+   * @returns {void}
+   * @throws {Error}
+   */
+  function assertTableInputsMatch(root, prefix, expectedTable) {
+    for (const busyKey of Stage3UiSuite.BusyKeys) {
+      for (const [settingKey, daylightKey] of Stage3UiSuite.CellPaths) {
+        const input = root.querySelector(`${prefix}${busyKey}-${settingKey}-${daylightKey}`);
+        assert.notEqual(input, null);
+        assert.equal(input.value, String(expectedTable[busyKey][settingKey][daylightKey]));
+      }
+    }
+  }
+
+  it('CampaignModal #campaign-auto-advance-clock defaults true on Create, hydrates bool/legacy on Edit, disables while busy, and submits autoAdvanceClock', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(Stage3UiSuite.Selector.ModalRoot);
+    const savedPayloads = [];
+    let saveGate = null;
+
+    const modal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async (payload) => {
+        savedPayloads.push(payload);
+        if (saveGate !== null) {
+          await saveGate.promise;
+        }
+      },
+      onRequestDelete: () => {},
+    });
+
+    modal.open({ campaign: null, settings: null, loadProtocol: loadFixtureProtocol });
+    const createCheckbox = modalRoot.querySelector(Stage3UiSuite.Selector.CampaignAutoAdvance);
+    assert.notEqual(createCheckbox, null);
+    assert.equal(createCheckbox.checked, true);
+    assert.equal(createCheckbox.parentNode.className, Stage3UiSuite.Selector.CheckboxRow);
+    assert.ok(createCheckbox.parentNode.textContent.includes(Stage3UiSuite.Text.AutoAdvanceLabel));
+
+    createCheckbox.checked = false;
+    await createCheckbox.dispatchEvent(Stage3UiSuite.Event.Change);
+    const titleInput = modalRoot.querySelector(Stage3UiSuite.Selector.CampaignTitle);
+    titleInput.value = Stage3UiSuite.Text.TitleSolo;
+    await titleInput.dispatchEvent(Stage3UiSuite.Event.Input);
+
+    saveGate = createDeferred();
+    const pendingCreateSave = modalRoot.querySelector(Stage3UiSuite.Selector.Form).dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(modalRoot.querySelector(Stage3UiSuite.Selector.CampaignAutoAdvance).disabled, true);
+    saveGate.resolve();
+    await pendingCreateSave;
+    saveGate = null;
+
+    assert.equal(savedPayloads.length, Stage3UiSuite.One);
+    assert.equal(savedPayloads[Stage3UiSuite.Zero].autoAdvanceClock, false);
+    assert.equal(Object.hasOwn(savedPayloads[Stage3UiSuite.Zero], Stage3UiSuite.Text.TimeRollKey), false);
+
+    const editFalseCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
+      autoAdvanceClock: false,
+    });
+    modal.open({ campaign: editFalseCampaign, settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+    assert.equal(modalRoot.querySelector(Stage3UiSuite.Selector.CampaignAutoAdvance).checked, false);
+
+    const legacyOffCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
+      timeRollOdds: Stage3UiSuite.Counts.LegacyTimeOddsZero,
+    });
+    delete legacyOffCampaign.autoAdvanceClock;
+    modal.open({ campaign: legacyOffCampaign, settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+    assert.equal(modalRoot.querySelector(Stage3UiSuite.Selector.CampaignAutoAdvance).checked, false);
+
+    const legacyOnCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
+      timeRollOdds: Stage3UiSuite.Counts.LegacyTimeOddsFour,
+    });
+    delete legacyOnCampaign.autoAdvanceClock;
+    modal.open({ campaign: legacyOnCampaign, settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+    assert.equal(modalRoot.querySelector(Stage3UiSuite.Selector.CampaignAutoAdvance).checked, true);
+
+    await modalRoot.querySelector(Stage3UiSuite.Selector.Form).dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedPayloads.length, Stage3UiSuite.Two);
+    assert.equal(savedPayloads[Stage3UiSuite.One].autoAdvanceClock, true);
+    assert.equal(Object.hasOwn(savedPayloads[Stage3UiSuite.One], Stage3UiSuite.Text.TimeRollKey), false);
+  });
+
+  it('EncountersTab renders collapsed 16-cell table, validates cells, resets to defaults, submits encounterTable/autoAdvanceClock, and preserves table on Derive Apply', async () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(Stage3UiSuite.Selector.Div);
+    const savedConfigs = [];
+    let saveGate = null;
+    let derivedPayload = {
+      species: [{ label: SoloUiSuite.Sample.LabelElf, weight: SoloUiSuite.Sample.WeightElf }],
+      genders: [],
+      ageBrackets: [],
+      stances: [],
+      groupSizeMin: Stage3UiSuite.One,
+      groupSizeMax: Stage3UiSuite.Two,
+      regionNotes: Stage3UiSuite.Text.RegionNotesText,
+      forcedRelation: Stage3UiSuite.Text.ForcedRelationWary,
+    };
+
+    const tab = new EncountersTab({
+      documentRef,
+      callbacks: {
+        onSaveEncounterConfig: async (payload) => {
+          savedConfigs.push(payload);
+          if (saveGate !== null) {
+            await saveGate.promise;
+          }
+        },
+        onLoadMoreEncounterNpcs: async () => {},
+        onCreateEncounterNpc: async () => {},
+        onUpdateEncounterNpc: async () => {},
+        onRequestDeleteEncounterNpc: () => {},
+        onDeriveConfig: async () => derivedPayload,
+      },
+      requestRender: () => {
+        host.replaceChildren(tab.build());
+      },
+    });
+
+    const legacyOffCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo, {
+      timeRollOdds: Stage3UiSuite.Counts.LegacyTimeOddsZero,
+    });
+    delete legacyOffCampaign.autoAdvanceClock;
+    tab.setCampaign(legacyOffCampaign);
+
+    const autoAdvanceBox = host.querySelector(Stage3UiSuite.Selector.EncountersAutoAdvance);
+    assert.equal(autoAdvanceBox.checked, false);
+    assert.equal(autoAdvanceBox.parentNode.className, Stage3UiSuite.Selector.CheckboxRow);
+
+    const tableSection = host.querySelector(Stage3UiSuite.Selector.EncountersTableSection);
+    assert.notEqual(tableSection, null);
+    assert.equal(tableSection.open, false);
+    assert.ok(tableSection.textContent.includes(Stage3UiSuite.Text.TableTitle));
+    assert.ok(tableSection.textContent.includes(Stage3UiSuite.Text.NeverHint));
+    assertTableInputsMatch(host, Stage3UiSuite.Selector.EncountersTablePrefix, Stage3UiSuite.DefaultTable);
+
+    const firstCellInput = host.querySelector(
+      `${Stage3UiSuite.Selector.EncountersTablePrefix}${Stage3UiSuite.Text.BusyEmpty}-${Stage3UiSuite.Text.SettingIndoors}-${Stage3UiSuite.Text.DaylightDay}`,
+    );
+    assert.equal(firstCellInput.min, Stage3UiSuite.Attr.Min);
+    assert.equal(firstCellInput.max, Stage3UiSuite.Attr.Max);
+    assert.equal(firstCellInput.step, Stage3UiSuite.Attr.Step);
+
+    tableSection.open = true;
+    await tableSection.dispatchEvent(Stage3UiSuite.Event.Toggle);
+
+    for (const badValue of Stage3UiSuite.InvalidCells) {
+      const cell = host.querySelector(
+        `${Stage3UiSuite.Selector.EncountersTablePrefix}${Stage3UiSuite.Text.BusyEmpty}-${Stage3UiSuite.Text.SettingIndoors}-${Stage3UiSuite.Text.DaylightDay}`,
+      );
+      cell.value = badValue;
+      await cell.dispatchEvent(Stage3UiSuite.Event.Input);
+      await host.querySelector(Stage3UiSuite.Selector.EncountersConfigForm).dispatchEvent(Stage3UiSuite.Event.Submit);
+      assert.equal(savedConfigs.length, Stage3UiSuite.Zero);
+      assert.notEqual(host.querySelector(Stage3UiSuite.Selector.DangerAlert), null);
+      assert.equal(host.querySelector(Stage3UiSuite.Selector.EncountersTableSection).open, true);
+    }
+
+    const editedCell = host.querySelector(
+      `${Stage3UiSuite.Selector.EncountersTablePrefix}${Stage3UiSuite.Text.BusyPacked}-${Stage3UiSuite.Text.SettingOutdoors}-${Stage3UiSuite.Text.DaylightNight}`,
+    );
+    editedCell.value = Stage3UiSuite.Counts.CustomCellText;
+    await editedCell.dispatchEvent(Stage3UiSuite.Event.Input);
+
+    const resetBtn = host.querySelector(Stage3UiSuite.Selector.EncountersTableReset);
+    assert.notEqual(resetBtn, null);
+    await resetBtn.dispatchEvent(Stage3UiSuite.Event.Click);
+    assertTableInputsMatch(host, Stage3UiSuite.Selector.EncountersTablePrefix, Stage3UiSuite.DefaultTable);
+    assert.equal(host.querySelector(Stage3UiSuite.Selector.EncountersTableSection).open, true);
+
+    const cellToSave = host.querySelector(
+      `${Stage3UiSuite.Selector.EncountersTablePrefix}${Stage3UiSuite.Text.BusyBusy}-${Stage3UiSuite.Text.SettingOutdoors}-${Stage3UiSuite.Text.DaylightDay}`,
+    );
+    cellToSave.value = Stage3UiSuite.Counts.CustomCellText;
+    await cellToSave.dispatchEvent(Stage3UiSuite.Event.Input);
+    const autoBoxAgain = host.querySelector(Stage3UiSuite.Selector.EncountersAutoAdvance);
+    autoBoxAgain.checked = true;
+    await autoBoxAgain.dispatchEvent(Stage3UiSuite.Event.Change);
+
+    saveGate = createDeferred();
+    const pendingSave = host.querySelector(Stage3UiSuite.Selector.EncountersConfigForm).dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(host.querySelector(Stage3UiSuite.Selector.EncountersTableReset).disabled, true);
+    assert.equal(host.querySelector(Stage3UiSuite.Selector.EncountersAutoAdvance).disabled, true);
+    saveGate.resolve();
+    await pendingSave;
+    saveGate = null;
+
+    assert.equal(savedConfigs.length, Stage3UiSuite.One);
+    assert.equal(savedConfigs[Stage3UiSuite.Zero].autoAdvanceClock, true);
+    assert.equal(Object.hasOwn(savedConfigs[Stage3UiSuite.Zero], Stage3UiSuite.Text.TimeRollKey), false);
+    assert.equal(
+      savedConfigs[Stage3UiSuite.Zero].encounterConfig.encounterTable.busy.outdoors.day,
+      Stage3UiSuite.Counts.CustomCellNum,
+    );
+
+    await host.querySelector(Stage3UiSuite.Selector.EncountersDeriveToggle).dispatchEvent(Stage3UiSuite.Event.Click);
+    await host.querySelector(Stage3UiSuite.Selector.EncountersDeriveForm).dispatchEvent(Stage3UiSuite.Event.Submit);
+    await host.querySelector(Stage3UiSuite.Selector.EncountersDeriveApply).dispatchEvent(Stage3UiSuite.Event.Click);
+    assert.equal(savedConfigs.length, Stage3UiSuite.Two);
+    assert.equal(
+      savedConfigs[Stage3UiSuite.One].encounterConfig.encounterTable.busy.outdoors.day,
+      Stage3UiSuite.Counts.CustomCellNum,
+    );
+
+    const customDerivedTable = buildUniformTable(Stage3UiSuite.Counts.DerivedCellNum);
+    derivedPayload = { ...derivedPayload, encounterTable: customDerivedTable };
+    await host.querySelector(Stage3UiSuite.Selector.EncountersDeriveToggle).dispatchEvent(Stage3UiSuite.Event.Click);
+    await host.querySelector(Stage3UiSuite.Selector.EncountersDeriveForm).dispatchEvent(Stage3UiSuite.Event.Submit);
+    await host.querySelector(Stage3UiSuite.Selector.EncountersDeriveApply).dispatchEvent(Stage3UiSuite.Event.Click);
+    assert.equal(savedConfigs.length, Stage3UiSuite.Two + Stage3UiSuite.One);
+    assert.deepEqual(savedConfigs[Stage3UiSuite.Two].encounterConfig.encounterTable, customDerivedTable);
+  });
+
+  it('CampaignBuilderModal Step 4 renders collapsed 16-cell table, hydrates legacy drafts, validates cells, resets, preserves on Generate, and submits in Create', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(Stage3UiSuite.Selector.ModalRoot);
+    const memory = createMemoryStorage({
+      initialDraft: {
+        step: BuilderUiSuite.Four,
+        highestStep: BuilderUiSuite.Four,
+        campaignType: BuilderUiSuite.CampaignType.Solo,
+        scenario: { title: BuilderUiSuite.Fixture.ScenarioTitle },
+        encounterConfig: {
+          species: [],
+          genders: [],
+          ageBrackets: [],
+          stances: [],
+          forcedRelation: Stage3UiSuite.Empty,
+          groupSizeMin: Stage3UiSuite.One,
+          groupSizeMax: Stage3UiSuite.Two,
+          regionNotes: Stage3UiSuite.Empty,
+        },
+      },
+    });
+    const { callbacks, calls } = createBuilderCallbacks();
+    let generatedEncounterOverride = {
+      species: [{ label: SoloUiSuite.Sample.LabelElf, weight: SoloUiSuite.Sample.WeightElf }],
+      genders: [],
+      ageBrackets: [],
+      stances: [],
+      forcedRelation: Stage3UiSuite.Text.ForcedRelationWary,
+      groupSizeMin: Stage3UiSuite.One,
+      groupSizeMax: Stage3UiSuite.Two,
+      regionNotes: Stage3UiSuite.Text.RegionNotesText,
+    };
+    callbacks.generateEncounterConfig = async () => generatedEncounterOverride;
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: memory.storage,
+      callbacks,
+    });
+    modal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderResumeBtn).dispatchEvent(Stage3UiSuite.Event.Click);
+
+    const builderTableSection = modalRoot.querySelector(Stage3UiSuite.Selector.BuilderTableSection);
+    assert.notEqual(builderTableSection, null);
+    assert.equal(builderTableSection.open, false);
+    assert.ok(builderTableSection.textContent.includes(Stage3UiSuite.Text.TableTitle));
+    assertTableInputsMatch(modalRoot, Stage3UiSuite.Selector.BuilderTablePrefix, Stage3UiSuite.DefaultTable);
+
+    const partialStorage = createMemoryStorage({
+      initialDraft: {
+        step: BuilderUiSuite.Four,
+        highestStep: BuilderUiSuite.Four,
+        campaignType: BuilderUiSuite.CampaignType.Solo,
+        scenario: { title: BuilderUiSuite.Fixture.ScenarioTitle },
+        encounterConfig: {
+          encounterTable: {
+            empty: { indoors: { day: Stage3UiSuite.Counts.PartialDraftCellNum } },
+          },
+        },
+      },
+    });
+    const modalPartial = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: partialStorage.storage,
+      callbacks,
+    });
+    modalPartial.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderResumeBtn).dispatchEvent(Stage3UiSuite.Event.Click);
+    assert.equal(
+      modalRoot.querySelector(
+        `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusyEmpty}-${Stage3UiSuite.Text.SettingIndoors}-${Stage3UiSuite.Text.DaylightDay}`,
+      ).value,
+      Stage3UiSuite.Counts.PartialDraftCellText,
+    );
+    assert.equal(
+      modalRoot.querySelector(
+        `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusyEmpty}-${Stage3UiSuite.Text.SettingIndoors}-${Stage3UiSuite.Text.DaylightNight}`,
+      ).value,
+      String(Stage3UiSuite.DefaultTable.empty.indoors.night),
+    );
+
+    const sparseInput = modalRoot.querySelector(
+      `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusySparse}-${Stage3UiSuite.Text.SettingOutdoors}-${Stage3UiSuite.Text.DaylightNight}`,
+    );
+    sparseInput.value = Stage3UiSuite.InvalidCells[Stage3UiSuite.Zero];
+    await sparseInput.dispatchEvent(Stage3UiSuite.Event.Input);
+    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderStep4Next).dispatchEvent(Stage3UiSuite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(Stage3UiSuite.Selector.BuilderTableSection), null);
+    assert.notEqual(modalRoot.querySelector(Stage3UiSuite.Selector.DangerAlert), null);
+
+    sparseInput.value = Stage3UiSuite.Counts.OtherCellText;
+    await sparseInput.dispatchEvent(Stage3UiSuite.Event.Input);
+    const savedDraft = JSON.parse(partialStorage.storage.getItem(BuilderUiSuite.DraftStorageKey));
+    assert.equal(
+      savedDraft.encounterConfig.encounterTable.sparse.outdoors.night,
+      Stage3UiSuite.Counts.OtherCellText,
+    );
+
+    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderGenEncounter).dispatchEvent(Stage3UiSuite.Event.Click);
+    assert.equal(
+      modalRoot.querySelector(
+        `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusySparse}-${Stage3UiSuite.Text.SettingOutdoors}-${Stage3UiSuite.Text.DaylightNight}`,
+      ).value,
+      Stage3UiSuite.Counts.OtherCellText,
+    );
+
+    const derivedTable = buildUniformTable(Stage3UiSuite.Counts.DerivedCellNum);
+    generatedEncounterOverride = { ...generatedEncounterOverride, encounterTable: derivedTable };
+    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderGenEncounter).dispatchEvent(Stage3UiSuite.Event.Click);
+    assertTableInputsMatch(modalRoot, Stage3UiSuite.Selector.BuilderTablePrefix, derivedTable);
+
+    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderTableReset).dispatchEvent(Stage3UiSuite.Event.Click);
+    assertTableInputsMatch(modalRoot, Stage3UiSuite.Selector.BuilderTablePrefix, Stage3UiSuite.DefaultTable);
+
+    const customCreateCell = modalRoot.querySelector(
+      `${Stage3UiSuite.Selector.BuilderTablePrefix}${Stage3UiSuite.Text.BusyPacked}-${Stage3UiSuite.Text.SettingIndoors}-${Stage3UiSuite.Text.DaylightDay}`,
+    );
+    customCreateCell.value = Stage3UiSuite.Counts.CustomCellText;
+    await customCreateCell.dispatchEvent(Stage3UiSuite.Event.Input);
+
+    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderStep4Next).dispatchEvent(Stage3UiSuite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(Stage3UiSuite.Selector.BuilderCreateBtn), null);
+
+    await modalRoot.querySelector(Stage3UiSuite.Selector.BuilderCreateBtn).dispatchEvent(Stage3UiSuite.Event.Click);
+    assert.equal(calls.createCampaignFromWizard.length, Stage3UiSuite.One);
+    assert.equal(
+      calls.createCampaignFromWizard[Stage3UiSuite.Zero].encounterConfig.encounterTable.packed.indoors.day,
+      Stage3UiSuite.Counts.CustomCellNum,
+    );
+  });
+
+  it('InspectorDrawer Scene tab edits busyLevel, setting, dayOfWeek, and Scene facts with validation, 20-fact cap, and app.mjs onSaveScene omits stale slotMinutes', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerElement = shell.querySelector(Stage3UiSuite.Selector.Drawer);
+    const backdropElement = shell.querySelector(SoloUiSuite.Id.Backdrop);
+    const savedScenes = [];
+    let saveGate = null;
+
+    const drawer = new InspectorDrawer({
+      drawerElement,
+      backdropElement,
+      documentRef,
+      callbacks: {
+        onSaveScene: async (patch) => {
+          savedScenes.push(patch);
+          if (saveGate !== null) {
+            await saveGate.promise;
+          }
+        },
+      },
+    });
+
+    const originalFacts = [
+      { key: Stage3UiSuite.Text.FactKeyLighting, text: Stage3UiSuite.Text.FactTextLighting },
+    ];
+    const campaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo, {
+      sceneState: {
+        sceneNumber: Stage3UiSuite.One,
+        day: Stage3UiSuite.One,
+        timeLabel: TimeOfDay.label(TimeOfDay.Morning),
+        location: SoloUiSuite.Sample.Location,
+        sceneType: SoloUiSuite.Sample.SceneTypePublic,
+        busyLevel: Stage3UiSuite.Text.BusyBusy,
+        setting: Stage3UiSuite.Text.SettingIndoors,
+        dayOfWeek: Stage3UiSuite.Text.DayOfWeekTrimmed,
+        facts: originalFacts,
+        presentIds: [],
+        remoteIds: [],
+        offscreenNotes: {},
+        activeWalkOns: [],
+      },
+    });
+    drawer.setCampaign(campaign);
+    drawer.setOpen(true);
+
+    const busySelect = drawerElement.querySelector(Stage3UiSuite.Selector.SceneBusy);
+    const settingSelect = drawerElement.querySelector(Stage3UiSuite.Selector.SceneSetting);
+    const dayOfWeekInput = drawerElement.querySelector(Stage3UiSuite.Selector.SceneDayOfWeek);
+    assert.deepEqual(readOptionPairs(busySelect), Stage3UiSuite.BusySelectPairs);
+    assert.deepEqual(readOptionPairs(settingSelect), Stage3UiSuite.SettingSelectPairs);
+    assert.equal(busySelect.value, Stage3UiSuite.Text.BusyBusy);
+    assert.equal(settingSelect.value, Stage3UiSuite.Text.SettingIndoors);
+    assert.equal(dayOfWeekInput.value, Stage3UiSuite.Text.DayOfWeekTrimmed);
+    assert.equal(dayOfWeekInput.maxLength, Stage3UiSuite.Attr.MaxDayOfWeek);
+    assert.equal(
+      drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactKeyPrefix}${Stage3UiSuite.Zero}`).value,
+      Stage3UiSuite.Text.FactKeyLighting,
+    );
+    assert.equal(
+      drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactTextPrefix}${Stage3UiSuite.Zero}`).value,
+      Stage3UiSuite.Text.FactTextLighting,
+    );
+
+    const sceneForm = drawerElement
+      .querySelectorAll(Stage3UiSuite.Selector.Form)
+      .find((form) => form.querySelector(Stage3UiSuite.Selector.SceneBusy) !== null);
+
+    dayOfWeekInput.value = Stage3UiSuite.Text.DayOfWeekBadTag;
+    await dayOfWeekInput.dispatchEvent(Stage3UiSuite.Event.Input);
+    await sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedScenes.length, Stage3UiSuite.Zero);
+    assert.notEqual(drawerElement.querySelector(Stage3UiSuite.Selector.DangerAlert), null);
+
+    const longDayOfWeek = Stage3UiSuite.Text.AstralChar.repeat(Stage3UiSuite.Counts.DayOfWeekOverLimit);
+    drawerElement.querySelector(Stage3UiSuite.Selector.SceneDayOfWeek).value = longDayOfWeek;
+    await drawerElement.querySelector(Stage3UiSuite.Selector.SceneDayOfWeek).dispatchEvent(Stage3UiSuite.Event.Input);
+    await sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedScenes.length, Stage3UiSuite.Zero);
+
+    drawerElement.querySelector(Stage3UiSuite.Selector.SceneDayOfWeek).value = Stage3UiSuite.Text.DayOfWeekBlank;
+    await drawerElement.querySelector(Stage3UiSuite.Selector.SceneDayOfWeek).dispatchEvent(Stage3UiSuite.Event.Input);
+
+    await drawerElement.querySelector(Stage3UiSuite.Selector.SceneFactAdd).dispatchEvent(Stage3UiSuite.Event.Click);
+    const secondKey = drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactKeyPrefix}${Stage3UiSuite.One}`);
+    const secondText = drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactTextPrefix}${Stage3UiSuite.One}`);
+    assert.equal(secondKey.maxLength, Stage3UiSuite.Attr.MaxFactKey);
+    assert.equal(secondText.maxLength, Stage3UiSuite.Attr.MaxFactText);
+
+    await sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedScenes.length, Stage3UiSuite.Zero);
+    assert.equal(
+      drawerElement.querySelector(Stage3UiSuite.Selector.DangerAlert).textContent,
+      Stage3UiSuite.Text.FactRemovedError,
+    );
+
+    secondKey.value = Stage3UiSuite.Text.FactKeyBadColon;
+    await secondKey.dispatchEvent(Stage3UiSuite.Event.Input);
+    secondText.value = Stage3UiSuite.Text.FactTextWeather;
+    await secondText.dispatchEvent(Stage3UiSuite.Event.Input);
+    await sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedScenes.length, Stage3UiSuite.Zero);
+
+    secondKey.value = Stage3UiSuite.Text.FactKeyBadTag;
+    await secondKey.dispatchEvent(Stage3UiSuite.Event.Input);
+    await sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedScenes.length, Stage3UiSuite.Zero);
+
+    secondKey.value = Stage3UiSuite.Text.FactKeyWeather;
+    await secondKey.dispatchEvent(Stage3UiSuite.Event.Input);
+    secondText.value = Stage3UiSuite.Text.FactTextBadTag;
+    await secondText.dispatchEvent(Stage3UiSuite.Event.Input);
+    await sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedScenes.length, Stage3UiSuite.Zero);
+
+    secondKey.value = Stage3UiSuite.Text.AstralChar.repeat(Stage3UiSuite.Counts.FactKeyOverLimit);
+    await secondKey.dispatchEvent(Stage3UiSuite.Event.Input);
+    secondText.value = Stage3UiSuite.Text.FactTextWeather;
+    await secondText.dispatchEvent(Stage3UiSuite.Event.Input);
+    await sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedScenes.length, Stage3UiSuite.Zero);
+
+    secondKey.value = Stage3UiSuite.Text.FactKeyWeather;
+    await secondKey.dispatchEvent(Stage3UiSuite.Event.Input);
+    secondText.value = Stage3UiSuite.Text.AstralChar.repeat(Stage3UiSuite.Counts.FactTextOverLimit);
+    await secondText.dispatchEvent(Stage3UiSuite.Event.Input);
+    await sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedScenes.length, Stage3UiSuite.Zero);
+
+    secondText.value = Stage3UiSuite.Text.FactTextWeather;
+    await secondText.dispatchEvent(Stage3UiSuite.Event.Input);
+
+    await drawerElement.querySelector(Stage3UiSuite.Selector.SceneFactAdd).dispatchEvent(Stage3UiSuite.Event.Click);
+    const dupKey = drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactKeyPrefix}${Stage3UiSuite.Two}`);
+    const dupText = drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactTextPrefix}${Stage3UiSuite.Two}`);
+    dupKey.value = Stage3UiSuite.Text.FactKeyDuplicateUpper;
+    await dupKey.dispatchEvent(Stage3UiSuite.Event.Input);
+    dupText.value = Stage3UiSuite.Text.FactTextLighting;
+    await dupText.dispatchEvent(Stage3UiSuite.Event.Input);
+    await sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(savedScenes.length, Stage3UiSuite.Zero);
+
+    await drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactRemovePrefix}${Stage3UiSuite.Two}`).dispatchEvent(Stage3UiSuite.Event.Click);
+    assert.equal(drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactKeyPrefix}${Stage3UiSuite.Two}`), null);
+
+    drawerElement.querySelector(Stage3UiSuite.Selector.SceneBusy).value = Stage3UiSuite.Empty;
+    await drawerElement.querySelector(Stage3UiSuite.Selector.SceneBusy).dispatchEvent(Stage3UiSuite.Event.Change);
+    drawerElement.querySelector(Stage3UiSuite.Selector.SceneSetting).value = Stage3UiSuite.Text.SettingOutdoors;
+    await drawerElement.querySelector(Stage3UiSuite.Selector.SceneSetting).dispatchEvent(Stage3UiSuite.Event.Change);
+
+    saveGate = createDeferred();
+    const pendingSceneSave = sceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+    assert.equal(drawerElement.querySelector(Stage3UiSuite.Selector.SceneBusy).disabled, true);
+    assert.equal(drawerElement.querySelector(Stage3UiSuite.Selector.SceneFactAdd).disabled, true);
+    saveGate.resolve();
+    await pendingSceneSave;
+    saveGate = null;
+
+    assert.equal(savedScenes.length, Stage3UiSuite.One);
+    assert.deepEqual(savedScenes[Stage3UiSuite.Zero], {
+      location: SoloUiSuite.Sample.Location,
+      day: Stage3UiSuite.One,
+      timeLabel: TimeOfDay.label(TimeOfDay.Morning),
+      sceneType: SoloUiSuite.Sample.SceneTypePublic,
+      busyLevel: null,
+      setting: Stage3UiSuite.Text.SettingOutdoors,
+      dayOfWeek: null,
+      facts: [
+        { key: Stage3UiSuite.Text.FactKeyLighting, text: Stage3UiSuite.Text.FactTextLighting },
+        { key: Stage3UiSuite.Text.FactKeyWeatherLower, text: Stage3UiSuite.Text.FactTextWeatherTrimmed },
+      ],
+    });
+    assert.equal(originalFacts.length, Stage3UiSuite.One);
+
+    for (let factIdx = Stage3UiSuite.Two; factIdx < Stage3UiSuite.Counts.MaxFacts; factIdx += Stage3UiSuite.One) {
+      await drawerElement.querySelector(Stage3UiSuite.Selector.SceneFactAdd).dispatchEvent(Stage3UiSuite.Event.Click);
+      const addedKey = drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactKeyPrefix}${factIdx}`);
+      const addedText = drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactTextPrefix}${factIdx}`);
+      addedKey.value = `${Stage3UiSuite.Text.FactPrefix}${factIdx}`;
+      await addedKey.dispatchEvent(Stage3UiSuite.Event.Input);
+      addedText.value = `${Stage3UiSuite.Text.FactTextPrefix}${factIdx}`;
+      await addedText.dispatchEvent(Stage3UiSuite.Event.Input);
+    }
+    assert.equal(drawerElement.querySelector(Stage3UiSuite.Selector.SceneFactAdd).disabled, true);
+
+    const patchBodies = [];
+    const campaignWithSlot = {
+      ...BrowserCampaign,
+      sceneState: {
+        ...BrowserCampaign.sceneState,
+        timeLabel: TimeOfDay.label(TimeOfDay.Morning),
+        slotMinutes: Stage3UiSuite.Counts.SlotMinutesMorning,
+      },
+    };
+    const harness = createBrowserHarness({
+      campaigns: [campaignWithSlot],
+      campaignPatchHandler: async (request) => {
+        patchBodies.push(request.body);
+        return {
+          status: Stage3UiSuite.StatusOk,
+          body: {
+            ...campaignWithSlot,
+            sceneState: {
+              ...campaignWithSlot.sceneState,
+              ...request.body.sceneState,
+              slotMinutes: Stage3UiSuite.Zero,
+            },
+          },
+        };
+      },
+    });
+    await harness.app.init();
+    const appDrawer = harness.shell.querySelector(Stage3UiSuite.Selector.Drawer);
+    await harness.shell.querySelector(Stage3UiSuite.Selector.InspectorToggle).dispatchEvent(Stage3UiSuite.Event.Click);
+    await findButton(appDrawer, Stage3UiSuite.Text.SceneTab).dispatchEvent(Stage3UiSuite.Event.Click);
+
+    const appTimeSelect = appDrawer.querySelector(Stage3UiSuite.Selector.SceneTime);
+    appTimeSelect.value = TimeOfDay.label(TimeOfDay.Dawn);
+    await appTimeSelect.dispatchEvent(Stage3UiSuite.Event.Change);
+    const appSceneForm = appDrawer
+      .querySelectorAll(Stage3UiSuite.Selector.Form)
+      .find((form) => form.querySelector(Stage3UiSuite.Selector.SceneTime) !== null);
+    await appSceneForm.dispatchEvent(Stage3UiSuite.Event.Submit);
+
+    assert.equal(patchBodies.length, Stage3UiSuite.One);
+    assert.equal(patchBodies[Stage3UiSuite.Zero].sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Dawn));
+    assert.equal(Object.hasOwn(patchBodies[Stage3UiSuite.Zero].sceneState, Stage3UiSuite.Text.SlotMinutesKey), false);
   });
 });

@@ -227,6 +227,84 @@ export class InspectorDrawer {
     ChangeEvent: 'change',
     FieldLabel: 'Time label',
   });
+  static #SceneFields = Object.freeze({
+    DefaultDay: '1',
+    PublicType: 'public',
+    PrivateType: 'private',
+    BusySelectId: 'scene-busy-select',
+    SettingSelectId: 'scene-setting-select',
+    DayOfWeekInputId: 'scene-day-of-week-input',
+    FactKeyPrefix: 'scene-fact-key-',
+    FactTextPrefix: 'scene-fact-text-',
+    FactRemovePrefix: 'scene-fact-remove-',
+    FactAddButtonId: 'scene-fact-add-btn',
+    BusyLabel: 'Busy level',
+    SettingLabel: 'Setting',
+    DayOfWeekLabel: 'Day of week',
+    DayOfWeekPlaceholder: 'Optional (e.g. Tuesday)',
+    FactsHeading: 'Scene facts',
+    AddFactLabel: 'Add fact',
+    FactKeyPlaceholder: 'Fact key',
+    FactTextPlaceholder: 'Fact text',
+    FactKeyAriaLabel: 'Scene fact key',
+    FactTextAriaLabel: 'Scene fact text',
+    RemoveLabel: 'Remove',
+    MaxDayOfWeekLength: 32,
+    MaxSceneFacts: 20,
+    MaxFactKeyLength: 40,
+    MaxFactTextLength: 200,
+    RemoveCount: 1,
+    ControlClass: 'field-control',
+    GridTwoClass: 'form-grid-two',
+    GroupClass: 'field-group',
+    HeaderClass: 'section-header',
+    LabelClass: 'field-label',
+    FactsListClass: 'scene-fact-list',
+    FactRowClass: 'scene-fact-row',
+    FactKeyClass: 'field-control scene-fact-key',
+    FactTextClass: 'field-control scene-fact-text',
+    DivTag: 'div',
+    SpanTag: 'span',
+    InputTag: 'input',
+    SelectTag: 'select',
+    OptionTag: 'option',
+    TextType: 'text',
+    InputEvent: 'input',
+    ChangeEvent: 'change',
+    GhostVariant: 'ghost',
+    SecondaryVariant: 'secondary',
+    FactKeyForbiddenPattern: /[\p{Cc}<>:]/u,
+    TextForbiddenPattern: /[\p{Cc}<>]/u,
+    FactKeyForbiddenError: 'Scene fact keys must not contain <, >, :, or control characters.',
+    FactKeyEmptyError: 'Every scene fact must have a non-empty key.',
+    FactKeyTooLongError: 'Scene fact keys must be 40 characters or fewer.',
+    FactKeyDuplicateError: 'Duplicate scene fact key: ',
+    FactTextForbiddenError: 'Scene fact text must not contain <, >, or control characters.',
+    FactTextEmptyError: 'Every scene fact must have non-empty text.',
+    FactTextTooLongError: 'Scene fact text must be 200 characters or fewer.',
+    TooManyFactsError: 'A scene can have at most 20 facts.',
+    DayOfWeekForbiddenError: 'Day of week must not contain <, >, or control characters.',
+    DayOfWeekTooLongError: 'Day of week must be 32 characters or fewer.',
+    MalformedTextError: 'Scene fields must contain valid well-formed text.',
+  });
+  static #BusyLevelOptions = Object.freeze([
+    Object.freeze({ value: '', label: '(Unset)' }),
+    Object.freeze({ value: 'empty', label: 'Empty' }),
+    Object.freeze({ value: 'sparse', label: 'Sparse' }),
+    Object.freeze({ value: 'busy', label: 'Busy' }),
+    Object.freeze({ value: 'packed', label: 'Packed' }),
+  ]);
+  static #SceneSettingOptions = Object.freeze([
+    Object.freeze({ value: '', label: '(Unset)' }),
+    Object.freeze({ value: 'indoors', label: 'Indoors' }),
+    Object.freeze({ value: 'outdoors', label: 'Outdoors' }),
+  ]);
+  static #SceneBusyValueSet = Object.freeze(
+    new Set(InspectorDrawer.#BusyLevelOptions.filter((optionDef) => optionDef.value !== '').map((optionDef) => optionDef.value)),
+  );
+  static #SceneSettingValueSet = Object.freeze(
+    new Set(InspectorDrawer.#SceneSettingOptions.filter((optionDef) => optionDef.value !== '').map((optionDef) => optionDef.value)),
+  );
   static #MaxRepliesInputId = 'settings-max-replies';
   static #ReplyReserveInputId = 'settings-reply-reserve';
   static #SceneStyleTextareaIdPrefix = 'settings-scene-style-';
@@ -381,9 +459,13 @@ export class InspectorDrawer {
 
   #sceneDraft = {
     location: '',
-    day: '1',
+    day: InspectorDrawer.#SceneFields.DefaultDay,
     timeLabel: TimeOfDayOptions.Default,
-    sceneType: 'public',
+    sceneType: InspectorDrawer.#SceneFields.PublicType,
+    busyLevel: InspectorDrawer.#EmptyText,
+    setting: InspectorDrawer.#EmptyText,
+    dayOfWeek: InspectorDrawer.#EmptyText,
+    facts: [],
   };
   #walkOnDraft = '';
   #sceneSaving = false;
@@ -673,11 +755,27 @@ export class InspectorDrawer {
     }
     if (resetDraft || previousId !== nextId) {
       const scene = campaign?.sceneState ?? null;
+      const validBusy = InspectorDrawer.#SceneBusyValueSet.has(scene?.busyLevel)
+        ? scene.busyLevel
+        : InspectorDrawer.#EmptyText;
+      const validSetting = InspectorDrawer.#SceneSettingValueSet.has(scene?.setting)
+        ? scene.setting
+        : InspectorDrawer.#EmptyText;
+      const rawFacts = Array.isArray(scene?.facts) ? scene.facts : [];
       this.#sceneDraft = {
-        location: typeof scene?.location === 'string' ? scene.location : '',
-        day: Number.isInteger(scene?.day) ? String(scene.day) : '1',
+        location: typeof scene?.location === 'string' ? scene.location : InspectorDrawer.#EmptyText,
+        day: Number.isInteger(scene?.day) ? String(scene.day) : InspectorDrawer.#SceneFields.DefaultDay,
         timeLabel: TimeOfDayOptions.labelOrDefault(scene?.timeLabel),
-        sceneType: scene?.sceneType === 'private' ? 'private' : 'public',
+        sceneType: scene?.sceneType === InspectorDrawer.#SceneFields.PrivateType
+          ? InspectorDrawer.#SceneFields.PrivateType
+          : InspectorDrawer.#SceneFields.PublicType,
+        busyLevel: validBusy,
+        setting: validSetting,
+        dayOfWeek: typeof scene?.dayOfWeek === 'string' ? scene.dayOfWeek : InspectorDrawer.#EmptyText,
+        facts: rawFacts.map((factEntry) => ({
+          key: typeof factEntry?.key === 'string' ? factEntry.key : InspectorDrawer.#EmptyText,
+          text: typeof factEntry?.text === 'string' ? factEntry.text : InspectorDrawer.#EmptyText,
+        })),
       };
       this.#sceneError = InspectorDrawer.#EmptyText;
       if (campaign !== null) {
@@ -1297,6 +1395,138 @@ export class InspectorDrawer {
         typeGroup.append(typeLabel, typePills);
         sceneSection.append(typeGroup);
 
+        const environmentRow = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+        environmentRow.className = InspectorDrawer.#SceneFields.GridTwo;
+        const envSelectSpecs = [
+          {
+            id: InspectorDrawer.#SceneFields.BusySelectId,
+            label: InspectorDrawer.#SceneFields.BusyLabel,
+            options: InspectorDrawer.#BusyLevelOptions,
+            value: this.#sceneDraft.busyLevel,
+            onChange: (nextVal) => {
+              this.#sceneDraft.busyLevel = nextVal;
+            },
+          },
+          {
+            id: InspectorDrawer.#SceneFields.SettingSelectId,
+            label: InspectorDrawer.#SceneFields.SettingLabel,
+            options: InspectorDrawer.#SceneSettingOptions,
+            value: this.#sceneDraft.setting,
+            onChange: (nextVal) => {
+              this.#sceneDraft.setting = nextVal;
+            },
+          },
+        ];
+        for (const selectSpec of envSelectSpecs) {
+          const selectEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SelectTag);
+          selectEl.id = selectSpec.id;
+          selectEl.className = InspectorDrawer.#SceneFields.ControlClass;
+          selectEl.disabled = this.#sceneSaving;
+          for (const optionDef of selectSpec.options) {
+            const optionEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.OptionTag);
+            optionEl.value = optionDef.value;
+            optionEl.textContent = optionDef.label;
+            selectEl.append(optionEl);
+          }
+          selectEl.value = selectSpec.value;
+          selectEl.addEventListener(InspectorDrawer.#SceneFields.ChangeEvent, () => {
+            selectSpec.onChange(selectEl.value);
+          });
+          environmentRow.append(this.#buildField(selectSpec.label, selectEl));
+        }
+        sceneSection.append(environmentRow);
+
+        const dayOfWeekInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
+        dayOfWeekInput.id = InspectorDrawer.#SceneFields.DayOfWeekInputId;
+        dayOfWeekInput.type = InspectorDrawer.#SceneFields.TextType;
+        dayOfWeekInput.className = InspectorDrawer.#SceneFields.ControlClass;
+        dayOfWeekInput.maxLength = InspectorDrawer.#SceneFields.MaxDayOfWeekLength;
+        dayOfWeekInput.placeholder = InspectorDrawer.#SceneFields.DayOfWeekPlaceholder;
+        dayOfWeekInput.value = this.#sceneDraft.dayOfWeek;
+        dayOfWeekInput.disabled = this.#sceneSaving;
+        dayOfWeekInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
+          this.#sceneDraft.dayOfWeek = dayOfWeekInput.value;
+        });
+        sceneSection.append(this.#buildField(InspectorDrawer.#SceneFields.DayOfWeekLabel, dayOfWeekInput));
+
+        const factsGroup = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+        factsGroup.className = InspectorDrawer.#SceneFields.GroupClass;
+        const factsHeader = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+        factsHeader.className = InspectorDrawer.#SceneFields.HeaderClass;
+        const factsLabel = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+        factsLabel.className = InspectorDrawer.#SceneFields.LabelClass;
+        factsLabel.textContent = InspectorDrawer.#SceneFields.FactsHeading;
+        const addFactButton = this.#buildButton(InspectorDrawer.#SceneFields.AddFactLabel, {
+          id: InspectorDrawer.#SceneFields.FactAddButtonId,
+          variant: InspectorDrawer.#SceneFields.SecondaryVariant,
+          compact: true,
+          disabled: this.#sceneSaving || this.#sceneDraft.facts.length >= InspectorDrawer.#SceneFields.MaxSceneFacts,
+          onClick: () => {
+            if (this.#sceneDraft.facts.length >= InspectorDrawer.#SceneFields.MaxSceneFacts) {
+              return;
+            }
+            const nextIndex = this.#sceneDraft.facts.length;
+            this.#sceneDraft.facts.push({
+              key: InspectorDrawer.#EmptyText,
+              text: InspectorDrawer.#EmptyText,
+            });
+            this.#renderKeepingFocus(`${InspectorDrawer.#SceneFields.FactKeyPrefix}${nextIndex}`);
+          },
+        });
+        factsHeader.append(factsLabel, addFactButton);
+        factsGroup.append(factsHeader);
+
+        if (this.#sceneDraft.facts.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          const factsList = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          factsList.className = InspectorDrawer.#SceneFields.FactsListClass;
+          for (let factIndex = 0; factIndex < this.#sceneDraft.facts.length; factIndex += 1) {
+            const factRow = this.#sceneDraft.facts[factIndex];
+            const rowEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            rowEl.className = InspectorDrawer.#SceneFields.FactRowClass;
+
+            const keyInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
+            keyInput.id = `${InspectorDrawer.#SceneFields.FactKeyPrefix}${factIndex}`;
+            keyInput.type = InspectorDrawer.#SceneFields.TextType;
+            keyInput.className = InspectorDrawer.#SceneFields.FactKeyClass;
+            keyInput.maxLength = InspectorDrawer.#SceneFields.MaxFactKeyLength;
+            keyInput.placeholder = InspectorDrawer.#SceneFields.FactKeyPlaceholder;
+            keyInput.setAttribute(InspectorDrawer.#SettingsText.AriaLabelAttr, InspectorDrawer.#SceneFields.FactKeyAriaLabel);
+            keyInput.value = factRow.key;
+            keyInput.disabled = this.#sceneSaving;
+            keyInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
+              factRow.key = keyInput.value;
+            });
+
+            const textInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
+            textInput.id = `${InspectorDrawer.#SceneFields.FactTextPrefix}${factIndex}`;
+            textInput.type = InspectorDrawer.#SceneFields.TextType;
+            textInput.className = InspectorDrawer.#SceneFields.FactTextClass;
+            textInput.maxLength = InspectorDrawer.#SceneFields.MaxFactTextLength;
+            textInput.placeholder = InspectorDrawer.#SceneFields.FactTextPlaceholder;
+            textInput.setAttribute(InspectorDrawer.#SettingsText.AriaLabelAttr, InspectorDrawer.#SceneFields.FactTextAriaLabel);
+            textInput.value = factRow.text;
+            textInput.disabled = this.#sceneSaving;
+            textInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
+              factRow.text = textInput.value;
+            });
+
+            const removeFactBtn = this.#buildButton(InspectorDrawer.#SceneFields.RemoveLabel, {
+              id: `${InspectorDrawer.#SceneFields.FactRemovePrefix}${factIndex}`,
+              variant: InspectorDrawer.#SceneFields.GhostVariant,
+              compact: true,
+              disabled: this.#sceneSaving,
+              onClick: () => {
+                this.#sceneDraft.facts.splice(factIndex, InspectorDrawer.#SceneFields.RemoveCount);
+                this.#renderKeepingFocus(InspectorDrawer.#SceneFields.FactAddButtonId);
+              },
+            });
+            rowEl.append(keyInput, textInput, removeFactBtn);
+            factsList.append(rowEl);
+          }
+          factsGroup.append(factsList);
+        }
+        sceneSection.append(factsGroup);
+
         const saveSceneRow = this.#documentRef.createElement('div');
         saveSceneRow.className = 'action-row-end';
         saveSceneRow.append(
@@ -1320,6 +1550,87 @@ export class InspectorDrawer {
             this.render();
             return;
           }
+          if (!this.#sceneDraft.dayOfWeek.isWellFormed()) {
+            this.#sceneError = InspectorDrawer.#SceneFields.MalformedTextError;
+            this.render();
+            return;
+          }
+          if (InspectorDrawer.#SceneFields.TextForbiddenPattern.test(this.#sceneDraft.dayOfWeek)) {
+            this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekForbiddenError;
+            this.render();
+            return;
+          }
+          const trimmedDayOfWeek = this.#sceneDraft.dayOfWeek.trim();
+          if (Array.from(trimmedDayOfWeek).length > InspectorDrawer.#SceneFields.MaxDayOfWeekLength) {
+            this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekTooLongError;
+            this.render();
+            return;
+          }
+          const dayOfWeek = trimmedDayOfWeek.length > InspectorDrawer.#SettingsNumbers.Zero
+            ? trimmedDayOfWeek
+            : null;
+          const busyLevel = InspectorDrawer.#SceneBusyValueSet.has(this.#sceneDraft.busyLevel)
+            ? this.#sceneDraft.busyLevel
+            : null;
+          const setting = InspectorDrawer.#SceneSettingValueSet.has(this.#sceneDraft.setting)
+            ? this.#sceneDraft.setting
+            : null;
+          if (this.#sceneDraft.facts.length > InspectorDrawer.#SceneFields.MaxSceneFacts) {
+            this.#sceneError = InspectorDrawer.#SceneFields.TooManyFactsError;
+            this.render();
+            return;
+          }
+          const seenFactKeys = new Set();
+          const facts = [];
+          for (const factRow of this.#sceneDraft.facts) {
+            if (!factRow.key.isWellFormed() || !factRow.text.isWellFormed()) {
+              this.#sceneError = InspectorDrawer.#SceneFields.MalformedTextError;
+              this.render();
+              return;
+            }
+            if (InspectorDrawer.#SceneFields.FactKeyForbiddenPattern.test(factRow.key)) {
+              this.#sceneError = InspectorDrawer.#SceneFields.FactKeyForbiddenError;
+              this.render();
+              return;
+            }
+            const normalizedKey = factRow.key.trim().toLowerCase();
+            const keyLen = Array.from(normalizedKey).length;
+            if (keyLen === InspectorDrawer.#SettingsNumbers.Zero) {
+              this.#sceneError = InspectorDrawer.#SceneFields.FactKeyEmptyError;
+              this.render();
+              return;
+            }
+            if (keyLen > InspectorDrawer.#SceneFields.MaxFactKeyLength) {
+              this.#sceneError = InspectorDrawer.#SceneFields.FactKeyTooLongError;
+              this.render();
+              return;
+            }
+            if (seenFactKeys.has(normalizedKey)) {
+              this.#sceneError = `${InspectorDrawer.#SceneFields.FactKeyDuplicateError}${normalizedKey}`;
+              this.render();
+              return;
+            }
+            seenFactKeys.add(normalizedKey);
+            if (InspectorDrawer.#SceneFields.TextForbiddenPattern.test(factRow.text)) {
+              this.#sceneError = InspectorDrawer.#SceneFields.FactTextForbiddenError;
+              this.render();
+              return;
+            }
+            const normalizedText = factRow.text.trim();
+            const textLen = Array.from(normalizedText).length;
+            if (textLen === InspectorDrawer.#SettingsNumbers.Zero) {
+              this.#sceneError = InspectorDrawer.#SceneFields.FactTextEmptyError;
+              this.render();
+              return;
+            }
+            if (textLen > InspectorDrawer.#SceneFields.MaxFactTextLength) {
+              this.#sceneError = InspectorDrawer.#SceneFields.FactTextTooLongError;
+              this.render();
+              return;
+            }
+            facts.push({ key: normalizedKey, text: normalizedText });
+          }
+
           this.#sceneSaving = true;
           this.#sceneError = '';
           this.render();
@@ -1329,6 +1640,10 @@ export class InspectorDrawer {
               day: dayNumber,
               timeLabel: this.#sceneDraft.timeLabel,
               sceneType: this.#sceneDraft.sceneType,
+              busyLevel,
+              setting,
+              dayOfWeek,
+              facts,
             });
           } catch (saveError) {
             this.#sceneError = ErrorText.of(saveError);

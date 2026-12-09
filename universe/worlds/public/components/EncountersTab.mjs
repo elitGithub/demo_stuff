@@ -1,3 +1,4 @@
+import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 
 export class EncountersTab {
@@ -15,6 +16,7 @@ export class EncountersTab {
   static #DefaultPublicOdds = 8;
   static #DefaultPrivateOdds = 30;
   static #MinOdds = 0;
+  static #MaxTableOdds = 10000;
   static #DecimalRadix = 10;
   static #DefaultWeight = 10;
   static #MaxRegionNotesLength = 1000;
@@ -43,6 +45,49 @@ export class EncountersTab {
     Object.freeze({ key: 'stances', label: 'Stances', addLabel: 'Add stance' }),
   ]);
 
+  static #BusyLevels = Object.freeze([
+    Object.freeze({ key: 'empty', label: 'Empty' }),
+    Object.freeze({ key: 'sparse', label: 'Sparse' }),
+    Object.freeze({ key: 'busy', label: 'Busy' }),
+    Object.freeze({ key: 'packed', label: 'Packed' }),
+  ]);
+
+  static #SettingKey = Object.freeze({
+    Indoors: 'indoors',
+    Outdoors: 'outdoors',
+  });
+
+  static #DaylightKey = Object.freeze({
+    Day: 'day',
+    Night: 'night',
+  });
+
+  static #TableCells = Object.freeze([
+    Object.freeze({ settingKey: EncountersTab.#SettingKey.Indoors, daylightKey: EncountersTab.#DaylightKey.Day, label: 'Indoors day' }),
+    Object.freeze({ settingKey: EncountersTab.#SettingKey.Indoors, daylightKey: EncountersTab.#DaylightKey.Night, label: 'Indoors night' }),
+    Object.freeze({ settingKey: EncountersTab.#SettingKey.Outdoors, daylightKey: EncountersTab.#DaylightKey.Day, label: 'Outdoors day' }),
+    Object.freeze({ settingKey: EncountersTab.#SettingKey.Outdoors, daylightKey: EncountersTab.#DaylightKey.Night, label: 'Outdoors night' }),
+  ]);
+
+  static #DefaultEncounterTable = Object.freeze({
+    empty: Object.freeze({
+      indoors: Object.freeze({ day: 30, night: 40 }),
+      outdoors: Object.freeze({ day: 20, night: 30 }),
+    }),
+    sparse: Object.freeze({
+      indoors: Object.freeze({ day: 15, night: 20 }),
+      outdoors: Object.freeze({ day: 12, night: 15 }),
+    }),
+    busy: Object.freeze({
+      indoors: Object.freeze({ day: 8, night: 12 }),
+      outdoors: Object.freeze({ day: 6, night: 10 }),
+    }),
+    packed: Object.freeze({
+      indoors: Object.freeze({ day: 5, night: 6 }),
+      outdoors: Object.freeze({ day: 4, night: 5 }),
+    }),
+  });
+
   static #EmptyPage = Object.freeze({
     items: Object.freeze([]),
     total: 0,
@@ -68,7 +113,11 @@ export class EncountersTab {
     ForcedClear: 'encounters-forced-clear',
     PublicOddsInput: 'encounters-public-odds',
     PrivateOddsInput: 'encounters-private-odds',
-    TimeRollOddsInput: 'encounters-time-roll-odds',
+    AutoAdvanceClockInput: 'encounters-auto-advance-clock',
+    TableSection: 'encounters-table-section',
+    TableSectionKey: 'encounter-table',
+    TableCellPrefix: 'encounters-table-',
+    TableReset: 'encounters-table-reset',
     GroupMinInput: 'encounters-group-min',
     GroupMaxInput: 'encounters-group-max',
     RegionNotesInput: 'encounters-region-notes',
@@ -114,6 +163,7 @@ export class EncountersTab {
     FieldGroup: 'field-group',
     FieldLabel: 'field-label',
     FieldControl: 'field-control',
+    CheckboxRow: 'checkbox-row',
     GridTwo: 'form-grid-two',
     PresetRow: 'preset-chip-row',
     PresetChip: 'preset-chip',
@@ -202,7 +252,10 @@ export class EncountersTab {
     Clear: 'Clear',
     PublicOddsLabel: 'Public odds (1 in N, 0 = off)',
     PrivateOddsLabel: 'Private odds (1 in N, 0 = off)',
-    TimeRollOddsLabel: 'Time roll (1/N, 0=off)',
+    AutoAdvanceClockLabel: 'Auto-advance clock',
+    TableSectionTitle: 'Encounter odds table (16 cells)',
+    TableHint: '0 = never (1 in N chance when busy level & setting are set)',
+    ResetTableToDefaults: 'Reset table to defaults',
     GroupMinLabel: 'Group size min',
     GroupMaxLabel: 'Group size max',
     RowLabelPlaceholder: 'Label',
@@ -254,7 +307,7 @@ export class EncountersTab {
     RequestRender: 'requestRender must be a function.',
     PublicOddsInvalid: 'Public encounter odds must be a non-negative integer.',
     PrivateOddsInvalid: 'Private encounter odds must be a non-negative integer.',
-    TimeRollOddsInvalid: 'Time roll odds must be a non-negative integer.',
+    EncounterTableInvalid: `Encounter odds table cells must be integers from ${EncountersTab.#MinOdds} to ${EncountersTab.#MaxTableOdds}.`,
     GroupMinInvalid: `Group size min must be an integer from ${EncountersTab.#MinGroupSize} to ${EncountersTab.#MaxGroupSize}.`,
     GroupMaxInvalid: `Group size max must be an integer from group size min to ${EncountersTab.#MaxGroupSize}.`,
     ForcedRelationLength: `Forced encounter relation must be at most ${EncountersTab.#MaxForcedRelationLength} characters.`,
@@ -280,9 +333,20 @@ export class EncountersTab {
 
   static #Event = Object.freeze({
     Input: 'input',
+    Change: 'change',
     Submit: 'submit',
     Click: 'click',
     Toggle: 'toggle',
+  });
+
+  static #DomTag = Object.freeze({
+    Div: 'div',
+    Label: 'label',
+    Input: 'input',
+    Span: 'span',
+    Paragraph: 'p',
+    Checkbox: 'checkbox',
+    Hyphen: '-',
   });
 
   static #FieldKey = Object.freeze({
@@ -341,6 +405,7 @@ export class EncountersTab {
   #requestRender;
   #campaign = null;
   #campaignVersion = 0;
+  #openKeys = new Set();
   #configDraft = EncountersTab.#draftFromCampaign(null);
   #configSaving = false;
   #configError = EncountersTab.#Empty;
@@ -382,21 +447,91 @@ export class EncountersTab {
   }
 
   /**
+   * @param {object | null} [rawTable]
+   * @returns {Record<string, Record<string, Record<string, string>>>}
+   */
+  static #tableDraftFromSource(rawTable = null) {
+    const result = {};
+    for (const busyDef of EncountersTab.#BusyLevels) {
+      result[busyDef.key] = {
+        [EncountersTab.#SettingKey.Indoors]: {},
+        [EncountersTab.#SettingKey.Outdoors]: {},
+      };
+      for (const cellDef of EncountersTab.#TableCells) {
+        const rawCell = rawTable?.[busyDef.key]?.[cellDef.settingKey]?.[cellDef.daylightKey];
+        const fallbackValue = EncountersTab.#DefaultEncounterTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey];
+        let textValue = String(fallbackValue);
+        if (typeof rawCell === 'string') {
+          textValue = rawCell;
+        } else if (typeof rawCell === 'number' && Number.isInteger(rawCell)) {
+          textValue = String(rawCell);
+        }
+        result[busyDef.key][cellDef.settingKey][cellDef.daylightKey] = textValue;
+      }
+    }
+    return result;
+  }
+
+  /**
+   * @param {object | null} rawTable
+   * @returns {{ok: boolean, table?: Record<string, Record<string, Record<string, number>>>}}
+   */
+  static #parseEncounterTable(rawTable) {
+    if (rawTable === null || typeof rawTable !== 'object' || Array.isArray(rawTable)) {
+      return { ok: false };
+    }
+    const parsedTable = {};
+    for (const busyDef of EncountersTab.#BusyLevels) {
+      const busySource = rawTable[busyDef.key];
+      if (busySource === null || typeof busySource !== 'object' || Array.isArray(busySource)) {
+        return { ok: false };
+      }
+      parsedTable[busyDef.key] = {
+        [EncountersTab.#SettingKey.Indoors]: {},
+        [EncountersTab.#SettingKey.Outdoors]: {},
+      };
+      for (const cellDef of EncountersTab.#TableCells) {
+        const rawCell = busySource[cellDef.settingKey]?.[cellDef.daylightKey];
+        let parsedCell = null;
+        if (typeof rawCell === 'number') {
+          parsedCell = rawCell;
+        } else if (typeof rawCell === 'string') {
+          const trimmedCell = rawCell.trim();
+          if (EncountersTab.#DigitsPattern.test(trimmedCell)) {
+            parsedCell = Number.parseInt(trimmedCell, EncountersTab.#DecimalRadix);
+          }
+        }
+        if (
+          parsedCell === null ||
+          !Number.isInteger(parsedCell) ||
+          parsedCell < EncountersTab.#MinOdds ||
+          parsedCell > EncountersTab.#MaxTableOdds
+        ) {
+          return { ok: false };
+        }
+        parsedTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey] = parsedCell;
+      }
+    }
+    return { ok: true, table: parsedTable };
+  }
+
+  /**
    * @param {object | null} config
    * @param {string} publicOdds
    * @param {string} privateOdds
-   * @param {string} timeRollOdds
-   * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, timeRollOdds: string, groupSizeMin: string, groupSizeMax: string, regionNotes: string, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
+   * @param {boolean} autoAdvanceClock
+   * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, autoAdvanceClock: boolean, groupSizeMin: string, groupSizeMax: string, regionNotes: string, encounterTable: Record<string, Record<string, Record<string, string>>>, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
    */
-  static #draftFromConfig(config, publicOdds, privateOdds, timeRollOdds) {
+  static #draftFromConfig(config, publicOdds, privateOdds, autoAdvanceClock) {
     const draft = {
       forcedRelation: typeof config?.forcedRelation === 'string' ? config.forcedRelation : EncountersTab.#Empty,
       publicOdds,
       privateOdds,
-      timeRollOdds,
+      autoAdvanceClock,
       groupSizeMin: String(config?.groupSizeMin ?? EncountersTab.#DefaultGroupSizeMin),
       groupSizeMax: String(config?.groupSizeMax ?? EncountersTab.#DefaultGroupSizeMax),
       regionNotes: typeof config?.regionNotes === 'string' ? config.regionNotes : EncountersTab.#Empty,
+      encounterTable: EncountersTab.#tableDraftFromSource(config?.encounterTable ?? null),
       species: [],
       genders: [],
       ageBrackets: [],
@@ -414,14 +549,19 @@ export class EncountersTab {
 
   /**
    * @param {object | null} campaign
-   * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, timeRollOdds: string, groupSizeMin: string, groupSizeMax: string, regionNotes: string, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
+   * @returns {{forcedRelation: string, publicOdds: string, privateOdds: string, autoAdvanceClock: boolean, groupSizeMin: string, groupSizeMax: string, regionNotes: string, encounterTable: Record<string, Record<string, Record<string, string>>>, species: Array<{label: string, weight: string}>, genders: Array<{label: string, weight: string}>, ageBrackets: Array<{label: string, weight: string}>, stances: Array<{label: string, weight: string}>}}
    */
   static #draftFromCampaign(campaign) {
+    const autoAdvanceClock = campaign === null
+      ? true
+      : (typeof campaign.autoAdvanceClock === 'boolean'
+          ? campaign.autoAdvanceClock
+          : campaign.timeRollOdds !== EncountersTab.#MinOdds);
     return EncountersTab.#draftFromConfig(
       campaign?.encounterConfig ?? null,
       String(campaign?.encounterPublicOdds ?? EncountersTab.#DefaultPublicOdds),
       String(campaign?.encounterPrivateOdds ?? EncountersTab.#DefaultPrivateOdds),
-      campaign === null ? EncountersTab.#Empty : String(campaign.timeRollOdds),
+      autoAdvanceClock,
     );
   }
 
@@ -480,6 +620,7 @@ export class EncountersTab {
     this.#campaign = campaign;
     if (previousId !== nextId) {
       this.#campaignVersion += 1;
+      this.#openKeys.clear();
       this.#configSaving = false;
       this.#configError = EncountersTab.#Empty;
       this.#configSuccess = EncountersTab.#Empty;
@@ -761,9 +902,19 @@ export class EncountersTab {
                 this.#configDraft.privateOdds,
                 this.#campaign?.encounterPrivateOdds ?? EncountersTab.#DefaultPrivateOdds,
               );
-              const timeRollOdds = this.#parseValidOdds(this.#configDraft.timeRollOdds, this.#campaign.timeRollOdds);
+              const autoAdvanceClock = this.#configDraft.autoAdvanceClock;
+              const derivedTableCheck = EncountersTab.#parseEncounterTable(this.#derivedPreview.encounterTable);
+              const draftTableCheck = EncountersTab.#parseEncounterTable(this.#configDraft.encounterTable);
+              const preservedTable = derivedTableCheck.ok
+                ? derivedTableCheck.table
+                : (draftTableCheck.ok
+                    ? draftTableCheck.table
+                    : EncountersTab.#parseEncounterTable(EncountersTab.#DefaultEncounterTable).table);
 
-              const appliedConfig = this.#derivedPreview;
+              const appliedConfig = {
+                ...this.#derivedPreview,
+                encounterTable: preservedTable,
+              };
               const version = this.#campaignVersion;
               this.#deriveApplying = true;
               this.#deriveError = EncountersTab.#Empty;
@@ -772,7 +923,7 @@ export class EncountersTab {
                 await this.#callbacks[EncountersTab.#Callback.SaveConfig]({
                   encounterPublicOdds: publicOdds,
                   encounterPrivateOdds: privateOdds,
-                  timeRollOdds,
+                  autoAdvanceClock,
                   encounterConfig: appliedConfig,
                 });
                 if (version !== this.#campaignVersion) {
@@ -782,7 +933,7 @@ export class EncountersTab {
                   appliedConfig,
                   String(publicOdds),
                   String(privateOdds),
-                  String(timeRollOdds),
+                  autoAdvanceClock,
                 );
                 this.#derivedPreview = null;
                 this.#deriveOpen = false;
@@ -870,7 +1021,7 @@ export class EncountersTab {
         this.#buildNumberInput({
           id: EncountersTab.#Ids.PublicOddsInput,
           value: this.#configDraft.publicOdds,
-          min: 0,
+          min: EncountersTab.#MinOdds,
           disabled: this.#configSaving,
           onInput: (nextValue) => {
             this.#configDraft.publicOdds = nextValue;
@@ -883,23 +1034,10 @@ export class EncountersTab {
         this.#buildNumberInput({
           id: EncountersTab.#Ids.PrivateOddsInput,
           value: this.#configDraft.privateOdds,
-          min: 0,
-          disabled: this.#configSaving,
-          onInput: (nextValue) => {
-            this.#configDraft.privateOdds = nextValue;
-            this.#configSuccess = EncountersTab.#Empty;
-          },
-        }),
-      ),
-      this.#buildField(
-        EncountersTab.#Text.TimeRollOddsLabel,
-        this.#buildNumberInput({
-          id: EncountersTab.#Ids.TimeRollOddsInput,
-          value: this.#configDraft.timeRollOdds,
           min: EncountersTab.#MinOdds,
           disabled: this.#configSaving,
           onInput: (nextValue) => {
-            this.#configDraft.timeRollOdds = nextValue;
+            this.#configDraft.privateOdds = nextValue;
             this.#configSuccess = EncountersTab.#Empty;
           },
         }),
@@ -934,6 +1072,85 @@ export class EncountersTab {
       ),
     );
     configForm.append(oddsGrid);
+
+    const autoAdvanceRow = this.#documentRef.createElement(EncountersTab.#DomTag.Label);
+    autoAdvanceRow.className = EncountersTab.#Css.CheckboxRow;
+    const autoAdvanceBox = this.#documentRef.createElement(EncountersTab.#DomTag.Input);
+    autoAdvanceBox.id = EncountersTab.#Ids.AutoAdvanceClockInput;
+    autoAdvanceBox.type = EncountersTab.#DomTag.Checkbox;
+    autoAdvanceBox.checked = this.#configDraft.autoAdvanceClock;
+    autoAdvanceBox.disabled = this.#configSaving;
+    autoAdvanceBox.addEventListener(EncountersTab.#Event.Change, () => {
+      this.#configDraft.autoAdvanceClock = autoAdvanceBox.checked;
+      this.#configSuccess = EncountersTab.#Empty;
+    });
+    const autoAdvanceText = this.#documentRef.createElement(EncountersTab.#DomTag.Span);
+    autoAdvanceText.textContent = EncountersTab.#Text.AutoAdvanceClockLabel;
+    autoAdvanceRow.append(autoAdvanceBox, autoAdvanceText);
+    configForm.append(autoAdvanceRow);
+
+    const tableSection = CollapsibleSection.build({
+      documentRef: this.#documentRef,
+      id: EncountersTab.#Ids.TableSection,
+      key: EncountersTab.#Ids.TableSectionKey,
+      title: EncountersTab.#Text.TableSectionTitle,
+      openKeys: this.#openKeys,
+    });
+    const tableHint = this.#documentRef.createElement(EncountersTab.#DomTag.Paragraph);
+    tableHint.className = EncountersTab.#Css.Hint;
+    tableHint.textContent = EncountersTab.#Text.TableHint;
+    tableSection.content.append(tableHint);
+
+    for (const busyDef of EncountersTab.#BusyLevels) {
+      const busyGroup = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
+      busyGroup.className = EncountersTab.#Css.WeightedGroup;
+      const busyHeading = this.#documentRef.createElement(EncountersTab.#DomTag.Span);
+      busyHeading.className = EncountersTab.#Css.FieldLabel;
+      busyHeading.textContent = busyDef.label;
+      busyGroup.append(busyHeading);
+
+      const cellGrid = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
+      cellGrid.className = EncountersTab.#Css.GridTwo;
+      for (const cellDef of EncountersTab.#TableCells) {
+        cellGrid.append(
+          this.#buildField(
+            cellDef.label,
+            this.#buildNumberInput({
+              id: `${EncountersTab.#Ids.TableCellPrefix}${busyDef.key}${EncountersTab.#DomTag.Hyphen}${cellDef.settingKey}${EncountersTab.#DomTag.Hyphen}${cellDef.daylightKey}`,
+              value: this.#configDraft.encounterTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey],
+              min: EncountersTab.#MinOdds,
+              max: EncountersTab.#MaxTableOdds,
+              disabled: this.#configSaving,
+              onInput: (nextValue) => {
+                this.#configDraft.encounterTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey] = nextValue;
+                this.#configSuccess = EncountersTab.#Empty;
+              },
+            }),
+          ),
+        );
+      }
+      busyGroup.append(cellGrid);
+      tableSection.content.append(busyGroup);
+    }
+
+    const tableActions = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
+    tableActions.className = EncountersTab.#Css.Actions;
+    tableActions.append(
+      this.#buildButton(EncountersTab.#Text.ResetTableToDefaults, {
+        id: EncountersTab.#Ids.TableReset,
+        variant: EncountersTab.#Variant.Secondary,
+        compact: true,
+        disabled: this.#configSaving,
+        onClick: () => {
+          this.#configDraft.encounterTable = EncountersTab.#tableDraftFromSource(null);
+          this.#configError = EncountersTab.#Empty;
+          this.#configSuccess = EncountersTab.#Empty;
+          this.#requestRender(EncountersTab.#Ids.TableReset);
+        },
+      }),
+    );
+    tableSection.content.append(tableActions);
+    configForm.append(tableSection.details);
 
     for (const group of EncountersTab.#WeightedGroups) {
       const groupBox = this.#documentRef.createElement('div');
@@ -1105,20 +1322,16 @@ export class EncountersTab {
       }
 
       const privateOddsText = this.#configDraft.privateOdds.trim();
-      const privateOdds = Number.parseInt(privateOddsText, 10);
-      if (!EncountersTab.#DigitsPattern.test(privateOddsText) || !Number.isSafeInteger(privateOdds) || privateOdds < 0) {
+      const privateOdds = Number.parseInt(privateOddsText, EncountersTab.#DecimalRadix);
+      if (!EncountersTab.#DigitsPattern.test(privateOddsText) || !Number.isSafeInteger(privateOdds) || privateOdds < EncountersTab.#MinOdds) {
         failConfig(EncountersTab.#Errors.PrivateOddsInvalid);
         return;
       }
 
-      const timeRollOddsText = this.#configDraft.timeRollOdds.trim();
-      const timeRollOdds = Number.parseInt(timeRollOddsText, EncountersTab.#DecimalRadix);
-      if (
-        !EncountersTab.#DigitsPattern.test(timeRollOddsText) ||
-        !Number.isSafeInteger(timeRollOdds) ||
-        timeRollOdds < EncountersTab.#MinOdds
-      ) {
-        failConfig(EncountersTab.#Errors.TimeRollOddsInvalid);
+      const tableCheck = EncountersTab.#parseEncounterTable(this.#configDraft.encounterTable);
+      if (!tableCheck.ok) {
+        this.#openKeys.add(EncountersTab.#Ids.TableSectionKey);
+        failConfig(EncountersTab.#Errors.EncounterTableInvalid);
         return;
       }
 
@@ -1151,6 +1364,7 @@ export class EncountersTab {
         groupSizeMax,
         regionNotes,
         forcedRelation,
+        encounterTable: tableCheck.table,
       };
       for (const group of EncountersTab.#WeightedGroups) {
         const draftRows = this.#configDraft[group.key];
@@ -1206,7 +1420,7 @@ export class EncountersTab {
         await this.#callbacks[EncountersTab.#Callback.SaveConfig]({
           encounterPublicOdds: publicOdds,
           encounterPrivateOdds: privateOdds,
-          timeRollOdds,
+          autoAdvanceClock: this.#configDraft.autoAdvanceClock,
           encounterConfig,
         });
         if (version !== this.#campaignVersion) {

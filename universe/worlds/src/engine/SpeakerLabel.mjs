@@ -1,6 +1,7 @@
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
+import { PrivateThoughts } from './PrivateThoughts.mjs';
 
 export class SpeakerLabel {
   static Settings = Object.freeze({
@@ -29,12 +30,12 @@ export class SpeakerLabel {
    * @param {string} turnRole
    * @param {boolean} isAway
    * @returns {string}
-   * @throws {TypeError}
+   * @throws {TypeError | RangeError}
    */
   static line(beat, turnRole, isAway) {
     const settings = SpeakerLabel.Settings;
     const awaySuffix = isAway ? PlayerMessageReader.Settings.AwayDirectorSuffix : settings.EmptyText;
-    return SpeakerLabel.of(beat, turnRole) + awaySuffix + settings.Separator + beat.text;
+    return SpeakerLabel.of(beat, turnRole) + awaySuffix + settings.Separator + PrivateThoughts.forBeat(beat, turnRole);
   }
 
   static {

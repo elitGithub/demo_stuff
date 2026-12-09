@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-09 (Per-Campaign Structured Playtest Reply Log & CLI Reader complete)
+Last updated: 2026-12-09 (Story Drive Stage 3 complete)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -29,16 +29,16 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | Server & Sync Logging (`local/worlds.log` rotating structured log, `WORLDS_LOG_SERVER`, boot/shutdown/R2 sync/HTTP 5xx/SSE 5xx/fatal crash logging, secret redaction) | `docs/superpowers/specs/2026-12-08-server-logging-design.md`, `docs/superpowers/plans/2026-12-08-server-logging.md` | Done (Task 1) | `0cb8120` |
 | RP Tuning Wave 4 (`RP #16`: Reply Length / POV / Tense / optional Prose Sample, per-slot `frequencyPenalty`/`presencePenalty`/`reasoning` with `exclude: true`, `Narrator.stripStrayTagLines`, UI controls) | `docs/superpowers/specs/2026-12-08-rp-tuning-wave-4-design.md`, `docs/superpowers/plans/2026-12-08-rp-tuning-wave-4.md`, `docs/RP-TUNING-LEDGER.md` | Done (Tasks 1–4) | `1073220` + Task 4 |
 | Per-Campaign Structured Playtest Reply Log & CLI Reader (`local/reply-logs/<slug>-<shortId>.jsonl` + `general.jsonl`, shared `LogFileRotator`, `call`/`turn` JSONL records, call-site `logContext`, `ReplyLogReader` & `scripts/read-replies.mjs`) | `docs/superpowers/specs/2026-12-08-playtest-reply-log-design.md`, `docs/superpowers/plans/2026-12-08-playtest-reply-log.md` | Done (Tasks 1–3) | `3ba0338`, `a465453` + Task 3 |
+| Story Drive Stage 3 (`BusyLevel`, `SceneSetting`, `Daylight`, `TurnDuration`, 16-cell `EncounterConfig` table, 24h accumulating `Clock`, `PlayerSceneHeader` parser, `SceneGate`, authoritative manual Scene saves on Regenerate, `autoAdvanceClock`, Scene facts/busy/setting & 16-cell table UI) | `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md`, `docs/superpowers/plans/2026-12-09-story-drive-stage-3.md` | Done (Tasks 1–3) | `e1fe64b`, `476d8c9` + Task 3 |
 
 ---
 
 ## Upcoming Major Tasks
 
-### Story Drive — Stages 3–5 (World State, NPC Personalities & Hooks)
+### Story Drive — Stages 4–5 (NPC Personalities & Hooks)
 
-- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (approved 2026-12-05; Decision 9 amended 2026-12-07 for optional Prose Sample), `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md` (Stage 3 detailed spec, builder-reviewed 2026-12-08, awaiting operator approval)
-- **Status:** Stages 1–2 done (`f04f685`, `0b15a54`). Build order locked 2026-12-08: **Stage 3 -> Stage 4 -> Stage 5**:
-  - **Stage 3 (spec drafted, pending approval):** Scene facts, busy level, setting, 16-cell encounter table, the code gate, deterministic 24-hour accumulating clock (replacing random `1 in N` time roll), and deterministic `*[HH:MM, DayofWeek, Location]*` player scene-header parser.
+- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (approved 2026-12-05; Decision 9 amended 2026-12-07 for optional Prose Sample), `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md` (Stage 3 shipped)
+- **Status:** Stages 1–3 done (`f04f685`, `0b15a54`, `e1fe64b`, `476d8c9`). Build order locked 2026-12-08: **Stage 3 (done) -> Stage 4 -> Stage 5**:
   - **Stage 4 (`RP #7`):** NPC personality (`manner`/`wants`/`limit`) and persistent Ensemble `encounter_npcs` records.
   - **Stage 5:** Campaign hooks (saved, editable, sent to Director only).
 - **Goal:** Push the story forward from persistent NPC personalities, scene-keyed rolled encounters, and campaign hooks while keeping scene facts and personalities true.
@@ -79,12 +79,14 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ---
 
-### Scribe / Pedant / Muse Pipeline & Model Defaults (`RP #18`)
+### Scribe / Pedant / Muse Pipeline, Latency & Model Defaults (`RP #18`, `RP #21`)
 
-- **Reference:** `src/openrouter/recommended-models.json`, `src/scribe/ScribeService.mjs`, `src/scribe/PedantService.mjs`, `src/scribe/MuseService.mjs`, `docs/RP-TUNING-LEDGER.md` (`#18`)
-- **Status:** Consolidated 2026-12-07 (supersedes `docs/PROMPTS-TO-CHECK.md` and old Major Task #2 parts 3–4; Pedant deterministic guards shipped in `d533cfb`–`f14cf10`; Major Task #2 part 1 *Editable Prompt Protocol Templates* closed as covered by per-campaign rules/styles + Wave 4).
+- **Reference:** `src/openrouter/recommended-models.json`, `src/engine/TurnEngine.mjs`, `src/scribe/ScribeService.mjs`, `src/scribe/PedantService.mjs`, `src/scribe/MuseService.mjs`, `public/app.mjs`, `docs/RP-TUNING-LEDGER.md` (`#18`, `#21`)
+- **Status:** Consolidated 2026-12-07; expanded 2026-12-09 after `f6827d13` playtest latency audit (supersedes `docs/PROMPTS-TO-CHECK.md` and old Major Task #2 parts 3–4; Pedant deterministic guards shipped in `d533cfb`–`f14cf10`; Major Task #2 part 1 *Editable Prompt Protocol Templates* closed as covered by per-campaign rules/styles + Wave 4).
 - **Goal:**
-  - Remove `nousresearch/hermes-4-405b` from `recommended-models.json` and tune model defaults after playtesting (current strongest RP model tested: `deepseek/deepseek-v4.1-flash-1017`).
+  - Remove `nousresearch/hermes-4-405b` from `recommended-models.json` and tune model defaults after playtesting (current strongest RP model tested: `deepseek/deepseek-v4.1-flash-1017`; `hermes-4-405b` ignores `reasoning: { effort: 'minimal', exclude: true }`, leaks uncapped prose CoT into `message.content`, and hit `8000` tokens / 202s in a Director loop on `f6827d13` Turn #5).
+  - Fine-tune per-stage token caps / sampling guards so Director, Pedant, and Scribe cannot burn 8,000 tokens in runaway loops.
+  - Evaluate **async post-turn bookkeeping** (`RP #21`): unlock the chat/composer right on `committed` instead of holding the SSE stream open for 50–77s while Pedant and Scribe finish, with clean concurrency/ordering before the next turn runs.
   - Evaluate a dedicated Pedant model slot / multi-model flow (uncensored extractor + strict Stage-2 contradiction verifier / refusal fallback).
   - Audit `MuseService` prompts/parsers and add the Reply Tuning Project 3 periodic scene-scoped book pass + format-miss reformat retries.
 
@@ -101,6 +103,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
   - Direct Book Editing in Inspector (`RP #17`: edit text, toggle pinned/hidden, end/delete/bulk-delete subjects, facts, relations, threads without routing through an LLM).
   - UI component deduplication (~30 repeated blocks found 2026-12-04).
   - Any UI polish for Wave 4 controls, World Lorebook pages, or speaker card avatars/images.
+  - Stage 3 UI polish (2026-12-09): auto-expand collapsed Builder Step 4 `#builder-table-section` on table validation error (`CampaignBuilderModal.mjs`), and move focus to `#scene-fact-key-{i}` on Add fact / `#scene-fact-add-btn` on removing the last fact (`InspectorDrawer.mjs`).
 
 ---
 

@@ -4,10 +4,10 @@ Created: 2026-12-06
 Scope: `universe/worlds`
 Baseline playtest: *The Unchained Princess* (`zeta-plot-chat-the-unchained-princess.json`), Turn 1 comparison against Zeta (`local/model-replies.log:4891-5369`).
 
-## Playtest Model Notes (2026-12-07)
+## Playtest Model Notes (2026-12-07 – 2026-12-09)
 
-- Best RP model tested so far by operator: `deepseek/deepseek-v4.1-flash-1017` (further playtesting pending).
-- Previous `nousresearch/hermes-4-405b` baseline was dropped due to schema non-compliance, transient `trait:` bloat, and Pedant false positives (tracked under `#18`).
+- Best RP model tested so far by operator: `deepseek/deepseek-v4.1-flash-1017` (further playtesting pending; 31 Narrator calls averaged 5.9s, 0 errors, respects `reasoning: none`).
+- Previous `nousresearch/hermes-4-405b` baseline was dropped due to schema non-compliance, transient `trait:` bloat, and Pedant false positives (tracked under `#18`). Confirmed 2026-12-09 on `f6827d13` Turns #3 & #5: `hermes-4-405b` also ignores OpenRouter `reasoning: { effort: 'minimal', exclude: true }`, writes uncapped prose CoT directly into `message.content` at ~40 tok/s, and hit `maxTokens: 8000` (202s) in a Director self-debate loop.
 
 ## Completed Foundation
 
@@ -39,6 +39,7 @@ Baseline playtest: *The Unchained Princess* (`zeta-plot-chat-the-unchained-princ
 | 18 | Scribe / Pedant / Muse pipeline & model defaults | Consolidated 2026-12-07 with `MAJOR-TASKS-LEDGER.md` pipeline/model-default items: remove `nousresearch/hermes-4-405b` from defaults (`recommended-models.json`), evaluate dedicated Pedant slot / multi-model flow (uncensored extractor + strict Stage-2 verifier), Muse audit, and Project 3 periodic book pass. | Queued (post-engine) |
 | 19 | Premise-steered scene styles & chill-tone rule phrasing | `SceneStyle.Defaults` (`explicit`, `tension`, `emotional`), `ToneBlock.Settings.FixedLine`, `Director` style/Yes-And phrasing, and default rules (`D2`, `N12`, `N14`, `W1`, `X1`) assumed dramatic/escalating tension and conflict regardless of campaign premise (observed after *The Freeuse Directive* playtest). Rewrote as neutral premise-steered craft (`docs/superpowers/plans/2026-12-07-premise-steered-scenes.md`). | Done (2026-12-07) |
 | 20 | Solo Director physical-presence rules, `<npc_add>` deduplication & configurable Solo Director history window | Sending a group-chat message in a private Solo bedroom caused the Director to guess all five departed women from `<departed_encounters>` (including uninvolved characters), emit five `<npc_add>` tags cloning departed records (`talia` vs `student1`, `ceo1-2` vs `ceo1`), and inject `Encounter NPCs arriving:` into the Narrator `[Stage note]`. Tightened Solo Rules 2 & 3 against remote/off-screen `<npc_add>`/`<npc_return>` and `<departed_encounters>` guessing, added active/departed name+handle deduplication in `EncounterNpcRoster.applyPlan`, and replaced hardcoded Solo Director `HistoryMaxTurns: 8` with configurable `soloDirectorHistoryTurns` (`2..100`, default `24`; `docs/superpowers/specs/2026-12-09-solo-director-npc-hygiene-design.md`). | Done (2026-12-09) |
+| 21 | Turn latency fine-tuning & async post-turn bookkeeping (Pedant / Scribe) | On Ensemble (`f6827d13` Turns #3 & #5), `hermes-4-405b` ignored `reasoning: minimal`, burned 50–202s on Director (hitting `maxTokens: 8000` in a loop on Turn #5) and 50–77s across Pedant + Scribe while holding the SSE stream and composer locked after `committed`. Track per-stage output-token/sampling tuning and optional async post-turn bookkeeping (releasing UI/stream on `committed` with safe next-turn coordination) alongside `#18`. | Queued (2026-12-09) |
 
 ## Pedant & Scribe Hygiene Brainstorm Decisions (2026-12-07 — Scheduled Ahead of Wave 3)
 

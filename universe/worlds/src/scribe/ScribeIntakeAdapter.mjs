@@ -1,4 +1,5 @@
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
+import { PrivateThoughts } from '../engine/PrivateThoughts.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
@@ -153,7 +154,8 @@ export const ScribeIntakeAdapter = Object.freeze({
         }
         const speakerType = beat.speakerType ?? SpeakerType.Narrator;
         SpeakerType.label(speakerType);
-        let beatText = typeof beat.text === 'string' ? beat.text.trim() : settings.Nothing;
+        const rawBeatText = typeof beat.text === 'string' ? beat.text : settings.Nothing;
+        let beatText = PrivateThoughts.forBeat({ speakerType, text: rawBeatText }, turn.role).trim();
         if (speakerType === SpeakerType.Narrator) {
           beatText = beatText.replace(/^narrator:\s*/i, '').trim();
         }
@@ -196,11 +198,14 @@ export const ScribeIntakeAdapter = Object.freeze({
 
       const lines = inSceneBlocks.map((block) => ScribeIntakeAdapter.blockLine(block, turn.role));
       const messageText = lines.join(settings.Newline);
+      const fallbackRawText = typeof turn.rawText === 'string'
+        ? (fromPlayer ? PrivateThoughts.visibleText(turn.rawText) : turn.rawText)
+        : settings.Nothing;
       const fingerprintSource = inSceneBlocks.length > 0
         ? inSceneBlocks.map((block) => [block.speaker, block.speakerType, block.text].join(settings.Newline)).join(settings.Newline)
         : (blocks.length > 0
           ? blocks.map((block) => [block.speaker, block.speakerType, block.text].join(settings.Newline)).join(settings.Newline)
-          : (typeof turn.rawText === 'string' ? turn.rawText : settings.Nothing));
+          : fallbackRawText);
 
       messages.push(Object.freeze({
         id: turn.id,

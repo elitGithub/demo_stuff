@@ -34,6 +34,7 @@ import { NarratorBeatSplitter } from './NarratorBeatSplitter.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
 import { PlayerSceneHeader } from './PlayerSceneHeader.mjs';
+import { PrivateThoughts } from './PrivateThoughts.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SceneGate } from './SceneGate.mjs';
@@ -108,6 +109,8 @@ export class TurnEngine {
     FactsField: 'facts',
     DayField: 'day',
     TimeLabelField: 'timeLabel',
+    DayOfWeekField: 'dayOfWeek',
+    LocationField: 'location',
     OperatorEditableSceneFields: Object.freeze([
       'day',
       'timeLabel',
@@ -356,11 +359,14 @@ export class TurnEngine {
       const snapshot = this.#loadCampaignSnapshot(campaignId);
       const engineSettings = TurnEngine.Settings;
       let effectiveUserPreState = preState;
+      let inspectorEditedFields = null;
       const afterState = assistantTurn.sceneStateAfter;
       if (afterState !== null && afterState !== undefined && typeof afterState === engineSettings.ObjectType) {
         const currentState = snapshot.campaign.sceneState;
         const clonedPreState = structuredClone(preState);
         let clockFieldEdited = false;
+        let dayOfWeekEdited = false;
+        let locationEdited = false;
         for (const fieldName of engineSettings.OperatorEditableSceneFields) {
           const currentValue = currentState[fieldName];
           const afterValue = afterState[fieldName];
@@ -387,11 +393,22 @@ export class TurnEngine {
               : currentValue;
             if (fieldName === engineSettings.DayField || fieldName === engineSettings.TimeLabelField) {
               clockFieldEdited = true;
+            } else if (fieldName === engineSettings.DayOfWeekField) {
+              dayOfWeekEdited = true;
+            } else if (fieldName === engineSettings.LocationField) {
+              locationEdited = true;
             }
           }
         }
         if (clockFieldEdited) {
           clonedPreState.slotMinutes = engineSettings.Zero;
+        }
+        if (clockFieldEdited || dayOfWeekEdited || locationEdited) {
+          inspectorEditedFields = Object.freeze({
+            clock: clockFieldEdited,
+            dayOfWeek: dayOfWeekEdited,
+            location: locationEdited,
+          });
         }
         effectiveUserPreState = Object.freeze(clonedPreState);
       }
@@ -429,6 +446,7 @@ export class TurnEngine {
         preEncounterNpcs,
         scribeState: previewState,
         existingUserTurn: userTurn,
+        inspectorEditedFields,
         mode: userTurn.mode,
         oocNudge: userTurn.oocNudge,
         signal,
@@ -1018,7 +1036,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, mode: string, oocNudge: string | null, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
+   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, inspectorEditedFields?: Readonly<{clock: boolean, dayOfWeek: boolean, location: boolean}> | null, mode: string, oocNudge: string | null, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
    * @returns {Promise<Readonly<{userTurn: object, assistantTurn: object, sceneState: object, plan: object, truncated: boolean, encounterNpcs?: ReadonlyArray<object>}>>}
    * @throws {Error}
    */
@@ -1033,6 +1051,7 @@ export class TurnEngine {
     scribeState,
     rawText,
     existingUserTurn = null,
+    inspectorEditedFields = null,
     mode,
     oocNudge,
     signal,
@@ -1104,76 +1123,85 @@ export class TurnEngine {
     const normalizedOocNudge = oocNudge !== null && oocNudge.trim().length > 0 ? oocNudge.trim() : null;
     const playerNote = normalizedOocNudge ?? engineSettings.EmptyText;
     const rawPlayerText = existingUserTurn !== null ? existingUserTurn.rawText : storedRawText;
-    const playerHeader = PlayerSceneHeader.parse(rawPlayerText);
+    const parsedPlayerHeader = PlayerSceneHeader.parse(rawPlayerText);
+    const suppressHeaderClock = inspectorEditedFields?.clock === true;
+    const suppressHeaderLocation = inspectorEditedFields?.location === true;
+    const suppressHeaderDayOfWeek = suppressHeaderClock || inspectorEditedFields?.dayOfWeek === true;
+    const playerHeader = suppressHeaderClock ? null : parsedPlayerHeader;
     let effectivePreState = preState;
     let headerSceneChanged = false;
-    if (playerHeader !== null) {
+    if (parsedPlayerHeader !== null) {
       const preClock = Clock.of(
         preState.day,
         preState.timeLabel,
         preState.slotMinutes ?? engineSettings.Zero,
       );
-      let headerClock;
-      if (playerHeader.hours !== null) {
-        headerClock = Clock.fromWallClock({
-          currentClock: preClock,
-          hours: playerHeader.hours,
-          minutes: playerHeader.minutes,
-          explicitDay: playerHeader.explicitDay,
-        });
-      } else {
-        const headerTimeOfDay = TimeOfDay.fromText(playerHeader.timeOfDay);
-        const targetDay = playerHeader.explicitDay !== null
-          ? playerHeader.explicitDay
-          : preClock.day;
-        const candidate = Clock.of(targetDay, TimeOfDay.label(headerTimeOfDay), engineSettings.Zero);
-        if (playerHeader.explicitDay === null && Clock.compare(candidate, preClock) < Clock.Settings.EqualComparison) {
-          headerClock = Clock.of(
-            preClock.day + engineSettings.One,
-            TimeOfDay.label(headerTimeOfDay),
-            engineSettings.Zero,
-          );
+      let headerClock = preClock;
+      if (!suppressHeaderClock) {
+        if (parsedPlayerHeader.hours !== null) {
+          headerClock = Clock.fromWallClock({
+            currentClock: preClock,
+            hours: parsedPlayerHeader.hours,
+            minutes: parsedPlayerHeader.minutes,
+            explicitDay: parsedPlayerHeader.explicitDay,
+          });
         } else {
-          headerClock = candidate;
+          const headerTimeOfDay = TimeOfDay.fromText(parsedPlayerHeader.timeOfDay);
+          const targetDay = parsedPlayerHeader.explicitDay !== null
+            ? parsedPlayerHeader.explicitDay
+            : preClock.day;
+          const candidate = Clock.of(targetDay, TimeOfDay.label(headerTimeOfDay), engineSettings.Zero);
+          if (parsedPlayerHeader.explicitDay === null && Clock.compare(candidate, preClock) < Clock.Settings.EqualComparison) {
+            headerClock = Clock.of(
+              preClock.day + engineSettings.One,
+              TimeOfDay.label(headerTimeOfDay),
+              engineSettings.Zero,
+            );
+          } else {
+            headerClock = candidate;
+          }
         }
       }
 
       const baseDayOfWeek = preState.dayOfWeek ?? null;
-      let headerDayOfWeek;
-      if (playerHeader.dayOfWeek !== null) {
-        if (
-          playerHeader.explicitDay === null &&
-          baseDayOfWeek !== null &&
-          headerClock.day === preClock.day
-        ) {
-          const currentWeekdayIndex = Clock.Settings.Weekdays.findIndex(
-            (weekday) => weekday.toLowerCase() === baseDayOfWeek.trim().toLowerCase(),
-          );
-          const targetWeekdayIndex = Clock.Settings.Weekdays.findIndex(
-            (weekday) => weekday.toLowerCase() === playerHeader.dayOfWeek.toLowerCase(),
-          );
+      let headerDayOfWeek = baseDayOfWeek;
+      if (!suppressHeaderDayOfWeek) {
+        if (parsedPlayerHeader.dayOfWeek !== null) {
           if (
-            currentWeekdayIndex >= engineSettings.Zero &&
-            targetWeekdayIndex >= engineSettings.Zero &&
-            targetWeekdayIndex !== currentWeekdayIndex
+            parsedPlayerHeader.explicitDay === null &&
+            baseDayOfWeek !== null &&
+            headerClock.day === preClock.day
           ) {
-            const weekdayDelta = (targetWeekdayIndex - currentWeekdayIndex + Clock.Settings.Weekdays.length) %
-              Clock.Settings.Weekdays.length;
-            headerClock = Clock.of(
-              headerClock.day + weekdayDelta,
-              Clock.timeLabel(headerClock),
-              headerClock.slotMinutes,
+            const currentWeekdayIndex = Clock.Settings.Weekdays.findIndex(
+              (weekday) => weekday.toLowerCase() === baseDayOfWeek.trim().toLowerCase(),
             );
+            const targetWeekdayIndex = Clock.Settings.Weekdays.findIndex(
+              (weekday) => weekday.toLowerCase() === parsedPlayerHeader.dayOfWeek.toLowerCase(),
+            );
+            if (
+              currentWeekdayIndex >= engineSettings.Zero &&
+              targetWeekdayIndex >= engineSettings.Zero &&
+              targetWeekdayIndex !== currentWeekdayIndex
+            ) {
+              const weekdayDelta = (targetWeekdayIndex - currentWeekdayIndex + Clock.Settings.Weekdays.length) %
+                Clock.Settings.Weekdays.length;
+              headerClock = Clock.of(
+                headerClock.day + weekdayDelta,
+                Clock.timeLabel(headerClock),
+                headerClock.slotMinutes,
+              );
+            }
           }
+          headerDayOfWeek = parsedPlayerHeader.dayOfWeek;
+        } else {
+          headerDayOfWeek = Clock.advanceWeekday(baseDayOfWeek, headerClock.day - preClock.day);
         }
-        headerDayOfWeek = playerHeader.dayOfWeek;
-      } else {
-        headerDayOfWeek = Clock.advanceWeekday(baseDayOfWeek, headerClock.day - preClock.day);
       }
 
       const headerLocationChanged =
-        playerHeader.location !== null &&
-        playerHeader.location.trim().toLowerCase() !== preState.location.trim().toLowerCase();
+        !suppressHeaderLocation &&
+        parsedPlayerHeader.location !== null &&
+        parsedPlayerHeader.location.trim().toLowerCase() !== preState.location.trim().toLowerCase();
       headerSceneChanged = headerLocationChanged;
       effectivePreState = Object.freeze({
         ...preState,
@@ -1182,7 +1210,9 @@ export class TurnEngine {
         timeLabel: Clock.timeLabel(headerClock),
         slotMinutes: headerClock.slotMinutes,
         dayOfWeek: headerDayOfWeek,
-        location: playerHeader.location !== null ? playerHeader.location : preState.location,
+        location: !suppressHeaderLocation && parsedPlayerHeader.location !== null
+          ? parsedPlayerHeader.location
+          : preState.location,
         busyLevel: headerLocationChanged ? null : (preState.busyLevel ?? null),
         setting: headerLocationChanged ? null : (preState.setting ?? null),
         facts: headerLocationChanged ? Object.freeze([]) : (preState.facts ?? Object.freeze([])),
@@ -1387,10 +1417,25 @@ export class TurnEngine {
         : (plan.walkOnsEnter.length > engineSettings.Zero || arrivingCastCount > engineSettings.Zero)
     );
     const autoAdvanceClock = campaign.autoAdvanceClock ?? (campaign.timeRollOdds > engineSettings.Zero);
+    const isEmptyEncounterTurn = existingUserTurn === null
+      ? mode === TurnMode.Encounter && rawText.trim().length === engineSettings.Zero
+      : existingUserTurn.mode === TurnMode.Encounter && existingUserTurn.rawText === engineSettings.EncounterFallbackText;
+    let visiblePlayerText = engineSettings.EmptyText;
+    if (!isEmptyEncounterTurn) {
+      visiblePlayerText = existingUserTurn === null
+        ? resolvedBeats
+            .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
+            .map((beat) => PrivateThoughts.forBeat(beat, TurnRole.User))
+            .join(engineSettings.LineSeparator)
+        : regenBeatEntries
+            .filter(({ isAway }) => !isAway)
+            .map(({ beat }) => PrivateThoughts.forBeat(beat, TurnRole.User))
+            .join(engineSettings.LineSeparator);
+    }
     const gateResult = SceneGate.evaluate({
       preState,
       effectivePreState,
-      playerText: rawPlayerText,
+      playerText: visiblePlayerText,
       mode: effectiveMode,
       playerHeader,
       headerSceneChanged,
@@ -1742,8 +1787,11 @@ export class TurnEngine {
           for (const recentTurn of priorTurns.slice(-engineSettings.SoloGlossaryHistoryTurns)) {
             if (Array.isArray(recentTurn.beats)) {
               for (const beat of recentTurn.beats) {
-                if (typeof beat.text === 'string' && beat.text.trim().length > 0) {
-                  soloHaystackParts.push(beat.text.trim());
+                if (typeof beat.text === 'string') {
+                  const visibleBeatText = PrivateThoughts.forBeat(beat, recentTurn.role).trim();
+                  if (visibleBeatText.length > engineSettings.Zero) {
+                    soloHaystackParts.push(visibleBeatText);
+                  }
                 }
               }
             }

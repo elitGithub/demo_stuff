@@ -72,6 +72,7 @@ export class Narrator {
     IntentPrefix: 'Intent: ',
     SoloSecretRule: 'Secret boundaries: Treat <secret_premise> and private <player> details as GM-only knowledge—NPCs and walk-ons NEVER know, suspect, or reference them unless explicitly revealed in play.',
     EnsembleSecretRule: 'Secret boundaries: Treat <secret_premise> as GM-only knowledge—walk-ons and non-cast NPCs NEVER know, suspect, or reference anything in <secret_premise> unless explicitly revealed in play.',
+    EpistemicRule: 'Information boundary: Treat shared world narration, established routines, and visible actions inside *asterisks* as canon relevant NPCs know or see; however, NPCs and walk-ons NEVER hear or read unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play.',
     BooleanType: 'boolean',
     HasSceneFactsTypeError: 'hasSceneFacts must be a boolean.',
     SceneFactsBindingRule: 'Scene facts are binding; a word\'s usual picture never beats what was written.',
@@ -264,6 +265,7 @@ export class Narrator {
     }
     if (isSolo) {
       rulesLines.push(
+        settings.EpistemicRule,
         `WRONG: As ${playerShort} stepped inside, ${playerShort}'s eyes scanned the booth. "Must be closing soon," ${playerShort} mused.`,
         'RIGHT: Rain ticked against the streaked glass as the back door swung shut. A server in a stained apron set two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he said, nodding toward the corner booth.',
         settings.SoloSecretRule,
@@ -271,6 +273,7 @@ export class Narrator {
       );
     } else {
       rulesLines.push(
+        settings.EpistemicRule,
         settings.EnsembleSecretRule,
         '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
       );

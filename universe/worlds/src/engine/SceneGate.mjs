@@ -25,8 +25,9 @@ export class SceneGate {
     ClockLineSuffix: ' this turn.',
     FactKeyForbiddenPattern: /[\p{Cc}<>:]/u,
     FactTextForbiddenPattern: /[\p{Cc}<>]/u,
-    PlayerTimeCuePattern: /(?:(?<![-\w])(?:dawn|morning|noon|afternoon|dusk|evening|night|midnight)(?![-\w])|\b\d{1,2}:\d{2}\b|\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b|\b(?:next\s+day|next\s+morning|hours\s+later|later\s+that|until|by\s+nightfall|the\s+next|sleep|wake|woke|nap|rest\s+for\s+the\s+night|overnight|walk\s+to|walked\s+to|ride\s+to|rode\s+to|drive\s+to|drove\s+to|travel|head\s+to|headed\s+to|arrive|arrived)\b)/i,
-    SleepOrLongSkipPattern: /\b(?:sleep|slept|overnight|next\s+day|next\s+morning|hours\s+later|long\s+wait|travel|journey)\b/i,
+    ExplicitTimeCuePattern: /(?:(?<!\bgood\s+)(?<![-\w])(?:dawn|morning|noon|afternoon|dusk|evening|night|midnight|sunrise|sunset|sundown|midday|twilight)(?![-\w])|\b\d{1,2}:\d{2}\b|\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)\b|\b(?:(?:next|following)\s+(?:day|morning|afternoon|evening|night|week)|(?:an?\s+hour|(?:two|three|four|five|six|seven|several|a\s+few|a\s+couple(?:\s+of)?|\d+)\s+(?:hours?|days?)|hours?)\s+later|hours\s+pass(?:ed)?|later\s+(?:that|in\s+the)|after\s+(?:breakfast|lunch|dinner|supper|dark)|at\s+sundown|by\s+nightfall|until\s+(?:dawn|morning|noon|afternoon|dusk|evening|night|nightfall|midnight|sunrise|sunset|sundown|dark|tomorrow|the\s+next)|sleep|slept|asleep|wake|woke|nap|rest\s+for\s+the\s+night|overnight)\b)/i,
+    TravelCuePattern: /\b(?:walk(?:ed|ing)?\s+(?:to|into)|rid(?:e|ing)\s+(?:out\s+to|to|into)|rode\s+(?:out\s+to|to|into)|driv(?:e|ing)\s+(?:to|into)|drove\s+(?:to|into)|sail(?:ed|ing)?\s+(?:to|into)|head(?:ed|ing)?\s+(?:out\s+to|to|into)|travel(?:ed|led|ing|ling)?|arriv(?:e|ed|ing))\b/i,
+    SleepOrLongSkipPattern: /\b(?:sleep|slept|overnight|next\s+day|next\s+morning|(?:hours?|days?)\s+later|long\s+wait|travel|journey)\b/i,
     StopWords: Object.freeze(new Set([
       'the',
       'and',
@@ -185,6 +186,38 @@ export class SceneGate {
   }
 
   /**
+   * @param {{preClock: Readonly<{day: number, timeOfDay: string, slotMinutes: number}>, reportedClock: Readonly<{day: number, timeOfDay: string, slotMinutes: number}>, playerText: string, effectiveSceneChanged: boolean, rejectedChanges: Array<object>}} options
+   * @returns {Readonly<{day: number, timeOfDay: string, slotMinutes: number}> | null}
+   * @throws {TypeError | RangeError}
+   */
+  static #gatePlayerClock({ preClock, reportedClock, playerText, effectiveSceneChanged, rejectedChanges }) {
+    const settings = SceneGate.Settings;
+    if (settings.ExplicitTimeCuePattern.test(playerText)) {
+      return reportedClock;
+    }
+    if (effectiveSceneChanged && settings.TravelCuePattern.test(playerText)) {
+      const oneStep = Clock.advance(preClock, settings.One);
+      if (Clock.compare(reportedClock, oneStep) > Clock.Settings.EqualComparison) {
+        rejectedChanges.push(
+          Object.freeze({
+            kind: settings.RejectionKind.Clock,
+            reason: settings.RejectionReason.StoryStepCapped,
+          }),
+        );
+        return oneStep;
+      }
+      return reportedClock;
+    }
+    rejectedChanges.push(
+      Object.freeze({
+        kind: settings.RejectionKind.Clock,
+        reason: settings.RejectionReason.MissingPlayerTimeCue,
+      }),
+    );
+    return null;
+  }
+
+  /**
    * @param {{preState: object, effectivePreState: object, playerText: string, mode: string, playerHeader: object | null, headerSceneChanged: boolean, encounterArrived: boolean, autoAdvanceClock: boolean, plan: object}} [options]
    * @returns {Readonly<{nextClock: Readonly<{day: number, timeOfDay: string, slotMinutes: number}>, clockMoved: boolean, clockLine: string, nextDayOfWeek: string | null, nextLocation: string, sceneChanged: boolean, nextFacts: ReadonlyArray<Readonly<{key: string, text: string}>>, factPassedGate: boolean, nextBusyLevel: string | null, nextSetting: string | null, rejectedChanges: ReadonlyArray<Readonly<{kind: string, reason: string}>>}>}
    * @throws {TypeError | RangeError}
@@ -264,16 +297,13 @@ export class SceneGate {
         );
         if (Clock.compare(reportedClock, preClock) > Clock.Settings.EqualComparison) {
           if (plan.clockReport.cause === TimeCause.Player) {
-            if (settings.PlayerTimeCuePattern.test(playerText)) {
-              gatedDirectorClock = reportedClock;
-            } else {
-              rejectedChanges.push(
-                Object.freeze({
-                  kind: settings.RejectionKind.Clock,
-                  reason: settings.RejectionReason.MissingPlayerTimeCue,
-                }),
-              );
-            }
+            gatedDirectorClock = SceneGate.#gatePlayerClock({
+              preClock,
+              reportedClock,
+              playerText,
+              effectiveSceneChanged,
+              rejectedChanges,
+            });
           } else if (plan.clockReport.cause === TimeCause.Story) {
             const reportReason = typeof plan.clockReport.reason === settings.StringType
               ? plan.clockReport.reason
@@ -305,6 +335,21 @@ export class SceneGate {
               );
             }
           }
+        }
+      } else if (plan.sceneClock !== null && plan.sceneClock !== undefined) {
+        const reportedSceneClock = Clock.of(
+          plan.sceneClock.day,
+          TimeOfDay.label(plan.sceneClock.timeOfDay),
+          settings.Zero,
+        );
+        if (Clock.compare(reportedSceneClock, preClock) > Clock.Settings.EqualComparison) {
+          gatedDirectorClock = SceneGate.#gatePlayerClock({
+            preClock,
+            reportedClock: reportedSceneClock,
+            playerText,
+            effectiveSceneChanged,
+            rejectedChanges,
+          });
         }
       }
 

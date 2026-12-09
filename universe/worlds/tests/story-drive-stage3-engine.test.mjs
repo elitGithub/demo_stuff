@@ -65,6 +65,8 @@ const Fixture = Object.freeze({
   LocationInn: "Laura's Inn",
   LocationHarbor: 'Harbor',
   LocationMarket: 'Market Square',
+  LocationGreyhollow: 'Village of Greyhollow',
+  LocationEstate: 'Estate',
   WalkOnBarkeep: 'Barkeep',
   DayMonday: 'Monday',
   DayTuesday: 'Tuesday',
@@ -74,6 +76,20 @@ const Fixture = Object.freeze({
   RegressStretch: 'I rise and stretch.',
   RegressIamFine: 'I am eating fine.',
   RegressMidnightCloak: 'I put on a midnight-blue cloak and smile.',
+  RegressSunriseRedCloak: 'I put on a sunrise-red cloak and step outside.',
+  RegressWalkTableNextCup: 'I walk to the table and pick up the next cup of ale.',
+  RegressGoodMorningGreeting: 'Good morning, Corwin!',
+  TravelWalkHarbor: 'We walk to the harbor.',
+  CueAfterLunchMarket: 'After lunch we head out to the market.',
+  CueAfterDinnerOutside: 'After dinner, Frost steps outside.',
+  CueTwoDaysLater: 'Two days later, they reach Greyhollow.',
+  CueAfterDarkSlipOut: 'After dark, we slip out.',
+  CueSleptUntilSunrise: 'We slept until sunrise.',
+  TimeTagLaterThatMorning: 'later that morning',
+  HeaderMorningTuesdayGreyhollow: '*[09:15, Morning, Tuesday, Village of Greyhollow]*\nHello.',
+  PlaytestReproText: 'Later that samve morning, Frost is slwoly riding into the village on his horse.',
+  DialoguePhotoMorningText: 'I expect a photo every morning.',
+  ParticipleTravelText: 'Frost is slowly riding into the village.',
   CueWaitNightfall: 'We wait until nightfall.',
   CueWalkToAlley: 'I walk to the harbor alley.',
   StoryReasonWatch: 'The watch changes.',
@@ -1320,6 +1336,392 @@ describe('TurnEngine Stage 3 end-to-end: PlayerSceneHeader, authoritative Scene 
     } finally {
       soloWorld.store.close();
       ensembleWorld.store.close();
+    }
+  });
+
+  it('advances clock from <scene> without <time> on valid player cues while blocking drift, sunrise-red, and keeping Afternoon dialogue', async () => {
+    const dawnState = buildBaseState({
+      timeLabel: TimeOfDay.label(TimeOfDay.Dawn),
+      location: Fixture.LocationEstate,
+      sceneType: SceneType.Private,
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      activeWalkOns: [],
+    });
+    const afternoonState = buildBaseState({
+      timeLabel: TimeOfDay.label(TimeOfDay.Afternoon),
+      location: Fixture.LocationEstate,
+      sceneType: SceneType.Private,
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      activeWalkOns: [],
+    });
+
+    const soloDawnWorld = createWorld({
+      campaignType: CampaignType.Solo,
+      sceneState: dawnState,
+    });
+    const soloAfternoonWorld = createWorld({
+      campaignType: CampaignType.Solo,
+      sceneState: afternoonState,
+    });
+    try {
+      const directorGreyhollowMorning = joinLines([
+        `<scene changed="yes">${Fixture.LocationGreyhollow} | day 1 | Morning | public</scene>`,
+        `<duration>${TurnDuration.Short}</duration>`,
+        `<situation>${Fixture.DirectorSituation}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.DirectorDirective}</narrator>`,
+      ]);
+      const directorEstateMorningNoTime = joinLines([
+        `<scene changed="no">${Fixture.LocationEstate} | day 1 | Morning | private</scene>`,
+        `<duration>${TurnDuration.Moment}</duration>`,
+        `<situation>${Fixture.DirectorSituation}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.DirectorDirective}</narrator>`,
+      ]);
+      const { client: dawnClient } = createScriptedClient([
+        { text: directorGreyhollowMorning },
+        { text: Fixture.NarrationReply },
+        { text: directorEstateMorningNoTime },
+        { text: Fixture.NarrationReply },
+      ]);
+      const dawnEngine = new TurnEngine({
+        store: soloDawnWorld.store,
+        client: dawnClient,
+        scribeService: new ScribeService({ store: soloDawnWorld.store }),
+        random: scriptedRandom([Fixture.DrawHigh, Fixture.DrawHigh]),
+        modelCatalog: { contextLength: () => Fixture.ContextLength },
+      });
+
+      const playtestTurn = await dawnEngine.runTurn({
+        campaignId: soloDawnWorld.campaign.id,
+        text: Fixture.PlaytestReproText,
+      });
+      assert.equal(playtestTurn.plan.clockReport, null);
+      assert.deepEqual(playtestTurn.plan.sceneClock, {
+        day: Fixture.One,
+        timeOfDay: TimeOfDay.Morning,
+      });
+      assert.equal(playtestTurn.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+      assert.equal(playtestTurn.sceneState.location, Fixture.LocationGreyhollow);
+
+      soloDawnWorld.store.updateCampaign(soloDawnWorld.campaign.id, { sceneState: dawnState });
+      const antiDriftTurn = await dawnEngine.runTurn({
+        campaignId: soloDawnWorld.campaign.id,
+        text: Fixture.RegressQuietEat,
+      });
+      assert.equal(antiDriftTurn.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Dawn));
+      assert.equal(
+        antiDriftTurn.plan.gateRejections.some(
+          (entry) => entry.reason === SceneGate.Settings.RejectionReason.MissingPlayerTimeCue,
+        ),
+        true,
+      );
+
+      const directorAfternoonSteady = joinLines([
+        `<scene changed="no">${Fixture.LocationEstate} | day 1 | Afternoon | private</scene>`,
+        `<duration>${TurnDuration.Moment}</duration>`,
+        `<situation>${Fixture.DirectorSituation}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.DirectorDirective}</narrator>`,
+      ]);
+      const { client: afternoonClient } = createScriptedClient([
+        { text: directorAfternoonSteady },
+        { text: Fixture.NarrationReply },
+      ]);
+      const afternoonEngine = new TurnEngine({
+        store: soloAfternoonWorld.store,
+        client: afternoonClient,
+        scribeService: new ScribeService({ store: soloAfternoonWorld.store }),
+        random: scriptedRandom([Fixture.DrawHigh]),
+        modelCatalog: { contextLength: () => Fixture.ContextLength },
+      });
+
+      const dialogueTurn = await afternoonEngine.runTurn({
+        campaignId: soloAfternoonWorld.campaign.id,
+        text: Fixture.DialoguePhotoMorningText,
+      });
+      assert.equal(dialogueTurn.plan.sceneClock, null);
+      assert.equal(dialogueTurn.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Afternoon));
+
+      const sceneMorningPlan = buildGatePlan({
+        sceneChanged: true,
+        location: Fixture.LocationGreyhollow,
+        sceneClock: Object.freeze({ day: Fixture.One, timeOfDay: TimeOfDay.Morning }),
+        duration: TurnDuration.Short,
+      });
+      const travelPass = SceneGate.evaluate({
+        preState: dawnState,
+        effectivePreState: dawnState,
+        playerText: Fixture.ParticipleTravelText,
+        mode: TurnMode.Normal,
+        playerHeader: null,
+        headerSceneChanged: false,
+        encounterArrived: false,
+        autoAdvanceClock: true,
+        plan: sceneMorningPlan,
+      });
+      assert.equal(travelPass.clockMoved, true);
+      assert.equal(travelPass.nextClock.timeOfDay, TimeOfDay.Morning);
+      assert.equal(travelPass.rejectedChanges.length, Fixture.Zero);
+
+      const sunriseRedBlocked = SceneGate.evaluate({
+        preState: dawnState,
+        effectivePreState: dawnState,
+        playerText: Fixture.RegressSunriseRedCloak,
+        mode: TurnMode.Normal,
+        playerHeader: null,
+        headerSceneChanged: false,
+        encounterArrived: false,
+        autoAdvanceClock: true,
+        plan: sceneMorningPlan,
+      });
+      assert.equal(sunriseRedBlocked.clockMoved, false);
+      assert.equal(sunriseRedBlocked.nextClock.timeOfDay, TimeOfDay.Dawn);
+      assert.equal(
+        sunriseRedBlocked.rejectedChanges[Fixture.Zero].reason,
+        SceneGate.Settings.RejectionReason.MissingPlayerTimeCue,
+      );
+    } finally {
+      soloDawnWorld.store.close();
+      soloAfternoonWorld.store.close();
+    }
+  });
+
+  it('splits ExplicitTimeCuePattern vs TravelCuePattern, parses comma weekday, infers <time> on steady <scene>, and keeps Inspector time over stale header on regenerate', async () => {
+    const dawnState = buildBaseState({
+      timeLabel: TimeOfDay.label(TimeOfDay.Dawn),
+      location: Fixture.LocationEstate,
+      sceneType: SceneType.Private,
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      activeWalkOns: [],
+    });
+
+    const tableNextCupBlocked = SceneGate.evaluate({
+      preState: dawnState,
+      effectivePreState: dawnState,
+      playerText: Fixture.RegressWalkTableNextCup,
+      mode: TurnMode.Normal,
+      playerHeader: null,
+      headerSceneChanged: false,
+      encounterArrived: false,
+      autoAdvanceClock: true,
+      plan: buildGatePlan({
+        sceneChanged: false,
+        clockReport: {
+          day: Fixture.Three,
+          timeOfDay: TimeOfDay.Midnight,
+          cause: TimeCause.Player,
+          reason: Fixture.RegressWalkTableNextCup,
+        },
+      }),
+    });
+    assert.equal(tableNextCupBlocked.clockMoved, false);
+    assert.equal(tableNextCupBlocked.nextClock.day, Fixture.One);
+    assert.equal(tableNextCupBlocked.nextClock.timeOfDay, TimeOfDay.Dawn);
+    assert.equal(
+      tableNextCupBlocked.rejectedChanges[Fixture.Zero].reason,
+      SceneGate.Settings.RejectionReason.MissingPlayerTimeCue,
+    );
+
+    const greetingBlocked = SceneGate.evaluate({
+      preState: dawnState,
+      effectivePreState: dawnState,
+      playerText: Fixture.RegressGoodMorningGreeting,
+      mode: TurnMode.Normal,
+      playerHeader: null,
+      headerSceneChanged: false,
+      encounterArrived: false,
+      autoAdvanceClock: true,
+      plan: buildGatePlan({
+        sceneChanged: false,
+        sceneClock: Object.freeze({ day: Fixture.One, timeOfDay: TimeOfDay.Morning }),
+      }),
+    });
+    assert.equal(greetingBlocked.clockMoved, false);
+    assert.equal(greetingBlocked.nextClock.timeOfDay, TimeOfDay.Dawn);
+    assert.equal(
+      greetingBlocked.rejectedChanges[Fixture.Zero].reason,
+      SceneGate.Settings.RejectionReason.MissingPlayerTimeCue,
+    );
+
+    const travelCapped = SceneGate.evaluate({
+      preState: dawnState,
+      effectivePreState: dawnState,
+      playerText: Fixture.TravelWalkHarbor,
+      mode: TurnMode.Normal,
+      playerHeader: null,
+      headerSceneChanged: false,
+      encounterArrived: false,
+      autoAdvanceClock: true,
+      plan: buildGatePlan({
+        sceneChanged: true,
+        location: Fixture.LocationHarbor,
+        sceneClock: Object.freeze({ day: Fixture.One, timeOfDay: TimeOfDay.Night }),
+      }),
+    });
+    assert.equal(travelCapped.clockMoved, true);
+    assert.equal(travelCapped.nextClock.timeOfDay, TimeOfDay.Morning);
+    assert.equal(
+      travelCapped.rejectedChanges[Fixture.Zero].reason,
+      SceneGate.Settings.RejectionReason.StoryStepCapped,
+    );
+
+    for (const explicitPhrase of [
+      Fixture.CueAfterLunchMarket,
+      Fixture.CueAfterDinnerOutside,
+      Fixture.CueTwoDaysLater,
+      Fixture.CueAfterDarkSlipOut,
+      Fixture.CueSleptUntilSunrise,
+    ]) {
+      const accepted = SceneGate.evaluate({
+        preState: dawnState,
+        effectivePreState: dawnState,
+        playerText: explicitPhrase,
+        mode: TurnMode.Normal,
+        playerHeader: null,
+        headerSceneChanged: false,
+        encounterArrived: false,
+        autoAdvanceClock: true,
+        plan: buildGatePlan({
+          sceneChanged: false,
+          sceneClock: Object.freeze({ day: Fixture.Two, timeOfDay: TimeOfDay.Morning }),
+        }),
+      });
+      assert.equal(accepted.clockMoved, true);
+      assert.equal(accepted.nextClock.day, Fixture.Two);
+      assert.equal(accepted.nextClock.timeOfDay, TimeOfDay.Morning);
+      assert.equal(accepted.rejectedChanges.length, Fixture.Zero);
+    }
+
+    const soloWorld = createWorld({
+      campaignType: CampaignType.Solo,
+      sceneState: dawnState,
+    });
+    try {
+      const directorCommaDay = joinLines([
+        `<scene changed="no">${Fixture.LocationEstate} | Day 2, Tuesday | Morning | private</scene>`,
+        `<duration>${TurnDuration.Short}</duration>`,
+        `<time cause="player">${Fixture.CueTwoDaysLater}</time>`,
+        `<situation>${Fixture.DirectorSituation}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.DirectorDirective}</narrator>`,
+      ]);
+      const directorTimeInferOnSteadyScene = joinLines([
+        `<scene changed="yes">${Fixture.LocationGreyhollow} | day 1 | Dawn | public</scene>`,
+        `<duration>${TurnDuration.Short}</duration>`,
+        `<time cause="player">${Fixture.TimeTagLaterThatMorning}</time>`,
+        `<situation>${Fixture.DirectorSituation}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.DirectorDirective}</narrator>`,
+      ]);
+      const directorHeaderTurn = joinLines([
+        `<scene changed="yes">${Fixture.LocationGreyhollow} | day 1 | Morning | public</scene>`,
+        `<duration>${TurnDuration.Moment}</duration>`,
+        `<situation>${Fixture.DirectorSituation}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.DirectorDirective}</narrator>`,
+      ]);
+      const directorRegenKeepEvening = joinLines([
+        `<scene changed="no">${Fixture.LocationGreyhollow} | day 1 | Evening | public</scene>`,
+        `<duration>${TurnDuration.Moment}</duration>`,
+        `<situation>${Fixture.DirectorSituation}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.DirectorDirective}</narrator>`,
+      ]);
+      const { client } = createScriptedClient([
+        { text: directorCommaDay },
+        { text: directorTimeInferOnSteadyScene },
+        { text: Fixture.NarrationReply },
+        { text: directorHeaderTurn },
+        { text: Fixture.NarrationReply },
+        { text: directorRegenKeepEvening },
+        { text: Fixture.NarrationReply },
+      ]);
+
+      const commaDayPlan = await Director.planTurn({
+        campaign: soloWorld.campaign,
+        characters: [soloWorld.player],
+        preState: dawnState,
+        turnInput: Fixture.CueTwoDaysLater,
+        mode: TurnMode.Normal,
+        encounterRoll: {
+          triggered: false,
+          forced: false,
+          plausibilityRequired: false,
+          targetKind: null,
+          stance: null,
+          slots: [],
+        },
+        model: Fixture.DirectorModels.director,
+        client,
+      });
+      assert.deepEqual(commaDayPlan.plan.clockReport, {
+        day: Fixture.Two,
+        timeOfDay: TimeOfDay.Morning,
+        cause: TimeCause.Player,
+        reason: Fixture.CueTwoDaysLater,
+      });
+
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: new ScribeService({ store: soloWorld.store }),
+        random: scriptedRandom([Fixture.DrawHigh, Fixture.DrawHigh, Fixture.DrawHigh]),
+        modelCatalog: { contextLength: () => Fixture.ContextLength },
+      });
+
+      const inferredTurn = await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: Fixture.PlaytestReproText,
+      });
+      assert.deepEqual(inferredTurn.plan.clockReport, {
+        day: Fixture.One,
+        timeOfDay: TimeOfDay.Morning,
+        cause: TimeCause.Player,
+        reason: Fixture.TimeTagLaterThatMorning,
+      });
+      assert.equal(inferredTurn.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+
+      const headerTurn = await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: Fixture.HeaderMorningTuesdayGreyhollow,
+      });
+      assert.equal(headerTurn.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+
+      soloWorld.store.updateCampaign(soloWorld.campaign.id, {
+        sceneState: {
+          day: headerTurn.sceneState.day,
+          timeLabel: TimeOfDay.label(TimeOfDay.Evening),
+          dayOfWeek: headerTurn.sceneState.dayOfWeek,
+          location: headerTurn.sceneState.location,
+        },
+      });
+      const regenAfterInspector = await engine.regenerateLastTurn({
+        campaignId: soloWorld.campaign.id,
+      });
+      assert.equal(regenAfterInspector.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+    } finally {
+      soloWorld.store.close();
     }
   });
 });

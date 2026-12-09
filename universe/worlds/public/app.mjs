@@ -505,10 +505,7 @@ export class WorldsApp {
             return;
           }
           const updated = await this.#api.updateCampaign(campaign.id, {
-            sceneState: {
-              ...campaign.sceneState,
-              ...scenePatch,
-            },
+            sceneState: scenePatch,
           });
           this.#applyUpdatedCampaign(updated);
         },
@@ -1086,7 +1083,7 @@ export class WorldsApp {
           });
         },
         /**
-         * @param {{encounterPublicOdds: number, encounterPrivateOdds: number, timeRollOdds: number, encounterConfig: object}} patch
+         * @param {{encounterPublicOdds: number, encounterPrivateOdds: number, autoAdvanceClock: boolean, encounterConfig: object}} patch
          * @returns {Promise<void>}
          * @throws {Error}
          */

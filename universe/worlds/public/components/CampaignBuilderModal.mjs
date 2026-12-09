@@ -1,3 +1,4 @@
+import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ConfirmModal } from './ConfirmModal.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
@@ -154,6 +155,49 @@ export class CampaignBuilderModal {
     Object.freeze({ key: 'stances', label: 'Stances', addLabel: 'Add stance' }),
   ]);
 
+  static #BusyLevels = Object.freeze([
+    Object.freeze({ key: 'empty', label: 'Empty' }),
+    Object.freeze({ key: 'sparse', label: 'Sparse' }),
+    Object.freeze({ key: 'busy', label: 'Busy' }),
+    Object.freeze({ key: 'packed', label: 'Packed' }),
+  ]);
+
+  static #SettingKey = Object.freeze({
+    Indoors: 'indoors',
+    Outdoors: 'outdoors',
+  });
+
+  static #DaylightKey = Object.freeze({
+    Day: 'day',
+    Night: 'night',
+  });
+
+  static #TableCells = Object.freeze([
+    Object.freeze({ settingKey: CampaignBuilderModal.#SettingKey.Indoors, daylightKey: CampaignBuilderModal.#DaylightKey.Day, label: 'Indoors day' }),
+    Object.freeze({ settingKey: CampaignBuilderModal.#SettingKey.Indoors, daylightKey: CampaignBuilderModal.#DaylightKey.Night, label: 'Indoors night' }),
+    Object.freeze({ settingKey: CampaignBuilderModal.#SettingKey.Outdoors, daylightKey: CampaignBuilderModal.#DaylightKey.Day, label: 'Outdoors day' }),
+    Object.freeze({ settingKey: CampaignBuilderModal.#SettingKey.Outdoors, daylightKey: CampaignBuilderModal.#DaylightKey.Night, label: 'Outdoors night' }),
+  ]);
+
+  static #DefaultEncounterTable = Object.freeze({
+    empty: Object.freeze({
+      indoors: Object.freeze({ day: 30, night: 40 }),
+      outdoors: Object.freeze({ day: 20, night: 30 }),
+    }),
+    sparse: Object.freeze({
+      indoors: Object.freeze({ day: 15, night: 20 }),
+      outdoors: Object.freeze({ day: 12, night: 15 }),
+    }),
+    busy: Object.freeze({
+      indoors: Object.freeze({ day: 8, night: 12 }),
+      outdoors: Object.freeze({ day: 6, night: 10 }),
+    }),
+    packed: Object.freeze({
+      indoors: Object.freeze({ day: 5, night: 6 }),
+      outdoors: Object.freeze({ day: 4, night: 5 }),
+    }),
+  });
+
   static #LorebookKinds = Object.freeze([
     Object.freeze({ value: 'status', label: 'Status' }),
     Object.freeze({ value: 'relationship', label: 'Relationship' }),
@@ -226,6 +270,8 @@ export class CampaignBuilderModal {
     MaxGroupSize: 12,
     MinWeight: 1,
     MaxWeight: 10000,
+    MinTableOdds: 0,
+    MaxTableOdds: 10000,
     MaxWeightedEntries: 30,
     DefaultWeight: 10,
     MaxLabelLength: 80,
@@ -419,6 +465,10 @@ export class CampaignBuilderModal {
     ForcedClearBtn: 'builder-forced-clear',
     GroupMinInput: 'builder-group-min',
     GroupMaxInput: 'builder-group-max',
+    TableSection: 'builder-table-section',
+    TableSectionKey: 'builder-encounter-table',
+    TableCellPrefix: 'builder-table-',
+    TableResetBtn: 'builder-table-reset',
     RegionNotesInput: 'builder-region-notes',
     WeightedAddPrefix: 'builder-weighted-add-',
     WeightedLabelPrefix: 'builder-weighted-label-',
@@ -634,6 +684,9 @@ export class CampaignBuilderModal {
     Clear: 'Clear',
     GroupMinLabel: 'Group size min',
     GroupMaxLabel: 'Group size max',
+    TableSectionTitle: 'Encounter odds table (16 cells)',
+    TableHint: '0 = never (1 in N chance when busy level & setting are set)',
+    ResetTableToDefaults: 'Reset table to defaults',
     RegionNotesLabel: 'Region notes',
     RegionNotesPlaceholder: 'Regional encounter notes and customs',
     RowLabelPlaceholder: 'Label',
@@ -738,6 +791,7 @@ export class CampaignBuilderModal {
     GlossaryDefInvalid: `Glossary definition must be <= ${CampaignBuilderModal.#Defaults.MaxGlossaryDefinitionLength} characters without <, >, or control characters.`,
     GroupMinInvalid: `Group size min must be an integer from ${CampaignBuilderModal.#Defaults.MinGroupSize} to ${CampaignBuilderModal.#Defaults.MaxGroupSize}.`,
     GroupMaxInvalid: `Group size max must be an integer from group size min to ${CampaignBuilderModal.#Defaults.MaxGroupSize}.`,
+    EncounterTableInvalid: `Encounter odds table cells must be integers from ${CampaignBuilderModal.#Defaults.MinTableOdds} to ${CampaignBuilderModal.#Defaults.MaxTableOdds}.`,
     ForcedRelationInvalid: `Forced relation must be <= ${CampaignBuilderModal.#Defaults.MaxForcedRelationLength} chars without <, >, or control characters.`,
     RegionNotesInvalid: `Region notes must be <= ${CampaignBuilderModal.#Defaults.MaxRegionNotesLength} chars without <, >, or control characters.`,
     TooManyWeightedRows: `Each weighted table may contain at most ${CampaignBuilderModal.#Defaults.MaxWeightedEntries} rows.`,
@@ -760,6 +814,7 @@ export class CampaignBuilderModal {
   #confirmHost = null;
   #confirmModal = null;
   #sessionVersion = 0;
+  #openKeys = new Set();
 
   /**
    * @param {{modalRoot: HTMLElement, documentRef?: Document | null, storage?: Storage | null, callbacks: Record<string, Function>}} options
@@ -866,6 +921,7 @@ export class CampaignBuilderModal {
     }
     this.#keyHandler = null;
     this.#state = null;
+    this.#openKeys.clear();
     this.#modalRoot.replaceChildren();
   }
 
@@ -948,6 +1004,7 @@ export class CampaignBuilderModal {
         groupSizeMin: String(CampaignBuilderModal.#Defaults.GroupSizeMin),
         groupSizeMax: String(CampaignBuilderModal.#Defaults.GroupSizeMax),
         regionNotes: CampaignBuilderModal.#Empty,
+        encounterTable: CampaignBuilderModal.#tableDraftFromSource(null),
       },
       glossaryGuidance: CampaignBuilderModal.#Empty,
       glossaryCount: String(CampaignBuilderModal.#Defaults.GlossaryCount),
@@ -1014,6 +1071,75 @@ export class CampaignBuilderModal {
   }
 
   /**
+   * @param {object | null} [rawTable]
+   * @returns {Record<string, Record<string, Record<string, string>>>}
+   */
+  static #tableDraftFromSource(rawTable = null) {
+    const result = {};
+    for (const busyDef of CampaignBuilderModal.#BusyLevels) {
+      result[busyDef.key] = {
+        [CampaignBuilderModal.#SettingKey.Indoors]: {},
+        [CampaignBuilderModal.#SettingKey.Outdoors]: {},
+      };
+      for (const cellDef of CampaignBuilderModal.#TableCells) {
+        const rawCell = rawTable?.[busyDef.key]?.[cellDef.settingKey]?.[cellDef.daylightKey];
+        const fallbackValue = CampaignBuilderModal.#DefaultEncounterTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey];
+        let textValue = String(fallbackValue);
+        if (typeof rawCell === 'string') {
+          textValue = rawCell;
+        } else if (typeof rawCell === 'number' && Number.isInteger(rawCell)) {
+          textValue = String(rawCell);
+        }
+        result[busyDef.key][cellDef.settingKey][cellDef.daylightKey] = textValue;
+      }
+    }
+    return result;
+  }
+
+  /**
+   * @param {object | null} rawTable
+   * @returns {{ok: boolean, table?: Record<string, Record<string, Record<string, number>>>}}
+   */
+  static #parseEncounterTable(rawTable) {
+    if (rawTable === null || typeof rawTable !== 'object' || Array.isArray(rawTable)) {
+      return { ok: false };
+    }
+    const parsedTable = {};
+    for (const busyDef of CampaignBuilderModal.#BusyLevels) {
+      const busySource = rawTable[busyDef.key];
+      if (busySource === null || typeof busySource !== 'object' || Array.isArray(busySource)) {
+        return { ok: false };
+      }
+      parsedTable[busyDef.key] = {
+        [CampaignBuilderModal.#SettingKey.Indoors]: {},
+        [CampaignBuilderModal.#SettingKey.Outdoors]: {},
+      };
+      for (const cellDef of CampaignBuilderModal.#TableCells) {
+        const rawCell = busySource[cellDef.settingKey]?.[cellDef.daylightKey];
+        let parsedCell = null;
+        if (typeof rawCell === 'number') {
+          parsedCell = rawCell;
+        } else if (typeof rawCell === 'string') {
+          const trimmedCell = rawCell.trim();
+          if (CampaignBuilderModal.#Patterns.Digits.test(trimmedCell)) {
+            parsedCell = Number.parseInt(trimmedCell, CampaignBuilderModal.#DecimalRadix);
+          }
+        }
+        if (
+          parsedCell === null ||
+          !Number.isInteger(parsedCell) ||
+          parsedCell < CampaignBuilderModal.#Defaults.MinTableOdds ||
+          parsedCell > CampaignBuilderModal.#Defaults.MaxTableOdds
+        ) {
+          return { ok: false };
+        }
+        parsedTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey] = parsedCell;
+      }
+    }
+    return { ok: true, table: parsedTable };
+  }
+
+  /**
    * @param {object} rawConfig
    * @returns {object}
    */
@@ -1044,6 +1170,7 @@ export class CampaignBuilderModal {
         ? String(CampaignBuilderModal.#Defaults.GroupSizeMax)
         : String(rawConfig.groupSizeMax),
       regionNotes: typeof rawConfig.regionNotes === 'string' ? rawConfig.regionNotes : CampaignBuilderModal.#Empty,
+      encounterTable: CampaignBuilderModal.#tableDraftFromSource(rawConfig.encounterTable ?? null),
     };
   }
 
@@ -1437,11 +1564,17 @@ export class CampaignBuilderModal {
       return { ok: false, error: CampaignBuilderModal.#Errors.RegionNotesInvalid };
     }
 
+    const tableCheck = CampaignBuilderModal.#parseEncounterTable(config.encounterTable);
+    if (!tableCheck.ok) {
+      return { ok: false, error: CampaignBuilderModal.#Errors.EncounterTableInvalid };
+    }
+
     const normalized = {
       forcedRelation,
       groupSizeMin,
       groupSizeMax,
       regionNotes,
+      encounterTable: tableCheck.table,
     };
 
     for (const groupDef of CampaignBuilderModal.#WeightedGroups) {
@@ -3617,7 +3750,12 @@ export class CampaignBuilderModal {
                   if (version !== this.#sessionVersion || this.#state !== state) {
                     return;
                   }
-                  state.encounterConfig = CampaignBuilderModal.#normalizeConfigDraft(generated);
+                  const previousTable = state.encounterConfig.encounterTable;
+                  const nextDraft = CampaignBuilderModal.#normalizeConfigDraft(generated);
+                  if (!CampaignBuilderModal.#parseEncounterTable(generated?.encounterTable).ok) {
+                    nextDraft.encounterTable = previousTable;
+                  }
+                  state.encounterConfig = nextDraft;
                   state.encounterGenerated = true;
                 },
                 CampaignBuilderModal.#Ids.ForcedRelationInput,
@@ -3724,6 +3862,70 @@ export class CampaignBuilderModal {
         ),
       );
       encounterSection.append(groupGrid);
+
+      const tableSection = CollapsibleSection.build({
+        documentRef: this.#documentRef,
+        id: CampaignBuilderModal.#Ids.TableSection,
+        key: CampaignBuilderModal.#Ids.TableSectionKey,
+        title: CampaignBuilderModal.#Text.TableSectionTitle,
+        openKeys: this.#openKeys,
+      });
+      const tableHint = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Paragraph);
+      tableHint.className = CampaignBuilderModal.#Css.Hint;
+      tableHint.textContent = CampaignBuilderModal.#Text.TableHint;
+      tableSection.content.append(tableHint);
+
+      for (const busyDef of CampaignBuilderModal.#BusyLevels) {
+        const busyGroup = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Div);
+        busyGroup.className = CampaignBuilderModal.#Css.WeightedGroup;
+        const busyHeading = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Span);
+        busyHeading.className = CampaignBuilderModal.#Css.FieldLabel;
+        busyHeading.textContent = busyDef.label;
+        busyGroup.append(busyHeading);
+
+        const cellGrid = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Div);
+        cellGrid.className = CampaignBuilderModal.#Css.GridTwo;
+        for (const cellDef of CampaignBuilderModal.#TableCells) {
+          cellGrid.append(
+            this.#createField(
+              cellDef.label,
+              this.#createTextControl({
+                id: `${CampaignBuilderModal.#Ids.TableCellPrefix}${busyDef.key}${CampaignBuilderModal.#Hyphen}${cellDef.settingKey}${CampaignBuilderModal.#Hyphen}${cellDef.daylightKey}`,
+                value: state.encounterConfig.encounterTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey],
+                disabled: isBusy,
+                type: CampaignBuilderModal.#InputType.Number,
+                min: String(CampaignBuilderModal.#Defaults.MinTableOdds),
+                max: String(CampaignBuilderModal.#Defaults.MaxTableOdds),
+                step: String(CampaignBuilderModal.#Defaults.One),
+                onInput: (nextVal) => {
+                  state.encounterConfig.encounterTable[busyDef.key][cellDef.settingKey][cellDef.daylightKey] = nextVal;
+                  this.#saveDraft();
+                },
+              }),
+            ),
+          );
+        }
+        busyGroup.append(cellGrid);
+        tableSection.content.append(busyGroup);
+      }
+
+      const tableActions = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Div);
+      tableActions.className = CampaignBuilderModal.#Css.ActionsEnd;
+      tableActions.append(
+        this.#createButton(CampaignBuilderModal.#Text.ResetTableToDefaults, {
+          id: CampaignBuilderModal.#Ids.TableResetBtn,
+          compact: true,
+          disabled: isBusy,
+          onClick: () => {
+            state.encounterConfig.encounterTable = CampaignBuilderModal.#tableDraftFromSource(null);
+            state.errorMessage = CampaignBuilderModal.#Empty;
+            this.#saveDraft();
+            this.#keepRender(CampaignBuilderModal.#Ids.TableResetBtn);
+          },
+        }),
+      );
+      tableSection.content.append(tableActions);
+      encounterSection.append(tableSection.details);
 
       for (const groupDef of CampaignBuilderModal.#WeightedGroups) {
         const groupBox = this.#documentRef.createElement(CampaignBuilderModal.#Tag.Div);

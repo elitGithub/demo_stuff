@@ -16,6 +16,7 @@ import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
+import { PrivateThoughts } from './PrivateThoughts.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
@@ -167,6 +168,7 @@ export class Director {
     StringType: 'string',
     ObjectType: 'object',
     Zero: 0,
+    One: 1,
     Radix: 10,
     ForbiddenKeys: Object.freeze(['__proto__', 'constructor', 'prototype']),
     HistoryMaxTurns: 8,
@@ -220,6 +222,11 @@ export class Director {
     ]),
     PlayerPrivateHeading: 'Private player details (hidden from NPCs unless revealed in play):',
     SecretPremiseHeading: 'SECRET PREMISE (GM / player-only — do NOT reveal to NPCs or cast unless revealed in play):',
+    EpistemicRule: 'Information boundary (no mind-reading): Treat shared world narration, established routines, and visible actions inside *asterisks* as true canon that relevant NPCs know or see. However, NPCs and cast members NEVER hear or read unspoken inner thoughts, silent memories ("I recall...", "I think to myself..."), or secrets framed as unshared unless spoken aloud or revealed in play (unless telepathy is canon). NEVER put unspoken inner thoughts into <narrator>, <direction>, <situation>, or <fact> as something an NPC heard or knows.',
+    EpistemicWrongExample: 'WRONG <narrator>: Elara asks Frost about the door at his work that he remembered.',
+    EpistemicRightExample: 'RIGHT <narrator>: Elara notices Frost\'s shock and dead phone and presses him on how he ended up in the clearing.',
+    EnsembleEpistemicWrongExample: 'WRONG <direction to="elara" reacting="player">: Ask Frost about the door at his work that he remembered.',
+    EnsembleEpistemicRightExample: 'RIGHT <direction to="elara" reacting="player">: Notice Frost\'s shock and dead phone and press him on how he ended up in the clearing.',
     StyleDescriptions: Object.freeze({
       [SceneStyle.Explicit]: 'sexual activity in vivid physical detail, filtered through the campaign premise and tone',
       [SceneStyle.Combat]: 'blow-by-blow fighting, footing, weapons, injuries, momentum',
@@ -242,7 +249,21 @@ export class Director {
      * @returns {RegExp}
      */
     get DayValuePattern() {
-      return /^(?:day\s+)?(\d+)(?:\s*\([^)]*\))?$/i;
+      return /^(?:day\s+)?(\d+)(?:\s*(?:\([^)]*\)|,\s*[^|]+))?$/i;
+    },
+
+    /**
+     * @returns {RegExp}
+     */
+    get TimeWordPattern() {
+      return /\b(?:dawn|morning|noon|afternoon|dusk|evening|night|midnight)\b/gi;
+    },
+
+    /**
+     * @returns {RegExp}
+     */
+    get NextDayHintPattern() {
+      return /\b(?:next\s+day|next\s+morning|tomorrow|overnight)\b/i;
     },
 
     /**
@@ -250,7 +271,7 @@ export class Director {
      */
     get TimeRule() {
       const steps = TimeOfDay.labels().join(Director.Settings.CommaSpaceSeparator);
-      return `Time: the clock in CURRENT SCENE STATE moves only forward. Always emit <duration> with one of moment, short, medium, or long for elapsed beat time (moment ~2m brief talk/glance, short ~10m fuller chat/walk, medium ~30m meal/skirmish/errand, long ~60m extended search/trek). The <time> tag is OPTIONAL — omit it unless time jumped by hours via sleep, long travel, or an explicit player time-skip; never emit <time> for ordinary conversation or short actions. When <time> is emitted, write the new day and time of day in <scene>; otherwise keep day and time of day as they are. Times of day, in order: ${steps}. After Midnight comes Dawn of the next day.`;
+      return `Time: the clock in CURRENT SCENE STATE moves only forward. Always emit <duration> with one of moment, short, medium, or long for elapsed beat time (moment ~2m brief talk/glance, short ~10m fuller chat/walk, medium ~30m meal/skirmish/errand, long ~60m extended search/trek). The <time> tag is OPTIONAL — omit <time> on ordinary conversation or short actions where day and time of day stay the same. When you change day or time of day in <scene> (for explicit player time cues like 'later that morning', sleep, or long travel), also emit <time cause="player|story">{short reason}</time>. Times of day, in order: ${steps}. After Midnight comes Dawn of the next day.`;
     },
   });
 
@@ -672,8 +693,11 @@ export class Director {
         if (PlayerMessageReader.isAwayStoredBeat(turn, beat)) {
           continue;
         }
-        if (beat !== null && typeof beat === 'object' && typeof beat.text === 'string' && beat.text.trim().length > 0) {
-          haystackParts.push(beat.text.trim());
+        if (beat !== null && typeof beat === 'object' && typeof beat.text === 'string') {
+          const visibleBeatText = PrivateThoughts.forBeat(beat, turn.role).trim();
+          if (visibleBeatText.length > settings.Zero) {
+            haystackParts.push(visibleBeatText);
+          }
         }
       }
     }
@@ -725,6 +749,9 @@ export class Director {
         '',
         'Strict rules:',
         ...soloStrictRules,
+        settings.EpistemicRule,
+        settings.EpistemicWrongExample,
+        settings.EpistemicRightExample,
         ...campaignRuleBlock,
         '',
         'Scene styles for <style>:',
@@ -975,6 +1002,9 @@ export class Director {
           '',
           'Strict rules:',
           ...numberedRules,
+          settings.EpistemicRule,
+          settings.EnsembleEpistemicWrongExample,
+          settings.EnsembleEpistemicRightExample,
           ...campaignRuleBlock,
           '',
           'Scene styles for <style>:',
@@ -1184,6 +1214,7 @@ export class Director {
     const npcStayHandles = [];
     const npcReturns = [];
     let clockReport = null;
+    let sceneClock = null;
     let duration = TurnDuration.Default;
     let busyLevel = null;
     let setting = null;
@@ -1259,25 +1290,62 @@ export class Director {
         }
       }
 
+      const preClock = Clock.of(
+        preState.day,
+        preState.timeLabel,
+        preState.slotMinutes ?? Clock.Settings.DefaultSlotMinutes,
+      );
+      let reportedClock = null;
+      if (reportedTime !== null) {
+        const candidateSceneClock = Clock.of(reportedDay, TimeOfDay.label(reportedTime), Clock.Settings.DefaultSlotMinutes);
+        if (Clock.compare(candidateSceneClock, preClock) > Clock.Settings.EqualComparison) {
+          reportedClock = candidateSceneClock;
+          sceneClock = Object.freeze({
+            day: candidateSceneClock.day,
+            timeOfDay: candidateSceneClock.timeOfDay,
+          });
+        }
+      }
+
       const [timeTag] = tagMap.get(settings.Tag.Time);
-      if (timeTag !== undefined && reportedTime !== null) {
+      if (timeTag !== undefined) {
         const cause = TimeCause.fromName(Director.#readAttr(timeTag.attributes, settings.Attr.Cause));
-        const reportedClock = Clock.of(reportedDay, TimeOfDay.label(reportedTime), Clock.Settings.DefaultSlotMinutes);
-        const preClock = Clock.of(
-          preState.day,
-          preState.timeLabel,
-          preState.slotMinutes ?? Clock.Settings.DefaultSlotMinutes,
-        );
-        if (
-          cause !== null &&
-          Clock.compare(reportedClock, preClock) > Clock.Settings.EqualComparison
-        ) {
+        if (cause !== null && reportedClock !== null) {
           clockReport = Object.freeze({
             day: reportedClock.day,
             timeOfDay: reportedClock.timeOfDay,
             cause,
             reason: timeTag.body.trim(),
           });
+        } else if (
+          cause !== null &&
+          reportedClock === null &&
+          reportedDay === preClock.day &&
+          reportedTime === preClock.timeOfDay
+        ) {
+          const reasonBody = timeTag.body.trim();
+          const timeMatches = reasonBody.match(settings.TimeWordPattern);
+          if (timeMatches !== null && timeMatches.length > settings.Zero) {
+            const inferredTimeOfDay = TimeOfDay.fromName(timeMatches[timeMatches.length - settings.One]);
+            if (inferredTimeOfDay !== null) {
+              const targetDay = settings.NextDayHintPattern.test(reasonBody)
+                ? preClock.day + settings.One
+                : preClock.day;
+              const inferredClock = Clock.of(
+                targetDay,
+                TimeOfDay.label(inferredTimeOfDay),
+                Clock.Settings.DefaultSlotMinutes,
+              );
+              if (Clock.compare(inferredClock, preClock) > Clock.Settings.EqualComparison) {
+                clockReport = Object.freeze({
+                  day: inferredClock.day,
+                  timeOfDay: inferredClock.timeOfDay,
+                  cause,
+                  reason: reasonBody,
+                });
+              }
+            }
+          }
         }
       }
 
@@ -1757,6 +1825,7 @@ export class Director {
       narratorDirective,
       directorMissed,
       clockReport,
+      sceneClock,
       duration,
       busyLevel,
       setting,

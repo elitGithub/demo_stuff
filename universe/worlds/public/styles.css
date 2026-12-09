@@ -1574,6 +1574,31 @@ textarea.field-control {
   width: 92px;
 }
 
+.scene-fact-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.scene-fact-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.scene-fact-row .scene-fact-key {
+  flex: 1 1 110px;
+  min-width: 0;
+  width: auto;
+}
+
+.scene-fact-row .scene-fact-text {
+  flex: 2 1 160px;
+  min-width: 0;
+  width: auto;
+}
+
 .npc-locked-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1802,7 +1827,8 @@ textarea.field-control {
 }
 
 @media (min-width: 640px) {
-  .weighted-row {
+  .weighted-row,
+  .scene-fact-row {
     flex-wrap: nowrap;
   }
 }

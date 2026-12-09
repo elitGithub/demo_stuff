@@ -5251,10 +5251,12 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
 
 describe('Solo Director clock report', () => {
   const SOLO_CLOCK_SUITE = Object.freeze({
+    MorningScene: `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
     NoonScene: `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | Noon | ${SceneType.Public}</scene>`,
     PlayerTime: '<time cause="player">They wait at the gate until noon.</time>',
     PlayerReason: 'They wait at the gate until noon.',
     PlayerWaitUntilNoon: 'We wait at the gate until noon.',
+    PlayerSteadyBeat: 'I adjust my pack at the gate.',
     ShortDurationTag: '<duration>short</duration>',
     DayOne: 1,
     SoloRuleNumber: 10,
@@ -5291,15 +5293,19 @@ describe('Solo Director clock report', () => {
 
   /**
    * @param {ReadonlyArray<string>} timeLines
+   * @param {{playerText?: string, sceneLine?: string}} [options]
    * @returns {Promise<{result: object, calls: Array<object>}>}
    * @throws {Error}
    */
-  async function runSoloClockTurn(timeLines) {
+  async function runSoloClockTurn(
+    timeLines,
+    { playerText = SOLO_CLOCK_SUITE.PlayerWaitUntilNoon, sceneLine = SOLO_CLOCK_SUITE.NoonScene } = {},
+  ) {
     const suite = SOLO_CLOCK_SUITE;
     const soloWorld = createSoloWorld();
     try {
       const directorReply = [
-        suite.NoonScene,
+        sceneLine,
         suite.SituationLine,
         Fixture.InputPlayerTag,
         Fixture.EncounterNoTag,
@@ -5321,7 +5327,7 @@ describe('Solo Director clock report', () => {
       });
       const result = await engine.runTurn({
         campaignId: soloWorld.campaign.id,
-        text: suite.PlayerWaitUntilNoon,
+        text: playerText,
       });
       return { result, calls };
     } finally {
@@ -5366,10 +5372,20 @@ describe('Solo Director clock report', () => {
 
   it('gives the Solo Narrator no clock block when the clock stays', async () => {
     const suite = SOLO_CLOCK_SUITE;
-    const { result, calls } = await runSoloClockTurn(suite.NoTimeTag);
-    const [, narratorCall] = calls;
-    assert.equal(result.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
-    assert.equal(ClockPromptText.hasNoBlock(narratorCall.payload.messages), true);
+    const { result: steadyResult, calls: steadyCalls } = await runSoloClockTurn(suite.NoTimeTag, {
+      playerText: suite.PlayerSteadyBeat,
+      sceneLine: suite.MorningScene,
+    });
+    const [, steadyNarratorCall] = steadyCalls;
+    assert.equal(steadyResult.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+    assert.equal(ClockPromptText.hasNoBlock(steadyNarratorCall.payload.messages), true);
+
+    const { result: blockedResult, calls: blockedCalls } = await runSoloClockTurn(suite.NoTimeTag, {
+      playerText: suite.PlayerSteadyBeat,
+    });
+    const [, blockedNarratorCall] = blockedCalls;
+    assert.equal(blockedResult.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
+    assert.equal(ClockPromptText.hasNoBlock(blockedNarratorCall.payload.messages), true);
   });
 });
 

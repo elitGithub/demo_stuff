@@ -2,6 +2,7 @@ import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { NarratorBeatSplitter } from './NarratorBeatSplitter.mjs';
 import { PlayerMessageReader } from './PlayerMessageReader.mjs';
+import { PrivateThoughts } from './PrivateThoughts.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { TagReader } from './TagReader.mjs';
@@ -186,7 +187,7 @@ export class HistoryWindow {
           speakerName: isAway
             ? `${beat.speakerName}${PlayerMessageReader.Settings.AwayDirectorSuffix}`
             : beat.speakerName,
-          text: beat.text,
+          text: PrivateThoughts.forBeat(beat, turn.role),
         };
       });
       if (cleanBeats.length > settings.Zero) {
@@ -382,7 +383,7 @@ export class HistoryWindow {
           return (
             typeof beat.speakerName === 'string' &&
             typeof beat.text === 'string' &&
-            beat.text.trim().length > settings.Zero
+            PrivateThoughts.forBeat(beat, turn.role).trim().length > settings.Zero
           );
         });
         if (validBeats.length > settings.Zero) {
@@ -467,7 +468,7 @@ export class HistoryWindow {
         if (turn.role === TurnRole.User) {
           const renderedBeats = [];
           for (const beat of turn.beats) {
-            if (beat.text.trim().length > settings.Zero) {
+            if (PrivateThoughts.forBeat(beat, turn.role).trim().length > settings.Zero) {
               renderedBeats.push(SpeakerLabel.line(beat, turn.role, false));
             }
           }

@@ -54,6 +54,7 @@ const Fixture = Object.freeze({
     groupSizeMax: 4,
     regionNotes: 'Border keep along the salt road.',
     forcedRelation: '',
+    encounterTable: EncounterConfig.defaultEncounterTable(),
   }),
   ForcedRelationWary: 'Wary / guarded',
   ForcedRelationAstralChar: '𝒜',
@@ -307,6 +308,7 @@ describe('EncounterConfig validation and serialization', () => {
       groupSizeMax: 3,
       regionNotes: '',
       forcedRelation: '',
+      encounterTable: EncounterConfig.defaultEncounterTable(),
     });
     assert.deepEqual(EncounterConfig.fromJson('').toObject(), emptyConfig.toObject());
     assert.deepEqual(EncounterConfig.fromJson('{}').toObject(), emptyConfig.toObject());

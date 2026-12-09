@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-09 (RP #20 Solo Director NPC hygiene complete)
+Last updated: 2026-12-09 (Per-Campaign Structured Playtest Reply Log & CLI Reader complete)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -28,6 +28,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | RP #4 Secret Isolation (`secretPremise` schema v6, hidden `CardFiling` `features`, `<glossary>` in `CharacterBrain`, Solo `<player>` privacy split, generator/Zeta importer/UI support) | `docs/superpowers/specs/2026-12-07-rp4-secret-isolation-design.md`, `docs/superpowers/plans/2026-12-07-rp4-secret-isolation.md` | Done (Tasks 1–4) | `2bd5fb1` |
 | Server & Sync Logging (`local/worlds.log` rotating structured log, `WORLDS_LOG_SERVER`, boot/shutdown/R2 sync/HTTP 5xx/SSE 5xx/fatal crash logging, secret redaction) | `docs/superpowers/specs/2026-12-08-server-logging-design.md`, `docs/superpowers/plans/2026-12-08-server-logging.md` | Done (Task 1) | `0cb8120` |
 | RP Tuning Wave 4 (`RP #16`: Reply Length / POV / Tense / optional Prose Sample, per-slot `frequencyPenalty`/`presencePenalty`/`reasoning` with `exclude: true`, `Narrator.stripStrayTagLines`, UI controls) | `docs/superpowers/specs/2026-12-08-rp-tuning-wave-4-design.md`, `docs/superpowers/plans/2026-12-08-rp-tuning-wave-4.md`, `docs/RP-TUNING-LEDGER.md` | Done (Tasks 1–4) | `1073220` + Task 4 |
+| Per-Campaign Structured Playtest Reply Log & CLI Reader (`local/reply-logs/<slug>-<shortId>.jsonl` + `general.jsonl`, shared `LogFileRotator`, `call`/`turn` JSONL records, call-site `logContext`, `ReplyLogReader` & `scripts/read-replies.mjs`) | `docs/superpowers/specs/2026-12-08-playtest-reply-log-design.md`, `docs/superpowers/plans/2026-12-08-playtest-reply-log.md` | Done (Tasks 1–3) | `3ba0338`, `a465453` + Task 3 |
 
 ---
 

@@ -1,9 +1,15 @@
+import { BusyLevel } from './enums/BusyLevel.mjs';
+import { Daylight } from './enums/Daylight.mjs';
+import { SceneSetting } from './enums/SceneSetting.mjs';
+
 export class EncounterConfig {
   static Settings = Object.freeze({
     MaxWeightedEntries: 30,
     MaxLabelLength: 80,
     MinWeight: 1,
     MaxWeight: 10000,
+    MinTableOdds: 0,
+    MaxTableOdds: 10000,
     MinGroupSize: 1,
     MaxGroupSize: 12,
     DefaultGroupSizeMin: 1,
@@ -16,6 +22,24 @@ export class EncounterConfig {
       'Friendly + attracted to the player',
       'Wary / guarded',
     ]),
+    DefaultEncounterTable: Object.freeze({
+      [BusyLevel.Empty]: Object.freeze({
+        [SceneSetting.Indoors]: Object.freeze({ [Daylight.Day]: 30, [Daylight.Night]: 40 }),
+        [SceneSetting.Outdoors]: Object.freeze({ [Daylight.Day]: 20, [Daylight.Night]: 30 }),
+      }),
+      [BusyLevel.Sparse]: Object.freeze({
+        [SceneSetting.Indoors]: Object.freeze({ [Daylight.Day]: 15, [Daylight.Night]: 20 }),
+        [SceneSetting.Outdoors]: Object.freeze({ [Daylight.Day]: 12, [Daylight.Night]: 15 }),
+      }),
+      [BusyLevel.Busy]: Object.freeze({
+        [SceneSetting.Indoors]: Object.freeze({ [Daylight.Day]: 8, [Daylight.Night]: 12 }),
+        [SceneSetting.Outdoors]: Object.freeze({ [Daylight.Day]: 6, [Daylight.Night]: 10 }),
+      }),
+      [BusyLevel.Packed]: Object.freeze({
+        [SceneSetting.Indoors]: Object.freeze({ [Daylight.Day]: 5, [Daylight.Night]: 6 }),
+        [SceneSetting.Outdoors]: Object.freeze({ [Daylight.Day]: 4, [Daylight.Night]: 5 }),
+      }),
+    }),
     ControlOrTagPattern: /[\p{Cc}<>]/u,
     WeightedFields: Object.freeze(['species', 'genders', 'ageBrackets', 'stances']),
     AllowedKeys: Object.freeze([
@@ -27,10 +51,13 @@ export class EncounterConfig {
       'groupSizeMax',
       'regionNotes',
       'forcedRelation',
+      'encounterTable',
     ]),
     EntryKeys: Object.freeze(['label', 'weight']),
     EmptyText: '',
     EmptyJson: '{}',
+    TableLabel: 'encounterConfig.encounterTable',
+    OddsOptionsError: 'oddsFor options must be a plain object.',
   });
 
   /**
@@ -174,11 +201,55 @@ export class EncounterConfig {
       );
     }
 
+    let encounterTable;
+    if (raw.encounterTable === undefined) {
+      encounterTable = EncounterConfig.#cloneEncounterTable(settings.DefaultEncounterTable, true);
+    } else {
+      EncounterConfig.#assertTableLevel(raw.encounterTable, BusyLevel.AllValues, settings.TableLabel);
+      const normalizedTable = {};
+      for (const busyKey of BusyLevel.AllValues) {
+        const busyLabel = `${settings.TableLabel}.${busyKey}`;
+        const rawBusyCell = raw.encounterTable[busyKey];
+        EncounterConfig.#assertTableLevel(rawBusyCell, SceneSetting.AllValues, busyLabel);
+        const normalizedBusyCell = {};
+        for (const settingKey of SceneSetting.AllValues) {
+          const settingLabel = `${busyLabel}.${settingKey}`;
+          const rawSettingCell = rawBusyCell[settingKey];
+          EncounterConfig.#assertTableLevel(rawSettingCell, Daylight.AllValues, settingLabel);
+          const normalizedSettingCell = {};
+          for (const daylightKey of Daylight.AllValues) {
+            const cellValue = rawSettingCell[daylightKey];
+            if (
+              !Number.isInteger(cellValue) ||
+              cellValue < settings.MinTableOdds ||
+              cellValue > settings.MaxTableOdds
+            ) {
+              throw new RangeError(
+                `${settingLabel}.${daylightKey} must be an integer from ${settings.MinTableOdds} to ${settings.MaxTableOdds}.`,
+              );
+            }
+            normalizedSettingCell[daylightKey] = cellValue;
+          }
+          normalizedBusyCell[settingKey] = Object.freeze(normalizedSettingCell);
+        }
+        normalizedTable[busyKey] = Object.freeze(normalizedBusyCell);
+      }
+      encounterTable = Object.freeze(normalizedTable);
+    }
+
     this.groupSizeMin = groupSizeMin;
     this.groupSizeMax = groupSizeMax;
     this.regionNotes = regionNotes;
     this.forcedRelation = forcedRelation;
+    this.encounterTable = encounterTable;
     Object.freeze(this);
+  }
+
+  /**
+   * @returns {Record<string, Record<string, Record<string, number>>>}
+   */
+  static defaultEncounterTable() {
+    return EncounterConfig.#cloneEncounterTable(EncounterConfig.Settings.DefaultEncounterTable, false);
   }
 
   /**
@@ -230,7 +301,26 @@ export class EncounterConfig {
   }
 
   /**
-   * @returns {{species: Array<{label: string, weight: number}>, genders: Array<{label: string, weight: number}>, ageBrackets: Array<{label: string, weight: number}>, stances: Array<{label: string, weight: number}>, groupSizeMin: number, groupSizeMax: number, regionNotes: string, forcedRelation: string}}
+   * @param {{busyLevel: string | null, setting: string | null, daylight: string}} options
+   * @returns {number | null}
+   * @throws {TypeError | RangeError}
+   */
+  oddsFor(options) {
+    if (!EncounterConfig.isPlainObject(options)) {
+      throw new TypeError(EncounterConfig.Settings.OddsOptionsError);
+    }
+    const { busyLevel, setting, daylight } = options;
+    if (busyLevel === null || busyLevel === undefined || setting === null || setting === undefined) {
+      return null;
+    }
+    BusyLevel.label(busyLevel);
+    SceneSetting.label(setting);
+    Daylight.label(daylight);
+    return this.encounterTable[busyLevel][setting][daylight];
+  }
+
+  /**
+   * @returns {{species: Array<{label: string, weight: number}>, genders: Array<{label: string, weight: number}>, ageBrackets: Array<{label: string, weight: number}>, stances: Array<{label: string, weight: number}>, groupSizeMin: number, groupSizeMax: number, regionNotes: string, forcedRelation: string, encounterTable: Record<string, Record<string, Record<string, number>>>}}
    */
   toObject() {
     const result = {};
@@ -244,6 +334,7 @@ export class EncounterConfig {
     result.groupSizeMax = this.groupSizeMax;
     result.regionNotes = this.regionNotes;
     result.forcedRelation = this.forcedRelation;
+    result.encounterTable = EncounterConfig.#cloneEncounterTable(this.encounterTable, false);
     return result;
   }
 
@@ -252,5 +343,53 @@ export class EncounterConfig {
    */
   toJson() {
     return JSON.stringify(this.toObject());
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {ReadonlyArray<string>} expectedKeys
+   * @param {string} label
+   * @returns {void}
+   * @throws {TypeError | RangeError}
+   */
+  static #assertTableLevel(value, expectedKeys, label) {
+    if (!EncounterConfig.isPlainObject(value)) {
+      throw new TypeError(`${label} must be a plain object.`);
+    }
+    if (Object.getOwnPropertySymbols(value).length > 0) {
+      throw new TypeError(`${label} must not have symbol keys.`);
+    }
+    const expectedSet = new Set(expectedKeys);
+    for (const key of Object.keys(value)) {
+      if (!expectedSet.has(key)) {
+        throw new RangeError(`Unsupported ${label} field: ${key}`);
+      }
+    }
+    for (const expectedKey of expectedKeys) {
+      if (!Object.hasOwn(value, expectedKey)) {
+        throw new RangeError(`Missing ${label} field: ${expectedKey}`);
+      }
+    }
+  }
+
+  /**
+   * @param {Record<string, Record<string, Record<string, number>>>} sourceTable
+   * @param {boolean} shouldFreeze
+   * @returns {Record<string, Record<string, Record<string, number>>>}
+   */
+  static #cloneEncounterTable(sourceTable, shouldFreeze) {
+    const cloned = {};
+    for (const busyKey of BusyLevel.AllValues) {
+      const busyCopy = {};
+      for (const settingKey of SceneSetting.AllValues) {
+        const settingCopy = {};
+        for (const daylightKey of Daylight.AllValues) {
+          settingCopy[daylightKey] = sourceTable[busyKey][settingKey][daylightKey];
+        }
+        busyCopy[settingKey] = shouldFreeze ? Object.freeze(settingCopy) : settingCopy;
+      }
+      cloned[busyKey] = shouldFreeze ? Object.freeze(busyCopy) : busyCopy;
+    }
+    return shouldFreeze ? Object.freeze(cloned) : cloned;
   }
 }

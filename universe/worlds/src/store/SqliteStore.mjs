@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { Clock } from '../engine/Clock.mjs';
 import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CampaignRule } from './CampaignRule.mjs';
@@ -15,6 +16,7 @@ import { EncounterConfig } from './EncounterConfig.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
+import { BusyLevel } from './enums/BusyLevel.mjs';
 import { CampaignType } from './enums/CampaignType.mjs';
 import { CharacterTier } from './enums/CharacterTier.mjs';
 import { CoverageReason } from './enums/CoverageReason.mjs';
@@ -30,6 +32,7 @@ import { ProseTense } from './enums/ProseTense.mjs';
 import { ReplyLength } from './enums/ReplyLength.mjs';
 import { RoundCharacterState } from './enums/RoundCharacterState.mjs';
 import { RoundState } from './enums/RoundState.mjs';
+import { SceneSetting } from './enums/SceneSetting.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
 import { SceneType } from './enums/SceneType.mjs';
 import { SpeakerType } from './enums/SpeakerType.mjs';
@@ -122,6 +125,7 @@ export class SqliteStore {
       'encounterPrivateOdds',
       'scribeInterval',
       'timeRollOdds',
+      'autoAdvanceClock',
       'sceneState',
       'player',
       'cast',
@@ -133,6 +137,18 @@ export class SqliteStore {
       CampaignModelSettings.Settings.SamplingKey,
     ]),
     TimeRollOddsField: 'timeRollOdds',
+    AutoAdvanceClockField: 'autoAdvanceClock',
+    AutoAdvanceClockTypeError: 'autoAdvanceClock must be a boolean.',
+    ZeroValue: 0,
+    DefaultSlotMinutes: 0,
+    StepOne: 1,
+    MaxSceneDayOfWeekLength: 32,
+    MaxSceneFacts: 20,
+    MinSceneFactKeyLength: 1,
+    MaxSceneFactKeyLength: 40,
+    MaxSceneFactTextLength: 200,
+    SceneFactKeys: Object.freeze(['key', 'text']),
+    SceneFactKeyForbiddenPattern: /[\p{Cc}<>:]/u,
     MaxWizardOpeningTurns: 50,
     MaxWizardOpeningNpcs: 30,
     WizardOpeningTurnKeys: Object.freeze(['role', 'text']),
@@ -183,6 +199,7 @@ export class SqliteStore {
       'encounterPrivateOdds',
       'scribeInterval',
       'timeRollOdds',
+      'autoAdvanceClock',
       'sceneState',
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
@@ -774,17 +791,19 @@ export class SqliteStore {
       : dto.scribeInterval;
     this.#validateNonNegativeInt(scribeInterval, 'scribeInterval');
 
-    const timeRollOdds = dto.timeRollOdds === undefined
-      ? this.#ruleDefaults.timeRollOdds()
-      : dto.timeRollOdds;
-    this.#validateNonNegativeInt(timeRollOdds, SqliteStore.Settings.TimeRollOddsField);
+    const timeRollOdds = this.#resolveTimeRollOdds(dto, this.#ruleDefaults.timeRollOdds());
 
     const defaultSceneState = {
       sceneNumber: 1,
       day: 1,
       timeLabel: TimeOfDay.label(TimeOfDay.Default),
+      slotMinutes: SqliteStore.Settings.DefaultSlotMinutes,
+      dayOfWeek: null,
       location: '',
       sceneType: SceneType.Public,
+      busyLevel: null,
+      setting: null,
+      facts: Object.freeze([]),
       presentIds: [],
       remoteIds: [],
       offscreenNotes: {},
@@ -886,6 +905,7 @@ export class SqliteStore {
       'encounterPrivateOdds',
       'scribeInterval',
       SqliteStore.Settings.TimeRollOddsField,
+      SqliteStore.Settings.AutoAdvanceClockField,
       'rules',
       'sceneStyles',
       CampaignModelSettings.Settings.ModelsKey,
@@ -985,11 +1005,7 @@ export class SqliteStore {
         this.#validateNonNegativeInt(patch.scribeInterval, 'scribeInterval');
         scribeInterval = patch.scribeInterval;
       }
-      let timeRollOdds = existing.timeRollOdds;
-      if (patch.timeRollOdds !== undefined) {
-        this.#validateNonNegativeInt(patch.timeRollOdds, SqliteStore.Settings.TimeRollOddsField);
-        timeRollOdds = patch.timeRollOdds;
-      }
+      const timeRollOdds = this.#resolveTimeRollOdds(patch, existing.timeRollOdds);
       let models = existing.models;
       if (patch.models !== undefined) {
         models = CampaignModelSettings.mergeModelsPatch(existing.models, patch.models).models;
@@ -5453,7 +5469,7 @@ export class SqliteStore {
   /**
    * @param {unknown} input
    * @param {Record<string, unknown> | null} baseState
-   * @returns {{sceneNumber: number, day: number, timeLabel: string, location: string, sceneType: string, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null}}
+   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null}}
    * @throws {Error}
    */
   #normalizeSceneState(input, baseState) {
@@ -5474,6 +5490,100 @@ export class SqliteStore {
       throw new TypeError('sceneState.location must be a string.');
     }
     SceneType.label(merged.sceneType);
+
+    const normalizedTimeOfDay = TimeOfDay.fromText(merged.timeLabel);
+    const normalizedTimeLabel = TimeOfDay.label(normalizedTimeOfDay);
+    const slotDuration = Clock.slotDurationMinutes(normalizedTimeOfDay);
+    const timeLabelEdited = baseState !== null &&
+      input.timeLabel !== undefined &&
+      input.slotMinutes === undefined &&
+      TimeOfDay.fromText(input.timeLabel) !== TimeOfDay.fromText(baseState.timeLabel);
+    let slotMinutes = SqliteStore.Settings.DefaultSlotMinutes;
+    if (!timeLabelEdited && merged.slotMinutes !== undefined) {
+      if (typeof merged.slotMinutes !== 'number') {
+        throw new TypeError('sceneState.slotMinutes must be a number.');
+      }
+      if (
+        !Number.isInteger(merged.slotMinutes) ||
+        merged.slotMinutes < SqliteStore.Settings.DefaultSlotMinutes ||
+        merged.slotMinutes >= slotDuration
+      ) {
+        throw new RangeError(
+          `sceneState.slotMinutes must be an integer from ${SqliteStore.Settings.DefaultSlotMinutes} to ${slotDuration - SqliteStore.Settings.StepOne}.`,
+        );
+      }
+      slotMinutes = merged.slotMinutes;
+    }
+
+    let dayOfWeek = null;
+    if (merged.dayOfWeek !== undefined && merged.dayOfWeek !== null) {
+      dayOfWeek = this.#validateGlossaryText(
+        merged.dayOfWeek,
+        'sceneState.dayOfWeek',
+        SqliteStore.Settings.MaxSceneDayOfWeekLength,
+      );
+    }
+
+    let busyLevel = null;
+    if (merged.busyLevel !== undefined && merged.busyLevel !== null) {
+      if (typeof merged.busyLevel !== 'string') {
+        throw new TypeError('sceneState.busyLevel must be null or a string.');
+      }
+      BusyLevel.label(merged.busyLevel);
+      busyLevel = merged.busyLevel;
+    }
+
+    let setting = null;
+    if (merged.setting !== undefined && merged.setting !== null) {
+      if (typeof merged.setting !== 'string') {
+        throw new TypeError('sceneState.setting must be null or a string.');
+      }
+      SceneSetting.label(merged.setting);
+      setting = merged.setting;
+    }
+
+    const factsList = [];
+    if (merged.facts !== undefined) {
+      if (!Array.isArray(merged.facts)) {
+        throw new TypeError('sceneState.facts must be an array.');
+      }
+      if (merged.facts.length > SqliteStore.Settings.MaxSceneFacts) {
+        throw new RangeError(
+          `sceneState.facts must contain at most ${SqliteStore.Settings.MaxSceneFacts} entries.`,
+        );
+      }
+      const seenFactKeys = new Set();
+      for (const factEntry of merged.facts) {
+        this.#assertPlainObject(factEntry, 'sceneState.facts entry', SqliteStore.Settings.SceneFactKeys);
+        if (typeof factEntry.key !== 'string') {
+          throw new TypeError('sceneState.facts[].key must be a string.');
+        }
+        if (!factEntry.key.isWellFormed()) {
+          throw new RangeError('sceneState.facts[].key must be well-formed text.');
+        }
+        if (SqliteStore.Settings.SceneFactKeyForbiddenPattern.test(factEntry.key)) {
+          throw new RangeError('sceneState.facts[].key must not contain <, >, :, or control characters.');
+        }
+        const normalizedKey = factEntry.key.trim().toLowerCase();
+        const keyLength = Array.from(normalizedKey).length;
+        if (keyLength < SqliteStore.Settings.MinSceneFactKeyLength || keyLength > SqliteStore.Settings.MaxSceneFactKeyLength) {
+          throw new RangeError(
+            `sceneState.facts[].key must be ${SqliteStore.Settings.MinSceneFactKeyLength} to ${SqliteStore.Settings.MaxSceneFactKeyLength} characters.`,
+          );
+        }
+        if (seenFactKeys.has(normalizedKey)) {
+          throw new RangeError(`sceneState.facts contains duplicate key: ${normalizedKey}`);
+        }
+        seenFactKeys.add(normalizedKey);
+        const cleanText = this.#validateGlossaryText(
+          factEntry.text,
+          'sceneState.facts[].text',
+          SqliteStore.Settings.MaxSceneFactTextLength,
+        );
+        factsList.push(Object.freeze({ key: normalizedKey, text: cleanText }));
+      }
+    }
+    const facts = Object.freeze(factsList);
 
     let style = SceneStyle.None;
     if (merged.style !== undefined) {
@@ -5536,9 +5646,14 @@ export class SqliteStore {
     return {
       sceneNumber: merged.sceneNumber,
       day: merged.day,
-      timeLabel: this.#stepLabel(merged.timeLabel),
+      timeLabel: normalizedTimeLabel,
+      slotMinutes,
+      dayOfWeek,
       location: merged.location,
       sceneType: merged.sceneType,
+      busyLevel,
+      setting,
+      facts,
       presentIds,
       remoteIds,
       offscreenNotes,
@@ -5550,17 +5665,74 @@ export class SqliteStore {
 
   /**
    * @param {string} rawJson
-   * @returns {{sceneNumber: number, day: number, timeLabel: string, location: string, sceneType: string, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null}}
-   * @throws {SyntaxError | TypeError}
+   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null}}
+   * @throws {SyntaxError | TypeError | RangeError}
    */
   #parseSceneState(rawJson) {
     const parsed = JSON.parse(rawJson);
+    const timeLabel = this.#stepLabel(parsed.timeLabel);
+    const slotDuration = Clock.slotDurationMinutes(TimeOfDay.fromText(timeLabel));
+    const slotMinutes = (
+      Number.isInteger(parsed.slotMinutes) &&
+      parsed.slotMinutes >= SqliteStore.Settings.DefaultSlotMinutes &&
+      parsed.slotMinutes < slotDuration
+    )
+      ? parsed.slotMinutes
+      : SqliteStore.Settings.DefaultSlotMinutes;
+    const dayOfWeek = typeof parsed.dayOfWeek === 'string' && parsed.dayOfWeek.trim().length > SqliteStore.Settings.ZeroValue
+      ? parsed.dayOfWeek.trim()
+      : null;
+    const busyLevel = typeof parsed.busyLevel === 'string' && BusyLevel.AllValues.includes(parsed.busyLevel)
+      ? parsed.busyLevel
+      : null;
+    const setting = typeof parsed.setting === 'string' && SceneSetting.AllValues.includes(parsed.setting)
+      ? parsed.setting
+      : null;
+    const facts = Array.isArray(parsed.facts)
+      ? Object.freeze(
+          parsed.facts
+            .filter(
+              (entry) =>
+                CharacterCard.isPlainObject(entry) &&
+                typeof entry.key === 'string' &&
+                typeof entry.text === 'string',
+            )
+            .map((entry) => Object.freeze({ key: entry.key, text: entry.text })),
+        )
+      : Object.freeze([]);
     return {
       ...parsed,
-      timeLabel: this.#stepLabel(parsed.timeLabel),
+      timeLabel,
+      slotMinutes,
+      dayOfWeek,
+      busyLevel,
+      setting,
+      facts,
       style: parsed.style === undefined ? SceneStyle.None : parsed.style,
       pinnedStyle: parsed.pinnedStyle === undefined ? null : parsed.pinnedStyle,
     };
+  }
+
+  /**
+   * @param {Record<string, unknown>} input
+   * @param {number} fallbackOdds
+   * @returns {number}
+   * @throws {TypeError | RangeError}
+   */
+  #resolveTimeRollOdds(input, fallbackOdds) {
+    if (input.autoAdvanceClock !== undefined) {
+      if (typeof input.autoAdvanceClock !== 'boolean') {
+        throw new TypeError(SqliteStore.Settings.AutoAdvanceClockTypeError);
+      }
+      return input.autoAdvanceClock
+        ? this.#ruleDefaults.timeRollOdds()
+        : SqliteStore.Settings.ZeroValue;
+    }
+    if (input.timeRollOdds !== undefined) {
+      this.#validateNonNegativeInt(input.timeRollOdds, SqliteStore.Settings.TimeRollOddsField);
+      return input.timeRollOdds;
+    }
+    return fallbackOdds;
   }
 
   /**
@@ -5662,6 +5834,7 @@ export class SqliteStore {
       encounterPrivateOdds: Number(row.encounter_private_odds),
       scribeInterval: Number(row.scribe_interval),
       timeRollOdds: Number(row.time_roll_odds),
+      autoAdvanceClock: Number(row.time_roll_odds) > SqliteStore.Settings.ZeroValue,
       models: CampaignModelSettings.normalizeModels(JSON.parse(row.models_json), defaultSettings.models),
       sampling: CampaignModelSettings.normalizeSampling(JSON.parse(row.sampling_json), defaultSettings.sampling),
       createdAt: row.created_at,

@@ -158,6 +158,7 @@ export class Router {
       'encounterPrivateOdds',
       'scribeInterval',
       'timeRollOdds',
+      'autoAdvanceClock',
       'sceneState',
       'campaignType',
       'encounterConfig',

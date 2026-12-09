@@ -637,6 +637,9 @@ export class CampaignGeneratorService {
       groupSizeMin: configSettings.DefaultGroupSizeMin,
       groupSizeMax: configSettings.DefaultGroupSizeMax,
     };
+    if (normalizedCurrent !== null) {
+      rawConfig.encounterTable = normalizedCurrent.toObject().encounterTable;
+    }
 
     const groupTags = TagReader.read(rawReply, settings.Tag.GroupSize);
     if (groupTags.length > 0) {
@@ -693,12 +696,14 @@ export class CampaignGeneratorService {
       rawConfig[mapping.configKey] = entries;
     }
 
-    const validatedObj = EncounterConfig.fromObject(rawConfig).toObject();
+    const validatedConfig = EncounterConfig.fromObject(rawConfig);
+    const validatedObj = validatedConfig.toObject();
     const frozenObj = {
       groupSizeMin: validatedObj.groupSizeMin,
       groupSizeMax: validatedObj.groupSizeMax,
       regionNotes: validatedObj.regionNotes,
       forcedRelation: validatedObj.forcedRelation,
+      encounterTable: validatedConfig.encounterTable,
     };
     for (const field of configSettings.WeightedFields) {
       frozenObj[field] = Object.freeze(validatedObj[field].map((entry) => Object.freeze({ ...entry })));

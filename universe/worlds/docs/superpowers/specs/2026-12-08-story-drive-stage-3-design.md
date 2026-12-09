@@ -2,6 +2,7 @@
 
 Date: 2026-12-08
 Scope: `universe/worlds`
+Status: Approved by operator (2026-12-09; amended with manual Scene Save persistence on Regenerate and binding explicitDay headers)
 Parent spec: `docs/superpowers/specs/2026-12-05-story-drive-design.md` (Parts B, C amendment, D, and H)
 
 ## Why & Locked Operator Rulings (2026-12-08)
@@ -15,6 +16,7 @@ Locked operator rulings (2026-12-08):
 2. **Accumulating 24-hour clock (replaces random time roll):** Deterministic elapsed-minute bucket in `sceneState` using realistic 24-hour slot durations (`1440m` total), keeping named `TimeOfDay` labels in UI/prompts. Legacy `campaigns.time_roll_odds` column remains in SQLite (no destructive column drop); UI replaces `Time roll (1/N, 0=off)` in both `CampaignModal` and `EncountersTab` with an `Auto-advance clock` checkbox (`autoAdvanceClock: boolean`, stored via `time_roll_odds > 0`).
 3. **Deterministic player scene-header parser + strict `<time>` gate:** Code parses leading/standalone bracketed player headers like `*[HH:MM, DayofWeek, Location]*` / `[HH:MM, Location]` before `EncounterRoller` and `Director` run (binding player input); free-text `<time cause="player|story">` is gated by code.
 4. **UI scope (Option A):** Editable `Busy level`, `Setting`, optional `Day of week`, and `Scene facts` (add/edit/remove) in the Inspector Scene tab; collapsible 16-cell encounter odds table (with reset-to-defaults) in Builder Step 4 and Inspector Encounters tab; `Auto-advance clock` switch in `CampaignModal` and `EncountersTab`.
+5. **Saved scenario time is authoritative (2026-12-09 ruling):** When the operator edits and saves Scene state (especially `day`, `timeLabel`, `dayOfWeek`, `location`, `sceneType`, `busyLevel`, `setting`, `facts`, or `pinnedStyle`) in the Inspector Scene tab, that saved state MUST survive both the next turn AND `TurnEngine.regenerateLastTurn` (by diffing `campaign.sceneState` against `assistantTurn.sceneStateAfter` and applying any operator-edited fields onto `preState`, resetting `slotMinutes` to `0` when `day` or `timeLabel` was edited). Likewise, an explicit `Day N` in `PlayerSceneHeader` (`explicitDay !== null`) is applied verbatim rather than clamped back to a stale clock.
 
 ## Non-Goals & Anti-Goals
 
@@ -116,7 +118,7 @@ Clock DTO: `{ day: number, timeOfDay: string, slotMinutes: number }`.
 - `Clock.addMinutes(clock, minutes)`: adds non-negative integer `minutes`, carrying over into subsequent `TimeOfDay` slots (incrementing `day` whenever wrapping past `Midnight` into `Dawn`).
 - `Clock.fromWallClock({ currentClock, hours, minutes, explicitDay = null })`:
   - Maps `hours` (`0..23`) and `minutes` (`0..59`) to `{ timeOfDay, slotMinutes }` via the 24h table (`00:00..04:59` maps to `Midnight`, index `7`).
-  - If `explicitDay !== null`: uses `explicitDay`; if `(explicitDay, timeOfDay, slotMinutes) < currentClock`, clamps to `currentClock` (monotonic invariant: never moves backwards).
+  - If `explicitDay !== null`: uses `(explicitDay, timeOfDay, slotMinutes)` verbatim (an explicit player day/time header is authoritative and never silently clamped back to a stale clock).
   - If `explicitDay === null`: starts at `currentClock.day`; if `(currentClock.day, timeOfDay, slotMinutes) < currentClock`, increments `day` by `+1` (e.g. `day 1, Night` + `08:30` -> `day 2, Morning, slotMinutes: 150`; `day 1, Night` + `01:30` -> `day 1, Midnight, slotMinutes: 90`).
 - `Clock.advanceWeekday(dayOfWeek, dayDelta)`: if `dayOfWeek` matches a standard English weekday (`Monday`..`Sunday`, case-insensitive) and `dayDelta > 0`, returns the weekday advanced by `dayDelta % 7` (TitleCase); otherwise returns `dayOfWeek` unchanged.
 - Remove dead `Clock.rollSteps` (no longer used once random time rolls are replaced by deterministic accumulation; update `tests/clock.test.mjs`).

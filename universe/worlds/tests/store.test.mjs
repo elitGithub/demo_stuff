@@ -70,7 +70,7 @@ const BrainSettings = Object.freeze({
  * @param {string} location
  * @param {number} sceneNumber
  * @param {Array<string>} presentIds
- * @param {Array<string>} remoteIds
+ * @param {Array<string>} [remoteIds]
  * @returns {object}
  */
 function buildSceneState(location, sceneNumber, presentIds, remoteIds = []) {
@@ -78,8 +78,13 @@ function buildSceneState(location, sceneNumber, presentIds, remoteIds = []) {
     sceneNumber,
     day: 1,
     timeLabel: 'Evening',
+    slotMinutes: 0,
+    dayOfWeek: null,
     location,
     sceneType: SceneType.Public,
+    busyLevel: null,
+    setting: null,
+    facts: [],
     presentIds,
     remoteIds,
     offscreenNotes: {},

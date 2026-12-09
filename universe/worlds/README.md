@@ -46,7 +46,7 @@ Versioned schema upgrades are tracked via `PRAGMA user_version` (`src/store/Sche
 
 Subsequent starts skip already applied steps.
 
-The replies of every model call are appended to `local/model-replies.log`. Each record also holds the request messages sent for that call, in order, each under a `--- request: <role> ---` line, followed by `--- reply ---` and the reply. Set `WORLDS_LOG_REPLIES=0` in `.env` to turn the log off. Set `WORLDS_LOG_REQUESTS=0` to keep replies and drop requests; requests are logged only while replies are logged. With requests the file is many times larger. It holds story text, system prompts, character cards and history, and is gitignored.
+Model replies and turn summaries are written as structured JSONL records under `local/reply-logs/` (gitignored): one file per campaign at `local/reply-logs/<slug>-<shortId>.jsonl` and campaign-less calls at `local/reply-logs/general.jsonl`, each rotating independently at 10 MB with 2 backups (`.jsonl.1`, `.jsonl.2`). Every `call` record includes model, sampling parameters, token/cost usage, timing, attempt count, and optional `requestMessages`; every `turn` record summarizes player input, scene state, Director plan, rendered beats, and Scribe/Pedant outcomes. Set `WORLDS_LOG_REPLIES=0` in `.env` to turn the log off, or `WORLDS_LOG_REQUESTS=0` to keep replies and turn summaries while dropping `requestMessages` (requests are logged only while replies are logged). Inspect logs with `node scripts/read-replies.mjs` (list campaigns), `node scripts/read-replies.mjs -c <query> --last 5` (turn digest), or add `--errors`, `--stage director,mind`, `--raw`, `--prompts`, `--md`, `--json`, `--all-backups`, or `--dir <path>`.
 
 ## Turn Pipeline and Request Budgeting
 

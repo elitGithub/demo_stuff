@@ -22,6 +22,7 @@ import { BrainSummaryRequest } from './BrainSummaryRequest.mjs';
 export class BrainRoundService {
   static Settings = Object.freeze({
     NotFoundStatus: 404,
+    MaxOutputTokens: 2500,
     NewestTurnLimit: 1,
     EmptySeq: 0,
     EmptyText: '',
@@ -554,7 +555,7 @@ export class BrainRoundService {
             frequencyPenalty: planned.roundSampling.frequencyPenalty,
             presencePenalty: planned.roundSampling.presencePenalty,
             reasoning: planned.roundSampling.reasoning,
-            maxTokens: planned.replyReserve,
+            maxTokens: Math.min(planned.replyReserve, BrainRoundService.Settings.MaxOutputTokens),
             stage: SpendStage.Mind,
             campaignId,
             logContext: Object.freeze({
@@ -729,7 +730,7 @@ export class BrainRoundService {
       frequencyPenalty: planned.summarySampling.frequencyPenalty,
       presencePenalty: planned.summarySampling.presencePenalty,
       reasoning: planned.summarySampling.reasoning,
-      maxTokens: planned.replyReserve,
+      maxTokens: Math.min(planned.replyReserve, BrainRoundService.Settings.MaxOutputTokens),
       stage: SpendStage.Scribe,
       campaignId,
       logContext: Object.freeze({

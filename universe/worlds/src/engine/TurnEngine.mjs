@@ -15,6 +15,7 @@ import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { RuleStage } from '../store/enums/RuleStage.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
+import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
@@ -81,6 +82,7 @@ export class TurnEngine {
     EncounterFallbackText: '*(Encounter)*',
     DefaultArrivalDirection: 'Describe the arrival.',
     DefaultSceneDirection: 'Describe the scene.',
+    EnsembleQuietRoomNote: 'No walk-on NPCs are present; keep the scene to atmosphere and surroundings unless the player explicitly calls or introduces someone.',
     DefaultPageLimit: 50,
     SingleTurnWindow: 1,
     SoloGlossaryHistoryTurns: 2,
@@ -1684,6 +1686,14 @@ export class TurnEngine {
         }
         if (plan.walkOnsLeave.length > 0) {
           directionParts.push(`Walk-ons leaving: ${plan.walkOnsLeave.join(engineSettings.CommaSpace)}`);
+        }
+        if (
+          nextState.activeWalkOns.length === engineSettings.Zero &&
+          plan.walkOnsEnter.length === engineSettings.Zero &&
+          !plan.encounterAccepted &&
+          (nextState.sceneType === SceneType.Private || nextState.busyLevel === BusyLevel.Empty)
+        ) {
+          directionParts.push(engineSettings.EnsembleQuietRoomNote);
         }
       }
       if (normalizedOocNudge !== null) {

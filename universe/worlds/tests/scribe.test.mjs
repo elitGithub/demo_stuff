@@ -6536,6 +6536,7 @@ const BudgetSuite = Object.freeze({
   TurnChars: 700,
   ExpectedScribeSettings: Object.freeze({
     MaxBatchTurns: 20,
+    MaxOutputTokens: 3000,
     AbortMessage: ScribeService.Settings.AbortMessage,
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
@@ -6561,6 +6562,7 @@ const BudgetSuite = Object.freeze({
   }),
   ExpectedPedantSettings: Object.freeze({
     MaxRecentMessages: 10,
+    MaxOutputTokens: 1500,
     FallbackRecentChars: 20000,
     FallbackSinceChars: 20000,
     MisspellingMinLength: 3,
@@ -6911,7 +6913,7 @@ describe('Budget-aware Scribe batching', () => {
         numberRange(41, 45),
       ]);
       for (const call of calls) {
-        assert.equal(call.max_tokens, BudgetSuite.ReplyReserve);
+        assert.equal(call.max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
         assert.equal(call.messages[0].content, ScribeAnalyzer.StoryPrompt);
       }
       assert.equal(calls[0].messages[1].content, expectedFirstPrompt);
@@ -7062,7 +7064,7 @@ describe('Budget-aware Scribe batching', () => {
           }),
           true,
         );
-        assert.equal(call.max_tokens, BudgetSuite.ReplyReserve);
+        assert.equal(call.max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
       });
       assert.equal(readCount({ store, campaignId: campaign.id }), 30);
     } finally {
@@ -7337,8 +7339,8 @@ describe('Scribe repair retry under the context budget', () => {
       await new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id });
 
       assert.equal(calls.length, 2);
-      assert.equal(calls[0].max_tokens, BudgetSuite.ReplyReserve);
-      assert.equal(calls[1].max_tokens, BudgetSuite.ReplyReserve);
+      assert.equal(calls[0].max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
+      assert.equal(calls[1].max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
       const expectedRepair = [
         ...BudgetSuite.ExpectedScribeSettings.RepairLines,
         BudgetSuite.Empty,
@@ -7390,7 +7392,7 @@ describe('Scribe repair retry under the context budget', () => {
         }),
         true,
       );
-      assert.equal(calls[1].max_tokens, BudgetSuite.ReplyReserve);
+      assert.equal(calls[1].max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
       assert.equal(readCount({ store, campaignId: campaign.id }), 1);
     } finally {
       store.close();
@@ -7416,7 +7418,7 @@ describe('Scribe repair retry under the context budget', () => {
       });
 
       assert.equal(calls.length, 2);
-      assert.equal(calls[1].max_tokens, BudgetSuite.ReplyReserve);
+      assert.equal(calls[1].max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
       assert.equal(calls[1].messages[1].content.startsWith(ScribeService.Settings.RepairLines[0]), true);
       assert.equal(
         requestFits({
@@ -7654,7 +7656,7 @@ describe('Pedant context capping', () => {
       ].map((heading) => content.indexOf(heading));
       assert.deepEqual(order, [...order].sort((left, right) => left - right));
       assert.equal(order.includes(-1), false);
-      assert.equal(calls[0].max_tokens, BudgetSuite.ReplyReserve);
+      assert.equal(calls[0].max_tokens, Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens));
     } finally {
       store.close();
     }
@@ -7701,7 +7703,7 @@ describe('Pedant context capping', () => {
       }),
       true,
     );
-    assert.equal(run.calls[0].max_tokens, BudgetSuite.ReplyReserve);
+    assert.equal(run.calls[0].max_tokens, Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens));
   });
 
   it('caps the since-section at 20000 characters when the model has no context length, keeping the newest contiguous turns', async () => {
@@ -7726,7 +7728,7 @@ describe('Pedant context capping', () => {
         numberRange(52 - expectedCount, 51),
       );
       assert.equal(content.includes(BudgetSuite.Heading.Recent), false);
-      assert.equal(calls[0].max_tokens, BudgetSuite.ReplyReserve);
+      assert.equal(calls[0].max_tokens, Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens));
     } finally {
       store.close();
     }
@@ -11262,6 +11264,228 @@ describe('RP #4 Task 2: Scribe secret premise isolation', () => {
     const legacyService = new ScribeService({ store: legacyStore });
     const legacyLoaded = legacyService.loadState(SCRIBE_SECRET_SUITE.CampaignId);
     assert.equal(legacyLoaded.secretPremise, ScribeAnalyzer.Settings.Nothing);
+  });
+});
+
+const SCRIBE_TASK1_HYGIENE_SUITE = Object.freeze({
+  SuiteName: 'Playtest Hygiene Task 1: Scribe/Pedant maxTokens caps and ScribeAnswer subject-label guard',
+  TestServiceCaps: 'caps PedantService and ScribeService output tokens at MaxOutputTokens and reports effective cap in cutoff errors',
+  TestSubjectLabelGuard: 'strips leading fact-ID prefixes, rejects bare fact IDs, and parses parenthesized SUBJECTS cleanly',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  HighReserve: 8000,
+  LowReserve: 500,
+  TellInstruction: 'Record that Mara keeps a brass compass.',
+  TellReply: '=== FACTS\nMara | belonging | keeps a brass compass | #1',
+  PedantEmptyReply: '=== CONTRADICTIONS\n(none)',
+  GarbageReply: 'Not pipe delimited output.',
+  ValidFactReply: '=== FACTS\nMara | trait | stays alert | #1',
+  TurnCountOne: 1,
+  CorwinName: 'Corwin',
+  DanathName: 'Danath',
+  GreyhollowName: 'Greyhollow',
+  HanaName: 'Hana',
+  OswinLabel: "Oswin (Tamsin's uncle)",
+  ChangeFactId: 'F12',
+  SubjectKindCharacter: 'character',
+  SubjectKindPlace: 'place',
+  FactCategoryTrait: 'trait',
+  SubjectsBlock: 'SUBJECTS',
+  NamesBlock: 'NAMES',
+  FactsBlock: 'FACTS',
+  PrefixCleanInputs: Object.freeze([
+    Object.freeze({ input: 'F62 Corwin', expected: 'Corwin' }),
+    Object.freeze({ input: 'F62 F63 Corwin', expected: 'Corwin' }),
+    Object.freeze({ input: 'f77 Well', expected: 'Well' }),
+  ]),
+  BareFactInputs: Object.freeze(['F62', 'f220', 'F62   ', 'F62 Narrator']),
+  ParenthesizedInput: [
+    '=== SUBJECTS',
+    'Danath (character)',
+    'Greyhollow (Place)',
+    'Hana | character',
+  ].join('\n'),
+  GuardEdgeInput: [
+    '=== SUBJECTS',
+    'F62 Danath (character)',
+    "Oswin (Tamsin's uncle) | character",
+    'F62 (character)',
+    'Danath (wizard)',
+  ].join('\n'),
+  ChangesIntactInput: [
+    '=== CHANGES',
+    'F12 | Corwin | trait | wears a blue cloak | #1',
+  ].join('\n'),
+  ChangeStatement: 'wears a blue cloak',
+  BlockNames: Object.freeze(['FACTS', 'SUBJECTS', 'NAMES']),
+});
+
+describe(SCRIBE_TASK1_HYGIENE_SUITE.SuiteName, () => {
+  /**
+   * @param {string} blockName
+   * @param {string} labelField
+   * @returns {string}
+   */
+  function buildBlockRow(blockName, labelField) {
+    const suite = SCRIBE_TASK1_HYGIENE_SUITE;
+    if (blockName === suite.SubjectsBlock) {
+      return `=== ${suite.SubjectsBlock}\n${labelField} | ${suite.SubjectKindCharacter}`;
+    }
+    if (blockName === suite.NamesBlock) {
+      return `=== ${suite.NamesBlock}\n${labelField} | ${suite.CorwinName} | #${suite.One}`;
+    }
+    return `=== ${suite.FactsBlock}\n${labelField} | ${suite.FactCategoryTrait} | keeps watch | #${suite.One}`;
+  }
+
+  it(SCRIBE_TASK1_HYGIENE_SUITE.TestServiceCaps, async () => {
+    const suite = SCRIBE_TASK1_HYGIENE_SUITE;
+    for (const [reserveValue, expectedScribeTokens, expectedPedantTokens] of [
+      [suite.HighReserve, ScribeService.Settings.MaxOutputTokens, PedantService.Settings.MaxOutputTokens],
+      [suite.LowReserve, suite.LowReserve, suite.LowReserve],
+    ]) {
+      const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: reserveValue });
+      try {
+        seedSubjects({ store, campaign, characters: [rowan, mara] });
+        importTurnRun({
+          store,
+          campaign,
+          rowan,
+          mara,
+          firstNumber: suite.One,
+          count: suite.Two,
+          bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+        });
+
+        const scribeFake = createFakeClient(
+          [suite.GarbageReply, suite.ValidFactReply, suite.TellReply],
+          { store },
+        );
+        const scribeService = new ScribeService({ store, client: scribeFake.client });
+        await scribeService.updateMemory({ campaignId: campaign.id });
+        await scribeService.tellPreview({ campaignId: campaign.id, instruction: suite.TellInstruction });
+
+        assert.equal(scribeFake.calls.length, suite.Three);
+        for (const call of scribeFake.calls) {
+          assert.equal(call.max_tokens, expectedScribeTokens);
+        }
+
+        const loadedState = scribeService.loadState(campaign.id);
+        const pedantFake = createFakeClient([suite.PedantEmptyReply], { store });
+        const pedantService = new PedantService({ store, client: pedantFake.client, scribeService });
+        await pedantService.checkTurn({ campaignId: campaign.id, turn: loadedState.turns.at(-suite.One) });
+        assert.equal(pedantFake.calls.length, suite.One);
+        assert.equal(pedantFake.calls[suite.Zero].max_tokens, expectedPedantTokens);
+      } finally {
+        store.close();
+      }
+    }
+
+    const cutoffWorld = createBudgetCampaign({ replyReserve: suite.HighReserve });
+    try {
+      const { store, campaign, rowan, mara } = cutoffWorld;
+      seedSubjects({ store, campaign, characters: [rowan, mara] });
+      importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: suite.One,
+        count: suite.TurnCountOne,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+      const { client } = createFakeClient([cutOffReplyFor(BudgetSuite.DiscardedTag)], { store });
+      const scribeService = new ScribeService({ store, client });
+      const expectedCutoffMessage = `Scribe answer for turn #1 was cut off at the reply length cap (${ScribeService.Settings.MaxOutputTokens} tokens) on ${BudgetSuite.Model}. Raise the reply length cap.`;
+      await assert.rejects(
+        scribeService.updateMemory({ campaignId: campaign.id }),
+        (error) => {
+          assert.equal(error instanceof RangeError, true);
+          assert.equal(error.message, expectedCutoffMessage);
+          return true;
+        },
+      );
+    } finally {
+      cutoffWorld.store.close();
+    }
+  });
+
+  it(SCRIBE_TASK1_HYGIENE_SUITE.TestSubjectLabelGuard, () => {
+    const suite = SCRIBE_TASK1_HYGIENE_SUITE;
+
+    for (const { input, expected } of suite.PrefixCleanInputs) {
+      for (const blockName of suite.BlockNames) {
+        const text = buildBlockRow(blockName, input);
+        const parsed = ScribeAnswer.parse(text);
+        const storyParsed = ScribeAnswer.parseStory(text);
+        assert.equal(parsed.refused.length, suite.Zero);
+        assert.equal(storyParsed.refused.length, suite.Zero);
+        const expectedField = blockName === suite.NamesBlock
+          ? parsed.operations[suite.Zero].name
+          : parsed.operations[suite.Zero].label;
+        assert.equal(expectedField, expected);
+        const storyOp = [...storyParsed.rows.values()][suite.Zero];
+        const storyField = blockName === suite.NamesBlock ? storyOp.name : storyOp.label;
+        assert.equal(storyField, expected);
+      }
+    }
+
+    for (const badInput of suite.BareFactInputs) {
+      for (const blockName of suite.BlockNames) {
+        const text = buildBlockRow(blockName, badInput);
+        const parsed = ScribeAnswer.parse(text);
+        const storyParsed = ScribeAnswer.parseStory(text);
+        assert.equal(parsed.operations.length, suite.Zero);
+        assert.equal(parsed.refused.length, suite.One);
+        assert.equal(parsed.refused[suite.Zero].reason, ScribeAnswer.Reason.Name);
+        assert.equal(storyParsed.rows.size, suite.Zero);
+        assert.equal(storyParsed.refused.length, suite.One);
+        assert.equal(storyParsed.refused[suite.Zero].reason, ScribeAnswer.Reason.Name);
+      }
+    }
+
+    const parenParsed = ScribeAnswer.parse(suite.ParenthesizedInput);
+    const parenStory = ScribeAnswer.parseStory(suite.ParenthesizedInput);
+    assert.equal(parenParsed.refused.length, suite.Zero);
+    assert.equal(parenStory.refused.length, suite.Zero);
+    const expectedSubjects = [
+      { type: ScribeAnswer.Type.Subject, label: suite.DanathName, kind: suite.SubjectKindCharacter },
+      { type: ScribeAnswer.Type.Subject, label: suite.GreyhollowName, kind: suite.SubjectKindPlace },
+      { type: ScribeAnswer.Type.Subject, label: suite.HanaName, kind: suite.SubjectKindCharacter },
+    ];
+    assert.deepEqual(parenParsed.operations, expectedSubjects);
+    assert.deepEqual([...parenStory.rows.values()], expectedSubjects);
+
+    const edgeParsed = ScribeAnswer.parse(suite.GuardEdgeInput);
+    assert.equal(edgeParsed.operations.length, suite.Two);
+    assert.deepEqual(edgeParsed.operations[suite.Zero], {
+      type: ScribeAnswer.Type.Subject,
+      label: suite.DanathName,
+      kind: suite.SubjectKindCharacter,
+    });
+    assert.deepEqual(edgeParsed.operations[suite.One], {
+      type: ScribeAnswer.Type.Subject,
+      label: suite.OswinLabel,
+      kind: suite.SubjectKindCharacter,
+    });
+    assert.equal(edgeParsed.refused.length, suite.Two);
+    assert.equal(edgeParsed.refused[suite.Zero].reason, ScribeAnswer.Reason.Name);
+    assert.equal(edgeParsed.refused[suite.One].reason, ScribeAnswer.Reason.Shape);
+
+    const edgeStory = ScribeAnswer.parseStory(suite.GuardEdgeInput);
+    assert.equal(edgeStory.rows.size, suite.Two);
+    assert.equal(edgeStory.refused.length, suite.Two);
+    assert.equal(edgeStory.refused[suite.Zero].reason, ScribeAnswer.Reason.Name);
+    assert.equal(edgeStory.refused[suite.One].reason, ScribeAnswer.Reason.Shape);
+
+    const changesParsed = ScribeAnswer.parse(suite.ChangesIntactInput);
+    assert.equal(changesParsed.refused.length, suite.Zero);
+    assert.equal(changesParsed.operations.length, suite.One);
+    assert.equal(changesParsed.operations[suite.Zero].fact, suite.ChangeFactId);
+    assert.equal(changesParsed.operations[suite.Zero].label, suite.CorwinName);
+    assert.equal(changesParsed.operations[suite.Zero].category, suite.FactCategoryTrait);
+    assert.equal(changesParsed.operations[suite.Zero].text, suite.ChangeStatement);
   });
 });
 

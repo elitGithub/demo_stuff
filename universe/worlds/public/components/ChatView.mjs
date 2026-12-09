@@ -609,7 +609,7 @@ export class ChatView {
           } else {
             const beatList = this.#documentRef.createElement(ChatView.#Tag.Div);
             beatList.className = ChatView.#BeatListClass;
-            beatList.append(this.#createCommittedBeatRow(beat).rowElement);
+            beatList.append(this.#createCommittedBeatRow(beat, turn.role).rowElement);
             beatCard.append(beatList);
           }
 
@@ -652,7 +652,7 @@ export class ChatView {
           const beatList = this.#documentRef.createElement(ChatView.#Tag.Div);
           beatList.className = ChatView.#BeatListClass;
           for (const beat of beats) {
-            beatList.append(this.#createCommittedBeatRow(beat).rowElement);
+            beatList.append(this.#createCommittedBeatRow(beat, turn.role).rowElement);
           }
           turnCard.append(beatList);
         }
@@ -819,7 +819,7 @@ export class ChatView {
   }
 
   /**
-   * @param {{speakerType: string, characterId: string | null, slug: string | null, speakerName: string, text: string, beatId?: string | null, thoughtsText?: string, plainText?: boolean}} beatData
+   * @param {{speakerType: string, characterId: string | null, slug: string | null, speakerName: string, text: string, beatId?: string | null, thoughtsText?: string, plainText?: boolean, formatThoughts?: boolean}} beatData
    * @returns {{rowElement: HTMLElement, textElement: HTMLElement}}
    */
   #createBeatRow({
@@ -831,6 +831,7 @@ export class ChatView {
     beatId = null,
     thoughtsText = '',
     plainText = false,
+    formatThoughts = false,
   }) {
     const rowElement = this.#documentRef.createElement('div');
     rowElement.className = 'beat-row';
@@ -888,7 +889,7 @@ export class ChatView {
     if (plainText) {
       textElement.textContent = rawText;
     } else {
-      BeatTextFormatter.renderInto(textElement, rawText, this.#documentRef);
+      BeatTextFormatter.renderInto(textElement, rawText, this.#documentRef, { formatThoughts });
     }
 
     bodyElement.append(speakerElement, textElement);
@@ -1134,9 +1135,10 @@ export class ChatView {
 
   /**
    * @param {object} beat
+   * @param {string} turnRole
    * @returns {{rowElement: HTMLElement, textElement: HTMLElement}}
    */
-  #createCommittedBeatRow(beat) {
+  #createCommittedBeatRow(beat, turnRole) {
     const hasThoughts =
       beat.speakerType === ChatView.#CharacterType &&
       typeof beat.id === 'string' &&
@@ -1145,6 +1147,9 @@ export class ChatView {
       typeof beat.mindPacket === 'object' &&
       typeof beat.mindPacket.thoughts === 'string' &&
       beat.mindPacket.thoughts.trim().length > ChatView.#Zero;
+    const formatThoughts =
+      turnRole === ChatView.#UserRole &&
+      (beat.speakerType === ChatView.#PlayerType || beat.speakerType === ChatView.#NarratorType);
     return this.#createBeatRow({
       speakerType: beat.speakerType,
       characterId: beat.characterId ?? null,
@@ -1153,6 +1158,7 @@ export class ChatView {
       text: beat.text,
       beatId: hasThoughts ? beat.id : null,
       thoughtsText: hasThoughts ? beat.mindPacket.thoughts.trim() : ChatView.#EmptyText,
+      formatThoughts,
     });
   }
 

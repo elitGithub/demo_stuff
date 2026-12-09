@@ -3,7 +3,7 @@
 Date: 2026-12-09
 Scope: `universe/worlds`
 Design Spec: `docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md` (approved 2026-12-09)
-Status: Approved by operator (2026-12-09) — Task 1 complete (commit-ready); Task 2 pending
+Status: Approved by operator (2026-12-09) — Tasks 1–2 complete
 
 ## Code-Law & Gate Checklist (Applies to Every Task)
 

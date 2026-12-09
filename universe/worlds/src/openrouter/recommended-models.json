@@ -1,10 +1,10 @@
 {
   "defaultSlots": {
-    "director": "nousresearch/hermes-4-405b",
-    "composer": "thedrummer/cydonia-24b-v4.1",
-    "main": "thedrummer/cydonia-24b-v4.1",
-    "recurring": "thedrummer/unslopnemo-12b",
-    "scribe": "cognitivecomputations/dolphin-mistral-24b-venice-edition",
-    "brainRound": "nousresearch/hermes-4-405b"
+    "director": "deepseek/deepseek-v4.1-flash-1017",
+    "composer": "google/gemini-3.8-flash",
+    "main": "google/gemini-3.8-flash",
+    "recurring": "deepseek/deepseek-v4.1-flash-1017",
+    "scribe": "deepseek/deepseek-v4.1-flash-1017",
+    "brainRound": "deepseek/deepseek-v4.1-flash-1017"
   }
 }

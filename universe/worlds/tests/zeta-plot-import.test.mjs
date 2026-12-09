@@ -491,7 +491,7 @@ const StructurerConstants = Object.freeze({
 
 const StructurerFixture = Object.freeze({
   MemoryDb: ':memory:',
-  ModelId: 'nousresearch/hermes-4-405b',
+  ModelId: 'deepseek/deepseek-v4.1-flash-1017',
   InvalidCampaignType: 'sandbox',
   ReplyReserveValid: 2500,
   ReplyReserveInvalid: 0,
@@ -1094,7 +1094,7 @@ const ImporterFixture = Object.freeze({
   TestApiKey: 'sk-or-test-key-12345',
   StoredDirectorModel: 'stored/director-model',
   CliOverrideModel: 'override/director-model',
-  DefaultDirectorModel: 'nousresearch/hermes-4-405b',
+  DefaultDirectorModel: 'deepseek/deepseek-v4.1-flash-1017',
   StoredReplyReserve: 4200,
   DefaultReplyReserve: 3000,
   PartialDbSql: 'CREATE TABLE unrelated (id TEXT PRIMARY KEY);',

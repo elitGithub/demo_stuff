@@ -249,7 +249,7 @@ export class Narrator {
           '5. Stage note: Treat [Stage note] as loose creative intent for this turn, never prose to echo or a script that limits your details.',
         ]
       : [
-          `1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture and lively walk-on NPCs, expanding the beat with grounded props and movement. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in ${narratorRuleVoice} book prose; start a new line with @: to return to scene narration.`,
+          `1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture, expanding the beat with grounded props and movement. Voice walk-on or non-cast NPCs when they are already in the scene, called or introduced by the player, or entering in [Stage note]—never invent uninvited visitors in a private or empty room. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in ${narratorRuleVoice} book prose; start a new line with @: to return to scene narration.`,
           ensembleCastBoundaryRule,
           `3. ${playerOwnershipRule}`,
           `4. Canon & stage note: Treat <glossary>, <story_state>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon. Treat [Stage note] as loose creative intent for this turn, not prose to echo.`,
@@ -317,7 +317,7 @@ export class Narrator {
     stageLines.push(
       isSolo
         ? `Yes, and: build directly on ${playerShort}'s latest move with ${stageParagraphTarget} of ${narratorStageVoice} prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for ${playerShort}.`
-        : `Yes, and: build on ${playerShort}'s latest move with ${stageParagraphTarget} of ${narratorStageVoice} prose, vivid room texture, and active walk-on beats, leaving named cast replies and ${playerShort}'s next move open.`,
+        : `Yes, and: build on ${playerShort}'s latest move with ${stageParagraphTarget} of ${narratorStageVoice} prose, vivid room texture, and any walk-on beats in the scene, leaving named cast replies and ${playerShort}'s next move open.`,
     );
     const stageNoteBlock = [settings.StageNoteOpen, ...stageLines, settings.StageNoteClose].join(settings.LineSeparator);
     const rawFinalUser = trimmedThisTurn.length > settings.Zero

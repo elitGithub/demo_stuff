@@ -35,7 +35,7 @@ const BrainCatalog = Object.freeze({
   CatalogDirName: 'openrouter',
   CatalogFileName: 'recommended-models.json',
   ParentDir: '..',
-  DefaultBrainModel: 'nousresearch/hermes-4-405b',
+  DefaultBrainModel: 'deepseek/deepseek-v4.1-flash-1017',
   DeadDirector: 'dead/dir',
   DeadBrain: 'dead/brain',
   DeadOverride: 'dead/maya',
@@ -259,11 +259,11 @@ describe('ModelCatalog constructor and defaults', () => {
   it('serves the 6 verified default slots and no static recommended list', () => {
     const catalog = new ModelCatalog();
     assert.deepEqual({ ...catalog.getDefaults() }, {
-      director: 'nousresearch/hermes-4-405b',
-      composer: 'thedrummer/cydonia-24b-v4.1',
-      main: 'thedrummer/cydonia-24b-v4.1',
-      recurring: 'thedrummer/unslopnemo-12b',
-      scribe: 'cognitivecomputations/dolphin-mistral-24b-venice-edition',
+      director: 'deepseek/deepseek-v4.1-flash-1017',
+      composer: 'google/gemini-3.8-flash',
+      main: 'google/gemini-3.8-flash',
+      recurring: 'deepseek/deepseek-v4.1-flash-1017',
+      scribe: 'deepseek/deepseek-v4.1-flash-1017',
       brainRound: BrainCatalog.DefaultBrainModel,
     });
     assert.equal(Object.isFrozen(catalog.getDefaults()), true);

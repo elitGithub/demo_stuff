@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-09 (Story Drive Stage 3 complete)
+Last updated: 2026-12-09 (Epistemic Boundary & Private Player Thoughts complete)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -30,6 +30,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | RP Tuning Wave 4 (`RP #16`: Reply Length / POV / Tense / optional Prose Sample, per-slot `frequencyPenalty`/`presencePenalty`/`reasoning` with `exclude: true`, `Narrator.stripStrayTagLines`, UI controls) | `docs/superpowers/specs/2026-12-08-rp-tuning-wave-4-design.md`, `docs/superpowers/plans/2026-12-08-rp-tuning-wave-4.md`, `docs/RP-TUNING-LEDGER.md` | Done (Tasks 1–4) | `1073220` + Task 4 |
 | Per-Campaign Structured Playtest Reply Log & CLI Reader (`local/reply-logs/<slug>-<shortId>.jsonl` + `general.jsonl`, shared `LogFileRotator`, `call`/`turn` JSONL records, call-site `logContext`, `ReplyLogReader` & `scripts/read-replies.mjs`) | `docs/superpowers/specs/2026-12-08-playtest-reply-log-design.md`, `docs/superpowers/plans/2026-12-08-playtest-reply-log.md` | Done (Tasks 1–3) | `3ba0338`, `a465453` + Task 3 |
 | Story Drive Stage 3 (`BusyLevel`, `SceneSetting`, `Daylight`, `TurnDuration`, 16-cell `EncounterConfig` table, 24h accumulating `Clock`, `PlayerSceneHeader` parser, `SceneGate`, authoritative manual Scene saves on Regenerate, `autoAdvanceClock`, Scene facts/busy/setting & 16-cell table UI) | `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md`, `docs/superpowers/plans/2026-12-09-story-drive-stage-3.md` | Done (Tasks 1–3) | `e1fe64b`, `476d8c9` + Task 3 |
+| Epistemic Boundary & Private Player Thoughts (`((...))`) | `docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md`, `docs/superpowers/plans/2026-12-09-mind-reading-boundary.md` | Done (Tasks 1–2) | `c42696e` + Task 2 |
 
 ---
 
@@ -122,3 +123,4 @@ Living index of completed foundations and upcoming major initiatives discussed f
 - **Zeta seeder malformed-subject guard (optional):** Warn or filter bogus `kind: null` fact-ID subjects (e.g. `F220`–`F226` from column-shifted Zeta Scribe logs) during `seed-from-export.mjs`.
 - **Single-box regeneration & image/avatar generation:** Deferred until after unified speaker cards and UI overhaul (`README.md`).
 - **Solo `encounter_npcs` `remote` presence tier (Option C from 2026-12-09 brainstorm, `docs/superpowers/specs/2026-12-09-solo-director-npc-hygiene-design.md`):** Parked future idea to add a `remote` presence state (mirroring Ensemble's `<remote>`) to Solo `encounter_npcs` for persistent phone/group-chat contacts without marking them physically present.
+- **Layer 3 fast/decision-model private-thought vs. public-action classifier (`docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md`):** Parked until playtesting shows whether Layer 1 epistemic rules + Layer 2 `((...))` private thought delimiters need automatic classification.

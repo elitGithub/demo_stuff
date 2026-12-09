@@ -51,6 +51,7 @@ import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
+import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
@@ -16241,7 +16242,7 @@ describe('BrainRoundService run', () => {
       const witnessed = TagReader.read(request, BrainRoundRequest.Settings.Tag.Witnessed)[suite.First].body.trim();
       assert.equal(witnessed, runLines(newer.lastSeq - suite.Limit + suite.One, newer.lastSeq));
       for (const call of context.calls) {
-        assert.equal(call.payload.max_tokens, DEFAULT_REPLY_RESERVE);
+        assert.equal(call.payload.max_tokens, Math.min(DEFAULT_REPLY_RESERVE, BrainRoundService.Settings.MaxOutputTokens));
       }
     });
   });
@@ -19192,14 +19193,14 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   WrongFrost: 'WRONG: As Frost stepped inside, Frost\'s eyes scanned the booth. "Must be closing soon," Frost mused.',
   RightLine: 'RIGHT: Rain ticked against the streaked glass as the back door swung shut. A server in a stained apron set two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he said, nodding toward the corner booth.',
   SoloOutputRule: '6. Output: Write ONLY the in-scene prose directly—no XML tags, no headings, and no commentary before or after.',
-  EnsembleRuleOne: '1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture and lively walk-on NPCs, expanding the beat with grounded props and movement. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in third-person past-tense book prose; start a new line with @: to return to scene narration.',
+  EnsembleRuleOne: '1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture, expanding the beat with grounded props and movement. Voice walk-on or non-cast NPCs when they are already in the scene, called or introduced by the player, or entering in [Stage note]—never invent uninvited visitors in a private or empty room. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in third-person past-tense book prose; start a new line with @: to return to scene narration.',
   EnsembleRuleTwo: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
   EnsembleRuleFour: `4. Canon & stage note: Treat <glossary>, <story_state>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon. Treat [Stage note] as loose creative intent for this turn, not prose to echo.`,
   EnsembleRuleFive: '5. Prose style & richness: Write 2–3 full, lively paragraphs of continuous third-person past-tense book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).',
   EnsembleOutputRule: '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
   ForcedLineFrost: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward Frost unless the player explicitly overrides it: Wary.',
   SoloCueFrost: 'Yes, and: build directly on Frost\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Frost.',
-  EnsembleCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and active walk-on beats, leaving named cast replies and Frost\'s next move open.',
+  EnsembleCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and any walk-on beats in the scene, leaving named cast replies and Frost\'s next move open.',
   BoundaryPrefix: 'Player agency:',
   WrongPrefix: 'WRONG:',
   OldCameraFragment: 'External-camera boundary',
@@ -23771,5 +23772,268 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
     });
     const nullRule2 = readCharacterRuleLines(secondPresentNullPlayer[suite.Zero].content)[suite.One];
     assert.equal(nullRule2.includes(suite.FallbackThirdPersonSelfFragment), true);
+  });
+});
+
+const PLAYTEST_HYGIENE_TASK1_SUITE = Object.freeze({
+  SuiteName: 'Playtest Hygiene Task 1: logic-stage maxTokens caps and Ensemble quiet-room obedience',
+  TestLogicCaps: 'caps Director.planTurn and BrainRoundService.run output tokens while leaving Narrator and CharacterBrain uncapped',
+  TestQuietRoom: 'adds EnsembleQuietRoomNote only for private or empty rooms without walk-ons or accepted encounters',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  HighReserve: 8000,
+  LowDirectorReserve: 400,
+  LowBrainReserve: 500,
+  ModelId: 'openai/gpt-4.1-mini',
+  Context128k: 128000,
+  TurnInput: 'I look around the quiet room.',
+  NarratorReply: 'A clock ticks steadily on the mantle.',
+  CharacterReply: 'Lize keeps her gaze on the hearth.',
+  WalkOnName: 'Barkeep',
+  WalkOnExisting: 'Innkeeper Bram',
+  EncounterBrief: 'A courier raps sharply on the door.',
+  Situation: 'Still air settles between the timbers.',
+  DirectorLine: 'Keep the room still.',
+  EmptyEncounterRoll: Object.freeze({
+    triggered: false,
+    forced: false,
+    plausibilityRequired: false,
+    targetKind: null,
+    stance: null,
+  }),
+  LocationPublic: 'Taproom',
+  LocationPrivate: 'Oak Bedroom',
+  BusyOpenTag: '<busy>',
+  BusyCloseTag: '</busy>',
+  LineBreak: '\n',
+});
+
+describe(PLAYTEST_HYGIENE_TASK1_SUITE.SuiteName, () => {
+  /**
+   * @param {{sceneChanged: boolean, sceneType: string, busyLevel: string, walkOnsEnter?: readonly string[], encounterAccepted?: boolean, encounterBrief?: string, location?: string}} options
+   * @returns {string}
+   */
+  function buildEnsemblePlanWithBusy({
+    sceneChanged,
+    sceneType,
+    busyLevel,
+    walkOnsEnter = [],
+    encounterAccepted = false,
+    encounterBrief = Director.Settings.EmptyText,
+    location = PLAYTEST_HYGIENE_TASK1_SUITE.LocationPrivate,
+  }) {
+    const suite = PLAYTEST_HYGIENE_TASK1_SUITE;
+    const basePlan = buildTaggedDirectorPlan({
+      sceneChanged,
+      location,
+      sceneType,
+      presentSlugs: [],
+      walkOnsEnter,
+      encounterAccepted,
+      encounterBrief,
+      pacing: Director.Settings.Pacing.NarratorOnly,
+      situation: suite.Situation,
+      narratorDirective: suite.DirectorLine,
+    });
+    return `${basePlan}${suite.LineBreak}${suite.BusyOpenTag}${busyLevel}${suite.BusyCloseTag}`;
+  }
+
+  it(PLAYTEST_HYGIENE_TASK1_SUITE.TestLogicCaps, async () => {
+    const suite = PLAYTEST_HYGIENE_TASK1_SUITE;
+    const fixture = createWorldFixture();
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const simplePlan = buildTaggedDirectorPlan({
+        presentSlugs: [frost.slug, lize.slug],
+        pacing: Director.Settings.Pacing.NarratorOnly,
+      });
+
+      for (const [reserveInput, expectedTokens] of [
+        [suite.HighReserve, Director.Settings.MaxOutputTokens],
+        [suite.LowDirectorReserve, suite.LowDirectorReserve],
+        [null, Director.Settings.MaxOutputTokens],
+      ]) {
+        const { client, calls } = createScriptedClient([{ text: simplePlan }], { store });
+        await Director.planTurn({
+          campaign,
+          characters: [frost, lize],
+          preState: campaign.sceneState,
+          recentTurns: [],
+          turnInput: suite.TurnInput,
+          mode: TurnMode.Normal,
+          encounterRoll: suite.EmptyEncounterRoll,
+          model: suite.ModelId,
+          replyReserve: reserveInput,
+          client,
+        });
+        assert.equal(calls.length, suite.One);
+        assert.equal(calls[suite.Zero].payload.max_tokens, expectedTokens);
+      }
+
+      const narratorClient = createScriptedClient([buildNarratorStreamEntry(suite.NarratorReply)], { store });
+      await Narrator.narrate({
+        campaign,
+        campaignType: CampaignType.Ensemble,
+        playerName: frost.name,
+        thisTurn: suite.TurnInput,
+        model: suite.ModelId,
+        replyReserve: suite.HighReserve,
+        client: narratorClient.client,
+      });
+      assert.equal(narratorClient.calls[suite.Zero].payload.max_tokens, suite.HighReserve);
+
+      const brainClient = createScriptedClient([buildBrainStreamEntry({ reply: suite.CharacterReply })], { store });
+      await CharacterBrain.reply({
+        campaign,
+        character: lize,
+        card: lize.card,
+        playerName: frost.name,
+        thisTurn: suite.TurnInput,
+        direction: { reacting: frost.name, beatGoal: suite.DirectorLine },
+        model: suite.ModelId,
+        replyReserve: suite.HighReserve,
+        client: brainClient.client,
+      });
+      assert.equal(brainClient.calls[suite.Zero].payload.max_tokens, suite.HighReserve);
+    } finally {
+      fixture.store.close();
+    }
+
+    for (const [reserveSetting, expectedBrainTokens] of [
+      [suite.HighReserve, BrainRoundService.Settings.MaxOutputTokens],
+      [suite.LowBrainReserve, suite.LowBrainReserve],
+    ]) {
+      const handlers = [
+        answerNone(),
+        answerSummary(RUN_SUITE.Summary.First),
+        answerSummary(RUN_SUITE.Summary.Second),
+        answerNone(),
+      ];
+      await withRunWorld({ handlers }, async (context) => {
+        context.store.updateSettings({ replyReserve: reserveSetting });
+        playTurns(context, { count: RUN_SUITE.FirstRoundTurns, witnessIds: [context.lize.id] });
+        await runRound(context);
+        playTurns(context, { count: RUN_SUITE.SecondRoundTurns, witnessIds: [context.lize.id] });
+        const callsBefore = context.calls.length;
+        await runRound(context);
+        const secondRoundCalls = context.calls.slice(callsBefore);
+        assert.equal(secondRoundCalls.length > suite.One, true);
+        for (const call of secondRoundCalls) {
+          assert.equal(call.payload.max_tokens, expectedBrainTokens);
+        }
+      });
+    }
+  });
+
+  it(PLAYTEST_HYGIENE_TASK1_SUITE.TestQuietRoom, async () => {
+    const suite = PLAYTEST_HYGIENE_TASK1_SUITE;
+    const scenarioList = [
+      {
+        sceneType: SceneType.Private,
+        busyLevel: BusyLevel.Busy,
+        activeWalkOns: [],
+        walkOnsEnter: [],
+        mode: TurnMode.Normal,
+        expectQuietNote: true,
+      },
+      {
+        sceneType: SceneType.Public,
+        busyLevel: BusyLevel.Empty,
+        activeWalkOns: [],
+        walkOnsEnter: [],
+        mode: TurnMode.Normal,
+        expectQuietNote: true,
+      },
+      {
+        sceneType: SceneType.Public,
+        busyLevel: BusyLevel.Sparse,
+        activeWalkOns: [],
+        walkOnsEnter: [],
+        mode: TurnMode.Normal,
+        expectQuietNote: false,
+      },
+      {
+        sceneType: SceneType.Private,
+        busyLevel: BusyLevel.Empty,
+        activeWalkOns: [suite.WalkOnExisting],
+        walkOnsEnter: [],
+        mode: TurnMode.Normal,
+        expectQuietNote: false,
+      },
+      {
+        sceneType: SceneType.Private,
+        busyLevel: BusyLevel.Empty,
+        activeWalkOns: [],
+        walkOnsEnter: [suite.WalkOnName],
+        mode: TurnMode.Normal,
+        expectQuietNote: false,
+      },
+      {
+        sceneType: SceneType.Private,
+        busyLevel: BusyLevel.Empty,
+        activeWalkOns: [],
+        walkOnsEnter: [],
+        mode: TurnMode.Encounter,
+        expectQuietNote: false,
+      },
+    ];
+
+    for (const scenario of scenarioList) {
+      const fixture = createWorldFixture({ pedantEnabled: false });
+      try {
+        const { store, campaign } = fixture;
+        if (scenario.activeWalkOns.length > suite.Zero) {
+          store.updateCampaign(campaign.id, {
+            sceneState: {
+              ...campaign.sceneState,
+              sceneType: scenario.sceneType,
+              busyLevel: scenario.busyLevel,
+              activeWalkOns: scenario.activeWalkOns,
+            },
+          });
+        }
+        const catalog = createContextCatalog({
+          [suite.ModelId]: suite.Context128k,
+          [store.getSettings().models.composer]: suite.Context128k,
+          [store.getSettings().models.director]: suite.Context128k,
+        });
+        const planWithBusy = buildEnsemblePlanWithBusy({
+          sceneChanged: scenario.activeWalkOns.length === suite.Zero,
+          sceneType: scenario.sceneType,
+          busyLevel: scenario.busyLevel,
+          walkOnsEnter: scenario.walkOnsEnter,
+          encounterAccepted: scenario.mode === TurnMode.Encounter,
+          encounterBrief: scenario.mode === TurnMode.Encounter ? suite.EncounterBrief : Director.Settings.EmptyText,
+          location: scenario.sceneType === SceneType.Public ? suite.LocationPublic : suite.LocationPrivate,
+        });
+
+        const { client, calls } = createScriptedClient([
+          { text: planWithBusy },
+          buildNarratorStreamEntry(suite.NarratorReply),
+        ], { store });
+
+        const engine = new TurnEngine({
+          store,
+          client,
+          scribeService: new ScribeService({ store }),
+          modelCatalog: catalog,
+        });
+        await engine.runTurn({
+          campaignId: campaign.id,
+          text: suite.TurnInput,
+          mode: scenario.mode,
+        });
+
+        assert.equal(calls.length, suite.Two);
+        const narratorUser = calls[suite.One].payload.messages.at(-suite.One).content;
+        assert.equal(
+          narratorUser.includes(TurnEngine.Settings.EnsembleQuietRoomNote),
+          scenario.expectQuietNote,
+        );
+      } finally {
+        fixture.store.close();
+      }
+    }
   });
 });

@@ -26,6 +26,7 @@ import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { RuleGroups } from '../src/store/RuleGroups.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
+import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
@@ -2933,8 +2934,8 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     const catalog = fake.catalog;
 
     assert.equal(fake.listRequests, 0);
-    assert.equal(catalog.getDefaults().director, 'nousresearch/hermes-4-405b');
-    assert.equal(catalog.getDefaults().composer, 'thedrummer/cydonia-24b-v4.1');
+    assert.equal(catalog.getDefaults().director, 'deepseek/deepseek-v4.1-flash-1017');
+    assert.equal(catalog.getDefaults().composer, 'google/gemini-3.8-flash');
     assert.equal(catalog.getRecommended, undefined);
 
     const loadedFirst = await catalog.listModels();
@@ -3001,7 +3002,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     const seededSecond = WorldsServer.seedDefaultModelsIfEmpty(store, catalog);
     assert.equal(seededSecond, false);
     assert.deepEqual(store.getSettings().models, { ...catalog.getDefaults() });
-    assert.equal(store.getSettings().models.composer, 'thedrummer/cydonia-24b-v4.1');
+    assert.equal(store.getSettings().models.composer, 'google/gemini-3.8-flash');
 
     const brainUi = UiConstants.BrainUi;
     const fiveFilledStore = new SqliteStore(brainUi.MemoryDb);
@@ -3089,8 +3090,8 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     await settingsTabBtn.dispatchEvent('click');
     await waitUntil(() => drawerEl.textContent.includes('OpenRouter models: 2 · Cached '));
 
-    assert.equal(drawerEl.querySelector('#settings-model-director').value, 'nousresearch/hermes-4-405b');
-    assert.equal(drawerEl.querySelector('#settings-model-composer').value, 'thedrummer/cydonia-24b-v4.1');
+    assert.equal(drawerEl.querySelector('#settings-model-director').value, 'deepseek/deepseek-v4.1-flash-1017');
+    assert.equal(drawerEl.querySelector('#settings-model-composer').value, 'google/gemini-3.8-flash');
     assert.ok(drawerEl.textContent.includes('Suggested unrestricted defaults are prefilled below'));
 
     assert.equal(
@@ -3121,7 +3122,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     await drawerEl.querySelector('form').dispatchEvent('submit');
     const savedSettings = await liveApi.getSettings();
     assert.equal(savedSettings.models.main, 'vendor/custom-story-model');
-    assert.equal(savedSettings.models.composer, 'thedrummer/cydonia-24b-v4.1');
+    assert.equal(savedSettings.models.composer, 'google/gemini-3.8-flash');
 
     const modalRoot = shell.querySelector('#modal-root');
     const overrideSaves = [];
@@ -6232,6 +6233,145 @@ function actionSegment(text) {
   return { kind: BeatTextFormatter.Kind.Action, text };
 }
 
+/**
+ * @param {string} text
+ * @returns {{kind: string, text: string}}
+ */
+function thoughtSegment(text) {
+  return { kind: BeatTextFormatter.Kind.Thought, text };
+}
+
+const ThoughtTestConstants = Object.freeze({
+  ThoughtClass: 'beat-player-thought',
+  ThoughtTitle: 'Private thought (hidden from AI)',
+  ThoughtSelector: '.beat-player-thought',
+  DivTag: 'div',
+  EmptyText: '',
+  OpenParen: '(',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  SeqOne: 1,
+  SceneOne: 1,
+  TotalOne: 1,
+  RollbackRepeatCount: 50000,
+  FastBudgetMs: 100,
+  InvalidOptions: Object.freeze([null, 'invalid', 42, ['bad']]),
+  LiteralThought: 'Hello ((secret)) world',
+  KeptText: 'kept *text*',
+  KeptExpected: 'kept text',
+  InnerText: 'secret',
+  PlayerName: 'Player',
+  PlayerId: 'player-1',
+  PlayerBeatText: 'She *waves* ((hiding the key)) softly.',
+  PlayerBeatExpectedText: 'She waves hiding the key softly.',
+  PlayerBeatActionText: 'waves',
+  PlayerBeatThoughtText: 'hiding the key',
+  NarratorUserBeatText: 'Rain falls ((nobody notices the trap)).',
+  NarratorUserThoughtText: 'nobody notices the trap',
+  AtCharBeatText: 'Lize nods ((literal parens)).',
+  AssistantThoughtText: 'Lize smiles ((literal parens)).',
+  AssistantPanelThoughts: 'Private ((panel)) thoughts.',
+  StreamDeltaOne: 'Lize ((lit',
+  StreamDeltaTwo: 'eral)) nods',
+  ScriptThoughtInput: '((<script>alert(1)</script>))',
+  RenderInput: 'Hi ((secret)) *now*',
+  RenderExpectedText: 'Hi secret now',
+});
+
+const ThoughtFormatterCases = Object.freeze([
+  {
+    name: 'simple thought',
+    input: 'Hello ((secret)) world',
+    expected: [plainSegment('Hello '), thoughtSegment('secret'), plainSegment(' world')],
+  },
+  {
+    name: 'nested single parens',
+    input: '((door (at work)))',
+    expected: [thoughtSegment('door (at work)')],
+  },
+  {
+    name: 'unbalanced close paren inside thought',
+    input: '((:) secret))',
+    expected: [thoughtSegment(':) secret')],
+  },
+  {
+    name: 'triple parens',
+    input: '(((foo)))',
+    expected: [thoughtSegment('(foo)')],
+  },
+  {
+    name: 'unclosed outer paren rollback',
+    input: '(((foo))',
+    expected: [plainSegment('('), thoughtSegment('foo')],
+  },
+  {
+    name: 'nested double parens',
+    input: '((outer ((inner)) outer))',
+    expected: [thoughtSegment('outer ((inner)) outer')],
+  },
+  {
+    name: 'empty thought',
+    input: '(())',
+    expected: [plainSegment('(())')],
+  },
+  {
+    name: 'whitespace-only thought',
+    input: '((   ))',
+    expected: [plainSegment('((   ))')],
+  },
+  {
+    name: 'empty thought before real thought',
+    input: '(()) ((real))',
+    expected: [plainSegment('(()) '), thoughtSegment('real')],
+  },
+  {
+    name: 'single parens',
+    input: '(aside)',
+    expected: [plainSegment('(aside)')],
+  },
+  {
+    name: 'unclosed double parens',
+    input: '((unfinished',
+    expected: [plainSegment('((unfinished')],
+  },
+  {
+    name: 'multiline thought with asterisks and CRLF',
+    input: 'Start ((line 1\r\n*not action*\r\nline 3)) *waves*',
+    expected: [
+      plainSegment('Start '),
+      thoughtSegment('line 1\n*not action*\nline 3'),
+      plainSegment(' '),
+      actionSegment('waves'),
+    ],
+  },
+  {
+    name: 'thought inside action',
+    input: '*action ((thought)) more*',
+    expected: [actionSegment('action '), thoughtSegment('thought'), actionSegment(' more')],
+  },
+  {
+    name: 'thought inside nested action line',
+    input: '*nested *action ((thought)) more*',
+    expected: [actionSegment('nested action '), thoughtSegment('thought'), actionSegment(' more')],
+  },
+  {
+    name: 'action containing only a thought',
+    input: '*((only thought))*',
+    expected: [thoughtSegment('only thought')],
+  },
+  {
+    name: 'action containing triple-paren thought',
+    input: '*(((thought)))*',
+    expected: [thoughtSegment('(thought)')],
+  },
+  {
+    name: 'asterisks separated by multiline thought',
+    input: '*before ((multi\nline)) after*',
+    expected: [plainSegment('*before '), thoughtSegment('multi\nline'), plainSegment(' after*')],
+  },
+]);
+
 const FormatterCases = Object.freeze([
   { name: 'plain text', input: 'plain text', expected: [plainSegment('plain text')] },
   { name: 'one asterisk', input: '*', expected: [plainSegment('*')] },
@@ -6296,7 +6436,7 @@ describe('BeatTextFormatter tokenize and renderInto', () => {
     const segments = BeatTextFormatter.tokenize(sampleText);
     assert.equal(segments.map((segment) => segment.text).join(''), sampleText);
     assert.equal(BeatTextFormatter.ActionClass, 'beat-action');
-    assert.deepEqual({ ...BeatTextFormatter.Kind }, { Plain: 'plain', Action: 'action' });
+    assert.deepEqual({ ...BeatTextFormatter.Kind }, { Plain: 'plain', Action: 'action', Thought: 'thought' });
     assert.equal(Object.isFrozen(BeatTextFormatter), true);
   });
 
@@ -6347,6 +6487,84 @@ describe('BeatTextFormatter tokenize and renderInto', () => {
     BeatTextFormatter.renderInto(container, 'kept *text*', documentRef);
     assert.throws(() => BeatTextFormatter.renderInto(container, null, documentRef), TypeError);
     assert.equal(container.textContent, 'kept text');
+  });
+
+  it('exposes thought class and title constants and rejects invalid options without mutating container', () => {
+    assert.equal(BeatTextFormatter.ThoughtClass, ThoughtTestConstants.ThoughtClass);
+    assert.equal(BeatTextFormatter.ThoughtTitle, ThoughtTestConstants.ThoughtTitle);
+    assert.deepEqual(
+      BeatTextFormatter.tokenize(ThoughtTestConstants.LiteralThought),
+      [plainSegment(ThoughtTestConstants.LiteralThought)],
+    );
+    assert.deepEqual(
+      BeatTextFormatter.tokenize(ThoughtTestConstants.LiteralThought, { formatThoughts: false }),
+      [plainSegment(ThoughtTestConstants.LiteralThought)],
+    );
+
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(ThoughtTestConstants.DivTag);
+    BeatTextFormatter.renderInto(container, ThoughtTestConstants.KeptText, documentRef);
+    for (const invalidOption of ThoughtTestConstants.InvalidOptions) {
+      assert.throws(
+        () => BeatTextFormatter.tokenize(ThoughtTestConstants.LiteralThought, invalidOption),
+        TypeError,
+      );
+      assert.throws(
+        () => BeatTextFormatter.renderInto(
+          container,
+          ThoughtTestConstants.LiteralThought,
+          documentRef,
+          invalidOption,
+        ),
+        TypeError,
+      );
+      assert.equal(container.textContent, ThoughtTestConstants.KeptExpected);
+    }
+  });
+
+  for (const thoughtCase of ThoughtFormatterCases) {
+    it(`tokenizes ${thoughtCase.name} when formatThoughts is true`, () => {
+      const segments = BeatTextFormatter.tokenize(thoughtCase.input, { formatThoughts: true });
+      assert.deepEqual(segments, thoughtCase.expected);
+      assert.equal(Object.isFrozen(segments), true);
+      assert.equal(segments.every((segment) => Object.isFrozen(segment)), true);
+    });
+  }
+
+  it('scans fifty thousand unclosed opening parens in linear time when formatThoughts is true', () => {
+    const input = ThoughtTestConstants.OpenParen.repeat(ThoughtTestConstants.RollbackRepeatCount);
+    const startedAt = performance.now();
+    const segments = BeatTextFormatter.tokenize(input, { formatThoughts: true });
+    assert.ok(performance.now() - startedAt < ThoughtTestConstants.FastBudgetMs);
+    assert.deepEqual(segments, [plainSegment(input)]);
+  });
+
+  it('renders player thoughts with title attribute and escapes markup inside thoughts', () => {
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(ThoughtTestConstants.DivTag);
+
+    BeatTextFormatter.renderInto(container, ThoughtTestConstants.RenderInput, documentRef, { formatThoughts: true });
+    assert.equal(container.textContent, ThoughtTestConstants.RenderExpectedText);
+    const thoughtSpans = container.querySelectorAll(ThoughtTestConstants.ThoughtSelector);
+    assert.equal(thoughtSpans.length, ThoughtTestConstants.One);
+    assert.equal(thoughtSpans[ThoughtTestConstants.Zero].textContent, ThoughtTestConstants.InnerText);
+    assert.equal(
+      thoughtSpans[ThoughtTestConstants.Zero].getAttribute(BeatTextFormatter.TitleAttr),
+      ThoughtTestConstants.ThoughtTitle,
+    );
+    assert.equal(
+      container.querySelectorAll(PolishConstants.Selector.BeatAction).length,
+      ThoughtTestConstants.One,
+    );
+
+    BeatTextFormatter.renderInto(
+      container,
+      ThoughtTestConstants.ScriptThoughtInput,
+      documentRef,
+      { formatThoughts: true },
+    );
+    assert.equal(container.querySelectorAll(PolishConstants.Selector.Script).length, ThoughtTestConstants.Zero);
+    assert.equal(container.textContent, PolishConstants.Text.ScriptMarkup);
   });
 });
 
@@ -6469,6 +6687,166 @@ describe('ChatView renders *action* text', () => {
     assert.equal(container.querySelectorAll(PolishConstants.Selector.BeatAction).length, 0);
     assert.equal(container.querySelector(PolishConstants.Selector.BeatText).textContent, 'I *wave* hello');
   });
+
+  for (const campaignType of CampaignType.AllValues) {
+    it(`renders ((...)) thoughts only on user player and narrator beats in ${campaignType} mode`, async () => {
+      const { chatView, container } = createPolishChatHarness();
+      chatView.setCampaignType(campaignType);
+      chatView.setTurnsPage({
+        total: ThoughtTestConstants.TotalOne,
+        nextCursor: null,
+        items: [
+          {
+            id: PolishConstants.Names.TurnOne,
+            seq: ThoughtTestConstants.SeqOne,
+            role: TurnRole.User,
+            mode: TurnMode.Normal,
+            sceneNumber: ThoughtTestConstants.SceneOne,
+            rawText: ThoughtTestConstants.PlayerBeatText,
+            beats: [
+              {
+                id: PolishConstants.Names.BeatOne,
+                speakerType: SpeakerType.Player,
+                characterId: ThoughtTestConstants.PlayerId,
+                speakerName: ThoughtTestConstants.PlayerName,
+                text: ThoughtTestConstants.PlayerBeatText,
+              },
+              {
+                id: PolishConstants.Names.BeatBeta,
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: PolishConstants.Names.NarratorName,
+                text: ThoughtTestConstants.NarratorUserBeatText,
+              },
+              {
+                id: PolishConstants.Names.CharOne,
+                speakerType: SpeakerType.Character,
+                characterId: PolishConstants.Names.CharOne,
+                speakerName: PolishConstants.Names.Lize,
+                text: ThoughtTestConstants.AtCharBeatText,
+              },
+            ],
+          },
+          {
+            id: PolishConstants.Names.TurnBeta,
+            seq: ThoughtTestConstants.Two,
+            role: TurnRole.Assistant,
+            mode: TurnMode.Normal,
+            sceneNumber: ThoughtTestConstants.SceneOne,
+            rawText: ThoughtTestConstants.AssistantThoughtText,
+            beats: [
+              {
+                id: PolishConstants.Names.CharAlpha,
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: PolishConstants.Names.NarratorName,
+                text: ThoughtTestConstants.AssistantThoughtText,
+              },
+              {
+                id: PolishConstants.Names.CharBeta,
+                speakerType: SpeakerType.Character,
+                characterId: PolishConstants.Names.CharOne,
+                speakerName: PolishConstants.Names.Lize,
+                text: ThoughtTestConstants.AssistantThoughtText,
+                mindPacket: { thoughts: ThoughtTestConstants.AssistantPanelThoughts },
+              },
+            ],
+          },
+        ],
+      });
+
+      const beatTexts = container.querySelectorAll(PolishConstants.Selector.BeatText);
+      const playerBeat = beatTexts[ThoughtTestConstants.Zero];
+      assert.equal(playerBeat.textContent, ThoughtTestConstants.PlayerBeatExpectedText);
+      assert.deepEqual(
+        playerBeat.querySelectorAll(PolishConstants.Selector.BeatAction).map((span) => span.textContent),
+        [ThoughtTestConstants.PlayerBeatActionText],
+      );
+      const playerThoughts = playerBeat.querySelectorAll(ThoughtTestConstants.ThoughtSelector);
+      assert.equal(playerThoughts.length, ThoughtTestConstants.One);
+      assert.equal(
+        playerThoughts[ThoughtTestConstants.Zero].textContent,
+        ThoughtTestConstants.PlayerBeatThoughtText,
+      );
+      assert.equal(
+        playerThoughts[ThoughtTestConstants.Zero].getAttribute(BeatTextFormatter.TitleAttr),
+        ThoughtTestConstants.ThoughtTitle,
+      );
+
+      const userNarratorBeat = beatTexts[ThoughtTestConstants.One];
+      const userNarratorThoughts = userNarratorBeat.querySelectorAll(ThoughtTestConstants.ThoughtSelector);
+      assert.equal(userNarratorThoughts.length, ThoughtTestConstants.One);
+      assert.equal(
+        userNarratorThoughts[ThoughtTestConstants.Zero].textContent,
+        ThoughtTestConstants.NarratorUserThoughtText,
+      );
+
+      const userCharacterBeat = beatTexts[ThoughtTestConstants.Two];
+      assert.equal(userCharacterBeat.textContent, ThoughtTestConstants.AtCharBeatText);
+      assert.equal(
+        userCharacterBeat.querySelectorAll(ThoughtTestConstants.ThoughtSelector).length,
+        ThoughtTestConstants.Zero,
+      );
+
+      const assistantNarratorBeat = beatTexts[ThoughtTestConstants.Two + ThoughtTestConstants.One];
+      assert.equal(assistantNarratorBeat.textContent, ThoughtTestConstants.AssistantThoughtText);
+      assert.equal(
+        assistantNarratorBeat.querySelectorAll(ThoughtTestConstants.ThoughtSelector).length,
+        ThoughtTestConstants.Zero,
+      );
+
+      const assistantCharacterBeat = beatTexts[ThoughtTestConstants.Two + ThoughtTestConstants.Two];
+      assert.equal(assistantCharacterBeat.textContent, ThoughtTestConstants.AssistantThoughtText);
+      assert.equal(
+        assistantCharacterBeat.querySelectorAll(ThoughtTestConstants.ThoughtSelector).length,
+        ThoughtTestConstants.Zero,
+      );
+
+      await container
+        .querySelector(`#${PolishConstants.Id.ThoughtsTogglePrefix}${PolishConstants.Names.CharBeta}`)
+        .dispatchEvent(PolishConstants.Event.Click);
+      const thoughtsPanel = container.querySelector(PolishConstants.Selector.Thoughts);
+      assert.equal(thoughtsPanel.textContent, ThoughtTestConstants.AssistantPanelThoughts);
+      assert.equal(
+        thoughtsPanel.querySelectorAll(ThoughtTestConstants.ThoughtSelector).length,
+        ThoughtTestConstants.Zero,
+      );
+
+      await findButton(container, PolishConstants.Label.Edit).dispatchEvent(PolishConstants.Event.Click);
+      const editorForm = container.querySelector(PolishConstants.Selector.Editor);
+      assert.equal(
+        editorForm.querySelector(PolishConstants.Selector.TextArea).value,
+        ThoughtTestConstants.PlayerBeatText,
+      );
+    });
+
+    it(`keeps ((...)) literal during assistant streaming deltas in ${campaignType} mode`, () => {
+      const { chatView, container } = createPolishChatHarness();
+      chatView.setCampaignType(campaignType);
+      chatView.startStreaming({ userText: PolishConstants.Names.GoText });
+      chatView.appendStreamDelta({
+        beatIndex: ThoughtTestConstants.Zero,
+        speakerType: SpeakerType.Character,
+        slug: PolishConstants.Names.LizeSlug,
+        speakerName: PolishConstants.Names.Lize,
+        delta: ThoughtTestConstants.StreamDeltaOne,
+      });
+      chatView.appendStreamDelta({
+        beatIndex: ThoughtTestConstants.Zero,
+        speakerType: SpeakerType.Character,
+        slug: PolishConstants.Names.LizeSlug,
+        speakerName: PolishConstants.Names.Lize,
+        delta: ThoughtTestConstants.StreamDeltaTwo,
+      });
+
+      const streamingBeatText = container.querySelectorAll(PolishConstants.Selector.BeatText).at(-ThoughtTestConstants.One);
+      assert.equal(streamingBeatText.textContent, ThoughtTestConstants.EmptyText + ThoughtTestConstants.StreamDeltaOne + ThoughtTestConstants.StreamDeltaTwo);
+      assert.equal(
+        streamingBeatText.querySelectorAll(ThoughtTestConstants.ThoughtSelector).length,
+        ThoughtTestConstants.Zero,
+      );
+    });
+  }
 });
 
 /**

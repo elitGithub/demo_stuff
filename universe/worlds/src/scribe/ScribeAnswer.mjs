@@ -46,6 +46,7 @@ export const ScribeAnswer = Object.freeze({
   Settings: Object.freeze({
     Preamble: 'PREAMBLE',
     Unknown: 'UNKNOWN',
+    Subjects: 'SUBJECTS',
     Nights: 'NIGHTS',
     Nothing: '',
     Pipe: '|',
@@ -69,6 +70,9 @@ export const ScribeAnswer = Object.freeze({
     MinPosition: 1,
     MaxLabel: 60,
     Attributions: Object.freeze(['witnessed', 'claimed', 'inferred', 'promised', 'ruled']),
+    Zero: 0,
+    One: 1,
+    Two: 2,
     SecondField: 1,
     ThirdField: 2,
     StatementStart: 3,
@@ -182,6 +186,20 @@ export const ScribeAnswer = Object.freeze({
      */
     get FactId() {
       return /^F\d+$/i;
+    },
+
+    /**
+     * @returns {RegExp}
+     */
+    get FactIdPrefix() {
+      return /^(?:F\d+\s+)+/i;
+    },
+
+    /**
+     * @returns {RegExp}
+     */
+    get ParenthesizedSubject() {
+      return /^([\s\S]+?)\s*\((character|group|place|item|world)\)\s*$/i;
     },
 
     /**
@@ -355,8 +373,12 @@ export const ScribeAnswer = Object.freeze({
     while (end > start && settings.LabelEdges.includes(trimmed[end - 1])) {
       end -= 1;
     }
-    const label = trimmed.slice(start, end).trim();
-    if (label.length > settings.MaxLabel) {
+    let label = trimmed.slice(start, end).trim();
+    if (settings.FactId.test(label)) {
+      return null;
+    }
+    label = label.replace(settings.FactIdPrefix, settings.Nothing).trim();
+    if (label.length === settings.Zero || label.length > settings.MaxLabel || settings.FactId.test(label)) {
       return null;
     }
     const name = ScribeText.normaliseName(label);
@@ -989,6 +1011,11 @@ export const ScribeAnswer = Object.freeze({
         const cited = colon === settings.NotFound ? null : ScribeAnswer.citation(lead);
         if (cited !== null && cited.count === 1 && lead === lead.trim()) {
           fields = [lead, line.slice(colon + 1).trim()];
+        }
+      } else if (block === settings.Subjects) {
+        const parenMatch = settings.ParenthesizedSubject.exec(line);
+        if (parenMatch !== null) {
+          fields = [parenMatch[settings.One].trim(), parenMatch[settings.Two].trim()];
         }
       }
       let reason = null;

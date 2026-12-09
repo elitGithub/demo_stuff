@@ -4714,7 +4714,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     SoloDirectionCueFrost: 'Yes, and: build directly on Frost\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Frost.',
     SoloDirectionCueLong: 'Yes, and: build directly on Archduke Maximilian of Frosthold\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Archduke Maximilian of Frosthold.',
     SoloDirectionCueFallback: 'Yes, and: build directly on the player character\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for the player character.',
-    EnsembleDirectionCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and active walk-on beats, leaving named cast replies and Frost\'s next move open.',
+    EnsembleDirectionCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and any walk-on beats in the scene, leaving named cast replies and Frost\'s next move open.',
     InvalidPlayerNames: Object.freeze([42, Object.freeze({}), true]),
     InvalidPlayerNameNumber: 1,
     InvalidPlayerNamePattern: /playerName must be null or a string/,

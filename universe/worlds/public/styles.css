@@ -717,6 +717,15 @@ textarea.field-control {
   color: var(--text-secondary);
 }
 
+.beat-player-thought {
+  font-style: italic;
+  color: var(--text-muted);
+  background-color: var(--bg-surface);
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-1);
+}
+
 .beat-thoughts-toggle {
   display: inline-flex;
   align-items: center;

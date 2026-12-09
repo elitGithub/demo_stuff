@@ -6,6 +6,7 @@ const Flag = Object.freeze({
   WithHistory: '--with-history',
   NoParse: '--no-parse',
   Solo: '--solo',
+  AllPresent: '--all-present',
   DryRun: '--dry-run',
   Force: '--force',
   Help: '--help',
@@ -23,6 +24,7 @@ const KnownFlags = Object.freeze([
   Flag.WithHistory,
   Flag.NoParse,
   Flag.Solo,
+  Flag.AllPresent,
   Flag.DryRun,
   Flag.Force,
   ...HelpFlags,
@@ -43,7 +45,7 @@ export class ZetaPlotCli {
     ExitErrorCode: 1,
     ErrorPrefix: 'Import failed: ',
     Usage: [
-      `Usage: node scripts/import-zeta-plot.mjs <exportPath> [${Flag.WithHistory}] [${Flag.NoParse}] [${Flag.Solo}]`,
+      `Usage: node scripts/import-zeta-plot.mjs <exportPath> [${Flag.WithHistory}] [${Flag.NoParse}] [${Flag.Solo}] [${Flag.AllPresent}]`,
       `  [${Flag.Model} <id>] [${Flag.Title} <name>] [${Flag.PlayerName} <name>] [${Flag.Db} <sqlitePath>]`,
       `  [${Flag.DryRun}] [${Flag.Force}] [${Flag.Help}|${Flag.HelpShort}]${Newline}`,
     ].join(Newline),
@@ -62,7 +64,7 @@ export class ZetaPlotCli {
 
   /**
    * @param {readonly string[]} argv
-   * @returns {Readonly<{exportPath: string | null, withHistory: boolean, noParse: boolean, solo: boolean, model: string | null, title: string | null, playerName: string | null, dbPath: string | null, dryRun: boolean, force: boolean, help: boolean}>}
+   * @returns {Readonly<{exportPath: string | null, withHistory: boolean, noParse: boolean, solo: boolean, allPresent: boolean, model: string | null, title: string | null, playerName: string | null, dbPath: string | null, dryRun: boolean, force: boolean, help: boolean}>}
    * @throws {TypeError | Error}
    */
   static parseCliArgs(argv) {
@@ -83,6 +85,7 @@ export class ZetaPlotCli {
     let withHistory = false;
     let noParse = false;
     let solo = false;
+    let allPresent = false;
     let dryRun = false;
     let force = false;
     let help = false;
@@ -110,6 +113,8 @@ export class ZetaPlotCli {
         noParse = true;
       } else if (arg === flag.Solo) {
         solo = true;
+      } else if (arg === flag.AllPresent) {
+        allPresent = true;
       } else if (arg === flag.DryRun) {
         dryRun = true;
       } else if (arg === flag.Force) {
@@ -152,6 +157,7 @@ export class ZetaPlotCli {
       withHistory,
       noParse,
       solo,
+      allPresent,
       model,
       title,
       playerName,
@@ -183,6 +189,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === currentFilePath) {
       withHistory: cliOptions.withHistory,
       noParse: cliOptions.noParse,
       solo: cliOptions.solo,
+      allPresent: cliOptions.allPresent,
       model: cliOptions.model,
       dryRun: cliOptions.dryRun,
       force: cliOptions.force,

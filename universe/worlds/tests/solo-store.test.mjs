@@ -1481,3 +1481,79 @@ describe('Solo per-campaign models and sampling', () => {
     }
   });
 });
+
+const OPENING_NPC_ACTIVE_SUITE = Object.freeze({
+  Title: 'Opening NPC Active Mix',
+  RejectedTitle: 'Opening NPC Active Invalid',
+  ActiveNpc: Object.freeze({
+    handle: 'scout-a',
+    name: 'Scout A',
+    appearance: 'Leather cloak.',
+    active: true,
+  }),
+  InactiveNpc: Object.freeze({
+    handle: 'merchant-b',
+    name: 'Merchant B',
+    appearance: 'Silk coat.',
+    active: false,
+  }),
+  DefaultNpc: Object.freeze({
+    handle: 'guard-c',
+    name: 'Guard C',
+    appearance: 'Iron spear.',
+  }),
+  CreateNpcDto: Object.freeze({
+    handle: 'walker-d',
+    name: 'Walker D',
+    appearance: 'Dusty boots.',
+  }),
+  InvalidActiveValues: Object.freeze(['false', 0, null]),
+  Two: 2,
+  Three: 3,
+  Limit: 50,
+});
+
+describe('Wizard openingEncounterNpcs active flag', () => {
+  it('persists active: true, active: false, and omitted active on openingEncounterNpcs and rejects non-boolean active', () => {
+    const suite = OPENING_NPC_ACTIVE_SUITE;
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const created = store.createCampaignFromWizard({
+        campaignType: CampaignType.Solo,
+        title: suite.Title,
+        player: { slug: Fixture.WizardPlayerSlug, name: Fixture.WizardPlayerName },
+        openingEncounterNpcs: [suite.ActiveNpc, suite.InactiveNpc, suite.DefaultNpc],
+      });
+
+      assert.equal(created.encounterNpcCount, suite.Three);
+      const allNpcs = store.listAllEncounterNpcs(created.campaign.id);
+      const activeNpcs = store.listEncounterNpcs(created.campaign.id, { active: true }).items;
+      assert.equal(allNpcs.length, suite.Three);
+      assert.equal(activeNpcs.length, suite.Two);
+
+      const npcByHandle = new Map(allNpcs.map((npc) => [npc.handle, npc]));
+      assert.equal(npcByHandle.get(suite.ActiveNpc.handle).active, true);
+      assert.equal(npcByHandle.get(suite.InactiveNpc.handle).active, false);
+      assert.equal(npcByHandle.get(suite.DefaultNpc.handle).active, true);
+      assert.equal(activeNpcs.some((npc) => npc.handle === suite.InactiveNpc.handle), false);
+
+      const createdNpc = store.createEncounterNpc(created.campaign.id, suite.CreateNpcDto);
+      assert.equal(createdNpc.active, true);
+
+      const countBeforeInvalid = store.listCampaigns({ limit: suite.Limit }).total;
+      for (const badActive of suite.InvalidActiveValues) {
+        assert.throws(
+          () => store.createCampaignFromWizard({
+            campaignType: CampaignType.Solo,
+            title: suite.RejectedTitle,
+            openingEncounterNpcs: [{ ...suite.DefaultNpc, active: badActive }],
+          }),
+          TypeError,
+        );
+      }
+      assert.equal(store.listCampaigns({ limit: suite.Limit }).total, countBeforeInvalid);
+    } finally {
+      store.close();
+    }
+  });
+});

@@ -51,6 +51,19 @@ export class ZetaPlotStructurer {
     PlotScopeLabel: 'plot',
     PlayerRoleLabel: 'Player',
     CastRoleLabel: 'Cast character',
+    AllPresentOptionName: 'allPresent',
+    AllPresentTypeError: 'allPresent must be a boolean.',
+    MinFirstNameMatchLength: 3,
+    RegexEscapePattern: /[.*+?^${}()|[\]\\]/g,
+    RegexEscapeReplacement: '\\$&',
+    WhitespaceSplitPattern: /\s+/,
+    WordBoundaryPrefix: '(?<![\\p{L}\\p{N}_])',
+    WordBoundarySuffix: '(?![\\p{L}\\p{N}_])',
+    RegexFlags: 'iu',
+    BooleanType: 'boolean',
+    StringType: 'string',
+    Zero: 0,
+    One: 1,
     Tag: Object.freeze({
       Premise: 'premise',
       SecretPremise: 'secret_premise',
@@ -238,7 +251,8 @@ export class ZetaPlotStructurer {
    * @param {string} fallbackName
    * @param {string[] | null} warnings
    * @param {boolean} allowEmptyIdentityFallback
-   * @returns {Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string}> | null}
+   * @param {boolean} [active]
+   * @returns {Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, active: boolean}> | null}
    * @throws {TypeError | RangeError}
    */
   static #sanitizeNpcRecord(
@@ -248,6 +262,7 @@ export class ZetaPlotStructurer {
     fallbackName,
     warnings,
     allowEmptyIdentityFallback,
+    active = true,
   ) {
     const settings = ZetaPlotStructurer.Settings;
     const storeSettings = SqliteStore.Settings;
@@ -321,7 +336,107 @@ export class ZetaPlotStructurer {
       role,
       demeanor,
       status,
+      active: Boolean(active),
     });
+  }
+
+  /**
+   * @param {{cast: readonly {slug: string, name: string}[], openingBeats?: readonly {speakerName?: string, text?: string}[], historyTurns?: readonly object[]}} parsedPlot
+   * @returns {Set<string>}
+   */
+  static #inferOpeningPresence(parsedPlot) {
+    const settings = ZetaPlotStructurer.Settings;
+    let sourceBeats = null;
+    if (Array.isArray(parsedPlot.openingBeats) && parsedPlot.openingBeats.length > settings.Zero) {
+      sourceBeats = parsedPlot.openingBeats;
+    } else if (Array.isArray(parsedPlot.historyTurns) && parsedPlot.historyTurns.length > settings.Zero) {
+      const lastTurn = parsedPlot.historyTurns[parsedPlot.historyTurns.length - settings.One];
+      if (lastTurn !== undefined && lastTurn !== null) {
+        if (Array.isArray(lastTurn.beats) && lastTurn.beats.length > settings.Zero) {
+          sourceBeats = lastTurn.beats;
+        } else if (
+          typeof lastTurn.rawText === settings.StringType
+          && lastTurn.rawText.trim().length > settings.Zero
+        ) {
+          sourceBeats = [
+            {
+              speakerName: typeof lastTurn.speakerName === settings.StringType
+                ? lastTurn.speakerName
+                : settings.EmptyString,
+              text: lastTurn.rawText,
+            },
+          ];
+        }
+      }
+    }
+
+    if (sourceBeats === null) {
+      return new Set();
+    }
+
+    const speakerSet = new Set();
+    const textParts = [];
+    for (const beat of sourceBeats) {
+      if (beat === undefined || beat === null) {
+        continue;
+      }
+      if (typeof beat.speakerName === settings.StringType) {
+        const normalizedSpeaker = beat.speakerName.trim().toLowerCase();
+        if (normalizedSpeaker.length > settings.Zero) {
+          speakerSet.add(normalizedSpeaker);
+        }
+      }
+      if (typeof beat.text === settings.StringType && beat.text.length > settings.Zero) {
+        textParts.push(beat.text);
+      }
+    }
+
+    const haystack = textParts.join(settings.Newline);
+    const presentSlugs = new Set();
+    for (const member of parsedPlot.cast) {
+      const slugLower = member.slug.trim().toLowerCase();
+      const nameTrimmed = member.name.trim();
+      const nameLower = nameTrimmed.toLowerCase();
+      const firstName = nameTrimmed.split(settings.WhitespaceSplitPattern)[settings.Zero] ?? settings.EmptyString;
+      const firstNameLower = firstName.toLowerCase();
+
+      const matchedSpeaker = speakerSet.has(slugLower)
+        || (nameLower.length > settings.Zero && speakerSet.has(nameLower))
+        || (firstNameLower.length >= settings.MinFirstNameMatchLength && speakerSet.has(firstNameLower));
+      if (matchedSpeaker) {
+        presentSlugs.add(slugLower);
+        continue;
+      }
+
+      if (haystack.length === settings.Zero) {
+        continue;
+      }
+
+      if (nameTrimmed.length > settings.Zero) {
+        const escapedFullName = nameTrimmed.replace(settings.RegexEscapePattern, settings.RegexEscapeReplacement);
+        const fullNamePattern = new RegExp(
+          `${settings.WordBoundaryPrefix}${escapedFullName}${settings.WordBoundarySuffix}`,
+          settings.RegexFlags,
+        );
+        if (fullNamePattern.test(haystack)) {
+          presentSlugs.add(slugLower);
+          continue;
+        }
+      }
+
+      if (firstName.length >= settings.MinFirstNameMatchLength) {
+        const escapedFirstName = firstName.replace(settings.RegexEscapePattern, settings.RegexEscapeReplacement);
+        const firstNamePattern = new RegExp(
+          `${settings.WordBoundaryPrefix}${escapedFirstName}${settings.WordBoundarySuffix}`,
+          settings.RegexFlags,
+        );
+        if (firstNamePattern.test(haystack)) {
+          presentSlugs.add(slugLower);
+        }
+      }
+    }
+
+    return presentSlugs;
   }
 
   /**
@@ -511,7 +626,7 @@ export class ZetaPlotStructurer {
 
   /**
    * @param {object} parsedPlot
-   * @param {{campaignType?: string}} [options]
+   * @param {{campaignType?: string, allPresent?: boolean}} [options]
    * @returns {Readonly<{wizardPayload: object, warnings: readonly string[]}>}
    * @throws {TypeError | RangeError}
    */
@@ -567,6 +682,12 @@ export class ZetaPlotStructurer {
     }
     const campaignType = options.campaignType === undefined ? CampaignType.Ensemble : options.campaignType;
     CampaignType.label(campaignType);
+    const rawAllPresent = options[settings.AllPresentOptionName];
+    const allPresent = rawAllPresent === undefined ? false : rawAllPresent;
+    if (typeof allPresent !== settings.BooleanType) {
+      throw new TypeError(settings.AllPresentTypeError);
+    }
+    const openingPresentSlugs = allPresent ? null : ZetaPlotStructurer.#inferOpeningPresence(parsedPlot);
 
     const warnings = [];
     const sceneState = Object.freeze({
@@ -609,7 +730,7 @@ export class ZetaPlotStructurer {
         tier: member.tier ?? CharacterTier.Main,
         avatarToken: member.avatarToken ?? AvatarToken.Slate,
         card: ZetaPlotStructurer.#buildCardObject({ personalitySummary: member.description }, []),
-        present: typeof member.present === 'boolean' ? member.present : true,
+        present: allPresent ? true : openingPresentSlugs.has(member.slug.trim().toLowerCase()),
         lorebookEntries: Object.freeze([]),
       })));
       wizardPayload.glossary = Object.freeze([]);
@@ -629,6 +750,7 @@ export class ZetaPlotStructurer {
           member.name,
           warnings,
           true,
+          allPresent ? true : openingPresentSlugs.has(member.slug.trim().toLowerCase()),
         )
       )));
     }
@@ -641,7 +763,7 @@ export class ZetaPlotStructurer {
 
   /**
    * @param {object} parsedPlot
-   * @param {{campaignType?: string, model: string, client: {complete: Function}, replyReserve?: number, signal?: AbortSignal | null}} options
+   * @param {{campaignType?: string, allPresent?: boolean, model: string, client: {complete: Function}, replyReserve?: number, signal?: AbortSignal | null}} [options]
    * @returns {Promise<Readonly<{wizardPayload: object, warnings: readonly string[]}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -654,7 +776,12 @@ export class ZetaPlotStructurer {
       throw new TypeError(messages.OptionsMustBeObject);
     }
     const campaignType = options.campaignType === undefined ? CampaignType.Ensemble : options.campaignType;
-    const baseline = ZetaPlotStructurer.buildDeterministicPayload(parsedPlot, { campaignType });
+    const rawAllPresent = options[settings.AllPresentOptionName];
+    const allPresent = rawAllPresent === undefined ? false : rawAllPresent;
+    if (typeof allPresent !== settings.BooleanType) {
+      throw new TypeError(settings.AllPresentTypeError);
+    }
+    const baseline = ZetaPlotStructurer.buildDeterministicPayload(parsedPlot, { campaignType, allPresent });
 
     if (typeof options.model !== 'string' || options.model.trim().length === 0) {
       throw new TypeError(messages.ModelRequired);
@@ -686,8 +813,12 @@ export class ZetaPlotStructurer {
     let sceneLocation = basePayload.sceneState.location;
     let sceneTimeLabel = basePayload.sceneState.timeLabel;
     let sceneType = basePayload.sceneState.sceneType;
+    const openingPresentSlugs = allPresent ? null : ZetaPlotStructurer.#inferOpeningPresence(parsedPlot);
     const castPresenceBySlug = new Map(
-      parsedPlot.cast.map((member) => [member.slug.trim().toLowerCase(), true]),
+      parsedPlot.cast.map((member) => {
+        const slugLower = member.slug.trim().toLowerCase();
+        return [slugLower, allPresent ? true : openingPresentSlugs.has(slugLower)];
+      }),
     );
     const glossary = [];
 
@@ -794,33 +925,33 @@ export class ZetaPlotStructurer {
           }
         }
 
-        const rawPresent = typeof sceneAttrs[settings.Attr.Present] === 'string'
+        const rawPresent = typeof sceneAttrs[settings.Attr.Present] === settings.StringType
           ? sceneAttrs[settings.Attr.Present].trim()
           : settings.EmptyString;
-        if (rawPresent.length > 0) {
+        if (!allPresent && Object.hasOwn(sceneAttrs, settings.Attr.Present)) {
           const playerLowerSlug = parsedPlot.player !== undefined && parsedPlot.player !== null
             ? parsedPlot.player.slug.trim().toLowerCase()
             : null;
           const matchedCastSlugs = new Set();
-          for (const rawSlugPart of rawPresent.split(settings.Comma)) {
-            const candidateSlug = rawSlugPart.trim();
-            if (candidateSlug.length === 0) {
-              continue;
-            }
-            const lowerCandidate = candidateSlug.toLowerCase();
-            if (playerLowerSlug !== null && lowerCandidate === playerLowerSlug) {
-              continue;
-            }
-            if (castPresenceBySlug.has(lowerCandidate)) {
-              matchedCastSlugs.add(lowerCandidate);
-            } else {
-              warnings.push(`${messages.UnknownPresentSlugPrefix}${candidateSlug}`);
+          if (rawPresent.length > settings.Zero) {
+            for (const rawSlugPart of rawPresent.split(settings.Comma)) {
+              const candidateSlug = rawSlugPart.trim();
+              if (candidateSlug.length === settings.Zero) {
+                continue;
+              }
+              const lowerCandidate = candidateSlug.toLowerCase();
+              if (playerLowerSlug !== null && lowerCandidate === playerLowerSlug) {
+                continue;
+              }
+              if (castPresenceBySlug.has(lowerCandidate)) {
+                matchedCastSlugs.add(lowerCandidate);
+              } else {
+                warnings.push(`${messages.UnknownPresentSlugPrefix}${candidateSlug}`);
+              }
             }
           }
-          if (matchedCastSlugs.size > 0) {
-            for (const slugKey of castPresenceBySlug.keys()) {
-              castPresenceBySlug.set(slugKey, matchedCastSlugs.has(slugKey));
-            }
+          for (const slugKey of castPresenceBySlug.keys()) {
+            castPresenceBySlug.set(slugKey, matchedCastSlugs.has(slugKey));
           }
         }
       }
@@ -1042,7 +1173,9 @@ export class ZetaPlotStructurer {
           }
         }
 
-        const memberPresent = castPresenceBySlug.get(draft.member.slug.trim().toLowerCase()) ?? true;
+        const memberPresent = allPresent
+          ? true
+          : (castPresenceBySlug.get(draft.member.slug.trim().toLowerCase()) ?? false);
         cast.push(Object.freeze({
           ...draft.baseMember,
           aliases: draft.aliases,
@@ -1065,6 +1198,9 @@ export class ZetaPlotStructurer {
       const takenHandles = new Set();
       const openingEncounterNpcs = [];
       for (const member of parsedPlot.cast) {
+        const memberActive = allPresent
+          ? true
+          : (castPresenceBySlug.get(member.slug.trim().toLowerCase()) ?? false);
         const userSections = [
           `${prompts.NameLabel}${member.name}`,
           `${prompts.SlugLabel}${member.slug}`,
@@ -1124,6 +1260,7 @@ export class ZetaPlotStructurer {
               member.name,
               warnings,
               false,
+              memberActive,
             );
           }
         }
@@ -1141,6 +1278,7 @@ export class ZetaPlotStructurer {
             member.name,
             warnings,
             true,
+            memberActive,
           );
         }
         openingEncounterNpcs.push(parsedNpc);

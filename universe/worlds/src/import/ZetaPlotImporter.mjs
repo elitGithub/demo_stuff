@@ -42,6 +42,7 @@ export class ZetaPlotImporter {
       WithHistory: 'withHistory',
       NoParse: 'noParse',
       Solo: 'solo',
+      AllPresent: 'allPresent',
       DryRun: 'dryRun',
       Force: 'force',
     }),
@@ -406,7 +407,7 @@ export class ZetaPlotImporter {
   }
 
   /**
-   * @param {{exportPath: string, dbPath?: string | null, title?: string | null, playerName?: string | null, withHistory?: boolean, noParse?: boolean, solo?: boolean, model?: string | null, dryRun?: boolean, force?: boolean, allowedRoots?: readonly string[], client?: {complete: Function} | null, config?: object | null, fetchImpl?: typeof fetch | null}} [options]
+   * @param {{exportPath: string, dbPath?: string | null, title?: string | null, playerName?: string | null, withHistory?: boolean, noParse?: boolean, solo?: boolean, allPresent?: boolean, model?: string | null, dryRun?: boolean, force?: boolean, allowedRoots?: readonly string[], client?: {complete: Function} | null, config?: object | null, fetchImpl?: typeof fetch | null}} [options]
    * @returns {Promise<Readonly<object>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -432,6 +433,7 @@ export class ZetaPlotImporter {
     const withHistory = ZetaPlotImporter.#readBooleanOption(options.withHistory, settings.OptionNames.WithHistory, false);
     const noParse = ZetaPlotImporter.#readBooleanOption(options.noParse, settings.OptionNames.NoParse, false);
     const solo = ZetaPlotImporter.#readBooleanOption(options.solo, settings.OptionNames.Solo, false);
+    const allPresent = ZetaPlotImporter.#readBooleanOption(options.allPresent, settings.OptionNames.AllPresent, false);
     const dryRun = ZetaPlotImporter.#readBooleanOption(options.dryRun, settings.OptionNames.DryRun, false);
     const force = ZetaPlotImporter.#readBooleanOption(options.force, settings.OptionNames.Force, false);
 
@@ -500,12 +502,13 @@ export class ZetaPlotImporter {
       }
       structured = await ZetaPlotStructurer.structure(parsedPlot, {
         campaignType,
+        allPresent,
         model: resolvedModel,
         client: activeClient,
         replyReserve,
       });
     } else {
-      structured = ZetaPlotStructurer.buildDeterministicPayload(parsedPlot, { campaignType });
+      structured = ZetaPlotStructurer.buildDeterministicPayload(parsedPlot, { campaignType, allPresent });
     }
 
     const warnings = [...parsedPlot.warnings, ...structured.warnings];

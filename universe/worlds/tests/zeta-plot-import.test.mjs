@@ -636,6 +636,53 @@ const StructurerFixture = Object.freeze({
     Two: 2,
     Three: 3,
   }),
+  PresenceSuite: Object.freeze({
+    Call1EmptyPresentReply: [
+      '<premise>A quiet watchtower at the border.</premise>',
+      '<scene location="Watchtower" time="Morning" type="public" present=""/>',
+    ].join(StructurerConstants.Newline),
+    Call1PlayerOnlyPresentReply: [
+      '<premise>A quiet watchtower at the border.</premise>',
+      '<scene location="Watchtower" time="Morning" type="public" present="frost"/>',
+    ].join(StructurerConstants.Newline),
+    Call1MirraOnlyPresentReply: [
+      '<premise>A quiet watchtower at the border.</premise>',
+      '<scene location="Watchtower" time="Morning" type="public" present="mirra"/>',
+    ].join(StructurerConstants.Newline),
+    Call1NoPresentAttrReply: [
+      '<premise>A quiet watchtower at the border.</premise>',
+      '<scene location="Watchtower" time="Morning" type="public"/>',
+    ].join(StructurerConstants.Newline),
+    ProseMentionBeatText: 'Frost spots Kael waiting by the iron gate while Kaelen rides past.',
+    ShortFirstNameText: 'Al checked the map before dusk.',
+    ShortNameCast: Object.freeze({
+      slug: 'al-vance',
+      name: 'Al Vance',
+      description: 'Quiet cartographer.',
+    }),
+    ShortFullNameCast: Object.freeze({
+      slug: 'bo-li',
+      name: 'Bo',
+      description: 'Scout from the east.',
+    }),
+    FirstNameOnlyMentionText: 'Captain Mirra has not returned, though Bo stands watch.',
+    HyphenCastName: 'Captain Mirra Voss',
+    HyphenCastSlug: 'mirra-voss',
+    HistoryTurnOneText: 'Kael guards the outer wall.',
+    HistoryTurnTwoText: 'Mirra steps through the archway alone.',
+    HistoryRawTurnText: 'Only Mirra stands beside the lantern.',
+    InvalidAllPresentValue: 'yes',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    PageLimit: 50,
+    SoloTitleOffline: 'Solo Presence Offline',
+    SoloTitleStructured: 'Solo Presence Structured',
+    EnsembleTitleStructured: 'Ensemble Presence Structured',
+    EnsembleTitleAllPresent: 'Ensemble All Present',
+    SoloTitleAllPresent: 'Solo All Present',
+  }),
 });
 
 /**
@@ -727,12 +774,15 @@ describe('ZetaPlotStructurer', () => {
     assert.equal(Object.hasOwn(ensembleWithPlayer.wizardPayload.player.card, StructurerFixture.FiledFactIdsKey), false);
     assert.equal(Object.keys(ensembleWithPlayer.wizardPayload.player.card).length, CharacterCard.TextFields.length + 1);
     assert.equal(ensembleWithPlayer.wizardPayload.player.card.personalitySummary, Fixture.CleanPlayerBio);
-    assert.equal(ensembleWithPlayer.wizardPayload.cast.length, 2);
+    assert.equal(ensembleWithPlayer.wizardPayload.cast.length, StructurerFixture.PresenceSuite.Two);
+    assert.equal(ensembleWithPlayer.wizardPayload.cast[StructurerFixture.PresenceSuite.Zero].present, true);
+    assert.equal(ensembleWithPlayer.wizardPayload.cast[StructurerFixture.PresenceSuite.One].present, false);
 
     const ensembleStore = createMemoryStore(testContext);
     const createdEnsemble = ensembleStore.createCampaignFromWizard(ensembleWithPlayer.wizardPayload);
     assert.equal(createdEnsemble.campaign.campaignType, CampaignType.Ensemble);
-    assert.equal(createdEnsemble.characters.length, 3);
+    assert.equal(createdEnsemble.characters.length, StructurerFixture.PresenceSuite.Three);
+    assert.equal(createdEnsemble.campaign.sceneState.presentIds.length, StructurerFixture.PresenceSuite.Two);
     assert.equal(createdEnsemble.characters.some((character) => character.isPlayer), true);
 
     const longAppearance = `${StructurerFixture.DirtyAppearanceInput}${StructurerConstants.Space}${StructurerConstants.RepeatLetter.repeat(StructurerFixture.LongAppearance700)}`;
@@ -769,6 +819,8 @@ describe('ZetaPlotStructurer', () => {
     assert.equal(soloDeterministic.wizardPayload.openingEncounterNpcs[1].handle, StructurerFixture.ExpectedHandleTwo);
     assert.equal(soloDeterministic.wizardPayload.openingEncounterNpcs[0].appearance.length <= StructurerFixture.MaxNpcAppearance600, true);
     assert.equal(soloDeterministic.wizardPayload.openingEncounterNpcs[1].appearance, StructurerFixture.DirtyAppearanceClean);
+    assert.equal(soloDeterministic.wizardPayload.openingEncounterNpcs[0].active, false);
+    assert.equal(soloDeterministic.wizardPayload.openingEncounterNpcs[1].active, false);
     assert.equal(soloDeterministic.warnings.some((warning) => warning.includes(StructurerFixture.WarnTruncatedAppearance)), true);
 
     const soloStore = createMemoryStore(testContext);
@@ -776,6 +828,7 @@ describe('ZetaPlotStructurer', () => {
     assert.equal(createdSolo.campaign.campaignType, CampaignType.Solo);
     assert.equal(createdSolo.encounterNpcCount, 2);
     assert.equal(soloStore.listAllEncounterNpcs(createdSolo.campaign.id).length, 2);
+    assert.equal(soloStore.listEncounterNpcs(createdSolo.campaign.id, { active: true }).items.length, StructurerFixture.PresenceSuite.Zero);
   });
 
   it('rejects invalid structure options and propagates client transport errors loudly', async () => {
@@ -972,10 +1025,12 @@ describe('ZetaPlotStructurer', () => {
     assert.equal(soloPayload.openingEncounterNpcs[0].demeanor, StructurerFixture.SoloNpcDemeanor);
     assert.equal(soloPayload.openingEncounterNpcs[0].status, StructurerFixture.SoloNpcStatus);
     assert.equal(soloPayload.openingEncounterNpcs[0].appearance, StructurerFixture.SoloNpcExpectedAppearance);
+    assert.equal(soloPayload.openingEncounterNpcs[0].active, false);
 
     assert.equal(soloPayload.openingEncounterNpcs[1].handle, StructurerFixture.KaelSlug);
     assert.equal(soloPayload.openingEncounterNpcs[1].name, StructurerFixture.KaelName);
     assert.equal(soloPayload.openingEncounterNpcs[1].appearance, StructurerFixture.KaelDesc);
+    assert.equal(soloPayload.openingEncounterNpcs[1].active, false);
 
     assert.equal(structuredSolo.warnings.some((warning) => warning.includes(StructurerFixture.WarnEmptyPremise)), true);
     assert.equal(structuredSolo.warnings.some((warning) => warning.includes(StructurerFixture.WarnInvalidTime)), true);
@@ -989,6 +1044,7 @@ describe('ZetaPlotStructurer', () => {
     assert.equal(createdSolo.campaign.campaignType, CampaignType.Solo);
     assert.equal(createdSolo.encounterNpcCount, 2);
     assert.equal(soloStore.listAllEncounterNpcs(createdSolo.campaign.id).length, 2);
+    assert.equal(soloStore.listEncounterNpcs(createdSolo.campaign.id, { active: true }).items.length, StructurerFixture.PresenceSuite.Zero);
     assert.equal(createdSolo.glossaryCount, 1);
 
     const { client: emptyClient } = createQueuedClient([Fixture.EmptyString, Fixture.EmptyString, Fixture.EmptyString]);
@@ -1000,7 +1056,7 @@ describe('ZetaPlotStructurer', () => {
     assert.equal(emptyFallback.wizardPayload.cast[0].card.personalitySummary, StructurerFixture.CardPersonalityStoic);
     assert.equal(emptyFallback.wizardPayload.secretPremise, Fixture.EmptyString);
     assert.equal(emptyFallback.wizardPayload.cast[0].present, true);
-    assert.equal(emptyFallback.wizardPayload.cast[1].present, true);
+    assert.equal(emptyFallback.wizardPayload.cast[1].present, false);
     assert.equal(emptyFallback.warnings.some((warning) => warning.includes(StructurerFixture.WarnEmptyReplyFallback)), true);
   });
 
@@ -1062,6 +1118,222 @@ describe('ZetaPlotStructurer', () => {
         false,
       );
     }
+  });
+
+  it('infers Turn-1 cast presence and Solo active status deterministically, respects <scene present>, and supports allPresent override', async () => {
+    const suite = StructurerFixture.PresenceSuite;
+    const basePlot = buildParsedTwoCastPlot();
+
+    assert.throws(
+      () => ZetaPlotStructurer.buildDeterministicPayload(basePlot, { allPresent: suite.InvalidAllPresentValue }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => ZetaPlotStructurer.structure(basePlot, {
+        model: StructurerFixture.ModelId,
+        client: createQueuedClient([]).client,
+        allPresent: suite.InvalidAllPresentValue,
+      }),
+      TypeError,
+    );
+
+    const proseMentionPlot = {
+      title: Fixture.BaseTitle,
+      deterministicPremise: StructurerFixture.StructuredPremise,
+      player: basePlot.player,
+      cast: [
+        {
+          slug: suite.HyphenCastSlug,
+          name: suite.HyphenCastName,
+          description: Fixture.MirraDesc,
+          tier: CharacterTier.Main,
+          present: true,
+          avatarToken: AvatarToken.Rose,
+        },
+        {
+          slug: StructurerFixture.KaelSlug,
+          name: StructurerFixture.KaelName,
+          description: StructurerFixture.KaelDesc,
+          tier: CharacterTier.Main,
+          present: true,
+          avatarToken: AvatarToken.Amber,
+        },
+        {
+          ...suite.ShortNameCast,
+          tier: CharacterTier.Main,
+          present: true,
+          avatarToken: AvatarToken.Slate,
+        },
+        {
+          ...suite.ShortFullNameCast,
+          tier: CharacterTier.Main,
+          present: true,
+          avatarToken: AvatarToken.Slate,
+        },
+      ],
+      openingBeats: [
+        { speakerName: Fixture.SpeakerNarrator, text: suite.ProseMentionBeatText },
+        { speakerName: Fixture.SpeakerNarrator, text: suite.ShortFirstNameText },
+        { speakerName: Fixture.SpeakerNarrator, text: suite.FirstNameOnlyMentionText },
+      ],
+    };
+
+    const detEnsemble = ZetaPlotStructurer.buildDeterministicPayload(proseMentionPlot, {
+      campaignType: CampaignType.Ensemble,
+    });
+    assert.equal(detEnsemble.wizardPayload.cast[suite.Zero].present, true);
+    assert.equal(detEnsemble.wizardPayload.cast[suite.One].present, true);
+    assert.equal(detEnsemble.wizardPayload.cast[suite.Two].present, false);
+    assert.equal(detEnsemble.wizardPayload.cast[suite.Three].present, true);
+
+    const detSolo = ZetaPlotStructurer.buildDeterministicPayload(proseMentionPlot, {
+      campaignType: CampaignType.Solo,
+    });
+    assert.equal(detSolo.wizardPayload.openingEncounterNpcs[suite.Zero].active, true);
+    assert.equal(detSolo.wizardPayload.openingEncounterNpcs[suite.One].active, true);
+    assert.equal(detSolo.wizardPayload.openingEncounterNpcs[suite.Two].active, false);
+    assert.equal(detSolo.wizardPayload.openingEncounterNpcs[suite.Three].active, true);
+
+    const emptyOpeningPlot = buildParsedTwoCastPlot({
+      plot: {
+        characters: [
+          { name: Fixture.MirraName, description: Fixture.MirraDesc },
+          { name: StructurerFixture.KaelName, description: StructurerFixture.KaelDesc },
+        ],
+        opening: [],
+      },
+    });
+    const emptyEnsemble = ZetaPlotStructurer.buildDeterministicPayload(emptyOpeningPlot, {
+      campaignType: CampaignType.Ensemble,
+    });
+    assert.equal(emptyEnsemble.wizardPayload.cast[suite.Zero].present, false);
+    assert.equal(emptyEnsemble.wizardPayload.cast[suite.One].present, false);
+
+    const emptyAllPresentSolo = ZetaPlotStructurer.buildDeterministicPayload(emptyOpeningPlot, {
+      campaignType: CampaignType.Solo,
+      allPresent: true,
+    });
+    assert.equal(emptyAllPresentSolo.wizardPayload.openingEncounterNpcs[suite.Zero].active, true);
+    assert.equal(emptyAllPresentSolo.wizardPayload.openingEncounterNpcs[suite.One].active, true);
+
+    const historyParsed = {
+      title: Fixture.BaseTitle,
+      deterministicPremise: StructurerFixture.StructuredPremise,
+      player: basePlot.player,
+      cast: basePlot.cast,
+      openingBeats: [],
+      historyTurns: [
+        {
+          role: TurnRole.Assistant,
+          beats: [{ speakerName: StructurerFixture.KaelName, text: suite.HistoryTurnOneText }],
+        },
+        {
+          role: TurnRole.Assistant,
+          beats: [{ speakerName: Fixture.SpeakerMirra, text: suite.HistoryTurnTwoText }],
+        },
+      ],
+    };
+    const historyDet = ZetaPlotStructurer.buildDeterministicPayload(historyParsed, {
+      campaignType: CampaignType.Ensemble,
+    });
+    assert.equal(historyDet.wizardPayload.cast[suite.Zero].present, true);
+    assert.equal(historyDet.wizardPayload.cast[suite.One].present, false);
+
+    const rawHistoryParsed = {
+      title: Fixture.BaseTitle,
+      deterministicPremise: StructurerFixture.StructuredPremise,
+      player: basePlot.player,
+      cast: basePlot.cast,
+      openingBeats: [],
+      historyTurns: [
+        {
+          role: TurnRole.Assistant,
+          rawText: suite.HistoryRawTurnText,
+        },
+      ],
+    };
+    const rawHistorySolo = ZetaPlotStructurer.buildDeterministicPayload(rawHistoryParsed, {
+      campaignType: CampaignType.Solo,
+    });
+    assert.equal(rawHistorySolo.wizardPayload.openingEncounterNpcs[suite.Zero].active, true);
+    assert.equal(rawHistorySolo.wizardPayload.openingEncounterNpcs[suite.One].active, false);
+
+    const emptySceneEnsemble = await ZetaPlotStructurer.structure(basePlot, {
+      campaignType: CampaignType.Ensemble,
+      model: StructurerFixture.ModelId,
+      client: createQueuedClient([
+        suite.Call1EmptyPresentReply,
+        StructurerFixture.PlayerStructuredReply,
+        StructurerFixture.MirraStructuredReply,
+        StructurerFixture.UnmappedOnlyReply,
+      ]).client,
+    });
+    assert.equal(emptySceneEnsemble.wizardPayload.cast[suite.Zero].present, false);
+    assert.equal(emptySceneEnsemble.wizardPayload.cast[suite.One].present, false);
+
+    const playerOnlySceneSolo = await ZetaPlotStructurer.structure(basePlot, {
+      campaignType: CampaignType.Solo,
+      model: StructurerFixture.ModelId,
+      client: createQueuedClient([
+        suite.Call1PlayerOnlyPresentReply,
+        StructurerFixture.SoloMirraValidReply,
+        StructurerFixture.SoloInvalidNpcReply,
+      ]).client,
+    });
+    assert.equal(playerOnlySceneSolo.wizardPayload.openingEncounterNpcs[suite.Zero].active, false);
+    assert.equal(playerOnlySceneSolo.wizardPayload.openingEncounterNpcs[suite.One].active, false);
+
+    const mirraOnlySolo = await ZetaPlotStructurer.structure(basePlot, {
+      campaignType: CampaignType.Solo,
+      model: StructurerFixture.ModelId,
+      client: createQueuedClient([
+        suite.Call1MirraOnlyPresentReply,
+        StructurerFixture.SoloMirraValidReply,
+        StructurerFixture.SoloInvalidNpcReply,
+      ]).client,
+    });
+    assert.equal(mirraOnlySolo.wizardPayload.openingEncounterNpcs[suite.Zero].active, true);
+    assert.equal(mirraOnlySolo.wizardPayload.openingEncounterNpcs[suite.One].active, false);
+
+    const omittedPresentAttrEnsemble = await ZetaPlotStructurer.structure(basePlot, {
+      campaignType: CampaignType.Ensemble,
+      model: StructurerFixture.ModelId,
+      client: createQueuedClient([
+        suite.Call1NoPresentAttrReply,
+        StructurerFixture.PlayerStructuredReply,
+        StructurerFixture.MirraStructuredReply,
+        StructurerFixture.UnmappedOnlyReply,
+      ]).client,
+    });
+    assert.equal(omittedPresentAttrEnsemble.wizardPayload.cast[suite.Zero].present, true);
+    assert.equal(omittedPresentAttrEnsemble.wizardPayload.cast[suite.One].present, false);
+
+    const allPresentOverridesEmptyScene = await ZetaPlotStructurer.structure(basePlot, {
+      campaignType: CampaignType.Ensemble,
+      allPresent: true,
+      model: StructurerFixture.ModelId,
+      client: createQueuedClient([
+        suite.Call1EmptyPresentReply,
+        StructurerFixture.PlayerStructuredReply,
+        StructurerFixture.MirraStructuredReply,
+        StructurerFixture.UnmappedOnlyReply,
+      ]).client,
+    });
+    assert.equal(allPresentOverridesEmptyScene.wizardPayload.cast[suite.Zero].present, true);
+    assert.equal(allPresentOverridesEmptyScene.wizardPayload.cast[suite.One].present, true);
+
+    const allPresentSoloOverridesEmptyScene = await ZetaPlotStructurer.structure(basePlot, {
+      campaignType: CampaignType.Solo,
+      allPresent: true,
+      model: StructurerFixture.ModelId,
+      client: createQueuedClient([
+        suite.Call1EmptyPresentReply,
+        StructurerFixture.SoloMirraValidReply,
+        StructurerFixture.SoloInvalidNpcReply,
+      ]).client,
+    });
+    assert.equal(allPresentSoloOverridesEmptyScene.wizardPayload.openingEncounterNpcs[suite.Zero].active, true);
+    assert.equal(allPresentSoloOverridesEmptyScene.wizardPayload.openingEncounterNpcs[suite.One].active, true);
   });
 });
 
@@ -1223,6 +1495,7 @@ describe('ZetaPlotCli', () => {
     assert.throws(() => ZetaPlotCli.parseCliArgs([]));
     assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, CliFixture.UnknownFlag]));
     assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, flag.Force, flag.Force]));
+    assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, flag.AllPresent, flag.AllPresent]));
     assert.throws(() => ZetaPlotCli.parseCliArgs([flag.Help, flag.HelpShort]));
     assert.throws(() => ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, CliFixture.ExtraPositionalPath]));
 
@@ -1259,6 +1532,7 @@ describe('ZetaPlotCli', () => {
     assert.equal(fullArgs.withHistory, true);
     assert.equal(fullArgs.noParse, true);
     assert.equal(fullArgs.solo, true);
+    assert.equal(fullArgs.allPresent, false);
     assert.equal(fullArgs.dryRun, true);
     assert.equal(fullArgs.force, true);
     assert.equal(fullArgs.model, CliFixture.ModelValue);
@@ -1266,6 +1540,9 @@ describe('ZetaPlotCli', () => {
     assert.equal(fullArgs.playerName, CliFixture.PlayerNameValue);
     assert.equal(fullArgs.dbPath, CliFixture.DbValue);
     assert.equal(fullArgs.help, false);
+
+    const withAllPresent = ZetaPlotCli.parseCliArgs([CliFixture.SampleExportPath, flag.AllPresent]);
+    assert.equal(withAllPresent.allPresent, true);
   });
 
   it('executes CLI entrypoint for help, containment rejection, and unknown-flag exit codes', (testContext) => {
@@ -1789,5 +2066,132 @@ describe('ZetaPlotImporter', () => {
     });
     assert.equal(verifyStore.getCampaign(noParseResult.campaignId).secretPremise, Fixture.EmptyString);
     assert.equal(verifyStore.getCampaign(parsedResult.campaignId).secretPremise, secretSuite.MultilineSecret);
+  });
+
+  it('persists Turn-1 starting presence end-to-end for Solo and Ensemble imports and honors allPresent', async (testContext) => {
+    const suite = StructurerFixture.PresenceSuite;
+    const tempDir = createTempDir(testContext);
+    const dbPath = path.join(tempDir, ImporterFixture.DbFileName);
+    const exportPath = writeTempPlotExport(tempDir, {
+      plot: {
+        characters: [
+          { name: Fixture.MirraName, description: Fixture.MirraDesc },
+          { name: StructurerFixture.KaelName, description: StructurerFixture.KaelDesc },
+        ],
+        opening: [
+          { speaker: Fixture.SpeakerNarrator, text: Fixture.OpeningLineOne },
+          { speaker: Fixture.SpeakerMirra, text: Fixture.OpeningLineTwo },
+        ],
+      },
+    });
+
+    await assert.rejects(
+      () => ZetaPlotImporter.run({
+        exportPath,
+        dbPath,
+        noParse: true,
+        allPresent: suite.InvalidAllPresentValue,
+        allowedRoots: [tempDir],
+        config: buildTestConfig(tempDir, null),
+      }),
+      TypeError,
+    );
+
+    const soloOffline = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      title: suite.SoloTitleOffline,
+      solo: true,
+      noParse: true,
+      allowedRoots: [tempDir],
+      config: buildTestConfig(tempDir, null),
+    });
+
+    const soloStructured = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      title: suite.SoloTitleStructured,
+      solo: true,
+      allowedRoots: [tempDir],
+      client: createQueuedClient([
+        suite.Call1PlayerOnlyPresentReply,
+        StructurerFixture.SoloMirraValidReply,
+        StructurerFixture.SoloInvalidNpcReply,
+      ]).client,
+      config: buildTestConfig(tempDir, null),
+    });
+
+    const ensembleStructured = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      title: suite.EnsembleTitleStructured,
+      allowedRoots: [tempDir],
+      client: createQueuedClient([
+        suite.Call1MirraOnlyPresentReply,
+        StructurerFixture.PlayerStructuredReply,
+        StructurerFixture.MirraStructuredReply,
+        StructurerFixture.UnmappedOnlyReply,
+      ]).client,
+      config: buildTestConfig(tempDir, null),
+    });
+
+    const ensembleAllPresent = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      title: suite.EnsembleTitleAllPresent,
+      noParse: true,
+      allPresent: true,
+      allowedRoots: [tempDir],
+      config: buildTestConfig(tempDir, null),
+    });
+
+    const soloAllPresent = await ZetaPlotImporter.run({
+      exportPath,
+      dbPath,
+      title: suite.SoloTitleAllPresent,
+      solo: true,
+      noParse: true,
+      allPresent: true,
+      allowedRoots: [tempDir],
+      config: buildTestConfig(tempDir, null),
+    });
+
+    const verifyStore = new SqliteStore(dbPath);
+    testContext.after(() => {
+      verifyStore.close();
+    });
+
+    const soloOfflineAll = verifyStore.listAllEncounterNpcs(soloOffline.campaignId);
+    assert.equal(verifyStore.listAllEncounterNpcs(soloOffline.campaignId).length, suite.Two);
+    const soloOfflineActive = verifyStore.listEncounterNpcs(soloOffline.campaignId, { active: true }).items;
+    assert.equal(soloOfflineActive.length, suite.One);
+    assert.equal(soloOfflineActive[suite.Zero].name, Fixture.MirraName);
+    const soloOfflineKael = soloOfflineAll.find((npc) => npc.name === StructurerFixture.KaelName);
+    assert.equal(soloOfflineKael.active, false);
+
+    assert.equal(verifyStore.listAllEncounterNpcs(soloStructured.campaignId).length, suite.Two);
+    assert.equal(verifyStore.listEncounterNpcs(soloStructured.campaignId, { active: true }).items.length, suite.Zero);
+
+    assert.equal(verifyStore.listEncounterNpcs(soloAllPresent.campaignId, { active: true }).items.length, suite.Two);
+
+    const ensembleCampaign = verifyStore.getCampaign(ensembleStructured.campaignId);
+    const ensembleChars = verifyStore.listCharacters(ensembleStructured.campaignId, { limit: suite.PageLimit }).items;
+    const ensemblePlayer = ensembleChars.find((character) => character.isPlayer);
+    const ensembleMirra = ensembleChars.find((character) => character.name === Fixture.MirraName);
+    const ensembleKael = ensembleChars.find((character) => character.name === StructurerFixture.KaelName);
+    assert.deepEqual(
+      [...ensembleCampaign.sceneState.presentIds].sort(),
+      [ensemblePlayer.id, ensembleMirra.id].sort(),
+    );
+    assert.equal(ensembleCampaign.sceneState.presentIds.includes(ensembleKael.id), false);
+    const ensembleTurns = verifyStore.listTurns(ensembleStructured.campaignId, { limit: suite.PageLimit }).items;
+    assert.equal(ensembleTurns.length, suite.One);
+    assert.deepEqual(
+      [...ensembleTurns[suite.Zero].witnessIds].sort(),
+      [...ensembleCampaign.sceneState.presentIds].sort(),
+    );
+
+    const allPresentCampaign = verifyStore.getCampaign(ensembleAllPresent.campaignId);
+    assert.equal(allPresentCampaign.sceneState.presentIds.length, suite.Three);
   });
 });

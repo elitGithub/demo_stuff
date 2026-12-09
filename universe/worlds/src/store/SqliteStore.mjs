@@ -55,6 +55,9 @@ export class SqliteStore {
     MaxNpcFieldLength: 120,
     MaxNpcAppearanceLength: 600,
     MaxNpcStatusLength: 300,
+    NpcActiveFlag: 1,
+    NpcInactiveFlag: 0,
+    BooleanType: 'boolean',
     GlossaryForbiddenPattern: /[\p{Cc}<>]/u,
     NpcHandleFallback: 'npc',
     NpcHandlePattern: /^[a-z0-9-]+$/,
@@ -162,6 +165,7 @@ export class SqliteStore {
       'role',
       'demeanor',
       'status',
+      'active',
     ]),
     WizardPlayerKeys: Object.freeze([
       'slug',
@@ -225,6 +229,7 @@ export class SqliteStore {
       OpeningNpcsSoloOnly: 'openingEncounterNpcs is only supported on solo campaigns.',
       OpeningTurnsLimit: 'openingTurns must contain at most 50 entries.',
       OpeningNpcsLimit: 'openingEncounterNpcs must contain at most 30 entries.',
+      NpcActiveTypeError: 'encounter NPC active must be a boolean.',
     }),
     ProtocolMessages: Object.freeze({
       RuleSwitchesLabel: 'ruleSwitches',
@@ -6485,7 +6490,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} dto
-   * @returns {{baseHandle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string}}
+   * @returns {{baseHandle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, active: boolean}}
    * @throws {TypeError | RangeError}
    */
   #normalizeNpcCreateDto(dto) {
@@ -6517,6 +6522,11 @@ export class SqliteStore {
       ? ''
       : this.#validateNpcText(dto.status, 'status', settings.MaxNpcStatusLength);
 
+    if (dto.active !== undefined && typeof dto.active !== settings.BooleanType) {
+      throw new TypeError(settings.SoloMessages.NpcActiveTypeError);
+    }
+    const active = dto.active !== false;
+
     if (name.length === 0 && species.length === 0 && appearance.length === 0) {
       throw new RangeError(settings.SoloMessages.NpcIdentityRequired);
     }
@@ -6540,6 +6550,7 @@ export class SqliteStore {
       role,
       demeanor,
       status,
+      active,
     };
   }
 
@@ -6569,16 +6580,17 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{id: string, campaignId: string, handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, introducedScene: number, introducedTurnSeq: number, now: string}} npcFields
+   * @param {{id: string, campaignId: string, handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, active: boolean, introducedScene: number, introducedTurnSeq: number, now: string}} npcFields
    * @returns {void}
    */
   #insertEncounterNpcRow(npcFields) {
+    const settings = SqliteStore.Settings;
     this.#db.prepare(
       `INSERT INTO encounter_npcs (
         id, campaign_id, handle, name, species, gender, age, appearance,
         role, demeanor, status, active, introduced_scene, introduced_turn_seq,
         left_turn_seq, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     ).run(
       npcFields.id,
       npcFields.campaignId,
@@ -6591,6 +6603,7 @@ export class SqliteStore {
       npcFields.role,
       npcFields.demeanor,
       npcFields.status,
+      npcFields.active === false ? settings.NpcInactiveFlag : settings.NpcActiveFlag,
       npcFields.introducedScene,
       npcFields.introducedTurnSeq,
       npcFields.now,

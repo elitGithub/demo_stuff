@@ -15,6 +15,7 @@ import { SqliteStore } from '../store/SqliteStore.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
+import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
@@ -52,7 +53,11 @@ export class CampaignGeneratorService {
     ControlCharPattern: /[\p{Cc}\p{Zl}\p{Zp}]+/gu,
     AngleBracketPattern: /[<>]/g,
     WhitespaceCollapsePattern: /\s+/g,
-    TagWhitespacePattern: /[\r\n\t]+/g,
+    CrLfPattern: /\r\n?/g,
+    MultilineForbiddenGlobalPattern: new RegExp(SqliteStore.Settings.MultilineForbiddenPattern.source, 'gu'),
+    UnclosedSecretPattern: /<secret(?:\s[^>]*)?>[\s\S]*$/i,
+    LeftoverGlossaryTagPattern: /<\/?(?:content|secret)(?:\s[^>]*)?>/gi,
+    PlaceholderAliases: Object.freeze(new Set(['none', 'n/a', 'na', 'null', 'nil', 'unknown', '-', '—', '–'])),
     DayExtractPattern: /^(?:day\s+)?(\d+)$/i,
     AnySlotValue: 'any',
     KnownCastIdPrefix: 'known-',
@@ -81,6 +86,8 @@ export class CampaignGeneratorService {
       AgeBracket: 'age_bracket',
       Stance: 'stance',
       Entry: 'entry',
+      Content: 'content',
+      Secret: 'secret',
       Scene: 'scene',
       Location: 'location',
       Day: 'day',
@@ -97,6 +104,7 @@ export class CampaignGeneratorService {
       Min: 'min',
       Max: 'max',
       Term: 'term',
+      Category: 'category',
       Aliases: 'aliases',
       AlwaysActive: 'always_active',
       Location: 'location',
@@ -715,8 +723,59 @@ export class CampaignGeneratorService {
   }
 
   /**
+   * @param {unknown} rawValue
+   * @param {number} maxLength
+   * @returns {string}
+   */
+  static sanitizeMultilineText(rawValue, maxLength) {
+    const settings = CampaignGeneratorService.Settings;
+    if (typeof rawValue !== 'string') {
+      return settings.EmptyText;
+    }
+    const cleaned = rawValue
+      .toWellFormed()
+      .replace(settings.CrLfPattern, settings.Newline)
+      .replace(settings.MultilineForbiddenGlobalPattern, settings.EmptyText)
+      .trim();
+    if (cleaned.length === settings.Zero) {
+      return settings.EmptyText;
+    }
+    return Array.from(cleaned).slice(settings.Zero, maxLength).join(settings.EmptyText).trim();
+  }
+
+  /**
+   * @param {string} rawBody
+   * @returns {Readonly<{rawContent: string, rawSecret: string}>}
+   * @throws {TypeError | RangeError}
+   */
+  static parseGlossaryEntryBody(rawBody) {
+    const settings = CampaignGeneratorService.Settings;
+    const contentTags = TagReader.read(rawBody, settings.Tag.Content);
+    const secretTags = TagReader.read(rawBody, settings.Tag.Secret);
+    const rawSecret = secretTags
+      .map((tag) => tag.body.trim())
+      .filter((text) => text.length > settings.Zero)
+      .join(settings.SectionSeparator);
+    let rawContent;
+    if (contentTags.length > settings.Zero) {
+      rawContent = contentTags
+        .map((tag) => tag.body.trim())
+        .filter((text) => text.length > settings.Zero)
+        .join(settings.SectionSeparator);
+    } else {
+      rawContent = TagReader.outside(rawBody, [settings.Tag.Secret])
+        .replace(settings.UnclosedSecretPattern, settings.EmptyText)
+        .replace(settings.LeftoverGlossaryTagPattern, settings.EmptyText);
+    }
+    return Object.freeze({
+      rawContent,
+      rawSecret,
+    });
+  }
+
+  /**
    * @param {{scenario?: object | null, player?: object | null, cast?: ReadonlyArray<object>, existingEntries?: ReadonlyArray<object>, guidance?: string, count?: number, campaignId?: string | null, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<ReadonlyArray<Readonly<{term: string, aliases: ReadonlyArray<string>, definition: string, alwaysActive: boolean}>>>}
+   * @returns {Promise<ReadonlyArray<Readonly<{term: string, category: string, aliases: ReadonlyArray<string>, definition: string, secretNotes: string, alwaysActive: boolean}>>>}
    * @throws {TypeError | RangeError | Error}
    */
   async generateGlossary(options = {}) {
@@ -749,11 +808,50 @@ export class CampaignGeneratorService {
     }
     this.#assertOptionalCampaignId(campaignId);
 
-    const systemPrompt = [
-      'You are generating canonical world glossary entries for a roleplay campaign.',
-      `Emit up to ${count} <entry term="..." aliases="comma,separated" always_active="yes|no">concise definition</entry> tags.`,
-      'Do NOT repeat any existing glossary terms. Do NOT include < or > inside term, aliases, or definition.',
-    ].join(settings.Newline);
+    const excludedDisplayNames = [];
+    const seenExcludedDisplay = new Set();
+    const excludedTermSet = new Set();
+    for (const member of [player, ...cast]) {
+      if (member === null || typeof member !== 'object' || member.archived === true) {
+        continue;
+      }
+      const memberCandidates = [];
+      if (typeof member.name === 'string') {
+        memberCandidates.push(member.name);
+      }
+      if (Array.isArray(member.aliases)) {
+        for (const memberAlias of member.aliases) {
+          if (typeof memberAlias === 'string') {
+            memberCandidates.push(memberAlias);
+          }
+        }
+      }
+      for (const candidateName of memberCandidates) {
+        const trimmedName = candidateName.trim();
+        if (trimmedName.length === settings.Zero) {
+          continue;
+        }
+        const foldedName = trimmedName.toLowerCase();
+        excludedTermSet.add(foldedName);
+        if (!seenExcludedDisplay.has(foldedName)) {
+          seenExcludedDisplay.add(foldedName);
+          excludedDisplayNames.push(trimmedName);
+        }
+      }
+    }
+
+    const systemLines = [
+      'You are generating canonical world lorebook entries for a roleplay campaign.',
+      `Emit up to ${count} <entry term="..." category="faction|location|lore|rule|item|other" aliases="..." always_active="yes|no"><content>public world canon (1–3 paragraphs)</content><secret>optional GM/Narrator-only hidden facts (leave empty if none)</secret></entry> tags.`,
+      'Leave aliases="" empty when a term has no aliases—never write "None" or "N/A".',
+      'Do NOT repeat any existing glossary terms. Do NOT include < or > inside term, aliases, content, or secret.',
+    ];
+    if (excludedDisplayNames.length > settings.Zero) {
+      systemLines.push(
+        `NEVER generate entries for the player character or cast members (they already have character cards): ${excludedDisplayNames.join(settings.CommaSpace)}.`,
+      );
+    }
+    const systemPrompt = systemLines.join(settings.Newline);
 
     const userSections = this.#buildContextSections({ scenario, player, cast });
     const existingContext = this.#formatGlossaryContext(existingEntries);
@@ -794,35 +892,43 @@ export class CampaignGeneratorService {
       const rawTerm = typeof entryTag.attributes[settings.Attr.Term] === 'string'
         ? entryTag.attributes[settings.Attr.Term].trim()
         : settings.EmptyText;
-      const rawDefinition = entryTag.body
-        .replace(settings.TagWhitespacePattern, settings.Space)
-        .trim();
+      const { rawContent, rawSecret } = CampaignGeneratorService.parseGlossaryEntryBody(entryTag.body);
 
-      if (rawTerm.length === 0 || rawDefinition.length === 0) {
+      if (rawTerm.length === 0 || rawContent.trim().length === 0) {
         continue;
       }
       if (
         storeSettings.GlossaryForbiddenPattern.test(rawTerm) ||
-        storeSettings.GlossaryForbiddenPattern.test(rawDefinition)
+        settings.AngleBracketPattern.test(rawContent)
       ) {
         continue;
       }
       if (Array.from(rawTerm).length > storeSettings.MaxGlossaryTermLength) {
         continue;
       }
-      const cleanDefinition = Array.from(rawDefinition)
-        .slice(0, storeSettings.MaxGlossaryDefinitionLength)
-        .join(settings.EmptyText)
-        .trim();
+      const cleanDefinition = CampaignGeneratorService.sanitizeMultilineText(
+        rawContent,
+        storeSettings.MaxGlossaryDefinitionLength,
+      );
       if (cleanDefinition.length === 0) {
         continue;
       }
 
       const foldedTerm = rawTerm.toLowerCase();
-      if (seenTerms.has(foldedTerm)) {
+      if (seenTerms.has(foldedTerm) || excludedTermSet.has(foldedTerm)) {
         continue;
       }
       seenTerms.add(foldedTerm);
+
+      const rawCategory = typeof entryTag.attributes[settings.Attr.Category] === 'string'
+        ? entryTag.attributes[settings.Attr.Category]
+        : settings.EmptyText;
+      const category = LoreCategory.fromName(rawCategory) ?? LoreCategory.Default;
+
+      const cleanSecretNotes = CampaignGeneratorService.sanitizeMultilineText(
+        rawSecret,
+        storeSettings.MaxGlossarySecretNotesLength,
+      );
 
       const rawAliasesText = typeof entryTag.attributes[settings.Attr.Aliases] === 'string'
         ? entryTag.attributes[settings.Attr.Aliases]
@@ -841,7 +947,11 @@ export class CampaignGeneratorService {
           continue;
         }
         const foldedAlias = cleanAlias.toLowerCase();
-        if (foldedAlias === foldedTerm || seenAliases.has(foldedAlias)) {
+        if (
+          foldedAlias === foldedTerm ||
+          seenAliases.has(foldedAlias) ||
+          settings.PlaceholderAliases.has(foldedAlias)
+        ) {
           continue;
         }
         seenAliases.add(foldedAlias);
@@ -859,8 +969,10 @@ export class CampaignGeneratorService {
       entries.push(
         Object.freeze({
           term: rawTerm,
+          category,
           aliases: Object.freeze(aliases),
           definition: cleanDefinition,
+          secretNotes: cleanSecretNotes,
           alwaysActive,
         }),
       );

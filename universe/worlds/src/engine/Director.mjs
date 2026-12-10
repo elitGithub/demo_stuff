@@ -11,6 +11,7 @@ import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnDuration } from '../store/enums/TurnDuration.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
+import { CampaignHookRoster } from './CampaignHookRoster.mjs';
 import { Clock } from './Clock.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
@@ -41,6 +42,8 @@ export class Director {
     NpcLeave: 'npc_leave',
     NpcStay: 'npc_stay',
     NpcReturn: 'npc_return',
+    HookStart: 'hook_start',
+    HookResolve: 'hook_resolve',
     Time: 'time',
     Duration: 'duration',
     Busy: 'busy',
@@ -69,6 +72,7 @@ export class Director {
     Cause: 'cause',
     Key: 'key',
     Carry: 'carry',
+    Id: 'id',
   });
 
   static #PacingModes = Object.freeze({
@@ -104,6 +108,8 @@ export class Director {
       Director.#TagNames.NpcLeave,
       Director.#TagNames.NpcStay,
       Director.#TagNames.NpcReturn,
+      Director.#TagNames.HookStart,
+      Director.#TagNames.HookResolve,
       Director.#TagNames.Time,
       Director.#TagNames.Duration,
       Director.#TagNames.Busy,
@@ -124,6 +130,8 @@ export class Director {
       Director.#TagNames.NpcLeave,
       Director.#TagNames.NpcStay,
       Director.#TagNames.NpcReturn,
+      Director.#TagNames.HookStart,
+      Director.#TagNames.HookResolve,
       Director.#TagNames.Time,
       Director.#TagNames.Duration,
       Director.#TagNames.Busy,
@@ -168,6 +176,11 @@ export class Director {
       '<npc_stay handle="{slug}"/>',
       '<npc_return handle="{slug}" role="{optional}" demeanor="{optional}" status="{optional}"/>',
     ]),
+    HookFormatLines: Object.freeze([
+      '<hook_start id="{H1}"/>',
+      '<hook_resolve id="{H1}">{optional brief outcome or off-screen consequence}</hook_resolve>',
+    ]),
+    CampaignHooksRule: 'Campaign hooks (unused & active): Bring an unused hook from <unused_hooks> into the scene via <hook_start id="H1"/> when the story needs conflict or a hook fits where the scene is, leaving the player free to answer. For active hooks in <active_hooks>, NEVER nag, repeat, or force an ignored hook onto the player—if the player walks away or ignores it, either let one natural off-screen consequence surface later when that faction or place becomes relevant, or close it cleanly with <hook_resolve id="H1">brief consequence</hook_resolve>.',
     EmptyEncounterInputCue: '[Forced encounter trigger — no player message; introduce the rolled encounter naturally into the current scene]',
     BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active NPCs in <active_encounters> with blank manner, wants, or limit, fill them via <npc_update>.',
     SceneAwareStanceRule: 'Scene-checked encounter stance: When no forcedRelation is set, treat encounterRoll.stance as a scene-checked baseline, not a rigid mandate—weigh current location, scene visibility (public/private), busy level, and story context. In safe or controlled spaces (such as the player\'s own room in their castle, a friendly home, or a guarded ally hub), downgrade an enemy or hostile roll to a neutral, curious, or friendly arrival unless active story threats (ongoing siege, active bounty/assassin plot, enemy territory) make hostility plausible.',
@@ -443,7 +456,30 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
+   * @param {{hooks: ReadonlyArray<object>, systemPrompt: string, getUserText: () => string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, targetSections: Array<string>}} options
+   * @returns {void}
+   * @throws {TypeError | RangeError}
+   */
+  static #packHookBlocks({ hooks, systemPrompt, getUserText, budget, targetSections }) {
+    if (hooks.length === Director.Settings.Zero) {
+      return;
+    }
+    const separator = Director.Settings.SectionSeparator;
+    const hookUsedTokens =
+      budget.estimate(systemPrompt) +
+      budget.estimate(`${getUserText()}${separator}`);
+    const hookBlock = CampaignHookRoster.formatDirectorBlocks({
+      hooks,
+      budget,
+      usedTokens: hookUsedTokens,
+    });
+    if (hookBlock.text.length > Director.Settings.Zero) {
+      targetSections.push(hookBlock.text);
+    }
+  }
+
+  /**
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -465,6 +501,7 @@ export class Director {
       encounterRoll,
       openThreadTitles = [],
       glossaryEntries = [],
+      campaignHooks = [],
       wantLines = [],
       preferenceLines = [],
       ruleLines = TagBlock.Settings.NoLines,
@@ -555,6 +592,9 @@ export class Director {
     }
     if (!Array.isArray(glossaryEntries)) {
       throw new TypeError('glossaryEntries must be an array.');
+    }
+    if (!Array.isArray(campaignHooks)) {
+      throw new TypeError('campaignHooks must be an array.');
     }
     if (!Array.isArray(wantLines)) {
       throw new TypeError('wantLines must be an array.');
@@ -765,7 +805,7 @@ export class Director {
         '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
         '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, and ageBracket, using group stance as a scene-checked baseline (or forcedRelation when set). When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered, and likewise when the player turns to someone—only as many as the current busyLevel fits. Otherwise, do not invent unprompted external arrivals. <npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely (phone calls, texts, group chats, letters, radio) or merely mentioned in conversation.',
         '3. Locked trait immutability: for any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or filling an unnamed NPC\'s name once), <npc_leave handle="..."/> when an active NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body. <npc_return handle="..."/> is ONLY for bringing a listed handle from <departed_encounters> physically back into the current location—never for phone calls, texts, group chats, or off-screen mentions. NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat; when the player addresses an existing group or chat without naming everyone, leave membership to the Narrator and keep <narrator> free of guessed participant lists.',
-        '4. Glossary canon: treat every definition in <glossary> as binding world canon. You may also draw from any term listed in Available glossary terms; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
+        '4. World lore canon: treat every entry in <glossary> as binding world canon. You may also draw from any entry listed in Available world lore entries; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
         '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
         `6. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
         '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
@@ -791,6 +831,7 @@ export class Director {
         settings.EpistemicRule,
         settings.EpistemicWrongExample,
         settings.EpistemicRightExample,
+        settings.CampaignHooksRule,
         ...campaignRuleBlock,
         '',
         'Scene styles for <style>:',
@@ -807,6 +848,7 @@ export class Director {
         'RIGHT <narrator>: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
         '<style>{name}</style>',
         ...settings.NpcFormatLines,
+        ...settings.HookFormatLines,
       ].join(settings.LineSeparator);
 
       const styleNotesBody = typeof campaign.styleNotes === 'string' && campaign.styleNotes.trim().length > 0
@@ -893,6 +935,19 @@ export class Director {
           packedSections.push(glossaryBlock.text);
         }
       }
+
+      Director.#packHookBlocks({
+        hooks: campaignHooks,
+        systemPrompt,
+        getUserText: () => [
+          ...soloFixedBefore,
+          ...packedSections,
+          `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
+          ...soloFixedAfter,
+        ].join(settings.SectionSeparator),
+        budget: effectiveBudget,
+        targetSections: packedSections,
+      });
 
       const fixedForHistoryText = [
         ...soloFixedBefore,
@@ -1021,6 +1076,7 @@ export class Director {
           settings.EpistemicRule,
           settings.EnsembleEpistemicWrongExample,
           settings.EnsembleEpistemicRightExample,
+          settings.CampaignHooksRule,
           ...campaignRuleBlock,
           '',
           'Scene styles for <style>:',
@@ -1041,6 +1097,7 @@ export class Director {
           '<direction to="{slug}" reacting="{slug or player}">{optional 1-line macro intent, emotional stake, or hook; leave phrasing, gestures, and pacing to the character}</direction>',
           '<style>{name}</style>',
           ...settings.NpcFormatLines,
+          ...settings.HookFormatLines,
         ].join(settings.LineSeparator);
       };
       systemPrompt = buildEnsemblePrompt(false);
@@ -1122,6 +1179,16 @@ export class Director {
           beforeHistorySections.push(glossarySelection.text);
         }
       }
+
+      Director.#packHookBlocks({
+        hooks: campaignHooks,
+        systemPrompt,
+        getUserText: () => userSectionsWith(`${settings.RecentTurnsHeader}${settings.NoneLabel}`).join(
+          settings.SectionSeparator,
+        ),
+        budget: effectiveBudget,
+        targetSections: beforeHistorySections,
+      });
 
       /**
        * @param {ReadonlyArray<{slug: string, text: string}>} blockWantLines
@@ -1237,6 +1304,8 @@ export class Director {
     const npcLeaves = [];
     const npcStayHandles = [];
     const npcReturns = [];
+    const hookStarts = [];
+    const hookResolves = [];
     let clockReport = null;
     let sceneClock = null;
     let duration = TurnDuration.Default;
@@ -1700,6 +1769,32 @@ export class Director {
       }
 
       offscreenTags = isSolo ? [] : tagMap.get(settings.Tag.Offscreen);
+
+      const seenHookStarts = new Set();
+      for (const startTag of tagMap.get(settings.Tag.HookStart)) {
+        const rawCode = Director.#readAttr(startTag.attributes, settings.Attr.Id);
+        const candidateCode = (rawCode.length > settings.Zero ? rawCode : startTag.body.trim()).toUpperCase();
+        if (candidateCode.length === settings.Zero || seenHookStarts.has(candidateCode)) {
+          continue;
+        }
+        seenHookStarts.add(candidateCode);
+        hookStarts.push(candidateCode);
+      }
+
+      const seenHookResolves = new Set();
+      for (const resolveTag of tagMap.get(settings.Tag.HookResolve)) {
+        const code = Director.#readAttr(resolveTag.attributes, settings.Attr.Id).toUpperCase();
+        if (code.length === settings.Zero || seenHookResolves.has(code)) {
+          continue;
+        }
+        seenHookResolves.add(code);
+        hookResolves.push(
+          Object.freeze({
+            code,
+            consequence: resolveTag.body.trim(),
+          }),
+        );
+      }
     }
 
     const presentSlugLowerSet = new Set();
@@ -1845,6 +1940,8 @@ export class Director {
       npcLeaves: Object.freeze(npcLeaves),
       npcStayHandles: Object.freeze(npcStayHandles),
       npcReturns: Object.freeze(npcReturns),
+      hookStarts: Object.freeze(hookStarts),
+      hookResolves: Object.freeze(hookResolves),
     });
 
     const nextState = Object.freeze({

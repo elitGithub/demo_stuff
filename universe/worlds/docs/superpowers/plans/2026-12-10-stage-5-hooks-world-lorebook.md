@@ -3,7 +3,7 @@
 Date: 2026-12-10
 Scope: `universe/worlds`
 Design Spec: `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md` (approved 2026-12-10)
-Status: Approved by operator (2026-12-10) — Task 1 complete (commit-ready); Tasks 2–3 pending
+Status: Approved by operator (2026-12-10) — Tasks 1–2 complete (Task 2 commit-ready); Task 3 pending
 
 ## Code-Law & Gate Checklist (Applies to Every Task)
 

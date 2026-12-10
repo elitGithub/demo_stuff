@@ -1,3 +1,4 @@
+import { CampaignGeneratorService } from '../generator/CampaignGeneratorService.mjs';
 import { TagReader } from '../engine/TagReader.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { ScribeAnswer } from '../scribe/ScribeAnswer.mjs';
@@ -9,6 +10,7 @@ import { AvatarToken } from '../store/enums/AvatarToken.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
+import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
@@ -29,6 +31,9 @@ export class ZetaPlotStructurer {
     MaxGlossaryTermLength: SqliteStore.Settings.MaxGlossaryTermLength,
     MaxGlossaryAliases: SqliteStore.Settings.MaxGlossaryAliases,
     MaxGlossaryDefinitionLength: SqliteStore.Settings.MaxGlossaryDefinitionLength,
+    MaxGlossarySecretNotesLength: SqliteStore.Settings.MaxGlossarySecretNotesLength,
+    MaxHookTextLength: SqliteStore.Settings.MaxHookTextLength,
+    MaxHooksPerCampaign: SqliteStore.Settings.MaxHooksPerCampaign,
     MaxNpcHandleLength: SqliteStore.Settings.MaxNpcHandleLength,
     MaxNpcNameLength: SqliteStore.Settings.MaxNpcNameLength,
     MaxNpcFieldLength: SqliteStore.Settings.MaxNpcFieldLength,
@@ -70,6 +75,7 @@ export class ZetaPlotStructurer {
       StyleNotes: 'style_notes',
       Scene: 'scene',
       GlossaryEntry: 'glossary_entry',
+      Hook: 'hook',
       Flag: 'flag',
       Unmapped: 'unmapped',
       Alias: 'alias',
@@ -83,6 +89,7 @@ export class ZetaPlotStructurer {
       Type: 'type',
       Present: 'present',
       Term: 'term',
+      Category: 'category',
       Aliases: 'aliases',
       Always: 'always',
       Kind: 'kind',
@@ -128,7 +135,8 @@ export class ZetaPlotStructurer {
         '<secret_premise>Private player/GM secrets, hidden backstory, secret tips, or plot twists that NPCs and cast members do not know at the start; leave blank if none.</secret_premise>',
         '<style_notes>Tone, genre, prose style, or pacing notes if stated; leave blank if none.</style_notes>',
         '<scene location="Opening location" time="TimeOfDay" type="public|private" present="slug1, slug2"/>',
-        '<glossary_entry term="Term" aliases="alias1, alias2" always="yes|no">Concise factual definition.</glossary_entry>',
+        '<glossary_entry term="Term" category="faction|location|lore|rule|item|other" aliases="alias1, alias2" always="yes|no"><content>Public world canon (1–3 paragraphs).</content><secret>Optional GM/Narrator-only hidden facts (leave empty if none).</secret></glossary_entry>',
+        '<hook>Optional distinct story hook or unresolved plot thread to surface during play (max 600 chars).</hook>',
         '<flag>Any contradictory, incomplete, meta-instructional, or unmappable premise note.</flag>',
       ]),
       ValidTimePrefix: 'Valid scene time values (exact spelling): ',
@@ -708,6 +716,7 @@ export class ZetaPlotStructurer {
       premise: parsedPlot.deterministicPremise,
       secretPremise: settings.EmptyString,
       styleNotes: settings.EmptyString,
+      hooks: Object.freeze([]),
       sceneState,
     };
 
@@ -821,6 +830,7 @@ export class ZetaPlotStructurer {
       }),
     );
     const glossary = [];
+    const hooks = [];
 
     const validTimeLabels = TimeOfDay.labels();
     const plotSystemPrompt = [
@@ -962,8 +972,9 @@ export class ZetaPlotStructurer {
           ? glossaryTag.attributes[settings.Attr.Term]
           : settings.EmptyString;
         const term = ZetaPlotReader.sanitizeStoreText(rawTerm, settings.MaxGlossaryTermLength);
-        const definition = ZetaPlotReader.sanitizeStoreText(
-          glossaryTag.body,
+        const { rawContent, rawSecret } = CampaignGeneratorService.parseGlossaryEntryBody(glossaryTag.body);
+        const definition = CampaignGeneratorService.sanitizeMultilineText(
+          rawContent,
           settings.MaxGlossaryDefinitionLength,
         );
         if (term.length === 0 || definition.length === 0) {
@@ -977,6 +988,15 @@ export class ZetaPlotStructurer {
         }
         seenGlossaryTerms.add(foldedTerm);
 
+        const rawCategory = typeof glossaryTag.attributes[settings.Attr.Category] === 'string'
+          ? glossaryTag.attributes[settings.Attr.Category]
+          : settings.EmptyString;
+        const category = LoreCategory.fromName(rawCategory) ?? LoreCategory.Default;
+        const secretNotes = CampaignGeneratorService.sanitizeMultilineText(
+          rawSecret,
+          settings.MaxGlossarySecretNotesLength,
+        );
+
         const rawAliases = typeof glossaryTag.attributes[settings.Attr.Aliases] === 'string'
           ? glossaryTag.attributes[settings.Attr.Aliases]
           : settings.EmptyString;
@@ -988,7 +1008,11 @@ export class ZetaPlotStructurer {
             continue;
           }
           const foldedAlias = cleanAlias.toLowerCase();
-          if (foldedAlias === foldedTerm || seenAliases.has(foldedAlias)) {
+          if (
+            foldedAlias === foldedTerm ||
+            seenAliases.has(foldedAlias) ||
+            CampaignGeneratorService.Settings.PlaceholderAliases.has(foldedAlias)
+          ) {
             continue;
           }
           seenAliases.add(foldedAlias);
@@ -1005,10 +1029,32 @@ export class ZetaPlotStructurer {
 
         glossary.push(Object.freeze({
           term,
+          category,
           aliases: Object.freeze(aliases),
           definition,
+          secretNotes,
           alwaysActive,
         }));
+      }
+
+      const seenHooks = new Set();
+      for (const hookTag of TagReader.read(plotRawReply, settings.Tag.Hook)) {
+        if (hooks.length >= settings.MaxHooksPerCampaign) {
+          break;
+        }
+        const cleanHook = CampaignGeneratorService.sanitizeMultilineText(
+          hookTag.body,
+          settings.MaxHookTextLength,
+        );
+        if (cleanHook.length === settings.Zero) {
+          continue;
+        }
+        const foldedHook = cleanHook.toLowerCase();
+        if (seenHooks.has(foldedHook)) {
+          continue;
+        }
+        seenHooks.add(foldedHook);
+        hooks.push(cleanHook);
       }
 
       ZetaPlotStructurer.#collectFlagWarnings(plotRawReply, settings.PlotScopeLabel, warnings);
@@ -1059,6 +1105,7 @@ export class ZetaPlotStructurer {
       premise,
       secretPremise,
       styleNotes,
+      hooks: Object.freeze(hooks),
       sceneState: structuredSceneState,
     };
     if (structuredPlayer !== null) {

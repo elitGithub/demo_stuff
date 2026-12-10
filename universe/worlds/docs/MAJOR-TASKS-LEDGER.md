@@ -40,7 +40,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ### Story Drive — Stage 5 (Hooks) & World Lorebook
 
-- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (Part E), `docs/FIRST-WORLD-LOREBOOK.md`, `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md` (approved 2026-12-10), `docs/superpowers/plans/2026-12-10-stage-5-hooks-world-lorebook.md` (approved 2026-12-10 — Task 1 complete)
+- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (Part E), `docs/FIRST-WORLD-LOREBOOK.md`, `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md` (approved 2026-12-10), `docs/superpowers/plans/2026-12-10-stage-5-hooks-world-lorebook.md` (approved 2026-12-10 — Tasks 1–2 complete)
 - **Status:** Stages 1–4 done (`f04f685`, `0b15a54`, `e1fe64b`, `476d8c9`, `c42696e`, `f8fa6e8`, `65f5645` + Stage 4 Task 3). Combined spec approved and implementation plan drafted 2026-12-10 (F1–F4 rulings: typed `glossary_entries` with `category` + `4,000`-char multiline content + `2,000`-char Director/Narrator-only `secretNotes`; 1-pass structured `GlossaryMatcher` + categorized Director index; 3-state `campaign_hooks` `Unused`/`Active`/`Resolved` with `H1`/`H2` codes, consequences, `hooks_before_json` rollback, and manual reset; UI labeled **World Lore** + generator bug fixes + Wizard/Zeta importer wiring).
 - **Goal:** Push the story forward from saved, editable Director-only campaign hooks integrated with typed multi-paragraph World Lorebook pages (using `docs/FIRST-WORLD-LOREBOOK.md` as concrete canon baseline).
 

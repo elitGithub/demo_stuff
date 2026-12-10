@@ -523,6 +523,9 @@ export class ZetaPlotImporter {
     const openingNpcCount = Array.isArray(wizardPayload.openingEncounterNpcs)
       ? wizardPayload.openingEncounterNpcs.length
       : 0;
+    const hookCount = Array.isArray(wizardPayload.hooks)
+      ? wizardPayload.hooks.length
+      : 0;
 
     const baseSummary = {
       exportPath: safeExportPath,
@@ -532,6 +535,7 @@ export class ZetaPlotImporter {
       castCount: wizardPayload.cast.length,
       openingNpcCount,
       glossaryCount: wizardPayload.glossary.length,
+      hookCount,
       lorebookEntryCount,
       turnsImported: plannedTurnCount,
       withHistory,

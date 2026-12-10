@@ -520,7 +520,7 @@ const StructurerFixture = Object.freeze({
   GlossaryAliasBastion: 'The Bastion',
   GlossaryAliasKeep: 'North Keep',
   GlossaryTermSanitized: 'Frost Seal',
-  GlossaryDefSanitized: 'Royal signet crest with runic wards.',
+  GlossaryDefSanitized: 'Royal signet crest\nwith runic wards.',
   GlossaryDirtyEntryTag: '<glossary_entry term="Frost <Seal>\u0000" aliases="ALIAS_LIST" always="true">Royal signet <crest>\nwith runic wards.</glossary_entry>',
   GlossaryAliasPlaceholder: 'ALIAS_LIST',
   AliasNumberPrefix: 'Alias ',

@@ -8,7 +8,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 9;
+  static Latest = 10;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -66,6 +66,30 @@ export class SchemaUpgrades {
     StringType: 'string',
     ObjectType: 'object',
     InvalidRecommendedCatalogMessage: 'Recommended models catalog must define valid defaultSlots.',
+    GlossaryEntriesTable: 'glossary_entries',
+    CategoryColumn: 'category',
+    SecretNotesColumn: 'secret_notes',
+    AddGlossaryCategorySql: "ALTER TABLE glossary_entries ADD COLUMN category TEXT NOT NULL DEFAULT 'lore' CHECK (category IN ('faction', 'location', 'lore', 'rule', 'item', 'other'))",
+    AddGlossarySecretNotesSql: "ALTER TABLE glossary_entries ADD COLUMN secret_notes TEXT NOT NULL DEFAULT ''",
+    TurnsTable: 'turns',
+    HooksBeforeColumn: 'hooks_before_json',
+    AddTurnsHooksBeforeSql: 'ALTER TABLE turns ADD COLUMN hooks_before_json TEXT',
+    CreateCampaignHooksTableSql: `CREATE TABLE IF NOT EXISTS campaign_hooks (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+      code TEXT NOT NULL CHECK (length(trim(code)) > 0),
+      text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+      status TEXT NOT NULL DEFAULT 'unused' CHECK (status IN ('unused', 'active', 'resolved')),
+      consequence TEXT NOT NULL DEFAULT '',
+      started_turn_seq INTEGER CHECK (started_turn_seq IS NULL OR started_turn_seq >= 0),
+      resolved_turn_seq INTEGER CHECK (resolved_turn_seq IS NULL OR resolved_turn_seq >= 0),
+      position INTEGER NOT NULL CHECK (position >= 1),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (campaign_id, code)
+    )`,
+    CreateCampaignHooksIndexSql: `CREATE INDEX IF NOT EXISTS idx_campaign_hooks_campaign_pos
+      ON campaign_hooks (campaign_id, position ASC, id ASC)`,
   });
 
   static steps = Object.freeze([
@@ -398,6 +422,29 @@ export class SchemaUpgrades {
             updateCampaignStmt.run(JSON.stringify(campaignOutcome.models), campaignRow.id);
           }
         }
+      },
+    }),
+    Object.freeze({
+      version: 10,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.GlossaryEntriesTable, settings.CategoryColumn)) {
+          db.exec(settings.AddGlossaryCategorySql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.GlossaryEntriesTable, settings.SecretNotesColumn)) {
+          db.exec(settings.AddGlossarySecretNotesSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.TurnsTable, settings.HooksBeforeColumn)) {
+          db.exec(settings.AddTurnsHooksBeforeSql);
+        }
+        db.exec(settings.CreateCampaignHooksTableSql);
+        db.exec(settings.CreateCampaignHooksIndexSql);
       },
     }),
   ]);

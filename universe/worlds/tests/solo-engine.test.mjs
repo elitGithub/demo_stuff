@@ -1920,7 +1920,7 @@ describe('GlossaryMatcher', () => {
       directorUnlimited.text.endsWith(`${glossarySettings.LineSeparator}${glossarySettings.CloseTag}`),
       true,
     );
-    const expectedAliasSegment = `${Fixture.TermSecondAge}${glossarySettings.AliasesPrefix}${Fixture.AliasAgeOfAsh}${glossarySettings.AliasesSuffix}${glossarySettings.DefinitionSeparator}`;
+    const expectedAliasSegment = `${Fixture.TermSecondAge}${glossarySettings.AliasesPrefix}${Fixture.AliasAgeOfAsh}${glossarySettings.AliasesSuffix}${glossarySettings.LineSeparator}${Fixture.DefSecondAge}`;
     assert.equal(directorUnlimited.text.includes(expectedAliasSegment), true);
     assert.equal(directorUnlimited.text.includes(Fixture.TermRedTide), true);
 

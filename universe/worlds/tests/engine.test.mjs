@@ -9524,6 +9524,192 @@ describe('CharacterBrain', () => {
     }
   });
 
+  it('recovers prose and reply tags after unclosed thoughts while keeping truncated mid-thought text isolated', async () => {
+    const recoverySuite = Object.freeze({
+      BeatGoal: 'Answer.',
+      ChunkSize: 6,
+      BramThought: 'Fifteen years keeping that ledger.',
+      BramParaOne: 'Bram set his tankard down with a quiet thud.',
+      BramParaTwo: 'He leaned forward across the scarred oak table.',
+      QuickThought: 'Quick plan.',
+      BramSpoke: 'Bram spoke.',
+      FrostNext: 'Frost',
+      BeforeProse: 'Before the door opened, Bram paused.',
+      MiddleThought: 'Hold the coin back.',
+      AfterProse: 'Then he slid the latch clear.',
+      ClosedThought: 'First quiet check.',
+      SecondUnclosedThought: 'Leaked second thought',
+      PrivateOnlyThought: 'Private thought with no blank line and no reply tag',
+      WhitespaceAfterBreak: 'Private thought\n\n   ',
+      CutOffSentence: 'Cut off mid-sentence',
+      CutOffBeforeNext: 'Cut off',
+      FrostLower: 'frost',
+      EmptyText: '',
+    });
+
+    const fixture = createWorldFixture();
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      const { client } = createScriptedClient([
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.BramThought}\n\n${recoverySuite.BramParaOne}\n\n${recoverySuite.BramParaTwo}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.QuickThought}\n<${TAG_SETTINGS.Reply}>${recoverySuite.BramSpoke}</${TAG_SETTINGS.Reply}>\n<${TAG_SETTINGS.Next}>${recoverySuite.FrostNext}</${TAG_SETTINGS.Next}>`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `${recoverySuite.BeforeProse}\n\n<${TAG_SETTINGS.Thoughts}>${recoverySuite.MiddleThought}\n\n${recoverySuite.AfterProse}`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.MiddleThought}\n\n${recoverySuite.AfterProse}\n\n<${TAG_SETTINGS.Thoughts}>${recoverySuite.SecondUnclosedThought}`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.ClosedThought}</${TAG_SETTINGS.Thoughts}>\n<${TAG_SETTINGS.Thoughts}>${recoverySuite.MiddleThought}\n\n${recoverySuite.AfterProse}`,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.PrivateOnlyThought}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.WhitespaceAfterBreak}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.MiddleThought}\n\n<${TAG_SETTINGS.Thoughts}>${recoverySuite.SecondUnclosedThought}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.QuickThought}\n\n<${TAG_SETTINGS.Reply}>${recoverySuite.CutOffSentence}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.QuickThought}\n<${TAG_SETTINGS.Reply}>${recoverySuite.CutOffSentence}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.QuickThought}\n\n<${TAG_SETTINGS.Reply}>${recoverySuite.CutOffBeforeNext}<${TAG_SETTINGS.Next}>${recoverySuite.FrostLower}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+        {
+          type: CLIENT_ENTRY_STREAM,
+          chunkSize: recoverySuite.ChunkSize,
+          text: `<${TAG_SETTINGS.Thoughts}>${recoverySuite.QuickThought}\n\n<${TAG_SETTINGS.Reply}`,
+          finishReason: FINISH_REASON_LENGTH,
+        },
+      ], { store });
+
+      const baseCall = {
+        campaign,
+        character: lize,
+        card: lize.card,
+        playerName: frost.name,
+        direction: {
+          reacting: frost.slug,
+          beatGoal: recoverySuite.BeatGoal,
+        },
+        model: TEST_MODEL,
+        replyReserve: TEST_RESERVE,
+        client,
+      };
+
+      const bramResult = await CharacterBrain.reply(baseCall);
+      assert.equal(bramResult.thoughts, recoverySuite.BramThought);
+      assert.equal(
+        bramResult.reply,
+        `${recoverySuite.BramParaOne}${CharacterBrain.Settings.SectionSeparator}${recoverySuite.BramParaTwo}`,
+      );
+      assert.equal(bramResult.next, null);
+      assert.equal(bramResult.truncated, true);
+
+      const replyTagResult = await CharacterBrain.reply(baseCall);
+      assert.equal(replyTagResult.thoughts, recoverySuite.QuickThought);
+      assert.equal(replyTagResult.reply, recoverySuite.BramSpoke);
+      assert.equal(replyTagResult.next, recoverySuite.FrostNext);
+
+      const beforeAfterResult = await CharacterBrain.reply(baseCall);
+      assert.equal(beforeAfterResult.thoughts, recoverySuite.MiddleThought);
+      assert.equal(
+        beforeAfterResult.reply,
+        `${recoverySuite.BeforeProse}${CharacterBrain.Settings.SectionSeparator}${recoverySuite.AfterProse}`,
+      );
+
+      const nestedSecondResult = await CharacterBrain.reply(baseCall);
+      assert.equal(nestedSecondResult.thoughts, recoverySuite.MiddleThought);
+      assert.equal(nestedSecondResult.reply, recoverySuite.AfterProse);
+      assert.equal(nestedSecondResult.reply.includes(recoverySuite.SecondUnclosedThought), false);
+
+      const closedPlusUnclosedResult = await CharacterBrain.reply(baseCall);
+      assert.equal(
+        closedPlusUnclosedResult.thoughts,
+        `${recoverySuite.ClosedThought}${CharacterBrain.Settings.SectionSeparator}${recoverySuite.MiddleThought}`,
+      );
+      assert.equal(closedPlusUnclosedResult.reply, recoverySuite.AfterProse);
+
+      const privateOnlyResult = await CharacterBrain.reply(baseCall);
+      assert.equal(privateOnlyResult.reply, recoverySuite.EmptyText);
+      assert.equal(privateOnlyResult.next, null);
+
+      const whitespaceAfterBreakResult = await CharacterBrain.reply(baseCall);
+      assert.equal(whitespaceAfterBreakResult.reply, recoverySuite.EmptyText);
+
+      const incompleteOpenTagResult = await CharacterBrain.reply(baseCall);
+      assert.equal(incompleteOpenTagResult.reply, recoverySuite.EmptyText);
+
+      const onlySecondThoughtsResult = await CharacterBrain.reply(baseCall);
+      assert.equal(onlySecondThoughtsResult.reply, recoverySuite.EmptyText);
+
+      const unclosedThoughtsAndReplyAfterBlank = await CharacterBrain.reply(baseCall);
+      assert.equal(unclosedThoughtsAndReplyAfterBlank.thoughts, recoverySuite.QuickThought);
+      assert.equal(unclosedThoughtsAndReplyAfterBlank.reply, recoverySuite.CutOffSentence);
+      assert.equal(unclosedThoughtsAndReplyAfterBlank.truncated, true);
+
+      const unclosedThoughtsAndReplyAfterNewline = await CharacterBrain.reply(baseCall);
+      assert.equal(unclosedThoughtsAndReplyAfterNewline.thoughts, recoverySuite.QuickThought);
+      assert.equal(unclosedThoughtsAndReplyAfterNewline.reply, recoverySuite.CutOffSentence);
+      assert.equal(unclosedThoughtsAndReplyAfterNewline.truncated, true);
+
+      const unclosedThoughtsAndReplyWithUnclosedNext = await CharacterBrain.reply(baseCall);
+      assert.equal(unclosedThoughtsAndReplyWithUnclosedNext.thoughts, recoverySuite.QuickThought);
+      assert.equal(unclosedThoughtsAndReplyWithUnclosedNext.reply, recoverySuite.CutOffBeforeNext);
+      assert.equal(unclosedThoughtsAndReplyWithUnclosedNext.next, null);
+
+      const unclosedThoughtsAndIncompleteReplyTag = await CharacterBrain.reply(baseCall);
+      assert.equal(unclosedThoughtsAndIncompleteReplyTag.thoughts, recoverySuite.QuickThought);
+      assert.equal(unclosedThoughtsAndIncompleteReplyTag.reply, recoverySuite.EmptyText);
+    } finally {
+      store.close();
+    }
+  });
+
   it('aborts before calling client.stream and validates all parameters strictly', async () => {
     let streamCalled = false;
     const fakeClient = {
@@ -16264,7 +16450,10 @@ describe('BrainRoundService run', () => {
       const witnessed = TagReader.read(request, BrainRoundRequest.Settings.Tag.Witnessed)[suite.First].body.trim();
       assert.equal(witnessed, runLines(newer.lastSeq - suite.Limit + suite.One, newer.lastSeq));
       for (const call of context.calls) {
-        assert.equal(call.payload.max_tokens, Math.min(DEFAULT_REPLY_RESERVE, BrainRoundService.Settings.MaxOutputTokens));
+        assert.equal(
+          call.payload.max_tokens,
+          DEFAULT_REPLY_RESERVE + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+        );
       }
     });
   });
@@ -23798,9 +23987,10 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
 });
 
 const PLAYTEST_HYGIENE_TASK1_SUITE = Object.freeze({
-  SuiteName: 'Playtest Hygiene Task 1: logic-stage maxTokens caps and Ensemble quiet-room obedience',
-  TestLogicCaps: 'caps Director.planTurn and BrainRoundService.run output tokens while leaving Narrator and CharacterBrain uncapped',
+  SuiteName: 'Playtest Hygiene Task 1: logic-stage full replyReserve and Ensemble quiet-room obedience',
+  TestLogicCaps: 'passes full replyReserve for Director.planTurn and BrainRoundService.run alongside Narrator and CharacterBrain',
   TestQuietRoom: 'adds EnsembleQuietRoomNote only for private or empty rooms without walk-ons or accepted encounters',
+  MaxTokensField: 'max_tokens',
   Zero: 0,
   One: 1,
   Two: 2,
@@ -23877,9 +24067,9 @@ describe(PLAYTEST_HYGIENE_TASK1_SUITE.SuiteName, () => {
       });
 
       for (const [reserveInput, expectedTokens] of [
-        [suite.HighReserve, Director.Settings.MaxOutputTokens],
+        [suite.HighReserve, suite.HighReserve],
         [suite.LowDirectorReserve, suite.LowDirectorReserve],
-        [null, Director.Settings.MaxOutputTokens],
+        [null, undefined],
       ]) {
         const { client, calls } = createScriptedClient([{ text: simplePlan }], { store });
         await Director.planTurn({
@@ -23895,7 +24085,11 @@ describe(PLAYTEST_HYGIENE_TASK1_SUITE.SuiteName, () => {
           client,
         });
         assert.equal(calls.length, suite.One);
-        assert.equal(calls[suite.Zero].payload.max_tokens, expectedTokens);
+        if (expectedTokens === undefined) {
+          assert.equal(Object.hasOwn(calls[suite.Zero].payload, suite.MaxTokensField), false);
+        } else {
+          assert.equal(calls[suite.Zero].payload.max_tokens, expectedTokens);
+        }
       }
 
       const narratorClient = createScriptedClient([buildNarratorStreamEntry(suite.NarratorReply)], { store });
@@ -23927,9 +24121,10 @@ describe(PLAYTEST_HYGIENE_TASK1_SUITE.SuiteName, () => {
       fixture.store.close();
     }
 
+    const minimalHeadroom = OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal];
     for (const [reserveSetting, expectedBrainTokens] of [
-      [suite.HighReserve, BrainRoundService.Settings.MaxOutputTokens],
-      [suite.LowBrainReserve, suite.LowBrainReserve],
+      [suite.HighReserve, suite.HighReserve + minimalHeadroom],
+      [suite.LowBrainReserve, suite.LowBrainReserve + minimalHeadroom],
     ]) {
       const handlers = [
         answerNone(),

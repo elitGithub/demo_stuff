@@ -6536,7 +6536,6 @@ const BudgetSuite = Object.freeze({
   TurnChars: 700,
   ExpectedScribeSettings: Object.freeze({
     MaxBatchTurns: 20,
-    MaxOutputTokens: 3000,
     AbortMessage: ScribeService.Settings.AbortMessage,
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
@@ -6562,7 +6561,6 @@ const BudgetSuite = Object.freeze({
   }),
   ExpectedPedantSettings: Object.freeze({
     MaxRecentMessages: 10,
-    MaxOutputTokens: 1500,
     FallbackRecentChars: 20000,
     FallbackSinceChars: 20000,
     MisspellingMinLength: 3,
@@ -6913,7 +6911,10 @@ describe('Budget-aware Scribe batching', () => {
         numberRange(41, 45),
       ]);
       for (const call of calls) {
-        assert.equal(call.max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
+        assert.equal(
+          call.max_tokens,
+          BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+        );
         assert.equal(call.messages[0].content, ScribeAnalyzer.StoryPrompt);
       }
       assert.equal(calls[0].messages[1].content, expectedFirstPrompt);
@@ -7064,7 +7065,10 @@ describe('Budget-aware Scribe batching', () => {
           }),
           true,
         );
-        assert.equal(call.max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
+        assert.equal(
+          call.max_tokens,
+          BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+        );
       });
       assert.equal(readCount({ store, campaignId: campaign.id }), 30);
     } finally {
@@ -7339,8 +7343,14 @@ describe('Scribe repair retry under the context budget', () => {
       await new ScribeService({ store, client }).updateMemory({ campaignId: campaign.id });
 
       assert.equal(calls.length, 2);
-      assert.equal(calls[0].max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
-      assert.equal(calls[1].max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
+      assert.equal(
+        calls[0].max_tokens,
+        BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+      );
+      assert.equal(
+        calls[1].max_tokens,
+        BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+      );
       const expectedRepair = [
         ...BudgetSuite.ExpectedScribeSettings.RepairLines,
         BudgetSuite.Empty,
@@ -7392,7 +7402,10 @@ describe('Scribe repair retry under the context budget', () => {
         }),
         true,
       );
-      assert.equal(calls[1].max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
+      assert.equal(
+        calls[1].max_tokens,
+        BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+      );
       assert.equal(readCount({ store, campaignId: campaign.id }), 1);
     } finally {
       store.close();
@@ -7418,7 +7431,10 @@ describe('Scribe repair retry under the context budget', () => {
       });
 
       assert.equal(calls.length, 2);
-      assert.equal(calls[1].max_tokens, Math.min(BudgetSuite.ReplyReserve, ScribeService.Settings.MaxOutputTokens));
+      assert.equal(
+        calls[1].max_tokens,
+        BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+      );
       assert.equal(calls[1].messages[1].content.startsWith(ScribeService.Settings.RepairLines[0]), true);
       assert.equal(
         requestFits({
@@ -7656,7 +7672,10 @@ describe('Pedant context capping', () => {
       ].map((heading) => content.indexOf(heading));
       assert.deepEqual(order, [...order].sort((left, right) => left - right));
       assert.equal(order.includes(-1), false);
-      assert.equal(calls[0].max_tokens, Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens));
+      assert.equal(
+        calls[0].max_tokens,
+        BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+      );
     } finally {
       store.close();
     }
@@ -7703,7 +7722,10 @@ describe('Pedant context capping', () => {
       }),
       true,
     );
-    assert.equal(run.calls[0].max_tokens, Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens));
+    assert.equal(
+      run.calls[0].max_tokens,
+      BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+    );
   });
 
   it('caps the since-section at 20000 characters when the model has no context length, keeping the newest contiguous turns', async () => {
@@ -7728,7 +7750,10 @@ describe('Pedant context capping', () => {
         numberRange(52 - expectedCount, 51),
       );
       assert.equal(content.includes(BudgetSuite.Heading.Recent), false);
-      assert.equal(calls[0].max_tokens, Math.min(BudgetSuite.ReplyReserve, PedantService.Settings.MaxOutputTokens));
+      assert.equal(
+        calls[0].max_tokens,
+        BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+      );
     } finally {
       store.close();
     }
@@ -11268,8 +11293,8 @@ describe('RP #4 Task 2: Scribe secret premise isolation', () => {
 });
 
 const SCRIBE_TASK1_HYGIENE_SUITE = Object.freeze({
-  SuiteName: 'Playtest Hygiene Task 1: Scribe/Pedant maxTokens caps and ScribeAnswer subject-label guard',
-  TestServiceCaps: 'caps PedantService and ScribeService output tokens at MaxOutputTokens and reports effective cap in cutoff errors',
+  SuiteName: 'Playtest Hygiene Task 1: Scribe/Pedant full replyReserve and ScribeAnswer subject-label guard',
+  TestServiceCaps: 'passes full replyReserve for PedantService and ScribeService and reports replyReserve in cutoff errors',
   TestSubjectLabelGuard: 'strips leading fact-ID prefixes, rejects bare fact IDs, and parses parenthesized SUBJECTS cleanly',
   Zero: 0,
   One: 1,
@@ -11341,9 +11366,10 @@ describe(SCRIBE_TASK1_HYGIENE_SUITE.SuiteName, () => {
 
   it(SCRIBE_TASK1_HYGIENE_SUITE.TestServiceCaps, async () => {
     const suite = SCRIBE_TASK1_HYGIENE_SUITE;
+    const minimalHeadroom = OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal];
     for (const [reserveValue, expectedScribeTokens, expectedPedantTokens] of [
-      [suite.HighReserve, ScribeService.Settings.MaxOutputTokens, PedantService.Settings.MaxOutputTokens],
-      [suite.LowReserve, suite.LowReserve, suite.LowReserve],
+      [suite.HighReserve, suite.HighReserve + minimalHeadroom, suite.HighReserve + minimalHeadroom],
+      [suite.LowReserve, suite.LowReserve + minimalHeadroom, suite.LowReserve + minimalHeadroom],
     ]) {
       const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: reserveValue });
       try {
@@ -11397,7 +11423,7 @@ describe(SCRIBE_TASK1_HYGIENE_SUITE.SuiteName, () => {
       });
       const { client } = createFakeClient([cutOffReplyFor(BudgetSuite.DiscardedTag)], { store });
       const scribeService = new ScribeService({ store, client });
-      const expectedCutoffMessage = `Scribe answer for turn #1 was cut off at the reply length cap (${ScribeService.Settings.MaxOutputTokens} tokens) on ${BudgetSuite.Model}. Raise the reply length cap.`;
+      const expectedCutoffMessage = `Scribe answer for turn #1 was cut off at the reply length cap (${suite.HighReserve} tokens) on ${BudgetSuite.Model}. Raise the reply length cap.`;
       await assert.rejects(
         scribeService.updateMemory({ campaignId: campaign.id }),
         (error) => {

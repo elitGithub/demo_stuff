@@ -4,7 +4,7 @@ Date: 2026-12-10
 Scope: `universe/worlds`
 Parent Spec: `docs/superpowers/specs/2026-12-05-story-drive-design.md` (Part E)
 Test Case Baseline: `docs/FIRST-WORLD-LOREBOOK.md` (*Echoes of Eldoria*)
-Status: Builder-reviewed draft — pending operator approval
+Status: Approved by operator (2026-12-10)
 
 ---
 
@@ -53,7 +53,7 @@ Deliver **Story Drive Stage 5 (Campaign Hooks)** and **World Lorebook (#4)** tog
 
 ---
 
-## 3. Enums & Data Model (Schema Upgrade v9)
+## 3. Enums & Data Model (Schema Upgrade v10)
 
 ### 3.1 New Frozen Enums (`src/store/enums/`)
 
@@ -73,7 +73,7 @@ Deliver **Story Drive Stage 5 (Campaign Hooks)** and **World Lorebook (#4)** tog
      - `Resolved: 'resolved'` -> label `'Resolved'`
    - `AllValues`, `label(value)` (throws `RangeError`), `fromName(text)` via `EnumNames.find`.
 
-### 3.2 Schema Changes (`src/store/schema.sql`, `src/store/SchemaUpgrades.mjs`, `Latest = 9`)
+### 3.2 Schema Changes (`src/store/schema.sql`, `src/store/SchemaUpgrades.mjs`, `Latest = 10`)
 
 1. **`glossary_entries` new columns:**
    - `category TEXT NOT NULL DEFAULT 'lore' CHECK (category IN ('faction', 'location', 'lore', 'rule', 'item', 'other'))`
@@ -100,7 +100,7 @@ Deliver **Story Drive Stage 5 (Campaign Hooks)** and **World Lorebook (#4)** tog
    ```
 3. **`turns` new column:**
    - `hooks_before_json TEXT` (right beside `encounter_npcs_before_json TEXT`).
-4. **Schema Upgrade v9 (`SchemaUpgrades.Latest = 9`):**
+4. **Schema Upgrade v10 (`SchemaUpgrades.Latest = 10`):**
    - Guarded via `SchemaUpgrades.hasColumn`:
      - Add `category` (`TEXT NOT NULL DEFAULT 'lore'`) and `secret_notes` (`TEXT NOT NULL DEFAULT ''`) to `glossary_entries`.
      - Add `hooks_before_json TEXT` to `turns`.
@@ -303,8 +303,8 @@ New single-declaration frozen class `src/engine/CampaignHookRoster.mjs` (paralle
 
 All tests use isolated `:memory:` SQLite databases only. Existing tests to update for intentional contract changes: `tests/ui.test.mjs:12233, 17699-17700` (`'Glossary'` -> `'World Lore'` tab label) and `tests/solo-engine.test.mjs:1923-1924, 3068, 3076` (`GlossaryMatcher` formatting / `IndexPrefix`).
 
-1. **Schema v9, Enums & Store:**
-   - v8 -> v9 upgrade adds `category`/`secret_notes` to `glossary_entries`, `hooks_before_json` to `turns`, creates `campaign_hooks`, preserves existing rows (`category: 'lore'`, `secretNotes: ''`).
+1. **Schema v10, Enums & Store:**
+   - v9 -> v10 upgrade adds `category`/`secret_notes` to `glossary_entries`, `hooks_before_json` to `turns`, creates `campaign_hooks`, preserves existing rows (`category: 'lore'`, `secretNotes: ''`).
    - Multiline `\n\n` accepted on `definition` (`4000`) and `secretNotes` (`2000`); `4001`/`2001`, `<`, `>`, `\u0007`, `\u2028`, lone surrogates rejected; `\n` still rejected on `term` and `aliases`.
    - `listGlossaryEntries` filters by `category` with keyset pagination intact and searches `secret_notes`.
    - `campaign_hooks` CRUD: `H1`/`H2` monotonic allocation (deleting `H1` allocates `H3`), 50-hook cap, `Unused`/`Active`/`Resolved` transitions, manual reset to `Unused` clearing turn seqs & consequence, `hooksBefore` atomic rollback on `commitAssistantTurn`, `deleteLastAssistantTurn`, `deleteLastTurnPair` (pair & standalone), and `replaceStandaloneAssistantTurn`.

@@ -1930,8 +1930,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 9,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9]),
+      LatestVersion: 10,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -8594,14 +8594,14 @@ const SAMPLING_STORE_SUITE = Object.freeze({
       minP: 0.06,
       frequencyPenalty: 0.15,
       presencePenalty: 0.15,
-      reasoning: ReasoningEffort.None,
+      reasoning: ReasoningEffort.Minimal,
     }),
     main: Object.freeze({
       temperature: 0.7,
       minP: 0.06,
       frequencyPenalty: 0.15,
       presencePenalty: 0.15,
-      reasoning: ReasoningEffort.None,
+      reasoning: ReasoningEffort.Minimal,
     }),
     recurring: Object.freeze({
       temperature: 0.7,
@@ -9139,7 +9139,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 9,
+  ExpectedLatest: 10,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9262,7 +9262,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 9,
+  ExpectedLatest: 10,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9579,14 +9579,14 @@ describe(WAVE_4_SAMPLING_STORE_SUITE.SuiteName, () => {
       minP: suite.LegacyMinP,
       frequencyPenalty: suite.DefaultProsePenalty,
       presencePenalty: suite.DefaultProsePenalty,
-      reasoning: ReasoningEffort.None,
+      reasoning: ReasoningEffort.Minimal,
     });
     assert.deepEqual(normalizedDirect.main, {
       temperature: suite.LegacyTemperature,
       minP: suite.LegacyMinP,
       frequencyPenalty: suite.DefaultProsePenalty,
       presencePenalty: suite.DefaultProsePenalty,
-      reasoning: ReasoningEffort.None,
+      reasoning: ReasoningEffort.Minimal,
     });
     assert.deepEqual(normalizedDirect.recurring, {
       temperature: suite.LegacyTemperature,
@@ -9715,7 +9715,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 9,
+  ExpectedLatest: 10,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',

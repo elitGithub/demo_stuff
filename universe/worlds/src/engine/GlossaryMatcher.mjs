@@ -1,3 +1,4 @@
+import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 
 export class GlossaryMatcher {
@@ -8,14 +9,17 @@ export class GlossaryMatcher {
     Space: ' ',
     EmptyText: '',
     LineSeparator: '\n',
+    BlockSeparator: '\n\n',
     OpenTag: '<glossary>',
     CloseTag: '</glossary>',
-    BulletPrefix: '- ',
+    HeadingPrefix: '### ',
+    CategoryOpen: '[',
+    CategoryClose: '] ',
     AliasesPrefix: ' (also: ',
     AliasesSuffix: ')',
     CommaSeparator: ', ',
-    DefinitionSeparator: ': ',
-    IndexPrefix: 'Available glossary terms (mention in your plan to load full canon for the Narrator): ',
+    SecretPrefix: 'Secret: ',
+    IndexPrefix: 'Available world lore entries (mention in your plan to load full canon for the Narrator): ',
   });
 
   /**
@@ -95,11 +99,11 @@ export class GlossaryMatcher {
 
   /**
    * @param {{entries: ReadonlyArray<object>, haystackText?: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number}} options
-   * @param {boolean} includeUnmatchedIndex
+   * @param {{includeUnmatchedIndex: boolean, includeSecrets: boolean}} selectionFlags
    * @returns {Readonly<{text: string, tokens: number, matchedIds: ReadonlyArray<string>, alwaysIds: ReadonlyArray<string>, indexedTerms?: ReadonlyArray<string>}>}
    * @throws {TypeError | RangeError}
    */
-  static #select(options, includeUnmatchedIndex) {
+  static #select(options, { includeUnmatchedIndex, includeSecrets }) {
     if (
       options === null ||
       typeof options !== 'object' ||
@@ -148,6 +152,13 @@ export class GlossaryMatcher {
       if (!Array.isArray(entry.aliases)) {
         throw new TypeError('Glossary entry aliases must be an array.');
       }
+      const rawCategory = entry.category === undefined ? LoreCategory.Default : entry.category;
+      const categoryLabel = LoreCategory.label(rawCategory);
+      const rawSecretNotes = entry.secretNotes === undefined ? settings.EmptyText : entry.secretNotes;
+      if (typeof rawSecretNotes !== 'string') {
+        throw new TypeError('Glossary entry secretNotes must be a string.');
+      }
+      const trimmedSecretNotes = rawSecretNotes.trim();
       const aliases = entry.aliases.map((alias) => {
         if (typeof alias !== 'string') {
           throw new TypeError('Glossary alias must be a string.');
@@ -160,14 +171,21 @@ export class GlossaryMatcher {
       const aliasesSuffix = aliases.length > 0
         ? `${settings.AliasesPrefix}${aliases.join(settings.CommaSeparator)}${settings.AliasesSuffix}`
         : settings.EmptyText;
+      const categoryBadge = `${settings.CategoryOpen}${categoryLabel}${settings.CategoryClose}`;
+      const header = `${settings.HeadingPrefix}${categoryBadge}${trimmedTerm}${aliasesSuffix}`;
+      const body = `${header}${settings.LineSeparator}${trimmedDefinition}`;
+      const block = includeSecrets && trimmedSecretNotes.length > 0
+        ? `${body}${settings.BlockSeparator}${settings.SecretPrefix}${trimmedSecretNotes}`
+        : body;
       normalizedEntries.push({
         id: entry.id,
         term: trimmedTerm,
+        indexLabel: `${categoryBadge}${trimmedTerm}`,
         aliases,
         alwaysActive: entry.alwaysActive,
         position: entry.position,
         inputIndex: index,
-        line: `${settings.BulletPrefix}${trimmedTerm}${aliasesSuffix}${settings.DefinitionSeparator}${trimmedDefinition}`,
+        block,
       });
     }
 
@@ -202,11 +220,11 @@ export class GlossaryMatcher {
       : usedTokens + Math.floor(Math.max(0, budget.limitTokens - usedTokens) * settings.BudgetCapFraction);
 
     /**
-     * @param {ReadonlyArray<string>} lines
+     * @param {ReadonlyArray<string>} blocks
      * @returns {string}
      */
-    const wrapLines = (lines) => {
-      return [settings.OpenTag, ...lines, settings.CloseTag].join(settings.LineSeparator);
+    const wrapBlocks = (blocks) => {
+      return `${settings.OpenTag}${settings.LineSeparator}${blocks.join(settings.BlockSeparator)}${settings.LineSeparator}${settings.CloseTag}`;
     };
 
     /**
@@ -223,42 +241,44 @@ export class GlossaryMatcher {
       return true;
     };
 
-    const acceptedLines = [];
+    const acceptedBlocks = [];
     const alwaysIds = [];
     for (const entry of alwaysEntries) {
-      const candidateBlock = wrapLines([...acceptedLines, entry.line]);
+      const candidateBlock = wrapBlocks([...acceptedBlocks, entry.block]);
       if (fitsWithinCap(candidateBlock)) {
-        acceptedLines.push(entry.line);
+        acceptedBlocks.push(entry.block);
         alwaysIds.push(entry.id);
       }
     }
 
     const matchedIds = [];
     for (const entry of matchedEntries) {
-      const candidateBlock = wrapLines([...acceptedLines, entry.line]);
+      const candidateBlock = wrapBlocks([...acceptedBlocks, entry.block]);
       if (fitsWithinCap(candidateBlock)) {
-        acceptedLines.push(entry.line);
+        acceptedBlocks.push(entry.block);
         matchedIds.push(entry.id);
       }
     }
 
     const indexedTerms = [];
+    const indexedLabels = [];
     if (includeUnmatchedIndex) {
       for (const entry of unmatchedEntries) {
-        const candidateTerms = [...indexedTerms, entry.term];
-        const candidateIndexLine = `${settings.IndexPrefix}${candidateTerms.join(settings.CommaSeparator)}`;
-        const candidateBlock = wrapLines([...acceptedLines, candidateIndexLine]);
+        const candidateLabels = [...indexedLabels, entry.indexLabel];
+        const candidateIndexLine = `${settings.IndexPrefix}${candidateLabels.join(settings.CommaSeparator)}`;
+        const candidateBlock = wrapBlocks([...acceptedBlocks, candidateIndexLine]);
         if (!fitsWithinCap(candidateBlock)) {
           break;
         }
         indexedTerms.push(entry.term);
+        indexedLabels.push(entry.indexLabel);
       }
-      if (indexedTerms.length > 0) {
-        acceptedLines.push(`${settings.IndexPrefix}${indexedTerms.join(settings.CommaSeparator)}`);
+      if (indexedLabels.length > 0) {
+        acceptedBlocks.push(`${settings.IndexPrefix}${indexedLabels.join(settings.CommaSeparator)}`);
       }
     }
 
-    const text = acceptedLines.length === 0 ? settings.EmptyText : wrapLines(acceptedLines);
+    const text = acceptedBlocks.length === 0 ? settings.EmptyText : wrapBlocks(acceptedBlocks);
     const tokens = budget.estimate(text);
 
     if (includeUnmatchedIndex) {
@@ -285,7 +305,7 @@ export class GlossaryMatcher {
    * @throws {TypeError | RangeError}
    */
   static selectForDirector(options = {}) {
-    return GlossaryMatcher.#select(options, true);
+    return GlossaryMatcher.#select(options, { includeUnmatchedIndex: true, includeSecrets: true });
   }
 
   /**
@@ -294,7 +314,16 @@ export class GlossaryMatcher {
    * @throws {TypeError | RangeError}
    */
   static selectForNarrator(options = {}) {
-    return GlossaryMatcher.#select(options, false);
+    return GlossaryMatcher.#select(options, { includeUnmatchedIndex: false, includeSecrets: true });
+  }
+
+  /**
+   * @param {{entries: ReadonlyArray<object>, haystackText?: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number}} [options]
+   * @returns {Readonly<{text: string, tokens: number, matchedIds: ReadonlyArray<string>, alwaysIds: ReadonlyArray<string>}>}
+   * @throws {TypeError | RangeError}
+   */
+  static selectForCharacter(options = {}) {
+    return GlossaryMatcher.#select(options, { includeUnmatchedIndex: false, includeSecrets: false });
   }
 
   static {

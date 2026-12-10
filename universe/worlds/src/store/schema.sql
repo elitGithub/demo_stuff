@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS turns (
   scene_state_before_json TEXT,
   scene_state_after_json TEXT,
   encounter_npcs_before_json TEXT,
+  hooks_before_json TEXT,
   director_plan_json TEXT,
   truncated INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
   created_at TEXT NOT NULL,
@@ -245,6 +246,8 @@ CREATE TABLE IF NOT EXISTS glossary_entries (
   term TEXT NOT NULL CHECK (length(trim(term)) > 0),
   aliases_json TEXT NOT NULL DEFAULT '[]',
   definition TEXT NOT NULL CHECK (length(trim(definition)) > 0),
+  category TEXT NOT NULL DEFAULT 'lore' CHECK (category IN ('faction', 'location', 'lore', 'rule', 'item', 'other')),
+  secret_notes TEXT NOT NULL DEFAULT '',
   always_active INTEGER NOT NULL DEFAULT 0 CHECK (always_active IN (0, 1)),
   position INTEGER NOT NULL CHECK (position >= 1),
   created_at TEXT NOT NULL,
@@ -280,6 +283,24 @@ CREATE TABLE IF NOT EXISTS encounter_npcs (
 
 CREATE INDEX IF NOT EXISTS idx_encounter_npcs_campaign_active
   ON encounter_npcs (campaign_id, active DESC, introduced_turn_seq ASC, id ASC);
+
+CREATE TABLE IF NOT EXISTS campaign_hooks (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+  code TEXT NOT NULL CHECK (length(trim(code)) > 0),
+  text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+  status TEXT NOT NULL DEFAULT 'unused' CHECK (status IN ('unused', 'active', 'resolved')),
+  consequence TEXT NOT NULL DEFAULT '',
+  started_turn_seq INTEGER CHECK (started_turn_seq IS NULL OR started_turn_seq >= 0),
+  resolved_turn_seq INTEGER CHECK (resolved_turn_seq IS NULL OR resolved_turn_seq >= 0),
+  position INTEGER NOT NULL CHECK (position >= 1),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (campaign_id, code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_campaign_hooks_campaign_pos
+  ON campaign_hooks (campaign_id, position ASC, id ASC);
 
 CREATE TABLE IF NOT EXISTS campaign_rules (
   id TEXT PRIMARY KEY,

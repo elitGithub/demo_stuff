@@ -2477,7 +2477,7 @@ describe('OpenRouterClient reply log', () => {
       frequencyPenalty: suite.FrequencyPenalty,
       presencePenalty: suite.PresencePenalty,
       reasoning: ReasoningEffort.Medium,
-      maxTokens: suite.MaxTokens,
+      maxTokens: suite.MaxTokens + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Medium],
     });
 
     assert.equal(records[suite.OneIndex].runId, null);
@@ -3166,5 +3166,642 @@ describe('CampaignModelSettings resolution and mock safety', () => {
     assert.equal(resolvedCampaign.models.director, suite.CampaignDirector);
     assert.equal(resolvedCampaign.sampling.director.temperature, suite.CampaignTemp);
     assert.equal(resolvedCampaign.sampling.director.minP, suite.CampaignMinP);
+  });
+});
+
+const MANDATORY_REASONING_FALLBACK_SUITE = Object.freeze({
+  ApiKey: 'sk-or-mandatory-reasoning',
+  Model: 'anthropic/claude-sonnet-4.6',
+  Messages: Object.freeze([{ role: 'user', content: 'Hello' }]),
+  ReplyText: 'Recovered completion',
+  StreamDeltaOne: 'Recovered ',
+  StreamDeltaTwo: 'stream',
+  StreamFullText: 'Recovered stream',
+  StreamChunks: Object.freeze([
+    'data: {"choices":[{"delta":{"content":"Recovered "}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"stream"},"finish_reason":"stop"}]}\n\n',
+    'data: [DONE]\n\n',
+  ]),
+  MandatoryBody: JSON.stringify({
+    error: {
+      message: 'Reasoning is mandatory for this endpoint and cannot be disabled.',
+      code: 400,
+    },
+  }),
+  InvalidParamBody: JSON.stringify({
+    error: {
+      message: 'Invalid parameter: temperature must be <= 2',
+      code: 400,
+    },
+  }),
+  MandatorySseErrorChunk: 'data: {"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled.","code":400}}\n\n',
+  StreamPartialDelta: 'Partial ',
+  StreamPartialChunks: Object.freeze([
+    'data: {"choices":[{"delta":{"content":"Partial "}}]}\n\n',
+    'data: {"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled.","code":400}}\n\n',
+  ]),
+  StatusBadRequest: 400,
+  StatusOk: 200,
+  EventStreamHeaders: Object.freeze({ 'Content-Type': 'text/event-stream; charset=utf-8' }),
+  JsonHeaders: Object.freeze({ 'Content-Type': 'application/json' }),
+  ZeroCalls: 0,
+  OneCall: 1,
+  TwoCalls: 2,
+  FirstIndex: 0,
+  SecondIndex: 1,
+  NoRetries: Object.freeze([]),
+  SpendId: 'spend-fallback-1',
+  TempPrefix: 'worlds-mandatory-reasoning-log-',
+});
+
+describe('OpenRouterClient mandatory-reasoning fallback', () => {
+  it('retries complete() once with minimal reasoning on HTTP 400 mandatory reasoning even with zero retries', async () => {
+    const suite = MANDATORY_REASONING_FALLBACK_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    try {
+      const replyLog = new ReplyLog({ logDir: tempDir });
+      const capturedPayloads = [];
+      let spendCalls = suite.ZeroCalls;
+      let attemptCount = suite.ZeroCalls;
+
+      const client = new OpenRouterClient({
+        apiKeyProvider: () => suite.ApiKey,
+        replyLog,
+        retryOptions: { delaysMs: suite.NoRetries },
+        onSpend: async () => {
+          spendCalls += suite.OneCall;
+          return { id: suite.SpendId };
+        },
+        fetchImpl: async (url, init) => {
+          attemptCount += suite.OneCall;
+          capturedPayloads.push(JSON.parse(init.body));
+          if (attemptCount === suite.OneCall) {
+            return new Response(suite.MandatoryBody, {
+              status: suite.StatusBadRequest,
+              headers: suite.JsonHeaders,
+            });
+          }
+          return createCompletionResponse(suite.ReplyText);
+        },
+      });
+
+      const result = await client.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        reasoning: ReasoningEffort.None,
+      });
+
+      assert.equal(result.text, suite.ReplyText);
+      assert.equal(result.spendId, suite.SpendId);
+      assert.equal(spendCalls, suite.OneCall);
+      assert.equal(capturedPayloads.length, suite.TwoCalls);
+      assert.deepEqual(capturedPayloads[suite.FirstIndex].reasoning, {
+        effort: ReasoningEffort.None,
+        exclude: true,
+      });
+      assert.deepEqual(capturedPayloads[suite.SecondIndex].reasoning, {
+        effort: ReasoningEffort.Minimal,
+        exclude: true,
+      });
+
+      const logRecords = readJsonlRecords(tempDir, ReplyLog.Settings.GeneralFileName);
+      assert.equal(logRecords.length, suite.TwoCalls);
+      assert.equal(logRecords[suite.FirstIndex].status, ReplyStatus.http(suite.StatusBadRequest));
+      assert.equal(logRecords[suite.FirstIndex].sampling.reasoning, ReasoningEffort.None);
+      assert.equal(logRecords[suite.SecondIndex].status, ReplyStatus.Ok);
+      assert.equal(logRecords[suite.SecondIndex].sampling.reasoning, ReasoningEffort.Minimal);
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('retries stream() once with minimal reasoning on HTTP 400 mandatory reasoning without duplicate deltas', async () => {
+    const suite = MANDATORY_REASONING_FALLBACK_SUITE;
+    const capturedPayloads = [];
+    const receivedDeltas = [];
+    let attemptCount = suite.ZeroCalls;
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        attemptCount += suite.OneCall;
+        capturedPayloads.push(JSON.parse(init.body));
+        if (attemptCount === suite.OneCall) {
+          return new Response(suite.MandatoryBody, {
+            status: suite.StatusBadRequest,
+            headers: suite.JsonHeaders,
+          });
+        }
+        return new Response(createChunkedStream(suite.StreamChunks), {
+          status: suite.StatusOk,
+          headers: suite.EventStreamHeaders,
+        });
+      },
+    });
+
+    const result = await client.stream({
+      model: suite.Model,
+      messages: suite.Messages,
+      stage: SpendStage.Mind,
+      reasoning: ReasoningEffort.None,
+      onDelta: (delta) => {
+        receivedDeltas.push(delta);
+      },
+    });
+
+    assert.equal(result.text, suite.StreamFullText);
+    assert.deepEqual(receivedDeltas, [suite.StreamDeltaOne, suite.StreamDeltaTwo]);
+    assert.equal(capturedPayloads.length, suite.TwoCalls);
+    assert.deepEqual(capturedPayloads[suite.FirstIndex].reasoning, {
+      effort: ReasoningEffort.None,
+      exclude: true,
+    });
+    assert.deepEqual(capturedPayloads[suite.SecondIndex].reasoning, {
+      effort: ReasoningEffort.Minimal,
+      exclude: true,
+    });
+  });
+
+  it('does not loop when reasoning is already minimal and does not retry non-mandatory HTTP 400', async () => {
+    const suite = MANDATORY_REASONING_FALLBACK_SUITE;
+
+    let minimalCalls = suite.ZeroCalls;
+    const minimalClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      fetchImpl: async () => {
+        minimalCalls += suite.OneCall;
+        return new Response(suite.MandatoryBody, {
+          status: suite.StatusBadRequest,
+          headers: suite.JsonHeaders,
+        });
+      },
+    });
+
+    await assert.rejects(
+      () => minimalClient.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      (error) => error.status === suite.StatusBadRequest,
+    );
+    await assert.rejects(
+      () => minimalClient.stream({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Mind,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      (error) => error.status === suite.StatusBadRequest,
+    );
+    assert.equal(minimalCalls, suite.TwoCalls);
+
+    let nonMandatoryCalls = suite.ZeroCalls;
+    const nonMandatoryClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      fetchImpl: async () => {
+        nonMandatoryCalls += suite.OneCall;
+        return new Response(suite.InvalidParamBody, {
+          status: suite.StatusBadRequest,
+          headers: suite.JsonHeaders,
+        });
+      },
+    });
+
+    await assert.rejects(
+      () => nonMandatoryClient.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        reasoning: ReasoningEffort.None,
+      }),
+      (error) => error.status === suite.StatusBadRequest,
+    );
+    await assert.rejects(
+      () => nonMandatoryClient.stream({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Mind,
+        reasoning: ReasoningEffort.None,
+      }),
+      (error) => error.status === suite.StatusBadRequest,
+    );
+    assert.equal(nonMandatoryCalls, suite.TwoCalls);
+  });
+
+  it('retries complete() and stream() on HTTP 200 application/json mandatory-reasoning errors classified as HTTP 400', async () => {
+    const suite = MANDATORY_REASONING_FALLBACK_SUITE;
+
+    const completePayloads = [];
+    let completeAttempt = suite.ZeroCalls;
+    const completeClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        completeAttempt += suite.OneCall;
+        completePayloads.push(JSON.parse(init.body));
+        if (completeAttempt === suite.OneCall) {
+          return new Response(suite.MandatoryBody, {
+            status: suite.StatusOk,
+            headers: suite.JsonHeaders,
+          });
+        }
+        return createCompletionResponse(suite.ReplyText);
+      },
+    });
+
+    const completeResult = await completeClient.complete({
+      model: suite.Model,
+      messages: suite.Messages,
+      stage: SpendStage.Composer,
+      reasoning: ReasoningEffort.None,
+    });
+    assert.equal(completeResult.text, suite.ReplyText);
+    assert.equal(completePayloads.length, suite.TwoCalls);
+    assert.deepEqual(completePayloads[suite.FirstIndex].reasoning, {
+      effort: ReasoningEffort.None,
+      exclude: true,
+    });
+    assert.deepEqual(completePayloads[suite.SecondIndex].reasoning, {
+      effort: ReasoningEffort.Minimal,
+      exclude: true,
+    });
+
+    const streamPayloads = [];
+    const streamDeltas = [];
+    let streamAttempt = suite.ZeroCalls;
+    const streamClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        streamAttempt += suite.OneCall;
+        streamPayloads.push(JSON.parse(init.body));
+        if (streamAttempt === suite.OneCall) {
+          return new Response(suite.MandatoryBody, {
+            status: suite.StatusOk,
+            headers: suite.JsonHeaders,
+          });
+        }
+        return new Response(createChunkedStream(suite.StreamChunks), {
+          status: suite.StatusOk,
+          headers: suite.EventStreamHeaders,
+        });
+      },
+    });
+
+    const streamResult = await streamClient.stream({
+      model: suite.Model,
+      messages: suite.Messages,
+      stage: SpendStage.Mind,
+      reasoning: ReasoningEffort.None,
+      onDelta: (delta) => {
+        streamDeltas.push(delta);
+      },
+    });
+    assert.equal(streamResult.text, suite.StreamFullText);
+    assert.deepEqual(streamDeltas, [suite.StreamDeltaOne, suite.StreamDeltaTwo]);
+    assert.equal(streamPayloads.length, suite.TwoCalls);
+    assert.deepEqual(streamPayloads[suite.FirstIndex].reasoning, {
+      effort: ReasoningEffort.None,
+      exclude: true,
+    });
+    assert.deepEqual(streamPayloads[suite.SecondIndex].reasoning, {
+      effort: ReasoningEffort.Minimal,
+      exclude: true,
+    });
+  });
+
+  it('retries initial SSE mandatory-reasoning error before any delta and does not retry after deltas begin', async () => {
+    const suite = MANDATORY_REASONING_FALLBACK_SUITE;
+
+    const initialPayloads = [];
+    const initialDeltas = [];
+    let initialAttempt = suite.ZeroCalls;
+    const initialErrorClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        initialAttempt += suite.OneCall;
+        initialPayloads.push(JSON.parse(init.body));
+        if (initialAttempt === suite.OneCall) {
+          return new Response(createChunkedStream([suite.MandatorySseErrorChunk]), {
+            status: suite.StatusOk,
+            headers: suite.EventStreamHeaders,
+          });
+        }
+        return new Response(createChunkedStream(suite.StreamChunks), {
+          status: suite.StatusOk,
+          headers: suite.EventStreamHeaders,
+        });
+      },
+    });
+
+    const initialResult = await initialErrorClient.stream({
+      model: suite.Model,
+      messages: suite.Messages,
+      stage: SpendStage.Mind,
+      reasoning: ReasoningEffort.None,
+      onDelta: (delta) => {
+        initialDeltas.push(delta);
+      },
+    });
+    assert.equal(initialResult.text, suite.StreamFullText);
+    assert.deepEqual(initialDeltas, [suite.StreamDeltaOne, suite.StreamDeltaTwo]);
+    assert.equal(initialPayloads.length, suite.TwoCalls);
+    assert.deepEqual(initialPayloads[suite.FirstIndex].reasoning, {
+      effort: ReasoningEffort.None,
+      exclude: true,
+    });
+    assert.deepEqual(initialPayloads[suite.SecondIndex].reasoning, {
+      effort: ReasoningEffort.Minimal,
+      exclude: true,
+    });
+
+    let partialCalls = suite.ZeroCalls;
+    const partialDeltas = [];
+    const partialErrorClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => {
+        partialCalls += suite.OneCall;
+        return new Response(createChunkedStream(suite.StreamPartialChunks), {
+          status: suite.StatusOk,
+          headers: suite.EventStreamHeaders,
+        });
+      },
+    });
+
+    await assert.rejects(
+      () => partialErrorClient.stream({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Mind,
+        reasoning: ReasoningEffort.None,
+        onDelta: (delta) => {
+          partialDeltas.push(delta);
+        },
+      }),
+      (error) => error.midStreamError === true && error.bytesEmitted > suite.ZeroCalls,
+    );
+    assert.equal(partialCalls, suite.OneCall);
+    assert.deepEqual(partialDeltas, [suite.StreamPartialDelta]);
+  });
+});
+
+const REASONING_HEADROOM_SUITE = Object.freeze({
+  ApiKey: 'sk-or-headroom-test',
+  Model: 'anthropic/claude-sonnet-4.6',
+  Messages: Object.freeze([{ role: 'user', content: 'Hello' }]),
+  ReplyText: 'Headroom ok',
+  StreamChunks: Object.freeze([
+    'data: {"choices":[{"delta":{"content":"Headroom ok"},"finish_reason":"stop"}]}\n\n',
+    'data: [DONE]\n\n',
+  ]),
+  BaseMaxTokens: 1000,
+  ExpectedEffortTotals: Object.freeze([
+    Object.freeze({ effort: ReasoningEffort.Minimal, expected: 3500 }),
+    Object.freeze({ effort: ReasoningEffort.Low, expected: 5000 }),
+    Object.freeze({ effort: ReasoningEffort.Medium, expected: 9000 }),
+    Object.freeze({ effort: ReasoningEffort.High, expected: 13000 }),
+  ]),
+  NoHeadroomEfforts: Object.freeze([ReasoningEffort.None, ReasoningEffort.Default, null]),
+  MandatoryBody: JSON.stringify({
+    error: {
+      message: 'Reasoning is mandatory for this endpoint and cannot be disabled.',
+      code: 400,
+    },
+  }),
+  NullContentLengthBody: JSON.stringify({
+    choices: [{ message: { content: null }, finish_reason: 'length' }],
+  }),
+  NullContentStopBody: JSON.stringify({
+    choices: [{ message: { content: null }, finish_reason: 'stop' }],
+  }),
+  ExpectedExhaustedMessage: 'OpenRouter reasoning exhausted max_tokens (3500) before emitting visible text.',
+  MissingContentMessage: 'OpenRouter response is missing choices[0].message.content string.',
+  StatusBadRequest: 400,
+  StatusOk: 200,
+  JsonHeaders: Object.freeze({ 'Content-Type': 'application/json' }),
+  EventStreamHeaders: Object.freeze({ 'Content-Type': 'text/event-stream; charset=utf-8' }),
+  MaxTokensField: 'max_tokens',
+  ZeroCalls: 0,
+  OneCall: 1,
+  TwoCalls: 2,
+  FirstIndex: 0,
+  SecondIndex: 1,
+  NoRetries: Object.freeze([]),
+  TempPrefix: 'worlds-headroom-log-',
+});
+
+describe('OpenRouterClient reasoning max_tokens headroom and truncation error', () => {
+  it('adds effort-scaled headroom to payload.max_tokens and ReplyLog sampling.maxTokens in complete() and stream()', async () => {
+    const suite = REASONING_HEADROOM_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    try {
+      const replyLog = new ReplyLog({ logDir: tempDir });
+      const capturedPayloads = [];
+      const client = new OpenRouterClient({
+        apiKeyProvider: () => suite.ApiKey,
+        replyLog,
+        fetchImpl: async (url, init) => {
+          const parsed = JSON.parse(init.body);
+          capturedPayloads.push(parsed);
+          if (parsed.stream) {
+            return new Response(createChunkedStream(suite.StreamChunks), {
+              status: suite.StatusOk,
+              headers: suite.EventStreamHeaders,
+            });
+          }
+          return createCompletionResponse(suite.ReplyText);
+        },
+      });
+
+      for (const entry of suite.ExpectedEffortTotals) {
+        capturedPayloads.length = suite.ZeroCalls;
+        await client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Mind,
+          reasoning: entry.effort,
+          maxTokens: suite.BaseMaxTokens,
+        });
+        await client.stream({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Composer,
+          reasoning: entry.effort,
+          maxTokens: suite.BaseMaxTokens,
+        });
+        assert.equal(capturedPayloads[suite.FirstIndex].max_tokens, entry.expected);
+        assert.equal(capturedPayloads[suite.SecondIndex].max_tokens, entry.expected);
+      }
+
+      const logRecords = readJsonlRecords(tempDir, ReplyLog.Settings.GeneralFileName);
+      assert.equal(logRecords.length, suite.ExpectedEffortTotals.length * suite.TwoCalls);
+      for (let index = suite.ZeroCalls; index < suite.ExpectedEffortTotals.length; index += suite.OneCall) {
+        const expectedTotal = suite.ExpectedEffortTotals[index].expected;
+        assert.equal(logRecords[index * suite.TwoCalls].sampling.maxTokens, expectedTotal);
+        assert.equal(logRecords[index * suite.TwoCalls + suite.OneCall].sampling.maxTokens, expectedTotal);
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('adds no headroom for none, default, or null reasoning and omits max_tokens when maxTokens is omitted', async () => {
+    const suite = REASONING_HEADROOM_SUITE;
+    const capturedPayloads = [];
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      fetchImpl: async (url, init) => {
+        const parsed = JSON.parse(init.body);
+        capturedPayloads.push(parsed);
+        if (parsed.stream) {
+          return new Response(createChunkedStream(suite.StreamChunks), {
+            status: suite.StatusOk,
+            headers: suite.EventStreamHeaders,
+          });
+        }
+        return createCompletionResponse(suite.ReplyText);
+      },
+    });
+
+    for (const effort of suite.NoHeadroomEfforts) {
+      capturedPayloads.length = suite.ZeroCalls;
+      await client.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        reasoning: effort,
+        maxTokens: suite.BaseMaxTokens,
+      });
+      await client.stream({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Composer,
+        reasoning: effort,
+        maxTokens: suite.BaseMaxTokens,
+      });
+      assert.equal(capturedPayloads[suite.FirstIndex].max_tokens, suite.BaseMaxTokens);
+      assert.equal(capturedPayloads[suite.SecondIndex].max_tokens, suite.BaseMaxTokens);
+    }
+
+    capturedPayloads.length = suite.ZeroCalls;
+    await client.complete({
+      model: suite.Model,
+      messages: suite.Messages,
+      stage: SpendStage.Mind,
+      reasoning: ReasoningEffort.High,
+    });
+    await client.stream({
+      model: suite.Model,
+      messages: suite.Messages,
+      stage: SpendStage.Mind,
+      reasoning: ReasoningEffort.High,
+      maxTokens: null,
+    });
+    assert.equal(Object.hasOwn(capturedPayloads[suite.FirstIndex], suite.MaxTokensField), false);
+    assert.equal(Object.hasOwn(capturedPayloads[suite.SecondIndex], suite.MaxTokensField), false);
+  });
+
+  it('applies minimal reasoning headroom on mandatory-reasoning fallback retry', async () => {
+    const suite = REASONING_HEADROOM_SUITE;
+    const capturedPayloads = [];
+    let attemptCount = suite.ZeroCalls;
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        attemptCount += suite.OneCall;
+        capturedPayloads.push(JSON.parse(init.body));
+        if (attemptCount === suite.OneCall) {
+          return new Response(suite.MandatoryBody, {
+            status: suite.StatusBadRequest,
+            headers: suite.JsonHeaders,
+          });
+        }
+        return createCompletionResponse(suite.ReplyText);
+      },
+    });
+
+    const result = await client.complete({
+      model: suite.Model,
+      messages: suite.Messages,
+      stage: SpendStage.Composer,
+      reasoning: ReasoningEffort.None,
+      maxTokens: suite.BaseMaxTokens,
+    });
+
+    assert.equal(result.text, suite.ReplyText);
+    assert.equal(capturedPayloads.length, suite.TwoCalls);
+    assert.equal(capturedPayloads[suite.FirstIndex].max_tokens, suite.BaseMaxTokens);
+    assert.equal(
+      capturedPayloads[suite.SecondIndex].max_tokens,
+      suite.BaseMaxTokens + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+    );
+  });
+
+  it('throws clear non-retryable reasoning-exhausted error only when content is null, finish_reason is length, and reasoning is active', async () => {
+    const suite = REASONING_HEADROOM_SUITE;
+
+    const lengthMinimalClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      fetchImpl: async () => new Response(suite.NullContentLengthBody, {
+        status: suite.StatusOk,
+        headers: suite.JsonHeaders,
+      }),
+    });
+    await assert.rejects(
+      () => lengthMinimalClient.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Mind,
+        reasoning: ReasoningEffort.Minimal,
+        maxTokens: suite.BaseMaxTokens,
+      }),
+      (error) => error.retryable === false && error.message === suite.ExpectedExhaustedMessage,
+    );
+
+    await assert.rejects(
+      () => lengthMinimalClient.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Mind,
+        reasoning: ReasoningEffort.Default,
+        maxTokens: suite.BaseMaxTokens,
+      }),
+      (error) => error.retryable === false && error.message === suite.MissingContentMessage,
+    );
+    await assert.rejects(
+      () => lengthMinimalClient.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Mind,
+        reasoning: ReasoningEffort.None,
+        maxTokens: suite.BaseMaxTokens,
+      }),
+      (error) => error.retryable === false && error.message === suite.MissingContentMessage,
+    );
+
+    const stopMinimalClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      fetchImpl: async () => new Response(suite.NullContentStopBody, {
+        status: suite.StatusOk,
+        headers: suite.JsonHeaders,
+      }),
+    });
+    await assert.rejects(
+      () => stopMinimalClient.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Mind,
+        reasoning: ReasoningEffort.Minimal,
+        maxTokens: suite.BaseMaxTokens,
+      }),
+      (error) => error.retryable === false && error.message === suite.MissingContentMessage,
+    );
   });
 });

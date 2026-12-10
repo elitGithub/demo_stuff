@@ -12,6 +12,20 @@ export class OpenRouterClient {
     MinPMax: 1,
     PenaltyMin: -2,
     PenaltyMax: 2,
+    HttpBadRequest: 400,
+    HttpOk: 200,
+    MandatoryReasoningPattern: /reasoning\s+is\s+mandatory/i,
+    HttpBadRequestReasonPattern: /^HTTP 400(?::|$)/i,
+    ReasoningMaxTokensHeadroom: Object.freeze({
+      [ReasoningEffort.Minimal]: 2500,
+      [ReasoningEffort.Low]: 4000,
+      [ReasoningEffort.Medium]: 8000,
+      [ReasoningEffort.High]: 12000,
+    }),
+    FinishReasonLength: 'length',
+    ReasoningExhaustedPrefix: 'OpenRouter reasoning exhausted max_tokens (',
+    ReasoningExhaustedSuffix: ') before emitting visible text.',
+    UnknownMaxTokensLabel: 'unknown',
     StringType: 'string',
     NumberType: 'number',
     ObjectType: 'object',
@@ -151,8 +165,10 @@ export class OpenRouterClient {
     const prepared = await this.#prepareRequest(requestOptions, false);
     const serializedBody = JSON.stringify(prepared.payload);
 
-    const completionResult = await RetryPolicy.runWithRetry(
-      async (attempt) => {
+    let completionResult;
+    try {
+      completionResult = await RetryPolicy.runWithRetry(
+        async (attempt) => {
         const attemptStartedAt = Date.now();
         const fetchInit = {
           method: 'POST',
@@ -251,16 +267,30 @@ export class OpenRouterClient {
           messageContent = refusalText;
         }
 
+        const finishReason = typeof firstChoice?.finish_reason === 'string' && firstChoice.finish_reason.length > 0
+          ? firstChoice.finish_reason
+          : null;
+
         if (typeof messageContent !== 'string') {
           this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
+          if (
+            finishReason === OpenRouterClient.Settings.FinishReasonLength &&
+            prepared.payload.reasoning !== undefined &&
+            prepared.payload.reasoning.effort !== ReasoningEffort.None
+          ) {
+            const clientSettings = OpenRouterClient.Settings;
+            const maxTokensLabel = prepared.payload.max_tokens ?? clientSettings.UnknownMaxTokensLabel;
+            const reasoningExhaustedError = new Error(
+              `${clientSettings.ReasoningExhaustedPrefix}${maxTokensLabel}${clientSettings.ReasoningExhaustedSuffix}`,
+            );
+            reasoningExhaustedError.retryable = false;
+            throw reasoningExhaustedError;
+          }
           const missingContentError = new Error('OpenRouter response is missing choices[0].message.content string.');
           missingContentError.retryable = false;
           throw missingContentError;
         }
 
-        const finishReason = typeof firstChoice.finish_reason === 'string' && firstChoice.finish_reason.length > 0
-          ? firstChoice.finish_reason
-          : null;
         const usage = this.#extractUsage(parsedBody.usage);
         this.#logReply(prepared, {
           status: ReplyStatus.Ok,
@@ -277,13 +307,20 @@ export class OpenRouterClient {
           usage,
         };
       },
-      {
-        wait: this.#retryWait,
-        notify: prepared.notify,
-        signal: prepared.signal,
-        delaysMs: this.#retryDelaysMs,
-      },
-    );
+        {
+          wait: this.#retryWait,
+          notify: prepared.notify,
+          signal: prepared.signal,
+          delaysMs: this.#retryDelaysMs,
+        },
+      );
+    } catch (error) {
+      if (this.#shouldFallbackMandatoryReasoning(prepared, error)) {
+        AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
+        return await this.complete({ ...requestOptions, reasoning: ReasoningEffort.Minimal });
+      }
+      throw error;
+    }
 
     const spendId = await this.#recordSpend({
       campaignId: prepared.campaignId,
@@ -312,8 +349,10 @@ export class OpenRouterClient {
     const onDelta = prepared.onDelta;
     const serializedBody = JSON.stringify(prepared.payload);
 
-    const streamResult = await RetryPolicy.runWithRetry(
-      async (attempt) => {
+    let streamResult;
+    try {
+      streamResult = await RetryPolicy.runWithRetry(
+        async (attempt) => {
         const attemptStartedAt = Date.now();
         const fetchInit = {
           method: 'POST',
@@ -691,13 +730,20 @@ export class OpenRouterClient {
           reader.releaseLock();
         }
       },
-      {
-        wait: this.#retryWait,
-        notify: prepared.notify,
-        signal: prepared.signal,
-        delaysMs: this.#retryDelaysMs,
-      },
-    );
+        {
+          wait: this.#retryWait,
+          notify: prepared.notify,
+          signal: prepared.signal,
+          delaysMs: this.#retryDelaysMs,
+        },
+      );
+    } catch (error) {
+      if (this.#shouldFallbackMandatoryReasoning(prepared, error)) {
+        AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
+        return await this.stream({ ...requestOptions, reasoning: ReasoningEffort.Minimal });
+      }
+      throw error;
+    }
 
     const spendId = await this.#recordSpend({
       campaignId: prepared.campaignId,
@@ -714,6 +760,47 @@ export class OpenRouterClient {
       truncated: streamResult.finishReason === 'length',
       spendId,
     });
+  }
+
+  /**
+   * @param {{payload: {reasoning?: {effort: string, exclude: boolean}}}} prepared
+   * @param {unknown} error
+   * @returns {boolean}
+   */
+  #shouldFallbackMandatoryReasoning(prepared, error) {
+    const clientSettings = OpenRouterClient.Settings;
+    if (
+      prepared.payload.reasoning?.effort !== ReasoningEffort.None ||
+      error === null ||
+      typeof error !== clientSettings.ObjectType
+    ) {
+      return false;
+    }
+    if (
+      error.status === clientSettings.HttpBadRequest &&
+      typeof error.bodyText === clientSettings.StringType &&
+      clientSettings.MandatoryReasoningPattern.test(error.bodyText)
+    ) {
+      return true;
+    }
+    if (
+      error.status === clientSettings.HttpOk &&
+      typeof error.reason === clientSettings.StringType &&
+      clientSettings.HttpBadRequestReasonPattern.test(error.reason) &&
+      typeof error.bodyText === clientSettings.StringType &&
+      clientSettings.MandatoryReasoningPattern.test(error.bodyText)
+    ) {
+      return true;
+    }
+    if (
+      error.midStreamError === true &&
+      error.bytesEmitted === clientSettings.Zero &&
+      typeof error.message === clientSettings.StringType &&
+      clientSettings.MandatoryReasoningPattern.test(error.message)
+    ) {
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -885,15 +972,26 @@ export class OpenRouterClient {
       }
     }
 
+    const normalizedReasoning = reasoning === undefined || reasoning === null || reasoning === ReasoningEffort.Default
+      ? null
+      : reasoning;
+    let effectiveMaxTokens = maxTokens ?? null;
+    if (
+      effectiveMaxTokens !== null &&
+      normalizedReasoning !== null &&
+      normalizedReasoning !== ReasoningEffort.None &&
+      Object.hasOwn(clientSettings.ReasoningMaxTokensHeadroom, normalizedReasoning)
+    ) {
+      effectiveMaxTokens += clientSettings.ReasoningMaxTokensHeadroom[normalizedReasoning];
+    }
+
     const sampling = Object.freeze({
       temperature: temperature ?? null,
       minP: minP ?? null,
       frequencyPenalty: frequencyPenalty ?? null,
       presencePenalty: presencePenalty ?? null,
-      reasoning: reasoning === undefined || reasoning === null || reasoning === ReasoningEffort.Default
-        ? null
-        : reasoning,
-      maxTokens: maxTokens ?? null,
+      reasoning: normalizedReasoning,
+      maxTokens: effectiveMaxTokens,
     });
 
     const rawApiKey = await this.#apiKeyProvider();
@@ -926,14 +1024,14 @@ export class OpenRouterClient {
           : penaltyEntry.value;
       }
     }
-    if (reasoning !== undefined && reasoning !== null && reasoning !== ReasoningEffort.Default) {
+    if (normalizedReasoning !== null) {
       payload.reasoning = {
-        effort: reasoning,
+        effort: normalizedReasoning,
         exclude: true,
       };
     }
-    if (maxTokens !== undefined && maxTokens !== null) {
-      payload.max_tokens = maxTokens;
+    if (effectiveMaxTokens !== null) {
+      payload.max_tokens = effectiveMaxTokens;
     }
     if (!isStream && responseFormat !== undefined && responseFormat !== null) {
       payload.response_format = responseFormat;

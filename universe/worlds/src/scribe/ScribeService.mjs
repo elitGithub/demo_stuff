@@ -21,7 +21,6 @@ import { ScribeText } from './ScribeText.mjs';
 export class ScribeService {
   static Settings = Object.freeze({
     MaxBatchTurns: 20,
-    MaxOutputTokens: 3000,
     AbortMessage: 'Scribe update aborted.',
     ReadResultStatus: 'read',
     RepairLines: Object.freeze([
@@ -865,7 +864,6 @@ export class ScribeService {
         batchPrompt = candidatePrompt;
       }
 
-      const effectiveMaxTokens = Math.min(replyReserve, settings.MaxOutputTokens);
       const completion = await this.#client.complete({
         model,
         messages: [
@@ -877,7 +875,7 @@ export class ScribeService {
         frequencyPenalty: scribeSampling.frequencyPenalty,
         presencePenalty: scribeSampling.presencePenalty,
         reasoning: scribeSampling.reasoning,
-        maxTokens: effectiveMaxTokens,
+        maxTokens: replyReserve,
         stage: SpendStage.Scribe,
         campaignId,
         logContext: primaryLogContext,
@@ -914,7 +912,7 @@ export class ScribeService {
             frequencyPenalty: scribeSampling.frequencyPenalty,
             presencePenalty: scribeSampling.presencePenalty,
             reasoning: scribeSampling.reasoning,
-            maxTokens: effectiveMaxTokens,
+            maxTokens: replyReserve,
             stage: SpendStage.Scribe,
             campaignId,
             logContext: repairLogContext,
@@ -932,7 +930,7 @@ export class ScribeService {
       if (answer.truncated === true) {
         if (batchTurns.length === 1) {
           throw new RangeError(
-            `Scribe answer for turn #${batchTurns[0].seq} was cut off at the reply length cap (${effectiveMaxTokens} tokens) on ${model}. Raise the reply length cap.`,
+            `Scribe answer for turn #${batchTurns[0].seq} was cut off at the reply length cap (${replyReserve} tokens) on ${model}. Raise the reply length cap.`,
           );
         }
         batchCeiling = Math.floor(batchTurns.length / 2);
@@ -1058,7 +1056,7 @@ export class ScribeService {
       frequencyPenalty: scribeSampling.frequencyPenalty,
       presencePenalty: scribeSampling.presencePenalty,
       reasoning: scribeSampling.reasoning,
-      maxTokens: Math.min(storeSettings.replyReserve, ScribeService.Settings.MaxOutputTokens),
+      maxTokens: storeSettings.replyReserve,
       stage: SpendStage.Scribe,
       campaignId,
       logContext: Object.freeze({ action: ReplyLogAction.ScribeTell }),

@@ -10027,14 +10027,14 @@ describe('Per-slot sampling HTTP settings API', () => {
         minP: 0.06,
         frequencyPenalty: 0.15,
         presencePenalty: 0.15,
-        reasoning: ReasoningEffort.None,
+        reasoning: ReasoningEffort.Minimal,
       }),
       main: Object.freeze({
         temperature: 0.7,
         minP: 0.06,
         frequencyPenalty: 0.15,
         presencePenalty: 0.15,
-        reasoning: ReasoningEffort.None,
+        reasoning: ReasoningEffort.Minimal,
       }),
       recurring: Object.freeze({
         temperature: 0.7,

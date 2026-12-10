@@ -43,7 +43,6 @@ export class PedantService {
 
   static Settings = Object.freeze({
     MaxRecentMessages: 10,
-    MaxOutputTokens: 1500,
     FallbackRecentChars: 20000,
     FallbackSinceChars: 20000,
     MisspellingMinLength: 3,
@@ -475,7 +474,7 @@ export class PedantService {
       frequencyPenalty: scribeSampling.frequencyPenalty,
       presencePenalty: scribeSampling.presencePenalty,
       reasoning: scribeSampling.reasoning,
-      maxTokens: Math.min(replyReserve, PedantService.Settings.MaxOutputTokens),
+      maxTokens: replyReserve,
       stage: SpendStage.Pedant,
       campaignId,
       logContext: resolvedLogContext,

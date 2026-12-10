@@ -100,6 +100,11 @@ export class CharacterBrain {
     UnclosedThoughtsPattern: /<thoughts(?=\s|\/|>|$)/i,
     UnclosedReplyPattern: /<reply(?=\s|\/|>|$)/i,
     UnclosedNextPattern: /<next(?=\s|\/|>|$)/i,
+    TagCloseChar: '>',
+    NotFoundIndex: -1,
+    NextCharOffset: 1,
+    ParagraphBreakPattern: /\r?\n[ \t]*\r?\n/,
+    ReplyOpenTagPattern: /(?:^|\r?\n)[ \t]*(?=<reply(?:\s|>))/i,
   });
 
   /**
@@ -528,10 +533,9 @@ export class CharacterBrain {
       splitterOptions: { visibleTag: settings.Tag.Reply, hiddenTags: [settings.Tag.Thoughts, settings.Tag.Next] },
     });
 
-    const thoughts = TagReader.read(raw, settings.Tag.Thoughts)
+    const thoughtParts = TagReader.read(raw, settings.Tag.Thoughts)
       .map((tag) => tag.body.trim())
-      .filter((body) => body.length > 0)
-      .join(settings.SectionSeparator);
+      .filter((body) => body.length > settings.Zero);
 
     const withoutClosedThoughts = TagReader.outside(raw, [settings.Tag.Thoughts]);
     const hasThoughtsOutsideReply = settings.UnclosedThoughtsPattern.test(
@@ -540,17 +544,67 @@ export class CharacterBrain {
     const unclosedThoughtsMatch = hasThoughtsOutsideReply
       ? settings.UnclosedThoughtsPattern.exec(withoutClosedThoughts)
       : null;
-    const sanitizedForReplyAndNext = unclosedThoughtsMatch === null
-      ? withoutClosedThoughts
-      : withoutClosedThoughts.slice(0, unclosedThoughtsMatch.index);
+
+    let sanitizedForReplyAndNext = withoutClosedThoughts;
+    let recoveredUnclosedThoughts = false;
+
+    if (unclosedThoughtsMatch !== null) {
+      const openTagEnd = withoutClosedThoughts.indexOf(settings.TagCloseChar, unclosedThoughtsMatch.index);
+      const beforeUnclosed = withoutClosedThoughts.slice(settings.Zero, unclosedThoughtsMatch.index);
+      sanitizedForReplyAndNext = beforeUnclosed;
+
+      if (openTagEnd !== settings.NotFoundIndex) {
+        const unclosedBody = withoutClosedThoughts.slice(openTagEnd + settings.NextCharOffset);
+        const paragraphBreakMatch = settings.ParagraphBreakPattern.exec(unclosedBody);
+        const replyTagMatch = settings.ReplyOpenTagPattern.exec(unclosedBody);
+
+        let thoughtEndIndex = settings.NotFoundIndex;
+        let remainderStartIndex = settings.NotFoundIndex;
+
+        if (paragraphBreakMatch !== null && replyTagMatch !== null) {
+          if (paragraphBreakMatch.index <= replyTagMatch.index) {
+            thoughtEndIndex = paragraphBreakMatch.index;
+            remainderStartIndex = paragraphBreakMatch.index + paragraphBreakMatch[settings.Zero].length;
+          } else {
+            thoughtEndIndex = replyTagMatch.index;
+            remainderStartIndex = replyTagMatch.index + replyTagMatch[settings.Zero].length;
+          }
+        } else if (paragraphBreakMatch !== null) {
+          thoughtEndIndex = paragraphBreakMatch.index;
+          remainderStartIndex = paragraphBreakMatch.index + paragraphBreakMatch[settings.Zero].length;
+        } else if (replyTagMatch !== null) {
+          thoughtEndIndex = replyTagMatch.index;
+          remainderStartIndex = replyTagMatch.index + replyTagMatch[settings.Zero].length;
+        }
+
+        if (remainderStartIndex !== settings.NotFoundIndex) {
+          const remainder = unclosedBody.slice(remainderStartIndex);
+          const safeRemainder = CharacterBrain.#stripAtEarliestMatch(remainder, [
+            settings.UnclosedThoughtsPattern,
+          ]);
+          if (safeRemainder.trim().length > settings.Zero) {
+            const thoughtCandidate = unclosedBody.slice(settings.Zero, thoughtEndIndex).trim();
+            if (thoughtCandidate.length > settings.Zero) {
+              thoughtParts.push(thoughtCandidate);
+            }
+            sanitizedForReplyAndNext = beforeUnclosed.trim().length > settings.Zero
+              ? `${beforeUnclosed.trimEnd()}${settings.SectionSeparator}${safeRemainder}`
+              : safeRemainder;
+            recoveredUnclosedThoughts = true;
+          }
+        }
+      }
+    }
+
+    const thoughts = thoughtParts.join(settings.SectionSeparator);
 
     const replyBodies = TagReader.read(sanitizedForReplyAndNext, settings.Tag.Reply)
       .map((tag) => TagReader.outside(tag.body, [settings.Tag.Next]).trim())
-      .filter((body) => body.length > 0);
+      .filter((body) => body.length > settings.Zero);
     let reply;
-    if (replyBodies.length > 0) {
+    if (replyBodies.length > settings.Zero) {
       reply = replyBodies.join(settings.SectionSeparator);
-    } else if (resolvedVisible.trim().length > 0) {
+    } else if (!recoveredUnclosedThoughts && resolvedVisible.trim().length > settings.Zero) {
       const cleanedVisible = TagReader.outside(resolvedVisible, [settings.Tag.Thoughts, settings.Tag.Next]);
       reply = CharacterBrain.#stripAtEarliestMatch(cleanedVisible, [
         settings.UnclosedThoughtsPattern,
@@ -561,10 +615,28 @@ export class CharacterBrain {
         settings.Tag.Reply,
         settings.Tag.Next,
       ]);
-      reply = CharacterBrain.#stripAtEarliestMatch(outsideText, [
-        settings.UnclosedReplyPattern,
-        settings.UnclosedNextPattern,
-      ]).trim();
+      const unclosedReplyMatch = recoveredUnclosedThoughts
+        ? settings.UnclosedReplyPattern.exec(outsideText)
+        : null;
+      const replyOpenEnd = unclosedReplyMatch !== null
+        ? outsideText.indexOf(settings.TagCloseChar, unclosedReplyMatch.index)
+        : settings.NotFoundIndex;
+      if (replyOpenEnd !== settings.NotFoundIndex) {
+        const beforeUnclosedReply = outsideText.slice(settings.Zero, unclosedReplyMatch.index).trimEnd();
+        const afterReplyOpen = outsideText.slice(replyOpenEnd + settings.NextCharOffset);
+        const combinedReplyText = beforeUnclosedReply.length > settings.Zero
+          ? `${beforeUnclosedReply}${settings.SectionSeparator}${afterReplyOpen}`
+          : afterReplyOpen;
+        reply = CharacterBrain.#stripAtEarliestMatch(combinedReplyText, [
+          settings.UnclosedThoughtsPattern,
+          settings.UnclosedNextPattern,
+        ]).trim();
+      } else {
+        reply = CharacterBrain.#stripAtEarliestMatch(outsideText, [
+          settings.UnclosedReplyPattern,
+          settings.UnclosedNextPattern,
+        ]).trim();
+      }
     }
 
     const nextTags = TagReader.read(sanitizedForReplyAndNext, settings.Tag.Next);

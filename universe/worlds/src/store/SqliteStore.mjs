@@ -25,6 +25,8 @@ import { EntryKind } from './enums/EntryKind.mjs';
 import { EntryState } from './enums/EntryState.mjs';
 import { FindingKind } from './enums/FindingKind.mjs';
 import { FindingStatus } from './enums/FindingStatus.mjs';
+import { HookStatus } from './enums/HookStatus.mjs';
+import { LoreCategory } from './enums/LoreCategory.mjs';
 import { ProposalAction } from './enums/ProposalAction.mjs';
 import { ProposalState } from './enums/ProposalState.mjs';
 import { ProsePov } from './enums/ProsePov.mjs';
@@ -48,8 +50,37 @@ export class SqliteStore {
     MaxCharacterQueryLength: 100,
     MaxGlossaryTermLength: 120,
     MaxGlossaryAliases: 20,
-    MaxGlossaryDefinitionLength: 1000,
+    MaxGlossaryDefinitionLength: 4000,
+    MaxGlossarySecretNotesLength: 2000,
     MaxGlossaryQueryLength: 100,
+    MaxHookTextLength: 600,
+    MaxHookConsequenceLength: 600,
+    MaxHooksPerCampaign: 50,
+    MultilineForbiddenPattern: /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029<>]/u,
+    CrLfPattern: /\r\n?/g,
+    LineSeparator: '\n',
+    HookCodePrefix: 'H',
+    HookCodePattern: /^H(\d+)$/,
+    HookCreateKeys: Object.freeze(['text', 'status', 'consequence']),
+    HookUpdateKeys: Object.freeze(['text', 'status', 'consequence']),
+    WizardHookKeys: Object.freeze(['text']),
+    HookIdField: 'hookId',
+    HookFieldNames: Object.freeze({
+      Text: 'text',
+      Status: 'status',
+      Consequence: 'consequence',
+      HooksBefore: 'hooksBefore',
+      NextHooks: 'nextHooks',
+    }),
+    GlossaryFieldNames: Object.freeze({
+      Definition: 'definition',
+      SecretNotes: 'secretNotes',
+    }),
+    HookMessages: Object.freeze({
+      CapReached: 'Campaign has reached the maximum of 50 hooks.',
+      HooksArrayType: 'hooks must be an array.',
+      HookItemType: 'Each hook entry must be a string or plain object.',
+    }),
     MaxNpcHandleLength: 48,
     MaxNpcNameLength: 80,
     MaxNpcFieldLength: 120,
@@ -90,7 +121,14 @@ export class SqliteStore {
     }),
     GlossaryCursorKeys: Object.freeze(['alwaysActive', 'position', 'id']),
     EncounterNpcCursorKeys: Object.freeze(['active', 'introducedTurnSeq', 'id']),
-    GlossaryAllowedKeys: Object.freeze(['term', 'aliases', 'definition', 'alwaysActive']),
+    GlossaryAllowedKeys: Object.freeze([
+      'term',
+      'aliases',
+      'definition',
+      'category',
+      'secretNotes',
+      'alwaysActive',
+    ]),
     NpcCreateKeys: Object.freeze([
       'handle',
       'name',
@@ -139,6 +177,7 @@ export class SqliteStore {
       'player',
       'cast',
       'glossary',
+      'hooks',
       'openingMessage',
       'openingEncounterNpcs',
       'openingTurns',
@@ -3117,7 +3156,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, userTurn: Record<string, unknown>, userBeat: Record<string, unknown>, userExtraBeats?: Array<Record<string, unknown>>, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null}} payload
+   * @param {{campaignId: string, userTurn: Record<string, unknown>, userBeat: Record<string, unknown>, userExtraBeats?: Array<Record<string, unknown>>, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null}} payload
    * @returns {{userTurn: object, assistantTurn: object}}
    * @throws {Error}
    */
@@ -3132,7 +3171,10 @@ export class SqliteStore {
     spendIds = [],
     encounterNpcsBefore = null,
     nextEncounterNpcs = null,
+    hooksBefore = null,
+    nextHooks = null,
   }) {
+    const settings = SqliteStore.Settings;
     this.#validateNonEmptyString(campaignId, 'campaignId');
     if (userTurn === null || typeof userTurn !== 'object') {
       throw new TypeError('userTurn must be an object.');
@@ -3158,6 +3200,12 @@ export class SqliteStore {
     const validatedNextNpcs = nextEncounterNpcs === null
       ? null
       : this.#validateEncounterNpcRows(nextEncounterNpcs, 'nextEncounterNpcs');
+    const validatedBeforeHooks = hooksBefore === null
+      ? null
+      : this.#validateHookRows(hooksBefore, settings.HookFieldNames.HooksBefore);
+    const validatedNextHooks = nextHooks === null
+      ? null
+      : this.#validateHookRows(nextHooks, settings.HookFieldNames.NextHooks);
 
     TurnMode.label(userTurn.mode);
     if (typeof userTurn.rawText !== 'string') {
@@ -3221,13 +3269,14 @@ export class SqliteStore {
       const beforeJson = campaignRow.scene_state_json;
       const afterJson = JSON.stringify(normalizedNextSceneState);
       const beforeNpcsJson = validatedBeforeNpcs === null ? null : JSON.stringify(validatedBeforeNpcs);
+      const beforeHooksJson = validatedBeforeHooks === null ? null : JSON.stringify(validatedBeforeHooks);
 
       const insertTurnStmt = this.#db.prepare(
         `INSERT INTO turns (
           id, campaign_id, seq, role, mode, raw_text, ooc_nudge, scene_number,
           witness_ids_json, scene_state_before_json, scene_state_after_json,
-          encounter_npcs_before_json, director_plan_json, truncated, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          encounter_npcs_before_json, hooks_before_json, director_plan_json, truncated, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const insertBeatStmt = this.#db.prepare(
         `INSERT INTO beats (
@@ -3249,6 +3298,7 @@ export class SqliteStore {
         beforeJson,
         afterJson,
         beforeNpcsJson,
+        beforeHooksJson,
         null,
         0,
         now,
@@ -3305,12 +3355,16 @@ export class SqliteStore {
         sceneBeforeJson: beforeJson,
         sceneAfterJson: afterJson,
         encounterNpcsBeforeJson: null,
+        hooksBeforeJson: null,
         spendIds: validSpendIds,
         now,
       });
 
       if (validatedNextNpcs !== null) {
         this.#replaceEncounterNpcsInTx(campaignId, validatedNextNpcs);
+      }
+      if (validatedNextHooks !== null) {
+        this.#replaceCampaignHooksInTx(campaignId, validatedNextHooks);
       }
 
       this.#bumpChangeSeq();
@@ -3327,8 +3381,8 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, nextEncounterNpcs?: Array<Record<string, unknown>> | null, sceneStateBefore?: Record<string, unknown> | null}} payload
-   * @returns {{id: string, campaignId: string, seq: number, role: string, mode: string, rawText: string, oocNudge: string | null, sceneNumber: number, witnessIds: Array<string>, sceneStateBefore: object | null, sceneStateAfter: object | null, encounterNpcsBefore: Array<object> | null, directorPlan: object | null, truncated: boolean, createdAt: string, beats: Array<object>}}
+   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, nextEncounterNpcs?: Array<Record<string, unknown>> | null, sceneStateBefore?: Record<string, unknown> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null}} payload
+   * @returns {{id: string, campaignId: string, seq: number, role: string, mode: string, rawText: string, oocNudge: string | null, sceneNumber: number, witnessIds: Array<string>, sceneStateBefore: object | null, sceneStateAfter: object | null, encounterNpcsBefore: Array<object> | null, hooksBefore: Array<object> | null, directorPlan: object | null, truncated: boolean, createdAt: string, beats: Array<object>}}
    * @throws {Error}
    */
   commitAssistantTurn({
@@ -3340,7 +3394,10 @@ export class SqliteStore {
     spendIds,
     nextEncounterNpcs = null,
     sceneStateBefore = null,
+    hooksBefore = null,
+    nextHooks = null,
   }) {
+    const settings = SqliteStore.Settings;
     this.#validateNonEmptyString(campaignId, 'campaignId');
     this.#validateNonEmptyString(userTurnId, 'userTurnId');
     if (assistantTurn === null || typeof assistantTurn !== 'object') {
@@ -3357,6 +3414,12 @@ export class SqliteStore {
     const validatedNextNpcs = nextEncounterNpcs === null
       ? null
       : this.#validateEncounterNpcRows(nextEncounterNpcs, 'nextEncounterNpcs');
+    const validatedBeforeHooks = hooksBefore === null
+      ? null
+      : this.#validateHookRows(hooksBefore, settings.HookFieldNames.HooksBefore);
+    const validatedNextHooks = nextHooks === null
+      ? null
+      : this.#validateHookRows(nextHooks, settings.HookFieldNames.NextHooks);
     const validatedAssistant = this.#validateAssistantTurn(
       assistantTurn,
       assistantBeats,
@@ -3389,12 +3452,16 @@ export class SqliteStore {
           : JSON.stringify(normalizedSceneStateBefore),
         sceneAfterJson: JSON.stringify(normalizedNextSceneState),
         encounterNpcsBeforeJson: null,
+        hooksBeforeJson: validatedBeforeHooks === null ? null : JSON.stringify(validatedBeforeHooks),
         spendIds: validSpendIds,
         now: new Date().toISOString(),
       });
 
       if (validatedNextNpcs !== null) {
         this.#replaceEncounterNpcsInTx(campaignId, validatedNextNpcs);
+      }
+      if (validatedNextHooks !== null) {
+        this.#replaceCampaignHooksInTx(campaignId, validatedNextHooks);
       }
 
       this.#bumpChangeSeq();
@@ -3404,7 +3471,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null}} payload
+   * @param {{campaignId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null}} payload
    * @returns {{userTurn: null, assistantTurn: object}}
    * @throws {Error}
    */
@@ -3417,6 +3484,8 @@ export class SqliteStore {
     sceneStateBefore,
     encounterNpcsBefore = null,
     nextEncounterNpcs = null,
+    hooksBefore = null,
+    nextHooks = null,
   }) {
     const validated = this.#validateStandaloneCommitPayload({
       campaignId,
@@ -3427,6 +3496,8 @@ export class SqliteStore {
       sceneStateBefore,
       encounterNpcsBefore,
       nextEncounterNpcs,
+      hooksBefore,
+      nextHooks,
     });
 
     return this.#runTransaction(() => {
@@ -3446,6 +3517,9 @@ export class SqliteStore {
       const beforeNpcsJson = validated.validatedBeforeNpcs === null
         ? null
         : JSON.stringify(validated.validatedBeforeNpcs);
+      const beforeHooksJson = validated.validatedBeforeHooks === null
+        ? null
+        : JSON.stringify(validated.validatedBeforeHooks);
 
       this.#storeAssistantTurn({
         campaignId,
@@ -3455,12 +3529,16 @@ export class SqliteStore {
         sceneBeforeJson: JSON.stringify(validated.normalizedSceneStateBefore),
         sceneAfterJson: JSON.stringify(validated.normalizedNextSceneState),
         encounterNpcsBeforeJson: beforeNpcsJson,
+        hooksBeforeJson: beforeHooksJson,
         spendIds: validated.validSpendIds,
         now,
       });
 
       if (validated.validatedNextNpcs !== null) {
         this.#replaceEncounterNpcsInTx(campaignId, validated.validatedNextNpcs);
+      }
+      if (validated.validatedNextHooks !== null) {
+        this.#replaceCampaignHooksInTx(campaignId, validated.validatedNextHooks);
       }
 
       this.#bumpChangeSeq();
@@ -3474,7 +3552,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, previousAssistantTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null}} payload
+   * @param {{campaignId: string, previousAssistantTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null}} payload
    * @returns {{userTurn: null, assistantTurn: object}}
    * @throws {Error}
    */
@@ -3488,6 +3566,8 @@ export class SqliteStore {
     sceneStateBefore,
     encounterNpcsBefore = null,
     nextEncounterNpcs = null,
+    hooksBefore = null,
+    nextHooks = null,
   }) {
     this.#validateNonEmptyString(previousAssistantTurnId, 'previousAssistantTurnId');
     const validated = this.#validateStandaloneCommitPayload({
@@ -3499,6 +3579,8 @@ export class SqliteStore {
       sceneStateBefore,
       encounterNpcsBefore,
       nextEncounterNpcs,
+      hooksBefore,
+      nextHooks,
     });
 
     return this.#runTransaction(() => {
@@ -3526,6 +3608,9 @@ export class SqliteStore {
       const beforeNpcsJson = validated.validatedBeforeNpcs === null
         ? null
         : JSON.stringify(validated.validatedBeforeNpcs);
+      const beforeHooksJson = validated.validatedBeforeHooks === null
+        ? null
+        : JSON.stringify(validated.validatedBeforeHooks);
 
       this.#db.prepare('DELETE FROM turns WHERE id = ?').run(previousAssistantTurnId);
 
@@ -3537,12 +3622,16 @@ export class SqliteStore {
         sceneBeforeJson: JSON.stringify(validated.normalizedSceneStateBefore),
         sceneAfterJson: JSON.stringify(validated.normalizedNextSceneState),
         encounterNpcsBeforeJson: beforeNpcsJson,
+        hooksBeforeJson: beforeHooksJson,
         spendIds: validated.validSpendIds,
         now,
       });
 
       if (validated.validatedNextNpcs !== null) {
         this.#replaceEncounterNpcsInTx(campaignId, validated.validatedNextNpcs);
+      }
+      if (validated.validatedNextHooks !== null) {
+        this.#replaceCampaignHooksInTx(campaignId, validated.validatedNextHooks);
       }
 
       this.#bumpChangeSeq();
@@ -3575,8 +3664,8 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore: Array<Record<string, unknown>> | null, nextEncounterNpcs: Array<Record<string, unknown>> | null}} payload
-   * @returns {{normalizedNextSceneState: object, normalizedSceneStateBefore: object, validSpendIds: Array<string>, validatedBeforeNpcs: Array<object> | null, validatedNextNpcs: Array<object> | null, validatedAssistant: object}}
+   * @param {{campaignId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore: Array<Record<string, unknown>> | null, nextEncounterNpcs: Array<Record<string, unknown>> | null, hooksBefore: Array<Record<string, unknown>> | null, nextHooks: Array<Record<string, unknown>> | null}} payload
+   * @returns {{normalizedNextSceneState: object, normalizedSceneStateBefore: object, validSpendIds: Array<string>, validatedBeforeNpcs: Array<object> | null, validatedNextNpcs: Array<object> | null, validatedBeforeHooks: Array<object> | null, validatedNextHooks: Array<object> | null, validatedAssistant: object}}
    * @throws {TypeError | RangeError}
    */
   #validateStandaloneCommitPayload({
@@ -3588,8 +3677,11 @@ export class SqliteStore {
     sceneStateBefore,
     encounterNpcsBefore,
     nextEncounterNpcs,
+    hooksBefore,
+    nextHooks,
   }) {
-    this.#validateNonEmptyString(campaignId, SqliteStore.Settings.CampaignIdField);
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
     if (assistantTurn === null || typeof assistantTurn !== 'object' || Array.isArray(assistantTurn)) {
       throw new TypeError('assistantTurn must be an object.');
     }
@@ -3608,6 +3700,12 @@ export class SqliteStore {
     const validatedNextNpcs = nextEncounterNpcs === null
       ? null
       : this.#validateEncounterNpcRows(nextEncounterNpcs, 'nextEncounterNpcs');
+    const validatedBeforeHooks = hooksBefore === null
+      ? null
+      : this.#validateHookRows(hooksBefore, settings.HookFieldNames.HooksBefore);
+    const validatedNextHooks = nextHooks === null
+      ? null
+      : this.#validateHookRows(nextHooks, settings.HookFieldNames.NextHooks);
     const validatedAssistant = this.#validateAssistantTurn(
       assistantTurn,
       assistantBeats,
@@ -3615,7 +3713,7 @@ export class SqliteStore {
       normalizedNextSceneState.sceneNumber,
     );
     if (validatedAssistant.mode !== TurnMode.Encounter) {
-      throw new RangeError(SqliteStore.Settings.StandaloneEncounterModeError);
+      throw new RangeError(settings.StandaloneEncounterModeError);
     }
     return {
       normalizedNextSceneState,
@@ -3623,6 +3721,8 @@ export class SqliteStore {
       validSpendIds,
       validatedBeforeNpcs,
       validatedNextNpcs,
+      validatedBeforeHooks,
+      validatedNextHooks,
       validatedAssistant,
     };
   }
@@ -3674,7 +3774,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, turnId: string, seq: number, validated: object, sceneBeforeJson: string, sceneAfterJson: string, encounterNpcsBeforeJson: string | null, spendIds: Array<string>, now: string}} input
+   * @param {{campaignId: string, turnId: string, seq: number, validated: object, sceneBeforeJson: string, sceneAfterJson: string, encounterNpcsBeforeJson: string | null, hooksBeforeJson?: string | null, spendIds: Array<string>, now: string}} input
    * @returns {void}
    * @throws {Error}
    */
@@ -3686,6 +3786,7 @@ export class SqliteStore {
     sceneBeforeJson,
     sceneAfterJson,
     encounterNpcsBeforeJson,
+    hooksBeforeJson = null,
     spendIds,
     now,
   }) {
@@ -3693,8 +3794,8 @@ export class SqliteStore {
       `INSERT INTO turns (
         id, campaign_id, seq, role, mode, raw_text, ooc_nudge, scene_number,
         witness_ids_json, scene_state_before_json, scene_state_after_json,
-        encounter_npcs_before_json, director_plan_json, truncated, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        encounter_npcs_before_json, hooks_before_json, director_plan_json, truncated, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       turnId,
       campaignId,
@@ -3708,6 +3809,7 @@ export class SqliteStore {
       sceneBeforeJson,
       sceneAfterJson,
       encounterNpcsBeforeJson,
+      hooksBeforeJson,
       validated.directorPlan === null ? null : JSON.stringify(validated.directorPlan),
       validated.truncated ? 1 : 0,
       now,
@@ -3965,10 +4067,11 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @returns {{deletedTurnId: string, deletedSeq: number, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null} | null}
+   * @returns {{deletedTurnId: string, deletedSeq: number, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null, restoredHooks: Array<object> | null} | null}
    * @throws {Error}
    */
   deleteLastAssistantTurn(campaignId) {
+    const settings = SqliteStore.Settings;
     this.#validateNonEmptyString(campaignId, 'campaignId');
     return this.#runTransaction(() => {
       const rows = this.#db.prepare(
@@ -3995,6 +4098,11 @@ export class SqliteStore {
         : previousRow !== undefined
           ? previousRow.encounter_npcs_before_json
           : null;
+      const restoreHooksJson = latestRow.hooks_before_json !== null
+        ? latestRow.hooks_before_json
+        : previousRow !== undefined
+          ? previousRow.hooks_before_json
+          : null;
 
       const now = new Date().toISOString();
       const restoredSceneState = this.#parseSceneState(restoreStateJson);
@@ -4004,6 +4112,13 @@ export class SqliteStore {
         const validatedNpcs = this.#validateEncounterNpcRows(parsedNpcs, 'encounterNpcsBefore');
         this.#replaceEncounterNpcsInTx(campaignId, validatedNpcs);
         restoredEncounterNpcs = this.listAllEncounterNpcs(campaignId);
+      }
+      let restoredHooks = null;
+      if (restoreHooksJson !== null) {
+        const parsedHooks = JSON.parse(restoreHooksJson);
+        const validatedHooks = this.#validateHookRows(parsedHooks, settings.HookFieldNames.HooksBefore);
+        this.#replaceCampaignHooksInTx(campaignId, validatedHooks);
+        restoredHooks = this.listCampaignHooks(campaignId);
       }
       this.#db.prepare('DELETE FROM turns WHERE id = ?').run(latestRow.id);
       this.#db.prepare(
@@ -4024,16 +4139,18 @@ export class SqliteStore {
         deletedSeq: Number(latestRow.seq),
         restoredSceneState,
         restoredEncounterNpcs,
+        restoredHooks,
       };
     });
   }
 
   /**
    * @param {string} campaignId
-   * @returns {{deletedUserTurnId: string | null, deletedAssistantTurnId: string, deletedSeqs: Array<number>, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null} | null}
+   * @returns {{deletedUserTurnId: string | null, deletedAssistantTurnId: string, deletedSeqs: Array<number>, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null, restoredHooks: Array<object> | null} | null}
    * @throws {Error}
    */
   deleteLastTurnPair(campaignId) {
+    const settings = SqliteStore.Settings;
     this.#validateNonEmptyString(campaignId, 'campaignId');
     return this.#runTransaction(() => {
       const rows = this.#db.prepare(
@@ -4057,6 +4174,9 @@ export class SqliteStore {
       const restoreNpcsJson = userRow !== null && userRow.encounter_npcs_before_json !== null
         ? userRow.encounter_npcs_before_json
         : assistantRow.encounter_npcs_before_json;
+      const restoreHooksJson = userRow !== null && userRow.hooks_before_json !== null
+        ? userRow.hooks_before_json
+        : assistantRow.hooks_before_json;
 
       const now = new Date().toISOString();
       const restoredSceneState = this.#parseSceneState(restoreStateJson);
@@ -4066,6 +4186,13 @@ export class SqliteStore {
         const validatedNpcs = this.#validateEncounterNpcRows(parsedNpcs, 'encounterNpcsBefore');
         this.#replaceEncounterNpcsInTx(campaignId, validatedNpcs);
         restoredEncounterNpcs = this.listAllEncounterNpcs(campaignId);
+      }
+      let restoredHooks = null;
+      if (restoreHooksJson !== null) {
+        const parsedHooks = JSON.parse(restoreHooksJson);
+        const validatedHooks = this.#validateHookRows(parsedHooks, settings.HookFieldNames.HooksBefore);
+        this.#replaceCampaignHooksInTx(campaignId, validatedHooks);
+        restoredHooks = this.listCampaignHooks(campaignId);
       }
       if (userRow === null) {
         this.#db.prepare('DELETE FROM turns WHERE id = ?').run(assistantRow.id);
@@ -4093,6 +4220,7 @@ export class SqliteStore {
           : [Number(userRow.seq), Number(assistantRow.seq)],
         restoredSceneState,
         restoredEncounterNpcs,
+        restoredHooks,
       };
     });
   }
@@ -4581,13 +4709,16 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @param {{query?: string | null, limit?: number, after?: string | null}} [options]
+   * @param {{query?: string | null, category?: string | null, limit?: number, after?: string | null}} [options]
    * @returns {{items: Array<object>, total: number, nextCursor: string | null}}
    * @throws {TypeError | RangeError}
    */
-  listGlossaryEntries(campaignId, { query = null, limit = 25, after = null } = {}) {
+  listGlossaryEntries(campaignId, { query = null, category = null, limit = 25, after = null } = {}) {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     const settings = SqliteStore.Settings;
+    if (category !== null) {
+      LoreCategory.label(category);
+    }
     const validLimit = this.#validateLimit(limit);
     let normalizedQuery = null;
     if (query !== null) {
@@ -4607,8 +4738,9 @@ export class SqliteStore {
     }
 
     const escapeChar = settings.LikeEscapeChar;
+    const categoryClause = category === null ? '' : ' AND category = ?';
+    const filterParams = category === null ? [campaignId] : [campaignId, category];
     let queryClause = '';
-    const filterParams = [campaignId];
     if (normalizedQuery !== null) {
       const foldedQuery = normalizedQuery.replace(
         settings.AsciiUpperPattern,
@@ -4623,17 +4755,18 @@ export class SqliteStore {
         AND (
           lower(term) LIKE ? ESCAPE '${escapeChar}'
           OR lower(definition) LIKE ? ESCAPE '${escapeChar}'
+          OR lower(secret_notes) LIKE ? ESCAPE '${escapeChar}'
           OR EXISTS (
             SELECT 1
             FROM json_each(glossary_entries.aliases_json)
             WHERE lower(CAST(value AS TEXT)) LIKE ? ESCAPE '${escapeChar}'
           )
         )`;
-      filterParams.push(likePattern, likePattern, likePattern);
+      filterParams.push(likePattern, likePattern, likePattern, likePattern);
     }
 
     const totalRow = this.#db.prepare(
-      `SELECT COUNT(*) AS total FROM glossary_entries WHERE campaign_id = ?${queryClause}`,
+      `SELECT COUNT(*) AS total FROM glossary_entries WHERE campaign_id = ?${categoryClause}${queryClause}`,
     ).get(...filterParams);
 
     let rows;
@@ -4650,7 +4783,7 @@ export class SqliteStore {
       const cursorPosition = Number(cursor.position);
       rows = this.#db.prepare(
         `SELECT * FROM glossary_entries
-         WHERE campaign_id = ?${queryClause}
+         WHERE campaign_id = ?${categoryClause}${queryClause}
            AND (
              always_active < ?
              OR (always_active = ? AND position > ?)
@@ -4671,7 +4804,7 @@ export class SqliteStore {
     } else {
       rows = this.#db.prepare(
         `SELECT * FROM glossary_entries
-         WHERE campaign_id = ?${queryClause}
+         WHERE campaign_id = ?${categoryClause}${queryClause}
          ORDER BY always_active DESC, position ASC, id ASC
          LIMIT ?`,
       ).all(...filterParams, validLimit + 1);
@@ -4726,7 +4859,7 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @param {{term: string, aliases?: Array<string>, definition: string, alwaysActive?: boolean}} payload
+   * @param {{term: string, aliases?: Array<string>, definition: string, category?: string, secretNotes?: string, alwaysActive?: boolean}} payload
    * @returns {object}
    * @throws {Error}
    */
@@ -4738,11 +4871,22 @@ export class SqliteStore {
     const aliases = payload.aliases === undefined
       ? []
       : this.#validateGlossaryAliases(payload.aliases, term);
-    const definition = this.#validateGlossaryText(
+    const definition = this.#validateMultilineText(
       payload.definition,
-      'definition',
+      settings.GlossaryFieldNames.Definition,
       settings.MaxGlossaryDefinitionLength,
+      { allowEmpty: false },
     );
+    const category = payload.category === undefined ? LoreCategory.Default : payload.category;
+    LoreCategory.label(category);
+    const secretNotes = payload.secretNotes === undefined
+      ? settings.EmptyText
+      : this.#validateMultilineText(
+          payload.secretNotes,
+          settings.GlossaryFieldNames.SecretNotes,
+          settings.MaxGlossarySecretNotesLength,
+          { allowEmpty: true },
+        );
     const alwaysActive = payload.alwaysActive === undefined ? false : payload.alwaysActive;
     if (typeof alwaysActive !== 'boolean') {
       throw new TypeError('alwaysActive must be a boolean.');
@@ -4763,14 +4907,17 @@ export class SqliteStore {
       const position = Number(posRow.next_pos);
       this.#db.prepare(
         `INSERT INTO glossary_entries (
-          id, campaign_id, term, aliases_json, definition, always_active, position, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, campaign_id, term, aliases_json, definition, category, secret_notes,
+          always_active, position, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         entryId,
         campaignId,
         term,
         JSON.stringify(aliases),
         definition,
+        category,
+        secretNotes,
         alwaysActive ? 1 : 0,
         position,
         now,
@@ -4819,10 +4966,27 @@ export class SqliteStore {
 
       let definition = existing.definition;
       if (patch.definition !== undefined) {
-        definition = this.#validateGlossaryText(
+        definition = this.#validateMultilineText(
           patch.definition,
-          'definition',
+          settings.GlossaryFieldNames.Definition,
           settings.MaxGlossaryDefinitionLength,
+          { allowEmpty: false },
+        );
+      }
+
+      let category = existing.category;
+      if (patch.category !== undefined) {
+        LoreCategory.label(patch.category);
+        category = patch.category;
+      }
+
+      let secretNotes = existing.secretNotes;
+      if (patch.secretNotes !== undefined) {
+        secretNotes = this.#validateMultilineText(
+          patch.secretNotes,
+          settings.GlossaryFieldNames.SecretNotes,
+          settings.MaxGlossarySecretNotesLength,
+          { allowEmpty: true },
         );
       }
 
@@ -4837,12 +5001,15 @@ export class SqliteStore {
       const now = new Date().toISOString();
       this.#db.prepare(
         `UPDATE glossary_entries
-         SET term = ?, aliases_json = ?, definition = ?, always_active = ?, updated_at = ?
+         SET term = ?, aliases_json = ?, definition = ?, category = ?, secret_notes = ?,
+             always_active = ?, updated_at = ?
          WHERE campaign_id = ? AND id = ?`,
       ).run(
         term,
         JSON.stringify(aliases),
         definition,
+        category,
+        secretNotes,
         alwaysActive ? 1 : 0,
         now,
         campaignId,
@@ -4874,6 +5041,267 @@ export class SqliteStore {
         return true;
       }
       return false;
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {Array<object>}
+   * @throws {RangeError}
+   */
+  listCampaignHooks(campaignId) {
+    this.#validateNonEmptyString(campaignId, SqliteStore.Settings.CampaignIdField);
+    const rows = this.#db.prepare(
+      `SELECT * FROM campaign_hooks
+       WHERE campaign_id = ?
+       ORDER BY position ASC, id ASC`,
+    ).all(campaignId);
+    return rows.map((row) => this.#mapCampaignHook(row));
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} hookId
+   * @returns {object | null}
+   * @throws {RangeError}
+   */
+  getCampaignHook(campaignId, hookId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(hookId, settings.HookIdField);
+    const row = this.#db.prepare(
+      'SELECT * FROM campaign_hooks WHERE campaign_id = ? AND id = ?',
+    ).get(campaignId, hookId);
+    return row === undefined ? null : this.#mapCampaignHook(row);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{text: string, status?: string, consequence?: string}} dto
+   * @returns {object}
+   * @throws {Error}
+   */
+  createCampaignHook(campaignId, dto) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#assertPlainObject(dto, 'Campaign hook payload', settings.HookCreateKeys);
+    const text = this.#validateMultilineText(
+      dto.text,
+      settings.HookFieldNames.Text,
+      settings.MaxHookTextLength,
+      { allowEmpty: false },
+    );
+    const status = dto.status === undefined ? HookStatus.Unused : dto.status;
+    HookStatus.label(status);
+    const consequence = dto.consequence === undefined
+      ? settings.EmptyText
+      : this.#validateMultilineText(
+          dto.consequence,
+          settings.HookFieldNames.Consequence,
+          settings.MaxHookConsequenceLength,
+          { allowEmpty: true },
+        );
+
+    const hookId = randomUUID();
+    const now = new Date().toISOString();
+
+    return this.#runTransaction(() => {
+      const campaignRow = this.#db.prepare('SELECT id FROM campaigns WHERE id = ?').get(campaignId);
+      if (campaignRow === undefined) {
+        throw new Error(`Campaign not found: ${campaignId}`);
+      }
+      const existingRows = this.#db.prepare(
+        'SELECT code, position FROM campaign_hooks WHERE campaign_id = ?',
+      ).all(campaignId);
+      if (existingRows.length >= settings.MaxHooksPerCampaign) {
+        throw new RangeError(settings.HookMessages.CapReached);
+      }
+
+      let maxCodeNumber = settings.ZeroValue;
+      let maxPosition = settings.ZeroValue;
+      for (const existingRow of existingRows) {
+        const codeMatch = settings.HookCodePattern.exec(existingRow.code);
+        if (codeMatch !== null) {
+          maxCodeNumber = Math.max(maxCodeNumber, Number.parseInt(codeMatch[1], 10));
+        }
+        maxPosition = Math.max(maxPosition, Number(existingRow.position));
+      }
+      const code = `${settings.HookCodePrefix}${maxCodeNumber + settings.StepOne}`;
+      const position = maxPosition + settings.StepOne;
+
+      let startedTurnSeq = null;
+      let resolvedTurnSeq = null;
+      if (status !== HookStatus.Unused) {
+        const maxTurnRow = this.#db.prepare(
+          'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
+        ).get(campaignId);
+        const maxTurnSeq = Number(maxTurnRow.max_seq);
+        startedTurnSeq = maxTurnSeq;
+        if (status === HookStatus.Resolved) {
+          resolvedTurnSeq = maxTurnSeq;
+        }
+      }
+
+      this.#db.prepare(
+        `INSERT INTO campaign_hooks (
+          id, campaign_id, code, text, status, consequence,
+          started_turn_seq, resolved_turn_seq, position, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        hookId,
+        campaignId,
+        code,
+        text,
+        status,
+        consequence,
+        startedTurnSeq,
+        resolvedTurnSeq,
+        position,
+        now,
+        now,
+      );
+      this.#bumpChangeSeq();
+      const insertedRow = this.#db.prepare('SELECT * FROM campaign_hooks WHERE id = ?').get(hookId);
+      return this.#mapCampaignHook(insertedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} hookId
+   * @param {Record<string, unknown>} patch
+   * @returns {object | null}
+   * @throws {Error}
+   */
+  updateCampaignHook(campaignId, hookId, patch) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(hookId, settings.HookIdField);
+    this.#assertPlainObject(patch, 'Campaign hook patch', settings.HookUpdateKeys);
+
+    return this.#runTransaction(() => {
+      const existingRow = this.#db.prepare(
+        'SELECT * FROM campaign_hooks WHERE campaign_id = ? AND id = ?',
+      ).get(campaignId, hookId);
+      if (existingRow === undefined) {
+        return null;
+      }
+      const existing = this.#mapCampaignHook(existingRow);
+
+      let text = existing.text;
+      if (patch.text !== undefined) {
+        text = this.#validateMultilineText(
+          patch.text,
+          settings.HookFieldNames.Text,
+          settings.MaxHookTextLength,
+          { allowEmpty: false },
+        );
+      }
+
+      let status = existing.status;
+      if (patch.status !== undefined) {
+        HookStatus.label(patch.status);
+        status = patch.status;
+      }
+
+      let consequence = existing.consequence;
+      if (patch.consequence !== undefined) {
+        consequence = this.#validateMultilineText(
+          patch.consequence,
+          settings.HookFieldNames.Consequence,
+          settings.MaxHookConsequenceLength,
+          { allowEmpty: true },
+        );
+      }
+
+      let startedTurnSeq = existing.startedTurnSeq;
+      let resolvedTurnSeq = existing.resolvedTurnSeq;
+      if (patch.status !== undefined) {
+        if (status === HookStatus.Unused) {
+          startedTurnSeq = null;
+          resolvedTurnSeq = null;
+          if (patch.consequence === undefined) {
+            consequence = settings.EmptyText;
+          }
+        } else if (status === HookStatus.Active) {
+          resolvedTurnSeq = null;
+          if (startedTurnSeq === null) {
+            const maxTurnRow = this.#db.prepare(
+              'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
+            ).get(campaignId);
+            startedTurnSeq = Number(maxTurnRow.max_seq);
+          }
+        } else if (status === HookStatus.Resolved && resolvedTurnSeq === null) {
+          const maxTurnRow = this.#db.prepare(
+            'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
+          ).get(campaignId);
+          resolvedTurnSeq = Number(maxTurnRow.max_seq);
+        }
+      }
+
+      const now = new Date().toISOString();
+      this.#db.prepare(
+        `UPDATE campaign_hooks
+         SET text = ?, status = ?, consequence = ?, started_turn_seq = ?, resolved_turn_seq = ?, updated_at = ?
+         WHERE campaign_id = ? AND id = ?`,
+      ).run(
+        text,
+        status,
+        consequence,
+        startedTurnSeq,
+        resolvedTurnSeq,
+        now,
+        campaignId,
+        hookId,
+      );
+      this.#bumpChangeSeq();
+      const updatedRow = this.#db.prepare(
+        'SELECT * FROM campaign_hooks WHERE campaign_id = ? AND id = ?',
+      ).get(campaignId, hookId);
+      return this.#mapCampaignHook(updatedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} hookId
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  deleteCampaignHook(campaignId, hookId) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(hookId, settings.HookIdField);
+    return this.#runTransaction(() => {
+      const result = this.#db.prepare(
+        'DELETE FROM campaign_hooks WHERE campaign_id = ? AND id = ?',
+      ).run(campaignId, hookId);
+      if (Number(result.changes) > settings.NoRows) {
+        this.#bumpChangeSeq();
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Array<Record<string, unknown>>} hookRows
+   * @returns {Array<object>}
+   * @throws {Error}
+   */
+  replaceCampaignHooks(campaignId, hookRows) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    const validatedRows = this.#validateHookRows(hookRows, 'hookRows');
+    return this.#runTransaction(() => {
+      const campaignRow = this.#db.prepare('SELECT id FROM campaigns WHERE id = ?').get(campaignId);
+      if (campaignRow === undefined) {
+        throw new Error(`Campaign not found: ${campaignId}`);
+      }
+      this.#replaceCampaignHooksInTx(campaignId, validatedRows);
+      this.#bumpChangeSeq();
+      return this.listCampaignHooks(campaignId);
     });
   }
 
@@ -5191,7 +5619,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} payload
-   * @returns {{campaign: object, characters: Array<object>, glossaryCount: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean}}
+   * @returns {{campaign: object, characters: Array<object>, glossaryCount: number, hookCount: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean}}
    * @throws {Error}
    */
   createCampaignFromWizard(payload) {
@@ -5237,6 +5665,42 @@ export class SqliteStore {
     const rawGlossary = payload.glossary === undefined ? [] : payload.glossary;
     if (!Array.isArray(rawGlossary)) {
       throw new TypeError('glossary must be an array.');
+    }
+
+    const rawHooks = payload.hooks === undefined ? [] : payload.hooks;
+    if (!Array.isArray(rawHooks)) {
+      throw new TypeError(settings.HookMessages.HooksArrayType);
+    }
+    const seenHookTexts = new Set();
+    const hookDrafts = [];
+    for (const rawHook of rawHooks) {
+      let rawText;
+      if (typeof rawHook === 'string') {
+        rawText = rawHook;
+      } else if (CharacterCard.isPlainObject(rawHook)) {
+        this.#assertPlainObject(rawHook, 'Wizard hook', settings.WizardHookKeys);
+        rawText = rawHook.text;
+      } else {
+        throw new TypeError(settings.HookMessages.HookItemType);
+      }
+      const cleanText = this.#validateMultilineText(
+        rawText,
+        settings.HookFieldNames.Text,
+        settings.MaxHookTextLength,
+        { allowEmpty: true },
+      );
+      if (cleanText.length === settings.ZeroValue) {
+        continue;
+      }
+      const foldedHook = cleanText.toLowerCase();
+      if (seenHookTexts.has(foldedHook)) {
+        continue;
+      }
+      seenHookTexts.add(foldedHook);
+      hookDrafts.push(cleanText);
+    }
+    if (hookDrafts.length > settings.MaxHooksPerCampaign) {
+      throw new RangeError(settings.HookMessages.CapReached);
     }
 
     let trimmedOpening = '';
@@ -5360,6 +5824,10 @@ export class SqliteStore {
         this.createGlossaryEntry(campaignId, glossaryItem);
       }
 
+      for (const hookText of hookDrafts) {
+        this.createCampaignHook(campaignId, { text: hookText });
+      }
+
       const openingTurnCount = openingTurnDrafts.length > 0
         ? openingTurnDrafts.length
         : (trimmedOpening.length > 0 ? 1 : 0);
@@ -5394,8 +5862,8 @@ export class SqliteStore {
           `INSERT INTO turns (
             id, campaign_id, seq, role, mode, raw_text, ooc_nudge, scene_number,
             witness_ids_json, scene_state_before_json, scene_state_after_json,
-            encounter_npcs_before_json, director_plan_json, truncated, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            encounter_npcs_before_json, hooks_before_json, director_plan_json, truncated, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
         const insertBeatStmt = this.#db.prepare(
           `INSERT INTO beats (
@@ -5439,6 +5907,7 @@ export class SqliteStore {
               sceneBeforeJson: sceneJson,
               sceneAfterJson: sceneJson,
               encounterNpcsBeforeJson: assistantNpcsBeforeJson,
+              hooksBeforeJson: null,
               spendIds: [],
               now: turnNow,
             });
@@ -5457,6 +5926,7 @@ export class SqliteStore {
               sceneJson,
               sceneJson,
               userNpcsBeforeJson,
+              null,
               null,
               0,
               turnNow,
@@ -5508,6 +5978,7 @@ export class SqliteStore {
           sceneBeforeJson: sceneJson,
           sceneAfterJson: sceneJson,
           encounterNpcsBeforeJson: openingNpcsBeforeJson,
+          hooksBeforeJson: null,
           spendIds: [],
           now,
         });
@@ -5521,6 +5992,7 @@ export class SqliteStore {
         campaign: finalCampaign,
         characters,
         glossaryCount: rawGlossary.length,
+        hookCount: hookDrafts.length,
         encounterNpcCount: initialEncounterNpcs.length,
         openingTurnCount,
         hasOpeningTurn: openingTurnCount > 0,
@@ -6659,6 +7131,9 @@ export class SqliteStore {
       encounterNpcsBefore: row.encounter_npcs_before_json === null
         ? null
         : JSON.parse(row.encounter_npcs_before_json),
+      hooksBefore: row.hooks_before_json === null
+        ? null
+        : JSON.parse(row.hooks_before_json),
       directorPlan: row.director_plan_json === null ? null : JSON.parse(row.director_plan_json),
       truncated: row.truncated === 1,
       createdAt: row.created_at,
@@ -6711,6 +7186,35 @@ export class SqliteStore {
     const length = Array.from(trimmed).length;
     if (length < 1 || length > maxLength) {
       throw new RangeError(`${fieldName} must be 1 to ${maxLength} characters.`);
+    }
+    return trimmed;
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fieldName
+   * @param {number} maxLength
+   * @param {{allowEmpty?: boolean}} [options]
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  #validateMultilineText(value, fieldName, maxLength, { allowEmpty = false } = {}) {
+    const settings = SqliteStore.Settings;
+    if (typeof value !== 'string') {
+      throw new TypeError(`${fieldName} must be a string.`);
+    }
+    if (!value.isWellFormed()) {
+      throw new RangeError(`${fieldName} must be well-formed text.`);
+    }
+    const normalized = value.replace(settings.CrLfPattern, settings.LineSeparator);
+    if (settings.MultilineForbiddenPattern.test(normalized)) {
+      throw new RangeError(`${fieldName} must not contain <, >, or forbidden control characters.`);
+    }
+    const trimmed = normalized.trim();
+    const minLength = allowEmpty ? settings.ZeroValue : settings.StepOne;
+    const codepointLength = Array.from(trimmed).length;
+    if (codepointLength < minLength || codepointLength > maxLength) {
+      throw new RangeError(`${fieldName} must be ${minLength} to ${maxLength} characters.`);
     }
     return trimmed;
   }
@@ -6776,11 +7280,149 @@ export class SqliteStore {
       term: row.term,
       aliases: JSON.parse(row.aliases_json),
       definition: row.definition,
+      category: row.category,
+      secretNotes: row.secret_notes,
       alwaysActive: row.always_active === 1,
       position: Number(row.position),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
+  }
+
+  /**
+   * @param {Record<string, unknown>} row
+   * @returns {object}
+   */
+  #mapCampaignHook(row) {
+    return {
+      id: row.id,
+      campaignId: row.campaign_id,
+      code: row.code,
+      text: row.text,
+      status: row.status,
+      consequence: row.consequence,
+      startedTurnSeq: row.started_turn_seq === null ? null : Number(row.started_turn_seq),
+      resolvedTurnSeq: row.resolved_turn_seq === null ? null : Number(row.resolved_turn_seq),
+      position: Number(row.position),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  /**
+   * @param {unknown} hookRows
+   * @param {string} fieldName
+   * @returns {Array<object>}
+   * @throws {TypeError | RangeError}
+   */
+  #validateHookRows(hookRows, fieldName) {
+    const settings = SqliteStore.Settings;
+    if (!Array.isArray(hookRows)) {
+      throw new TypeError(`${fieldName} must be an array.`);
+    }
+    if (hookRows.length > settings.MaxHooksPerCampaign) {
+      throw new RangeError(settings.HookMessages.CapReached);
+    }
+    const seenIds = new Set();
+    const seenCodes = new Set();
+    const validated = [];
+    for (const rawHook of hookRows) {
+      this.#assertPlainObject(rawHook, `${fieldName} entry`, null);
+      this.#validateNonEmptyString(rawHook.id, `${fieldName}.id`);
+      const hookId = rawHook.id.trim();
+      if (seenIds.has(hookId)) {
+        throw new RangeError(`Duplicate campaign hook id: ${hookId}`);
+      }
+      seenIds.add(hookId);
+
+      this.#validateNonEmptyString(rawHook.code, `${fieldName}.code`);
+      const code = rawHook.code.trim();
+      const codeMatch = settings.HookCodePattern.exec(code);
+      if (
+        rawHook.code !== code ||
+        codeMatch === null ||
+        Number.parseInt(codeMatch[1], 10) < settings.StepOne
+      ) {
+        throw new RangeError(`${fieldName}.code must match H<positive-integer> format.`);
+      }
+      if (seenCodes.has(code)) {
+        throw new RangeError(`Duplicate campaign hook code: ${code}`);
+      }
+      seenCodes.add(code);
+
+      const text = this.#validateMultilineText(
+        rawHook.text,
+        `${fieldName}.${settings.HookFieldNames.Text}`,
+        settings.MaxHookTextLength,
+        { allowEmpty: false },
+      );
+      HookStatus.label(rawHook.status);
+      const consequence = rawHook.consequence === undefined
+        ? settings.EmptyText
+        : this.#validateMultilineText(
+            rawHook.consequence,
+            `${fieldName}.${settings.HookFieldNames.Consequence}`,
+            settings.MaxHookConsequenceLength,
+            { allowEmpty: true },
+          );
+      const startedTurnSeq = rawHook.startedTurnSeq === undefined ? null : rawHook.startedTurnSeq;
+      if (startedTurnSeq !== null) {
+        this.#validateNonNegativeInt(startedTurnSeq, `${fieldName}.startedTurnSeq`);
+      }
+      const resolvedTurnSeq = rawHook.resolvedTurnSeq === undefined ? null : rawHook.resolvedTurnSeq;
+      if (resolvedTurnSeq !== null) {
+        this.#validateNonNegativeInt(resolvedTurnSeq, `${fieldName}.resolvedTurnSeq`);
+      }
+      if (!Number.isInteger(rawHook.position) || rawHook.position < settings.StepOne) {
+        throw new RangeError(`${fieldName}.position must be a positive integer.`);
+      }
+      this.#validateNonEmptyString(rawHook.createdAt, `${fieldName}.createdAt`);
+      this.#validateNonEmptyString(rawHook.updatedAt, `${fieldName}.updatedAt`);
+
+      validated.push({
+        id: hookId,
+        code,
+        text,
+        status: rawHook.status,
+        consequence,
+        startedTurnSeq,
+        resolvedTurnSeq,
+        position: rawHook.position,
+        createdAt: rawHook.createdAt.trim(),
+        updatedAt: rawHook.updatedAt.trim(),
+      });
+    }
+    return validated;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Array<object>} validatedRows
+   * @returns {void}
+   */
+  #replaceCampaignHooksInTx(campaignId, validatedRows) {
+    this.#db.prepare('DELETE FROM campaign_hooks WHERE campaign_id = ?').run(campaignId);
+    const insertStmt = this.#db.prepare(
+      `INSERT INTO campaign_hooks (
+        id, campaign_id, code, text, status, consequence,
+        started_turn_seq, resolved_turn_seq, position, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const hookRow of validatedRows) {
+      insertStmt.run(
+        hookRow.id,
+        campaignId,
+        hookRow.code,
+        hookRow.text,
+        hookRow.status,
+        hookRow.consequence,
+        hookRow.startedTurnSeq,
+        hookRow.resolvedTurnSeq,
+        hookRow.position,
+        hookRow.createdAt,
+        hookRow.updatedAt,
+      );
+    }
   }
 
   /**

@@ -101,6 +101,9 @@ export class SqliteStore {
       'role',
       'demeanor',
       'status',
+      'manner',
+      'wants',
+      'limit',
     ]),
     NpcUpdateKeys: Object.freeze([
       'name',
@@ -111,6 +114,9 @@ export class SqliteStore {
       'role',
       'demeanor',
       'status',
+      'manner',
+      'wants',
+      'limit',
       'active',
     ]),
     WizardAllowedKeys: Object.freeze([
@@ -165,6 +171,9 @@ export class SqliteStore {
       'role',
       'demeanor',
       'status',
+      'manner',
+      'wants',
+      'limit',
       'active',
     ]),
     WizardPlayerKeys: Object.freeze([
@@ -226,11 +235,13 @@ export class SqliteStore {
       FiledFactIdsRejected: 'card.filedFactIds is not accepted from clients.',
       WizardSceneIdsNotAllowed: 'Wizard sceneState.presentIds and sceneState.remoteIds must be empty.',
       OpeningExclusive: 'openingMessage and openingTurns cannot both be non-empty.',
-      OpeningNpcsSoloOnly: 'openingEncounterNpcs is only supported on solo campaigns.',
       OpeningTurnsLimit: 'openingTurns must contain at most 50 entries.',
       OpeningNpcsLimit: 'openingEncounterNpcs must contain at most 30 entries.',
       NpcActiveTypeError: 'encounter NPC active must be a boolean.',
     }),
+    RegenerableKindPair: 'pair',
+    RegenerableKindStandaloneEncounter: 'standalone_encounter',
+    StandaloneEncounterModeError: 'Standalone assistant turn mode must be encounter.',
     ProtocolMessages: Object.freeze({
       RuleSwitchesLabel: 'ruleSwitches',
       RuleSwitchType: 'ruleSwitches values must be booleans.',
@@ -3055,6 +3066,38 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
+   * @returns {{kind: 'pair', userTurn: object, assistantTurn: object} | {kind: 'standalone_encounter', userTurn: null, assistantTurn: object} | null}
+   * @throws {Error}
+   */
+  getLatestRegenerableTurn(campaignId) {
+    this.#validateNonEmptyString(campaignId, SqliteStore.Settings.CampaignIdField);
+    const rows = this.#db.prepare(
+      'SELECT * FROM turns WHERE campaign_id = ? ORDER BY seq DESC LIMIT 2',
+    ).all(campaignId);
+    if (rows.length === 0) {
+      return null;
+    }
+    if (rows[0].role === TurnRole.Assistant && rows.length >= 2 && rows[1].role === TurnRole.User) {
+      const beatsByTurnId = this.#loadBeatsForTurnIds([rows[1].id, rows[0].id]);
+      return {
+        kind: SqliteStore.Settings.RegenerableKindPair,
+        userTurn: this.#mapTurn(rows[1], beatsByTurnId.get(rows[1].id)),
+        assistantTurn: this.#mapTurn(rows[0], beatsByTurnId.get(rows[0].id)),
+      };
+    }
+    if (this.#isStandaloneEncounterTail(rows)) {
+      const beatsByTurnId = this.#loadBeatsForTurnIds([rows[0].id]);
+      return {
+        kind: SqliteStore.Settings.RegenerableKindStandaloneEncounter,
+        userTurn: null,
+        assistantTurn: this.#mapTurn(rows[0], beatsByTurnId.get(rows[0].id)),
+      };
+    }
+    return null;
+  }
+
+  /**
+   * @param {string} campaignId
    * @returns {number}
    * @throws {RangeError}
    */
@@ -3361,11 +3404,235 @@ export class SqliteStore {
   }
 
   /**
+   * @param {{campaignId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null}} payload
+   * @returns {{userTurn: null, assistantTurn: object}}
+   * @throws {Error}
+   */
+  commitStandaloneAssistantTurn({
+    campaignId,
+    assistantTurn,
+    assistantBeats,
+    nextSceneState,
+    spendIds = [],
+    sceneStateBefore,
+    encounterNpcsBefore = null,
+    nextEncounterNpcs = null,
+  }) {
+    const validated = this.#validateStandaloneCommitPayload({
+      campaignId,
+      assistantTurn,
+      assistantBeats,
+      nextSceneState,
+      spendIds,
+      sceneStateBefore,
+      encounterNpcsBefore,
+      nextEncounterNpcs,
+    });
+
+    return this.#runTransaction(() => {
+      const campaignRow = this.#db.prepare(
+        'SELECT scene_state_json FROM campaigns WHERE id = ?',
+      ).get(campaignId);
+      if (campaignRow === undefined) {
+        throw new Error(`Campaign not found: ${campaignId}`);
+      }
+
+      const maxRow = this.#db.prepare(
+        'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
+      ).get(campaignId);
+      const nextSeq = Number(maxRow.max_seq) + 1;
+      const assistantTurnId = randomUUID();
+      const now = new Date().toISOString();
+      const beforeNpcsJson = validated.validatedBeforeNpcs === null
+        ? null
+        : JSON.stringify(validated.validatedBeforeNpcs);
+
+      this.#storeAssistantTurn({
+        campaignId,
+        turnId: assistantTurnId,
+        seq: nextSeq,
+        validated: validated.validatedAssistant,
+        sceneBeforeJson: JSON.stringify(validated.normalizedSceneStateBefore),
+        sceneAfterJson: JSON.stringify(validated.normalizedNextSceneState),
+        encounterNpcsBeforeJson: beforeNpcsJson,
+        spendIds: validated.validSpendIds,
+        now,
+      });
+
+      if (validated.validatedNextNpcs !== null) {
+        this.#replaceEncounterNpcsInTx(campaignId, validated.validatedNextNpcs);
+      }
+
+      this.#bumpChangeSeq();
+      const insertedRow = this.#db.prepare('SELECT * FROM turns WHERE id = ?').get(assistantTurnId);
+      const beatsByTurnId = this.#loadBeatsForTurnIds([assistantTurnId]);
+      return {
+        userTurn: null,
+        assistantTurn: this.#mapTurn(insertedRow, beatsByTurnId.get(assistantTurnId)),
+      };
+    });
+  }
+
+  /**
+   * @param {{campaignId: string, previousAssistantTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds?: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore?: Array<Record<string, unknown>> | null, nextEncounterNpcs?: Array<Record<string, unknown>> | null}} payload
+   * @returns {{userTurn: null, assistantTurn: object}}
+   * @throws {Error}
+   */
+  replaceStandaloneAssistantTurn({
+    campaignId,
+    previousAssistantTurnId,
+    assistantTurn,
+    assistantBeats,
+    nextSceneState,
+    spendIds = [],
+    sceneStateBefore,
+    encounterNpcsBefore = null,
+    nextEncounterNpcs = null,
+  }) {
+    this.#validateNonEmptyString(previousAssistantTurnId, 'previousAssistantTurnId');
+    const validated = this.#validateStandaloneCommitPayload({
+      campaignId,
+      assistantTurn,
+      assistantBeats,
+      nextSceneState,
+      spendIds,
+      sceneStateBefore,
+      encounterNpcsBefore,
+      nextEncounterNpcs,
+    });
+
+    return this.#runTransaction(() => {
+      const campaignRow = this.#db.prepare(
+        'SELECT scene_state_json FROM campaigns WHERE id = ?',
+      ).get(campaignId);
+      if (campaignRow === undefined) {
+        throw new Error(`Campaign not found: ${campaignId}`);
+      }
+
+      const rows = this.#db.prepare(
+        'SELECT * FROM turns WHERE campaign_id = ? ORDER BY seq DESC LIMIT 2',
+      ).all(campaignId);
+      if (
+        rows.length === 0 ||
+        rows[0].id !== previousAssistantTurnId ||
+        !this.#isStandaloneEncounterTail(rows)
+      ) {
+        throw new Error('The latest turn is not the given standalone encounter assistant turn.');
+      }
+
+      const targetSeq = Number(rows[0].seq);
+      const assistantTurnId = randomUUID();
+      const now = new Date().toISOString();
+      const beforeNpcsJson = validated.validatedBeforeNpcs === null
+        ? null
+        : JSON.stringify(validated.validatedBeforeNpcs);
+
+      this.#db.prepare('DELETE FROM turns WHERE id = ?').run(previousAssistantTurnId);
+
+      this.#storeAssistantTurn({
+        campaignId,
+        turnId: assistantTurnId,
+        seq: targetSeq,
+        validated: validated.validatedAssistant,
+        sceneBeforeJson: JSON.stringify(validated.normalizedSceneStateBefore),
+        sceneAfterJson: JSON.stringify(validated.normalizedNextSceneState),
+        encounterNpcsBeforeJson: beforeNpcsJson,
+        spendIds: validated.validSpendIds,
+        now,
+      });
+
+      if (validated.validatedNextNpcs !== null) {
+        this.#replaceEncounterNpcsInTx(campaignId, validated.validatedNextNpcs);
+      }
+
+      this.#bumpChangeSeq();
+      const insertedRow = this.#db.prepare('SELECT * FROM turns WHERE id = ?').get(assistantTurnId);
+      const beatsByTurnId = this.#loadBeatsForTurnIds([assistantTurnId]);
+      return {
+        userTurn: null,
+        assistantTurn: this.#mapTurn(insertedRow, beatsByTurnId.get(assistantTurnId)),
+      };
+    });
+  }
+
+  /**
+   * @param {Array<Record<string, unknown>>} rows
+   * @returns {boolean}
+   */
+  #isStandaloneEncounterTail(rows) {
+    if (rows.length === 0) {
+      return false;
+    }
+    const latestRow = rows[0];
+    if (
+      latestRow.role !== TurnRole.Assistant ||
+      latestRow.mode !== TurnMode.Encounter ||
+      latestRow.scene_state_before_json === null
+    ) {
+      return false;
+    }
+    return rows.length === 1 || rows[1].role !== TurnRole.User;
+  }
+
+  /**
+   * @param {{campaignId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, sceneStateBefore: Record<string, unknown>, encounterNpcsBefore: Array<Record<string, unknown>> | null, nextEncounterNpcs: Array<Record<string, unknown>> | null}} payload
+   * @returns {{normalizedNextSceneState: object, normalizedSceneStateBefore: object, validSpendIds: Array<string>, validatedBeforeNpcs: Array<object> | null, validatedNextNpcs: Array<object> | null, validatedAssistant: object}}
+   * @throws {TypeError | RangeError}
+   */
+  #validateStandaloneCommitPayload({
+    campaignId,
+    assistantTurn,
+    assistantBeats,
+    nextSceneState,
+    spendIds,
+    sceneStateBefore,
+    encounterNpcsBefore,
+    nextEncounterNpcs,
+  }) {
+    this.#validateNonEmptyString(campaignId, SqliteStore.Settings.CampaignIdField);
+    if (assistantTurn === null || typeof assistantTurn !== 'object' || Array.isArray(assistantTurn)) {
+      throw new TypeError('assistantTurn must be an object.');
+    }
+    if (!Array.isArray(assistantBeats) || assistantBeats.length === 0) {
+      throw new RangeError('assistantBeats must be a non-empty array.');
+    }
+    if (sceneStateBefore === null || typeof sceneStateBefore !== 'object' || Array.isArray(sceneStateBefore)) {
+      throw new TypeError('sceneStateBefore must be an object.');
+    }
+    const normalizedSceneStateBefore = this.#normalizeSceneState(sceneStateBefore, null);
+    const normalizedNextSceneState = this.#normalizeSceneState(nextSceneState, null);
+    const validSpendIds = this.#validateStringArray(spendIds, 'spendIds');
+    const validatedBeforeNpcs = encounterNpcsBefore === null
+      ? null
+      : this.#validateEncounterNpcRows(encounterNpcsBefore, 'encounterNpcsBefore');
+    const validatedNextNpcs = nextEncounterNpcs === null
+      ? null
+      : this.#validateEncounterNpcRows(nextEncounterNpcs, 'nextEncounterNpcs');
+    const validatedAssistant = this.#validateAssistantTurn(
+      assistantTurn,
+      assistantBeats,
+      TurnMode.Encounter,
+      normalizedNextSceneState.sceneNumber,
+    );
+    if (validatedAssistant.mode !== TurnMode.Encounter) {
+      throw new RangeError(SqliteStore.Settings.StandaloneEncounterModeError);
+    }
+    return {
+      normalizedNextSceneState,
+      normalizedSceneStateBefore,
+      validSpendIds,
+      validatedBeforeNpcs,
+      validatedNextNpcs,
+      validatedAssistant,
+    };
+  }
+
+  /**
    * @param {Record<string, unknown>} assistantTurn
    * @param {Array<Record<string, unknown>>} assistantBeats
    * @param {string | null} defaultMode
    * @param {number} defaultSceneNumber
-   * @returns {{mode: string, rawText: string, sceneNumber: number, witnessIds: Array<string>, directorPlan: unknown, truncated: boolean, beats: Array<object>}}
+   * @returns {{mode: string, rawText: string, oocNudge: string | null, sceneNumber: number, witnessIds: Array<string>, directorPlan: unknown, truncated: boolean, beats: Array<object>}}
    * @throws {TypeError | RangeError}
    */
   #validateAssistantTurn(assistantTurn, assistantBeats, defaultMode, defaultSceneNumber) {
@@ -3373,6 +3640,10 @@ export class SqliteStore {
     TurnMode.label(mode);
     if (typeof assistantTurn.rawText !== 'string') {
       throw new TypeError('assistantTurn.rawText must be a string.');
+    }
+    const oocNudge = assistantTurn.oocNudge === undefined ? null : assistantTurn.oocNudge;
+    if (oocNudge !== null && typeof oocNudge !== 'string') {
+      throw new TypeError('assistantTurn.oocNudge must be a string or null.');
     }
     const sceneNumber = assistantTurn.sceneNumber === undefined ? defaultSceneNumber : assistantTurn.sceneNumber;
     if (!Number.isInteger(sceneNumber) || sceneNumber < 1) {
@@ -3388,6 +3659,7 @@ export class SqliteStore {
     return {
       mode,
       rawText: assistantTurn.rawText,
+      oocNudge,
       sceneNumber,
       witnessIds,
       directorPlan: assistantTurn.directorPlan === undefined ? null : assistantTurn.directorPlan,
@@ -3430,7 +3702,7 @@ export class SqliteStore {
       TurnRole.Assistant,
       validated.mode,
       validated.rawText,
-      null,
+      validated.oocNudge,
       validated.sceneNumber,
       JSON.stringify(validated.witnessIds),
       sceneBeforeJson,
@@ -3758,7 +4030,7 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @returns {{deletedUserTurnId: string, deletedAssistantTurnId: string, deletedSeqs: [number, number], restoredSceneState: object, restoredEncounterNpcs: Array<object> | null} | null}
+   * @returns {{deletedUserTurnId: string | null, deletedAssistantTurnId: string, deletedSeqs: Array<number>, restoredSceneState: object, restoredEncounterNpcs: Array<object> | null} | null}
    * @throws {Error}
    */
   deleteLastTurnPair(campaignId) {
@@ -3770,18 +4042,19 @@ export class SqliteStore {
       if (rows.length === 0) {
         return null;
       }
-      if (rows.length < 2 || rows[0].role !== TurnRole.Assistant || rows[1].role !== TurnRole.User) {
+      const isStandalone = this.#isStandaloneEncounterTail(rows);
+      if (!isStandalone && (rows.length < 2 || rows[0].role !== TurnRole.Assistant || rows[1].role !== TurnRole.User)) {
         throw new Error('Latest turns do not form a complete user and assistant pair.');
       }
       const assistantRow = rows[0];
-      const userRow = rows[1];
-      const restoreStateJson = userRow.scene_state_before_json !== null
+      const userRow = isStandalone ? null : rows[1];
+      const restoreStateJson = userRow !== null && userRow.scene_state_before_json !== null
         ? userRow.scene_state_before_json
         : assistantRow.scene_state_before_json;
       if (restoreStateJson === null) {
         throw new Error('Cannot restore scene state: scene_state_before_json is missing.');
       }
-      const restoreNpcsJson = userRow.encounter_npcs_before_json !== null
+      const restoreNpcsJson = userRow !== null && userRow.encounter_npcs_before_json !== null
         ? userRow.encounter_npcs_before_json
         : assistantRow.encounter_npcs_before_json;
 
@@ -3794,7 +4067,11 @@ export class SqliteStore {
         this.#replaceEncounterNpcsInTx(campaignId, validatedNpcs);
         restoredEncounterNpcs = this.listAllEncounterNpcs(campaignId);
       }
-      this.#db.prepare('DELETE FROM turns WHERE id IN (?, ?)').run(assistantRow.id, userRow.id);
+      if (userRow === null) {
+        this.#db.prepare('DELETE FROM turns WHERE id = ?').run(assistantRow.id);
+      } else {
+        this.#db.prepare('DELETE FROM turns WHERE id IN (?, ?)').run(assistantRow.id, userRow.id);
+      }
       this.#db.prepare(
         `UPDATE scribe_books
          SET last_turn_seq = MIN(
@@ -3809,9 +4086,11 @@ export class SqliteStore {
       ).run(JSON.stringify(restoredSceneState), now, campaignId);
       this.#bumpChangeSeq();
       return {
-        deletedUserTurnId: userRow.id,
+        deletedUserTurnId: userRow === null ? null : userRow.id,
         deletedAssistantTurnId: assistantRow.id,
-        deletedSeqs: [Number(userRow.seq), Number(assistantRow.seq)],
+        deletedSeqs: userRow === null
+          ? [Number(assistantRow.seq)]
+          : [Number(userRow.seq), Number(assistantRow.seq)],
         restoredSceneState,
         restoredEncounterNpcs,
       };
@@ -4805,6 +5084,15 @@ export class SqliteStore {
       const status = patch.status === undefined
         ? existing.status
         : this.#validateNpcText(patch.status, 'status', settings.MaxNpcStatusLength);
+      const manner = patch.manner === undefined
+        ? existing.manner
+        : this.#validateNpcText(patch.manner, 'manner', settings.MaxNpcAppearanceLength);
+      const wants = patch.wants === undefined
+        ? existing.wants
+        : this.#validateNpcText(patch.wants, 'wants', settings.MaxNpcAppearanceLength);
+      const limit = patch.limit === undefined
+        ? existing.limit
+        : this.#validateNpcText(patch.limit, 'limit', settings.MaxNpcAppearanceLength);
 
       if (name.length === 0 && species.length === 0 && appearance.length === 0) {
         throw new RangeError(settings.SoloMessages.NpcIdentityRequired);
@@ -4831,7 +5119,8 @@ export class SqliteStore {
       this.#db.prepare(
         `UPDATE encounter_npcs
          SET name = ?, species = ?, gender = ?, age = ?, appearance = ?,
-             role = ?, demeanor = ?, status = ?, active = ?, left_turn_seq = ?, updated_at = ?
+             role = ?, demeanor = ?, status = ?, manner = ?, wants = ?, npc_limit = ?,
+             active = ?, left_turn_seq = ?, updated_at = ?
          WHERE campaign_id = ? AND id = ?`,
       ).run(
         name,
@@ -4842,6 +5131,9 @@ export class SqliteStore {
         role,
         demeanor,
         status,
+        manner,
+        wants,
+        limit,
         active ? 1 : 0,
         leftTurnSeq,
         now,
@@ -4988,9 +5280,6 @@ export class SqliteStore {
     }
     const effectiveCampaignType = payload.campaignType === undefined ? CampaignType.Ensemble : payload.campaignType;
     CampaignType.label(effectiveCampaignType);
-    if (rawOpeningNpcs.length > 0 && effectiveCampaignType !== CampaignType.Solo) {
-      throw new RangeError(settings.SoloMessages.OpeningNpcsSoloOnly);
-    }
     const openingNpcDrafts = [];
     for (const npcItem of rawOpeningNpcs) {
       this.#assertPlainObject(npcItem, 'Wizard opening encounter NPC', settings.WizardOpeningNpcKeys);
@@ -5140,6 +5429,7 @@ export class SqliteStore {
               validated: {
                 mode: parsedTurn.mode,
                 rawText: parsedTurn.rawText,
+                oocNudge: null,
                 sceneNumber: updatedCampaign.sceneState.sceneNumber,
                 witnessIds,
                 directorPlan: null,
@@ -5199,6 +5489,7 @@ export class SqliteStore {
           validated: {
             mode: TurnMode.Narrator,
             rawText: trimmedOpening,
+            oocNudge: null,
             sceneNumber: updatedCampaign.sceneState.sceneNumber,
             witnessIds,
             directorPlan: null,
@@ -5616,7 +5907,9 @@ export class SqliteStore {
 
     const presentIds = this.#validateStringArray(merged.presentIds, 'sceneState.presentIds');
     const remoteIds = this.#validateStringArray(merged.remoteIds, 'sceneState.remoteIds');
-    const activeWalkOns = this.#validateStringArray(merged.activeWalkOns, 'sceneState.activeWalkOns');
+    const activeWalkOns = merged.activeWalkOns === undefined
+      ? []
+      : this.#validateStringArray(merged.activeWalkOns, 'sceneState.activeWalkOns');
 
     const checkedLists = [
       ['sceneState.presentIds', presentIds],
@@ -5711,6 +6004,7 @@ export class SqliteStore {
             .map((entry) => Object.freeze({ key: entry.key, text: entry.text })),
         )
       : Object.freeze([]);
+    const activeWalkOns = Array.isArray(parsed.activeWalkOns) ? parsed.activeWalkOns : [];
     return {
       ...parsed,
       timeLabel,
@@ -5719,6 +6013,7 @@ export class SqliteStore {
       busyLevel,
       setting,
       facts,
+      activeWalkOns,
       style: parsed.style === undefined ? SceneStyle.None : parsed.style,
       pinnedStyle: parsed.pinnedStyle === undefined ? null : parsed.pinnedStyle,
     };
@@ -6490,7 +6785,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} dto
-   * @returns {{baseHandle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, active: boolean}}
+   * @returns {{baseHandle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, active: boolean}}
    * @throws {TypeError | RangeError}
    */
   #normalizeNpcCreateDto(dto) {
@@ -6521,6 +6816,15 @@ export class SqliteStore {
     const status = dto.status === undefined
       ? ''
       : this.#validateNpcText(dto.status, 'status', settings.MaxNpcStatusLength);
+    const manner = dto.manner === undefined
+      ? ''
+      : this.#validateNpcText(dto.manner, 'manner', settings.MaxNpcAppearanceLength);
+    const wants = dto.wants === undefined
+      ? ''
+      : this.#validateNpcText(dto.wants, 'wants', settings.MaxNpcAppearanceLength);
+    const limit = dto.limit === undefined
+      ? ''
+      : this.#validateNpcText(dto.limit, 'limit', settings.MaxNpcAppearanceLength);
 
     if (dto.active !== undefined && typeof dto.active !== settings.BooleanType) {
       throw new TypeError(settings.SoloMessages.NpcActiveTypeError);
@@ -6550,6 +6854,9 @@ export class SqliteStore {
       role,
       demeanor,
       status,
+      manner,
+      wants,
+      limit,
       active,
     };
   }
@@ -6580,7 +6887,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{id: string, campaignId: string, handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, active: boolean, introducedScene: number, introducedTurnSeq: number, now: string}} npcFields
+   * @param {{id: string, campaignId: string, handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, active: boolean, introducedScene: number, introducedTurnSeq: number, now: string}} npcFields
    * @returns {void}
    */
   #insertEncounterNpcRow(npcFields) {
@@ -6588,9 +6895,9 @@ export class SqliteStore {
     this.#db.prepare(
       `INSERT INTO encounter_npcs (
         id, campaign_id, handle, name, species, gender, age, appearance,
-        role, demeanor, status, active, introduced_scene, introduced_turn_seq,
-        left_turn_seq, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+        role, demeanor, status, manner, wants, npc_limit, active,
+        introduced_scene, introduced_turn_seq, left_turn_seq, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     ).run(
       npcFields.id,
       npcFields.campaignId,
@@ -6603,6 +6910,9 @@ export class SqliteStore {
       npcFields.role,
       npcFields.demeanor,
       npcFields.status,
+      npcFields.manner,
+      npcFields.wants,
+      npcFields.limit,
       npcFields.active === false ? settings.NpcInactiveFlag : settings.NpcActiveFlag,
       npcFields.introducedScene,
       npcFields.introducedTurnSeq,
@@ -6652,6 +6962,9 @@ export class SqliteStore {
       role: row.role,
       demeanor: row.demeanor,
       status: row.status,
+      manner: row.manner,
+      wants: row.wants,
+      limit: row.npc_limit,
       active: row.active === 1,
       introducedScene: Number(row.introduced_scene),
       introducedTurnSeq: Number(row.introduced_turn_seq),
@@ -6717,6 +7030,15 @@ export class SqliteStore {
       const status = rawNpc.status === undefined
         ? ''
         : this.#validateNpcText(rawNpc.status, `${fieldName}.status`, settings.MaxNpcStatusLength);
+      const manner = rawNpc.manner === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.manner, `${fieldName}.manner`, settings.MaxNpcAppearanceLength);
+      const wants = rawNpc.wants === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.wants, `${fieldName}.wants`, settings.MaxNpcAppearanceLength);
+      const limit = rawNpc.limit === undefined
+        ? ''
+        : this.#validateNpcText(rawNpc.limit, `${fieldName}.limit`, settings.MaxNpcAppearanceLength);
 
       if (typeof rawNpc.active !== 'boolean') {
         throw new TypeError(`${fieldName}.active must be a boolean.`);
@@ -6743,6 +7065,9 @@ export class SqliteStore {
         role,
         demeanor,
         status,
+        manner,
+        wants,
+        limit,
         active: rawNpc.active,
         introducedScene: rawNpc.introducedScene,
         introducedTurnSeq: rawNpc.introducedTurnSeq,
@@ -6764,9 +7089,9 @@ export class SqliteStore {
     const insertStmt = this.#db.prepare(
       `INSERT INTO encounter_npcs (
         id, campaign_id, handle, name, species, gender, age, appearance,
-        role, demeanor, status, active, introduced_scene, introduced_turn_seq,
-        left_turn_seq, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        role, demeanor, status, manner, wants, npc_limit, active,
+        introduced_scene, introduced_turn_seq, left_turn_seq, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const npcRow of validatedRows) {
       insertStmt.run(
@@ -6781,6 +7106,9 @@ export class SqliteStore {
         npcRow.role,
         npcRow.demeanor,
         npcRow.status,
+        npcRow.manner,
+        npcRow.wants,
+        npcRow.limit,
         npcRow.active ? 1 : 0,
         npcRow.introducedScene,
         npcRow.introducedTurnSeq,

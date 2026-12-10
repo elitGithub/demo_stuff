@@ -8652,11 +8652,6 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
         cast: [{ slug: SoloHttp.Values.CastSlug, name: SoloHttp.Values.CastName, lorebookEntries: [{ kind: SoloHttp.Values.BadStyleValue, text: SoloHttp.Values.CastTrait }] }],
       },
       {
-        campaignType: CampaignType.Ensemble,
-        title: SoloHttp.Values.EnsembleTitle,
-        openingEncounterNpcs: SoloHttp.Values.OpeningNpcs,
-      },
-      {
         campaignType: CampaignType.Solo,
         title: SoloHttp.Values.SoloTitle,
         openingMessage: SoloHttp.Values.TurnInputHello,

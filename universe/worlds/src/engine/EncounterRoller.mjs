@@ -18,6 +18,13 @@ export const EncounterRoller = Object.freeze({
       Object.freeze({ label: 'friendly', weight: 1 }),
       Object.freeze({ label: 'chatter', weight: 1 }),
     ]),
+    PrivateEnemyWeightFactor: 0.25,
+    HostileStancePattern: /\b(?:enemy|enemies|hostile|ambush|attacker|bandit|raider|assassin)\b/i,
+    PrivateEnsembleStances: Object.freeze([
+      Object.freeze({ label: 'enemy', weight: 0.25 }),
+      Object.freeze({ label: 'friendly', weight: 1 }),
+      Object.freeze({ label: 'chatter', weight: 1 }),
+    ]),
     Zero: 0,
     ResolveOptionsError: 'resolveOdds options must be a plain object.',
   }),
@@ -224,6 +231,8 @@ export const EncounterRoller = Object.freeze({
     let stance;
     if (normalizedConfig.forcedRelation.length > 0) {
       stance = normalizedConfig.forcedRelation;
+    } else if (sceneType === SceneType.Private) {
+      stance = EncounterRoller.pickWeighted(EncounterRoller.Settings.PrivateEnsembleStances, random);
     } else {
       const rollStance = EncounterRoller.rollUnit(random);
       stance = EncounterRoller.Settings.StanceChatter;
@@ -313,14 +322,23 @@ export const EncounterRoller = Object.freeze({
 
     const groupSpan = normalizedConfig.groupSizeMax - normalizedConfig.groupSizeMin + 1;
     const groupCount = normalizedConfig.groupSizeMin + Math.floor(EncounterRoller.rollUnit(random) * groupSpan);
-    const stance = normalizedConfig.forcedRelation.length > 0
-      ? normalizedConfig.forcedRelation
-      : EncounterRoller.pickWeighted(
-          normalizedConfig.stances.length > 0
-            ? normalizedConfig.stances
-            : EncounterRoller.Settings.DefaultStances,
-          random,
-        );
+    let stance;
+    if (normalizedConfig.forcedRelation.length > 0) {
+      stance = normalizedConfig.forcedRelation;
+    } else {
+      const configuredStances = normalizedConfig.stances.length > 0
+        ? normalizedConfig.stances
+        : EncounterRoller.Settings.DefaultStances;
+      const weightedStances = sceneType === SceneType.Private
+        ? configuredStances.map((entry) => ({
+            label: entry.label,
+            weight: EncounterRoller.Settings.HostileStancePattern.test(entry.label)
+              ? entry.weight * EncounterRoller.Settings.PrivateEnemyWeightFactor
+              : entry.weight,
+          }))
+        : configuredStances;
+      stance = EncounterRoller.pickWeighted(weightedStances, random);
+    }
 
     const slots = [];
     for (let slotIndex = 1; slotIndex <= groupCount; slotIndex += 1) {

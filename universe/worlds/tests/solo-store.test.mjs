@@ -21,7 +21,7 @@ const tempDirs = [];
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
-  ExpectedSchemaLatest: 7,
+  ExpectedSchemaLatest: 8,
   TempPrefix: 'worlds-solo-store-test-',
   V1DbName: 'v1-legacy.sqlite',
   Timestamp: '2026-11-30T10:00:00.000Z',
@@ -1295,7 +1295,7 @@ describe('createCampaignFromWizard atomicity and validation', () => {
     }
   });
 
-  it('rejects conflicting openingMessage + openingTurns, ensemble openingEncounterNpcs, and invalid multi-turn payloads atomically', () => {
+  it('rejects conflicting openingMessage + openingTurns and invalid multi-turn payloads atomically', () => {
     const store = new SqliteStore(Fixture.MemoryDb);
     try {
       const initialSeq = store.getLocalChangeSeq();
@@ -1306,15 +1306,6 @@ describe('createCampaignFromWizard atomicity and validation', () => {
           title: 'Both Openings',
           openingMessage: Fixture.WizardOpeningIntroA,
           openingTurns: [{ role: TurnRole.Assistant, text: Fixture.WizardOpeningIntroB }],
-        }),
-        RangeError,
-      );
-
-      assert.throws(
-        () => store.createCampaignFromWizard({
-          campaignType: CampaignType.Ensemble,
-          title: 'Ensemble With Opening NPCs',
-          openingEncounterNpcs: [Fixture.OpeningNpcGrok],
         }),
         RangeError,
       );

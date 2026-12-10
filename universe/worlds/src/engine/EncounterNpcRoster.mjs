@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
+import { SceneGate } from './SceneGate.mjs';
 
 export class EncounterNpcRoster {
   static Settings = Object.freeze({
@@ -7,8 +9,11 @@ export class EncounterNpcRoster {
     MaxNameLength: 80,
     MaxFieldLength: 120,
     MaxAppearanceLength: 600,
+    MaxPersonalityLength: 600,
     MaxStatusLength: 300,
     DefaultDepartedLimit: 20,
+    One: 1,
+    MinMatchTokenLength: 3,
     HandleFallback: 'npc',
     HandleHyphen: '-',
     HandleSlugStripPattern: /[^a-z0-9]+/g,
@@ -33,6 +38,12 @@ export class EncounterNpcRoster {
     RolePrefix: 'Role: ',
     DemeanorPrefix: 'Demeanor: ',
     StatusPrefix: 'Status: ',
+    MannerPrefix: 'Manner: ',
+    WantsPrefix: 'Wants: ',
+    LimitPrefix: 'Limit: ',
+    PersonalityRejectionKind: 'npc_personality',
+    PersonalityRejectionReason: 'npc_personality_blocked',
+    PersonalityFields: Object.freeze(['manner', 'wants', 'limit']),
     ParenOpen: ' (',
     ParenClose: ')',
   });
@@ -159,6 +170,101 @@ export class EncounterNpcRoster {
   }
 
   /**
+   * @param {object} targetNpc
+   * @param {{manner?: string, wants?: string, limit?: string}} incoming
+   * @param {string} playerText
+   * @param {Array<object>} rejectedChanges
+   * @param {string} nowIso
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #applyPersonalityFields(targetNpc, incoming, playerText, rejectedChanges, nowIso) {
+    const settings = EncounterNpcRoster.Settings;
+    let changed = false;
+    let playerMatched = null;
+    for (const field of settings.PersonalityFields) {
+      const nextValue = incoming[field];
+      if (typeof nextValue !== 'string' || nextValue.length === 0) {
+        continue;
+      }
+      const existingValue = typeof targetNpc[field] === 'string' ? targetNpc[field] : settings.EmptyText;
+      if (nextValue === existingValue) {
+        continue;
+      }
+      if (existingValue.length === 0) {
+        targetNpc[field] = nextValue;
+        changed = true;
+        continue;
+      }
+      if (playerMatched === null) {
+        const playerTokens = GlossaryMatcher.tokenize(playerText);
+        if (playerTokens.length === 0) {
+          playerMatched = false;
+        } else {
+          const playerTokenSet = new Set(playerTokens);
+          let matched = false;
+          if (typeof targetNpc.name === 'string' && targetNpc.name.trim().length > 0) {
+            const nameTokens = GlossaryMatcher.tokenize(targetNpc.name);
+            const isSingleStopWordName = nameTokens.length === settings.One &&
+              SceneGate.Settings.StopWords.has(nameTokens[0]);
+            if (!isSingleStopWordName && GlossaryMatcher.containsTokenPhrase(playerTokens, nameTokens)) {
+              matched = true;
+            } else {
+              for (const token of nameTokens) {
+                if (
+                  token.length >= settings.MinMatchTokenLength &&
+                  !SceneGate.Settings.StopWords.has(token) &&
+                  playerTokenSet.has(token)
+                ) {
+                  matched = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (!matched) {
+            for (const candidate of [targetNpc.handle, targetNpc.role]) {
+              if (typeof candidate !== 'string' || candidate.trim().length === 0) {
+                continue;
+              }
+              for (const token of GlossaryMatcher.tokenize(candidate)) {
+                if (
+                  token.length >= settings.MinMatchTokenLength &&
+                  !SceneGate.Settings.StopWords.has(token) &&
+                  playerTokenSet.has(token)
+                ) {
+                  matched = true;
+                  break;
+                }
+              }
+              if (matched) {
+                break;
+              }
+            }
+          }
+          playerMatched = matched;
+        }
+      }
+      if (playerMatched) {
+        targetNpc[field] = nextValue;
+        changed = true;
+      } else {
+        rejectedChanges.push(
+          Object.freeze({
+            kind: settings.PersonalityRejectionKind,
+            reason: settings.PersonalityRejectionReason,
+            handle: targetNpc.handle,
+            field,
+          }),
+        );
+      }
+    }
+    if (changed) {
+      targetNpc.updatedAt = nowIso;
+    }
+  }
+
+  /**
    * @param {Array<object>} workingNpcs
    * @param {unknown} rawHandle
    * @param {unknown} rawName
@@ -259,19 +365,21 @@ export class EncounterNpcRoster {
   }
 
   /**
-   * @param {{preNpcs: ReadonlyArray<object>, plan: {sceneChanged?: boolean, npcStayHandles?: ReadonlyArray<string>, npcReturns?: ReadonlyArray<string | object>, npcAdds?: ReadonlyArray<object>, npcUpdates?: ReadonlyArray<object>, npcLeaves?: ReadonlyArray<string | object>}, sceneNumber: number, turnSeq: number, nowIso?: string}} [options]
-   * @returns {Readonly<{nextNpcs: ReadonlyArray<Readonly<object>>, arrivedNpcs: ReadonlyArray<Readonly<object>>, leftNpcs: ReadonlyArray<Readonly<object>>}>}
+   * @param {{preNpcs: ReadonlyArray<object>, plan: {sceneChanged?: boolean, npcStayHandles?: ReadonlyArray<string>, npcReturns?: ReadonlyArray<string | object>, npcAdds?: ReadonlyArray<object>, npcUpdates?: ReadonlyArray<object>, npcLeaves?: ReadonlyArray<string | object>}, sceneNumber: number, turnSeq: number, playerText?: string, nowIso?: string}} [options]
+   * @returns {Readonly<{nextNpcs: ReadonlyArray<Readonly<object>>, arrivedNpcs: ReadonlyArray<Readonly<object>>, leftNpcs: ReadonlyArray<Readonly<object>>, rejectedChanges: ReadonlyArray<Readonly<object>>}>}
    * @throws {TypeError | RangeError}
    */
   static applyPlan(options = {}) {
     if (!EncounterNpcRoster.#isPlainObject(options)) {
       throw new TypeError('applyPlan options must be a plain object.');
     }
+    const settings = EncounterNpcRoster.Settings;
     const {
       preNpcs,
       plan,
       sceneNumber,
       turnSeq,
+      playerText = settings.EmptyText,
       nowIso = new Date().toISOString(),
     } = options;
 
@@ -286,6 +394,9 @@ export class EncounterNpcRoster {
     }
     if (!Number.isInteger(turnSeq) || turnSeq < 0) {
       throw new RangeError(`turnSeq must be a non-negative integer: ${String(turnSeq)}`);
+    }
+    if (typeof playerText !== 'string') {
+      throw new TypeError('playerText must be a string.');
     }
     if (typeof nowIso !== 'string' || nowIso.trim().length === 0) {
       throw new RangeError('nowIso must be a non-empty string.');
@@ -316,9 +427,9 @@ export class EncounterNpcRoster {
       throw new TypeError('plan.npcLeaves must be an array.');
     }
 
-    const settings = EncounterNpcRoster.Settings;
     const workingNpcs = [];
     const allTakenHandles = new Set();
+    const rejectedChanges = [];
     for (const rawNpc of preNpcs) {
       if (!EncounterNpcRoster.#isPlainObject(rawNpc)) {
         throw new TypeError('Each entry in preNpcs must be a plain object.');
@@ -334,6 +445,9 @@ export class EncounterNpcRoster {
         role: rawNpc.role,
         demeanor: rawNpc.demeanor,
         status: rawNpc.status,
+        manner: typeof rawNpc.manner === 'string' ? rawNpc.manner : settings.EmptyText,
+        wants: typeof rawNpc.wants === 'string' ? rawNpc.wants : settings.EmptyText,
+        limit: typeof rawNpc.limit === 'string' ? rawNpc.limit : settings.EmptyText,
         active: rawNpc.active,
         introducedScene: rawNpc.introducedScene,
         introducedTurnSeq: rawNpc.introducedTurnSeq,
@@ -414,6 +528,10 @@ export class EncounterNpcRoster {
       const cleanRole = EncounterNpcRoster.#sanitizeText(rawAdd.role, settings.MaxFieldLength);
       const cleanDemeanor = EncounterNpcRoster.#sanitizeText(rawAdd.demeanor, settings.MaxFieldLength);
       const cleanStatus = EncounterNpcRoster.#sanitizeText(rawAdd.status, settings.MaxStatusLength);
+      const cleanManner = EncounterNpcRoster.#sanitizeText(rawAdd.manner, settings.MaxPersonalityLength);
+      const cleanWants = EncounterNpcRoster.#sanitizeText(rawAdd.wants, settings.MaxPersonalityLength);
+      const cleanLimit = EncounterNpcRoster.#sanitizeText(rawAdd.limit, settings.MaxPersonalityLength);
+      const incomingPersonality = { manner: cleanManner, wants: cleanWants, limit: cleanLimit };
 
       const fallbackSeed = cleanName.length > 0 ? cleanName : cleanSpecies;
       const explicitHandleSlug = EncounterNpcRoster.#slugify(rawAdd.handle);
@@ -431,6 +549,13 @@ export class EncounterNpcRoster {
           { name: cleanName, role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
           nowIso,
         );
+        EncounterNpcRoster.#applyPersonalityFields(
+          existingActive,
+          incomingPersonality,
+          playerText,
+          rejectedChanges,
+          nowIso,
+        );
         continue;
       }
 
@@ -442,6 +567,13 @@ export class EncounterNpcRoster {
           EncounterNpcRoster.#updateMutableFields(
             activeNameMatches[0],
             { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+            nowIso,
+          );
+          EncounterNpcRoster.#applyPersonalityFields(
+            activeNameMatches[0],
+            incomingPersonality,
+            playerText,
+            rejectedChanges,
             nowIso,
           );
           continue;
@@ -481,6 +613,13 @@ export class EncounterNpcRoster {
           nowIso,
           { forceTimestamp: true },
         );
+        EncounterNpcRoster.#applyPersonalityFields(
+          departedMatch,
+          incomingPersonality,
+          playerText,
+          rejectedChanges,
+          nowIso,
+        );
         arrivedIds.add(departedMatch.id);
         leftIds.delete(departedMatch.id);
         continue;
@@ -501,6 +640,9 @@ export class EncounterNpcRoster {
         role: cleanRole,
         demeanor: cleanDemeanor,
         status: cleanStatus,
+        manner: cleanManner,
+        wants: cleanWants,
+        limit: cleanLimit,
         active: true,
         introducedScene: sceneNumber,
         introducedTurnSeq: turnSeq,
@@ -523,9 +665,19 @@ export class EncounterNpcRoster {
       const cleanRole = EncounterNpcRoster.#sanitizeText(rawUpdate.role, settings.MaxFieldLength);
       const cleanDemeanor = EncounterNpcRoster.#sanitizeText(rawUpdate.demeanor, settings.MaxFieldLength);
       const cleanStatus = EncounterNpcRoster.#sanitizeText(rawUpdate.status, settings.MaxStatusLength);
+      const cleanManner = EncounterNpcRoster.#sanitizeText(rawUpdate.manner, settings.MaxPersonalityLength);
+      const cleanWants = EncounterNpcRoster.#sanitizeText(rawUpdate.wants, settings.MaxPersonalityLength);
+      const cleanLimit = EncounterNpcRoster.#sanitizeText(rawUpdate.limit, settings.MaxPersonalityLength);
       EncounterNpcRoster.#updateMutableFields(
         targetNpc,
         { name: cleanName, role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+        nowIso,
+      );
+      EncounterNpcRoster.#applyPersonalityFields(
+        targetNpc,
+        { manner: cleanManner, wants: cleanWants, limit: cleanLimit },
+        playerText,
+        rejectedChanges,
         nowIso,
       );
     }
@@ -560,11 +712,12 @@ export class EncounterNpcRoster {
       nextNpcs,
       arrivedNpcs,
       leftNpcs,
+      rejectedChanges: Object.freeze(rejectedChanges),
     });
   }
 
   /**
-   * @param {{npcs: ReadonlyArray<object>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number}} [options]
+   * @param {{npcs: ReadonlyArray<object>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includePrivatePersonality?: boolean}} [options]
    * @returns {Readonly<{text: string, tokens: number, count: number, includedHandles: ReadonlyArray<string>}>}
    * @throws {TypeError | RangeError}
    */
@@ -572,9 +725,17 @@ export class EncounterNpcRoster {
     if (!EncounterNpcRoster.#isPlainObject(options)) {
       throw new TypeError('formatActiveBlock options must be a plain object.');
     }
-    const { npcs, budget, usedTokens = 0 } = options;
+    const {
+      npcs,
+      budget,
+      usedTokens = 0,
+      includePrivatePersonality = true,
+    } = options;
     if (!Array.isArray(npcs)) {
       throw new TypeError('npcs must be an array.');
+    }
+    if (typeof includePrivatePersonality !== 'boolean') {
+      throw new TypeError('includePrivatePersonality must be a boolean.');
     }
     RequestBudget.validateUsage(budget, usedTokens);
 
@@ -610,6 +771,17 @@ export class EncounterNpcRoster {
       }
       if (typeof npc.status === 'string' && npc.status.trim().length > 0) {
         segments.push(`${settings.StatusPrefix}${npc.status.trim()}`);
+      }
+      if (typeof npc.manner === 'string' && npc.manner.trim().length > 0) {
+        segments.push(`${settings.MannerPrefix}${npc.manner.trim()}`);
+      }
+      if (includePrivatePersonality) {
+        if (typeof npc.wants === 'string' && npc.wants.trim().length > 0) {
+          segments.push(`${settings.WantsPrefix}${npc.wants.trim()}`);
+        }
+        if (typeof npc.limit === 'string' && npc.limit.trim().length > 0) {
+          segments.push(`${settings.LimitPrefix}${npc.limit.trim()}`);
+        }
       }
       activeEntries.push({
         handle,

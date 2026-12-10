@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import { EncounterNpcRoster } from '../engine/EncounterNpcRoster.mjs';
 import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 7;
+  static Latest = 8;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -34,6 +36,25 @@ export class SchemaUpgrades {
     AddProsePovSql: "ALTER TABLE campaigns ADD COLUMN prose_pov TEXT NOT NULL DEFAULT 'third_person'",
     AddProseTenseSql: "ALTER TABLE campaigns ADD COLUMN prose_tense TEXT NOT NULL DEFAULT 'past'",
     AddProseSampleSql: "ALTER TABLE campaigns ADD COLUMN prose_sample TEXT NOT NULL DEFAULT ''",
+    EncounterNpcsTable: 'encounter_npcs',
+    MannerColumn: 'manner',
+    WantsColumn: 'wants',
+    LimitColumn: 'npc_limit',
+    AddMannerSql: "ALTER TABLE encounter_npcs ADD COLUMN manner TEXT NOT NULL DEFAULT ''",
+    AddWantsSql: "ALTER TABLE encounter_npcs ADD COLUMN wants TEXT NOT NULL DEFAULT ''",
+    AddLimitSql: "ALTER TABLE encounter_npcs ADD COLUMN npc_limit TEXT NOT NULL DEFAULT ''",
+    SelectCampaignSceneSql: 'SELECT id, scene_state_json FROM campaigns',
+    SelectEncounterNpcsSql: 'SELECT handle, name FROM encounter_npcs WHERE campaign_id = ?',
+    SelectMaxTurnSeqSql: 'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
+    InsertMigratedNpcSql: `INSERT INTO encounter_npcs (
+      id, campaign_id, handle, name, species, gender, age, appearance,
+      role, demeanor, status, manner, wants, npc_limit, active,
+      introduced_scene, introduced_turn_seq, left_turn_seq, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, '', '', '', '', '', '', '', '', '', '', ?, ?, ?, NULL, ?, ?)`,
+    UpdateCampaignSceneSql: 'UPDATE campaigns SET scene_state_json = ? WHERE id = ?',
+    DefaultSceneNumber: 1,
+    ActiveFlag: 1,
+    Zero: 0,
   });
 
   static steps = Object.freeze([
@@ -190,6 +211,116 @@ export class SchemaUpgrades {
         }
         if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.ProseSampleColumn)) {
           db.exec(settings.AddProseSampleSql);
+        }
+      },
+    }),
+    Object.freeze({
+      version: 8,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.EncounterNpcsTable, settings.MannerColumn)) {
+          db.exec(settings.AddMannerSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.EncounterNpcsTable, settings.WantsColumn)) {
+          db.exec(settings.AddWantsSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.EncounterNpcsTable, settings.LimitColumn)) {
+          db.exec(settings.AddLimitSql);
+        }
+
+        const campaignRows = db.prepare(settings.SelectCampaignSceneSql).all();
+        const selectNpcsStmt = db.prepare(settings.SelectEncounterNpcsSql);
+        const selectMaxTurnStmt = db.prepare(settings.SelectMaxTurnSeqSql);
+        const insertNpcStmt = db.prepare(settings.InsertMigratedNpcSql);
+        const updateSceneStmt = db.prepare(settings.UpdateCampaignSceneSql);
+        const rosterSettings = EncounterNpcRoster.Settings;
+        const now = new Date().toISOString();
+
+        for (const campaignRow of campaignRows) {
+          let sceneState;
+          try {
+            sceneState = JSON.parse(campaignRow.scene_state_json);
+          } catch {
+            continue;
+          }
+          if (
+            sceneState === null ||
+            typeof sceneState !== 'object' ||
+            Array.isArray(sceneState) ||
+            !Array.isArray(sceneState.activeWalkOns) ||
+            sceneState.activeWalkOns.length === settings.Zero
+          ) {
+            continue;
+          }
+
+          const existingNpcRows = selectNpcsStmt.all(campaignRow.id);
+          const takenHandles = new Set();
+          const existingNames = new Set();
+          for (const npcRow of existingNpcRows) {
+            takenHandles.add(npcRow.handle);
+            if (typeof npcRow.name === 'string') {
+              const trimmedExisting = npcRow.name.trim();
+              if (trimmedExisting.length > settings.Zero) {
+                existingNames.add(trimmedExisting.toLowerCase());
+              }
+            }
+          }
+
+          const maxTurnRow = selectMaxTurnStmt.get(campaignRow.id);
+          const maxTurnSeq = maxTurnRow === undefined ? settings.Zero : Number(maxTurnRow.max_seq);
+          const introducedScene = Number.isInteger(sceneState.sceneNumber) &&
+            sceneState.sceneNumber >= settings.DefaultSceneNumber
+            ? sceneState.sceneNumber
+            : settings.DefaultSceneNumber;
+
+          for (const rawWalkOn of sceneState.activeWalkOns) {
+            if (typeof rawWalkOn !== 'string') {
+              continue;
+            }
+            const cleanedName = rawWalkOn
+              .toWellFormed()
+              .replace(rosterSettings.ControlCharPattern, rosterSettings.Space)
+              .replace(rosterSettings.AngleBracketPattern, rosterSettings.EmptyText)
+              .trim();
+            const trimmedName = Array.from(cleanedName)
+              .slice(settings.Zero, rosterSettings.MaxNameLength)
+              .join(rosterSettings.EmptyText)
+              .trim();
+            if (trimmedName.length === settings.Zero) {
+              continue;
+            }
+            const foldedName = trimmedName.toLowerCase();
+            if (existingNames.has(foldedName)) {
+              continue;
+            }
+            existingNames.add(foldedName);
+            const baseHandle = EncounterNpcRoster.normalizeHandle(trimmedName);
+            const uniqueHandle = EncounterNpcRoster.disambiguateHandle(baseHandle, takenHandles);
+            takenHandles.add(uniqueHandle);
+            insertNpcStmt.run(
+              randomUUID(),
+              campaignRow.id,
+              uniqueHandle,
+              trimmedName,
+              settings.ActiveFlag,
+              introducedScene,
+              maxTurnSeq,
+              now,
+              now,
+            );
+          }
+
+          const updatedSceneState = {
+            ...sceneState,
+            activeWalkOns: [],
+          };
+          updateSceneStmt.run(JSON.stringify(updatedSceneState), campaignRow.id);
         }
       },
     }),

@@ -42,6 +42,8 @@ import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
+import { HookStatus } from '../src/store/enums/HookStatus.mjs';
+import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
@@ -13333,5 +13335,481 @@ describe(Stage4HttpSuite.SuiteName, () => {
 
     const postDeleteOpeningRegen = await fetch(regenUrl, { method: suite.MethodPost, headers, body: JSON.stringify({}) });
     assert.equal(postDeleteOpeningRegen.status, suite.StatusNotFound);
+  });
+});
+
+const Stage5HttpSuite = Object.freeze({
+  SuiteName: 'Story Drive Stage 5 HTTP API (World Lorebook category/multiline & Campaign Hooks CRUD/wizard/SSE)',
+  TestGlossaryName: 'filters /glossary by category, validates 4000/2000 multiline content & secretNotes, and searches secretNotes',
+  TestHooksCrudName: 'supports /hooks CRUD with CSRF, validation, monotonic codes, status resets, 404s, and 409 idle lock',
+  TestWizardName: 'persists hooks and typed multiline World Lorebook entries via POST /api/campaigns/from-wizard',
+  TestSseAndRollbackName: 'forwards live hooks in SSE committed and done events and returns restoredHooks on DELETE /turns/last',
+  MemoryDb: ':memory:',
+  ApiKey: 'sk-stage5-http-key',
+  DirectorModel: 'openrouter/stage5-dir',
+  ComposerModel: 'openrouter/stage5-comp',
+  MainModel: 'openrouter/stage5-main',
+  RecurringModel: 'openrouter/stage5-rec',
+  ScribeModel: 'openrouter/stage5-scribe',
+  CampaignTitle: 'Echoes of Eldoria HTTP',
+  WizardTitle: 'Echoes of Eldoria Wizard',
+  WizardPremise: 'Frontier trouble in the Greyward Reach.',
+  Location: 'The Broken Ward',
+  HeaderOrigin: 'origin',
+  HeaderCsrf: 'x-worlds-csrf',
+  HeaderContentType: 'content-type',
+  JsonMime: 'application/json',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  CampaignsPrefix: '/api/campaigns/',
+  GlossarySegment: 'glossary',
+  HooksSegment: 'hooks',
+  CategoryQueryPrefix: '?category=',
+  EmptyText: '',
+  PathSlash: '/',
+  MissingId: 'missing-hook-id',
+  UnknownCategory: 'invalid-category',
+  UnknownStatus: 'expired',
+  UnknownKeyPayload: Object.freeze({ text: 'Valid hook', bogus: true }),
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  StatusForbidden: 403,
+  StatusNotFound: 404,
+  StatusConflict: 409,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  DayOne: 1,
+  MaxConflictAttempts: 20,
+  PollDelayMs: 10,
+  MaxDefLen: 4000,
+  TooLongDefLen: 4001,
+  MaxSecretLen: 2000,
+  TooLongSecretLen: 2001,
+  MaxHookLen: 600,
+  TooLongHookLen: 601,
+  FillCharD: 'd',
+  FillCharS: 's',
+  FillCharH: 'h',
+  TermRegency: 'The Calderon Regency',
+  TermBrokenWard: 'The Broken Ward',
+  AliasRegency: 'The Regency',
+  MultilineDef: 'Expansionist military-noble council.\n\nAnnexed Aurelion seven years ago.',
+  MultilineSecret: 'Retains Shadow Veil for cleanups.\n\nCracking Covenant Seals in secret.',
+  SecretSearchQuery: 'Covenant Seals',
+  XssSnippet: 'Danger <script>alert(1)</script>',
+  HookOneText: 'A courier collapses outside The Broken Ward clutching a black-wax Calderon warrant.',
+  HookTwoText: 'Rumors spread of a fresh Dungeon rift opening beneath the old Korsmark road.',
+  HookThreeText: 'Ironledger Syndicate buyers offer silver for unregistered wardstones.',
+  HookEditedText: 'A bloodied Calderon courier warns of Shadow Veil trackers nearby.',
+  HookConsequence: 'The Broken Ward barricaded the cellar before dusk.',
+  CodeH1: 'H1',
+  CodeH2: 'H2',
+  CodeH3: 'H3',
+  OpeningProse: 'Mist rolls past the cracked Wardstone outside The Broken Ward.',
+  PlayerAction: 'Frost checks the courier coat for seals.',
+  DirectorHookStartXml: [
+    '<scene_state scene_number="1" day="1" time_label="Dusk" location="The Broken Ward" scene_type="public"/>',
+    '<hook_start id="H1"/>',
+    '<narrator>The courier groans and presses a wax-sealed scroll into Frost hand.</narrator>',
+  ].join('\n'),
+  NarratorHookProse: 'The dying courier presses a black-wax Calderon scroll into your palm.',
+  EventCommitted: 'committed',
+  EventDone: 'done',
+  DefaultEncounterConfig: Object.freeze({
+    forcedRelation: '',
+    groupSizeMin: 1,
+    groupSizeMax: 2,
+    regionNotes: 'Borderland wayhouse.',
+  }),
+});
+
+describe(Stage5HttpSuite.SuiteName, () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @param {Array<object>} [clientHandlers]
+   * @returns {Promise<{store: SqliteStore, started: {url: string, csrfToken: string}, headers: Record<string, string>, api: WorldsApi}>}
+   * @throws {Error}
+   */
+  async function startStage5Server(clientHandlers = []) {
+    const suite = Stage5HttpSuite;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(suite.MemoryDb);
+    const models = {
+      director: suite.DirectorModel,
+      composer: suite.ComposerModel,
+      main: suite.MainModel,
+      recurring: suite.RecurringModel,
+      scribe: suite.ScribeModel,
+    };
+    store.updateSettings({
+      models,
+      publicOdds: suite.Zero,
+      privateOdds: suite.Zero,
+      scribeInterval: suite.Zero,
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient(clientHandlers, { store });
+    const fake = createFakeModelCatalog({ modelIds: Object.values(models) });
+    await fake.catalog.listModels();
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const headers = {
+      [suite.HeaderOrigin]: started.url,
+      [suite.HeaderCsrf]: started.csrfToken,
+      [suite.HeaderContentType]: suite.JsonMime,
+    };
+    const api = new WorldsApi({
+      baseUrl: started.url,
+      csrfToken: started.csrfToken,
+      /**
+       * @param {string | URL | Request} requestUrl
+       * @param {RequestInit} [requestInit]
+       * @returns {Promise<Response>}
+       * @throws {Error}
+       */
+      fetchImpl: async (requestUrl, requestInit) => {
+        const mergedHeaders = {
+          ...(requestInit?.headers ?? {}),
+          [suite.HeaderOrigin]: started.url,
+        };
+        return await fetch(requestUrl, { ...requestInit, headers: mergedHeaders });
+      },
+    });
+    return { store, started, headers, api };
+  }
+
+  it(Stage5HttpSuite.TestGlossaryName, async () => {
+    const suite = Stage5HttpSuite;
+    const { store, started, headers, api } = await startStage5Server();
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Solo,
+    });
+
+    const createdRegency = await api.createGlossaryEntry(campaign.id, {
+      term: suite.TermRegency,
+      category: LoreCategory.Faction,
+      aliases: [suite.AliasRegency],
+      definition: suite.MultilineDef,
+      secretNotes: suite.MultilineSecret,
+      alwaysActive: false,
+    });
+    assert.equal(createdRegency.category, LoreCategory.Faction);
+    assert.equal(createdRegency.definition, suite.MultilineDef);
+    assert.equal(createdRegency.secretNotes, suite.MultilineSecret);
+
+    await api.createGlossaryEntry(campaign.id, {
+      term: suite.TermBrokenWard,
+      category: LoreCategory.Location,
+      aliases: [],
+      definition: suite.FillCharD.repeat(suite.MaxDefLen),
+      secretNotes: suite.FillCharS.repeat(suite.MaxSecretLen),
+      alwaysActive: true,
+    });
+
+    const factionsOnly = await api.listGlossary(campaign.id, { category: LoreCategory.Faction });
+    assert.equal(factionsOnly.total, suite.One);
+    assert.equal(factionsOnly.items[suite.Zero].term, suite.TermRegency);
+
+    const emptyCategoryRes = await fetch(
+      `${started.url}${suite.CampaignsPrefix}${campaign.id}${suite.PathSlash}${suite.GlossarySegment}${suite.CategoryQueryPrefix}`,
+      { method: suite.MethodGet, headers },
+    );
+    assert.equal(emptyCategoryRes.status, suite.StatusOk);
+    const emptyCategoryJson = await emptyCategoryRes.json();
+    assert.equal(emptyCategoryJson.total, suite.Two);
+
+    const invalidCategoryRes = await fetch(
+      `${started.url}${suite.CampaignsPrefix}${campaign.id}${suite.PathSlash}${suite.GlossarySegment}${suite.CategoryQueryPrefix}${suite.UnknownCategory}`,
+      { method: suite.MethodGet, headers },
+    );
+    assert.equal(invalidCategoryRes.status, suite.StatusBadRequest);
+
+    const secretMatched = await api.listGlossary(campaign.id, { query: suite.SecretSearchQuery });
+    assert.equal(secretMatched.total, suite.One);
+    assert.equal(secretMatched.items[suite.Zero].id, createdRegency.id);
+
+    const updated = await api.updateGlossaryEntry(campaign.id, createdRegency.id, {
+      category: LoreCategory.Rule,
+      secretNotes: suite.EmptyText,
+    });
+    assert.equal(updated.category, LoreCategory.Rule);
+    assert.equal(updated.secretNotes, suite.EmptyText);
+
+    await assert.rejects(
+      () => api.createGlossaryEntry(campaign.id, {
+        term: suite.TermRegency,
+        definition: suite.FillCharD.repeat(suite.TooLongDefLen),
+      }),
+      (err) => err.statusCode === suite.StatusBadRequest,
+    );
+    await assert.rejects(
+      () => api.createGlossaryEntry(campaign.id, {
+        term: suite.AliasRegency,
+        definition: suite.MultilineDef,
+        secretNotes: suite.FillCharS.repeat(suite.TooLongSecretLen),
+      }),
+      (err) => err.statusCode === suite.StatusBadRequest,
+    );
+    await assert.rejects(
+      () => api.createGlossaryEntry(campaign.id, {
+        term: suite.AliasRegency,
+        definition: suite.XssSnippet,
+      }),
+      (err) => err.statusCode === suite.StatusBadRequest,
+    );
+  });
+
+  it(Stage5HttpSuite.TestHooksCrudName, async () => {
+    const suite = Stage5HttpSuite;
+    let releaseTurn = null;
+    const turnGate = new Promise((resolve) => {
+      releaseTurn = resolve;
+    });
+    const { store, started, headers, api } = await startStage5Server([
+      /**
+       * @returns {Promise<Response>}
+       */
+      async () => {
+        await turnGate;
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: suite.DirectorHookStartXml } }] }),
+          { status: suite.StatusOk, headers: { [suite.HeaderContentType]: suite.JsonMime } },
+        );
+      },
+      { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText(suite.NarratorHookProse) },
+    ]);
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Solo,
+    });
+    const hooksUrl = `${started.url}${suite.CampaignsPrefix}${campaign.id}${suite.PathSlash}${suite.HooksSegment}`;
+
+    const noCsrfRes = await fetch(hooksUrl, {
+      method: suite.MethodPost,
+      headers: {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderContentType]: suite.JsonMime,
+      },
+      body: JSON.stringify({ text: suite.HookOneText }),
+    });
+    assert.equal(noCsrfRes.status, suite.StatusForbidden);
+
+    const badKeysRes = await fetch(hooksUrl, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify(suite.UnknownKeyPayload),
+    });
+    assert.equal(badKeysRes.status, suite.StatusBadRequest);
+
+    await assert.rejects(
+      () => api.createHook(campaign.id, { text: suite.FillCharH.repeat(suite.TooLongHookLen) }),
+      (err) => err.statusCode === suite.StatusBadRequest,
+    );
+    await assert.rejects(
+      () => api.createHook(campaign.id, { text: suite.XssSnippet }),
+      (err) => err.statusCode === suite.StatusBadRequest,
+    );
+
+    const h1 = await api.createHook(campaign.id, { text: suite.HookOneText });
+    const h2 = await api.createHook(campaign.id, { text: suite.FillCharH.repeat(suite.MaxHookLen) });
+    assert.equal(h1.code, suite.CodeH1);
+    assert.equal(h1.status, HookStatus.Unused);
+    assert.equal(h2.code, suite.CodeH2);
+
+    const deletedH1 = await api.deleteHook(campaign.id, h1.id);
+    assert.deepEqual(deletedH1, { deleted: true, id: h1.id });
+
+    const h3 = await api.createHook(campaign.id, { text: suite.HookThreeText });
+    assert.equal(h3.code, suite.CodeH3);
+
+    const activeHook = await api.updateHook(campaign.id, h3.id, {
+      text: suite.HookEditedText,
+      status: HookStatus.Active,
+    });
+    assert.equal(activeHook.status, HookStatus.Active);
+    assert.equal(activeHook.text, suite.HookEditedText);
+
+    const resolvedHook = await api.updateHook(campaign.id, h3.id, {
+      status: HookStatus.Resolved,
+      consequence: suite.HookConsequence,
+    });
+    assert.equal(resolvedHook.status, HookStatus.Resolved);
+    assert.equal(resolvedHook.consequence, suite.HookConsequence);
+
+    const resetHook = await api.updateHook(campaign.id, h3.id, {
+      status: HookStatus.Unused,
+    });
+    assert.equal(resetHook.status, HookStatus.Unused);
+    assert.equal(resetHook.consequence, suite.EmptyText);
+    assert.equal(resetHook.startedTurnSeq, null);
+    assert.equal(resetHook.resolvedTurnSeq, null);
+
+    await assert.rejects(
+      () => api.updateHook(campaign.id, h3.id, { status: suite.UnknownStatus }),
+      (err) => err.statusCode === suite.StatusBadRequest,
+    );
+    await assert.rejects(
+      () => api.updateHook(campaign.id, suite.MissingId, { status: HookStatus.Active }),
+      (err) => err.statusCode === suite.StatusNotFound,
+    );
+    await assert.rejects(
+      () => api.deleteHook(campaign.id, suite.MissingId),
+      (err) => err.statusCode === suite.StatusNotFound,
+    );
+
+    const inFlightTurn = api.runTurn(
+      campaign.id,
+      { text: suite.PlayerAction },
+      { onEvent: () => {} },
+    );
+
+    let sawConflict = false;
+    for (let attempt = suite.Zero; attempt < suite.MaxConflictAttempts; attempt += suite.One) {
+      try {
+        await api.createHook(campaign.id, { text: suite.HookTwoText });
+      } catch (err) {
+        if (err.statusCode === suite.StatusConflict) {
+          sawConflict = true;
+          break;
+        }
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, suite.PollDelayMs));
+    }
+    assert.equal(sawConflict, true);
+    await assert.rejects(
+      () => api.updateHook(campaign.id, h3.id, { status: HookStatus.Active }),
+      (err) => err.statusCode === suite.StatusConflict,
+    );
+    await assert.rejects(
+      () => api.deleteHook(campaign.id, h3.id),
+      (err) => err.statusCode === suite.StatusConflict,
+    );
+
+    releaseTurn();
+    await inFlightTurn;
+  });
+
+  it(Stage5HttpSuite.TestWizardName, async () => {
+    const suite = Stage5HttpSuite;
+    const { api } = await startStage5Server();
+
+    const created = await api.createCampaignFromWizard({
+      campaignType: CampaignType.Solo,
+      title: suite.WizardTitle,
+      premise: suite.WizardPremise,
+      encounterConfig: suite.DefaultEncounterConfig,
+      sceneState: {
+        location: suite.Location,
+        day: suite.DayOne,
+        sceneType: SceneType.Public,
+      },
+      glossary: [
+        {
+          term: suite.TermRegency,
+          category: LoreCategory.Faction,
+          aliases: [suite.AliasRegency],
+          definition: suite.MultilineDef,
+          secretNotes: suite.MultilineSecret,
+          alwaysActive: false,
+        },
+        {
+          term: suite.TermBrokenWard,
+          category: LoreCategory.Location,
+          aliases: [],
+          definition: suite.Location,
+          secretNotes: suite.EmptyText,
+          alwaysActive: true,
+        },
+      ],
+      hooks: [suite.HookOneText, suite.HookTwoText],
+      openingMessage: suite.OpeningProse,
+    });
+
+    assert.equal(created.glossaryCount, suite.Two);
+    assert.equal(created.hookCount, suite.Two);
+    assert.equal(created.openingTurnCount, suite.One);
+
+    const hooksPage = await api.listHooks(created.campaign.id);
+    assert.equal(hooksPage.items.length, suite.Two);
+    assert.equal(hooksPage.items[suite.Zero].code, suite.CodeH1);
+    assert.equal(hooksPage.items[suite.Zero].text, suite.HookOneText);
+    assert.equal(hooksPage.items[suite.Zero].status, HookStatus.Unused);
+    assert.equal(hooksPage.items[suite.One].code, suite.CodeH2);
+    assert.equal(hooksPage.items[suite.One].text, suite.HookTwoText);
+
+    const factionLore = await api.listGlossary(created.campaign.id, { category: LoreCategory.Faction });
+    assert.equal(factionLore.total, suite.One);
+    assert.equal(factionLore.items[suite.Zero].secretNotes, suite.MultilineSecret);
+  });
+
+  it(Stage5HttpSuite.TestSseAndRollbackName, async () => {
+    const suite = Stage5HttpSuite;
+    const { store, api } = await startStage5Server([
+      { text: suite.DirectorHookStartXml },
+      { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText(suite.NarratorHookProse) },
+    ]);
+
+    const created = await api.createCampaignFromWizard({
+      campaignType: CampaignType.Solo,
+      title: suite.CampaignTitle,
+      premise: suite.WizardPremise,
+      encounterConfig: suite.DefaultEncounterConfig,
+      sceneState: {
+        location: suite.Location,
+        day: suite.DayOne,
+        sceneType: SceneType.Public,
+      },
+      hooks: [suite.HookOneText],
+      openingMessage: suite.OpeningProse,
+    });
+
+    const streamEvents = [];
+    await api.runTurn(
+      created.campaign.id,
+      { text: suite.PlayerAction },
+      {
+        onEvent: (eventItem) => {
+          streamEvents.push(eventItem);
+        },
+      },
+    );
+
+    const committedEvent = streamEvents.find((eventItem) => eventItem.event === suite.EventCommitted);
+    const doneEvent = streamEvents.find((eventItem) => eventItem.event === suite.EventDone);
+    assert.notEqual(committedEvent, undefined);
+    assert.notEqual(doneEvent, undefined);
+    assert.equal(Array.isArray(committedEvent.data.hooks), true);
+    assert.equal(committedEvent.data.hooks.length, suite.One);
+    assert.equal(committedEvent.data.hooks[suite.Zero].code, suite.CodeH1);
+    assert.equal(committedEvent.data.hooks[suite.Zero].status, HookStatus.Active);
+    assert.deepEqual(doneEvent.data.hooks, committedEvent.data.hooks);
+
+    const deleted = await api.deleteLastTurnPair(created.campaign.id);
+    assert.equal(Array.isArray(deleted.restoredHooks), true);
+    assert.equal(deleted.restoredHooks.length, suite.One);
+    assert.equal(deleted.restoredHooks[suite.Zero].code, suite.CodeH1);
+    assert.equal(deleted.restoredHooks[suite.Zero].status, HookStatus.Unused);
+    assert.equal(store.listCampaignHooks(created.campaign.id)[suite.Zero].status, HookStatus.Unused);
   });
 });

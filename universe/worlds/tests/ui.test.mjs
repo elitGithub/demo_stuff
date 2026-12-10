@@ -29,7 +29,10 @@ import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
+import { HookStatus } from '../src/store/enums/HookStatus.mjs';
+import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
+import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
@@ -1288,6 +1291,9 @@ function createBrowserHarness({
       }
       if (/^GET \/api\/campaigns\/camp-[12]\/encounter-npcs$/.test(routeKey)) {
         return jsonResponse(200, buildPage([]));
+      }
+      if (/^GET \/api\/campaigns\/camp-[12]\/hooks$/.test(routeKey)) {
+        return jsonResponse(200, { items: [] });
       }
       if (HarnessDefaults.BrainStatusRoute.test(routeKey)) {
         return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.ZeroBrainStatus);
@@ -12230,7 +12236,7 @@ describe('Brain tab Round block', () => {
       Cast: 'cast',
       Memory: 'memory',
       Settings: 'settings',
-      Labels: Object.freeze(['Scene', 'Cast', 'Encounters', 'Glossary', 'Memory', 'Findings', 'Brain', 'Settings']),
+      Labels: Object.freeze(['Scene', 'Cast', 'Encounters', 'World Lore', 'Memory', 'Findings', 'Brain', 'Settings']),
     }),
     Selector: Object.freeze({
       Drawer: '#inspector-drawer',
@@ -17696,8 +17702,8 @@ const SoloUiSuite = Object.freeze({
     Settings: 'settings',
   }),
   ExpectedTabs: Object.freeze({
-    Solo: Object.freeze(['Scene', 'Encounters', 'Glossary', 'Cast', 'Settings']),
-    Ensemble: Object.freeze(['Scene', 'Cast', 'Encounters', 'Glossary', 'Memory', 'Findings', 'Brain', 'Settings']),
+    Solo: Object.freeze(['Scene', 'Encounters', 'World Lore', 'Cast', 'Settings']),
+    Ensemble: Object.freeze(['Scene', 'Cast', 'Encounters', 'World Lore', 'Memory', 'Findings', 'Brain', 'Settings']),
   }),
   Preset: Object.freeze({
     Hostile: 'Hostile',
@@ -17847,6 +17853,7 @@ const SoloUiSuite = Object.freeze({
     EnsembleOnly: /\/api\/campaigns\/[^/]+\/(?:memory|findings|brain)/,
     Glossary: /^\/api\/campaigns\/([^/]+)\/glossary$/,
     GlossaryEntry: /^\/api\/campaigns\/([^/]+)\/glossary\/([^/]+)$/,
+    Hooks: /^\/api\/campaigns\/([^/]+)\/hooks$/,
     EncounterNpcs: /^\/api\/campaigns\/([^/]+)\/encounter-npcs$/,
     EncounterNpcItem: /^\/api\/campaigns\/([^/]+)\/encounter-npcs\/([^/]+)$/,
     CampaignPatch: /^\/api\/campaigns\/([^/]+)$/,
@@ -18715,6 +18722,11 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
             glossaryEntries = glossaryEntries.filter((entry) => entry.id !== entryId);
             return { status: SoloUiSuite.Status.Ok, body: { deleted: true, id: entryId } };
           }
+        }
+
+        const hooksMatch = SoloUiSuite.RoutePattern.Hooks.exec(record.path);
+        if (hooksMatch !== null && record.method === SoloUiSuite.Method.Get) {
+          return { status: SoloUiSuite.Status.Ok, body: { items: [] } };
         }
 
         const npcsMatch = SoloUiSuite.RoutePattern.EncounterNpcs.exec(record.path);
@@ -19902,6 +19914,7 @@ const InspectorGeneratorUiSuite = Object.freeze({
     Characters: '/api/campaigns/camp-solo-gen-1/characters',
     Turns: '/api/campaigns/camp-solo-gen-1/turns',
     Glossary: '/api/campaigns/camp-solo-gen-1/glossary',
+    Hooks: '/api/campaigns/camp-solo-gen-1/hooks',
     EncounterNpcs: '/api/campaigns/camp-solo-gen-1/encounter-npcs',
     GeneratorGlossary: '/api/campaigns/camp-solo-gen-1/generator/glossary',
     GeneratorEncounterConfig: '/api/campaigns/camp-solo-gen-1/generator/encounter-config',
@@ -20191,6 +20204,9 @@ describe('In-Play Inspector Generators (GlossaryTab, EncountersTab, InspectorDra
             glossaryItems = [...glossaryItems, created];
             return { status: InspectorGeneratorUiSuite.Status.Created, body: created };
           }
+        }
+        if (record.method === InspectorGeneratorUiSuite.Method.Get && record.path === InspectorGeneratorUiSuite.Route.Hooks) {
+          return { status: InspectorGeneratorUiSuite.Status.Ok, body: { items: [] } };
         }
         if (record.path === InspectorGeneratorUiSuite.Route.EncounterNpcs) {
           if (record.method === InspectorGeneratorUiSuite.Method.Get) {
@@ -21253,6 +21269,9 @@ describe('CampaignBuilderModal 5-Step Wizard & WorldsApp Wiring', () => {
                 },
               ]),
             };
+          }
+          if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/hooks`) {
+            return { status: BuilderUiSuite.Status.Ok, body: { items: [] } };
           }
           if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/encounter-npcs`) {
             const wantActive = record.search.get(BuilderUiSuite.Fixture.ActiveParam) !== BuilderUiSuite.Fixture.InactiveQueryValue;
@@ -25312,6 +25331,7 @@ const PINNING_AND_RESET_APP_SUITE = Object.freeze({
     FindingsSuffix: 'findings',
     MemorySuffix: 'memory',
     BrainSuffix: 'brain',
+    HooksSuffix: 'hooks',
     EncounterNpcsSuffix: 'encounter-npcs',
   }),
   Sample: Object.freeze({
@@ -25423,6 +25443,9 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
       return null;
     }
     const suffix = request.path.slice(suite.Route.CampThreePrefix.length);
+    if (suffix === suite.Route.HooksSuffix) {
+      return { status: suite.StatusOk, body: { items: [] } };
+    }
     if (
       suffix === suite.Route.CharactersSuffix ||
       suffix === suite.Route.TurnsSuffix ||
@@ -29059,5 +29082,681 @@ describe(Stage4UiSuite.SuiteName, () => {
     await waitUntil(() => chatEl.textContent.includes(suite.Text.StandaloneRegenProse));
     assert.equal(chatEl.querySelectorAll(suite.Selector.OocPill).length, suite.Numbers.One);
     assert.deepEqual(harness.unexpected, []);
+  });
+});
+
+const Stage5UiSuite = Object.freeze({
+  SuiteName: 'Story Drive Stage 5 UI (World Lorebook category/multiline & Story Hooks in Inspector, CampaignModal, Builder)',
+  TestGlossaryAndHooksName: 'renders World Lore tab, filters by category, escapes XSS multiline content & secretNotes, and keeps Story Hooks visible while lore loads',
+  TestAppHooksLifecycleName: 'supports Inspector Story Hooks CRUD via ConfirmModal, SSE live hooks updates, and DELETE /turns/last restoredHooks',
+  TestCampaignModalHooksName: 'supports CampaignModal edit-mode Story Hooks CRUD, inline 409 lock error without closing, and InspectorDrawer sync',
+  TestBuilderStep1AndStep4Name: 'validates Step 1 hooks, submits hooks in wizard payload, upgrades Step 4 to World Lore, and migrates legacy drafts',
+  CampaignId: 'camp-stage5-1',
+  CampaignTitle: 'Echoes of Eldoria UI',
+  GlossaryIdOne: 'gloss-s5-1',
+  HookIdOne: 'hook-1',
+  HookIdTwo: 'hook-2',
+  CodePrefix: 'H',
+  CodeH1: 'H1',
+  CodeH2: 'H2',
+  EmptyText: '',
+  WorldLoreTabLabel: 'World Lore',
+  WorldLoreTabId: 'glossary',
+  SecretDisplayPrefix: 'Secret (Director & Narrator only): ',
+  TermRegency: 'The Calderon Regency',
+  TermBrokenWard: 'The Broken Ward',
+  MultilineDef: 'Expansionist council.\n\nAnnexed Aurelion.',
+  MultilineSecret: 'Retains Shadow Veil.\n\nCracking Covenant Seals.',
+  XssText: 'Unsafe <script>alert(1)</script>',
+  SafeEscapedBody: 'Rendered text with <script>alert(1)</script> marker.',
+  HookTextOne: 'A courier collapses outside The Broken Ward.',
+  HookTextTwo: 'Ironledger offers silver for unregistered wardstones.',
+  HookTextEdited: 'A bloodied courier warns of Shadow Veil trackers.',
+  HookConsequence: 'The Broken Ward barricaded the cellar.',
+  ConflictError: 'Something else is running for this campaign.',
+  DeleteHookLabel: 'Delete Hook',
+  DeleteLabel: 'Delete',
+  DeleteTurnLabel: 'Delete Turn',
+  SendLabel: 'Send',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  MethodDelete: 'DELETE',
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusConflict: 409,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  HookTooLongLen: 601,
+  FillCharH: 'h',
+  ScenarioTitle: 'Echoes of Eldoria Builder',
+  OpeningProse: 'Mist clings to the broken wardstone.',
+  PlayerAction: 'Frost checks the courier coat.',
+  TurnIdOne: 'turn-s5-1',
+  TurnIdTwo: 'turn-s5-2',
+  BeatIdOne: 'beat-s5-1',
+  NarratorSpeaker: 'Narrator',
+  TurnProse: 'The courier presses a black-wax scroll into your hand.',
+  ContentTypeHeader: 'content-type',
+  EventStream: 'text/event-stream',
+  SseCommittedPrefix: 'event: committed\ndata: ',
+  SseDonePrefix: 'event: done\ndata: ',
+  NewlinePair: '\n\n',
+  LegacyTerm: 'First Concord',
+  LegacyDef: 'Ancient magical era.',
+  Path: Object.freeze({
+    Campaigns: '/api/campaigns',
+    Characters: '/api/campaigns/camp-stage5-1/characters',
+    Turns: '/api/campaigns/camp-stage5-1/turns',
+    TurnsLast: '/api/campaigns/camp-stage5-1/turns/last',
+    Glossary: '/api/campaigns/camp-stage5-1/glossary',
+    Hooks: '/api/campaigns/camp-stage5-1/hooks',
+    HooksItemPrefix: '/api/campaigns/camp-stage5-1/hooks/',
+    EncounterNpcs: '/api/campaigns/camp-stage5-1/encounter-npcs',
+    Protocol: '/api/campaigns/camp-stage5-1/protocol',
+    ProtocolDefaults: '/api/protocol/defaults',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    ModalCard: '.modal-card',
+    Drawer: '#inspector-drawer',
+    TabButton: '.tab-btn',
+    Span: 'span',
+    Script: 'script',
+    Alert: '.inline-alert',
+    GlossaryTabBtn: '#drawer-tab-glossary',
+    CategoryFilter: '#glossary-category-filter',
+    GlossaryAddToggle: '#glossary-add-toggle',
+    GlossaryAddForm: '#glossary-add-form',
+    GlossaryAddTerm: '#glossary-add-term',
+    GlossaryAddCategory: '#glossary-add-category',
+    GlossaryAddDefinition: '#glossary-add-definition',
+    GlossaryAddSecret: '#glossary-add-secret-notes',
+    HookAddToggle: '#glossary-hook-add-toggle',
+    HookAddText: '#glossary-hook-add-text',
+    HookAddSave: '#glossary-hook-add-save',
+    HookEditPrefix: '#glossary-hook-edit-',
+    HookEditTextPrefix: '#glossary-hook-edit-text-',
+    HookEditStatusPrefix: '#glossary-hook-edit-status-',
+    HookEditConsequencePrefix: '#glossary-hook-edit-consequence-',
+    HookEditSavePrefix: '#glossary-hook-edit-save-',
+    HookResetPrefix: '#glossary-hook-reset-',
+    HookDeletePrefix: '#glossary-hook-delete-',
+    CampaignHookAddToggle: '#campaign-hook-add-toggle',
+    CampaignHookAddText: '#campaign-hook-add-text',
+    CampaignHookAddSave: '#campaign-hook-add-save',
+    CampaignHookEditPrefix: '#campaign-hook-edit-',
+    CampaignHookEditStatusPrefix: '#campaign-hook-edit-status-',
+    CampaignHookEditSavePrefix: '#campaign-hook-edit-save-',
+    CampaignHookResetPrefix: '#campaign-hook-reset-',
+    CampaignHookDeletePrefix: '#campaign-hook-delete-',
+    EditCampaignBtn: '#edit-campaign-btn',
+    ComposerBar: '#composer-bar',
+    ComposerText: '#composer-text-input',
+    ChatView: '#chat-view',
+    BuilderStep1Next: '#builder-step1-next-btn',
+    BuilderTitle: '#builder-scenario-title',
+    BuilderAddHook: '#builder-add-hook-btn',
+    BuilderHookInputZero: '#builder-hook-input-0',
+    BuilderStep2Skip: '#builder-step2-skip-btn',
+    BuilderStep3Skip: '#builder-cast-skip-btn',
+    BuilderStep4Next: '#builder-step4-next-btn',
+    BuilderAddGlossaryTerm: '#builder-glossary-add-term',
+    BuilderAddGlossaryCategory: '#builder-glossary-add-category',
+    BuilderAddGlossaryDefinition: '#builder-glossary-add-definition',
+    BuilderAddGlossarySecret: '#builder-glossary-add-secret',
+    BuilderAddGlossaryBtn: '#builder-glossary-add-btn',
+    BuilderGlossaryCategoryZero: '#builder-glossary-category-0',
+    BuilderGlossarySecretZero: '#builder-glossary-secret-0',
+    BuilderCreateBtn: '#builder-create-btn',
+    BuilderResumeBtn: '#builder-resume-draft-btn',
+    Option: 'option',
+    StyleAttr: 'style',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+});
+
+describe(Stage5UiSuite.SuiteName, () => {
+  /**
+   * @returns {object}
+   */
+  function buildStage5SoloCampaign() {
+    return {
+      id: Stage5UiSuite.CampaignId,
+      title: Stage5UiSuite.CampaignTitle,
+      premise: Stage5UiSuite.OpeningProse,
+      styleNotes: Stage5UiSuite.EmptyText,
+      campaignType: CampaignType.Solo,
+      encounterPublicOdds: Stage5UiSuite.Zero,
+      encounterPrivateOdds: Stage5UiSuite.Zero,
+      autoAdvanceClock: true,
+      playerCharacterId: null,
+      encounterConfig: {
+        forcedRelation: Stage5UiSuite.EmptyText,
+        groupSizeMin: Stage5UiSuite.One,
+        groupSizeMax: Stage5UiSuite.Two,
+        regionNotes: Stage5UiSuite.EmptyText,
+      },
+      sceneState: {
+        location: Stage5UiSuite.TermBrokenWard,
+        sceneNumber: Stage5UiSuite.One,
+        day: Stage5UiSuite.One,
+        timeLabel: TimeOfDay.Dusk,
+        sceneType: SceneType.Public,
+        presentIds: [],
+        remoteIds: [],
+      },
+    };
+  }
+
+  it(Stage5UiSuite.TestGlossaryAndHooksName, async () => {
+    const suite = Stage5UiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const loadCalls = [];
+    const createdPayloads = [];
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(SoloUiSuite.Id.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async () => {},
+        onLoadGlossary: async (params) => {
+          loadCalls.push(params);
+        },
+        onCreateGlossaryEntry: async (payload) => {
+          createdPayloads.push(payload);
+        },
+        onUpdateGlossaryEntry: async () => {},
+        onRequestDeleteGlossaryEntry: () => {},
+        onCreateHook: async () => null,
+        onUpdateHook: async () => null,
+        onRequestDeleteHook: () => {},
+      },
+    });
+
+    drawer.setCampaign(buildStage5SoloCampaign());
+    const tabLabels = drawerEl
+      .querySelectorAll(suite.Selector.TabButton)
+      .map((btn) => btn.querySelector(suite.Selector.Span).textContent);
+    assert.equal(tabLabels.includes(suite.WorldLoreTabLabel), true);
+
+    drawer.setTab(suite.WorldLoreTabId);
+    drawer.setGlossaryLoading(true);
+    drawer.setHooks([
+      {
+        id: suite.HookIdOne,
+        code: suite.CodeH1,
+        text: suite.HookTextOne,
+        status: HookStatus.Unused,
+        consequence: suite.EmptyText,
+      },
+    ]);
+    assert.equal(drawerEl.textContent.includes(suite.HookTextOne), true);
+    assert.equal(drawerEl.textContent.includes(suite.CodeH1), true);
+
+    drawer.setGlossaryPage({
+      items: [
+        {
+          id: suite.GlossaryIdOne,
+          term: suite.TermRegency,
+          category: LoreCategory.Faction,
+          aliases: [],
+          definition: suite.SafeEscapedBody,
+          secretNotes: suite.SafeEscapedBody,
+          alwaysActive: false,
+        },
+      ],
+      total: suite.One,
+      nextCursor: null,
+    });
+    assert.equal(drawerEl.querySelectorAll(suite.Selector.Script).length, suite.Zero);
+    assert.equal(drawerEl.textContent.includes(`${suite.SecretDisplayPrefix}${suite.SafeEscapedBody}`), true);
+    for (const node of drawerEl.querySelectorAll(suite.Selector.Span)) {
+      assert.equal(node.getAttribute(suite.Selector.StyleAttr), null);
+    }
+
+    const categoryFilter = drawerEl.querySelector(suite.Selector.CategoryFilter);
+    assert.notEqual(categoryFilter, null);
+    assert.equal(categoryFilter.querySelectorAll(suite.Selector.Option).length, LoreCategory.AllValues.length + suite.One);
+    categoryFilter.value = LoreCategory.Faction;
+    await categoryFilter.dispatchEvent(suite.Event.Change);
+    assert.equal(loadCalls[loadCalls.length - suite.One].category, LoreCategory.Faction);
+
+    await drawerEl.querySelector(suite.Selector.GlossaryAddToggle).dispatchEvent(suite.Event.Click);
+    drawerEl.querySelector(suite.Selector.GlossaryAddTerm).value = suite.TermBrokenWard;
+    await drawerEl.querySelector(suite.Selector.GlossaryAddTerm).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(suite.Selector.GlossaryAddCategory).value = LoreCategory.Location;
+    await drawerEl.querySelector(suite.Selector.GlossaryAddCategory).dispatchEvent(suite.Event.Change);
+    drawerEl.querySelector(suite.Selector.GlossaryAddDefinition).value = suite.XssText;
+    await drawerEl.querySelector(suite.Selector.GlossaryAddDefinition).dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.GlossaryAddForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(createdPayloads.length, suite.Zero);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.GlossaryAddForm).querySelector(suite.Selector.Alert), null);
+
+    drawerEl.querySelector(suite.Selector.GlossaryAddDefinition).value = suite.MultilineDef;
+    await drawerEl.querySelector(suite.Selector.GlossaryAddDefinition).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(suite.Selector.GlossaryAddSecret).value = suite.MultilineSecret;
+    await drawerEl.querySelector(suite.Selector.GlossaryAddSecret).dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.GlossaryAddForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(createdPayloads.length, suite.One);
+    assert.deepEqual(createdPayloads[suite.Zero], {
+      term: suite.TermBrokenWard,
+      category: LoreCategory.Location,
+      aliases: [],
+      definition: suite.MultilineDef,
+      secretNotes: suite.MultilineSecret,
+      alwaysActive: false,
+    });
+  });
+
+  it(Stage5UiSuite.TestAppHooksLifecycleName, async () => {
+    const suite = Stage5UiSuite;
+    const campaign = buildStage5SoloCampaign();
+    let hookCounter = suite.One;
+    let serverHooks = [
+      {
+        id: suite.HookIdOne,
+        campaignId: suite.CampaignId,
+        code: suite.CodeH1,
+        text: suite.HookTextOne,
+        status: HookStatus.Unused,
+        consequence: suite.EmptyText,
+      },
+    ];
+    let serverTurns = [];
+
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} record
+       * @returns {Promise<object | null>}
+       */
+      routeOverride: async (record) => {
+        if (record.method === suite.MethodGet && record.path === suite.Path.Campaigns) {
+          return { status: suite.StatusOk, body: buildPage([campaign]) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.Characters) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.Turns) {
+          return { status: suite.StatusOk, body: buildPage(serverTurns) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.EncounterNpcs) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.Glossary) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (record.path === suite.Path.Hooks) {
+          if (record.method === suite.MethodGet) {
+            return { status: suite.StatusOk, body: { items: [...serverHooks] } };
+          }
+          if (record.method === suite.MethodPost) {
+            hookCounter += suite.One;
+            const created = {
+              id: suite.HookIdTwo,
+              campaignId: suite.CampaignId,
+              code: `${suite.CodePrefix}${hookCounter}`,
+              text: record.body.text,
+              status: HookStatus.Unused,
+              consequence: suite.EmptyText,
+            };
+            serverHooks = [...serverHooks, created];
+            return { status: suite.StatusCreated, body: created };
+          }
+        }
+        if (record.path.startsWith(suite.Path.HooksItemPrefix)) {
+          const hookId = record.path.slice(suite.Path.HooksItemPrefix.length);
+          if (record.method === suite.MethodPatch) {
+            let updatedHook = null;
+            serverHooks = serverHooks.map((item) => {
+              if (item.id !== hookId) {
+                return item;
+              }
+              updatedHook = {
+                ...item,
+                ...record.body,
+                consequence: record.body.status === HookStatus.Unused && record.body.consequence === undefined
+                  ? suite.EmptyText
+                  : (record.body.consequence ?? item.consequence),
+              };
+              return updatedHook;
+            });
+            return { status: suite.StatusOk, body: updatedHook };
+          }
+          if (record.method === suite.MethodDelete) {
+            serverHooks = serverHooks.filter((item) => item.id !== hookId);
+            return { status: suite.StatusOk, body: { deleted: true, id: hookId } };
+          }
+        }
+        if (record.method === suite.MethodPost && record.path === suite.Path.Turns) {
+          const userTurn = {
+            id: suite.TurnIdOne,
+            seq: suite.One,
+            role: TurnRole.User,
+            speakerType: SpeakerType.Narrator,
+            speakerName: suite.NarratorSpeaker,
+            text: record.body.text,
+          };
+          const assistantTurn = {
+            id: suite.TurnIdTwo,
+            seq: suite.Two,
+            role: TurnRole.Assistant,
+            mode: TurnMode.Normal,
+            sceneNumber: suite.One,
+            rawText: suite.TurnProse,
+            beats: [
+              {
+                id: suite.BeatIdOne,
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: suite.NarratorSpeaker,
+                text: suite.TurnProse,
+              },
+            ],
+          };
+          serverTurns = [userTurn, assistantTurn];
+          serverHooks = serverHooks.map((item) => ({ ...item, status: HookStatus.Active }));
+          const encoder = new TextEncoder();
+          const committedPayload = JSON.stringify({
+            userTurn,
+            assistantTurn,
+            sceneState: campaign.sceneState,
+            encounterNpcs: [],
+            hooks: serverHooks,
+          });
+          const stream = new ReadableStream({
+            /**
+             * @param {ReadableStreamDefaultController<Uint8Array>} controller
+             * @returns {void}
+             */
+            start(controller) {
+              controller.enqueue(encoder.encode(`${suite.SseCommittedPrefix}${committedPayload}${suite.NewlinePair}`));
+              controller.enqueue(encoder.encode(`${suite.SseDonePrefix}${committedPayload}${suite.NewlinePair}`));
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: suite.StatusOk,
+            headers: { [suite.ContentTypeHeader]: suite.EventStream },
+          });
+        }
+        if (record.method === suite.MethodDelete && record.path === suite.Path.TurnsLast) {
+          serverHooks = serverHooks.map((item) => ({ ...item, status: HookStatus.Unused, consequence: suite.EmptyText }));
+          serverTurns = [];
+          return {
+            status: suite.StatusOk,
+            body: {
+              deletedUserTurnId: suite.TurnIdOne,
+              deletedAssistantTurnId: suite.TurnIdTwo,
+              deletedSeqs: [suite.One, suite.Two],
+              restoredSceneState: campaign.sceneState,
+              restoredEncounterNpcs: [],
+              restoredHooks: serverHooks,
+            },
+          };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+
+    await drawerEl.querySelector(suite.Selector.GlossaryTabBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(suite.HookTextOne));
+
+    await drawerEl.querySelector(suite.Selector.HookAddToggle).dispatchEvent(suite.Event.Click);
+    drawerEl.querySelector(suite.Selector.HookAddText).value = suite.HookTextTwo;
+    await drawerEl.querySelector(suite.Selector.HookAddText).dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.HookAddSave).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(suite.HookTextTwo));
+    assert.equal(drawerEl.textContent.includes(suite.CodeH2), true);
+
+    await drawerEl.querySelector(`${suite.Selector.HookEditPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
+    drawerEl.querySelector(`${suite.Selector.HookEditTextPrefix}${suite.HookIdOne}`).value = suite.HookTextEdited;
+    await drawerEl.querySelector(`${suite.Selector.HookEditTextPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(`${suite.Selector.HookEditStatusPrefix}${suite.HookIdOne}`).value = HookStatus.Resolved;
+    await drawerEl.querySelector(`${suite.Selector.HookEditStatusPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Change);
+    drawerEl.querySelector(`${suite.Selector.HookEditConsequencePrefix}${suite.HookIdOne}`).value = suite.HookConsequence;
+    await drawerEl.querySelector(`${suite.Selector.HookEditConsequencePrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(`${suite.Selector.HookEditSavePrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(suite.HookConsequence));
+
+    await drawerEl.querySelector(`${suite.Selector.HookResetPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => !drawerEl.textContent.includes(suite.HookConsequence));
+    assert.equal(drawerEl.querySelector(`${suite.Selector.HookResetPrefix}${suite.HookIdOne}`), null);
+
+    await drawerEl.querySelector(`${suite.Selector.HookDeletePrefix}${suite.HookIdTwo}`).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.ModalCard), null);
+    await findButton(modalRoot, suite.DeleteHookLabel).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => !drawerEl.textContent.includes(suite.HookTextTwo));
+
+    harness.shell.querySelector(suite.Selector.ComposerText).value = suite.PlayerAction;
+    await harness.shell.querySelector(suite.Selector.ComposerText).dispatchEvent(suite.Event.Input);
+    await findButton(harness.shell.querySelector(suite.Selector.ComposerBar), suite.SendLabel).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => drawerEl.querySelector(`${suite.Selector.HookResetPrefix}${suite.HookIdOne}`) !== null);
+
+    await findButton(harness.shell.querySelector(suite.Selector.ChatView), suite.DeleteLabel).dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot, suite.DeleteTurnLabel).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => drawerEl.querySelector(`${suite.Selector.HookResetPrefix}${suite.HookIdOne}`) === null);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(Stage5UiSuite.TestCampaignModalHooksName, async () => {
+    const suite = Stage5UiSuite;
+    const campaign = buildStage5SoloCampaign();
+    let rejectWithConflict = false;
+    let serverHooks = [
+      {
+        id: suite.HookIdOne,
+        campaignId: suite.CampaignId,
+        code: suite.CodeH1,
+        text: suite.HookTextOne,
+        status: HookStatus.Active,
+        consequence: suite.EmptyText,
+      },
+    ];
+
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} record
+       * @returns {Promise<object | null>}
+       */
+      routeOverride: async (record) => {
+        if (record.method === suite.MethodGet && record.path === suite.Path.Campaigns) {
+          return { status: suite.StatusOk, body: buildPage([campaign]) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.Characters) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.Turns) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.EncounterNpcs) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.Glossary) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.Protocol) {
+          return { status: suite.StatusOk, body: HarnessDefaults.Protocol };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Path.ProtocolDefaults) {
+          return { status: suite.StatusOk, body: HarnessDefaults.Protocol };
+        }
+        if (record.path === suite.Path.Hooks) {
+          if (record.method === suite.MethodGet) {
+            return { status: suite.StatusOk, body: { items: [...serverHooks] } };
+          }
+          if (record.method === suite.MethodPost) {
+            if (rejectWithConflict) {
+              return { status: suite.StatusConflict, body: { error: suite.ConflictError } };
+            }
+            const created = {
+              id: suite.HookIdTwo,
+              campaignId: suite.CampaignId,
+              code: suite.CodeH2,
+              text: record.body.text,
+              status: HookStatus.Unused,
+              consequence: suite.EmptyText,
+            };
+            serverHooks = [...serverHooks, created];
+            return { status: suite.StatusCreated, body: created };
+          }
+        }
+        if (record.path.startsWith(suite.Path.HooksItemPrefix)) {
+          const hookId = record.path.slice(suite.Path.HooksItemPrefix.length);
+          if (record.method === suite.MethodPatch) {
+            let updatedHook = null;
+            serverHooks = serverHooks.map((item) => {
+              if (item.id !== hookId) {
+                return item;
+              }
+              updatedHook = { ...item, ...record.body };
+              return updatedHook;
+            });
+            return { status: suite.StatusOk, body: updatedHook };
+          }
+          if (record.method === suite.MethodDelete) {
+            serverHooks = serverHooks.filter((item) => item.id !== hookId);
+            return { status: suite.StatusOk, body: { deleted: true, id: hookId } };
+          }
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    await drawerEl.querySelector(suite.Selector.GlossaryTabBtn).dispatchEvent(suite.Event.Click);
+
+    await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.textContent.includes(suite.HookTextOne));
+
+    rejectWithConflict = true;
+    await modalRoot.querySelector(suite.Selector.CampaignHookAddToggle).dispatchEvent(suite.Event.Click);
+    modalRoot.querySelector(suite.Selector.CampaignHookAddText).value = suite.HookTextTwo;
+    await modalRoot.querySelector(suite.Selector.CampaignHookAddText).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.CampaignHookAddSave).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.textContent.includes(suite.ConflictError));
+    assert.notEqual(modalRoot.querySelector(suite.Selector.ModalCard), null);
+
+    rejectWithConflict = false;
+    await modalRoot.querySelector(suite.Selector.CampaignHookAddSave).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.textContent.includes(suite.HookTextTwo));
+    assert.equal(drawerEl.textContent.includes(suite.HookTextTwo), true);
+
+    await modalRoot.querySelector(`${suite.Selector.CampaignHookEditPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
+    modalRoot.querySelector(`${suite.Selector.CampaignHookEditStatusPrefix}${suite.HookIdOne}`).value = HookStatus.Resolved;
+    await modalRoot.querySelector(`${suite.Selector.CampaignHookEditStatusPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(`${suite.Selector.CampaignHookEditSavePrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(`${suite.Selector.CampaignHookEditPrefix}${suite.HookIdOne}`) !== null);
+
+    await modalRoot.querySelector(`${suite.Selector.CampaignHookResetPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(`${suite.Selector.CampaignHookResetPrefix}${suite.HookIdOne}`) === null);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.HookResetPrefix}${suite.HookIdOne}`), null);
+
+    await modalRoot.querySelector(`${suite.Selector.CampaignHookDeletePrefix}${suite.HookIdTwo}`).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => !modalRoot.textContent.includes(suite.HookTextTwo));
+    assert.equal(drawerEl.textContent.includes(suite.HookTextTwo), false);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(Stage5UiSuite.TestBuilderStep1AndStep4Name, async () => {
+    const suite = Stage5UiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const { storage } = createMemoryStorage();
+    const { callbacks, calls } = createBuilderCallbacks();
+
+    const legacyDraft = {
+      step: BuilderUiSuite.Four,
+      highestStep: BuilderUiSuite.Four,
+      campaignType: CampaignType.Solo,
+      scenario: {
+        title: suite.ScenarioTitle,
+        premise: suite.OpeningProse,
+        styleNotes: suite.EmptyText,
+        hooks: [suite.HookTextOne],
+      },
+      glossary: [
+        {
+          term: suite.LegacyTerm,
+          aliases: [],
+          definition: suite.LegacyDef,
+          alwaysActive: false,
+        },
+      ],
+    };
+    storage.setItem(BuilderUiSuite.DraftStorageKey, JSON.stringify(legacyDraft));
+
+    const modal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage,
+      callbacks,
+    });
+    modal.open({ defaultCampaignType: CampaignType.Solo });
+    await modalRoot.querySelector(suite.Selector.BuilderResumeBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.textContent.includes(suite.WorldLoreTabLabel), true);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderGlossaryCategoryZero).value, LoreCategory.Default);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderGlossarySecretZero).value, suite.EmptyText);
+
+    modal.close();
+    storage.removeItem(BuilderUiSuite.DraftStorageKey);
+
+    modal.open({ defaultCampaignType: CampaignType.Solo });
+    modalRoot.querySelector(suite.Selector.BuilderTitle).value = suite.ScenarioTitle;
+    await modalRoot.querySelector(suite.Selector.BuilderTitle).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.BuilderAddHook).dispatchEvent(suite.Event.Click);
+
+    modalRoot.querySelector(suite.Selector.BuilderHookInputZero).value = suite.FillCharH.repeat(suite.HookTooLongLen);
+    await modalRoot.querySelector(suite.Selector.BuilderHookInputZero).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.BuilderStep1Next).dispatchEvent(suite.Event.Click);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.BuilderHookInputZero), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.Alert), null);
+
+    modalRoot.querySelector(suite.Selector.BuilderHookInputZero).value = suite.HookTextOne;
+    await modalRoot.querySelector(suite.Selector.BuilderHookInputZero).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.BuilderStep1Next).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(suite.Selector.BuilderStep2Skip).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(suite.Selector.BuilderStep3Skip).dispatchEvent(suite.Event.Click);
+
+    assert.equal(modalRoot.textContent.includes(suite.WorldLoreTabLabel), true);
+    modalRoot.querySelector(suite.Selector.BuilderAddGlossaryTerm).value = suite.TermRegency;
+    await modalRoot.querySelector(suite.Selector.BuilderAddGlossaryTerm).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(suite.Selector.BuilderAddGlossaryCategory).value = LoreCategory.Faction;
+    await modalRoot.querySelector(suite.Selector.BuilderAddGlossaryCategory).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.BuilderAddGlossaryDefinition).value = suite.MultilineDef;
+    await modalRoot.querySelector(suite.Selector.BuilderAddGlossaryDefinition).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(suite.Selector.BuilderAddGlossarySecret).value = suite.MultilineSecret;
+    await modalRoot.querySelector(suite.Selector.BuilderAddGlossarySecret).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.BuilderAddGlossaryBtn).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(suite.Selector.BuilderStep4Next).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(suite.Selector.BuilderCreateBtn).dispatchEvent(suite.Event.Click);
+
+    assert.equal(calls.createCampaignFromWizard.length, suite.One);
+    const submitted = calls.createCampaignFromWizard[suite.Zero];
+    assert.deepEqual(submitted.hooks, [suite.HookTextOne]);
+    assert.equal(submitted.glossary.length, suite.One);
+    assert.equal(submitted.glossary[suite.Zero].category, LoreCategory.Faction);
+    assert.equal(submitted.glossary[suite.Zero].definition, suite.MultilineDef);
+    assert.equal(submitted.glossary[suite.Zero].secretNotes, suite.MultilineSecret);
   });
 });

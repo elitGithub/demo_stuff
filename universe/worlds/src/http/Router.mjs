@@ -21,6 +21,7 @@ import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
+import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { RateLimiter } from './RateLimiter.mjs';
@@ -114,6 +115,7 @@ export class Router {
       Campaigns: 'campaigns',
       FromWizard: 'from-wizard',
       Glossary: 'glossary',
+      Hooks: 'hooks',
       EncounterNpcs: 'encounter-npcs',
     }),
     Method: Object.freeze({
@@ -124,6 +126,7 @@ export class Router {
     }),
     Param: Object.freeze({
       Query: 'q',
+      Category: 'category',
       Active: 'active',
     }),
     Field: Object.freeze({
@@ -137,6 +140,7 @@ export class Router {
       WizardCast: 'wizardCast',
       WizardLorebookEntry: 'wizardLorebookEntry',
       GlossaryEntry: 'glossaryEntry',
+      Hook: 'hook',
       EncounterNpc: 'encounterNpc',
     }),
     Zero: 0,
@@ -2524,10 +2528,17 @@ export class Router {
                 Router.#Solo.Messages.queryTooLong(SqliteStore.Settings.MaxGlossaryQueryLength),
               );
             }
+            const rawCategory = searchParams.get(Router.#Solo.Param.Category);
+            const trimmedCategory = typeof rawCategory === 'string' ? rawCategory.trim() : '';
+            let category = null;
+            if (trimmedCategory.length > Router.#Solo.Zero) {
+              LoreCategory.label(trimmedCategory);
+              category = trimmedCategory;
+            }
             this.#sendJson(
               response,
               Router.#Solo.Status.Ok,
-              this.#store.listGlossaryEntries(campaignId, { query: rawQuery, limit, after }),
+              this.#store.listGlossaryEntries(campaignId, { query: rawQuery, category, limit, after }),
             );
             return;
           }
@@ -2578,6 +2589,72 @@ export class Router {
               throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
             }
             this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: entryId });
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (segments.length === 4 && segments[3] === Router.#Solo.Segment.Hooks) {
+          if (method === Router.#Solo.Method.Get) {
+            this.#requireCampaign(campaignId);
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Ok,
+              { items: this.#store.listCampaignHooks(campaignId) },
+            );
+            return;
+          }
+          if (method === Router.#Solo.Method.Post) {
+            this.#requireCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(
+              body,
+              SqliteStore.Settings.HookCreateKeys,
+              Router.#Solo.Label.Hook,
+            );
+            this.#requireIdleCampaign(campaignId);
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Created,
+              this.#store.createCampaignHook(campaignId, body),
+            );
+            return;
+          }
+          this.#sendMethodNotAllowed(response);
+          return;
+        }
+
+        if (
+          segments.length === 5 &&
+          segments[3] === Router.#Solo.Segment.Hooks &&
+          segments[4].length > Router.#Solo.Zero
+        ) {
+          const hookId = segments[4];
+          if (method === Router.#Solo.Method.Patch) {
+            this.#requireCampaign(campaignId);
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(
+              body,
+              SqliteStore.Settings.HookUpdateKeys,
+              Router.#Solo.Label.Hook,
+            );
+            this.#requireIdleCampaign(campaignId);
+            this.#sendJson(
+              response,
+              Router.#Solo.Status.Ok,
+              this.#requireFound(this.#store.updateCampaignHook(campaignId, hookId, body)),
+            );
+            return;
+          }
+          if (method === Router.#Solo.Method.Delete) {
+            this.#requireCampaign(campaignId);
+            this.#requireIdleCampaign(campaignId);
+            const deleted = this.#store.deleteCampaignHook(campaignId, hookId);
+            if (!deleted) {
+              throw this.#createHttpError(Router.#Solo.Status.NotFound, Router.#Entry.NotFound);
+            }
+            this.#sendJson(response, Router.#Solo.Status.Ok, { deleted: true, id: hookId });
             return;
           }
           this.#sendMethodNotAllowed(response);
@@ -3409,6 +3486,7 @@ export class Router {
           memoryUpdated,
           bookkeepingPending: Boolean(result?.bookkeepingPending),
           ...(result.encounterNpcs !== undefined ? { encounterNpcs: result.encounterNpcs } : {}),
+          ...(result.hooks !== undefined ? { hooks: result.hooks } : {}),
         });
       }
     } catch (turnError) {

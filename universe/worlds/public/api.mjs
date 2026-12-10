@@ -35,8 +35,13 @@ export class WorldsApi {
     Segment: 'glossary',
     DefaultLimit: 25,
     QueryParam: 'q',
+    CategoryParam: 'category',
     LimitParam: 'limit',
     AfterParam: 'after',
+  });
+
+  static Hooks = Object.freeze({
+    Segment: 'hooks',
   });
 
   static Protocol = Object.freeze({
@@ -413,7 +418,7 @@ export class WorldsApi {
   /**
    * @param {Record<string, unknown>} payload
    * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{campaign: object, characters: Array<object>, glossaryCount: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean}>}
+   * @returns {Promise<{campaign: object, characters: Array<object>, glossaryCount: number, hookCount?: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean}>}
    * @throws {Error}
    */
   async createCampaignFromWizard(payload, { signal = null } = {}) {
@@ -957,7 +962,7 @@ export class WorldsApi {
   /**
    * @param {string} campaignId
    * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{deletedUserTurnId: string, deletedAssistantTurnId: string, deletedSeqs: [number, number], restoredSceneState: object, restoredEncounterNpcs?: Array<object> | null}>}
+   * @returns {Promise<{deletedUserTurnId: string, deletedAssistantTurnId: string, deletedSeqs: [number, number], restoredSceneState: object, restoredEncounterNpcs?: Array<object> | null, restoredHooks?: Array<object> | null}>}
    * @throws {Error}
    */
   async deleteLastTurnPair(campaignId, { signal = null } = {}) {
@@ -1099,19 +1104,22 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{query?: string, limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @param {{query?: string, category?: string | null, limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
    * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
    * @throws {Error}
    */
   async listGlossary(
     campaignId,
-    { query = '', limit = WorldsApi.Glossary.DefaultLimit, after = null, signal = null } = {},
+    { query = '', category = null, limit = WorldsApi.Glossary.DefaultLimit, after = null, signal = null } = {},
   ) {
     const params = new URLSearchParams({
       [WorldsApi.Glossary.LimitParam]: String(limit),
     });
     if (typeof query === 'string' && query.trim().length > 0) {
       params.set(WorldsApi.Glossary.QueryParam, query.trim());
+    }
+    if (typeof category === 'string' && category.trim().length > 0) {
+      params.set(WorldsApi.Glossary.CategoryParam, category.trim());
     }
     if (typeof after === 'string' && after.length > 0) {
       params.set(WorldsApi.Glossary.AfterParam, after);
@@ -1125,7 +1133,7 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{term: string, aliases?: Array<string>, definition: string, alwaysActive?: boolean}} payload
+   * @param {{term: string, category?: string, aliases?: Array<string>, definition: string, secretNotes?: string, alwaysActive?: boolean}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}
@@ -1174,6 +1182,74 @@ export class WorldsApi {
    */
   #glossaryPath(campaignId) {
     return `/api/campaigns/${encodeURIComponent(campaignId)}/${WorldsApi.Glossary.Segment}`;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{items: Array<object>}>}
+   * @throws {Error}
+   */
+  async listHooks(campaignId, { signal = null } = {}) {
+    return await this.#requestJson(
+      'GET',
+      this.#hooksPath(campaignId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{text: string, status?: string, consequence?: string}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async createHook(campaignId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      'POST',
+      this.#hooksPath(campaignId),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} hookId
+   * @param {{text?: string, status?: string, consequence?: string}} patch
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<object>}
+   * @throws {Error}
+   */
+  async updateHook(campaignId, hookId, patch, { signal = null } = {}) {
+    return await this.#requestJson(
+      'PATCH',
+      `${this.#hooksPath(campaignId)}/${encodeURIComponent(hookId)}`,
+      { body: patch, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} hookId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{deleted: boolean, id: string}>}
+   * @throws {Error}
+   */
+  async deleteHook(campaignId, hookId, { signal = null } = {}) {
+    return await this.#requestJson(
+      'DELETE',
+      `${this.#hooksPath(campaignId)}/${encodeURIComponent(hookId)}`,
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {string}
+   */
+  #hooksPath(campaignId) {
+    return `/api/campaigns/${encodeURIComponent(campaignId)}/${WorldsApi.Hooks.Segment}`;
   }
 
   /**

@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-10 (Story Drive Stage 4 complete)
+Last updated: 2026-12-10 (Story Drive Stage 5 & World Lorebook complete)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -32,19 +32,12 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | Story Drive Stage 3 (`BusyLevel`, `SceneSetting`, `Daylight`, `TurnDuration`, 16-cell `EncounterConfig` table, 24h accumulating `Clock`, `PlayerSceneHeader` parser, `SceneGate`, authoritative manual Scene saves on Regenerate, `autoAdvanceClock`, Scene facts/busy/setting & 16-cell table UI) | `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md`, `docs/superpowers/plans/2026-12-09-story-drive-stage-3.md` | Done (Tasks 1–3) | `e1fe64b`, `476d8c9` + Task 3 |
 | Epistemic Boundary & Private Player Thoughts (`((...))`) | `docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md`, `docs/superpowers/plans/2026-12-09-mind-reading-boundary.md` | Done (Tasks 1–2) | `c42696e` + Task 2 |
 | Playtest Hygiene, Model Defaults & Async Post-Turn Bookkeeping (`RP #18` partial, `RP #21`, Scribe subject-label guard, Ensemble quiet-room walk-ons, Zeta Turn-1 presence) | `docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`, `docs/superpowers/plans/2026-12-09-playtest-hygiene-async-bookkeeping.md` | Done (Tasks 1–3) | `eec6cc1`, `9b9970c` |
-| Story Drive Stage 4 (`RP #7`: NPC personality `manner`/`wants`/`limit` + Part H gate, persistent Ensemble `encounter_npcs`, schema v8 `activeWalkOns` migration, observable-only `CharacterBrain` `<active_encounters>`, standalone empty forced `Encounter` turns, scene-aware encounter stance, Ensemble `Encounters` tab & CRUD/generator parity) | `docs/superpowers/specs/2026-12-10-story-drive-stage-4-design.md`, `docs/superpowers/plans/2026-12-10-story-drive-stage-4.md` | Done (Tasks 1–3) | `f8fa6e8`, `65f5645` + Task 3 |
+| Story Drive Stage 4 (`RP #7`: NPC personality `manner`/`wants`/`limit` + Part H gate, persistent Ensemble `encounter_npcs`, schema v8 `activeWalkOns` migration, observable-only `CharacterBrain` `<active_encounters>`, standalone empty forced `Encounter` turns, scene-aware encounter stance, Ensemble `Encounters` tab & CRUD/generator parity) | `docs/superpowers/specs/2026-12-10-story-drive-stage-4-design.md`, `docs/superpowers/plans/2026-12-10-story-drive-stage-4.md` | Done (Tasks 1–3) | `f8fa6e8`, `65f5645`, `43db3ba` |
+| Story Drive Stage 5 (Living Campaign Hooks) & World Lorebook (`LoreCategory` + `4,000`-char multiline content + `2,000`-char Director/Narrator-only `secretNotes` in `glossary_entries`, structured `GlossaryMatcher` + categorized Director index, `HookStatus` 3-state `campaign_hooks` with `H1`/`H2` codes, consequences, `hooks_before_json` rollback, haystack handoff, generator cast/placeholder fixes, Wizard/Zeta importer wiring, `/hooks` & `/glossary?category=` API, **World Lore** + **Story Hooks** UI) | `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md`, `docs/superpowers/plans/2026-12-10-stage-5-hooks-world-lorebook.md` | Done (Tasks 1–3) | `478ed56` + Task 3 |
 
 ---
 
 ## Upcoming Major Tasks
-
-### Story Drive — Stage 5 (Hooks) & World Lorebook
-
-- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (Part E), `docs/FIRST-WORLD-LOREBOOK.md`, `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md` (approved 2026-12-10), `docs/superpowers/plans/2026-12-10-stage-5-hooks-world-lorebook.md` (approved 2026-12-10 — Tasks 1–2 complete)
-- **Status:** Stages 1–4 done (`f04f685`, `0b15a54`, `e1fe64b`, `476d8c9`, `c42696e`, `f8fa6e8`, `65f5645` + Stage 4 Task 3). Combined spec approved and implementation plan drafted 2026-12-10 (F1–F4 rulings: typed `glossary_entries` with `category` + `4,000`-char multiline content + `2,000`-char Director/Narrator-only `secretNotes`; 1-pass structured `GlossaryMatcher` + categorized Director index; 3-state `campaign_hooks` `Unused`/`Active`/`Resolved` with `H1`/`H2` codes, consequences, `hooks_before_json` rollback, and manual reset; UI labeled **World Lore** + generator bug fixes + Wizard/Zeta importer wiring).
-- **Goal:** Push the story forward from saved, editable Director-only campaign hooks integrated with typed multi-paragraph World Lorebook pages (using `docs/FIRST-WORLD-LOREBOOK.md` as concrete canon baseline).
-
----
 
 ### Unified Speaker Cards Across Solo & Ensemble (Avatar-Ready)
 
@@ -59,15 +52,6 @@ Living index of completed foundations and upcoming major initiatives discussed f
 - **Reference:** Story Drive Stage 4 (`encounter_npcs`), `CharacterCard`
 - **Status:** Queued, unblocked now that **Story Drive Stage 4** is complete (ruled 2026-12-07). *Major Task #3 part 1 (Zeta Plot Importer CLI) shipped (`0b15a54`); part 2 (AI-Assisted Plot Builder Wizard) closed as delivered by the 5-step Campaign Builder Wizard (`8d7577e`).*
 - **Goal:** Promote recurring `encounter_npcs` records into full cast `CharacterCard` members with AI-drafted cards seeded from the NPC record and turns where they appeared.
-
----
-
-### World Lorebook (Merges Organizations/Factions Pages & Keyword Lorebooks)
-
-- **Reference:** Per-campaign Glossary (Major Task #0), `CampaignBuilderModal.mjs` step 4
-- **Status:** Ruled 2026-12-07 (merged *Organizations and Factions Pages* + *Major Task #2 part 2 Keyword World Info*; not brainstormed/specified yet).
-- **Goal:** Upgrade the existing `Always` / `On mention` Glossary into a unified World Lorebook with typed entry categories (Organization/Faction, Location, Lore, etc.) and richer structured/multi-paragraph pages (e.g. Adventurer's Guild), while keeping keyword-triggered injection under `RequestBudget`.
-- **Known generator bugs to fix when built (seen 2026-12-05):** Generate Glossary produced an entry for the player character (who already has a card) and wrote literal `"None"` into Aliases.
 
 ---
 

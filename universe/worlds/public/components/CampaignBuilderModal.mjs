@@ -2,6 +2,7 @@ import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ConfirmModal } from './ConfirmModal.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { GlossaryTab } from './GlossaryTab.mjs';
 import { TimeOfDayOptions } from './TimeOfDayOptions.mjs';
 
 export class CampaignBuilderModal {
@@ -257,6 +258,8 @@ export class CampaignBuilderModal {
     HooksCount: 4,
     MinHooks: 1,
     MaxHooks: 10,
+    MaxHooksPerCampaign: 50,
+    MaxHookTextLength: GlossaryTab.Limits.MaxHookTextLength,
     GlossaryCount: 5,
     MinGlossary: 1,
     MaxGlossary: 15,
@@ -280,7 +283,8 @@ export class CampaignBuilderModal {
     MaxRegionNotesLength: 1000,
     MaxGlossaryTermLength: 120,
     MaxGlossaryAliases: 20,
-    MaxGlossaryDefinitionLength: 1000,
+    MaxGlossaryDefinitionLength: GlossaryTab.Limits.MaxDefinitionLength,
+    MaxGlossarySecretNotesLength: GlossaryTab.Limits.MaxSecretNotesLength,
     MaxSlugLength: 48,
     MaxNameLength: 60,
     MaxLorebookTextLength: 500,
@@ -478,15 +482,19 @@ export class CampaignBuilderModal {
     GlossaryCountInput: 'builder-glossary-count',
     GenerateGlossaryBtn: 'builder-generate-glossary-btn',
     GlossaryAddTermInput: 'builder-glossary-add-term',
+    GlossaryAddCategorySelect: 'builder-glossary-add-category',
     GlossaryAddAliasesInput: 'builder-glossary-add-aliases',
     GlossaryAddDefinitionInput: 'builder-glossary-add-definition',
+    GlossaryAddSecretInput: 'builder-glossary-add-secret',
     GlossaryAddAlwaysCheckbox: 'builder-glossary-add-always',
     GlossaryAddBtn: 'builder-glossary-add-btn',
     GlossaryList: 'builder-glossary-list',
     GlossaryCardPrefix: 'builder-glossary-card-',
     GlossaryTermPrefix: 'builder-glossary-term-',
+    GlossaryCategoryPrefix: 'builder-glossary-category-',
     GlossaryAliasesPrefix: 'builder-glossary-aliases-',
     GlossaryDefinitionPrefix: 'builder-glossary-definition-',
+    GlossarySecretPrefix: 'builder-glossary-secret-',
     GlossaryAlwaysPrefix: 'builder-glossary-always-',
     GlossaryItemGuidancePrefix: 'builder-glossary-item-guidance-',
     GlossaryRegenPrefix: 'builder-glossary-regen-',
@@ -691,20 +699,23 @@ export class CampaignBuilderModal {
     RegionNotesPlaceholder: 'Regional encounter notes and customs',
     RowLabelPlaceholder: 'Label',
     RowWeightPlaceholder: 'Weight',
-    GlossarySectionTitle: 'World Glossary',
+    GlossarySectionTitle: 'World Lore',
     GuidanceLabel: 'Guidance (optional)',
     GuidancePlaceholder: 'Factions, rules, locations, or concepts to generate',
     CountLabel: 'Count',
-    GenerateGlossary: 'Generate Glossary',
+    GenerateGlossary: 'Generate World Lore',
     AddGlossaryTitle: 'Add Entry',
     TermLabel: 'Term',
     TermPlaceholder: 'Canonical term',
-    DefinitionLabel: 'Definition',
-    DefinitionPlaceholder: 'Canonical definition or rule',
+    CategoryLabel: 'Category',
+    DefinitionLabel: 'Content',
+    DefinitionPlaceholder: 'Canonical meaning, history, or lore rule (multi-paragraph supported)',
+    SecretNotesLabel: 'Secret Notes (optional — Director & Narrator only)',
+    SecretNotesPlaceholder: 'Optional GM/Narrator-only hidden facts (never shown to characters)',
     AlwaysIncludeLabel: 'Always include',
     AddEntry: 'Add Entry',
     EntryGuidancePlaceholder: 'Optional guidance to regenerate this entry',
-    EmptyGlossary: 'No glossary entries yet.',
+    EmptyGlossary: 'No world lore entries yet.',
     OpeningStepTitle: 'Step 5: Opening Scene',
     LocationLabel: 'Location',
     LocationPlaceholder: 'Opening location',
@@ -743,7 +754,7 @@ export class CampaignBuilderModal {
     SummaryMainCast: 'Main Cast',
     SummaryZeroCast: '0 cast',
     SummaryWorld: 'World & Encounters',
-    SummaryGlossaryPrefix: 'Glossary: ',
+    SummaryGlossaryPrefix: 'World Lore: ',
     SummaryForcedPrefix: ' | Forced: ',
     SummaryNone: 'none',
     SummaryOpening: 'Opening Scene',
@@ -764,6 +775,9 @@ export class CampaignBuilderModal {
     Callbacks: 'callbacks must include all required generator and wizard functions.',
     PlotIdeaRequired: 'Plot idea is required to generate a scenario.',
     HooksCountInvalid: `Hooks count must be an integer between ${CampaignBuilderModal.#Defaults.MinHooks} and ${CampaignBuilderModal.#Defaults.MaxHooks}.`,
+    HookTextTooLong: `Story hooks must be at most ${CampaignBuilderModal.#Defaults.MaxHookTextLength} characters.`,
+    HookTextForbidden: 'Story hooks must not contain <, >, or unsupported control characters.',
+    TooManyHooks: `At most ${CampaignBuilderModal.#Defaults.MaxHooksPerCampaign} story hooks are allowed.`,
     TitleRequired: 'Title is required.',
     ProseSampleLength: `Prose sample must be at most ${CampaignBuilderModal.#Defaults.MaxProseSampleLength} characters.`,
     ProseSampleChars: 'Prose sample must not contain NUL or control characters.',
@@ -787,8 +801,9 @@ export class CampaignBuilderModal {
     GlossaryTermDuplicate: 'Glossary term already exists.',
     GlossaryAliasInvalid: 'Glossary aliases must be <= 120 characters without <, >, or control characters.',
     GlossaryTooManyAliases: `At most ${CampaignBuilderModal.#Defaults.MaxGlossaryAliases} aliases are allowed.`,
-    GlossaryDefRequired: 'Glossary definition is required.',
-    GlossaryDefInvalid: `Glossary definition must be <= ${CampaignBuilderModal.#Defaults.MaxGlossaryDefinitionLength} characters without <, >, or control characters.`,
+    GlossaryDefRequired: 'World lore content is required.',
+    GlossaryDefInvalid: `World lore content must be <= ${CampaignBuilderModal.#Defaults.MaxGlossaryDefinitionLength} characters without <, >, or unsupported control characters.`,
+    GlossarySecretInvalid: `Secret notes must be <= ${CampaignBuilderModal.#Defaults.MaxGlossarySecretNotesLength} characters without <, >, or unsupported control characters.`,
     GroupMinInvalid: `Group size min must be an integer from ${CampaignBuilderModal.#Defaults.MinGroupSize} to ${CampaignBuilderModal.#Defaults.MaxGroupSize}.`,
     GroupMaxInvalid: `Group size max must be an integer from group size min to ${CampaignBuilderModal.#Defaults.MaxGroupSize}.`,
     EncounterTableInvalid: `Encounter odds table cells must be integers from ${CampaignBuilderModal.#Defaults.MinTableOdds} to ${CampaignBuilderModal.#Defaults.MaxTableOdds}.`,
@@ -1010,8 +1025,10 @@ export class CampaignBuilderModal {
       glossaryCount: String(CampaignBuilderModal.#Defaults.GlossaryCount),
       glossaryAddDraft: {
         term: CampaignBuilderModal.#Empty,
+        category: GlossaryTab.DefaultLoreCategory,
         aliasesText: CampaignBuilderModal.#Empty,
         definition: CampaignBuilderModal.#Empty,
+        secretNotes: CampaignBuilderModal.#Empty,
         alwaysActive: false,
       },
       glossaryItemGuidance: [],
@@ -1619,9 +1636,9 @@ export class CampaignBuilderModal {
   }
 
   /**
-   * @param {{term: string, aliasesText: string, definition: string, alwaysActive: boolean}} rawEntry
+   * @param {{term: string, category?: string, aliasesText: string, definition: string, secretNotes?: string, alwaysActive: boolean}} rawEntry
    * @param {Set<string>} existingTerms
-   * @returns {{ok: boolean, error: string, entry?: {term: string, aliases: Array<string>, definition: string, alwaysActive: boolean}}}
+   * @returns {{ok: boolean, error: string, entry?: {term: string, category: string, aliases: Array<string>, definition: string, secretNotes: string, alwaysActive: boolean}}}
    */
   static #validateGlossaryEntry(rawEntry, existingTerms) {
     const cleanTerm = rawEntry.term.trim();
@@ -1658,15 +1675,25 @@ export class CampaignBuilderModal {
     if (aliases.length > CampaignBuilderModal.#Defaults.MaxGlossaryAliases) {
       return { ok: false, error: CampaignBuilderModal.#Errors.GlossaryTooManyAliases };
     }
-    const cleanDef = rawEntry.definition.trim();
-    if (cleanDef.length === 0) {
-      return { ok: false, error: CampaignBuilderModal.#Errors.GlossaryDefRequired };
+    const defCheck = GlossaryTab.validateMultilineText(rawEntry.definition, {
+      required: true,
+      maxLength: CampaignBuilderModal.#Defaults.MaxGlossaryDefinitionLength,
+      requiredError: CampaignBuilderModal.#Errors.GlossaryDefRequired,
+      tooLongError: CampaignBuilderModal.#Errors.GlossaryDefInvalid,
+      forbiddenError: CampaignBuilderModal.#Errors.GlossaryDefInvalid,
+    });
+    if (defCheck.error !== null) {
+      return { ok: false, error: defCheck.error };
     }
-    if (
-      Array.from(cleanDef).length > CampaignBuilderModal.#Defaults.MaxGlossaryDefinitionLength ||
-      CampaignBuilderModal.#Patterns.ForbiddenText.test(cleanDef)
-    ) {
-      return { ok: false, error: CampaignBuilderModal.#Errors.GlossaryDefInvalid };
+    const secretCheck = GlossaryTab.validateMultilineText(rawEntry.secretNotes, {
+      required: false,
+      maxLength: CampaignBuilderModal.#Defaults.MaxGlossarySecretNotesLength,
+      requiredError: CampaignBuilderModal.#Empty,
+      tooLongError: CampaignBuilderModal.#Errors.GlossarySecretInvalid,
+      forbiddenError: CampaignBuilderModal.#Errors.GlossarySecretInvalid,
+    });
+    if (secretCheck.error !== null) {
+      return { ok: false, error: secretCheck.error };
     }
     existingTerms.add(foldedTerm);
     return {
@@ -1674,15 +1701,52 @@ export class CampaignBuilderModal {
       error: CampaignBuilderModal.#Empty,
       entry: {
         term: cleanTerm,
+        category: GlossaryTab.normalizeCategory(rawEntry.category),
         aliases,
-        definition: cleanDef,
+        definition: defCheck.value,
+        secretNotes: secretCheck.value,
         alwaysActive: Boolean(rawEntry.alwaysActive),
       },
     };
   }
 
   /**
-   * @returns {{ok: boolean, error: string, entries?: Array<{term: string, aliases: Array<string>, definition: string, alwaysActive: boolean}>, invalidIndex?: number}}
+   * @returns {{ok: boolean, error: string, hooks?: Array<string>, invalidIndex?: number}}
+   */
+  #validateScenarioHooks() {
+    const normalized = [];
+    const seen = new Set();
+    for (let hookIndex = 0; hookIndex < this.#state.scenario.hooks.length; hookIndex += 1) {
+      const hookCheck = GlossaryTab.validateMultilineText(this.#state.scenario.hooks[hookIndex], {
+        required: false,
+        maxLength: CampaignBuilderModal.#Defaults.MaxHookTextLength,
+        requiredError: CampaignBuilderModal.#Empty,
+        tooLongError: CampaignBuilderModal.#Errors.HookTextTooLong,
+        forbiddenError: CampaignBuilderModal.#Errors.HookTextForbidden,
+      });
+      if (hookCheck.error !== null) {
+        return { ok: false, error: hookCheck.error, invalidIndex: hookIndex };
+      }
+      if (hookCheck.value.length > CampaignBuilderModal.#Defaults.Zero) {
+        const folded = hookCheck.value.toLowerCase();
+        if (!seen.has(folded)) {
+          seen.add(folded);
+          normalized.push(hookCheck.value);
+        }
+      }
+    }
+    if (normalized.length > CampaignBuilderModal.#Defaults.MaxHooksPerCampaign) {
+      return {
+        ok: false,
+        error: CampaignBuilderModal.#Errors.TooManyHooks,
+        invalidIndex: CampaignBuilderModal.#Defaults.Zero,
+      };
+    }
+    return { ok: true, error: CampaignBuilderModal.#Empty, hooks: normalized };
+  }
+
+  /**
+   * @returns {{ok: boolean, error: string, entries?: Array<{term: string, category: string, aliases: Array<string>, definition: string, secretNotes: string, alwaysActive: boolean}>, invalidIndex?: number}}
    */
   #validateAndBuildGlossary() {
     const seenTerms = new Set();
@@ -1692,8 +1756,10 @@ export class CampaignBuilderModal {
       const glossCheck = CampaignBuilderModal.#validateGlossaryEntry(
         {
           term: entry.term,
+          category: entry.category,
           aliasesText: entry.aliases.join(CampaignBuilderModal.#CommaSpace),
           definition: entry.definition,
+          secretNotes: entry.secretNotes,
           alwaysActive: entry.alwaysActive,
         },
         seenTerms,
@@ -2379,8 +2445,10 @@ export class CampaignBuilderModal {
                 .filter((entry) => entry !== null && typeof entry === 'object')
                 .map((entry) => ({
                   term: typeof entry.term === 'string' ? entry.term : CampaignBuilderModal.#Empty,
+                  category: GlossaryTab.normalizeCategory(entry.category),
                   aliases: Array.isArray(entry.aliases) ? entry.aliases.filter((aliasItem) => typeof aliasItem === 'string') : [],
                   definition: typeof entry.definition === 'string' ? entry.definition : CampaignBuilderModal.#Empty,
+                  secretNotes: typeof entry.secretNotes === 'string' ? entry.secretNotes : CampaignBuilderModal.#Empty,
                   alwaysActive: Boolean(entry.alwaysActive),
                 }));
               state.glossaryItemGuidance = state.glossary.map(() => CampaignBuilderModal.#Empty);
@@ -2776,6 +2844,7 @@ export class CampaignBuilderModal {
           id: `${CampaignBuilderModal.#Ids.HookInputPrefix}${hookIndex}`,
           value: state.scenario.hooks[hookIndex],
           disabled: isBusy,
+          maxLength: CampaignBuilderModal.#Defaults.MaxHookTextLength,
           placeholder: CampaignBuilderModal.#Text.HookPlaceholder,
           onInput: (nextHook) => {
             state.scenario.hooks[hookIndex] = nextHook;
@@ -2830,6 +2899,12 @@ export class CampaignBuilderModal {
               if (!proseSampleCheck.ok) {
                 state.errorMessage = proseSampleCheck.error;
                 this.#keepRender(CampaignBuilderModal.#Ids.ScenarioProseSampleInput);
+                return;
+              }
+              const hooksCheck = this.#validateScenarioHooks();
+              if (!hooksCheck.ok) {
+                state.errorMessage = hooksCheck.error;
+                this.#keepRender(`${CampaignBuilderModal.#Ids.HookInputPrefix}${hooksCheck.invalidIndex}`);
                 return;
               }
               this.#goToStep(CampaignBuilderModal.#Step.Player, CampaignBuilderModal.#Ids.PlayerNameHintInput);
@@ -4112,8 +4187,10 @@ export class CampaignBuilderModal {
                   existingTerms.add(folded);
                   state.glossary.push({
                     term: item.term.trim(),
+                    category: GlossaryTab.normalizeCategory(item.category),
                     aliases: Array.isArray(item.aliases) ? item.aliases.filter((aliasVal) => typeof aliasVal === 'string') : [],
                     definition: typeof item.definition === 'string' ? item.definition.trim() : CampaignBuilderModal.#Empty,
+                    secretNotes: typeof item.secretNotes === 'string' ? item.secretNotes.trim() : CampaignBuilderModal.#Empty,
                     alwaysActive: Boolean(item.alwaysActive),
                   });
                   state.glossaryItemGuidance.push(CampaignBuilderModal.#Empty);
@@ -4166,6 +4243,18 @@ export class CampaignBuilderModal {
       addGlossaryCard.append(
         addTermGrid,
         this.#createField(
+          CampaignBuilderModal.#Text.CategoryLabel,
+          this.#createSelect({
+            id: CampaignBuilderModal.#Ids.GlossaryAddCategorySelect,
+            value: state.glossaryAddDraft.category,
+            options: GlossaryTab.LoreCategoryOptions,
+            disabled: isBusy,
+            onChange: (nextCat) => {
+              state.glossaryAddDraft.category = nextCat;
+            },
+          }),
+        ),
+        this.#createField(
           CampaignBuilderModal.#Text.DefinitionLabel,
           this.#createTextControl({
             id: CampaignBuilderModal.#Ids.GlossaryAddDefinitionInput,
@@ -4174,12 +4263,28 @@ export class CampaignBuilderModal {
             required: true,
             multiline: true,
             rows: CampaignBuilderModal.#Defaults.CompactRows,
+            maxLength: CampaignBuilderModal.#Defaults.MaxGlossaryDefinitionLength,
             placeholder: CampaignBuilderModal.#Text.DefinitionPlaceholder,
             onInput: (nextVal) => {
               state.glossaryAddDraft.definition = nextVal;
             },
           }),
           { required: true },
+        ),
+        this.#createField(
+          CampaignBuilderModal.#Text.SecretNotesLabel,
+          this.#createTextControl({
+            id: CampaignBuilderModal.#Ids.GlossaryAddSecretInput,
+            value: state.glossaryAddDraft.secretNotes,
+            disabled: isBusy,
+            multiline: true,
+            rows: CampaignBuilderModal.#Defaults.CompactRows,
+            maxLength: CampaignBuilderModal.#Defaults.MaxGlossarySecretNotesLength,
+            placeholder: CampaignBuilderModal.#Text.SecretNotesPlaceholder,
+            onInput: (nextVal) => {
+              state.glossaryAddDraft.secretNotes = nextVal;
+            },
+          }),
         ),
       );
 
@@ -4213,8 +4318,10 @@ export class CampaignBuilderModal {
             state.glossaryItemGuidance.push(CampaignBuilderModal.#Empty);
             state.glossaryAddDraft = {
               term: CampaignBuilderModal.#Empty,
+              category: GlossaryTab.DefaultLoreCategory,
               aliasesText: CampaignBuilderModal.#Empty,
               definition: CampaignBuilderModal.#Empty,
+              secretNotes: CampaignBuilderModal.#Empty,
               alwaysActive: false,
             };
             state.errorMessage = CampaignBuilderModal.#Empty;
@@ -4274,6 +4381,19 @@ export class CampaignBuilderModal {
           cardBox.append(
             entryGrid,
             this.#createField(
+              CampaignBuilderModal.#Text.CategoryLabel,
+              this.#createSelect({
+                id: `${CampaignBuilderModal.#Ids.GlossaryCategoryPrefix}${glossIndex}`,
+                value: GlossaryTab.normalizeCategory(entry.category),
+                options: GlossaryTab.LoreCategoryOptions,
+                disabled: isBusy,
+                onChange: (nextCat) => {
+                  entry.category = nextCat;
+                  this.#saveDraft();
+                },
+              }),
+            ),
+            this.#createField(
               CampaignBuilderModal.#Text.DefinitionLabel,
               this.#createTextControl({
                 id: `${CampaignBuilderModal.#Ids.GlossaryDefinitionPrefix}${glossIndex}`,
@@ -4282,12 +4402,29 @@ export class CampaignBuilderModal {
                 required: true,
                 multiline: true,
                 rows: CampaignBuilderModal.#Defaults.CompactRows,
+                maxLength: CampaignBuilderModal.#Defaults.MaxGlossaryDefinitionLength,
                 onInput: (nextDef) => {
                   entry.definition = nextDef;
                   this.#saveDraft();
                 },
               }),
               { required: true },
+            ),
+            this.#createField(
+              CampaignBuilderModal.#Text.SecretNotesLabel,
+              this.#createTextControl({
+                id: `${CampaignBuilderModal.#Ids.GlossarySecretPrefix}${glossIndex}`,
+                value: typeof entry.secretNotes === 'string' ? entry.secretNotes : CampaignBuilderModal.#Empty,
+                disabled: isBusy,
+                multiline: true,
+                rows: CampaignBuilderModal.#Defaults.CompactRows,
+                maxLength: CampaignBuilderModal.#Defaults.MaxGlossarySecretNotesLength,
+                placeholder: CampaignBuilderModal.#Text.SecretNotesPlaceholder,
+                onInput: (nextSecret) => {
+                  entry.secretNotes = nextSecret;
+                  this.#saveDraft();
+                },
+              }),
             ),
           );
 
@@ -4351,10 +4488,16 @@ export class CampaignBuilderModal {
                     const replacement = regeneratedList[0];
                     state.glossary[glossIndex] = {
                       term: typeof replacement.term === 'string' ? replacement.term.trim() : entry.term,
+                      category: replacement.category !== undefined
+                        ? GlossaryTab.normalizeCategory(replacement.category)
+                        : GlossaryTab.normalizeCategory(entry.category),
                       aliases: Array.isArray(replacement.aliases)
                         ? replacement.aliases.filter((aliasVal) => typeof aliasVal === 'string')
                         : [],
                       definition: typeof replacement.definition === 'string' ? replacement.definition.trim() : entry.definition,
+                      secretNotes: typeof replacement.secretNotes === 'string'
+                        ? replacement.secretNotes.trim()
+                        : (typeof entry.secretNotes === 'string' ? entry.secretNotes : CampaignBuilderModal.#Empty),
                       alwaysActive: Boolean(replacement.alwaysActive),
                     };
                   }
@@ -4871,6 +5014,13 @@ export class CampaignBuilderModal {
               }
               const glossaryPayload = glossResult.entries;
 
+              const hooksResult = this.#validateScenarioHooks();
+              if (!hooksResult.ok) {
+                state.errorMessage = hooksResult.error;
+                this.#keepRender();
+                return;
+              }
+
               const npcPayloads = [];
               if (isSolo) {
                 for (const npcItem of state.opening.openingEncounterNpcs) {
@@ -4920,6 +5070,7 @@ export class CampaignBuilderModal {
                 },
                 cast: castPayload,
                 glossary: glossaryPayload,
+                hooks: hooksResult.hooks,
               };
               if (playerPayload !== null) {
                 wizardPayload.player = playerPayload;

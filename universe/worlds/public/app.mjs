@@ -161,6 +161,7 @@ export class WorldsApp {
 
   #activeCharacters = [];
   #activeEncounterNpcs = [];
+  #activeHooks = [];
   #castIncludeArchived = false;
   #castQuery = '';
   #castRequestSeq = 0;
@@ -181,6 +182,7 @@ export class WorldsApp {
   #bookkeepingPollTimer = null;
   #bookkeepingPollToken = 0;
   #glossaryLoadSeq = 0;
+  #hooksLoadSeq = 0;
   #encountersLoadSeq = 0;
 
   /**
@@ -272,6 +274,29 @@ export class WorldsApp {
       onOpenBuilder: () => {
         this.#openCampaignBuilder();
       },
+      loadHooks: async (campaignId) => {
+        const result = await this.#api.listHooks(campaignId);
+        const items = Array.isArray(result?.items) ? result.items : [];
+        if (this.#activeCampaignId === campaignId) {
+          this.#activeHooks = items;
+          this.#inspectorDrawer.applyLiveHooks(items);
+        }
+        return items;
+      },
+      onCreateHook: async (campaignId, payload) => {
+        const created = await this.#api.createHook(campaignId, payload);
+        await this.#syncCreatedHook(campaignId, created);
+        return created;
+      },
+      onUpdateHook: async (campaignId, hookId, patch) => {
+        const updated = await this.#api.updateHook(campaignId, hookId, patch);
+        await this.#syncUpdatedHook(campaignId, updated);
+        return updated;
+      },
+      onDeleteHook: async (campaignId, hookId) => {
+        await this.#api.deleteHook(campaignId, hookId);
+        this.#syncDeletedHook(campaignId, hookId);
+      },
       onSave: async (payload, existingCampaign) => {
         if (existingCampaign === null) {
           const created = await this.#api.createCampaign(payload);
@@ -305,6 +330,7 @@ export class WorldsApp {
                 this.#openFindingsTotal = 0;
                 this.#activeCharacters = [];
                 this.#activeEncounterNpcs = [];
+                this.#activeHooks = [];
                 this.#inspectorDrawer.setSceneCast([]);
                 this.#chatView.setCampaignActive(false);
                 this.#composerBar.setCampaignActive(false);
@@ -443,7 +469,7 @@ export class WorldsApp {
             this.#chatView.setActionBusy(true);
             try {
               const result = await this.#api.deleteLastTurnPair(campaignId);
-              this.#applyTurnState(result.restoredSceneState, result.restoredEncounterNpcs);
+              this.#applyTurnState(result.restoredSceneState, result.restoredEncounterNpcs, result.restoredHooks);
               this.#chatView.removeLastTurns(
                 result.deletedUserTurnId === null ? WorldsApp.#One : WorldsApp.#Two,
               );
@@ -515,7 +541,13 @@ export class WorldsApp {
                 await this.#loadBrain(campaignId);
               }
             } else if (tabId === WorldsApp.#GlossaryTabId) {
-              await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
+              await Promise.all([
+                this.#loadGlossary(campaignId, {
+                  query: this.#inspectorDrawer.getGlossaryQuery(),
+                  category: this.#inspectorDrawer.getGlossaryCategory(),
+                }),
+                this.#loadHooks(campaignId),
+              ]);
             } else if (tabId === WorldsApp.#EncountersTabId) {
               await this.#loadEncounterNpcs(campaignId);
             } else if (tabId === 'cast' || tabId === 'scene') {
@@ -999,18 +1031,18 @@ export class WorldsApp {
           round.controller.abort();
         },
         /**
-         * @param {{query?: string, after?: string | null, append?: boolean}} [options]
+         * @param {{query?: string, category?: string | null, after?: string | null, append?: boolean}} [options]
          * @returns {Promise<void>}
          */
-        onLoadGlossary: async ({ query = '', after = null, append = false } = {}) => {
+        onLoadGlossary: async ({ query = '', category = null, after = null, append = false } = {}) => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
             return;
           }
-          await this.#loadGlossary(campaignId, { query, after, append });
+          await this.#loadGlossary(campaignId, { query, category, after, append });
         },
         /**
-         * @param {{term: string, aliases: Array<string>, definition: string, alwaysActive: boolean}} payload
+         * @param {{term: string, category?: string, aliases: Array<string>, definition: string, secretNotes?: string, alwaysActive: boolean}} payload
          * @returns {Promise<void>}
          * @throws {Error}
          */
@@ -1021,12 +1053,15 @@ export class WorldsApp {
           }
           await this.#api.createGlossaryEntry(campaignId, payload);
           if (this.#activeCampaignId === campaignId) {
-            await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
+            await this.#loadGlossary(campaignId, {
+              query: this.#inspectorDrawer.getGlossaryQuery(),
+              category: this.#inspectorDrawer.getGlossaryCategory(),
+            });
           }
         },
         /**
          * @param {string} entryId
-         * @param {{term: string, aliases: Array<string>, definition: string, alwaysActive: boolean}} patch
+         * @param {{term: string, category?: string, aliases: Array<string>, definition: string, secretNotes?: string, alwaysActive: boolean}} patch
          * @returns {Promise<void>}
          * @throws {Error}
          */
@@ -1037,7 +1072,10 @@ export class WorldsApp {
           }
           await this.#api.updateGlossaryEntry(campaignId, entryId, patch);
           if (this.#activeCampaignId === campaignId) {
-            await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
+            await this.#loadGlossary(campaignId, {
+              query: this.#inspectorDrawer.getGlossaryQuery(),
+              category: this.#inspectorDrawer.getGlossaryCategory(),
+            });
           }
         },
         /**
@@ -1062,8 +1100,8 @@ export class WorldsApp {
             return;
           }
           this.#confirmModal.open({
-            title: 'Delete glossary entry?',
-            message: `Permanently delete "${entry.term}" from the glossary?`,
+            title: 'Delete world lore entry?',
+            message: `Permanently delete "${entry.term}" from world lore?`,
             confirmLabel: 'Delete Entry',
             busyLabel: 'Deleting...',
             /**
@@ -1073,8 +1111,64 @@ export class WorldsApp {
             onConfirm: async () => {
               await this.#api.deleteGlossaryEntry(campaignId, entry.id);
               if (this.#activeCampaignId === campaignId) {
-                await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
+                await this.#loadGlossary(campaignId, {
+                  query: this.#inspectorDrawer.getGlossaryQuery(),
+                  category: this.#inspectorDrawer.getGlossaryCategory(),
+                });
               }
+            },
+          });
+        },
+        /**
+         * @param {{text: string}} payload
+         * @returns {Promise<object | null>}
+         * @throws {Error}
+         */
+        onCreateHook: async (payload) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return null;
+          }
+          const created = await this.#api.createHook(campaignId, payload);
+          await this.#syncCreatedHook(campaignId, created);
+          return created;
+        },
+        /**
+         * @param {string} hookId
+         * @param {{text?: string, status?: string, consequence?: string}} patch
+         * @returns {Promise<object | null>}
+         * @throws {Error}
+         */
+        onUpdateHook: async (hookId, patch) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return null;
+          }
+          const updated = await this.#api.updateHook(campaignId, hookId, patch);
+          await this.#syncUpdatedHook(campaignId, updated);
+          return updated;
+        },
+        /**
+         * @param {object} hook
+         * @returns {void}
+         */
+        onRequestDeleteHook: (hook) => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return;
+          }
+          this.#confirmModal.open({
+            title: 'Delete story hook?',
+            message: `Permanently delete story hook ${hook.code}?`,
+            confirmLabel: 'Delete Hook',
+            busyLabel: 'Deleting...',
+            /**
+             * @returns {Promise<void>}
+             * @throws {Error}
+             */
+            onConfirm: async () => {
+              await this.#api.deleteHook(campaignId, hook.id);
+              this.#syncDeletedHook(campaignId, hook.id);
             },
           });
         },
@@ -1433,6 +1527,7 @@ export class WorldsApp {
     this.#activeCampaignId = campaignId;
     this.#activeCharacters = [];
     this.#activeEncounterNpcs = [];
+    this.#activeHooks = [];
     this.#memorySection = 'subjects';
     this.#memoryQuery = '';
     const activeCampaign = this.#getActiveCampaign();
@@ -1497,10 +1592,14 @@ export class WorldsApp {
       this.#chatView.setTurnsPage(turnsPage);
 
       if (isSolo) {
-        await this.#loadEncounterNpcs(campaignId, { loadSeq });
+        await Promise.all([
+          this.#loadEncounterNpcs(campaignId, { loadSeq }),
+          this.#loadHooks(campaignId, { loadSeq }),
+        ]);
       } else {
         await Promise.all([
           this.#loadEncounterNpcs(campaignId, { loadSeq }),
+          this.#loadHooks(campaignId, { loadSeq }),
           this.#refreshFindings(campaignId, { loadSeq }),
           this.#refreshMemory(campaignId, { loadSeq }),
           this.#refreshRulings(campaignId, { loadSeq }),
@@ -1660,6 +1759,7 @@ export class WorldsApp {
       this.#brainRefreshTimer = null;
     }
     this.#glossaryLoadSeq += 1;
+    this.#hooksLoadSeq += 1;
     this.#encountersLoadSeq += 1;
     if (this.#castAbortController !== null) {
       this.#castAbortController.abort();
@@ -2167,9 +2267,10 @@ export class WorldsApp {
   /**
    * @param {object | undefined} sceneState
    * @param {Array<object> | undefined} encounterNpcs
+   * @param {Array<object> | undefined} [hooks]
    * @returns {void}
    */
-  #applyTurnState(sceneState, encounterNpcs) {
+  #applyTurnState(sceneState, encounterNpcs, hooks = null) {
     const activeCampaign = this.#getActiveCampaign();
     if (activeCampaign !== null && sceneState) {
       this.#applyUpdatedCampaign({ ...activeCampaign, sceneState });
@@ -2178,6 +2279,10 @@ export class WorldsApp {
       this.#activeEncounterNpcs = encounterNpcs;
       this.#inspectorDrawer.applyLiveEncounterNpcs(encounterNpcs);
       this.#syncComposerSuggestions();
+    }
+    if (Array.isArray(hooks)) {
+      this.#activeHooks = hooks;
+      this.#inspectorDrawer.applyLiveHooks(hooks);
     }
   }
 
@@ -2276,10 +2381,10 @@ export class WorldsApp {
 
   /**
    * @param {string} campaignId
-   * @param {{query?: string, after?: string | null, append?: boolean, loadSeq?: number | null}} [options]
+   * @param {{query?: string, category?: string | null, after?: string | null, append?: boolean, loadSeq?: number | null}} [options]
    * @returns {Promise<void>}
    */
-  async #loadGlossary(campaignId, { query = '', after = null, append = false, loadSeq = null } = {}) {
+  async #loadGlossary(campaignId, { query = '', category = null, after = null, append = false, loadSeq = null } = {}) {
     this.#glossaryLoadSeq += 1;
     const glossarySeq = this.#glossaryLoadSeq;
     if (!append) {
@@ -2288,6 +2393,7 @@ export class WorldsApp {
     try {
       const page = await this.#api.listGlossary(campaignId, {
         query,
+        category,
         limit: WorldsApp.#GlossaryPageSize,
         after,
       });
@@ -2298,7 +2404,7 @@ export class WorldsApp {
       ) {
         return;
       }
-      this.#inspectorDrawer.setGlossaryPage(page, { append, query });
+      this.#inspectorDrawer.setGlossaryPage(page, { append, query, category });
     } catch (loadError) {
       if (
         this.#activeCampaignId === campaignId &&
@@ -2308,6 +2414,85 @@ export class WorldsApp {
         this.#inspectorDrawer.setGlossaryError(ErrorText.of(loadError));
       }
     }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{loadSeq?: number | null}} [options]
+   * @returns {Promise<void>}
+   */
+  async #loadHooks(campaignId, { loadSeq = null } = {}) {
+    this.#hooksLoadSeq += 1;
+    const hooksSeq = this.#hooksLoadSeq;
+    this.#inspectorDrawer.setHooksLoading(true);
+    try {
+      const result = await this.#api.listHooks(campaignId);
+      if (
+        this.#activeCampaignId !== campaignId ||
+        hooksSeq !== this.#hooksLoadSeq ||
+        (loadSeq !== null && loadSeq !== this.#campaignLoadSeq)
+      ) {
+        return;
+      }
+      const items = Array.isArray(result?.items) ? result.items : [];
+      this.#activeHooks = items;
+      this.#inspectorDrawer.setHooks(items);
+    } catch (loadError) {
+      if (
+        this.#activeCampaignId === campaignId &&
+        hooksSeq === this.#hooksLoadSeq &&
+        (loadSeq === null || loadSeq === this.#campaignLoadSeq)
+      ) {
+        this.#inspectorDrawer.setHooksError(ErrorText.of(loadError));
+      }
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {object | null | undefined} created
+   * @returns {Promise<void>}
+   */
+  async #syncCreatedHook(campaignId, created) {
+    if (this.#activeCampaignId !== campaignId) {
+      return;
+    }
+    if (created !== null && typeof created === 'object' && typeof created.id === 'string') {
+      this.#activeHooks = [...this.#activeHooks, created];
+      this.#inspectorDrawer.applyLiveHooks(this.#activeHooks);
+      return;
+    }
+    await this.#loadHooks(campaignId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {object | null | undefined} updated
+   * @returns {Promise<void>}
+   */
+  async #syncUpdatedHook(campaignId, updated) {
+    if (this.#activeCampaignId !== campaignId) {
+      return;
+    }
+    if (updated !== null && typeof updated === 'object' && typeof updated.id === 'string') {
+      this.#activeHooks = this.#activeHooks.map((item) => (item.id === updated.id ? updated : item));
+      this.#inspectorDrawer.applyLiveHooks(this.#activeHooks);
+      return;
+    }
+    await this.#loadHooks(campaignId);
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} hookId
+   * @returns {void}
+   */
+  #syncDeletedHook(campaignId, hookId) {
+    if (this.#activeCampaignId !== campaignId) {
+      return;
+    }
+    this.#activeHooks = this.#activeHooks.filter((item) => item.id !== hookId);
+    this.#inspectorDrawer.applyLiveHooks(this.#activeHooks);
   }
 
   /**
@@ -2580,7 +2765,7 @@ export class WorldsApp {
           }
           case WorldsApp.#SseEvent.Committed: {
             turnCommitted = true;
-            this.#applyTurnState(data?.sceneState, data?.encounterNpcs);
+            this.#applyTurnState(data?.sceneState, data?.encounterNpcs, data?.hooks);
             if (data?.assistantTurn) {
               this.#chatView.commitStream({
                 userTurn: data.userTurn ?? null,
@@ -2614,7 +2799,7 @@ export class WorldsApp {
             break;
           }
           case WorldsApp.#SseEvent.Done: {
-            this.#applyTurnState(data?.sceneState, data?.encounterNpcs);
+            this.#applyTurnState(data?.sceneState, data?.encounterNpcs, data?.hooks);
             if (!this.#isSoloCampaign()) {
               if (data?.bookkeepingPending === true) {
                 this.#startBookkeepingPoll(campaignId, this.#campaignLoadSeq);

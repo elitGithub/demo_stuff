@@ -16,14 +16,14 @@ export class InspectorDrawer {
   static #SettingsTabId = 'settings';
   static #SoloCampaignType = 'solo';
   static #BrainNoCampaignMessage = 'Select or create a campaign to see its brain.';
-  static #GlossaryNoCampaignMessage = 'Select or create a campaign to manage glossary entries.';
+  static #GlossaryNoCampaignMessage = 'Select or create a campaign to manage world lore and story hooks.';
   static #EncountersNoCampaignMessage = 'Select or create a campaign to manage encounters.';
 
   static #EnsembleTabs = Object.freeze([
     { id: InspectorDrawer.#SceneTabId, label: 'Scene' },
     { id: 'cast', label: 'Cast' },
     { id: InspectorDrawer.#EncountersTabId, label: 'Encounters' },
-    { id: InspectorDrawer.#GlossaryTabId, label: 'Glossary' },
+    { id: InspectorDrawer.#GlossaryTabId, label: 'World Lore' },
     { id: 'memory', label: 'Memory' },
     { id: 'findings', label: 'Findings' },
     { id: InspectorDrawer.#BrainTabId, label: 'Brain' },
@@ -33,7 +33,7 @@ export class InspectorDrawer {
   static #SoloTabs = Object.freeze([
     { id: InspectorDrawer.#SceneTabId, label: 'Scene' },
     { id: InspectorDrawer.#EncountersTabId, label: 'Encounters' },
-    { id: InspectorDrawer.#GlossaryTabId, label: 'Glossary' },
+    { id: InspectorDrawer.#GlossaryTabId, label: 'World Lore' },
     { id: 'cast', label: 'Cast' },
     { id: InspectorDrawer.#SettingsTabId, label: 'Settings' },
   ]);
@@ -844,7 +844,7 @@ export class InspectorDrawer {
           this.#activeTab === InspectorDrawer.#GlossaryTabId &&
           typeof this.#callbacks.onLoadGlossary === 'function'
         ) {
-          void this.#callbacks.onLoadGlossary({ query: '', after: null, append: false });
+          void this.#callbacks.onLoadGlossary({ query: '', category: null, after: null, append: false });
         } else if (
           !skipEncounterLoad &&
           this.#activeTab === InspectorDrawer.#EncountersTabId &&
@@ -978,7 +978,7 @@ export class InspectorDrawer {
 
   /**
    * @param {{items: Array<object>, total: number, nextCursor: string | null}} page
-   * @param {{append?: boolean, query?: string}} [options]
+   * @param {{append?: boolean, query?: string, category?: string | null}} [options]
    * @returns {void}
    */
   setGlossaryPage(page, options) {
@@ -1006,6 +1006,45 @@ export class InspectorDrawer {
    */
   getGlossaryQuery() {
     return this.#glossaryTab.getQuery();
+  }
+
+  /**
+   * @returns {string | null}
+   */
+  getGlossaryCategory() {
+    return this.#glossaryTab.getCategory();
+  }
+
+  /**
+   * @param {Array<object>} hooks
+   * @returns {void}
+   */
+  setHooks(hooks) {
+    this.#glossaryTab.setHooks(hooks);
+  }
+
+  /**
+   * @param {boolean} isLoading
+   * @returns {void}
+   */
+  setHooksLoading(isLoading) {
+    this.#glossaryTab.setHooksLoading(isLoading);
+  }
+
+  /**
+   * @param {string} message
+   * @returns {void}
+   */
+  setHooksError(message) {
+    this.#glossaryTab.setHooksError(message);
+  }
+
+  /**
+   * @param {Array<object>} hooks
+   * @returns {void}
+   */
+  applyLiveHooks(hooks) {
+    this.#glossaryTab.applyLiveHooks(hooks);
   }
 
   /**

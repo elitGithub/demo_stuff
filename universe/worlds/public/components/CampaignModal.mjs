@@ -1,6 +1,7 @@
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
+import { GlossaryTab } from './GlossaryTab.mjs';
 import { SceneStyleOptions } from './SceneStyleOptions.mjs';
 
 export class CampaignModal {
@@ -119,6 +120,7 @@ export class CampaignModal {
     RuleTextPrefix: 'campaign-rule-text-',
     RuleErrorPrefix: 'campaign-rule-error-',
     SceneStylePrefix: 'campaign-scene-style-',
+    HookPrefix: 'campaign-hook-',
   });
 
   static #Aria = Object.freeze({
@@ -213,6 +215,7 @@ export class CampaignModal {
     ModalRoot: 'modalRoot element is required.',
     Callbacks: 'onSave and onRequestDelete callbacks are required.',
     OpenBuilder: 'onOpenBuilder must be null or a function.',
+    HookCallbacks: 'Hook callbacks must be null or functions.',
     LoadProtocol: 'loadProtocol must be a function.',
     LoadDefaultProtocol: 'loadDefaultProtocol must be null or a function.',
     RuleTextEmpty: 'Rule text cannot be empty. Switch the rule off instead.',
@@ -289,18 +292,32 @@ export class CampaignModal {
   #onSave;
   #onRequestDelete;
   #onOpenBuilder;
+  #loadHooks;
+  #onCreateHook;
+  #onUpdateHook;
+  #onDeleteHook;
   #state = null;
   #keyHandler = null;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void, onOpenBuilder?: (() => void) | null}} options
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void, onOpenBuilder?: (() => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null}} options
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new TypeError(CampaignModal.#Errors.Options);
     }
-    const { modalRoot, documentRef = null, onSave, onRequestDelete, onOpenBuilder = null } = options;
+    const {
+      modalRoot,
+      documentRef = null,
+      onSave,
+      onRequestDelete,
+      onOpenBuilder = null,
+      loadHooks = null,
+      onCreateHook = null,
+      onUpdateHook = null,
+      onDeleteHook = null,
+    } = options;
     if (modalRoot === null || typeof modalRoot !== 'object') {
       throw new TypeError(CampaignModal.#Errors.ModalRoot);
     }
@@ -310,11 +327,20 @@ export class CampaignModal {
     if (onOpenBuilder !== null && typeof onOpenBuilder !== 'function') {
       throw new TypeError(CampaignModal.#Errors.OpenBuilder);
     }
+    for (const hookFn of [loadHooks, onCreateHook, onUpdateHook, onDeleteHook]) {
+      if (hookFn !== null && typeof hookFn !== 'function') {
+        throw new TypeError(CampaignModal.#Errors.HookCallbacks);
+      }
+    }
     this.#modalRoot = modalRoot;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSave = onSave;
     this.#onRequestDelete = onRequestDelete;
     this.#onOpenBuilder = onOpenBuilder;
+    this.#loadHooks = loadHooks;
+    this.#onCreateHook = onCreateHook;
+    this.#onUpdateHook = onUpdateHook;
+    this.#onDeleteHook = onDeleteHook;
   }
 
   /**
@@ -397,6 +423,9 @@ export class CampaignModal {
       resetRulesError: CampaignModal.#Empty,
       resettingStyles: false,
       resetStylesError: CampaignModal.#Empty,
+      hooks: isEdit && this.#loadHooks !== null
+        ? GlossaryTab.createEmptyHooksState({ loading: true })
+        : null,
       errorMessage: '',
     };
     const state = this.#state;
@@ -412,6 +441,31 @@ export class CampaignModal {
     }
 
     this.#render({ initialFocus: true });
+
+    if (state.hooks !== null) {
+      new Promise((resolve) => {
+        resolve(this.#loadHooks(campaign.id));
+      }).then(
+        (loadedHooks) => {
+          if (this.#state !== state || state.hooks === null) {
+            return;
+          }
+          state.hooks.items = Array.isArray(loadedHooks) ? [...loadedHooks] : [];
+          state.hooks.loaded = true;
+          state.hooks.loading = false;
+          state.hooks.error = CampaignModal.#Empty;
+          this.#renderKeepingFocus();
+        },
+        (hooksError) => {
+          if (this.#state !== state || state.hooks === null) {
+            return;
+          }
+          state.hooks.loading = false;
+          state.hooks.error = ErrorText.of(hooksError);
+          this.#renderKeepingFocus();
+        },
+      );
+    }
 
     new Promise((resolve) => {
       resolve(loadProtocol());
@@ -489,7 +543,12 @@ export class CampaignModal {
    * @returns {boolean}
    */
   #isBusy(state) {
-    return state.busy || state.resettingRules || state.resettingStyles;
+    const hooksBusy = state.hooks !== null && (
+      state.hooks.addSaving ||
+      state.hooks.editSaving ||
+      state.hooks.busyHookId !== null
+    );
+    return state.busy || state.resettingRules || state.resettingStyles || hooksBusy;
   }
 
   /**
@@ -970,6 +1029,42 @@ export class CampaignModal {
     }));
 
     if (isEdit) {
+      if (state.hooks !== null) {
+        const campaignId = state.campaign.id;
+        body.append(
+          GlossaryTab.buildStoryHooksSection({
+            documentRef: this.#documentRef,
+            idPrefix: CampaignModal.#Ids.HookPrefix,
+            sectionClass: CampaignModal.#Css.ProtocolSection,
+            state: state.hooks,
+            isStale: () => this.#state !== state,
+            requestRender: (focusId) => this.#renderKeepingFocus({ returnFocusId: focusId }),
+            onCreate: typeof this.#onCreateHook === CampaignModal.#ValueType.Function
+              ? async (payload) => {
+                  const created = await this.#onCreateHook(campaignId, payload);
+                  if (created !== null && typeof created === 'object' && typeof created.id === 'string') {
+                    return created;
+                  }
+                  return await this.#loadHooks(campaignId);
+                }
+              : null,
+            onUpdate: typeof this.#onUpdateHook === CampaignModal.#ValueType.Function
+              ? async (hookId, patch) => {
+                  const updated = await this.#onUpdateHook(campaignId, hookId, patch);
+                  if (updated !== null && typeof updated === 'object' && typeof updated.id === 'string') {
+                    return updated;
+                  }
+                  return await this.#loadHooks(campaignId);
+                }
+              : null,
+            onDelete: typeof this.#onDeleteHook === CampaignModal.#ValueType.Function
+              ? async (hook) => {
+                  await this.#onDeleteHook(campaignId, hook.id);
+                }
+              : null,
+          }),
+        );
+      }
       body.append(this.#createProtocolSection(state, {
         headingText: CampaignModal.#Text.SceneStylesHeading,
         loadingText: CampaignModal.#Text.SceneStylesLoading,

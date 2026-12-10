@@ -21,8 +21,10 @@ export class NarratorBeatSplitter {
     Colon: ':',
     EmptyText: '',
     EmptyDeltas: Object.freeze([]),
+    EmptyBlockedSpeakers: Object.freeze([]),
     OptionsError: 'NarratorBeatSplitter options must be a plain object.',
     BaseIndexError: 'baseBeatIndex must be a non-negative integer.',
+    BlockedSpeakersTypeError: 'blockedSpeakers must be an array of strings.',
     ChunkTypeError: 'chunk must be a string.',
     FinishedError: 'NarratorBeatSplitter has already finished.',
     LineState: Object.freeze({
@@ -48,13 +50,15 @@ export class NarratorBeatSplitter {
   #pendingCarriageReturn = false;
   #activeBeatText = NarratorBeatSplitter.Settings.EmptyText;
   #hasContent = false;
+  #suppressed = false;
+  #blockedSpeakers = new Set();
   #completedBeats = [];
   #finished = false;
   #finishedBeats = NarratorBeatSplitter.Settings.EmptyDeltas;
   #finishedNextBeatIndex = NarratorBeatSplitter.Settings.DefaultBaseBeatIndex;
 
   /**
-   * @param {{baseBeatIndex?: number}} [options]
+   * @param {{baseBeatIndex?: number, blockedSpeakers?: ReadonlyArray<string>}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -68,12 +72,27 @@ export class NarratorBeatSplitter {
       throw new TypeError(settings.OptionsError);
     }
 
-    const { baseBeatIndex = settings.DefaultBaseBeatIndex } = options;
+    const {
+      baseBeatIndex = settings.DefaultBaseBeatIndex,
+      blockedSpeakers = settings.EmptyBlockedSpeakers,
+    } = options;
     if (typeof baseBeatIndex !== 'number') {
       throw new TypeError(settings.BaseIndexError);
     }
     if (!Number.isInteger(baseBeatIndex) || baseBeatIndex < settings.DefaultBaseBeatIndex) {
       throw new RangeError(settings.BaseIndexError);
+    }
+    if (!Array.isArray(blockedSpeakers)) {
+      throw new TypeError(settings.BlockedSpeakersTypeError);
+    }
+    for (const speakerName of blockedSpeakers) {
+      if (typeof speakerName !== 'string') {
+        throw new TypeError(settings.BlockedSpeakersTypeError);
+      }
+      const normalizedSpeaker = speakerName.trim().toLowerCase();
+      if (normalizedSpeaker.length > 0) {
+        this.#blockedSpeakers.add(normalizedSpeaker);
+      }
     }
 
     this.#baseBeatIndex = baseBeatIndex;
@@ -87,7 +106,7 @@ export class NarratorBeatSplitter {
    * @returns {void}
    */
   #appendBodyText(text, packets) {
-    if (text.length === 0) {
+    if (this.#suppressed || text.length === 0) {
       return;
     }
     const settings = NarratorBeatSplitter.Settings;
@@ -126,7 +145,7 @@ export class NarratorBeatSplitter {
    */
   #finalizeActiveBeat() {
     const settings = NarratorBeatSplitter.Settings;
-    if (!this.#hasContent) {
+    if (this.#suppressed || !this.#hasContent) {
       return;
     }
     const trimmedBeatText = this.#activeBeatText.trim();
@@ -151,6 +170,12 @@ export class NarratorBeatSplitter {
    */
   #flushBufferedLabel(packets) {
     const settings = NarratorBeatSplitter.Settings;
+    if (this.#suppressed) {
+      this.#leadingSpaces = settings.EmptyText;
+      this.#labelBuffer = settings.EmptyText;
+      this.#pendingNewlines = settings.EmptyText;
+      return;
+    }
     const prefix = this.#hasContent
       ? this.#pendingNewlines + this.#leadingSpaces
       : settings.EmptyText;
@@ -182,8 +207,9 @@ export class NarratorBeatSplitter {
       this.#lineState = settings.LineState.Body;
     }
 
-    if (!this.#hasContent) {
+    if (this.#suppressed || !this.#hasContent) {
       this.#leadingSpaces = settings.EmptyText;
+      this.#pendingNewlines = settings.EmptyText;
       return;
     }
 
@@ -213,9 +239,15 @@ export class NarratorBeatSplitter {
         }
         if (char === settings.LineSeparator) {
           this.#leadingSpaces = settings.EmptyText;
-          if (this.#hasContent) {
+          if (!this.#suppressed && this.#hasContent) {
             this.#pendingNewlines += settings.LineSeparator;
           }
+          return;
+        }
+        if (this.#suppressed) {
+          this.#leadingSpaces = settings.EmptyText;
+          this.#pendingNewlines = settings.EmptyText;
+          this.#lineState = settings.LineState.Body;
           return;
         }
         const prefix = this.#hasContent
@@ -232,16 +264,32 @@ export class NarratorBeatSplitter {
       case settings.LineState.Label: {
         if (char === settings.Colon) {
           const trimmedLabel = this.#labelBuffer.trim();
+          const loweredLabel = trimmedLabel.toLowerCase();
+          const isNarratorDirective = trimmedLabel.length === 0 || loweredLabel === settings.NarratorLower;
+          if (!isNarratorDirective && this.#blockedSpeakers.has(loweredLabel)) {
+            this.#leadingSpaces = settings.EmptyText;
+            this.#labelBuffer = settings.EmptyText;
+            this.#pendingNewlines = settings.EmptyText;
+            if (!this.#suppressed && this.#hasContent) {
+              this.#finalizeActiveBeat();
+              this.#currentBeatIndex += settings.IndexStep;
+            }
+            this.#suppressed = true;
+            this.#hasContent = false;
+            this.#activeBeatText = settings.EmptyText;
+            this.#lineState = settings.LineState.PostDirectiveSpace;
+            return;
+          }
+
           let nextSpeaker;
-          if (trimmedLabel.length === 0 || trimmedLabel.toLowerCase() === settings.NarratorLower) {
+          if (isNarratorDirective) {
             nextSpeaker = {
               speakerType: SpeakerType.Narrator,
               slug: settings.NarratorSlug,
               speakerName: settings.NarratorName,
             };
           } else {
-            const rawSlug = trimmedLabel
-              .toLowerCase()
+            const rawSlug = loweredLabel
               .replace(settings.SlugStripPattern, settings.SlugHyphen)
               .replace(settings.SlugTrimPattern, settings.EmptyText);
             nextSpeaker = {
@@ -253,6 +301,16 @@ export class NarratorBeatSplitter {
 
           this.#leadingSpaces = settings.EmptyText;
           this.#labelBuffer = settings.EmptyText;
+
+          if (this.#suppressed) {
+            this.#suppressed = false;
+            this.#hasContent = false;
+            this.#activeBeatText = settings.EmptyText;
+            this.#pendingNewlines = settings.EmptyText;
+            this.#currentSpeaker = nextSpeaker;
+            this.#lineState = settings.LineState.PostDirectiveSpace;
+            return;
+          }
 
           const isSameSpeaker =
             nextSpeaker.speakerType === this.#currentSpeaker.speakerType &&
@@ -299,6 +357,11 @@ export class NarratorBeatSplitter {
           this.#lineState = settings.LineState.LeadingSpace;
           return;
         }
+        if (this.#suppressed) {
+          this.#pendingNewlines = settings.EmptyText;
+          this.#lineState = settings.LineState.Body;
+          return;
+        }
         const prefix = this.#hasContent ? this.#pendingNewlines : settings.EmptyText;
         this.#pendingNewlines = settings.EmptyText;
         this.#lineState = settings.LineState.Body;
@@ -310,9 +373,12 @@ export class NarratorBeatSplitter {
       case settings.LineState.Body: {
         if (char === settings.LineSeparator) {
           this.#lineState = settings.LineState.LeadingSpace;
-          if (this.#hasContent) {
+          if (!this.#suppressed && this.#hasContent) {
             this.#pendingNewlines += settings.LineSeparator;
           }
+          return;
+        }
+        if (this.#suppressed) {
           return;
         }
         if (!this.#hasContent && (char === settings.Space || char === settings.Tab)) {
@@ -426,7 +492,7 @@ export class NarratorBeatSplitter {
 
   /**
    * @param {string} text
-   * @param {{baseBeatIndex?: number}} [options]
+   * @param {{baseBeatIndex?: number, blockedSpeakers?: ReadonlyArray<string>}} [options]
    * @returns {readonly Readonly<{beatIndex: number, speakerType: string, slug: string, speakerName: string, text: string}>[]}
    * @throws {TypeError | RangeError}
    */

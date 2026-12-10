@@ -23,6 +23,7 @@ import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
 import { CampaignHookRoster } from './CampaignHookRoster.mjs';
+import { CastNameMatcher } from './CastNameMatcher.mjs';
 import { CharacterBrain } from './CharacterBrain.mjs';
 import { Clock } from './Clock.mjs';
 import { Director } from './Director.mjs';
@@ -134,6 +135,7 @@ export class TurnEngine {
     ]),
     EmptyGlossaryEntries: Object.freeze([]),
     EmptyEncounterNpcs: Object.freeze([]),
+    EmptyCastNames: Object.freeze([]),
     HistoryTag: CharacterBrain.Settings.Tag.History,
     HistoryMode: Object.freeze({ Text: 'text', Messages: 'messages' }),
     NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
@@ -2067,6 +2069,7 @@ export class TurnEngine {
       });
 
       const forcedRelation = campaign.encounterConfig.forcedRelation;
+      let ensembleCastNames = engineSettings.EmptyCastNames;
       let narratorPayload;
       if (profile.usesSoloEncounterSlots) {
         const playerSummary = Director.formatPlayerSummary(playerChar);
@@ -2283,8 +2286,7 @@ export class TurnEngine {
           ...startedHooks.map((startedHook) => startedHook.text),
         ].filter((part) => part.trim().length > 0).join(engineSettings.LineSeparator);
 
-        const seenCastNames = new Set();
-        const ensembleCastNames = [];
+        const inSceneCastChars = [];
         for (const participantId of [...nextState.presentIds, ...nextState.remoteIds]) {
           const participantChar = nonArchivedById.get(participantId);
           if (
@@ -2294,14 +2296,12 @@ export class TurnEngine {
           ) {
             continue;
           }
-          const trimmedCastName = typeof participantChar.name === 'string'
-            ? participantChar.name.trim()
-            : engineSettings.EmptyText;
-          if (trimmedCastName.length > 0 && !seenCastNames.has(trimmedCastName)) {
-            seenCastNames.add(trimmedCastName);
-            ensembleCastNames.push(trimmedCastName);
-          }
+          inSceneCastChars.push(participantChar);
         }
+        ensembleCastNames = CastNameMatcher.collectInSceneCastLabels(
+          inSceneCastChars,
+          nextEncounterNpcs ?? engineSettings.EmptyEncounterNpcs,
+        );
 
         const narratorContext = this.#assembleBudgetedContext({
           roleLabel: SpeakerType.label(SpeakerType.Narrator),
@@ -2373,7 +2373,7 @@ export class TurnEngine {
       let narratorEmittedDelta = false;
       let narratorResult = null;
       const beatSplitter = profile.usesCharacterBrains
-        ? new NarratorBeatSplitter({ baseBeatIndex: nextStreamBeatIndex })
+        ? new NarratorBeatSplitter({ baseBeatIndex: nextStreamBeatIndex, blockedSpeakers: ensembleCastNames })
         : null;
       try {
         narratorResult = await Narrator.narrate({
@@ -2439,7 +2439,10 @@ export class TurnEngine {
             }
           }
           const finalizedBeats = narratorResult.narration.trim().length > 0
-            ? NarratorBeatSplitter.parse(narratorResult.narration, { baseBeatIndex: nextStreamBeatIndex })
+            ? NarratorBeatSplitter.parse(narratorResult.narration, {
+                baseBeatIndex: nextStreamBeatIndex,
+                blockedSpeakers: ensembleCastNames,
+              })
             : [];
           if (finalizedBeats.length === 0) {
             nextStreamBeatIndex = Math.max(nextStreamBeatIndex, splitFinish.nextBeatIndex);

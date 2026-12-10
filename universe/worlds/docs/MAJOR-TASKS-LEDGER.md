@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-10 (Story Drive Stage 5 & World Lorebook complete)
+Last updated: 2026-12-10 (Story Drive Stage 5 & World Lorebook complete; Unified Speaker Cards folded into UI & Workspace Overhaul)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -39,14 +39,6 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ## Upcoming Major Tasks
 
-### Unified Speaker Cards Across Solo & Ensemble (Avatar-Ready)
-
-- **Reference:** `src/engine/NarratorBeatSplitter.mjs`, `public/components/ChatView.mjs` (`.beat-card`), Story Drive Stage 4 (`encounter_npcs`)
-- **Status:** Ruled 2026-12-07 (not yet specified/planned). Ensemble `@Name:` walk-on beat cards shipped in Wave 2 (`1f060d2`).
-- **Goal:** Unify Solo and Ensemble onto one beat-card engine: enable `@Name:` / `@:` speaker splitting and `.beat-card` rendering in Solo too (treating Solo as Narrator + all-walk-on `encounter_npcs`), and link walk-on/NPC beats to `encounter_npcs` IDs once Story Drive Stage 4 ships so every speaker card can carry a portrait avatar and scene-generation image later.
-
----
-
 ### Walk-On Promotion Wizard
 
 - **Reference:** Story Drive Stage 4 (`encounter_npcs`), `CharacterCard`
@@ -81,6 +73,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 - **Status:** Unified post-engine frontend umbrella (ruled 2026-12-07: collect all playtest UI pain points while finishing engine/data work, then redesign once).
 - **Scope bundled here:**
   - Multi-campaign workspace UX & modal overhaul (`RP #14`).
+  - Unified Speaker Cards across Solo & Ensemble (avatar-ready `.beat-card` + `@Name:` / `@:` walk-on splitting in Solo linked to `encounter_npcs` IDs — folded in 2026-12-10).
   - Campaign Builder as a dedicated screen (replacing the popup modal) + fix Step 3 Lorebook entries Remove-button column alignment.
   - SQLite-backed Campaign Builder drafts synced via Cloudflare R2 (`SchemaUpgrades`, bumping `sync_meta.local_change_seq`, replacing `localStorage`-only draft storage).
   - Direct Book Editing in Inspector (`RP #17`: edit text, toggle pinned/hidden, end/delete/bulk-delete subjects, facts, relations, threads without routing through an LLM).

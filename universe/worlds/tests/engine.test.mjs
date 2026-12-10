@@ -19933,7 +19933,7 @@ describe('Solo book prose & Ensemble cast isolation', () => {
     NonStringCastNames: ISOLATION_NON_STRING_ARRAY,
     GenericCastBoundary: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
     ScopedCastBoundary: '2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (Lize, Collette)—they have their own turns right after yours. Never use @Name: for them.',
-    ExpectedTurnCastBoundary: '2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (Lize, Viola)—they have their own turns right after yours. Never use @Name: for them.',
+    ExpectedTurnCastBoundary: '2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (Lize, Lady Lize, Viola)—they have their own turns right after yours. Never use @Name: for them.',
     FrostBoundaryToken: 'named cast members (Frost',
     EnsembleCastBoundaryPrefix: '2. Cast boundary:',
     PlayerTurnText: 'Frost glances around the room.',

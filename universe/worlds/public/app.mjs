@@ -1524,17 +1524,7 @@ export class WorldsApp {
               );
             }),
         ]);
-        try {
-          const bookkeepingStatus = await this.#api.getBookkeepingStatus(campaignId);
-          if (
-            loadSeq === this.#campaignLoadSeq &&
-            this.#activeCampaignId === campaignId &&
-            bookkeepingStatus?.pending === true
-          ) {
-            this.#startBookkeepingPoll(campaignId, loadSeq);
-          }
-        } catch {
-        }
+        await this.#attachOrRefreshBookkeeping(campaignId, loadSeq, { refreshIfIdle: false });
       }
     } catch (loadError) {
       if (loadSeq !== this.#campaignLoadSeq || this.#activeCampaignId !== campaignId) {
@@ -1544,6 +1534,49 @@ export class WorldsApp {
         this.#inspectorDrawer.setSceneCastFailed();
       }
       this.#setGlobalBanner(ErrorText.of(loadError), 'danger');
+    }
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} loadSeq
+   * @param {{refreshIfIdle?: boolean, surfaceLastError?: boolean}} [options]
+   * @returns {Promise<void>}
+   */
+  async #attachOrRefreshBookkeeping(
+    campaignId,
+    loadSeq,
+    { refreshIfIdle = false, surfaceLastError = true } = {},
+  ) {
+    try {
+      const bookkeepingStatus = await this.#api.getBookkeepingStatus(campaignId);
+      if (loadSeq !== this.#campaignLoadSeq || this.#activeCampaignId !== campaignId) {
+        return;
+      }
+      if (bookkeepingStatus?.pending === true) {
+        this.#startBookkeepingPoll(campaignId, loadSeq);
+        return;
+      }
+      if (!refreshIfIdle) {
+        return;
+      }
+      await Promise.all([
+        this.#refreshFindings(campaignId, { loadSeq }),
+        this.#refreshMemory(campaignId, { loadSeq }),
+        this.#refreshRulings(campaignId, { loadSeq }),
+      ]);
+      if (loadSeq !== this.#campaignLoadSeq || this.#activeCampaignId !== campaignId) {
+        return;
+      }
+      this.#requestBrainRefresh(campaignId);
+      if (
+        surfaceLastError &&
+        typeof bookkeepingStatus?.lastError === WorldsApp.#ValueType.String &&
+        bookkeepingStatus.lastError.length > WorldsApp.#Zero
+      ) {
+        this.#composerBar.setAlert(bookkeepingStatus.lastError, { level: WorldsApp.#BannerLevel.Warning });
+      }
+    } catch {
     }
   }
 
@@ -1593,7 +1626,6 @@ export class WorldsApp {
             scheduleTick();
             return;
           }
-          this.#stopBookkeepingPoll();
           await Promise.all([
             this.#refreshFindings(campaignId, { loadSeq }),
             this.#refreshMemory(campaignId, { loadSeq }),
@@ -1606,6 +1638,7 @@ export class WorldsApp {
           ) {
             return;
           }
+          this.#stopBookkeepingPoll();
           this.#requestBrainRefresh(campaignId);
           if (
             typeof status?.lastError === WorldsApp.#ValueType.String &&
@@ -2497,6 +2530,8 @@ export class WorldsApp {
     }
 
     const campaignId = campaign.id;
+    const hadBookkeepingPoll = this.#bookkeepingPollTimer !== null;
+    const turnLoadSeq = this.#campaignLoadSeq;
     this.#stopBookkeepingPoll();
     const controller = new AbortController();
     this.#activeTurnController = controller;
@@ -2524,6 +2559,7 @@ export class WorldsApp {
     });
 
     let turnCommitted = false;
+    let turnFailed = false;
     try {
       /**
        * @param {{event: string, data: object | null}} streamEvent
@@ -2633,6 +2669,7 @@ export class WorldsApp {
           { level: 'info' },
         );
       } else {
+        turnFailed = true;
         this.#composerBar.setAlert(
           ErrorText.of(turnError),
           { level: 'error' },
@@ -2644,6 +2681,18 @@ export class WorldsApp {
       this.#composerBar.setStreaming(false);
       this.#composerBar.setPhase(null);
       this.#renderTopBar();
+      if (
+        !turnCommitted &&
+        hadBookkeepingPoll &&
+        !this.#isSoloCampaign() &&
+        this.#activeCampaignId === campaignId &&
+        turnLoadSeq === this.#campaignLoadSeq
+      ) {
+        void this.#attachOrRefreshBookkeeping(campaignId, turnLoadSeq, {
+          refreshIfIdle: true,
+          surfaceLastError: !turnFailed,
+        });
+      }
     }
   }
 }

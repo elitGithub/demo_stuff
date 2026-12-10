@@ -413,6 +413,7 @@ export class Router {
   #exclusiveCampaignOps = new Set();
   #ruleDefaults = new RuleDefaults();
   #activeCampaignLlmCounts = new Map();
+  #deletingCampaigns = new Set();
 
   /**
    * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} options
@@ -562,6 +563,7 @@ export class Router {
    * @param {import('node:http').IncomingMessage} request
    * @param {import('node:http').ServerResponse} response
    * @returns {Promise<void>}
+   * @throws {Error}
    */
   async handle(request, response) {
     const extraSecrets = [];
@@ -1362,8 +1364,19 @@ export class Router {
                   `An LLM operation is currently active for campaign ${campaignId}.`,
                 );
               }
-              await this.#abortCampaignBookkeeping(campaignId, { clearStatus: true });
-              return this.#store.deleteCampaign(campaignId);
+              this.#deletingCampaigns.add(campaignId);
+              try {
+                await this.#abortCampaignBookkeeping(campaignId, { clearStatus: true });
+                if ((this.#activeCampaignLlmCounts.get(campaignId) ?? Router.#Bookkeeping.Zero) > Router.#Bookkeeping.One) {
+                  throw this.#createHttpError(
+                    Router.#Bookkeeping.StatusConflict,
+                    `An LLM operation is currently active for campaign ${campaignId}.`,
+                  );
+                }
+                return this.#store.deleteCampaign(campaignId);
+              } finally {
+                this.#deletingCampaigns.delete(campaignId);
+              }
             });
             if (!deleted) {
               throw this.#createHttpError(Router.#Bookkeeping.StatusNotFound, `Campaign not found: ${campaignId}`);
@@ -3063,6 +3076,9 @@ export class Router {
    * @throws {Error}
    */
   async #withCampaignLock(campaignId, { exclusive }, action) {
+    if (this.#deletingCampaigns.has(campaignId)) {
+      throw this.#createHttpError(Router.#Bookkeeping.StatusConflict, Router.#CampaignBusyMessage);
+    }
     if (exclusive) {
       this.#requireIdleCampaign(campaignId);
       this.#exclusiveCampaignOps.add(campaignId);

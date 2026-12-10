@@ -24063,6 +24063,7 @@ const ASYNC_BOOKKEEPING_ENGINE_SUITE = Object.freeze({
   Zero: 0,
   One: 1,
   Two: 2,
+  Three: 3,
   SeqTwo: 2,
   TempDirPrefix: 'worlds-async-bk-',
   TurnOneInput: 'Ask about the harbor ledger.',
@@ -24087,6 +24088,7 @@ const ASYNC_BOOKKEEPING_ENGINE_SUITE = Object.freeze({
   JsonlExtension: '.jsonl',
   PedantDirective: 'Check turn one.',
   RegenDirective: 'Regenerate turn one.',
+  TestTimeoutMs: 10000,
 });
 
 describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
@@ -24125,13 +24127,12 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
     ScribeLogCore.rule(log, state, {
       type: ScribeLogCore.Ruling.AddFact,
       subject: lize.scribeSubjectId,
-      category: ScribeCategory.Names.Trait,
+      category: ScribeCategory.Names.Appearance,
       target: null,
       text: ASYNC_BOOKKEEPING_ENGINE_SUITE.SeedSubjectTrait,
       hidden: false,
       cite: null,
       position: ASYNC_BOOKKEEPING_ENGINE_SUITE.Zero,
-      decided: true,
     });
     store.saveScribeBook(campaignId, {
       bookJson: JSON.stringify(log),
@@ -24140,7 +24141,7 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
     });
   }
 
-  it(ASYNC_BOOKKEEPING_ENGINE_SUITE.TestDetachedReturnAndNextTurnOrdering, async () => {
+  it(ASYNC_BOOKKEEPING_ENGINE_SUITE.TestDetachedReturnAndNextTurnOrdering, { timeout: ASYNC_BOOKKEEPING_ENGINE_SUITE.TestTimeoutMs }, async () => {
     const suite = ASYNC_BOOKKEEPING_ENGINE_SUITE;
     const fixture = createWorldFixture({ scribeInterval: suite.One, pedantEnabled: true });
     try {
@@ -24202,13 +24203,12 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
             ScribeLogCore.rule(loaded.log, loaded.state, {
               type: ScribeLogCore.Ruling.AddFact,
               subject: lize.scribeSubjectId,
-              category: ScribeCategory.Names.Trait,
+              category: ScribeCategory.Names.Appearance,
               target: null,
               text: suite.ScribeFactOne,
               hidden: false,
               cite: null,
               position: suite.SeqTwo,
-              decided: true,
             });
             store.saveScribeBook(input.campaignId, {
               bookJson: JSON.stringify(loaded.log),
@@ -24221,13 +24221,12 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
           ScribeLogCore.rule(loaded.log, loaded.state, {
             type: ScribeLogCore.Ruling.AddFact,
             subject: lize.scribeSubjectId,
-            category: ScribeCategory.Names.Trait,
+            category: ScribeCategory.Names.Appearance,
             target: null,
             text: suite.ScribeFactTwo,
             hidden: false,
             cite: null,
             position: loaded.lastTurnSeq + suite.Two,
-            decided: true,
           });
           store.saveScribeBook(input.campaignId, {
             bookJson: JSON.stringify(loaded.log),
@@ -24342,10 +24341,10 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
         false,
       );
 
-      const directorCallForTurnTwo = calls[suite.Two].payload.messages
+      const narratorCallForTurnTwo = calls[suite.Three].payload.messages
         .map((message) => message.content)
         .join(TurnEngine.Settings.LineSeparator);
-      assert.equal(directorCallForTurnTwo.includes(suite.ScribeFactOne), true);
+      assert.equal(narratorCallForTurnTwo.includes(suite.ScribeFactOne), true);
       assert.equal(turnTwoResult.bookkeepingPending, true);
 
       await engine.awaitBookkeeping(campaign.id);
@@ -24359,7 +24358,7 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
     }
   });
 
-  it(ASYNC_BOOKKEEPING_ENGINE_SUITE.TestRegenerateAbortAndDirectConflicts, async () => {
+  it(ASYNC_BOOKKEEPING_ENGINE_SUITE.TestRegenerateAbortAndDirectConflicts, { timeout: ASYNC_BOOKKEEPING_ENGINE_SUITE.TestTimeoutMs }, async () => {
     const suite = ASYNC_BOOKKEEPING_ENGINE_SUITE;
     const fixture = createWorldFixture({ scribeInterval: suite.One, pedantEnabled: true });
     try {
@@ -24401,6 +24400,7 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
         /**
          * @param {{campaignId: string, signal?: AbortSignal | null}} input
          * @returns {Promise<object>}
+         * @throws {AbortError}
          */
         async updateMemory(input) {
           if (input.signal?.aborted) {
@@ -24410,13 +24410,12 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
           ScribeLogCore.rule(loaded.log, loaded.state, {
             type: ScribeLogCore.Ruling.AddFact,
             subject: lize.scribeSubjectId,
-            category: ScribeCategory.Names.Trait,
+            category: ScribeCategory.Names.Appearance,
             target: null,
             text: suite.RegenCleanFact,
             hidden: false,
             cite: null,
             position: suite.SeqTwo,
-            decided: true,
           });
           store.saveScribeBook(input.campaignId, {
             bookJson: JSON.stringify(loaded.log),
@@ -24499,7 +24498,7 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
     }
   });
 
-  it(ASYNC_BOOKKEEPING_ENGINE_SUITE.TestErrorsAndReplyLog, async (testContext) => {
+  it(ASYNC_BOOKKEEPING_ENGINE_SUITE.TestErrorsAndReplyLog, { timeout: ASYNC_BOOKKEEPING_ENGINE_SUITE.TestTimeoutMs }, async (testContext) => {
     const suite = ASYNC_BOOKKEEPING_ENGINE_SUITE;
     const logDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempDirPrefix));
     testContext.after(() => {
@@ -24543,6 +24542,7 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
         },
         /**
          * @returns {Promise<object>}
+         * @throws {Error}
          */
         async updateMemory() {
           throw new Error(suite.ScribeFailureMessage);
@@ -24552,6 +24552,7 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
         /**
          * @param {{signal?: AbortSignal | null}} input
          * @returns {Promise<Array<object>>}
+         * @throws {Error}
          */
         async checkTurn(input) {
           pedantInvocation += suite.One;
@@ -24598,6 +24599,9 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
       assert.equal(errorStatus.pending, false);
       assert.equal(errorStatus.lastCompletedSeq, suite.SeqTwo);
       assert.equal(errorStatus.lastError, suite.PedantFailureMessage);
+
+      engine.deleteLastTurnPair({ campaignId: campaign.id });
+      assert.deepEqual(engine.getBookkeepingStatus(campaign.id), TurnEngine.Settings.IdleBookkeepingStatus);
 
       const jsonlFiles = fs.readdirSync(logDir).filter((fileName) => fileName.endsWith(suite.JsonlExtension));
       const allTurnRecords = [];

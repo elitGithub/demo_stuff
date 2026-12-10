@@ -29,6 +29,7 @@ import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
 import { ModelAvailabilityService } from '../src/openrouter/ModelAvailabilityService.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
+import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { WorldsServer } from '../src/server.mjs';
@@ -12172,8 +12173,9 @@ describe(WAVE_4_OPENING_HTTP_SUITE.SuiteName, () => {
 
 const ASYNC_BOOKKEEPING_HTTP_SUITE = Object.freeze({
   SuiteName: 'Async post-turn bookkeeping HTTP & shutdown coordination (RP #21)',
-  TestStatusRateLimitAndUnblockedRoutes: 'serves GET /bookkeeping exempt from RateLimiter, redacts lastError secrets, and keeps Scene PATCH unblocked',
+  TestStatusRateLimitAndUnblockedRoutes: 'serves GET /bookkeeping exempt from RateLimiter, redacts lastError secrets, clears stale status on turn delete, and keeps Scene PATCH unblocked',
   TestConflictingRoutesCoordination: 'coordinates characters, findings/dismiss-all, turn edit/delete, and campaign delete cleanly with slow bookkeeping',
+  TestDeleteBlocksConcurrentMuseAndBrain: 'rejects non-exclusive POST /memory/muse and POST /brain/rounds with 409 while DELETE /campaigns/:id is draining bookkeeping',
   TestShutdownDrain: 'aborts and drains active background bookkeeping in WorldsServer.stop() before pushSnapshot and store.close()',
   ApiKey: 'sk-async-bk-secret-999',
   DirectorModel: 'ok/bk-dir',
@@ -12186,6 +12188,10 @@ const ASYNC_BOOKKEEPING_HTTP_SUITE = Object.freeze({
   CharactersSegment: 'characters',
   FindingsSegment: 'findings',
   DismissAllSegment: 'dismiss-all',
+  MemorySegment: 'memory',
+  MuseSegment: 'muse',
+  BrainSegment: 'brain',
+  RoundsSegment: 'rounds',
   MissingCampaignId: 'missing-bk-campaign',
   MethodGet: 'GET',
   MethodPost: 'POST',
@@ -12211,10 +12217,13 @@ const ASYNC_BOOKKEEPING_HTTP_SUITE = Object.freeze({
   EditedBeatText: 'Salt spray coats the brass lock.',
   SeedFactText: 'carries brass key',
   ScribeFactOne: 'ASYNC_HTTP_SCRIBE_FACT_ONE',
-  ScribeFactLate: 'LATE_ABORTED_SCRIBE_FACT',
   DirectorDirective: 'Describe the harbor.',
   StreamType: 'stream',
   DoneEvent: 'done',
+  FinishReasonStop: 'stop',
+  StringType: 'string',
+  PollTimeoutMessage: 'Timed out waiting for bookkeeping status to settle.',
+  MockUsage: Object.freeze({ prompt_tokens: 10, completion_tokens: 5, cost: 0.0001 }),
   PedantCleanReply: '=== CONTRADICTIONS\n=== LEAKS\n=== MISSPELLINGS\n',
   ScribeReplyOne: '=== FACTS\nLize | trait | ASYNC_HTTP_SCRIBE_FACT_ONE | #2',
   ScribeSecretFailurePrefix: 'Scribe failed using ',
@@ -12227,6 +12236,7 @@ const ASYNC_BOOKKEEPING_HTTP_SUITE = Object.freeze({
   RapidPollCount: 135,
   PollDelayMs: 10,
   MaxPollAttempts: 100,
+  TestTimeoutMs: 15000,
   Zero: 0,
   One: 1,
   Two: 2,
@@ -12235,6 +12245,7 @@ const ASYNC_BOOKKEEPING_HTTP_SUITE = Object.freeze({
     Created: 201,
     NotFound: 404,
     MethodNotAllowed: 405,
+    Conflict: 409,
     InternalError: 500,
   }),
 });
@@ -12251,7 +12262,7 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
   function seedCampaignBook(store, campaignId, subjectId, characterName) {
     const log = ScribeLogCore.create();
     let state = ScribeReplay.run(log, []);
-    ScribeLogCore.syncCharacterSubject(log, state, {
+    const synced = ScribeLogCore.syncCharacterSubject(log, state, {
       subjectId,
       name: characterName,
       aliases: [],
@@ -12259,14 +12270,13 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
     state = ScribeReplay.run(log, []);
     ScribeLogCore.rule(log, state, {
       type: ScribeLogCore.Ruling.AddFact,
-      subject: subjectId,
-      category: ScribeCategory.Names.Trait,
+      subject: synced.subjectId,
+      category: ScribeCategory.Names.Appearance,
       target: null,
       text: ASYNC_BOOKKEEPING_HTTP_SUITE.SeedFactText,
       hidden: false,
       cite: null,
       position: ASYNC_BOOKKEEPING_HTTP_SUITE.Zero,
-      decided: true,
     });
     store.saveScribeBook(campaignId, {
       bookJson: JSON.stringify(log),
@@ -12293,7 +12303,7 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
       }
       await new Promise((resolveWait) => setTimeout(resolveWait, suite.PollDelayMs));
     }
-    throw new Error('Timed out waiting for bookkeeping status to settle.');
+    throw new Error(suite.PollTimeoutMessage);
   }
 
   /**
@@ -12317,7 +12327,7 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
     });
   }
 
-  it(ASYNC_BOOKKEEPING_HTTP_SUITE.TestStatusRateLimitAndUnblockedRoutes, async (testContext) => {
+  it(ASYNC_BOOKKEEPING_HTTP_SUITE.TestStatusRateLimitAndUnblockedRoutes, { timeout: ASYNC_BOOKKEEPING_HTTP_SUITE.TestTimeoutMs }, async (testContext) => {
     const suite = ASYNC_BOOKKEEPING_HTTP_SUITE;
     const env = createTempEnvironment({ envApiKey: suite.ApiKey });
     const store = new SqliteStore(env.config.dbPath);
@@ -12360,8 +12370,8 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
         await pedantRelease.promise;
         return new Response(
           JSON.stringify({
-            choices: [{ message: { content: suite.PedantCleanReply }, finish_reason: 'stop' }],
-            usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.0001 },
+            choices: [{ message: { content: suite.PedantCleanReply }, finish_reason: suite.FinishReasonStop }],
+            usage: suite.MockUsage,
           }),
           { status: suite.Status.Ok, headers: { [suite.ContentTypeHeader]: suite.JsonMime } },
         );
@@ -12489,11 +12499,31 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
     const settledStatus = await waitForBookkeepingIdle(started.url, campaign.id);
     assert.equal(settledStatus.pending, false);
     assert.equal(settledStatus.lastCompletedSeq, suite.Two);
-    assert.equal(typeof settledStatus.lastError, 'string');
+    assert.equal(typeof settledStatus.lastError, suite.StringType);
     assert.equal(settledStatus.lastError.includes(suite.ApiKey), false);
+
+    const deleteLastRes = await fetch(
+      `${started.url}${suite.CampaignsPath}${suite.PathSeparator}${campaign.id}${suite.PathSeparator}${suite.TurnsSegment}${suite.PathSeparator}${suite.LastSegment}`,
+      {
+        method: suite.MethodDelete,
+        headers: {
+          [suite.OriginHeader]: started.url,
+          [suite.CsrfHeader]: started.csrfToken,
+        },
+      },
+    );
+    assert.equal(deleteLastRes.status, suite.Status.Ok);
+
+    const clearedStatusRes = await fetch(bookkeepingUrl);
+    assert.equal(clearedStatusRes.status, suite.Status.Ok);
+    assert.deepEqual(await clearedStatusRes.json(), {
+      pending: false,
+      lastCompletedSeq: suite.Zero,
+      lastError: null,
+    });
   });
 
-  it(ASYNC_BOOKKEEPING_HTTP_SUITE.TestConflictingRoutesCoordination, async (testContext) => {
+  it(ASYNC_BOOKKEEPING_HTTP_SUITE.TestConflictingRoutesCoordination, { timeout: ASYNC_BOOKKEEPING_HTTP_SUITE.TestTimeoutMs }, async (testContext) => {
     const suite = ASYNC_BOOKKEEPING_HTTP_SUITE;
     const env = createTempEnvironment({ envApiKey: suite.ApiKey });
     const store = new SqliteStore(env.config.dbPath);
@@ -12536,8 +12566,8 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
         await turnOneScribeRelease.promise;
         return new Response(
           JSON.stringify({
-            choices: [{ message: { content: suite.ScribeReplyOne }, finish_reason: 'stop' }],
-            usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.0001 },
+            choices: [{ message: { content: suite.ScribeReplyOne }, finish_reason: suite.FinishReasonStop }],
+            usage: suite.MockUsage,
           }),
           { status: suite.Status.Ok, headers: { [suite.ContentTypeHeader]: suite.JsonMime } },
         );
@@ -12660,7 +12690,21 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
     const createCharRes = await createCharPromise;
     assert.equal(createCharRes.status, suite.Status.Created);
 
-    const bookState = ScribeReplay.run(JSON.parse(store.getScribeBook(campaign.id).bookJson), []);
+    const afterCharBookkeeping = await (
+      await fetch(`${campaignBase}${suite.PathSeparator}${suite.BookkeepingSegment}`)
+    ).json();
+    assert.deepEqual(afterCharBookkeeping, {
+      pending: false,
+      lastCompletedSeq: suite.Two,
+      lastError: null,
+    });
+
+    const savedBookLog = JSON.parse(store.getScribeBook(campaign.id).bookJson);
+    const turnOrder = store.listTurns(campaign.id).items.map((turn) => ({
+      id: turn.id,
+      position: turn.seq,
+    }));
+    const bookState = ScribeReplay.run(savedBookLog, turnOrder);
     assert.equal(bookState.facts.some((fact) => fact.text === suite.ScribeFactOne), true);
     assert.equal(bookState.subjects.some((subject) => subject.name === suite.ExtraName), true);
 
@@ -12728,7 +12772,7 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
     assert.equal(lateAbortedWriteRan, false);
   });
 
-  it(ASYNC_BOOKKEEPING_HTTP_SUITE.TestShutdownDrain, async (testContext) => {
+  it(ASYNC_BOOKKEEPING_HTTP_SUITE.TestShutdownDrain, { timeout: ASYNC_BOOKKEEPING_HTTP_SUITE.TestTimeoutMs }, async (testContext) => {
     const suite = ASYNC_BOOKKEEPING_HTTP_SUITE;
     const env = createTempEnvironment({ envApiKey: suite.ApiKey });
     const store = new SqliteStore(env.config.dbPath);
@@ -12850,5 +12894,140 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
     await server.stop();
     assert.equal(scribeDrained, true);
     assert.equal(drainedBeforeSyncPush, true);
+  });
+
+  it(ASYNC_BOOKKEEPING_HTTP_SUITE.TestDeleteBlocksConcurrentMuseAndBrain, { timeout: ASYNC_BOOKKEEPING_HTTP_SUITE.TestTimeoutMs }, async (testContext) => {
+    const suite = ASYNC_BOOKKEEPING_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.DirectorModel,
+        composer: suite.ComposerModel,
+        main: suite.ComposerModel,
+        recurring: suite.ComposerModel,
+        scribe: suite.ComposerModel,
+        brainRound: suite.ComposerModel,
+      },
+      scribeInterval: suite.One,
+      pedantEnabled: false,
+    });
+
+    const scribeStarted = createGate();
+    const abortObserved = createGate();
+    const drainGate = createGate();
+
+    const { client } = createScriptedOpenRouterClient([
+      {
+        text: buildTaggedDirectorReply({
+          location: suite.Location,
+          day: suite.One,
+          timeLabel: suite.TimeLabel,
+          sceneType: SceneType.Public,
+          presentSlugs: [suite.PlayerSlug, suite.LizeSlug],
+          pacing: Director.Settings.Pacing.NarratorOnly,
+          narratorDirective: suite.DirectorDirective,
+        }),
+      },
+      { type: suite.StreamType, text: buildNarratorTaggedText(suite.NarratorLineOne) },
+      async ({ init }) => {
+        scribeStarted.open();
+        try {
+          return await waitForSignalAbort(init.signal);
+        } finally {
+          abortObserved.open();
+          await drainGate.promise;
+        }
+      },
+    ], { store });
+
+    const fake = createFakeModelCatalog({
+      modelIds: [suite.DirectorModel, suite.ComposerModel],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    testContext.after(async () => {
+      drainGate.open();
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+      scribeInterval: suite.One,
+    });
+    const player = store.createCharacter(campaign.id, {
+      slug: suite.PlayerSlug,
+      name: suite.PlayerName,
+      isPlayer: true,
+    });
+    const lize = store.createCharacter(campaign.id, {
+      slug: suite.LizeSlug,
+      name: suite.LizeName,
+      scribeSubjectId: suite.LizeSlug,
+    });
+    store.updateCampaign(campaign.id, {
+      playerCharacterId: player.id,
+      sceneState: {
+        ...campaign.sceneState,
+        location: suite.Location,
+        presentIds: [player.id, lize.id],
+      },
+    });
+
+    const headers = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonMime,
+    };
+    const campaignBase = `${started.url}${suite.CampaignsPath}${suite.PathSeparator}${campaign.id}`;
+
+    const turnRes = await fetch(`${campaignBase}${suite.PathSeparator}${suite.TurnsSegment}`, {
+      method: suite.MethodPost,
+      headers,
+      body: JSON.stringify({ text: suite.UserTurnText, mode: TurnMode.Normal }),
+    });
+    const turnEvents = await readAllSseEvents(turnRes);
+    assert.equal(turnEvents.find((eventItem) => eventItem.event === suite.DoneEvent).data.bookkeepingPending, true);
+
+    await scribeStarted.promise;
+
+    const deletePromise = fetch(campaignBase, {
+      method: suite.MethodDelete,
+      headers: {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+      },
+    });
+    await abortObserved.promise;
+
+    const [museRes, brainRes] = await Promise.all([
+      fetch(`${campaignBase}${suite.PathSeparator}${suite.MemorySegment}${suite.PathSeparator}${suite.MuseSegment}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      }),
+      fetch(`${campaignBase}${suite.PathSeparator}${suite.BrainSegment}${suite.PathSeparator}${suite.RoundsSegment}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      }),
+    ]);
+    assert.equal(museRes.status, suite.Status.Conflict);
+    assert.equal(brainRes.status, suite.Status.Conflict);
+
+    drainGate.open();
+    const deleteRes = await deletePromise;
+    assert.equal(deleteRes.status, suite.Status.Ok);
+    assert.deepEqual(await deleteRes.json(), { deleted: true });
+    assert.equal(store.getCampaign(campaign.id), null);
   });
 });

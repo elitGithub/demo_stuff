@@ -27612,10 +27612,10 @@ const AsyncBookkeepingUiSuite = Object.freeze({
   SuiteName: 'WorldsApp async post-turn bookkeeping polling (RP #21)',
   TestPendingPollAndWarning: 'unlocks composer immediately on done with bookkeepingPending, shows bookkeeping phase label, polls until settled, refreshes Findings & Book, and surfaces lastError warning',
   TestSwitchCampaignPollIsolation: 'cancels old campaign bookkeeping poll on switch and attaches polling when selecting a pending campaign',
+  TestAbortedTurnTwoResumesAndRefreshesPoll: 'resumes bookkeeping poll or refreshes immediately when Turn 2 aborts pre-commit before Turn 1 bookkeeping finishes',
   ExpectedPollIntervalMs: 1500,
   FastPollIntervalMs: 15,
   BookkeepingPhaseLabel: 'Finishing memory update...',
-  CampaignOneId: 'camp-1',
   CampaignTwoId: 'camp-2',
   Routes: Object.freeze({
     CampOneTurns: '/api/campaigns/camp-1/turns',
@@ -27645,6 +27645,7 @@ const AsyncBookkeepingUiSuite = Object.freeze({
   Buttons: Object.freeze({
     Send: 'Send',
   }),
+  MethodPost: 'POST',
   Headers: Object.freeze({
     ContentType: 'content-type',
   }),
@@ -27661,6 +27662,15 @@ const AsyncBookkeepingUiSuite = Object.freeze({
   SubjectIdOne: 'subj-1',
   UserTurnId: 'turn-u-1',
   AssistantTurnId: 'turn-a-1',
+  UserBeatId: 'b-u-1',
+  AssistantBeatId: 'b-a-1',
+  PlayerName: 'Frost',
+  NarratorName: 'Narrator',
+  SubjectKindCharacter: 'character',
+  MemorySectionParam: 'section',
+  MemorySectionSubjects: 'subjects',
+  FindingStatusOpen: 'open',
+  TextContentProp: 'textContent',
   AssistantText: 'Lantern light flickers on the pier.',
   SseLinePrefixEvent: 'event: ',
   SseLinePrefixData: '\ndata: ',
@@ -27672,6 +27682,7 @@ const AsyncBookkeepingUiSuite = Object.freeze({
   SeqTwo: 2,
   BadgeOne: '1',
   BadgeHiddenClass: 'is-hidden',
+  TestTimeoutMs: 10000,
 });
 
 describe(AsyncBookkeepingUiSuite.SuiteName, () => {
@@ -27710,12 +27721,12 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
       id,
       kind: FindingKind.Contradiction,
       summary,
-      status: 'open',
+      status: AsyncBookkeepingUiSuite.FindingStatusOpen,
       turnId: AsyncBookkeepingUiSuite.AssistantTurnId,
     };
   }
 
-  it(AsyncBookkeepingUiSuite.TestPendingPollAndWarning, async () => {
+  it(AsyncBookkeepingUiSuite.TestPendingPollAndWarning, { timeout: AsyncBookkeepingUiSuite.TestTimeoutMs }, async (testContext) => {
     const suite = AsyncBookkeepingUiSuite;
     assert.equal(WorldsApp.BookkeepingPollIntervalMs, suite.ExpectedPollIntervalMs);
 
@@ -27730,7 +27741,7 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
     const harness = createBrowserHarness({
       bookkeepingPollIntervalMs: suite.FastPollIntervalMs,
       routeOverride: (request) => {
-        if (request.path === suite.Routes.CampOneTurns) {
+        if (request.method === suite.MethodPost && request.path === suite.Routes.CampOneTurns) {
           turnSent = true;
           return createSseTurnResponse([
             {
@@ -27749,10 +27760,10 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
                   rawText: suite.PlayerInput,
                   beats: [
                     {
-                      id: 'b-u-1',
+                      id: suite.UserBeatId,
                       seq: suite.One,
                       speakerType: SpeakerType.Player,
-                      speakerName: 'Frost',
+                      speakerName: suite.PlayerName,
                       text: suite.PlayerInput,
                     },
                   ],
@@ -27765,10 +27776,10 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
                   rawText: suite.AssistantText,
                   beats: [
                     {
-                      id: 'b-a-1',
+                      id: suite.AssistantBeatId,
                       seq: suite.One,
                       speakerType: SpeakerType.Narrator,
-                      speakerName: 'Narrator',
+                      speakerName: suite.NarratorName,
                       text: suite.AssistantText,
                     },
                   ],
@@ -27810,14 +27821,15 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
           if (turnSent) {
             memoryRequestsAfterDone.push(request.path);
           }
-          const subjects = bookkeepingPending
+          const requestedSection = request.search.get(suite.MemorySectionParam) ?? suite.MemorySectionSubjects;
+          const subjects = bookkeepingPending || requestedSection !== suite.MemorySectionSubjects
             ? []
-            : [{ id: suite.SubjectIdOne, name: suite.BookSubjectName, kind: 'character' }];
+            : [{ id: suite.SubjectIdOne, label: suite.BookSubjectName, name: suite.BookSubjectName, kind: suite.SubjectKindCharacter }];
           return {
             status: suite.HttpOk,
             body: {
               ...buildPage(subjects),
-              section: 'subjects',
+              section: requestedSection,
               dirty: false,
               lastTurnSeq: bookkeepingSeq,
               turnsSinceScribe: suite.Zero,
@@ -27837,10 +27849,13 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
 
     const composerBar = harness.shell.querySelector(suite.Selectors.ComposerBar);
     const phaseBanner = composerBar.querySelector(suite.Selectors.PhaseBanner);
-    const originalSetText = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(phaseBanner), 'textContent');
+    const originalSetText = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(phaseBanner),
+      suite.TextContentProp,
+    );
     if (originalSetText?.set) {
       let currentPhaseText = phaseBanner.textContent;
-      Object.defineProperty(phaseBanner, 'textContent', {
+      Object.defineProperty(phaseBanner, suite.TextContentProp, {
         /**
          * @returns {string}
          */
@@ -27861,6 +27876,10 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
     }
 
     await harness.app.init();
+    testContext.after(async () => {
+      bookkeepingPending = false;
+      await harness.app.selectCampaign(null);
+    });
 
     const textInput = harness.shell.querySelector(suite.Selectors.ComposerInput);
     const sendButton = findButton(composerBar, suite.Buttons.Send);
@@ -27870,13 +27889,12 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
     await textInput.dispatchEvent(suite.Events.Input);
     await sendButton.dispatchEvent(suite.Events.Click);
 
+    await waitUntil(() => pollCalls >= suite.One && textInput.disabled === false);
+
     assert.equal(phaseBannerHistory.includes(suite.BookkeepingPhaseLabel), true);
     assert.equal(textInput.disabled, false);
     assert.equal(findingsBadge.classList.contains(suite.BadgeHiddenClass), true);
     assert.equal(memoryRequestsAfterDone.length, suite.Zero);
-
-    await waitUntil(() => pollCalls >= suite.One);
-    assert.equal(findingsBadge.classList.contains(suite.BadgeHiddenClass), true);
 
     bookkeepingPending = false;
     bookkeepingSeq = suite.SeqTwo;
@@ -27896,19 +27914,22 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
     assert.deepEqual(harness.unexpected, []);
   });
 
-  it(AsyncBookkeepingUiSuite.TestSwitchCampaignPollIsolation, async () => {
+  it(AsyncBookkeepingUiSuite.TestSwitchCampaignPollIsolation, { timeout: AsyncBookkeepingUiSuite.TestTimeoutMs }, async (testContext) => {
     const suite = AsyncBookkeepingUiSuite;
     let campOnePending = true;
     let campOneLastError = null;
+    let campOnePollCount = suite.Zero;
     let campTwoPollCount = suite.Zero;
     let campTwoPending = true;
     let campOneRefreshedAfterSwitch = false;
+    let campOneTurnStarted = false;
 
     const harness = createBrowserHarness({
       secondCampaign: true,
       bookkeepingPollIntervalMs: suite.FastPollIntervalMs,
       routeOverride: (request) => {
         if (request.path === suite.Routes.CampOneTurns) {
+          campOneTurnStarted = true;
           return createSseTurnResponse([
             {
               event: suite.Events.Done,
@@ -27920,6 +27941,9 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
           ]);
         }
         if (request.path === suite.Routes.CampOneBookkeeping) {
+          if (campOneTurnStarted) {
+            campOnePollCount += suite.One;
+          }
           return {
             status: suite.HttpOk,
             body: {
@@ -27963,6 +27987,11 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
     });
 
     await harness.app.init();
+    testContext.after(async () => {
+      campOnePending = false;
+      campTwoPending = false;
+      await harness.app.selectCampaign(null);
+    });
 
     const composerBar = harness.shell.querySelector(suite.Selectors.ComposerBar);
     const textInput = harness.shell.querySelector(suite.Selectors.ComposerInput);
@@ -27972,6 +28001,7 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
     textInput.value = suite.PlayerInput;
     await textInput.dispatchEvent(suite.Events.Input);
     await sendButton.dispatchEvent(suite.Events.Click);
+    await waitUntil(() => campOnePollCount >= suite.One);
 
     const campaignSelect = harness.shell.querySelector(suite.Selectors.CampaignSelect);
     campaignSelect.value = suite.CampaignTwoId;
@@ -27991,5 +28021,178 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
       suite.StaleCampaignWarning,
     );
     assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(AsyncBookkeepingUiSuite.TestAbortedTurnTwoResumesAndRefreshesPoll, { timeout: AsyncBookkeepingUiSuite.TestTimeoutMs }, async (testContext) => {
+    const suite = AsyncBookkeepingUiSuite;
+
+    for (const finishDuringAbortedTurn of [false, true]) {
+      let turnRequestCount = suite.Zero;
+      let bookkeepingPending = false;
+      let bookkeepingSeq = suite.Zero;
+      let bookkeepingLastError = null;
+      let pollCallsAfterTurnOne = suite.Zero;
+      let turnTwoGate = null;
+
+      const harness = createBrowserHarness({
+        bookkeepingPollIntervalMs: suite.FastPollIntervalMs,
+        routeOverride: async (request) => {
+          if (request.method === suite.MethodPost && request.path === suite.Routes.CampOneTurns) {
+            turnRequestCount += suite.One;
+            if (turnRequestCount === suite.One) {
+              bookkeepingPending = true;
+              return createSseTurnResponse([
+                {
+                  event: suite.Events.Committed,
+                  data: {
+                    sceneState: BrowserCampaign.sceneState,
+                    userTurn: {
+                      id: suite.UserTurnId,
+                      seq: suite.One,
+                      role: TurnRole.User,
+                      mode: TurnMode.Normal,
+                      rawText: suite.PlayerInput,
+                      beats: [
+                        {
+                          id: suite.UserBeatId,
+                          seq: suite.One,
+                          speakerType: SpeakerType.Player,
+                          speakerName: suite.PlayerName,
+                          text: suite.PlayerInput,
+                        },
+                      ],
+                    },
+                    assistantTurn: {
+                      id: suite.AssistantTurnId,
+                      seq: suite.SeqTwo,
+                      role: TurnRole.Assistant,
+                      mode: TurnMode.Normal,
+                      rawText: suite.AssistantText,
+                      beats: [
+                        {
+                          id: suite.AssistantBeatId,
+                          seq: suite.One,
+                          speakerType: SpeakerType.Narrator,
+                          speakerName: suite.NarratorName,
+                          text: suite.AssistantText,
+                        },
+                      ],
+                    },
+                  },
+                },
+                {
+                  event: suite.Events.Done,
+                  data: {
+                    sceneState: BrowserCampaign.sceneState,
+                    bookkeepingPending: true,
+                  },
+                },
+              ]);
+            }
+            turnTwoGate = createDeferred();
+            await turnTwoGate.promise;
+            return createSseTurnResponse([]);
+          }
+          if (request.path === suite.Routes.CampOneBookkeeping) {
+            if (turnRequestCount >= suite.One) {
+              pollCallsAfterTurnOne += suite.One;
+            }
+            return {
+              status: suite.HttpOk,
+              body: {
+                pending: bookkeepingPending,
+                lastCompletedSeq: bookkeepingSeq,
+                lastError: bookkeepingLastError,
+              },
+            };
+          }
+          if (request.path === suite.Routes.CampOneFindings) {
+            const items = bookkeepingSeq >= suite.SeqTwo
+              ? [buildOpenFinding(suite.FindingIdOne, suite.FindingSummaryOne)]
+              : [];
+            return {
+              status: suite.HttpOk,
+              body: buildPage(items),
+            };
+          }
+          if (request.path === suite.Routes.CampOneMemory) {
+            const requestedSection = request.search.get(suite.MemorySectionParam) ?? suite.MemorySectionSubjects;
+            const subjects = bookkeepingSeq < suite.SeqTwo || requestedSection !== suite.MemorySectionSubjects
+              ? []
+              : [{ id: suite.SubjectIdOne, label: suite.BookSubjectName, name: suite.BookSubjectName, kind: suite.SubjectKindCharacter }];
+            return {
+              status: suite.HttpOk,
+              body: {
+                ...buildPage(subjects),
+                section: requestedSection,
+                dirty: false,
+                lastTurnSeq: bookkeepingSeq,
+                turnsSinceScribe: suite.Zero,
+                counts: {
+                  subjects: subjects.length,
+                  facts: suite.Zero,
+                  relations: suite.Zero,
+                  threads: suite.Zero,
+                  rulings: suite.Zero,
+                },
+              },
+            };
+          }
+          return null;
+        },
+      });
+
+      await harness.app.init();
+      testContext.after(async () => {
+        bookkeepingPending = false;
+        turnTwoGate?.resolve(null);
+        await harness.app.selectCampaign(null);
+      });
+
+      const composerBar = harness.shell.querySelector(suite.Selectors.ComposerBar);
+      const textInput = harness.shell.querySelector(suite.Selectors.ComposerInput);
+      const sendButton = findButton(composerBar, suite.Buttons.Send);
+      const findingsBadge = harness.shell.querySelector(suite.Selectors.FindingsBadge);
+
+      textInput.value = suite.PlayerInput;
+      await textInput.dispatchEvent(suite.Events.Input);
+      await sendButton.dispatchEvent(suite.Events.Click);
+      await waitUntil(() => pollCallsAfterTurnOne >= suite.One && textInput.disabled === false);
+
+      textInput.value = suite.PlayerInput;
+      await textInput.dispatchEvent(suite.Events.Input);
+      await sendButton.dispatchEvent(suite.Events.Click);
+      await waitUntil(() => turnRequestCount === suite.Two && textInput.disabled === true);
+
+      if (finishDuringAbortedTurn) {
+        bookkeepingPending = false;
+        bookkeepingSeq = suite.SeqTwo;
+        bookkeepingLastError = suite.WarningText;
+      }
+
+      await sendButton.dispatchEvent(suite.Events.Click);
+      turnTwoGate?.resolve(null);
+      await waitUntil(() => textInput.disabled === false);
+
+      if (!finishDuringAbortedTurn) {
+        assert.equal(findingsBadge.classList.contains(suite.BadgeHiddenClass), true);
+        const pollsAtAbort = pollCallsAfterTurnOne;
+        await waitUntil(() => pollCallsAfterTurnOne > pollsAtAbort);
+        bookkeepingPending = false;
+        bookkeepingSeq = suite.SeqTwo;
+        bookkeepingLastError = suite.WarningText;
+      }
+
+      await waitUntil(() => {
+        return findingsBadge.textContent === suite.BadgeOne &&
+          composerBar.querySelector(suite.Selectors.InlineAlert).textContent === suite.WarningText;
+      });
+      assert.equal(
+        composerBar.querySelector(suite.Selectors.InlineAlert).classList.contains(suite.Selectors.WarningClass),
+        true,
+      );
+      assert.deepEqual(harness.unexpected, []);
+      await harness.app.selectCampaign(null);
+    }
   });
 });

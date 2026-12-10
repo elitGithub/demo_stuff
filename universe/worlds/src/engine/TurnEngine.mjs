@@ -659,6 +659,10 @@ export class TurnEngine {
         return deletedResult;
       });
 
+      const status = this.#bookkeepingStatus.get(campaignId);
+      if (status !== undefined && deleted.deletedSeqs.includes(status.lastCompletedSeq)) {
+        this.#bookkeepingStatus.delete(campaignId);
+      }
       return Object.freeze({ ...deleted });
     } finally {
       this.#inFlight.delete(campaignId);

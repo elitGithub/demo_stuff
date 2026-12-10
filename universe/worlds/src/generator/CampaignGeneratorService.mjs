@@ -112,6 +112,9 @@ export class CampaignGeneratorService {
       Role: 'role',
       Demeanor: 'demeanor',
       Status: 'status',
+      Manner: 'manner',
+      Wants: 'wants',
+      Limit: 'limit',
     }),
     EncounterConfigTags: Object.freeze([
       'forced_relation',
@@ -1018,8 +1021,8 @@ export class CampaignGeneratorService {
   }
 
   /**
-   * @param {{campaign: object, encounterConfig?: EncounterConfig | Record<string, unknown> | null, rolledSlots?: ReadonlyArray<object> | null, customPrompt?: string, activeNpcs?: ReadonlyArray<object>, glossary?: ReadonlyArray<object>, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<ReadonlyArray<Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string}>>>}
+   * @param {{campaign: object, encounterConfig?: EncounterConfig | Record<string, unknown> | null, rolledSlots?: ReadonlyArray<object> | null, customPrompt?: string, activeNpcs?: ReadonlyArray<object>, cast?: ReadonlyArray<object>, glossary?: ReadonlyArray<object>, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<ReadonlyArray<Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string}>>>}
    * @throws {TypeError | RangeError | Error}
    */
   async generateEncounterNpcs(options = {}) {
@@ -1031,6 +1034,7 @@ export class CampaignGeneratorService {
       rolledSlots = null,
       customPrompt = settings.EmptyText,
       activeNpcs = [],
+      cast = [],
       glossary = [],
       modelOverride = null,
       signal = null,
@@ -1051,6 +1055,9 @@ export class CampaignGeneratorService {
     }
     if (!Array.isArray(activeNpcs)) {
       throw new TypeError(settings.Messages.InvalidActiveNpcs);
+    }
+    if (!Array.isArray(cast)) {
+      throw new TypeError(settings.Messages.InvalidCast);
     }
     if (!Array.isArray(glossary)) {
       throw new TypeError(settings.Messages.InvalidGlossary);
@@ -1082,8 +1089,9 @@ export class CampaignGeneratorService {
     }
 
     const systemPrompt = [
-      'You are generating encounter NPC cards for a solo roleplay scene.',
-      'Emit one <npc_add handle="slug" name="..." species="..." gender="..." age="..." role="..." demeanor="..." status="...">appearance description</npc_add> per NPC.',
+      'You are generating encounter NPC cards for a roleplay scene.',
+      'Emit one <npc_add handle="slug" name="..." species="..." gender="..." age="..." role="..." demeanor="..." status="..." manner="..." wants="..." limit="...">appearance description</npc_add> per NPC.',
+      'Describe manner through concrete observable behaviour (never bare adjectives like "sleazy"), wants as what the NPC is after in this scene, and limit as a line they will not cross.',
       'Every NPC MUST have at least one of name, species, or appearance non-empty.',
     ].join(settings.Newline);
 
@@ -1146,6 +1154,22 @@ export class CampaignGeneratorService {
       .filter((handle) => handle.length > 0);
     if (activeHandles.length > 0) {
       userSections.push(`ACTIVE HANDLES TO AVOID COLLIDING WITH: ${activeHandles.join(settings.CommaSpace)}`);
+    }
+
+    const castNames = [];
+    const seenCastNames = new Set();
+    for (const member of cast) {
+      if (member === null || typeof member !== 'object' || member.archived === true) {
+        continue;
+      }
+      const memberName = typeof member.name === 'string' ? member.name.trim() : settings.EmptyText;
+      if (memberName.length > settings.Zero && !seenCastNames.has(memberName.toLowerCase())) {
+        seenCastNames.add(memberName.toLowerCase());
+        castNames.push(memberName);
+      }
+    }
+    if (castNames.length > settings.Zero) {
+      userSections.push(`CAST MEMBERS TO AVOID COLLIDING WITH: ${castNames.join(settings.CommaSpace)}`);
     }
 
     const glossaryContext = this.#formatGlossaryContext(glossary);
@@ -1516,7 +1540,7 @@ export class CampaignGeneratorService {
   /**
    * @param {string} rawReply
    * @param {Set<string>} takenHandles
-   * @returns {ReadonlyArray<Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string}>>}
+   * @returns {ReadonlyArray<Readonly<{handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string}>>}
    */
   #parseNpcAddTags(rawReply, takenHandles) {
     const settings = CampaignGeneratorService.Settings;
@@ -1536,6 +1560,9 @@ export class CampaignGeneratorService {
       const role = this.#sanitizeText(attrs[settings.Attr.Role], rosterSettings.MaxFieldLength);
       const demeanor = this.#sanitizeText(attrs[settings.Attr.Demeanor], rosterSettings.MaxFieldLength);
       const status = this.#sanitizeText(attrs[settings.Attr.Status], rosterSettings.MaxStatusLength);
+      const manner = this.#sanitizeText(attrs[settings.Attr.Manner], rosterSettings.MaxPersonalityLength);
+      const wants = this.#sanitizeText(attrs[settings.Attr.Wants], rosterSettings.MaxPersonalityLength);
+      const limit = this.#sanitizeText(attrs[settings.Attr.Limit], rosterSettings.MaxPersonalityLength);
 
       if (name.length === 0 && species.length === 0 && appearance.length === 0) {
         continue;
@@ -1558,6 +1585,9 @@ export class CampaignGeneratorService {
           role,
           demeanor,
           status,
+          manner,
+          wants,
+          limit,
         }),
       );
     }

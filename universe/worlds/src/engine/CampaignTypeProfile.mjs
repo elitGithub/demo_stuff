@@ -17,7 +17,8 @@ export class CampaignTypeProfile {
       runsScribe: true,
       runsPedant: true,
       crossSceneNarratorHistory: false,
-      usesEncounterNpcs: false,
+      usesEncounterNpcs: true,
+      usesSoloEncounterSlots: false,
       enforcePlayerCompliance: false,
       requiredModelSlots: Object.freeze([
         CampaignTypeProfile.#ModelSlot.Director,
@@ -35,6 +36,7 @@ export class CampaignTypeProfile {
       runsPedant: false,
       crossSceneNarratorHistory: true,
       usesEncounterNpcs: true,
+      usesSoloEncounterSlots: true,
       enforcePlayerCompliance: true,
       requiredModelSlots: Object.freeze([
         CampaignTypeProfile.#ModelSlot.Director,
@@ -45,7 +47,7 @@ export class CampaignTypeProfile {
 
   /**
    * @param {string} campaignType
-   * @returns {Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>}
+   * @returns {Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, usesSoloEncounterSlots: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>}
    * @throws {RangeError}
    */
   static for(campaignType) {

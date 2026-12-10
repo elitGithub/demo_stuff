@@ -724,8 +724,9 @@ describe('Director tagged invariants and full-miss fallback', () => {
       '<offscreen to="viola">  Sorting dried herbs  </offscreen>',
       '<offscreen to="collette"></offscreen>',
       '<offscreen to="unknown_slug">Should be dropped</offscreen>',
-      '<walkons enter="Guard, guard, Peddler" leave="Guard"/>',
-      '<walkons enter=\'SingleQuotedIgnored\'/>',
+      '<npc_add handle="peddler" name="Peddler" species="human" gender="male" age="middle-aged" role="merchant" demeanor="cheerful" status="haggling" manner="taps coins against his wooden cart" wants="sell saffron before noon" limit="refuses credit">Sun-weathered peddler in a patched vest.</npc_add>',
+      '<npc_leave handle="guard"/>',
+      '<walkons enter="SingleQuotedIgnored"/>',
       '<encounter accepted="yes">A wild wolf appears</encounter>',
       '<pacing>group_banter</pacing>',
       '<direction to="frost" length="short">Never player</direction>',
@@ -770,7 +771,13 @@ describe('Director tagged invariants and full-miss fallback', () => {
     assert.equal(result.plan.style, SceneStyle.Banter);
     assert.deepEqual(result.nextState.presentIds, [frost.id, lize.id]);
     assert.deepEqual(result.nextState.remoteIds, [collette.id]);
-    assert.deepEqual(result.nextState.activeWalkOns, ['Peddler']);
+    assert.deepEqual(result.nextState.activeWalkOns, []);
+    assert.equal(result.plan.npcAdds.length, 1);
+    assert.equal(result.plan.npcAdds[0].handle, 'peddler');
+    assert.equal(result.plan.npcAdds[0].manner, 'taps coins against his wooden cart');
+    assert.equal(result.plan.npcAdds[0].wants, 'sell saffron before noon');
+    assert.equal(result.plan.npcAdds[0].limit, 'refuses credit');
+    assert.deepEqual(result.plan.npcLeaves, [{ handle: 'guard', name: '' }]);
     assert.deepEqual(result.nextState.offscreenNotes, { viola: 'Sorting dried herbs' });
     assert.equal(Object.hasOwn(result.nextState.offscreenNotes, 'frost'), false);
     assert.equal(Object.hasOwn(result.nextState.offscreenNotes, 'collette'), false);
@@ -839,7 +846,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
       assert.deepEqual(missResult.nextState.presentIds, preState.presentIds);
       assert.deepEqual(missResult.nextState.remoteIds, preState.remoteIds);
       assert.deepEqual(missResult.nextState.offscreenNotes, { collette: 'In the kitchen' });
-      assert.deepEqual(missResult.nextState.activeWalkOns, ['Gate Guard']);
+      assert.deepEqual(missResult.nextState.activeWalkOns, []);
       assert.equal(missResult.plan.style, SceneStyle.Tension);
       assert.equal(missResult.plan.situation, '');
       assert.equal(missResult.plan.narratorDirective, '');
@@ -1566,7 +1573,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       campaign,
       characters: [frost, lize],
       preState: campaign.sceneState,
-      turnInput: TurnEngine.Settings.EncounterFallbackText,
+      turnInput: Director.Settings.EmptyText,
       mode: TurnMode.Encounter,
       encounterRoll: {
         triggered: true,
@@ -1773,7 +1780,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       /Model is not configured for Lize/,
     );
     assert.equal(step2Calls.length, 1);
-    assert.equal(step2Calls[0].payload.messages[1].content.includes(TurnEngine.Settings.EncounterFallbackText), true);
+    assert.equal(step2Calls[0].payload.messages[1].content.includes(Director.Settings.EmptyEncounterInputCue), true);
     assert.equal(noMainFixture.store.listTurns(noMainFixture.campaign.id).total, 0);
   });
 
@@ -3116,10 +3123,10 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
     }
   });
 
-  it('synthesizes EncounterFallbackText on blank Encounter mode turns', async () => {
+  it('commits standalone assistant turn with EmptyEncounterInputCue on blank Encounter mode turns', async () => {
     const fixture = createWorldFixture({ pedantEnabled: false });
     try {
-      const { store, campaign, frost } = fixture;
+      const { store, campaign } = fixture;
       const { client, calls } = createScriptedClient([
         { text: directorReply },
         buildNarratorStreamEntry(AT_SUITE.NarratorSettle),
@@ -3139,14 +3146,12 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
         mode: TurnMode.Encounter,
       });
 
-      assert.equal(result.userTurn.mode, TurnMode.Encounter);
-      assert.equal(result.userTurn.rawText, TurnEngine.Settings.EncounterFallbackText);
-      assert.equal(result.userTurn.beats.length, AT_SUITE.BeatCountOne);
-      assert.equal(result.userTurn.beats[AT_SUITE.IndexZero].speakerType, SpeakerType.Player);
-      assert.equal(result.userTurn.beats[AT_SUITE.IndexZero].characterId, frost.id);
-      assert.equal(result.userTurn.beats[AT_SUITE.IndexZero].text, TurnEngine.Settings.EncounterFallbackText);
+      assert.equal(result.userTurn, null);
+      assert.equal(result.assistantTurn.mode, TurnMode.Encounter);
+      assert.equal(result.assistantTurn.seq, AT_SUITE.SeqOne);
+      assert.equal(result.assistantTurn.beats.length >= AT_SUITE.BeatCountOne, true);
 
-      const expectedDirectorBlock = `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Encounter}${AT_SUITE.LineSeparator}${AT_SUITE.FrostName}: ${TurnEngine.Settings.EncounterFallbackText}`;
+      const expectedDirectorBlock = `${AT_SUITE.InputHeader}${AT_SUITE.ModePrefix}${TurnMode.Encounter}${AT_SUITE.LineSeparator}${Director.Settings.EmptyEncounterInputCue}`;
       assert.equal(calls[AT_SUITE.IndexZero].payload.messages[AT_SUITE.IndexOne].content.includes(expectedDirectorBlock), true);
     } finally {
       fixture.store.close();
@@ -4523,7 +4528,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     RuleTwelvePrefix: '12. Player agency:',
     RuleThirteenPrefix: '13. Collaborative "Yes, and":',
     RuleFourteenPrefix: '14. Forced encounter disposition:',
-    EnsembleRuleFourPlaceNative: '<walkons enter="..."/>',
+    EnsembleRuleFourPlaceNative: '<npc_add> for walk-on people who naturally belong to the current place',
     EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
     EnsembleNarratorAmbience: '1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here',
     EnsembleNarratorNoQuotes: 'NEVER write quoted dialogue ("...") or finished prose',
@@ -19205,14 +19210,14 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   EnsembleRoleLine: 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.',
   SoloRuleOne: '1. Role, "Yes, and" & room to play: You bring the world, active NPCs, and walk-ons to life while the player controls Frost (the player character). Embrace "yes, and"—accept what the player just introduced and feel free to expand the moment by 1–2 beats with lively NPC dialogue, physical movement, grounded props, and fresh hooks.',
   SoloRuleThree: '3. Prose style & richness: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*. Aim for 3–5 full, lively paragraphs mixing dialogue, physical action, and sensory texture before pausing at a clear opening for Frost.',
-  SoloRuleFour: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
+  SoloRuleFour: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, appearance, or core manner, wants, and limit unless the player overrides them. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
   SoloRuleFive: '5. Stage note: Treat [Stage note] as loose creative intent for this turn, never prose to echo or a script that limits your details.',
   WrongFrost: 'WRONG: As Frost stepped inside, Frost\'s eyes scanned the booth. "Must be closing soon," Frost mused.',
   RightLine: 'RIGHT: Rain ticked against the streaked glass as the back door swung shut. A server in a stained apron set two glasses down with a dull clink. "Kitchen\'s closing in ten, friend—unless you\'re just here to dry out," he said, nodding toward the corner booth.',
   SoloOutputRule: '6. Output: Write ONLY the in-scene prose directly—no XML tags, no headings, and no commentary before or after.',
-  EnsembleRuleOne: '1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture, expanding the beat with grounded props and movement. Voice walk-on or non-cast NPCs when they are already in the scene, called or introduced by the player, or entering in [Stage note]—never invent uninvited visitors in a private or empty room. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in third-person past-tense book prose; start a new line with @: to return to scene narration.',
+  EnsembleRuleOne: '1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room with vivid sensory texture, expanding the beat with grounded props and movement. Voice walk-on or non-cast NPCs when they are already in the scene (listed in <active_encounters>), called or introduced by the player, or entering in [Stage note]—never invent uninvited visitors in a private or empty room. Drive active walk-on NPCs in <active_encounters> from their manner and wants within their limit while never voicing or using @Name: for named cast members. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in third-person past-tense book prose; start a new line with @: to return to scene narration.',
   EnsembleRuleTwo: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
-  EnsembleRuleFour: `4. Canon & stage note: Treat <glossary>, <story_state>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon. Treat [Stage note] as loose creative intent for this turn, not prose to echo.`,
+  EnsembleRuleFour: `4. Canon & stage note: Treat <glossary>, <story_state>, <active_encounters>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon; never alter an active walk-on's locked species, gender, age, appearance, or core manner/limit unless the player overrides them. Treat [Stage note] as loose creative intent for this turn, not prose to echo.`,
   EnsembleRuleFive: '5. Prose style & richness: Write 2–3 full, lively paragraphs of continuous third-person past-tense book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).',
   EnsembleOutputRule: '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
   ForcedLineFrost: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward Frost unless the player explicitly overrides it: Wary.',
@@ -23809,6 +23814,8 @@ const PLAYTEST_HYGIENE_TASK1_SUITE = Object.freeze({
   CharacterReply: 'Lize keeps her gaze on the hearth.',
   WalkOnName: 'Barkeep',
   WalkOnExisting: 'Innkeeper Bram',
+  WalkOnHandleExisting: 'innkeeper-bram',
+  WalkOnHandleAdded: 'barkeep',
   EncounterBrief: 'A courier raps sharply on the door.',
   Situation: 'Still air settles between the timbers.',
   DirectorLine: 'Keep the room still.',
@@ -23853,7 +23860,10 @@ describe(PLAYTEST_HYGIENE_TASK1_SUITE.SuiteName, () => {
       situation: suite.Situation,
       narratorDirective: suite.DirectorLine,
     });
-    return `${basePlan}${suite.LineBreak}${suite.BusyOpenTag}${busyLevel}${suite.BusyCloseTag}`;
+    const npcAddLines = walkOnsEnter.map(
+      (npcName) => `<npc_add handle="${PLAYTEST_HYGIENE_TASK1_SUITE.WalkOnHandleAdded}" name="${npcName}" species="Human" gender="Male" age="Adult" role="Barkeep" demeanor="Calm" status="Wiping mugs" manner="wipes a rag across the bar" wants="serve ale" limit="keeps peace">Stout barkeep.</npc_add>`,
+    );
+    return [basePlan, `${suite.BusyOpenTag}${busyLevel}${suite.BusyCloseTag}`, ...npcAddLines].join(suite.LineBreak);
   }
 
   it(PLAYTEST_HYGIENE_TASK1_SUITE.TestLogicCaps, async () => {
@@ -24006,8 +24016,11 @@ describe(PLAYTEST_HYGIENE_TASK1_SUITE.SuiteName, () => {
               ...campaign.sceneState,
               sceneType: scenario.sceneType,
               busyLevel: scenario.busyLevel,
-              activeWalkOns: scenario.activeWalkOns,
             },
+          });
+          store.createEncounterNpc(campaign.id, {
+            handle: suite.WalkOnHandleExisting,
+            name: scenario.activeWalkOns[suite.Zero],
           });
         }
         const catalog = createContextCatalog({

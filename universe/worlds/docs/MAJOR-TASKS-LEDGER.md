@@ -39,7 +39,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ### Story Drive — Stages 4–5 (NPC Personalities & Hooks)
 
-- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (approved 2026-12-05; Decision 9 amended 2026-12-07 for optional Prose Sample), `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md` (Stage 3 shipped), `docs/superpowers/specs/2026-12-10-story-drive-stage-4-design.md` (approved 2026-12-10), `docs/superpowers/plans/2026-12-10-story-drive-stage-4.md` (approved 2026-12-10 — Task 1 complete)
+- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (approved 2026-12-05; Decision 9 amended 2026-12-07 for optional Prose Sample), `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md` (Stage 3 shipped), `docs/superpowers/specs/2026-12-10-story-drive-stage-4-design.md` (approved 2026-12-10), `docs/superpowers/plans/2026-12-10-story-drive-stage-4.md` (approved 2026-12-10 — Tasks 1–2 complete)
 - **Status:** Stages 1–3 done (`f04f685`, `0b15a54`, `e1fe64b`, `476d8c9`). Build order updated 2026-12-10: **Stage 4 (in progress) -> Stage 5 + World Lorebook (#4) combined**:
   - **Stage 4 (`RP #7`):** NPC personality (`manner`/`wants`/`limit`), persistent Ensemble `encounter_npcs` records, standalone assistant turn on empty forced `Encounter`, and scene-aware encounter stance (2026-12-10 operator rulings S4-1–S4-4 all Option A).
   - **Stage 5 + World Lorebook (#4):** Campaign hooks (saved, editable, sent to Director only) designed together with typed multi-paragraph World Lorebook pages (using `docs/FIRST-WORLD-LOREBOOK.md` as baseline).

@@ -4454,11 +4454,9 @@ describe('At-lines turn preview and multi-beat HTTP flow', () => {
     assert.equal(encounterRes.status, AT_HTTP.StatusOk);
     const encounterEvents = await readAllSseEvents(encounterRes);
     const encounterCommitted = encounterEvents.find((eventItem) => eventItem.event === AT_HTTP.EventCommitted);
-    assert.equal(encounterCommitted.data.userTurn.mode, TurnMode.Encounter);
-    assert.deepEqual(
-      encounterCommitted.data.userTurn.beats.map((beat) => [beat.speakerType, beat.text]),
-      [[SpeakerType.Player, TurnEngine.Settings.EncounterFallbackText]],
-    );
+    assert.equal(encounterCommitted.data.userTurn, null);
+    assert.equal(encounterCommitted.data.assistantTurn.mode, TurnMode.Encounter);
+    assert.equal(encounterCommitted.data.assistantTurn.rawText.length > AT_HTTP.Zero, true);
   });
 });
 

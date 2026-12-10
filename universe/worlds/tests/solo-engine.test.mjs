@@ -373,7 +373,7 @@ const Fixture = Object.freeze({
   EnsemblePlayerAgencyRulePrefix: '12. Player agency:',
   EnsembleForcedRulePrefix: '14. Forced encounter disposition:',
   SoloDirectorCanonRule: 'Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
-  SoloNarratorCanonRule: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, or appearance. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
+  SoloNarratorCanonRule: `4. Continuity & canon: Treat <glossary>, <scene_state>, and <active_encounters> as binding canon; never alter an active NPC's locked species, gender, age, appearance, or core manner, wants, and limit unless the player overrides them. Follow player-established facts, ${SpeakerLabel.PlayerNarratorName}: lines, walk-on lines, and OOC notes without contradiction. Never repeat or summarize what the player just wrote—pick up immediately with what happens next.`,
   SoloNarratorAgencyRule: 'Player agency: Write only the world, environment, and NPCs—leave the player character\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to the player character naturally when NPCs look at, address, or act toward the player character, and stop at a clear opening for the player to act next.',
   BannedBreathingFragment: 'involuntary breathing-level',
   LongForcedRelationChar: 'F',
@@ -724,7 +724,8 @@ describe('CampaignTypeProfile', () => {
       runsScribe: true,
       runsPedant: true,
       crossSceneNarratorHistory: false,
-      usesEncounterNpcs: false,
+      usesEncounterNpcs: true,
+      usesSoloEncounterSlots: false,
       enforcePlayerCompliance: false,
       requiredModelSlots: Fixture.EnsembleSlots,
     });
@@ -740,6 +741,7 @@ describe('CampaignTypeProfile', () => {
       runsPedant: false,
       crossSceneNarratorHistory: true,
       usesEncounterNpcs: true,
+      usesSoloEncounterSlots: true,
       enforcePlayerCompliance: true,
       requiredModelSlots: Fixture.SoloSlots,
     });

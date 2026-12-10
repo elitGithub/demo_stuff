@@ -80,10 +80,14 @@ export class TurnEngine {
     NarratorEmptyText: `${SpeakerType.label(SpeakerType.Narrator)}${TurnEngine.#EmptyNarrationSuffix}`,
     FailedInfix: TurnEngine.#FailedInfix,
     EmptyReplySuffix: ' returned an empty reply.',
-    EncounterFallbackText: '*(Encounter)*',
     DefaultArrivalDirection: 'Describe the arrival.',
     DefaultSceneDirection: 'Describe the scene.',
     EnsembleQuietRoomNote: 'No walk-on NPCs are present; keep the scene to atmosphere and surroundings unless the player explicitly calls or introduces someone.',
+    RegenerableKind: Object.freeze({
+      Pair: 'pair',
+      StandaloneEncounter: 'standalone_encounter',
+    }),
+    EmptyNpcRejections: Object.freeze([]),
     DefaultPageLimit: 50,
     SingleTurnWindow: 1,
     SoloGlossaryHistoryTurns: 2,
@@ -454,7 +458,7 @@ export class TurnEngine {
 
   /**
    * @param {{campaignId: string, signal?: AbortSignal | null, emit?: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null}} options
-   * @returns {Promise<Readonly<{userTurn: object, assistantTurn: object, sceneState: object, plan: object, truncated: boolean}>>}
+   * @returns {Promise<Readonly<{userTurn: object | null, assistantTurn: object, sceneState: object, plan: object, truncated: boolean}>>}
    * @throws {Error}
    */
   async regenerateLastTurn(options = {}) {
@@ -479,19 +483,22 @@ export class TurnEngine {
       await this.abortBookkeeping(campaignId);
       this.#throwIfAborted(signal);
 
-      const latestPair = this.#store.getLatestTurnPair(campaignId);
-      if (latestPair === null || latestPair.userTurn === null || latestPair.assistantTurn === null) {
-        throw new Error('Cannot regenerate: latest turns do not form a complete user and assistant pair.');
+      const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
+      if (latestRegenerable === null) {
+        throw new Error('Cannot regenerate: latest turns do not form a regenerable turn.');
       }
 
-      const { userTurn, assistantTurn } = latestPair;
-      const preState = assistantTurn.sceneStateBefore ?? userTurn.sceneStateBefore;
+      const engineSettings = TurnEngine.Settings;
+      const isStandalone = latestRegenerable.kind === engineSettings.RegenerableKind.StandaloneEncounter;
+      const { userTurn, assistantTurn } = latestRegenerable;
+      const preState = isStandalone
+        ? assistantTurn.sceneStateBefore
+        : (assistantTurn.sceneStateBefore ?? userTurn.sceneStateBefore);
       if (preState === null || typeof preState !== 'object') {
-        throw new Error('Cannot regenerate: missing sceneStateBefore snapshot on latest user turn.');
+        throw new Error('Cannot regenerate: missing sceneStateBefore snapshot on latest turn.');
       }
 
       const snapshot = this.#loadCampaignSnapshot(campaignId);
-      const engineSettings = TurnEngine.Settings;
       let effectiveUserPreState = preState;
       let inspectorEditedFields = null;
       const afterState = assistantTurn.sceneStateAfter;
@@ -549,7 +556,9 @@ export class TurnEngine {
 
       const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
       const remainingTurns = snapshot.allTurns.filter((turn) => turn.id !== assistantTurn.id);
-      const priorTurns = remainingTurns.filter((turn) => turn.id !== userTurn.id);
+      const priorTurns = isStandalone
+        ? remainingTurns
+        : remainingTurns.filter((turn) => turn.id !== userTurn.id);
 
       let previewState = null;
       if (profile.runsScribe) {
@@ -564,11 +573,17 @@ export class TurnEngine {
         );
       }
 
-      const preEncounterNpcs = profile.usesEncounterNpcs
-        ? (Array.isArray(userTurn.encounterNpcsBefore)
-            ? userTurn.encounterNpcsBefore
-            : TurnEngine.Settings.EmptyEncounterNpcs)
-        : TurnEngine.Settings.EmptyEncounterNpcs;
+      let preEncounterNpcs = engineSettings.EmptyEncounterNpcs;
+      if (profile.usesEncounterNpcs) {
+        const storedBeforeNpcs = isStandalone
+          ? assistantTurn.encounterNpcsBefore
+          : (assistantTurn.encounterNpcsBefore ?? userTurn.encounterNpcsBefore);
+        if (Array.isArray(storedBeforeNpcs)) {
+          preEncounterNpcs = storedBeforeNpcs;
+        } else {
+          preEncounterNpcs = this.#store.listAllEncounterNpcs(campaignId);
+        }
+      }
 
       return await this.#executePipeline({
         campaign: snapshot.campaign,
@@ -579,16 +594,20 @@ export class TurnEngine {
         preState: effectiveUserPreState,
         preEncounterNpcs,
         scribeState: previewState,
-        existingUserTurn: userTurn,
+        rawText: isStandalone ? engineSettings.EmptyText : undefined,
+        existingUserTurn: isStandalone ? null : userTurn,
+        existingStandaloneTurn: isStandalone ? assistantTurn : null,
         inspectorEditedFields,
-        mode: userTurn.mode,
-        oocNudge: userTurn.oocNudge,
+        mode: isStandalone ? TurnMode.Encounter : userTurn.mode,
+        oocNudge: isStandalone ? assistantTurn.oocNudge : userTurn.oocNudge,
         signal,
         emit,
         beforeCommit: () => {
-          const deleted = this.#store.deleteLastAssistantTurn(campaignId);
-          if (deleted === null) {
-            throw new Error('Failed to delete latest assistant turn.');
+          if (!isStandalone) {
+            const deleted = this.#store.deleteLastAssistantTurn(campaignId);
+            if (deleted === null) {
+              throw new Error('Failed to delete latest assistant turn.');
+            }
           }
           this.#store.reportChangedTurns(campaignId, {
             turns: [{ seq: assistantTurn.seq, witnessIds: this.#unionBeatWitnessIds(assistantTurn) }],
@@ -597,7 +616,7 @@ export class TurnEngine {
           if (profile.runsScribe) {
             this.#withdrawFromSavedBook(
               campaignId,
-              [deleted.deletedTurnId],
+              [assistantTurn.id],
               remainingTurns,
               snapshot.allCharacters,
               snapshot.campaign,
@@ -612,7 +631,7 @@ export class TurnEngine {
 
   /**
    * @param {{campaignId: string}} options
-   * @returns {Readonly<{deletedUserTurnId: string, deletedAssistantTurnId: string, deletedSeqs: [number, number], restoredSceneState: object, restoredEncounterNpcs?: Array<object> | null}>}
+   * @returns {Readonly<{deletedUserTurnId: string | null, deletedAssistantTurnId: string, deletedSeqs: Array<number>, restoredSceneState: object, restoredEncounterNpcs?: Array<object> | null}>}
    * @throws {Error}
    */
   deleteLastTurnPair(options = {}) {
@@ -628,17 +647,20 @@ export class TurnEngine {
         throw new ConflictError(TurnEngine.Settings.BookkeepingConflictMessage);
       }
       const deleted = this.#store.runTransaction(() => {
-        const latestPair = this.#store.getLatestTurnPair(campaignId);
-        if (latestPair === null || latestPair.userTurn === null || latestPair.assistantTurn === null) {
-          throw new Error('Cannot delete: latest turns do not form a complete user and assistant pair.');
+        const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
+        if (latestRegenerable === null) {
+          throw new Error('Cannot delete: latest turns do not form a deletable turn.');
         }
 
         const deletedResult = this.#store.deleteLastTurnPair(campaignId);
         if (deletedResult === null) {
           throw new Error('Failed to delete latest turn pair.');
         }
+        const changedTurns = latestRegenerable.userTurn === null
+          ? [latestRegenerable.assistantTurn]
+          : [latestRegenerable.userTurn, latestRegenerable.assistantTurn];
         this.#store.reportChangedTurns(campaignId, {
-          turns: [latestPair.userTurn, latestPair.assistantTurn].map((pairTurn) => ({
+          turns: changedTurns.map((pairTurn) => ({
             seq: pairTurn.seq,
             witnessIds: this.#unionBeatWitnessIds(pairTurn),
           })),
@@ -648,9 +670,11 @@ export class TurnEngine {
         const snapshot = this.#loadCampaignSnapshot(campaignId);
         const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
         if (profile.runsScribe) {
+          const deletedTurnIds = [deletedResult.deletedUserTurnId, deletedResult.deletedAssistantTurnId]
+            .filter((turnId) => turnId !== null);
           this.#withdrawFromSavedBook(
             campaignId,
-            [deletedResult.deletedUserTurnId, deletedResult.deletedAssistantTurnId],
+            deletedTurnIds,
             snapshot.allTurns,
             snapshot.allCharacters,
             snapshot.campaign,
@@ -1051,8 +1075,52 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (glossaryText: string, storyState: string, history: string | ReadonlyArray<Readonly<{role: string, content: string}>>) => ReadonlyArray<Readonly<{role: string, content: string}>>, scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, awayBeatMode?: string, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string, historyMode?: string}} contextOptions
-   * @returns {{glossaryText: string, storyState: string, history?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>}}
+   * @param {string} rawValue
+   * @returns {string}
+   */
+  static #asciiSlug(rawValue) {
+    const rosterSettings = EncounterNpcRoster.Settings;
+    return rawValue
+      .toLowerCase()
+      .replace(rosterSettings.HandleSlugStripPattern, rosterSettings.HandleHyphen)
+      .replace(rosterSettings.HandleTrimHyphenPattern, rosterSettings.EmptyText)
+      .slice(TurnEngine.Settings.Zero, rosterSettings.MaxHandleLength)
+      .replace(rosterSettings.HandleTrimHyphenPattern, rosterSettings.EmptyText);
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} npcs
+   * @param {boolean} includePrivatePersonality
+   * @returns {Array<string>}
+   */
+  #collectEncounterNpcHaystack(npcs, includePrivatePersonality) {
+    const parts = [];
+    for (const npc of npcs) {
+      if (npc === null || typeof npc !== 'object' || npc.active !== true) {
+        continue;
+      }
+      const fields = [
+        npc.name,
+        npc.species,
+        npc.appearance,
+        npc.role,
+        npc.demeanor,
+        npc.status,
+        npc.manner,
+        ...(includePrivatePersonality ? [npc.wants, npc.limit] : []),
+      ];
+      for (const npcField of fields) {
+        if (typeof npcField === 'string' && npcField.trim().length > TurnEngine.Settings.Zero) {
+          parts.push(npcField.trim());
+        }
+      }
+    }
+    return parts;
+  }
+
+  /**
+   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (activeEncountersText: string, glossaryText: string, storyState: string, history: string | ReadonlyArray<Readonly<{role: string, content: string}>>) => ReadonlyArray<Readonly<{role: string, content: string}>>, scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, awayBeatMode?: string, activeEncounterNpcs?: ReadonlyArray<object>, includePrivatePersonality?: boolean, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string, historyMode?: string}} contextOptions
+   * @returns {{activeEncountersText: string, glossaryText: string, storyState: string, history?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>}}
    * @throws {Error}
    */
   #assembleBudgetedContext({
@@ -1072,6 +1140,8 @@ export class TurnEngine {
     historyCharacterId,
     historyMaxTurns,
     awayBeatMode = HistoryWindow.AwayBeatMode.Raw,
+    activeEncounterNpcs = TurnEngine.Settings.EmptyEncounterNpcs,
+    includePrivatePersonality = false,
     glossaryEntries = TurnEngine.Settings.EmptyGlossaryEntries,
     glossaryHaystack = TurnEngine.Settings.EmptyText,
     historyMode = TurnEngine.Settings.HistoryMode.Text,
@@ -1081,6 +1151,7 @@ export class TurnEngine {
     const mandatoryMessages = buildMessages(
       engineSettings.EmptyText,
       engineSettings.EmptyText,
+      engineSettings.EmptyText,
       emptyHistory,
     );
     const mandatoryTokens = TurnEngine.#estimateMessagesTokens(budget, mandatoryMessages);
@@ -1088,10 +1159,27 @@ export class TurnEngine {
       throw new Error(`Mandatory prompt exceeds context budget for ${roleLabel} on model ${model}.`);
     }
 
+    let activeEncountersText = engineSettings.EmptyText;
+    if (activeEncounterNpcs.length > engineSettings.Zero) {
+      const activeUsedTokens =
+        TurnEngine.#estimateMessagesTokens(budget, mandatoryMessages) +
+        budget.estimate(engineSettings.ParagraphSeparator);
+      activeEncountersText = EncounterNpcRoster.formatActiveBlock({
+        npcs: activeEncounterNpcs,
+        budget,
+        usedTokens: activeUsedTokens,
+        includePrivatePersonality,
+      }).text;
+    }
+
+    const withActiveMessages = activeEncountersText.length > engineSettings.Zero
+      ? buildMessages(activeEncountersText, engineSettings.EmptyText, engineSettings.EmptyText, emptyHistory)
+      : mandatoryMessages;
+
     let glossaryText = engineSettings.EmptyText;
     if (glossaryEntries.length > 0) {
       const glossaryUsedTokens =
-        TurnEngine.#estimateMessagesTokens(budget, mandatoryMessages) +
+        TurnEngine.#estimateMessagesTokens(budget, withActiveMessages) +
         budget.estimate(engineSettings.ParagraphSeparator);
       const glossarySelection = GlossaryMatcher.selectForNarrator({
         entries: glossaryEntries,
@@ -1103,8 +1191,8 @@ export class TurnEngine {
     }
 
     const withGlossaryMessages = glossaryText.length > 0
-      ? buildMessages(glossaryText, engineSettings.EmptyText, emptyHistory)
-      : mandatoryMessages;
+      ? buildMessages(activeEncountersText, glossaryText, engineSettings.EmptyText, emptyHistory)
+      : withActiveMessages;
     const sliceUsedTokens =
       TurnEngine.#estimateMessagesTokens(budget, withGlossaryMessages) +
       budget.estimate(engineSettings.ParagraphSeparator);
@@ -1121,7 +1209,7 @@ export class TurnEngine {
       turnsById,
     });
 
-    const withSliceMessages = buildMessages(glossaryText, storySlice.text, emptyHistory);
+    const withSliceMessages = buildMessages(activeEncountersText, glossaryText, storySlice.text, emptyHistory);
     if (historyMode === engineSettings.HistoryMode.Messages) {
       const historyUsedTokens = TurnEngine.#estimateMessagesTokens(budget, withSliceMessages);
       const historyMessagesWindow = historyCharacterId !== null
@@ -1144,6 +1232,7 @@ export class TurnEngine {
             onlyNarratorAssistant: true,
           });
       return {
+        activeEncountersText,
         glossaryText,
         storyState: storySlice.text,
         historyMessages: historyMessagesWindow.messages,
@@ -1164,6 +1253,7 @@ export class TurnEngine {
     });
 
     return {
+      activeEncountersText,
       glossaryText,
       storyState: storySlice.text,
       history: historyWindow.text,
@@ -1204,8 +1294,8 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, inspectorEditedFields?: Readonly<{clock: boolean, dayOfWeek: boolean, location: boolean}> | null, mode: string, oocNudge: string | null, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
-   * @returns {Promise<Readonly<{userTurn: object, assistantTurn: object, sceneState: object, plan: object, truncated: boolean, encounterNpcs?: ReadonlyArray<object>}>>}
+   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, usesSoloEncounterSlots: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, existingStandaloneTurn?: object | null, inspectorEditedFields?: Readonly<{clock: boolean, dayOfWeek: boolean, location: boolean}> | null, mode: string, oocNudge: string | null, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
+   * @returns {Promise<Readonly<{userTurn: object | null, assistantTurn: object, sceneState: object, plan: object, truncated: boolean, encounterNpcs?: ReadonlyArray<object>}>>}
    * @throws {Error}
    */
   async #executePipeline({
@@ -1217,8 +1307,9 @@ export class TurnEngine {
     preState,
     preEncounterNpcs = TurnEngine.Settings.EmptyEncounterNpcs,
     scribeState,
-    rawText,
+    rawText = TurnEngine.Settings.EmptyText,
     existingUserTurn = null,
+    existingStandaloneTurn = null,
     inspectorEditedFields = null,
     mode,
     oocNudge,
@@ -1239,6 +1330,10 @@ export class TurnEngine {
       return character.id !== campaign.playerCharacterId && !preParticipantSet.has(character.id);
     });
 
+    const isStandaloneEmptyEncounter =
+      (existingUserTurn === null && existingStandaloneTurn === null && mode === TurnMode.Encounter && rawText.trim().length === engineSettings.Zero) ||
+      existingStandaloneTurn !== null;
+
     let effectiveMode = mode;
     let storedRawText = engineSettings.EmptyText;
     let parsedBeats = null;
@@ -1252,37 +1347,26 @@ export class TurnEngine {
       directorTurnInput = regenBeatEntries
         .map(({ beat, isAway }) => SpeakerLabel.line(beat, TurnRole.User, isAway))
         .join(engineSettings.LineSeparator);
+    } else if (isStandaloneEmptyEncounter) {
+      effectiveMode = TurnMode.Encounter;
+      storedRawText = engineSettings.EmptyText;
+      directorTurnInput = engineSettings.EmptyText;
     } else {
-      if (mode === TurnMode.Encounter && rawText.trim().length === 0) {
-        effectiveMode = TurnMode.Encounter;
-        storedRawText = engineSettings.EncounterFallbackText;
-        parsedBeats = [
-          Object.freeze({
-            kind: playerChar !== null ? PlayerBeatKind.Player : PlayerBeatKind.Narration,
-            speakerType: playerChar !== null ? SpeakerType.Player : SpeakerType.Narrator,
-            characterId: playerChar !== null ? playerChar.id : null,
-            speakerName: playerChar !== null ? playerChar.name : engineSettings.NarratorLabel,
-            text: engineSettings.EncounterFallbackText,
-            explicit: false,
-          }),
-        ];
-      } else {
-        const activeEncounterNpcs = profile.usesEncounterNpcs
-          ? preEncounterNpcs.filter((npc) => npc.active === true)
-          : engineSettings.EmptyEncounterNpcs;
-        const readResult = PlayerMessageReader.read({
-          text: rawText,
-          player: playerChar,
-          cast: nonArchivedChars,
-          presentIds: preState.presentIds,
-          remoteIds: preState.remoteIds,
-          activeEncounterNpcs,
-          mode,
-        });
-        effectiveMode = readResult.mode;
-        parsedBeats = readResult.beats;
-        storedRawText = rawText;
-      }
+      const activeEncounterNpcs = profile.usesEncounterNpcs
+        ? preEncounterNpcs.filter((npc) => npc.active === true)
+        : engineSettings.EmptyEncounterNpcs;
+      const readResult = PlayerMessageReader.read({
+        text: rawText,
+        player: playerChar,
+        cast: nonArchivedChars,
+        presentIds: preState.presentIds,
+        remoteIds: preState.remoteIds,
+        activeEncounterNpcs,
+        mode,
+      });
+      effectiveMode = readResult.mode;
+      parsedBeats = readResult.beats;
+      storedRawText = rawText;
       directorTurnInput = parsedBeats
         .map((beat) => SpeakerLabel.line(beat, TurnRole.User, beat.kind === PlayerBeatKind.Absent))
         .join(engineSettings.LineSeparator);
@@ -1384,18 +1468,28 @@ export class TurnEngine {
         busyLevel: headerLocationChanged ? null : (preState.busyLevel ?? null),
         setting: headerLocationChanged ? null : (preState.setting ?? null),
         facts: headerLocationChanged ? Object.freeze([]) : (preState.facts ?? Object.freeze([])),
-        activeWalkOns: headerLocationChanged ? Object.freeze([]) : preState.activeWalkOns,
+        activeWalkOns: Object.freeze([]),
       });
     }
 
     const lastPriorTurn = priorTurns.length > engineSettings.Zero
       ? priorTurns[priorTurns.length - engineSettings.One]
       : null;
+    const maxPriorSeq = lastPriorTurn !== null ? lastPriorTurn.seq : engineSettings.Zero;
     const runId = randomUUID();
-    const action = existingUserTurn !== null ? ReplyLogAction.Regenerate : ReplyLogAction.Play;
-    const targetTurnSeq = existingUserTurn !== null
-      ? existingUserTurn.seq + engineSettings.One
-      : (lastPriorTurn !== null ? lastPriorTurn.seq : engineSettings.Zero) + engineSettings.Two;
+    const action = existingUserTurn !== null || existingStandaloneTurn !== null
+      ? ReplyLogAction.Regenerate
+      : ReplyLogAction.Play;
+    let targetTurnSeq;
+    if (existingUserTurn !== null) {
+      targetTurnSeq = existingUserTurn.seq + engineSettings.One;
+    } else if (existingStandaloneTurn !== null) {
+      targetTurnSeq = existingStandaloneTurn.seq;
+    } else if (isStandaloneEmptyEncounter) {
+      targetTurnSeq = maxPriorSeq + engineSettings.One;
+    } else {
+      targetTurnSeq = maxPriorSeq + engineSettings.Two;
+    }
     const turnLogContext = Object.freeze({
       runId,
       turnSeq: targetTurnSeq,
@@ -1449,7 +1543,7 @@ export class TurnEngine {
 
     this.#throwIfAborted(signal);
 
-    const encounterRoll = profile.usesEncounterNpcs
+    const encounterRoll = profile.usesSoloEncounterSlots
       ? EncounterRoller.rollSoloEncounter({
           mode: effectiveMode,
           sceneType: effectivePreState.sceneType,
@@ -1552,7 +1646,7 @@ export class TurnEngine {
       playerChar === null ||
       (plan.userInputKind === Director.Settings.InputKind.NarratorDirection && !nextParticipantSet.has(playerChar.id));
 
-    const resolvedBeats = existingUserTurn === null
+    const resolvedBeats = existingUserTurn === null && !isStandaloneEmptyEncounter
       ? parsedBeats.map((beat) => {
           if (!beat.explicit && beat.kind === PlayerBeatKind.Player && convertUnmarkedToNarrator) {
             return Object.freeze({
@@ -1570,26 +1664,67 @@ export class TurnEngine {
 
     if (
       existingUserTurn === null &&
+      !isStandaloneEmptyEncounter &&
       effectiveMode !== TurnMode.Encounter &&
       resolvedBeats.every((beat) => beat.speakerType === SpeakerType.Narrator)
     ) {
       effectiveMode = TurnMode.Narrator;
     }
 
+    let filteredNpcAdds = plan.npcAdds;
+    if (profile.usesCharacterBrains && !plan.directorMissed && plan.npcAdds.length > engineSettings.Zero) {
+      const castCollisionKeys = new Set();
+      for (const character of nonArchivedChars) {
+        const candidateKeys = [
+          character.name,
+          character.slug,
+          ...(Array.isArray(character.aliases) ? character.aliases : []),
+        ];
+        for (const candidateKey of candidateKeys) {
+          if (typeof candidateKey !== 'string') {
+            continue;
+          }
+          const trimmedKey = candidateKey.trim().toLowerCase();
+          if (trimmedKey.length > engineSettings.Zero) {
+            castCollisionKeys.add(trimmedKey);
+            const slug = TurnEngine.#asciiSlug(trimmedKey);
+            if (slug.length > engineSettings.Zero) {
+              castCollisionKeys.add(slug);
+            }
+          }
+        }
+      }
+      filteredNpcAdds = Object.freeze(
+        plan.npcAdds.filter((addEntry) => {
+          for (const rawField of [addEntry.name, addEntry.handle]) {
+            const trimmedField = rawField.trim().toLowerCase();
+            if (trimmedField.length === engineSettings.Zero) {
+              continue;
+            }
+            if (castCollisionKeys.has(trimmedField)) {
+              return false;
+            }
+            const slug = TurnEngine.#asciiSlug(trimmedField);
+            if (slug.length > engineSettings.Zero && castCollisionKeys.has(slug)) {
+              return false;
+            }
+          }
+          return true;
+        }),
+      );
+    }
+
     const arrivingCastCount = [...nextParticipantSet].filter((characterId) => {
       return !preParticipantSet.has(characterId) && characterId !== campaign.playerCharacterId;
     }).length;
-    const encounterArrived = plan.encounterAccepted || (
-      profile.usesEncounterNpcs
-        ? (!plan.directorMissed && (plan.npcAdds.length > engineSettings.Zero || plan.npcReturns.length > engineSettings.Zero))
-        : (plan.walkOnsEnter.length > engineSettings.Zero || arrivingCastCount > engineSettings.Zero)
-    );
+    const encounterArrived =
+      plan.encounterAccepted ||
+      (!plan.directorMissed &&
+        (filteredNpcAdds.length > engineSettings.Zero || plan.npcReturns.length > engineSettings.Zero)) ||
+      (profile.usesCharacterBrains && arrivingCastCount > engineSettings.Zero);
     const autoAdvanceClock = campaign.autoAdvanceClock ?? (campaign.timeRollOdds > engineSettings.Zero);
-    const isEmptyEncounterTurn = existingUserTurn === null
-      ? mode === TurnMode.Encounter && rawText.trim().length === engineSettings.Zero
-      : existingUserTurn.mode === TurnMode.Encounter && existingUserTurn.rawText === engineSettings.EncounterFallbackText;
     let visiblePlayerText = engineSettings.EmptyText;
-    if (!isEmptyEncounterTurn) {
+    if (!isStandaloneEmptyEncounter) {
       visiblePlayerText = existingUserTurn === null
         ? resolvedBeats
             .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
@@ -1611,18 +1746,54 @@ export class TurnEngine {
       autoAdvanceClock,
       plan,
     });
-    if (gateResult.rejectedChanges.length > engineSettings.Zero) {
+    const nextSceneNumber = gateResult.sceneChanged
+      ? preState.sceneNumber + engineSettings.One
+      : preState.sceneNumber;
+
+    let nextEncounterNpcs = null;
+    let arrivedEncounterNpcs = engineSettings.EmptyEncounterNpcs;
+    let leftEncounterNpcs = engineSettings.EmptyEncounterNpcs;
+    let npcRejectedChanges = engineSettings.EmptyNpcRejections;
+    if (profile.usesEncounterNpcs) {
+      if (plan.directorMissed) {
+        nextEncounterNpcs = preEncounterNpcs;
+      } else {
+        const rosterPlan = {
+          ...plan,
+          sceneChanged: gateResult.sceneChanged,
+          npcAdds: filteredNpcAdds,
+        };
+        const rosterResult = EncounterNpcRoster.applyPlan({
+          preNpcs: preEncounterNpcs,
+          plan: rosterPlan,
+          sceneNumber: nextSceneNumber,
+          turnSeq: targetTurnSeq,
+          playerText: visiblePlayerText,
+        });
+        nextEncounterNpcs = rosterResult.nextNpcs;
+        arrivedEncounterNpcs = rosterResult.arrivedNpcs;
+        leftEncounterNpcs = rosterResult.leftNpcs;
+        npcRejectedChanges = rosterResult.rejectedChanges;
+      }
+    }
+
+    const allRejectedChanges = Object.freeze([
+      ...gateResult.rejectedChanges,
+      ...npcRejectedChanges,
+    ]);
+    if (allRejectedChanges.length > engineSettings.Zero) {
       this.#serverLog?.info(engineSettings.GateLogScope, {
         campaignId: campaign.id,
         turnSeq: targetTurnSeq,
-        rejectedChanges: gateResult.rejectedChanges,
+        rejectedChanges: allRejectedChanges,
       });
     }
     const gatedPlanPayload = {
       ...plan,
       sceneChanged: gateResult.sceneChanged,
       location: gateResult.nextLocation,
-      gateRejections: gateResult.rejectedChanges,
+      npcAdds: filteredNpcAdds,
+      gateRejections: allRejectedChanges,
     };
     const gatedPlan = Object.freeze(gatedPlanPayload);
 
@@ -1634,9 +1805,6 @@ export class TurnEngine {
     const narratorStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Narrator, effectiveStyle);
     const characterStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Character, effectiveStyle);
     const clockLine = gateResult.clockLine;
-    const nextSceneNumber = gateResult.sceneChanged
-      ? preState.sceneNumber + engineSettings.One
-      : preState.sceneNumber;
     const nextState = Object.freeze({
       ...planResult.nextState,
       sceneNumber: nextSceneNumber,
@@ -1668,25 +1836,6 @@ export class TurnEngine {
       responders: plan.responders.map((responder) => responder.name ?? responder.slug),
     };
 
-    let nextEncounterNpcs = null;
-    let arrivedEncounterNpcs = engineSettings.EmptyEncounterNpcs;
-    let leftEncounterNpcs = engineSettings.EmptyEncounterNpcs;
-    if (profile.usesEncounterNpcs) {
-      if (plan.directorMissed) {
-        nextEncounterNpcs = preEncounterNpcs;
-      } else {
-        const rosterResult = EncounterNpcRoster.applyPlan({
-          preNpcs: preEncounterNpcs,
-          plan: gatedPlan,
-          sceneNumber: nextState.sceneNumber,
-          turnSeq: targetTurnSeq,
-        });
-        nextEncounterNpcs = rosterResult.nextNpcs;
-        arrivedEncounterNpcs = rosterResult.arrivedNpcs;
-        leftEncounterNpcs = rosterResult.leftNpcs;
-      }
-    }
-
     await this.#emitEvent(emit, engineSettings.Event.Phase, {
       phase: engineSettings.Phase.DirectorDone,
       sceneState: nextState,
@@ -1707,9 +1856,12 @@ export class TurnEngine {
       ? new Set()
       : new Set([...nextParticipantSet].filter((characterId) => !preParticipantSet.has(characterId)));
 
-    const userHasPlayerBeat = existingUserTurn === null
-      ? resolvedBeats.some((beat) => beat.speakerType === SpeakerType.Player)
-      : existingUserTurn.beats.some((beat) => beat.speakerType === SpeakerType.Player);
+    let userHasPlayerBeat = false;
+    if (!isStandaloneEmptyEncounter) {
+      userHasPlayerBeat = existingUserTurn === null
+        ? resolvedBeats.some((beat) => beat.speakerType === SpeakerType.Player)
+        : existingUserTurn.beats.some((beat) => beat.speakerType === SpeakerType.Player);
+    }
 
     let sceneUserWitnessIds;
     if (gateResult.sceneChanged) {
@@ -1722,27 +1874,31 @@ export class TurnEngine {
       sceneUserWitnessIds = [...userWitnessSet];
     }
 
-    const storedUserBeats = existingUserTurn === null
-      ? resolvedBeats.map((beat) => ({
-          speakerType: beat.speakerType,
-          characterId: beat.characterId,
-          speakerName: beat.speakerName,
-          text: beat.text,
-          witnessIds: beat.kind === PlayerBeatKind.Absent ? [beat.characterId] : sceneUserWitnessIds,
-          mindPacket: null,
-        }))
-      : null;
-    const userTurnWitnessIds = existingUserTurn === null
-      ? this.#unionBeatWitnessIds({ beats: storedUserBeats })
-      : this.#unionBeatWitnessIds(existingUserTurn);
-
-    const inSceneUserTurnLines = existingUserTurn === null
-      ? resolvedBeats
-          .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
-          .map((beat) => SpeakerLabel.line(beat, TurnRole.User, false))
-      : regenBeatEntries
-          .filter(({ isAway }) => !isAway)
-          .map(({ beat }) => SpeakerLabel.line(beat, TurnRole.User, false));
+    let storedUserBeats = null;
+    let userTurnWitnessIds = [];
+    let inSceneUserTurnLines = [];
+    if (!isStandaloneEmptyEncounter) {
+      storedUserBeats = existingUserTurn === null
+        ? resolvedBeats.map((beat) => ({
+            speakerType: beat.speakerType,
+            characterId: beat.characterId,
+            speakerName: beat.speakerName,
+            text: beat.text,
+            witnessIds: beat.kind === PlayerBeatKind.Absent ? [beat.characterId] : sceneUserWitnessIds,
+            mindPacket: null,
+          }))
+        : null;
+      userTurnWitnessIds = existingUserTurn === null
+        ? this.#unionBeatWitnessIds({ beats: storedUserBeats })
+        : this.#unionBeatWitnessIds(existingUserTurn);
+      inSceneUserTurnLines = existingUserTurn === null
+        ? resolvedBeats
+            .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
+            .map((beat) => SpeakerLabel.line(beat, TurnRole.User, false))
+        : regenBeatEntries
+            .filter(({ isAway }) => !isAway)
+            .map(({ beat }) => SpeakerLabel.line(beat, TurnRole.User, false));
+    }
 
     const arrivingNonPlayerSet = new Set(
       [...arrivingSet].filter((characterId) => {
@@ -1797,6 +1953,8 @@ export class TurnEngine {
       profile.alwaysRunNarrator ||
       plan.narratorDirective.length > 0 ||
       arrivingNonPlayerSet.size > 0 ||
+      arrivedEncounterNpcs.length > engineSettings.Zero ||
+      leftEncounterNpcs.length > engineSettings.Zero ||
       plan.pacing === Director.Settings.Pacing.NarratorOnly;
 
     if (shouldRunNarrator) {
@@ -1812,7 +1970,7 @@ export class TurnEngine {
       }
 
       const usedEncounterBriefAsPrimary =
-        profile.usesEncounterNpcs &&
+        profile.usesSoloEncounterSlots &&
         plan.narratorDirective.length === 0 &&
         effectiveMode === TurnMode.Encounter &&
         plan.encounterBrief.length > 0;
@@ -1846,16 +2004,12 @@ export class TurnEngine {
           });
           directionParts.push(`${engineSettings.SoloLeftPrefix}${leftLabels.join(engineSettings.CommaSpace)}`);
         }
-      } else {
-        if (plan.walkOnsEnter.length > 0) {
-          directionParts.push(`Walk-ons entering: ${plan.walkOnsEnter.join(engineSettings.CommaSpace)}`);
-        }
-        if (plan.walkOnsLeave.length > 0) {
-          directionParts.push(`Walk-ons leaving: ${plan.walkOnsLeave.join(engineSettings.CommaSpace)}`);
-        }
+      }
+      if (!profile.usesSoloEncounterSlots) {
+        const activeNpcCount = nextEncounterNpcs.filter((npc) => npc.active === true).length;
         if (
-          nextState.activeWalkOns.length === engineSettings.Zero &&
-          plan.walkOnsEnter.length === engineSettings.Zero &&
+          activeNpcCount === engineSettings.Zero &&
+          arrivedEncounterNpcs.length === engineSettings.Zero &&
           !plan.encounterAccepted &&
           (nextState.sceneType === SceneType.Private || nextState.busyLevel === BusyLevel.Empty)
         ) {
@@ -1879,7 +2033,7 @@ export class TurnEngine {
 
       const forcedRelation = campaign.encounterConfig.forcedRelation;
       let narratorPayload;
-      if (profile.usesEncounterNpcs) {
+      if (profile.usesSoloEncounterSlots) {
         const playerSummary = Director.formatPlayerSummary(playerChar);
         const sceneHeaderParts = [];
         if (nextState.location.trim().length > 0) {
@@ -1978,15 +2132,7 @@ export class TurnEngine {
           if (plan.situation.length > 0) {
             soloHaystackParts.push(plan.situation);
           }
-          for (const npc of nextEncounterNpcs) {
-            if (npc.active === true) {
-              for (const npcField of [npc.name, npc.species, npc.appearance, npc.role, npc.demeanor, npc.status]) {
-                if (typeof npcField === 'string' && npcField.trim().length > 0) {
-                  soloHaystackParts.push(npcField.trim());
-                }
-              }
-            }
-          }
+          soloHaystackParts.push(...this.#collectEncounterNpcHaystack(nextEncounterNpcs, true));
           if (plan.narratorDirective.length > 0) {
             soloHaystackParts.push(plan.narratorDirective);
           }
@@ -2093,6 +2239,7 @@ export class TurnEngine {
           playerNote,
           nextState.location,
           plan.situation,
+          ...this.#collectEncounterNpcHaystack(nextEncounterNpcs, true),
           plan.narratorDirective,
           plan.encounterBrief,
         ].filter((part) => part.trim().length > 0).join(engineSettings.LineSeparator);
@@ -2121,10 +2268,11 @@ export class TurnEngine {
           roleLabel: SpeakerType.label(SpeakerType.Narrator),
           model: composerModel,
           budget: narratorBudget,
-          buildMessages: (glossaryText, storyStateText, historyMessages) => {
+          buildMessages: (activeEncountersText, glossaryText, storyStateText, historyMessages) => {
             return Narrator.buildMessages({
               campaign,
               playerName,
+              activeEncountersText,
               glossaryText,
               storyState: storyStateText,
               historyMessages,
@@ -2153,6 +2301,8 @@ export class TurnEngine {
           historyCharacterId: null,
           historyMaxTurns: engineSettings.NarratorHistoryMaxTurns,
           awayBeatMode: HistoryWindow.AwayBeatMode.Omit,
+          activeEncounterNpcs: nextEncounterNpcs,
+          includePrivatePersonality: true,
           glossaryEntries,
           glossaryHaystack: ensembleGlossaryHaystack,
           historyMode: engineSettings.HistoryMode.Messages,
@@ -2161,6 +2311,7 @@ export class TurnEngine {
         narratorPayload = {
           campaign,
           playerName,
+          activeEncountersText: narratorContext.activeEncountersText,
           glossaryText: narratorContext.glossaryText,
           storyState: narratorContext.storyState,
           historyMessages: narratorContext.historyMessages,
@@ -2379,18 +2530,20 @@ export class TurnEngine {
           playerNote,
           brainDirection.beatGoal,
           characterScenario,
+          ...this.#collectEncounterNpcHaystack(nextEncounterNpcs, false),
         ].filter((part) => part.trim().length > 0).join(engineSettings.LineSeparator);
         const brainContext = this.#assembleBudgetedContext({
           roleLabel: character.name,
           model: brainModel,
           budget: brainBudget,
-          buildMessages: (glossaryText, storyStateText, historyMessages) => {
+          buildMessages: (activeEncountersText, glossaryText, storyStateText, historyMessages) => {
             return CharacterBrain.buildMessages({
               campaign,
               character,
               card: character.card,
               entries: entriesByCharacterId.get(character.id),
               playerName,
+              activeEncountersText,
               glossaryText,
               storyState: storyStateText,
               historyMessages,
@@ -2421,6 +2574,8 @@ export class TurnEngine {
           historyTurns: priorTurns,
           historyCharacterId: character.id,
           historyMaxTurns,
+          activeEncounterNpcs: nextEncounterNpcs,
+          includePrivatePersonality: false,
           glossaryEntries,
           glossaryHaystack: characterGlossaryHaystack,
           historyMode: engineSettings.HistoryMode.Messages,
@@ -2434,6 +2589,7 @@ export class TurnEngine {
           card: character.card,
           entries: entriesByCharacterId.get(character.id),
           playerName,
+          activeEncountersText: brainContext.activeEncountersText,
           glossaryText: brainContext.glossaryText,
           storyState: brainContext.storyState,
           historyMessages: brainContext.historyMessages,
@@ -2608,11 +2764,39 @@ export class TurnEngine {
       witnessIds: witnessIdsList,
       directorPlan: gatedPlan,
       truncated: anyTruncated,
+      ...(isStandaloneEmptyEncounter ? { oocNudge: normalizedOocNudge } : {}),
     };
 
     const committed = this.#store.runTransaction(() => {
       if (beforeCommit !== null) {
         beforeCommit();
+      }
+      if (existingStandaloneTurn !== null) {
+        return this.#store.replaceStandaloneAssistantTurn({
+          campaignId: campaign.id,
+          previousAssistantTurnId: existingStandaloneTurn.id,
+          assistantTurn: assistantPayload,
+          assistantBeats,
+          nextSceneState: nextState,
+          spendIds: [...collectedSpendIds],
+          sceneStateBefore: preState,
+          ...(profile.usesEncounterNpcs
+            ? { encounterNpcsBefore: preEncounterNpcs, nextEncounterNpcs }
+            : {}),
+        });
+      }
+      if (isStandaloneEmptyEncounter) {
+        return this.#store.commitStandaloneAssistantTurn({
+          campaignId: campaign.id,
+          assistantTurn: assistantPayload,
+          assistantBeats,
+          nextSceneState: nextState,
+          spendIds: [...collectedSpendIds],
+          sceneStateBefore: preState,
+          ...(profile.usesEncounterNpcs
+            ? { encounterNpcsBefore: preEncounterNpcs, nextEncounterNpcs }
+            : {}),
+        });
       }
       if (existingUserTurn !== null) {
         const assistantTurn = this.#store.commitAssistantTurn({
@@ -2648,7 +2832,7 @@ export class TurnEngine {
       });
     });
 
-    committedUserTurnId = committed.userTurn.id;
+    committedUserTurnId = committed.userTurn === null ? null : committed.userTurn.id;
     committedAssistantTurnId = committed.assistantTurn.id;
     loggedTurnSeq = committed.assistantTurn.seq;
 
@@ -2671,7 +2855,12 @@ export class TurnEngine {
     let upToSeq = null;
     if (profile.runsScribe) {
       if (gateResult.sceneChanged) {
-        const priorSceneMaxSeq = [...priorTurns, committed.userTurn, committed.assistantTurn]
+        const postCommitTurns = [
+          ...priorTurns,
+          ...(committed.userTurn === null ? [] : [committed.userTurn]),
+          committed.assistantTurn,
+        ];
+        const priorSceneMaxSeq = postCommitTurns
           .filter((turn) => turn.sceneNumber < nextState.sceneNumber)
           .reduce((maxSeq, turn) => Math.max(maxSeq, turn.seq), engineSettings.Zero);
         if (priorSceneMaxSeq > engineSettings.Zero) {

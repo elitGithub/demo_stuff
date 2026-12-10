@@ -176,7 +176,6 @@ export class Router {
     Messages: Object.freeze({
       MethodNotAllowed: 'Method not allowed.',
       NotAvailableForSolo: 'Not available for solo campaigns.',
-      NotAvailableForEnsemble: 'Not available for ensemble campaigns.',
       InvalidActiveParam: 'active must be 1, 0, true, or false.',
       WizardCastNotArray: 'cast must be an array.',
       WizardPlayerNotObject: 'player must be null or a plain object.',
@@ -2022,8 +2021,8 @@ export class Router {
           }
           const campaign = this.#requireCampaign(campaignId);
           await Security.readJsonBody(request, { allowEmpty: true });
-          const latestPair = this.#store.getLatestTurnPair(campaignId);
-          if (latestPair === null || latestPair.userTurn === null || latestPair.assistantTurn === null) {
+          const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
+          if (latestRegenerable === null) {
             throw this.#createHttpError(404, 'No latest turn pair available to regenerate.');
           }
           const profile = CampaignTypeProfile.for(campaign.campaignType);
@@ -2051,8 +2050,8 @@ export class Router {
             return;
           }
           this.#requireCampaign(campaignId);
-          const latestPair = this.#store.getLatestTurnPair(campaignId);
-          if (latestPair === null || latestPair.userTurn === null || latestPair.assistantTurn === null) {
+          const latestRegenerable = this.#store.getLatestRegenerableTurn(campaignId);
+          if (latestRegenerable === null) {
             throw this.#createHttpError(404, 'No latest turn pair available to delete.');
           }
           this.#requireIdleCampaign(campaignId);
@@ -2587,7 +2586,7 @@ export class Router {
 
         if (segments.length === 4 && segments[3] === Router.#Solo.Segment.EncounterNpcs) {
           if (method === Router.#Solo.Method.Get) {
-            this.#requireSoloCampaign(campaignId);
+            this.#requireCampaign(campaignId);
             let active = null;
             if (searchParams.has(Router.#Solo.Param.Active)) {
               const rawActive = searchParams.get(Router.#Solo.Param.Active);
@@ -2612,7 +2611,7 @@ export class Router {
             return;
           }
           if (method === Router.#Solo.Method.Post) {
-            this.#requireSoloCampaign(campaignId);
+            this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             this.#assertAllowedKeys(
               body,
@@ -2638,7 +2637,7 @@ export class Router {
         ) {
           const npcId = segments[4];
           if (method === Router.#Solo.Method.Patch) {
-            this.#requireSoloCampaign(campaignId);
+            this.#requireCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             this.#assertAllowedKeys(
               body,
@@ -2654,7 +2653,7 @@ export class Router {
             return;
           }
           if (method === Router.#Solo.Method.Delete) {
-            this.#requireSoloCampaign(campaignId);
+            this.#requireCampaign(campaignId);
             this.#requireIdleCampaign(campaignId);
             const deleted = this.#store.deleteEncounterNpc(campaignId, npcId);
             if (!deleted) {
@@ -2696,8 +2695,9 @@ export class Router {
               {
                 keys: Router.#Generator.CampaignEncounterNpcsKeys,
                 context: Router.#Generator.Context.CampaignEncounterNpcs,
-                resolveCampaign: () => this.#requireSoloCampaign(campaignId),
+                resolveCampaign: () => this.#requireCampaign(campaignId),
                 execute: ({ campaign, body, modelOverride, signal }) => {
+                  const { cast } = this.#loadCampaignGeneratorContext(campaign);
                   const activeNpcs = this.#store
                     .listAllEncounterNpcs(campaignId)
                     .filter((npc) => npc.active === true);
@@ -2708,6 +2708,7 @@ export class Router {
                     rolledSlots: body.rolledSlots,
                     customPrompt: body.customPrompt,
                     activeNpcs,
+                    cast,
                     glossary,
                     modelOverride,
                     signal,
@@ -2976,19 +2977,6 @@ export class Router {
     const campaign = this.#requireCampaign(campaignId);
     if (campaign.campaignType === CampaignType.Solo) {
       throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.NotAvailableForSolo);
-    }
-    return campaign;
-  }
-
-  /**
-   * @param {string} campaignId
-   * @returns {object}
-   * @throws {Error}
-   */
-  #requireSoloCampaign(campaignId) {
-    const campaign = this.#requireCampaign(campaignId);
-    if (campaign.campaignType !== CampaignType.Solo) {
-      throw this.#createHttpError(Router.#Solo.Status.BadRequest, Router.#Solo.Messages.NotAvailableForEnsemble);
     }
     return campaign;
   }

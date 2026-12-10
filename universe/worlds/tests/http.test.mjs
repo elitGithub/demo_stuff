@@ -8109,7 +8109,6 @@ const SoloHttp = Object.freeze({
   }),
   Messages: Object.freeze({
     NotAvailableForSolo: 'Not available for solo campaigns.',
-    NotAvailableForEnsemble: 'Not available for ensemble campaigns.',
     MethodNotAllowed: 'Method not allowed.',
     NotFound: 'Not found.',
     InvalidActive: 'active must be 1, 0, true, or false.',
@@ -8491,18 +8490,7 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
     assert.equal((await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.Memory))).status, SoloHttp.Status.Ok);
     assert.equal((await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.Findings))).status, SoloHttp.Status.Ok);
     assert.equal((await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.Brain))).status, SoloHttp.Status.Ok);
-
-    const ensembleBlockedRoutes = [
-      [SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.EncounterNpcs), undefined],
-      [SoloHttp.Methods.Post, campaignRoute(ensemble.id, SoloHttp.Segments.EncounterNpcs), SoloHttp.Values.NpcGrok],
-      [SoloHttp.Methods.Patch, campaignRoute(ensemble.id, SoloHttp.Segments.EncounterNpcs, SoloHttp.Values.BogusId), { status: SoloHttp.Values.NpcUpdatedStatus }],
-      [SoloHttp.Methods.Delete, campaignRoute(ensemble.id, SoloHttp.Segments.EncounterNpcs, SoloHttp.Values.BogusId), undefined],
-    ];
-    for (const [method, pathName, body] of ensembleBlockedRoutes) {
-      const res = await requestSoloJson(context, method, pathName, body);
-      assert.equal(res.status, SoloHttp.Status.BadRequest, `${method} ${pathName}`);
-      assert.equal(res.json.error, SoloHttp.Messages.NotAvailableForEnsemble);
-    }
+    assert.equal((await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.EncounterNpcs))).status, SoloHttp.Status.Ok);
 
     assert.equal(
       (await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(SoloHttp.Values.BogusId, SoloHttp.Segments.EncounterNpcs))).status,
@@ -9432,7 +9420,7 @@ const GeneratorHttp = Object.freeze({
     EncounterConfig: '<forced_relation>Hostile</forced_relation><group_size min="1" max="2"/><species label="Human" weight="100"/>',
     Glossary: '<entry term="Tide Watch" aliases="Watch" always_active="no">Dockside patrol.</entry>',
     Opening: '<scene location="Harbor Gate" day="1" time_label="Night" scene_type="public"/><opening>Fog rolls over the pier.</opening><npc_add handle="guard-1" name="Bram" species="Human">Tall watchman.</npc_add>',
-    Npcs: '<npc_add handle="dock-hand" name="Tavin" species="Human" role="Rigger" demeanor="Wary" status="Coiling rope.">Scarred knuckles.</npc_add>',
+    Npcs: '<npc_add handle="dock-hand" name="Tavin" species="Human" role="Rigger" demeanor="Wary" status="Coiling rope." manner="drums fingers on rail" wants="buy cheap surplus rope" limit="never steals from deckhands">Scarred knuckles.</npc_add>',
   }),
   Values: Object.freeze({
     PlotIdea: 'Smugglers on the harbor.',
@@ -9442,6 +9430,12 @@ const GeneratorHttp = Object.freeze({
     Guidance: 'Harbor factions',
     SoloTitle: 'Harbor Solo',
     EnsembleTitle: 'Harbor Ensemble',
+    EnsembleCastSlug: 'corvus',
+    EnsembleCastName: 'Corvus Vance',
+    CastCollisionSection: 'CAST MEMBERS TO AVOID COLLIDING WITH',
+    NpcManner: 'drums fingers on rail',
+    NpcWants: 'buy cheap surplus rope',
+    NpcLimit: 'never steals from deckhands',
     BadModelId: 'not-a-valid-model',
     DeadModelId: 'dead/generator-model',
     UnsupportedKeyPayload: Object.freeze({ plotIdea: 'Test', extraBogusField: true }),
@@ -9484,7 +9478,7 @@ describe('Generator HTTP API and WorldsApi client', () => {
       scribeInterval: SoloHttp.Values.Zero,
       pedantEnabled: false,
     });
-    const { client } = createScriptedOpenRouterClient(clientHandlers, { store });
+    const { client, calls } = createScriptedOpenRouterClient(clientHandlers, { store });
     const fake = createFakeModelCatalog({
       modelIds,
       /**
@@ -9535,7 +9529,7 @@ describe('Generator HTTP API and WorldsApi client', () => {
         });
       },
     });
-    return { store, started, headers, api };
+    return { store, started, headers, api, calls };
   }
 
   /**
@@ -9558,7 +9552,7 @@ describe('Generator HTTP API and WorldsApi client', () => {
     return { status: response.status, json };
   }
 
-  it('calls all 10 generator routes via WorldsApi with zero DB writes and enforces solo guard on encounter-npcs', async () => {
+  it('calls all 10 generator routes via WorldsApi with zero DB writes including ensemble encounter-npcs with cast context', async () => {
     const context = await startGeneratorServer({
       clientHandlers: [
         { text: GeneratorHttp.Xml.Scenario },
@@ -9573,6 +9567,7 @@ describe('Generator HTTP API and WorldsApi client', () => {
         { text: GeneratorHttp.Xml.Glossary },
         { text: GeneratorHttp.Xml.EncounterConfig },
         { text: GeneratorHttp.Xml.Glossary },
+        { text: GeneratorHttp.Xml.Npcs },
       ],
     });
     const solo = context.store.createCampaign({
@@ -9582,6 +9577,11 @@ describe('Generator HTTP API and WorldsApi client', () => {
     const ensemble = context.store.createCampaign({
       title: GeneratorHttp.Values.EnsembleTitle,
       campaignType: CampaignType.Ensemble,
+    });
+    context.store.createCharacter(ensemble.id, {
+      slug: GeneratorHttp.Values.EnsembleCastSlug,
+      name: GeneratorHttp.Values.EnsembleCastName,
+      tier: CharacterTier.Main,
     });
 
     const scenario = await context.api.generateScenario({
@@ -9656,18 +9656,22 @@ describe('Generator HTTP API and WorldsApi client', () => {
     });
     assert.equal(ensembleGlossary[GeneratorHttp.Zero].term, GeneratorHttp.Values.GlossaryTerm);
 
-    const ensembleNpcsRes = await requestGeneratorJson(
-      context,
-      GeneratorHttp.Method.Post,
-      `${GeneratorHttp.Path.CampaignsBase}/${ensemble.id}/${GeneratorHttp.Path.GeneratorSegment}/${GeneratorHttp.Path.EncounterNpcs}`,
-      {},
-    );
-    assert.equal(ensembleNpcsRes.status, GeneratorHttp.Status.BadRequest);
+    const ensembleNpcs = await context.api.generateCampaignEncounterNpcs(ensemble.id, {});
+    assert.equal(ensembleNpcs[GeneratorHttp.Zero].handle, GeneratorHttp.Values.NpcHandle);
+    assert.equal(ensembleNpcs[GeneratorHttp.Zero].manner, GeneratorHttp.Values.NpcManner);
+    assert.equal(ensembleNpcs[GeneratorHttp.Zero].wants, GeneratorHttp.Values.NpcWants);
+    assert.equal(ensembleNpcs[GeneratorHttp.Zero].limit, GeneratorHttp.Values.NpcLimit);
+    const ensemblePromptMessages = context.calls.at(-GeneratorHttp.One).payload.messages
+      .map((msg) => msg.content)
+      .join(GeneratorHttp.Values.EmptyText);
+    assert.equal(ensemblePromptMessages.includes(GeneratorHttp.Values.CastCollisionSection), true);
+    assert.equal(ensemblePromptMessages.includes(GeneratorHttp.Values.EnsembleCastName), true);
 
     assert.equal(context.store.listCampaigns().total, GeneratorHttp.Two);
     assert.equal(context.store.listCharacters(solo.id).total, GeneratorHttp.Zero);
     assert.equal(context.store.listGlossaryEntries(solo.id).total, GeneratorHttp.Zero);
     assert.equal(context.store.listAllEncounterNpcs(solo.id).length, GeneratorHttp.Zero);
+    assert.equal(context.store.listAllEncounterNpcs(ensemble.id).length, GeneratorHttp.Zero);
   });
 
   it('enforces CSRF, model availability (400/409), and 405 method guards on all 10 generator routes', async () => {
@@ -13022,5 +13026,312 @@ describe(ASYNC_BOOKKEEPING_HTTP_SUITE.SuiteName, () => {
     assert.equal(deleteRes.status, suite.Status.Ok);
     assert.deepEqual(await deleteRes.json(), { deleted: true });
     assert.equal(store.getCampaign(campaign.id), null);
+  });
+});
+
+const Stage4HttpSuite = Object.freeze({
+  SuiteName: 'Story Drive Stage 4 HTTP API (Ensemble encounter-npcs, personality validation, standalone forced encounters)',
+  TestCrudName: 'supports Ensemble GET/POST/PATCH/DELETE /encounter-npcs with manner/wants/limit 600-char boundary and angle-bracket guards',
+  TestStandaloneRegenDeleteName: 'supports POST /turns/regenerate and DELETE /turns/last on standalone empty forced encounter turns while protecting opening turns with 404',
+  MemoryDb: ':memory:',
+  ApiKey: 'sk-stage4-http-key',
+  CampaignTitle: 'Stage 4 Ensemble Harbor',
+  SoloTitle: 'Stage 4 Solo Pier',
+  Location: 'Harbor Gate',
+  DirectorModel: 'openrouter/stage4-dir',
+  ComposerModel: 'openrouter/stage4-comp',
+  MainModel: 'openrouter/stage4-main',
+  RecurringModel: 'openrouter/stage4-rec',
+  ScribeModel: 'openrouter/stage4-scribe',
+  HeaderOrigin: 'origin',
+  HeaderCsrf: 'x-worlds-csrf',
+  HeaderContentType: 'content-type',
+  JsonMime: 'application/json',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  MethodDelete: 'DELETE',
+  CampaignsPrefix: '/api/campaigns/',
+  EncounterNpcsSegment: 'encounter-npcs',
+  TurnsSegment: 'turns',
+  RegenerateSegment: 'regenerate',
+  LastSegment: 'last',
+  PathSlash: '/',
+  StatusBadRequest: 400,
+  StatusNotFound: 404,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  MaxPersonalityChars: 600,
+  TooLongPersonalityChars: 601,
+  CharM: 'm',
+  CharW: 'w',
+  CharL: 'l',
+  NpcHandle: 'watchman-tavin',
+  NpcName: 'Tavin',
+  NpcRole: 'Dock Watch',
+  NpcManner: 'taps lantern glass before speaking',
+  NpcWants: 'check cargo manifests before curfew',
+  NpcLimit: 'never accepts bribes from smugglers',
+  NpcPatchedManner: 'lowers lantern hood near alleys',
+  NpcPatchedWants: 'track who slipped past the gate',
+  NpcPatchedLimit: 'never harms unarmed dockhands',
+  ForbiddenAngleValue: 'peeks <script>alert(1)</script>',
+  EmptyText: '',
+  OocNudgeText: 'Keep the watchman suspicious but polite.',
+  OpeningText: 'Lantern light catches wet cobblestones along the pier.',
+  DirectorStandaloneXml: [
+    '<scene_state scene_number="1" day="1" time_label="Night" location="Harbor Gate" scene_type="public"/>',
+    '<npc_add handle="courier-pip" name="Pip" species="Human" role="Runner" manner="shifts from foot to foot" wants="deliver sealed note" limit="never opens wax seals">Quick-eyed messenger.</npc_add>',
+    '<narrator>A breathless runner darts under the gate arch.</narrator>',
+  ].join('\n'),
+  DirectorRegenXml: [
+    '<scene_state scene_number="1" day="1" time_label="Night" location="Harbor Gate" scene_type="public"/>',
+    '<npc_stay handle="watchman-tavin"/>',
+    '<narrator>A different courier appears carrying an urgent lantern.</narrator>',
+  ].join('\n'),
+  NarratorStandaloneProse: 'Tavin raises a hand as a breathless runner skids to a stop by the gate.',
+  NarratorRegenProse: 'Tavin turns toward a lantern-bearing messenger hurrying down the quay.',
+  EventCommitted: 'committed',
+  PersonalityKeys: Object.freeze(['manner', 'wants', 'limit']),
+});
+
+describe(Stage4HttpSuite.SuiteName, () => {
+  const cleanups = [];
+
+  after(async () => {
+    for (const cleanupFn of cleanups) {
+      await cleanupFn();
+    }
+  });
+
+  /**
+   * @param {Array<object>} [clientHandlers]
+   * @returns {Promise<{store: SqliteStore, started: {url: string, csrfToken: string}, headers: Record<string, string>, api: WorldsApi}>}
+   * @throws {Error}
+   */
+  async function startStage4Server(clientHandlers = []) {
+    const suite = Stage4HttpSuite;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(suite.MemoryDb);
+    const models = {
+      director: suite.DirectorModel,
+      composer: suite.ComposerModel,
+      main: suite.MainModel,
+      recurring: suite.RecurringModel,
+      scribe: suite.ScribeModel,
+    };
+    store.updateSettings({
+      models,
+      publicOdds: suite.Zero,
+      privateOdds: suite.Zero,
+      scribeInterval: suite.Zero,
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient(clientHandlers, { store });
+    const fake = createFakeModelCatalog({ modelIds: Object.values(models) });
+    await fake.catalog.listModels();
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fake.catalog,
+    });
+    const started = await server.start();
+    cleanups.push(async () => {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    });
+    const headers = {
+      [suite.HeaderOrigin]: started.url,
+      [suite.HeaderCsrf]: started.csrfToken,
+      [suite.HeaderContentType]: suite.JsonMime,
+    };
+    const api = new WorldsApi({
+      baseUrl: started.url,
+      csrfToken: started.csrfToken,
+      /**
+       * @param {string | URL | Request} requestUrl
+       * @param {RequestInit} [requestInit]
+       * @returns {Promise<Response>}
+       * @throws {Error}
+       */
+      fetchImpl: async (requestUrl, requestInit) => {
+        return await globalThis.fetch(requestUrl, {
+          ...requestInit,
+          headers: { ...requestInit.headers, [suite.HeaderOrigin]: started.url },
+        });
+      },
+    });
+    return { store, started, headers, api };
+  }
+
+  it(Stage4HttpSuite.TestCrudName, async () => {
+    const suite = Stage4HttpSuite;
+    const { store, started, headers, api } = await startStage4Server();
+    const ensemble = store.createCampaign({
+      title: suite.CampaignTitle,
+      campaignType: CampaignType.Ensemble,
+    });
+    const npcBaseUrl = `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.PathSlash}${suite.EncounterNpcsSegment}`;
+
+    const created = await api.createEncounterNpc(ensemble.id, {
+      handle: suite.NpcHandle,
+      name: suite.NpcName,
+      role: suite.NpcRole,
+      manner: suite.NpcManner,
+      wants: suite.NpcWants,
+      limit: suite.NpcLimit,
+    });
+    assert.equal(created.manner, suite.NpcManner);
+    assert.equal(created.wants, suite.NpcWants);
+    assert.equal(created.limit, suite.NpcLimit);
+
+    const exactBoundary = await api.createEncounterNpc(ensemble.id, {
+      name: suite.NpcName,
+      manner: suite.CharM.repeat(suite.MaxPersonalityChars),
+      wants: suite.CharW.repeat(suite.MaxPersonalityChars),
+      limit: suite.CharL.repeat(suite.MaxPersonalityChars),
+    });
+    assert.equal(exactBoundary.manner.length, suite.MaxPersonalityChars);
+    assert.equal(exactBoundary.wants.length, suite.MaxPersonalityChars);
+    assert.equal(exactBoundary.limit.length, suite.MaxPersonalityChars);
+
+    for (const fieldKey of suite.PersonalityKeys) {
+      const tooLongRes = await fetch(npcBaseUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          name: suite.NpcName,
+          [fieldKey]: suite.CharM.repeat(suite.TooLongPersonalityChars),
+        }),
+      });
+      assert.equal(tooLongRes.status, suite.StatusBadRequest);
+
+      const angleRes = await fetch(`${npcBaseUrl}${suite.PathSlash}${created.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ [fieldKey]: suite.ForbiddenAngleValue }),
+      });
+      assert.equal(angleRes.status, suite.StatusBadRequest);
+
+      const tooLongPatchRes = await fetch(`${npcBaseUrl}${suite.PathSlash}${created.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ [fieldKey]: suite.CharW.repeat(suite.TooLongPersonalityChars) }),
+      });
+      assert.equal(tooLongPatchRes.status, suite.StatusBadRequest);
+    }
+
+    const updated = await api.updateEncounterNpc(ensemble.id, created.id, {
+      manner: suite.NpcPatchedManner,
+      wants: suite.NpcPatchedWants,
+      limit: suite.NpcPatchedLimit,
+    });
+    assert.equal(updated.manner, suite.NpcPatchedManner);
+    assert.equal(updated.wants, suite.NpcPatchedWants);
+    assert.equal(updated.limit, suite.NpcPatchedLimit);
+
+    const listed = await api.listEncounterNpcs(ensemble.id, { active: true });
+    assert.equal(listed.total, suite.Two);
+    const listedCreated = listed.items.find((npc) => npc.id === created.id);
+    assert.equal(listedCreated.manner, suite.NpcPatchedManner);
+    assert.equal(listedCreated.wants, suite.NpcPatchedWants);
+    assert.equal(listedCreated.limit, suite.NpcPatchedLimit);
+
+    const deleted = await api.deleteEncounterNpc(ensemble.id, created.id);
+    assert.deepEqual(deleted, { deleted: true, id: created.id });
+    assert.equal((await api.listEncounterNpcs(ensemble.id, { active: true })).total, suite.One);
+  });
+
+  it(Stage4HttpSuite.TestStandaloneRegenDeleteName, async () => {
+    const suite = Stage4HttpSuite;
+    const { store, started, headers, api } = await startStage4Server([
+      { text: suite.DirectorStandaloneXml },
+      { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText(suite.NarratorStandaloneProse) },
+      { text: suite.DirectorRegenXml },
+      { type: STREAM_HANDLER_TYPE, text: buildNarratorTaggedText(suite.NarratorRegenProse) },
+    ]);
+
+    const createdWizard = store.createCampaignFromWizard({
+      campaignType: CampaignType.Solo,
+      title: suite.SoloTitle,
+      sceneState: {
+        sceneNumber: suite.One,
+        day: suite.One,
+        location: suite.Location,
+        sceneType: SceneType.Public,
+        presentIds: [],
+        remoteIds: [],
+        offscreenNotes: {},
+      },
+      openingMessage: suite.OpeningText,
+    });
+    const solo = createdWizard.campaign;
+    const baselineNpc = store.createEncounterNpc(solo.id, {
+      handle: suite.NpcHandle,
+      name: suite.NpcName,
+      role: suite.NpcRole,
+      manner: suite.NpcManner,
+      wants: suite.NpcWants,
+      limit: suite.NpcLimit,
+    });
+
+    const regenUrl = `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.PathSlash}${suite.TurnsSegment}${suite.PathSlash}${suite.RegenerateSegment}`;
+    const deleteUrl = `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.PathSlash}${suite.TurnsSegment}${suite.PathSlash}${suite.LastSegment}`;
+
+    const openingRegenRes = await fetch(regenUrl, { method: suite.MethodPost, headers, body: JSON.stringify({}) });
+    assert.equal(openingRegenRes.status, suite.StatusNotFound);
+
+    const openingDeleteRes = await fetch(deleteUrl, { method: suite.MethodDelete, headers });
+    assert.equal(openingDeleteRes.status, suite.StatusNotFound);
+
+    const turnEvents = [];
+    await api.runTurn(
+      solo.id,
+      { text: suite.EmptyText, mode: TurnMode.Encounter, oocNudge: suite.OocNudgeText },
+      {
+        onEvent: (eventItem) => {
+          turnEvents.push(eventItem);
+        },
+      },
+    );
+    const committedEvent = turnEvents.find((eventItem) => eventItem.event === suite.EventCommitted);
+    assert.notEqual(committedEvent, undefined);
+    assert.equal(committedEvent.data.userTurn, null);
+    assert.equal(committedEvent.data.assistantTurn.role, TurnRole.Assistant);
+    assert.equal(committedEvent.data.assistantTurn.mode, TurnMode.Encounter);
+    assert.equal(committedEvent.data.assistantTurn.oocNudge, suite.OocNudgeText);
+    assert.equal(committedEvent.data.assistantTurn.seq, suite.Two);
+    assert.equal(store.listAllEncounterNpcs(solo.id).length, suite.Two);
+
+    const regenEvents = [];
+    await api.regenerateLastTurn(solo.id, {
+      onEvent: (eventItem) => {
+        regenEvents.push(eventItem);
+      },
+    });
+    const regenCommitted = regenEvents.find((eventItem) => eventItem.event === suite.EventCommitted);
+    assert.notEqual(regenCommitted, undefined);
+    assert.equal(regenCommitted.data.userTurn, null);
+    assert.equal(regenCommitted.data.assistantTurn.seq, suite.Two);
+    assert.equal(regenCommitted.data.assistantTurn.oocNudge, suite.OocNudgeText);
+    assert.equal(regenCommitted.data.assistantTurn.beats[suite.Zero].text, suite.NarratorRegenProse);
+    assert.equal(store.listAllEncounterNpcs(solo.id).length, suite.One);
+
+    const deleted = await api.deleteLastTurnPair(solo.id);
+    assert.equal(deleted.deletedUserTurnId, null);
+    assert.equal(deleted.deletedAssistantTurnId, regenCommitted.data.assistantTurn.id);
+    assert.deepEqual(deleted.deletedSeqs, [suite.Two]);
+    assert.equal(deleted.restoredEncounterNpcs.length, suite.One);
+    assert.equal(deleted.restoredEncounterNpcs[suite.Zero].id, baselineNpc.id);
+
+    const afterDeleteTurns = store.listTurns(solo.id, { limit: suite.Two });
+    assert.equal(afterDeleteTurns.items.length, suite.One);
+    assert.equal(afterDeleteTurns.items[suite.Zero].seq, suite.One);
+
+    const postDeleteOpeningRegen = await fetch(regenUrl, { method: suite.MethodPost, headers, body: JSON.stringify({}) });
+    assert.equal(postDeleteOpeningRegen.status, suite.StatusNotFound);
   });
 });

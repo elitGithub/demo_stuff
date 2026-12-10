@@ -1286,6 +1286,9 @@ function createBrowserHarness({
           counts: { subjects: 0, facts: 0, relations: 0, threads: 0, rulings: 0 },
         });
       }
+      if (/^GET \/api\/campaigns\/camp-[12]\/encounter-npcs$/.test(routeKey)) {
+        return jsonResponse(200, buildPage([]));
+      }
       if (HarnessDefaults.BrainStatusRoute.test(routeKey)) {
         return jsonResponse(HarnessDefaults.OkStatus, HarnessDefaults.ZeroBrainStatus);
       }
@@ -1757,6 +1760,7 @@ const ComposerUiSuite = Object.freeze({
     IsWarning: 'is-warning',
     IsDanger: 'is-danger',
     TurnRoleUser: 'turn-role-user',
+    TurnRoleAssistant: 'turn-role-assistant',
     BeatCardContinuation: 'beat-card-continuation',
   }),
   Attr: Object.freeze({
@@ -1810,7 +1814,7 @@ const ComposerUiSuite = Object.freeze({
     BeatViolaText: 'Far away.',
     BeatBartenderText: 'Pouring.',
     LiteralTagText: 'I look at her. <narration>Her hair is dyed black.</narration>',
-    EncounterLiteralText: '*(Encounter)*',
+    LegacyEncounterText: '*(Encounter)*',
     XssBoldName: '<b>Bartender</b>',
     XssUnderlineScript: '<u data-probe="1">underlined</u> <script>alert(1)</script>',
     XssBoldText: '<b>bold</b>',
@@ -1966,9 +1970,16 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
       userSpeakerName: ComposerUiSuite.Label.Frost,
       userText: ComposerUiSuite.Fixture.EmptyText,
     });
-    const encounterCard = chatContainer.querySelector(ComposerUiSuite.Selector.TurnStreaming);
-    assert.equal(encounterCard.querySelector(ComposerUiSuite.Selector.BeatSpeaker).textContent, ComposerUiSuite.Label.Frost);
-    assert.equal(encounterCard.querySelector(ComposerUiSuite.Selector.BeatText).textContent, ComposerUiSuite.Fixture.EncounterLiteralText);
+    const streamingCards = chatContainer.querySelectorAll(ComposerUiSuite.Selector.TurnStreaming);
+    assert.equal(
+      streamingCards.filter((card) => card.classList.contains(ComposerUiSuite.Class.TurnRoleUser)).length,
+      ComposerUiSuite.Fixture.Zero,
+    );
+    assert.equal(
+      streamingCards.filter((card) => card.classList.contains(ComposerUiSuite.Class.TurnRoleAssistant)).length,
+      ComposerUiSuite.Fixture.One,
+    );
+    assert.equal(chatContainer.textContent.includes(ComposerUiSuite.Fixture.LegacyEncounterText), false);
     chatView.clearStreaming();
 
     chatView.startStreaming({
@@ -2107,8 +2118,6 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
         onTabChange: async () => {},
         onSaveScene: async () => {},
         onSetPresence: async () => {},
-        onAddWalkOn: async () => {},
-        onRemoveWalkOn: async () => {},
         onAddCharacter: () => {},
         onEditCharacter: () => {},
         onToggleArchiveCharacter: async () => {},
@@ -2140,9 +2149,11 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
         presentIds: ['char-1'],
         remoteIds: [],
         offscreenNotes: { [xssScript]: xssImg },
-        activeWalkOns: [xssScript],
       },
     });
+    drawer.applyLiveEncounterNpcs([
+      { id: 'npc-xss', handle: 'xss', name: xssScript, active: true },
+    ]);
     drawer.setCastPage({
       total: 1,
       nextCursor: null,
@@ -2863,16 +2874,26 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       await composerInput.dispatchEvent(ComposerUiSuite.Event.Input);
       await encounterButton.dispatchEvent(ComposerUiSuite.Event.Click);
       assert.equal(sendButton.textContent, ComposerUiSuite.Label.Stop);
-      const encounterPendingCard = shell
-        .querySelector(ComposerUiSuite.Selector.ChatView)
-        .querySelector(ComposerUiSuite.Selector.TurnStreaming);
-      assert.equal(encounterPendingCard.querySelector(ComposerUiSuite.Selector.BeatSpeaker).textContent, ComposerUiSuite.Label.Frost);
-      assert.equal(
-        encounterPendingCard.querySelector(ComposerUiSuite.Selector.BeatText).textContent,
-        typed === ComposerUiSuite.Fixture.EmptyText
-          ? ComposerUiSuite.Fixture.EncounterLiteralText
-          : ComposerUiSuite.Fixture.AtHerHairPrompt,
-      );
+      const chatEl = shell.querySelector(ComposerUiSuite.Selector.ChatView);
+      if (typed === ComposerUiSuite.Fixture.EmptyText) {
+        const streamingCards = chatEl.querySelectorAll(ComposerUiSuite.Selector.TurnStreaming);
+        assert.equal(
+          streamingCards.filter((card) => card.classList.contains(ComposerUiSuite.Class.TurnRoleUser)).length,
+          ComposerUiSuite.Fixture.Zero,
+        );
+        assert.equal(
+          streamingCards.filter((card) => card.classList.contains(ComposerUiSuite.Class.TurnRoleAssistant)).length,
+          ComposerUiSuite.Fixture.One,
+        );
+        assert.equal(chatEl.textContent.includes(ComposerUiSuite.Fixture.LegacyEncounterText), false);
+      } else {
+        const encounterPendingCard = chatEl.querySelector(ComposerUiSuite.Selector.TurnStreaming);
+        assert.equal(encounterPendingCard.querySelector(ComposerUiSuite.Selector.BeatSpeaker).textContent, ComposerUiSuite.Label.Frost);
+        assert.equal(
+          encounterPendingCard.querySelector(ComposerUiSuite.Selector.BeatText).textContent,
+          ComposerUiSuite.Fixture.AtHerHairPrompt,
+        );
+      }
       await sendButton.dispatchEvent(ComposerUiSuite.Event.Click);
       const encounterDeadlineMs = Date.now() + ComposerUiSuite.Fixture.AbortTimeoutMs;
       while (Date.now() < encounterDeadlineMs && sendButton.textContent !== ComposerUiSuite.Label.Send) {
@@ -6050,7 +6071,7 @@ const PolishConstants = Object.freeze({
   Id: Object.freeze({
     CastSearch: 'cast-search-input',
     SceneSearch: 'scene-cast-search',
-    WalkOn: 'scene-walkon-input',
+    ManageEncounters: 'scene-manage-encounters-btn',
     PresencePrefix: 'scene-presence-',
     Location: 'scene-location-input',
     IncludeArchived: 'cast-include-archived',
@@ -6082,8 +6103,9 @@ const PolishConstants = Object.freeze({
     Form: 'form',
     Input: 'input',
     Script: 'script',
+    TagPill: '.tag-pill',
   }),
-  Tab: Object.freeze({ Scene: 'scene', Cast: 'cast', Memory: 'memory', Findings: 'findings' }),
+  Tab: Object.freeze({ Scene: 'scene', Cast: 'cast', Encounters: 'encounters', Memory: 'memory', Findings: 'findings' }),
   TabLabel: Object.freeze({ Scene: 'Scene', Cast: 'Cast', Memory: 'Memory', Findings: 'Findings' }),
   Mode: Object.freeze({ Present: 'present', Remote: 'remote', Absent: 'absent' }),
   Label: Object.freeze({
@@ -6091,8 +6113,6 @@ const PolishConstants = Object.freeze({
     Clear: 'Clear',
     Loading: 'Loading...',
     LoadMore: 'Load more',
-    Remove: 'Remove',
-    Adding: 'Adding...',
     Archive: 'Archive',
     Edit: 'Edit',
     Delete: 'Delete',
@@ -6107,7 +6127,6 @@ const PolishConstants = Object.freeze({
     ReloadFailed: 'Cast reload failed.',
     LoadMoreFailed: 'Cast page failed.',
     PresenceFailed: 'Presence save failed.',
-    WalkOnFailed: 'Walk-on save failed.',
     OldCampaignFailed: 'Old campaign failed.',
     SearchExploded: 'Search exploded.',
     TurnsExploded: 'Turns exploded.',
@@ -6141,8 +6160,8 @@ const PolishConstants = Object.freeze({
   Text: Object.freeze({
     Ann: 'Ann',
     Draft: 'Unsaved Harbor Edit',
-    Innkeeper: 'Innkeeper',
-    NewDraft: 'New draft',
+    Watchman: 'Watchman Tavin',
+    Courier: 'Courier Pip',
     ScriptMarkup: '<script>alert(1)</script>',
     AlphaName: 'Alpha',
     BetaName: 'Beta',
@@ -6161,7 +6180,9 @@ const PolishConstants = Object.freeze({
   CampaignId: Object.freeze({ First: 'camp-1', Second: 'camp-2' }),
   Heading: Object.freeze({
     CastPresence: 'Cast Presence',
-    WalkOns: 'Active Walk-ons',
+    ActiveEncounterNpcs: 'Active Encounter NPCs',
+    ActiveEncounterNpcsZero: 'Active Encounter NPCs (0)',
+    ActiveEncounterNpcsTwo: 'Active Encounter NPCs (2)',
     Rulings: 'Active Rulings',
     RulingsEmpty: 'Active Rulings (0)',
     SubjectsEmpty: 'Subjects (0)',
@@ -6868,7 +6889,7 @@ describe('ChatView renders *action* text', () => {
 });
 
 /**
- * @param {{id?: string, presentIds?: Array<string>, remoteIds?: Array<string>, offscreenNotes?: Record<string, string>, activeWalkOns?: Array<string>}} [options]
+ * @param {{id?: string, presentIds?: Array<string>, remoteIds?: Array<string>, offscreenNotes?: Record<string, string>}} [options]
  * @returns {object}
  */
 function buildPolishCampaign({
@@ -6876,12 +6897,11 @@ function buildPolishCampaign({
   presentIds = [],
   remoteIds = [],
   offscreenNotes = {},
-  activeWalkOns = [],
 } = {}) {
   return {
     ...BrowserCampaign,
     id,
-    sceneState: { ...BrowserCampaign.sceneState, presentIds, remoteIds, offscreenNotes, activeWalkOns },
+    sceneState: { ...BrowserCampaign.sceneState, presentIds, remoteIds, offscreenNotes },
   };
 }
 
@@ -6924,7 +6944,7 @@ function createPolishDrawerHarness({ handlers = {}, campaign = buildPolishCampai
   const { documentRef, createRootShell } = createFakeDomEnvironment();
   const shell = createRootShell();
   const drawerEl = shell.querySelector(PolishConstants.Id.Drawer);
-  const calls = { search: [], reload: [], loadMore: [], presence: [], addWalkOn: [], removeWalkOn: [] };
+  const calls = { search: [], reload: [], loadMore: [], presence: [], tabChange: [] };
 
   /**
    * @param {string} name
@@ -6945,14 +6965,12 @@ function createPolishDrawerHarness({ handlers = {}, campaign = buildPolishCampai
     documentRef,
     callbacks: {
       onOpenChange: () => {},
-      onTabChange: async () => {},
+      onTabChange: track('tabChange', handlers.tabChange),
       onSaveSettings: async () => {},
       onSearchCast: track('search', handlers.search),
       onReloadCast: track('reload', handlers.reload),
       onLoadMoreCast: track('loadMore', handlers.loadMore),
       onSetPresence: track('presence', handlers.presence),
-      onAddWalkOn: track('addWalkOn', handlers.addWalkOn),
-      onRemoveWalkOn: track('removeWalkOn', handlers.removeWalkOn),
       onToggleArchiveCharacter: async () => {},
     },
   });
@@ -7466,82 +7484,29 @@ describe('Scene tab presence and walk-on saves', () => {
     assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.PillButton).every((button) => !button.disabled), true);
   });
 
-  it('keeps scroll, focus on the walk-on input and the Location draft across an add, clears the draft on success and keeps it on failure', async () => {
-    const gate = createDeferred();
-    let failAdd = false;
-    const holder = {};
-    const { drawer, drawerEl, documentRef } = createSceneHarness({
-      addWalkOn: async (name) => {
-        await gate.promise;
-        if (failAdd) {
-          throw new Error(PolishConstants.Message.WalkOnFailed);
-        }
-        holder.drawer.setCampaign(buildPolishCampaign({ activeWalkOns: [name] }), { resetDraft: false });
-      },
-    });
-    holder.drawer = drawer;
+  it('renders read-only Active Encounter NPCs chips in Scene tab, keeps Location draft and scroll on live NPC updates, and switches to Encounters tab on Manage click', async () => {
+    const { drawer, drawerEl, calls } = createSceneHarness({});
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.ActiveEncounterNpcs), PolishConstants.Heading.ActiveEncounterNpcsZero);
+
     await typeInto(drawerEl, PolishConstants.Id.Location, PolishConstants.Text.Draft);
     readDrawerBody(drawerEl).scrollTop = PolishConstants.ScrollTop;
-    drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).focus();
-    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.Innkeeper);
+    drawer.applyLiveEncounterNpcs([
+      { id: 'npc-1', handle: 'tavin', name: PolishConstants.Text.Watchman, active: true },
+      { id: 'npc-2', handle: PolishConstants.Text.Courier, name: '', active: true },
+      { id: 'npc-3', handle: 'gone', name: PolishConstants.Text.GoneName, active: false },
+    ]);
 
-    failAdd = true;
-    const failing = formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).disabled, true);
-    assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.Adding).length, 1);
-    gate.resolve();
-    await failing;
-    assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.WalkOnFailed]);
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).value, PolishConstants.Text.Innkeeper);
-    assert.equal(documentRef.activeElement.id, PolishConstants.Id.WalkOn);
-    assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
-
-    failAdd = false;
-    await formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).value, '');
-    assert.equal(documentRef.activeElement.id, PolishConstants.Id.WalkOn);
-    assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.ActiveEncounterNpcs), PolishConstants.Heading.ActiveEncounterNpcsTwo);
     assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.Draft);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.WalkOns), 'Active Walk-ons (1)');
-  });
-
-  it('returns focus to the walk-on input after Remove and keeps the scroll position', async () => {
-    const holder = {};
-    const { drawer, drawerEl, documentRef, calls } = createPolishDrawerHarness({
-      campaign: buildPolishCampaign({ activeWalkOns: [PolishConstants.Text.Innkeeper] }),
-      handlers: {
-        removeWalkOn: async () => {
-          holder.drawer.setCampaign(buildPolishCampaign({ activeWalkOns: [] }), { resetDraft: false });
-        },
-      },
-    });
-    holder.drawer = drawer;
-    drawer.setSceneCast([buildPolishCharacter(PolishConstants.Names.CharAnn, 'Ann')]);
-    readDrawerBody(drawerEl).scrollTop = PolishConstants.ScrollTop;
-    const removeButton = buttonsLabelled(drawerEl, PolishConstants.Label.Remove)[0];
-    removeButton.focus();
-    await removeButton.dispatchEvent(PolishConstants.Event.Click);
-
-    assert.deepEqual(calls.removeWalkOn, [[PolishConstants.Text.Innkeeper]]);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.WalkOns), 'Active Walk-ons (0)');
-    assert.equal(documentRef.activeElement.id, PolishConstants.Id.WalkOn);
     assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
-  });
+    const chipTexts = drawerEl.querySelectorAll(PolishConstants.Selector.TagPill).map((chip) => chip.textContent);
+    assert.equal(chipTexts.includes(PolishConstants.Text.Watchman), true);
+    assert.equal(chipTexts.includes(PolishConstants.Text.Courier), true);
+    assert.equal(chipTexts.includes(PolishConstants.Text.GoneName), false);
 
-  it('keeps a draft typed in the new campaign and frees the walk-on input when an add from the old campaign lands late', async () => {
-    const gate = createDeferred();
-    const { drawer, drawerEl } = createSceneHarness({ addWalkOn: () => gate.promise });
-    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.Innkeeper);
-    const pending = formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
-
-    drawer.setCampaign(buildPolishCampaign({ id: PolishConstants.CampaignId.Second }));
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).disabled, false);
-    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.NewDraft);
-
-    gate.resolve();
-    await pending;
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).value, PolishConstants.Text.NewDraft);
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.WalkOn}`).disabled, false);
+    await drawerEl.querySelector(`#${PolishConstants.Id.ManageEncounters}`).dispatchEvent(PolishConstants.Event.Click);
+    assert.equal(drawer.getActiveTab(), PolishConstants.Tab.Encounters);
+    assert.deepEqual(calls.tabChange, [[PolishConstants.Tab.Encounters]]);
   });
 });
 
@@ -8334,7 +8299,7 @@ describe('WorldsApp Load more and the Location draft (fake network)', () => {
     assert.equal(listCardNames(drawerEl).includes(PolishConstants.Text.TailName), false);
   });
 
-  it('keeps an unsaved Location draft across a presence change, a walk-on add and a walk-on remove sent to the server', async () => {
+  it('keeps an unsaved Location draft across a presence change sent to the server', async () => {
     const harness = createBrowserHarness({
       castItems: [buildPolishCharacter(PolishConstants.Names.CharAlpha, PolishConstants.Text.AlphaName)],
       campaignPatchHandler: (request) => ({
@@ -8354,17 +8319,6 @@ describe('WorldsApp Load more and the Location draft (fake network)', () => {
     assert.equal(patches().length, 1);
     assert.deepEqual(patches()[0].body.sceneState.presentIds, [PolishConstants.Names.CharAlpha]);
     assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.UnsavedLocation);
-
-    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.Innkeeper);
-    await formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
-    assert.equal(patches().length, 2);
-    assert.deepEqual(patches()[1].body.sceneState.activeWalkOns, [PolishConstants.Text.Innkeeper]);
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.UnsavedLocation);
-
-    await buttonsLabelled(drawerEl, PolishConstants.Label.Remove)[0].dispatchEvent(PolishConstants.Event.Click);
-    assert.equal(patches().length, 3);
-    assert.deepEqual(patches()[2].body.sceneState.activeWalkOns, []);
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.UnsavedLocation);
     assert.deepEqual(harness.unexpected, []);
   });
 });
@@ -8380,15 +8334,6 @@ describe('Scene cast order across presence changes', () => {
       handlers: {
         presence: async (characterId) => {
           holder.drawer.setCampaign(buildPolishCampaign({ presentIds: [characterId] }), { resetDraft: false });
-        },
-        addWalkOn: async (name) => {
-          holder.drawer.setCampaign(
-            buildPolishCampaign({ presentIds: [PolishConstants.Names.CharLast], activeWalkOns: [name] }),
-            { resetDraft: false },
-          );
-        },
-        removeWalkOn: async () => {
-          holder.drawer.setCampaign(buildPolishCampaign({ presentIds: [PolishConstants.Names.CharLast] }), { resetDraft: false });
         },
       },
     });
@@ -8460,13 +8405,11 @@ describe('Scene cast order across presence changes', () => {
     assert.equal(listCardNames(drawerEl)[0], PolishConstants.Text.LastName);
   });
 
-  it('moves no card for a walk-on add or remove', async () => {
-    const { drawerEl, namesBefore } = await clickPresentOnLastCard();
-    await typeInto(drawerEl, PolishConstants.Id.WalkOn, PolishConstants.Text.Innkeeper);
-    await formOf(drawerEl, PolishConstants.Id.WalkOn).dispatchEvent(PolishConstants.Event.Submit);
-    assert.deepEqual(listCardNames(drawerEl), namesBefore);
-
-    await buttonsLabelled(drawerEl, PolishConstants.Label.Remove)[0].dispatchEvent(PolishConstants.Event.Click);
+  it('moves no card when live encounter NPCs update', async () => {
+    const { drawer, drawerEl, namesBefore } = await clickPresentOnLastCard();
+    drawer.applyLiveEncounterNpcs([
+      { id: 'npc-1', handle: 'tavin', name: PolishConstants.Text.Watchman, active: true },
+    ]);
     assert.deepEqual(listCardNames(drawerEl), namesBefore);
   });
 });
@@ -12287,7 +12230,7 @@ describe('Brain tab Round block', () => {
       Cast: 'cast',
       Memory: 'memory',
       Settings: 'settings',
-      Labels: Object.freeze(['Scene', 'Cast', 'Glossary', 'Memory', 'Findings', 'Brain', 'Settings']),
+      Labels: Object.freeze(['Scene', 'Cast', 'Encounters', 'Glossary', 'Memory', 'Findings', 'Brain', 'Settings']),
     }),
     Selector: Object.freeze({
       Drawer: '#inspector-drawer',
@@ -17754,7 +17697,7 @@ const SoloUiSuite = Object.freeze({
   }),
   ExpectedTabs: Object.freeze({
     Solo: Object.freeze(['Scene', 'Encounters', 'Glossary', 'Cast', 'Settings']),
-    Ensemble: Object.freeze(['Scene', 'Cast', 'Glossary', 'Memory', 'Findings', 'Brain', 'Settings']),
+    Ensemble: Object.freeze(['Scene', 'Cast', 'Encounters', 'Glossary', 'Memory', 'Findings', 'Brain', 'Settings']),
   }),
   Preset: Object.freeze({
     Hostile: 'Hostile',
@@ -18083,7 +18026,7 @@ const SoloUiSuite = Object.freeze({
     CursorGlossaryPageTwo: 'glossary-cursor-2',
     CursorNpcActiveTwo: 'npc-active-cursor-2',
     ScenePresenceHeading: 'Cast Presence',
-    WalkOnsHeading: 'Active Walk-ons',
+    ActiveEncounterNpcsHeading: 'Active Encounter NPCs',
   }),
 });
 
@@ -18776,6 +18719,10 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
 
         const npcsMatch = SoloUiSuite.RoutePattern.EncounterNpcs.exec(record.path);
         if (npcsMatch !== null) {
+          const npcCampaignId = npcsMatch[SoloUiSuite.Sample.One];
+          if (npcCampaignId !== SoloUiSuite.CampaignId.Solo) {
+            return { status: SoloUiSuite.Status.Ok, body: buildPage([]) };
+          }
           if (record.method === SoloUiSuite.Method.Get) {
             const activeParam = record.search.get(SoloUiSuite.QueryParam.Active);
             const afterParam = record.search.get(SoloUiSuite.QueryParam.After);
@@ -18974,7 +18921,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       true,
     );
     assert.equal(drawerEl.textContent.includes(SoloUiSuite.Sample.ScenePresenceHeading), false);
-    assert.equal(drawerEl.textContent.includes(SoloUiSuite.Sample.WalkOnsHeading), false);
+    assert.equal(drawerEl.textContent.includes(SoloUiSuite.Sample.ActiveEncounterNpcsHeading), false);
     assert.equal(drawerEl.querySelector(SoloUiSuite.Id.SceneLocationInput).value, SoloUiSuite.Sample.Location);
 
     const soloRequests = harness.requests.slice(requestCountBeforeSolo);
@@ -19139,7 +19086,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     assert.deepEqual(restoredTabLabels, SoloUiSuite.ExpectedTabs.Ensemble);
     assert.equal(
       drawerEl
-        .querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Scene}`)
+        .querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Encounters}`)
         .classList.contains(SoloUiSuite.Selector.ActiveClass),
       true,
     );
@@ -25365,6 +25312,7 @@ const PINNING_AND_RESET_APP_SUITE = Object.freeze({
     FindingsSuffix: 'findings',
     MemorySuffix: 'memory',
     BrainSuffix: 'brain',
+    EncounterNpcsSuffix: 'encounter-npcs',
   }),
   Sample: Object.freeze({
     NewRuleId: 'C13',
@@ -25475,7 +25423,12 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
       return null;
     }
     const suffix = request.path.slice(suite.Route.CampThreePrefix.length);
-    if (suffix === suite.Route.CharactersSuffix || suffix === suite.Route.TurnsSuffix || suffix === suite.Route.FindingsSuffix) {
+    if (
+      suffix === suite.Route.CharactersSuffix ||
+      suffix === suite.Route.TurnsSuffix ||
+      suffix === suite.Route.FindingsSuffix ||
+      suffix === suite.Route.EncounterNpcsSuffix
+    ) {
       return { status: suite.StatusOk, body: buildPage([]) };
     }
     if (suffix === suite.Route.MemorySuffix) {
@@ -28194,5 +28147,917 @@ describe(AsyncBookkeepingUiSuite.SuiteName, () => {
       assert.deepEqual(harness.unexpected, []);
       await harness.app.selectCampaign(null);
     }
+  });
+});
+
+const Stage4UiSuite = Object.freeze({
+  SuiteName: 'Story Drive Stage 4 UI (Ensemble EncountersTab, NPC personality fields, Scene chips, standalone forced encounters)',
+  TestDrawerSceneChips: 'shows Encounters tab in Ensemble InspectorDrawer, renders XSS-safe read-only Active Encounter NPCs chips without legacy walk-on input, and switches to Encounters',
+  TestEncountersTabGatingAndPersonality: 'gates Solo slot config in EncountersTab, saves Ensemble config preserving hidden Solo fields, and renders/adds/edits manner/wants/limit in both modes',
+  TestCampaignSwitchIsolation: 'clears stale Solo activeEncounterNpcs before loading Ensemble NPCs on campaign switch in WorldsApp',
+  TestChatViewStandaloneEncounter: 'streams empty forced encounter with zero user bubble, renders OOC pill on standalone assistant card, and regenerates or deletes 1 turn in Solo and Ensemble',
+  TestAppStandaloneDeleteAndRestore: 'executes WorldsApp standalone forced encounter SSE commit, standalone delete modal wording, 1-turn removal, and restoredEncounterNpcs in Ensemble',
+  TestMultiPageSceneChips: 'renders full active encounter NPC count and chips in Scene tab across >25 paginated NPCs while keeping EncountersTab paginated',
+  TestAppRegenStandaloneOoc: 'preserves OOC pill during WorldsApp Regenerate streaming on standalone forced encounter turns',
+  CampaignType: Object.freeze({
+    Solo: 'solo',
+    Ensemble: 'ensemble',
+  }),
+  Tab: Object.freeze({
+    Encounters: 'encounters',
+  }),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ChatView: '#chat-view',
+    ComposerBar: '#composer-bar',
+    ComposerInput: '#composer-text-input',
+    SuggestionChip: '.composer-suggestion-chip',
+    ModalRoot: '#modal-root',
+    TabButton: '.tab-btn',
+    TurnCard: '.turn-card',
+    TurnStreaming: '.turn-streaming',
+    TurnRoleUserClass: 'turn-role-user',
+    TurnRoleAssistantClass: 'turn-role-assistant',
+    TurnActions: '.turn-actions',
+    OocPill: '.turn-ooc-pill',
+    TagPill: '.tag-pill',
+    Button: 'button',
+    Span: 'span',
+    Script: 'script',
+    SceneWalkOnInput: '#scene-walkon-input',
+    SceneManageEncounters: '#scene-manage-encounters-btn',
+    DeriveToggle: '#encounters-derive-toggle',
+    GroupMin: '#encounters-group-min',
+    GroupMax: '#encounters-group-max',
+    AddRowSpecies: '#encounters-add-row-species',
+    RegionNotes: '#encounters-region-notes',
+    ForcedRelation: '#encounters-forced-relation',
+    PublicOdds: '#encounters-public-odds',
+    PrivateOdds: '#encounters-private-odds',
+    AutoAdvanceClock: '#encounters-auto-advance-clock',
+    TableSection: '#encounters-table-section',
+    ConfigForm: '#encounters-config-form',
+    AddNpcToggle: '#encounters-add-npc-toggle',
+    AddNpcForm: '#encounters-add-npc-form',
+    AddNpcName: '#encounters-add-npc-name',
+    AddNpcManner: '#encounters-add-npc-manner',
+    AddNpcWants: '#encounters-add-npc-wants',
+    AddNpcLimit: '#encounters-add-npc-limit',
+    GenerateNpcsToggle: '#encounters-generate-npcs-toggle',
+    ActiveMore: '#encounters-active-more',
+    EncountersTabBtn: '#drawer-tab-encounters',
+    CardPrefix: '#encounter-npc-card-',
+    EditBtnPrefix: '#encounter-npc-edit-',
+    EditFormPrefix: '#encounter-npc-edit-form-',
+    EditFieldPrefix: '#encounter-npc-edit-field-',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+  ButtonLabel: Object.freeze({
+    Regenerate: 'Regenerate',
+    Delete: 'Delete',
+    DeleteTurn: 'Delete Turn',
+    Encounter: 'Encounter',
+  }),
+  Text: Object.freeze({
+    SoloId: 'camp-solo',
+    EnsembleId: 'camp-ensemble',
+    SoloTitle: 'Solo Pier',
+    EnsembleTitle: 'Ensemble Harbor',
+    EncountersTabLabel: 'Encounters',
+    CastTabLabel: 'Cast',
+    XssName: '<script>alert(1)</script>',
+    NpcIdOne: 'npc-s4-1',
+    NpcIdTwo: 'npc-s4-2',
+    NpcHandleOne: 'tavin-watch',
+    NpcNameOne: 'Watchman Tavin',
+    NpcMannerOne: 'taps lantern glass before speaking',
+    NpcWantsOne: 'verify cargo manifest before curfew',
+    NpcLimitOne: 'never accepts bribes from smugglers',
+    NpcNameTwo: 'Solo Scout Mara',
+    NpcHandleTwo: 'mara-scout',
+    AddedName: 'Dock Runner Pip',
+    AddedManner: 'shifts weight from foot to foot',
+    AddedWants: 'deliver sealed dispatch quickly',
+    AddedLimit: 'never breaks wax seals',
+    EditedManner: 'keeps one hand near whistle',
+    EditedWants: 'escort visitors past the barrier',
+    EditedLimit: 'never leaves post unattended',
+    ForcedWary: 'Wary / guarded',
+    PublicOddsText: '4',
+    PrivateOddsText: '16',
+    PreservedRegionNotes: 'Harbor district rules',
+    PreservedSpeciesLabel: 'Human',
+    OocText: 'Keep tension coiled without drawing blades.',
+    OocPillPrefix: 'OOC: ',
+    LegacyEncounterText: '*(Encounter)*',
+    OpeningTurnId: 'turn-open',
+    OpeningBeatId: 'beat-open',
+    OpeningProse: 'Mist coils around the wooden pilings.',
+    StandaloneTurnId: 'turn-enc-1',
+    StandaloneRegenId: 'turn-enc-1-regen',
+    StandaloneBeatOneId: 'beat-enc-1',
+    StandaloneBeatTwoId: 'beat-enc-2',
+    StandaloneProseOne: 'A lantern flares through the harbor fog.',
+    StandaloneProseTwo: 'Lize narrows her eyes at the newcomer.',
+    StandaloneRegenProse: 'A watchman steps onto the quay with a raised lantern.',
+    SpeakerNarrator: 'Narrator',
+    SpeakerLize: 'Lize',
+    CharLizeId: 'char-lize',
+    CharAriaId: 'char-aria',
+    CharAriaName: 'Aria',
+    CharAriaSlug: 'aria',
+    RestoredNpcId: 'npc-restored',
+    RestoredNpcName: 'Restored Clerk',
+    RestoredNpcHandle: 'restored-clerk',
+    ConfirmStandaloneTitle: 'Delete last encounter turn?',
+    ShowingOneOfOne: 'Showing 1 of 1 turns',
+    ShowingTwoOfTwo: 'Showing 2 of 2 turns',
+    ActiveHeaderTwentySix: 'Active Encounter NPCs (26)',
+    ShowingTwentyFiveOfTwentySix: 'Showing 25 of 26',
+    PagedNpcIdPrefix: 'npc-paged-',
+    PagedNpcHandlePrefix: 'paged-npc-',
+    PagedNpcNamePrefix: 'Harbor Folk ',
+    PagedCursorTwo: 'npc-page-2',
+    ActiveParam: 'active',
+    ActiveTrueValue: '1',
+    AfterParam: 'after',
+    TurnsRegenerateSuffix: '/turns/regenerate',
+    MannerKey: 'manner',
+    WantsKey: 'wants',
+    LimitKey: 'limit',
+    SceneTypePublic: 'public',
+    Hyphen: '-',
+    AtTrigger: '@',
+    NarratorChip: '@: Narrator',
+    MaraChip: '@Solo Scout Mara',
+    EmptyText: '',
+    PathCampaigns: '/api/campaigns',
+    EncounterNpcsSegment: 'encounter-npcs',
+    TurnsSegment: 'turns',
+    TurnsLastSuffix: '/turns/last',
+    CharactersSuffix: '/characters',
+    Slash: '/',
+    MethodGet: 'GET',
+    MethodPost: 'POST',
+    MethodDelete: 'DELETE',
+    ContentTypeHeader: 'content-type',
+    EventStream: 'text/event-stream',
+    SseCommittedPrefix: 'event: committed\ndata: ',
+    SseDonePrefix: 'event: done\ndata: ',
+    NewlinePair: '\n\n',
+  }),
+  Numbers: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Ok: 200,
+    GroupMin: 2,
+    GroupMax: 4,
+    SpeciesWeight: 50,
+    PublicOdds: 7,
+    PrivateOdds: 20,
+    SceneNumber: 1,
+    Day: 1,
+    PageSizeTwentyFive: 25,
+    TotalTwentySix: 26,
+  }),
+});
+
+describe(Stage4UiSuite.SuiteName, () => {
+  /**
+   * @param {string} campaignType
+   * @param {string} id
+   * @returns {object}
+   */
+  function buildStage4Campaign(campaignType, id) {
+    const suite = Stage4UiSuite;
+    return {
+      id,
+      title: campaignType === suite.CampaignType.Solo ? suite.Text.SoloTitle : suite.Text.EnsembleTitle,
+      premise: suite.Text.OpeningProse,
+      styleNotes: suite.Text.EmptyText,
+      campaignType,
+      encounterPublicOdds: suite.Numbers.PublicOdds,
+      encounterPrivateOdds: suite.Numbers.PrivateOdds,
+      autoAdvanceClock: true,
+      playerCharacterId: null,
+      encounterConfig: {
+        species: [{ label: suite.Text.PreservedSpeciesLabel, weight: suite.Numbers.SpeciesWeight }],
+        genders: [],
+        ageBrackets: [],
+        stances: [],
+        groupSizeMin: suite.Numbers.GroupMin,
+        groupSizeMax: suite.Numbers.GroupMax,
+        regionNotes: suite.Text.PreservedRegionNotes,
+        forcedRelation: suite.Text.EmptyText,
+      },
+      sceneState: {
+        sceneNumber: suite.Numbers.SceneNumber,
+        day: suite.Numbers.Day,
+        timeLabel: TimeOfDay.label(TimeOfDay.Night),
+        location: suite.Text.EnsembleTitle,
+        sceneType: suite.Text.SceneTypePublic,
+        presentIds: [],
+        remoteIds: [],
+        offscreenNotes: {},
+      },
+    };
+  }
+
+  /**
+   * @param {Array<string>} lines
+   * @returns {Response}
+   */
+  function buildStage4SseResponse(lines) {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      /**
+       * @param {ReadableStreamDefaultController<Uint8Array>} controller
+       * @returns {void}
+       */
+      start(controller) {
+        controller.enqueue(encoder.encode(lines.join(Stage4UiSuite.Text.EmptyText)));
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: Stage4UiSuite.Numbers.Ok,
+      headers: { [Stage4UiSuite.Text.ContentTypeHeader]: Stage4UiSuite.Text.EventStream },
+    });
+  }
+
+  it(Stage4UiSuite.TestDrawerSceneChips, async () => {
+    const suite = Stage4UiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const tabChanges = [];
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async (tabId) => {
+          tabChanges.push(tabId);
+        },
+        onSaveScene: async () => {},
+        onSetPresence: async () => {},
+        onSaveSettings: async () => {},
+      },
+    });
+
+    drawer.setCampaign(buildStage4Campaign(suite.CampaignType.Ensemble, suite.Text.EnsembleId));
+    const tabLabels = drawerEl
+      .querySelectorAll(suite.Selector.TabButton)
+      .map((btn) => btn.querySelector(suite.Selector.Span).textContent);
+    const castIdx = tabLabels.indexOf(suite.Text.CastTabLabel);
+    assert.equal(tabLabels[castIdx + suite.Numbers.One], suite.Text.EncountersTabLabel);
+    assert.equal(drawerEl.querySelector(suite.Selector.SceneWalkOnInput), null);
+
+    drawer.applyLiveEncounterNpcs([
+      { id: suite.Text.NpcIdOne, handle: suite.Text.NpcHandleOne, name: suite.Text.NpcNameOne, active: true },
+      { id: suite.Text.NpcIdTwo, handle: suite.Text.NpcHandleTwo, name: suite.Text.XssName, active: true },
+    ]);
+    assert.equal(drawerEl.querySelectorAll(suite.Selector.Script).length, suite.Numbers.Zero);
+    const chipTexts = drawerEl.querySelectorAll(suite.Selector.TagPill).map((chip) => chip.textContent);
+    assert.equal(chipTexts.includes(suite.Text.NpcNameOne), true);
+    assert.equal(chipTexts.includes(suite.Text.XssName), true);
+
+    await drawerEl.querySelector(suite.Selector.SceneManageEncounters).dispatchEvent(suite.Event.Click);
+    assert.equal(drawer.getActiveTab(), suite.Tab.Encounters);
+    assert.deepEqual(tabChanges, [suite.Tab.Encounters]);
+  });
+
+  it(Stage4UiSuite.TestEncountersTabGatingAndPersonality, async () => {
+    const suite = Stage4UiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const savedConfigs = [];
+    const createdNpcs = [];
+    const updatedNpcs = [];
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async () => {},
+        onDeriveEncounterConfig: async () => ({}),
+        onGenerateEncounterNpcs: async () => [],
+        onSaveEncounterConfig: async (payload) => {
+          savedConfigs.push(payload);
+        },
+        onCreateEncounterNpc: async (payload) => {
+          createdNpcs.push(payload);
+        },
+        onUpdateEncounterNpc: async (npcId, patch) => {
+          updatedNpcs.push({ npcId, patch });
+        },
+        onLoadMoreEncounterNpcs: async () => {},
+        onRequestDeleteEncounterNpc: () => {},
+      },
+    });
+
+    drawer.setCampaign(buildStage4Campaign(suite.CampaignType.Ensemble, suite.Text.EnsembleId));
+    drawer.setTab(suite.Tab.Encounters);
+
+    assert.equal(drawerEl.querySelector(suite.Selector.DeriveToggle), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.GroupMin), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.GroupMax), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.AddRowSpecies), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.RegionNotes), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.ForcedRelation), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.PublicOdds), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.PrivateOdds), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.AutoAdvanceClock), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.TableSection), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.AddNpcToggle), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.GenerateNpcsToggle), null);
+
+    drawerEl.querySelector(suite.Selector.ForcedRelation).value = suite.Text.ForcedWary;
+    await drawerEl.querySelector(suite.Selector.ForcedRelation).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(suite.Selector.PublicOdds).value = suite.Text.PublicOddsText;
+    await drawerEl.querySelector(suite.Selector.PublicOdds).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(suite.Selector.PrivateOdds).value = suite.Text.PrivateOddsText;
+    await drawerEl.querySelector(suite.Selector.PrivateOdds).dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.ConfigForm).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedConfigs.length, suite.Numbers.One);
+    assert.equal(savedConfigs[suite.Numbers.Zero].encounterConfig.forcedRelation, suite.Text.ForcedWary);
+    assert.equal(savedConfigs[suite.Numbers.Zero].encounterConfig.groupSizeMin, suite.Numbers.GroupMin);
+    assert.equal(savedConfigs[suite.Numbers.Zero].encounterConfig.groupSizeMax, suite.Numbers.GroupMax);
+    assert.equal(savedConfigs[suite.Numbers.Zero].encounterConfig.regionNotes, suite.Text.PreservedRegionNotes);
+    assert.equal(
+      savedConfigs[suite.Numbers.Zero].encounterConfig.species[suite.Numbers.Zero].label,
+      suite.Text.PreservedSpeciesLabel,
+    );
+
+    drawer.applyLiveEncounterNpcs([
+      {
+        id: suite.Text.NpcIdOne,
+        handle: suite.Text.NpcHandleOne,
+        name: suite.Text.NpcNameOne,
+        species: suite.Text.PreservedSpeciesLabel,
+        gender: suite.Text.EmptyText,
+        age: suite.Text.EmptyText,
+        appearance: suite.Text.EmptyText,
+        role: suite.Text.EmptyText,
+        demeanor: suite.Text.EmptyText,
+        status: suite.Text.EmptyText,
+        manner: suite.Text.NpcMannerOne,
+        wants: suite.Text.NpcWantsOne,
+        limit: suite.Text.NpcLimitOne,
+        active: true,
+      },
+    ]);
+    const npcCard = drawerEl.querySelector(`${suite.Selector.CardPrefix}${suite.Text.NpcIdOne}`);
+    assert.equal(npcCard.textContent.includes(suite.Text.NpcMannerOne), true);
+    assert.equal(npcCard.textContent.includes(suite.Text.NpcWantsOne), true);
+    assert.equal(npcCard.textContent.includes(suite.Text.NpcLimitOne), true);
+
+    await drawerEl.querySelector(suite.Selector.AddNpcToggle).dispatchEvent(suite.Event.Click);
+    drawerEl.querySelector(suite.Selector.AddNpcName).value = suite.Text.AddedName;
+    await drawerEl.querySelector(suite.Selector.AddNpcName).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(suite.Selector.AddNpcManner).value = suite.Text.AddedManner;
+    await drawerEl.querySelector(suite.Selector.AddNpcManner).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(suite.Selector.AddNpcWants).value = suite.Text.AddedWants;
+    await drawerEl.querySelector(suite.Selector.AddNpcWants).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(suite.Selector.AddNpcLimit).value = suite.Text.AddedLimit;
+    await drawerEl.querySelector(suite.Selector.AddNpcLimit).dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.AddNpcForm).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(createdNpcs.length, suite.Numbers.One);
+    assert.equal(createdNpcs[suite.Numbers.Zero].manner, suite.Text.AddedManner);
+    assert.equal(createdNpcs[suite.Numbers.Zero].wants, suite.Text.AddedWants);
+    assert.equal(createdNpcs[suite.Numbers.Zero].limit, suite.Text.AddedLimit);
+
+    await drawerEl.querySelector(`${suite.Selector.EditBtnPrefix}${suite.Text.NpcIdOne}`).dispatchEvent(suite.Event.Click);
+    const editPrefix = `${suite.Selector.EditFieldPrefix}${suite.Text.NpcIdOne}${suite.Text.Hyphen}`;
+    drawerEl.querySelector(`${editPrefix}${suite.Text.MannerKey}`).value = suite.Text.EditedManner;
+    await drawerEl.querySelector(`${editPrefix}${suite.Text.MannerKey}`).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(`${editPrefix}${suite.Text.WantsKey}`).value = suite.Text.EditedWants;
+    await drawerEl.querySelector(`${editPrefix}${suite.Text.WantsKey}`).dispatchEvent(suite.Event.Input);
+    drawerEl.querySelector(`${editPrefix}${suite.Text.LimitKey}`).value = suite.Text.EditedLimit;
+    await drawerEl.querySelector(`${editPrefix}${suite.Text.LimitKey}`).dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(`${suite.Selector.EditFormPrefix}${suite.Text.NpcIdOne}`).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(updatedNpcs.length, suite.Numbers.One);
+    assert.equal(updatedNpcs[suite.Numbers.Zero].patch.manner, suite.Text.EditedManner);
+    assert.equal(updatedNpcs[suite.Numbers.Zero].patch.wants, suite.Text.EditedWants);
+    assert.equal(updatedNpcs[suite.Numbers.Zero].patch.limit, suite.Text.EditedLimit);
+
+    drawer.setCampaign(buildStage4Campaign(suite.CampaignType.Solo, suite.Text.SoloId));
+    drawer.setTab(suite.Tab.Encounters);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.DeriveToggle), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.GroupMin), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.GroupMax), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.AddRowSpecies), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.RegionNotes), null);
+  });
+
+  it(Stage4UiSuite.TestCampaignSwitchIsolation, async () => {
+    const suite = Stage4UiSuite;
+    const soloCampaign = buildStage4Campaign(suite.CampaignType.Solo, suite.Text.SoloId);
+    const ensembleCampaign = buildStage4Campaign(suite.CampaignType.Ensemble, suite.Text.EnsembleId);
+    const soloNpc = {
+      id: suite.Text.NpcIdTwo,
+      handle: suite.Text.NpcHandleTwo,
+      name: suite.Text.NpcNameTwo,
+      active: true,
+    };
+
+    const harness = createBrowserHarness({
+      routeOverride: (record) => {
+        if (record.method === suite.Text.MethodGet && record.path === suite.Text.PathCampaigns) {
+          return { status: suite.Numbers.Ok, body: buildPage([soloCampaign, ensembleCampaign]) };
+        }
+        if (record.path === `${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.SoloId}${suite.Text.CharactersSuffix}`) {
+          return {
+            status: suite.Numbers.Ok,
+            body: buildPage([buildCharacter({ id: suite.Text.CharAriaId, name: suite.Text.CharAriaName, slug: suite.Text.CharAriaSlug })]),
+          };
+        }
+        if (record.path === `${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.SoloId}${suite.Text.Slash}${suite.Text.EncounterNpcsSegment}`) {
+          const wantActive = record.search.get(SoloUiSuite.QueryParam.Active) === SoloUiSuite.QueryParam.ActiveTrue;
+          return { status: suite.Numbers.Ok, body: buildPage(wantActive ? [soloNpc] : []) };
+        }
+        if (
+          record.method === suite.Text.MethodGet &&
+          record.path.startsWith(`${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.SoloId}${suite.Text.Slash}`)
+        ) {
+          return { status: suite.Numbers.Ok, body: buildPage([]) };
+        }
+        if (
+          record.method === suite.Text.MethodGet &&
+          record.path.startsWith(`${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.Slash}`)
+        ) {
+          return { status: suite.Numbers.Ok, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const composerInput = harness.shell.querySelector(suite.Selector.ComposerInput);
+    await setComposerInputValue(composerInput, suite.Text.AtTrigger, { caretOffset: suite.Numbers.One });
+    const soloSuggestions = harness.shell
+      .querySelectorAll(suite.Selector.SuggestionChip)
+      .map((chip) => chip.textContent);
+    assert.equal(soloSuggestions.includes(suite.Text.MaraChip), true);
+
+    await harness.app.selectCampaign(suite.Text.EnsembleId);
+    await setComposerInputValue(composerInput, suite.Text.AtTrigger, { caretOffset: suite.Numbers.One });
+    const ensembleSuggestions = harness.shell
+      .querySelectorAll(suite.Selector.SuggestionChip)
+      .map((chip) => chip.textContent);
+    assert.equal(ensembleSuggestions.includes(suite.Text.MaraChip), false);
+    assert.deepEqual(ensembleSuggestions, [suite.Text.NarratorChip]);
+  });
+
+  it(Stage4UiSuite.TestChatViewStandaloneEncounter, () => {
+    const suite = Stage4UiSuite;
+    for (const campaignType of [suite.CampaignType.Solo, suite.CampaignType.Ensemble]) {
+      const { documentRef, createRootShell } = createFakeDomEnvironment();
+      const shell = createRootShell();
+      const chatContainer = shell.querySelector(suite.Selector.ChatView);
+      const chatView = new ChatView({
+        container: chatContainer,
+        documentRef,
+        onLoadEarlier: async () => {},
+        onRegenerate: async () => {},
+        onSaveEdit: async () => {},
+        onRequestDelete: () => {},
+      });
+      chatView.setCampaignType(campaignType);
+      chatView.setCampaignActive(true);
+
+      const openingTurn = {
+        id: suite.Text.OpeningTurnId,
+        seq: suite.Numbers.One,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Narrator,
+        sceneNumber: suite.Numbers.SceneNumber,
+        rawText: suite.Text.OpeningProse,
+        beats: [
+          {
+            id: suite.Text.OpeningBeatId,
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.Text.SpeakerNarrator,
+            text: suite.Text.OpeningProse,
+          },
+        ],
+      };
+      chatView.setTurnsPage({ items: [openingTurn], total: suite.Numbers.One, nextCursor: null });
+      assert.equal(chatContainer.querySelectorAll(suite.Selector.TurnActions).length, suite.Numbers.Zero);
+
+      chatView.startStreaming({
+        mode: TurnMode.Encounter,
+        userText: suite.Text.EmptyText,
+        oocNudge: suite.Text.OocText,
+      });
+      const streamingCards = chatContainer.querySelectorAll(suite.Selector.TurnStreaming);
+      assert.equal(
+        streamingCards.filter((card) => card.classList.contains(suite.Selector.TurnRoleUserClass)).length,
+        suite.Numbers.Zero,
+      );
+      assert.equal(
+        streamingCards.filter((card) => card.classList.contains(suite.Selector.TurnRoleAssistantClass)).length,
+        suite.Numbers.One,
+      );
+      assert.equal(chatContainer.textContent.includes(suite.Text.LegacyEncounterText), false);
+      assert.equal(
+        chatContainer.querySelector(suite.Selector.OocPill).textContent,
+        `${suite.Text.OocPillPrefix}${suite.Text.OocText}`,
+      );
+
+      const standaloneTurn = {
+        id: suite.Text.StandaloneTurnId,
+        seq: suite.Numbers.Two,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Encounter,
+        sceneNumber: suite.Numbers.SceneNumber,
+        oocNudge: suite.Text.OocText,
+        rawText: suite.Text.StandaloneProseOne,
+        beats: campaignType === suite.CampaignType.Ensemble
+          ? [
+              {
+                id: suite.Text.StandaloneBeatOneId,
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: suite.Text.SpeakerNarrator,
+                text: suite.Text.StandaloneProseOne,
+              },
+              {
+                id: suite.Text.StandaloneBeatTwoId,
+                speakerType: SpeakerType.Character,
+                characterId: suite.Text.CharLizeId,
+                speakerName: suite.Text.SpeakerLize,
+                text: suite.Text.StandaloneProseTwo,
+              },
+            ]
+          : [
+              {
+                id: suite.Text.StandaloneBeatOneId,
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: suite.Text.SpeakerNarrator,
+                text: suite.Text.StandaloneProseOne,
+              },
+            ],
+      };
+
+      chatView.commitStream({ userTurn: null, assistantTurn: standaloneTurn });
+      assert.equal(chatView.isLastTurnStandaloneEncounter(), true);
+      assert.equal(chatView.getLastStandaloneEncounterOocNudge(), suite.Text.OocText);
+      assert.equal(chatContainer.textContent.includes(suite.Text.ShowingTwoOfTwo), true);
+      assert.equal(chatContainer.querySelectorAll(suite.Selector.OocPill).length, suite.Numbers.One);
+      assert.equal(chatContainer.querySelectorAll(suite.Selector.TurnActions).length, suite.Numbers.One);
+      const cards = chatContainer.querySelectorAll(suite.Selector.TurnCard);
+      const expectedCardCount = campaignType === suite.CampaignType.Ensemble
+        ? suite.Numbers.Three
+        : suite.Numbers.Two;
+      assert.equal(cards.length, expectedCardCount);
+      assert.notEqual(cards[suite.Numbers.One].querySelector(suite.Selector.OocPill), null);
+      assert.notEqual(cards[expectedCardCount - suite.Numbers.One].querySelector(suite.Selector.TurnActions), null);
+
+      chatView.startStreaming({
+        regenerating: true,
+        mode: TurnMode.Encounter,
+        oocNudge: chatView.getLastStandaloneEncounterOocNudge(),
+      });
+      const regenStreamingCards = chatContainer.querySelectorAll(suite.Selector.TurnStreaming);
+      assert.equal(
+        regenStreamingCards.filter((card) => card.classList.contains(suite.Selector.TurnRoleUserClass)).length,
+        suite.Numbers.Zero,
+      );
+      assert.equal(
+        regenStreamingCards.filter((card) => card.classList.contains(suite.Selector.TurnRoleAssistantClass)).length,
+        suite.Numbers.One,
+      );
+      assert.equal(
+        regenStreamingCards[suite.Numbers.Zero].querySelector(suite.Selector.OocPill).textContent,
+        `${suite.Text.OocPillPrefix}${suite.Text.OocText}`,
+      );
+      const regenTurn = {
+        ...standaloneTurn,
+        id: suite.Text.StandaloneRegenId,
+        rawText: suite.Text.StandaloneRegenProse,
+        beats: [
+          {
+            id: suite.Text.StandaloneBeatOneId,
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.Text.SpeakerNarrator,
+            text: suite.Text.StandaloneRegenProse,
+          },
+        ],
+      };
+      chatView.commitStream({ userTurn: null, assistantTurn: regenTurn });
+      assert.equal(chatContainer.textContent.includes(suite.Text.ShowingTwoOfTwo), true);
+      assert.equal(chatContainer.textContent.includes(suite.Text.StandaloneRegenProse), true);
+
+      chatView.removeLastTurns(suite.Numbers.One);
+      assert.equal(chatView.isLastTurnStandaloneEncounter(), false);
+      assert.equal(chatContainer.textContent.includes(suite.Text.ShowingOneOfOne), true);
+      assert.equal(chatContainer.querySelectorAll(suite.Selector.TurnActions).length, suite.Numbers.Zero);
+    }
+  });
+
+  it(Stage4UiSuite.TestAppStandaloneDeleteAndRestore, async () => {
+    const suite = Stage4UiSuite;
+    const ensembleCampaign = buildStage4Campaign(suite.CampaignType.Ensemble, suite.Text.EnsembleId);
+    const restoredNpc = {
+      id: suite.Text.RestoredNpcId,
+      handle: suite.Text.RestoredNpcHandle,
+      name: suite.Text.RestoredNpcName,
+      active: true,
+    };
+    const standaloneAssistantTurn = {
+      id: suite.Text.StandaloneTurnId,
+      seq: suite.Numbers.One,
+      role: TurnRole.Assistant,
+      mode: TurnMode.Encounter,
+      sceneNumber: suite.Numbers.SceneNumber,
+      oocNudge: suite.Text.OocText,
+      rawText: suite.Text.StandaloneProseOne,
+      beats: [
+        {
+          id: suite.Text.StandaloneBeatOneId,
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: suite.Text.SpeakerNarrator,
+          text: suite.Text.StandaloneProseOne,
+        },
+      ],
+    };
+
+    const harness = createBrowserHarness({
+      routeOverride: (record) => {
+        if (record.method === suite.Text.MethodGet && record.path === suite.Text.PathCampaigns) {
+          return { status: suite.Numbers.Ok, body: buildPage([ensembleCampaign]) };
+        }
+        if (
+          record.method === suite.Text.MethodPost &&
+          record.path === `${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.Slash}${suite.Text.TurnsSegment}`
+        ) {
+          const committedPayload = JSON.stringify({
+            userTurn: null,
+            assistantTurn: standaloneAssistantTurn,
+            sceneState: ensembleCampaign.sceneState,
+            encounterNpcs: [
+              { id: suite.Text.NpcIdOne, handle: suite.Text.NpcHandleOne, name: suite.Text.NpcNameOne, active: true },
+            ],
+          });
+          return buildStage4SseResponse([
+            `${suite.Text.SseCommittedPrefix}${committedPayload}${suite.Text.NewlinePair}`,
+            `${suite.Text.SseDonePrefix}${committedPayload}${suite.Text.NewlinePair}`,
+          ]);
+        }
+        if (
+          record.method === suite.Text.MethodDelete &&
+          record.path === `${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.TurnsLastSuffix}`
+        ) {
+          return {
+            status: suite.Numbers.Ok,
+            body: {
+              deletedUserTurnId: null,
+              deletedAssistantTurnId: suite.Text.StandaloneTurnId,
+              deletedSeqs: [suite.Numbers.One],
+              restoredSceneState: ensembleCampaign.sceneState,
+              restoredEncounterNpcs: [restoredNpc],
+            },
+          };
+        }
+        if (
+          record.method === suite.Text.MethodGet &&
+          record.path.startsWith(`${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.Slash}`)
+        ) {
+          return { status: suite.Numbers.Ok, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const composerBar = harness.shell.querySelector(suite.Selector.ComposerBar);
+    const encounterBtn = composerBar
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.ButtonLabel.Encounter);
+    await encounterBtn.dispatchEvent(suite.Event.Click);
+
+    const chatEl = harness.shell.querySelector(suite.Selector.ChatView);
+    await waitUntil(() => chatEl.textContent.includes(suite.Text.StandaloneProseOne));
+    assert.equal(chatEl.querySelectorAll(suite.Selector.TurnCard).length, suite.Numbers.One);
+    assert.equal(chatEl.textContent.includes(suite.Text.ShowingOneOfOne), true);
+    assert.equal(harness.shell.querySelector(suite.Selector.Drawer).textContent.includes(suite.Text.NpcNameOne), true);
+
+    const deleteBtn = chatEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.ButtonLabel.Delete);
+    await deleteBtn.dispatchEvent(suite.Event.Click);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    assert.equal(modalRoot.textContent.includes(suite.Text.ConfirmStandaloneTitle), true);
+
+    const confirmDeleteBtn = modalRoot
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.ButtonLabel.DeleteTurn);
+    await confirmDeleteBtn.dispatchEvent(suite.Event.Click);
+    await waitUntil(() => !chatEl.textContent.includes(suite.Text.StandaloneProseOne));
+    assert.equal(harness.shell.querySelector(suite.Selector.Drawer).textContent.includes(suite.Text.RestoredNpcName), true);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(Stage4UiSuite.TestMultiPageSceneChips, async () => {
+    const suite = Stage4UiSuite;
+    const ensembleCampaign = buildStage4Campaign(suite.CampaignType.Ensemble, suite.Text.EnsembleId);
+    const allNpcs = Array.from({ length: suite.Numbers.TotalTwentySix }, (_unused, index) => {
+      const serial = index + suite.Numbers.One;
+      return {
+        id: `${suite.Text.PagedNpcIdPrefix}${serial}`,
+        handle: `${suite.Text.PagedNpcHandlePrefix}${serial}`,
+        name: `${suite.Text.PagedNpcNamePrefix}${serial}`,
+        active: true,
+      };
+    });
+
+    const harness = createBrowserHarness({
+      routeOverride: (record) => {
+        if (record.method === suite.Text.MethodGet && record.path === suite.Text.PathCampaigns) {
+          return { status: suite.Numbers.Ok, body: buildPage([ensembleCampaign]) };
+        }
+        if (
+          record.method === suite.Text.MethodGet &&
+          record.path === `${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.Slash}${suite.Text.EncounterNpcsSegment}`
+        ) {
+          const wantActive = record.search.get(suite.Text.ActiveParam) === suite.Text.ActiveTrueValue;
+          if (!wantActive) {
+            return { status: suite.Numbers.Ok, body: buildPage([]) };
+          }
+          const after = record.search.get(suite.Text.AfterParam);
+          if (after === suite.Text.PagedCursorTwo) {
+            return {
+              status: suite.Numbers.Ok,
+              body: {
+                items: allNpcs.slice(suite.Numbers.PageSizeTwentyFive),
+                total: suite.Numbers.TotalTwentySix,
+                nextCursor: null,
+              },
+            };
+          }
+          return {
+            status: suite.Numbers.Ok,
+            body: {
+              items: allNpcs.slice(suite.Numbers.Zero, suite.Numbers.PageSizeTwentyFive),
+              total: suite.Numbers.TotalTwentySix,
+              nextCursor: suite.Text.PagedCursorTwo,
+            },
+          };
+        }
+        if (
+          record.method === suite.Text.MethodGet &&
+          record.path.startsWith(`${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.Slash}`)
+        ) {
+          return { status: suite.Numbers.Ok, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    await waitUntil(() => drawerEl.textContent.includes(suite.Text.ActiveHeaderTwentySix));
+    const chipTexts = drawerEl.querySelectorAll(suite.Selector.TagPill).map((chip) => chip.textContent);
+    assert.equal(chipTexts.length, suite.Numbers.TotalTwentySix);
+    assert.equal(chipTexts.includes(`${suite.Text.PagedNpcNamePrefix}${suite.Numbers.TotalTwentySix}`), true);
+
+    await drawerEl.querySelector(suite.Selector.EncountersTabBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => drawerEl.textContent.includes(suite.Text.ShowingTwentyFiveOfTwentySix));
+    assert.notEqual(drawerEl.querySelector(suite.Selector.ActiveMore), null);
+    assert.equal(
+      drawerEl.textContent.includes(`${suite.Text.PagedNpcNamePrefix}${suite.Numbers.TotalTwentySix}`),
+      false,
+    );
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it(Stage4UiSuite.TestAppRegenStandaloneOoc, async () => {
+    const suite = Stage4UiSuite;
+    const ensembleCampaign = buildStage4Campaign(suite.CampaignType.Ensemble, suite.Text.EnsembleId);
+    const initialTurn = {
+      id: suite.Text.StandaloneTurnId,
+      seq: suite.Numbers.One,
+      role: TurnRole.Assistant,
+      mode: TurnMode.Encounter,
+      sceneNumber: suite.Numbers.SceneNumber,
+      oocNudge: suite.Text.OocText,
+      rawText: suite.Text.StandaloneProseOne,
+      beats: [
+        {
+          id: suite.Text.StandaloneBeatOneId,
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: suite.Text.SpeakerNarrator,
+          text: suite.Text.StandaloneProseOne,
+        },
+      ],
+    };
+    const regenTurn = {
+      ...initialTurn,
+      id: suite.Text.StandaloneRegenId,
+      rawText: suite.Text.StandaloneRegenProse,
+      beats: [
+        {
+          id: suite.Text.StandaloneBeatOneId,
+          speakerType: SpeakerType.Narrator,
+          characterId: null,
+          speakerName: suite.Text.SpeakerNarrator,
+          text: suite.Text.StandaloneRegenProse,
+        },
+      ],
+    };
+    const regenGate = createDeferred();
+
+    const harness = createBrowserHarness({
+      routeOverride: (record) => {
+        if (record.method === suite.Text.MethodGet && record.path === suite.Text.PathCampaigns) {
+          return { status: suite.Numbers.Ok, body: buildPage([ensembleCampaign]) };
+        }
+        if (
+          record.method === suite.Text.MethodGet &&
+          record.path === `${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.Slash}${suite.Text.TurnsSegment}`
+        ) {
+          return { status: suite.Numbers.Ok, body: buildPage([initialTurn]) };
+        }
+        if (
+          record.method === suite.Text.MethodPost &&
+          record.path === `${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.TurnsRegenerateSuffix}`
+        ) {
+          const encoder = new TextEncoder();
+          const committedPayload = JSON.stringify({
+            userTurn: null,
+            assistantTurn: regenTurn,
+            sceneState: ensembleCampaign.sceneState,
+            encounterNpcs: [],
+          });
+          const stream = new ReadableStream({
+            /**
+             * @param {ReadableStreamDefaultController<Uint8Array>} controller
+             * @returns {Promise<void>}
+             */
+            async start(controller) {
+              await regenGate.promise;
+              controller.enqueue(encoder.encode(`${suite.Text.SseCommittedPrefix}${committedPayload}${suite.Text.NewlinePair}`));
+              controller.enqueue(encoder.encode(`${suite.Text.SseDonePrefix}${committedPayload}${suite.Text.NewlinePair}`));
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: suite.Numbers.Ok,
+            headers: { [suite.Text.ContentTypeHeader]: suite.Text.EventStream },
+          });
+        }
+        if (
+          record.method === suite.Text.MethodGet &&
+          record.path.startsWith(`${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.Slash}`)
+        ) {
+          return { status: suite.Numbers.Ok, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const chatEl = harness.shell.querySelector(suite.Selector.ChatView);
+    const regenBtn = chatEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.ButtonLabel.Regenerate);
+    const regenPromise = regenBtn.dispatchEvent(suite.Event.Click);
+
+    await waitUntil(() => chatEl.querySelectorAll(suite.Selector.TurnStreaming).length === suite.Numbers.One);
+    const streamingCards = chatEl.querySelectorAll(suite.Selector.TurnStreaming);
+    assert.equal(
+      streamingCards.filter((card) => card.classList.contains(suite.Selector.TurnRoleUserClass)).length,
+      suite.Numbers.Zero,
+    );
+    assert.equal(
+      streamingCards[suite.Numbers.Zero].querySelector(suite.Selector.OocPill).textContent,
+      `${suite.Text.OocPillPrefix}${suite.Text.OocText}`,
+    );
+
+    regenGate.resolve();
+    await regenPromise;
+    await waitUntil(() => chatEl.textContent.includes(suite.Text.StandaloneRegenProse));
+    assert.equal(chatEl.querySelectorAll(suite.Selector.OocPill).length, suite.Numbers.One);
+    assert.deepEqual(harness.unexpected, []);
   });
 });

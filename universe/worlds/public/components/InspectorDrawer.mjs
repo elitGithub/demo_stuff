@@ -17,11 +17,12 @@ export class InspectorDrawer {
   static #SoloCampaignType = 'solo';
   static #BrainNoCampaignMessage = 'Select or create a campaign to see its brain.';
   static #GlossaryNoCampaignMessage = 'Select or create a campaign to manage glossary entries.';
-  static #EncountersNoCampaignMessage = 'Select or create a solo campaign to manage encounters.';
+  static #EncountersNoCampaignMessage = 'Select or create a campaign to manage encounters.';
 
   static #EnsembleTabs = Object.freeze([
     { id: InspectorDrawer.#SceneTabId, label: 'Scene' },
     { id: 'cast', label: 'Cast' },
+    { id: InspectorDrawer.#EncountersTabId, label: 'Encounters' },
     { id: InspectorDrawer.#GlossaryTabId, label: 'Glossary' },
     { id: 'memory', label: 'Memory' },
     { id: 'findings', label: 'Findings' },
@@ -406,8 +407,11 @@ export class InspectorDrawer {
   static #CastSearchInputId = 'cast-search-input';
   static #CastArchiveCheckId = 'cast-include-archived';
   static #SceneCastSearchInputId = 'scene-cast-search';
-  static #SceneWalkOnInputId = 'scene-walkon-input';
+  static #SceneManageEncountersBtnId = 'scene-manage-encounters-btn';
   static #ScenePresenceIdPrefix = 'scene-presence-';
+  static #ActiveEncounterNpcsTitle = 'Active Encounter NPCs';
+  static #ManageInEncountersLabel = 'Manage in Encounters';
+  static #NoActiveEncounterNpcsMessage = 'No active encounter NPCs in this scene.';
   static #MaxCastQueryLength = 100;
   static #ControlCharPattern = /\p{Cc}/u;
   static #CastSearchPlaceholder = 'Search cast by name, slug, or alias...';
@@ -467,17 +471,15 @@ export class InspectorDrawer {
     dayOfWeek: InspectorDrawer.#EmptyText,
     facts: [],
   };
-  #walkOnDraft = '';
   #sceneSaving = false;
   #sceneStyleBusy = false;
   #sceneStyleRequestSeq = 0;
   #presenceBusyId = null;
   #presenceRequestSeq = 0;
-  #walkOnBusy = false;
-  #walkOnRequestSeq = 0;
   #sceneError = '';
   #sceneCast = [];
   #sceneCastOrder = [];
+  #liveEncounterNpcs = [];
   #castLoadState = InspectorDrawer.#CastLoadState.Ready;
   #sceneCastFilter = '';
   #castRequestSeq = 0;
@@ -791,13 +793,12 @@ export class InspectorDrawer {
       this.#settingsData.success = InspectorDrawer.#EmptyText;
       this.#sceneStyleRequestSeq += 1;
       this.#presenceRequestSeq += 1;
-      this.#walkOnRequestSeq += 1;
       this.#castRequestSeq += 1;
       this.#sceneStyleBusy = false;
       this.#presenceBusyId = null;
-      this.#walkOnBusy = false;
       this.#sceneCast = [];
       this.#sceneCastOrder = [];
+      this.#liveEncounterNpcs = [];
       this.#castLoadState = nextId === null
         ? InspectorDrawer.#CastLoadState.Ready
         : InspectorDrawer.#CastLoadState.Loading;
@@ -809,7 +810,6 @@ export class InspectorDrawer {
       this.#castData.queryDraft = '';
       this.#castData.loadingMore = false;
       this.#castData.error = '';
-      this.#walkOnDraft = '';
       this.#memoryData.items = [];
       this.#memoryData.total = 0;
       this.#memoryData.nextCursor = null;
@@ -1013,7 +1013,22 @@ export class InspectorDrawer {
    * @returns {void}
    */
   setEncounterNpcsPages(options) {
+    if (options !== null && typeof options === 'object' && options.activePage !== undefined && options.activePage !== null) {
+      const incomingActive = Array.isArray(options.activePage.items)
+        ? options.activePage.items.filter((npc) => npc !== null && typeof npc === 'object' && npc.active === true)
+        : [];
+      if (options.appendActive === true) {
+        const existingIds = new Set(this.#liveEncounterNpcs.map((npc) => npc.id));
+        const appended = incomingActive.filter((npc) => !existingIds.has(npc.id));
+        this.#liveEncounterNpcs = [...this.#liveEncounterNpcs, ...appended];
+      } else {
+        this.#liveEncounterNpcs = incomingActive;
+      }
+    }
     this.#encountersTab.setNpcsPages(options);
+    if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+      this.#renderKeepingFocus();
+    }
   }
 
   /**
@@ -1036,8 +1051,23 @@ export class InspectorDrawer {
    * @param {Array<object>} npcs
    * @returns {void}
    */
+  setLiveActiveEncounterNpcs(npcs) {
+    if (!Array.isArray(npcs)) {
+      return;
+    }
+    this.#liveEncounterNpcs = npcs.filter((npc) => npc !== null && typeof npc === 'object' && npc.active === true);
+    if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+      this.#renderKeepingFocus();
+    }
+  }
+
+  /**
+   * @param {Array<object>} npcs
+   * @returns {void}
+   */
   applyLiveEncounterNpcs(npcs) {
     this.#encountersTab.applyLiveNpcs(npcs);
+    this.setLiveActiveEncounterNpcs(npcs);
   }
 
   /**
@@ -1303,7 +1333,6 @@ export class InspectorDrawer {
           presentIds: [],
           remoteIds: [],
           offscreenNotes: {},
-          activeWalkOns: [],
           [InspectorDrawer.#SceneStyleKey]: InspectorDrawer.#StyleNone,
           [InspectorDrawer.#PinnedStyleKey]: null,
         };
@@ -1951,107 +1980,43 @@ export class InspectorDrawer {
 
         body.append(presenceSection);
 
-        const walkOnSection = this.#documentRef.createElement('section');
-        walkOnSection.className = 'inspector-section';
-        const walkOnTitle = this.#documentRef.createElement('h3');
-        walkOnTitle.className = 'section-title';
-        const activeWalkOns = Array.isArray(sceneState.activeWalkOns) ? sceneState.activeWalkOns : [];
-        walkOnTitle.textContent = `Active Walk-ons (${activeWalkOns.length})`;
-        walkOnSection.append(walkOnTitle);
-
-        if (activeWalkOns.length > 0) {
-          const walkOnList = this.#documentRef.createElement('div');
-          walkOnList.className = 'card-list';
-          for (const walkOnName of activeWalkOns) {
-            const row = this.#documentRef.createElement('div');
-            row.className = 'item-card-row';
-            const label = this.#documentRef.createElement('span');
-            label.className = 'item-title';
-            label.textContent = walkOnName;
-            const removeBtn = this.#buildButton('Remove', {
-              variant: 'ghost',
-              compact: true,
-              busy: this.#walkOnBusy,
-              busyLabel: 'Removing...',
-              onClick: async () => {
-                if (this.#walkOnBusy) {
-                  return;
-                }
-                const requestSeq = this.#walkOnRequestSeq;
-                this.#walkOnBusy = true;
-                this.#sceneError = '';
-                this.#renderKeepingFocus(InspectorDrawer.#SceneWalkOnInputId);
-                try {
-                  await this.#callbacks.onRemoveWalkOn(walkOnName);
-                } catch (walkOnError) {
-                  if (requestSeq === this.#walkOnRequestSeq) {
-                    this.#sceneError = ErrorText.of(walkOnError);
-                  }
-                } finally {
-                  if (requestSeq === this.#walkOnRequestSeq) {
-                    this.#walkOnBusy = false;
-                    if (this.#activeTab === InspectorDrawer.#SceneTabId) {
-                      this.#renderKeepingFocus(InspectorDrawer.#SceneWalkOnInputId);
-                    }
-                  }
-                }
-              },
-            });
-            row.append(label, removeBtn);
-            walkOnList.append(row);
-          }
-          walkOnSection.append(walkOnList);
-        }
-
-        const addWalkOnForm = this.#documentRef.createElement('form');
-        addWalkOnForm.className = 'action-row-split';
-        const walkOnInput = this.#documentRef.createElement('input');
-        walkOnInput.id = InspectorDrawer.#SceneWalkOnInputId;
-        walkOnInput.type = 'text';
-        walkOnInput.className = 'field-control';
-        walkOnInput.placeholder = 'Add walk-on NPC (e.g. Innkeeper)';
-        walkOnInput.value = this.#walkOnDraft;
-        walkOnInput.disabled = this.#walkOnBusy;
-        walkOnInput.addEventListener('input', () => {
-          this.#walkOnDraft = walkOnInput.value;
-        });
-        const addWalkOnBtn = this.#buildButton('Add Walk-on', {
+        const encounterNpcsSection = this.#documentRef.createElement('section');
+        encounterNpcsSection.className = 'inspector-section';
+        const encounterNpcsHead = this.#documentRef.createElement('div');
+        encounterNpcsHead.className = 'section-header';
+        const encounterNpcsTitle = this.#documentRef.createElement('h3');
+        encounterNpcsTitle.className = 'section-title';
+        encounterNpcsTitle.textContent = `${InspectorDrawer.#ActiveEncounterNpcsTitle} (${this.#liveEncounterNpcs.length})`;
+        const manageEncountersBtn = this.#buildButton(InspectorDrawer.#ManageInEncountersLabel, {
+          id: InspectorDrawer.#SceneManageEncountersBtnId,
           variant: 'secondary',
-          type: 'submit',
-          busy: this.#walkOnBusy,
-          busyLabel: 'Adding...',
+          compact: true,
+          onClick: () => {
+            this.setTab(InspectorDrawer.#EncountersTabId);
+          },
         });
-        addWalkOnForm.append(walkOnInput, addWalkOnBtn);
-        addWalkOnForm.addEventListener('submit', async (event) => {
-          event.preventDefault();
-          const trimmedWalkOn = this.#walkOnDraft.trim();
-          if (this.#walkOnBusy || trimmedWalkOn.length === 0) {
-            return;
-          }
-          const requestSeq = this.#walkOnRequestSeq;
-          this.#walkOnBusy = true;
-          this.#sceneError = '';
-          this.#renderKeepingFocus(InspectorDrawer.#SceneWalkOnInputId);
-          try {
-            await this.#callbacks.onAddWalkOn(trimmedWalkOn);
-            if (requestSeq === this.#walkOnRequestSeq) {
-              this.#walkOnDraft = '';
-            }
-          } catch (walkOnError) {
-            if (requestSeq === this.#walkOnRequestSeq) {
-              this.#sceneError = ErrorText.of(walkOnError);
-            }
-          } finally {
-            if (requestSeq === this.#walkOnRequestSeq) {
-              this.#walkOnBusy = false;
-              if (this.#activeTab === InspectorDrawer.#SceneTabId) {
-                this.#renderKeepingFocus(InspectorDrawer.#SceneWalkOnInputId);
-              }
+        encounterNpcsHead.append(encounterNpcsTitle, manageEncountersBtn);
+        encounterNpcsSection.append(encounterNpcsHead);
+
+        if (this.#liveEncounterNpcs.length > 0) {
+          const chipList = this.#documentRef.createElement('div');
+          chipList.className = 'pill-group';
+          for (const npc of this.#liveEncounterNpcs) {
+            const npcName = typeof npc.name === 'string' ? npc.name.trim() : InspectorDrawer.#EmptyText;
+            const npcHandle = typeof npc.handle === 'string' ? npc.handle.trim() : InspectorDrawer.#EmptyText;
+            const chipLabel = npcName.length > 0 ? npcName : npcHandle;
+            if (chipLabel.length > 0) {
+              chipList.append(this.#buildBadge(chipLabel));
             }
           }
-        });
-        walkOnSection.append(addWalkOnForm);
-        body.append(walkOnSection);
+          encounterNpcsSection.append(chipList);
+        } else {
+          const emptyMeta = this.#documentRef.createElement('div');
+          emptyMeta.className = 'item-meta';
+          emptyMeta.textContent = InspectorDrawer.#NoActiveEncounterNpcsMessage;
+          encounterNpcsSection.append(emptyMeta);
+        }
+        body.append(encounterNpcsSection);
         }
         break;
       }

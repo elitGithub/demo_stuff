@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import { EncounterNpcRoster } from '../engine/EncounterNpcRoster.mjs';
+import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
 import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 8;
+  static Latest = 9;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -55,6 +57,15 @@ export class SchemaUpgrades {
     DefaultSceneNumber: 1,
     ActiveFlag: 1,
     Zero: 0,
+    RecommendedModelsRelativePath: '../openrouter/recommended-models.json',
+    Utf8Encoding: 'utf8',
+    RetiredDefaultModels: Object.freeze(['nousresearch/hermes-4-405b']),
+    UpdateSettingSql: 'UPDATE settings SET value_json = ? WHERE key = ?',
+    SelectCampaignModelsSql: 'SELECT id, models_json FROM campaigns',
+    UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
+    StringType: 'string',
+    ObjectType: 'object',
+    InvalidRecommendedCatalogMessage: 'Recommended models catalog must define valid defaultSlots.',
   });
 
   static steps = Object.freeze([
@@ -324,7 +335,112 @@ export class SchemaUpgrades {
         }
       },
     }),
+    Object.freeze({
+      version: 9,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        const rawCatalog = fs.readFileSync(
+          new URL(settings.RecommendedModelsRelativePath, import.meta.url),
+          settings.Utf8Encoding,
+        );
+        const parsedCatalog = JSON.parse(rawCatalog);
+        if (
+          typeof parsedCatalog !== settings.ObjectType ||
+          parsedCatalog === null ||
+          Array.isArray(parsedCatalog) ||
+          typeof parsedCatalog.defaultSlots !== settings.ObjectType ||
+          parsedCatalog.defaultSlots === null ||
+          Array.isArray(parsedCatalog.defaultSlots)
+        ) {
+          throw new Error(settings.InvalidRecommendedCatalogMessage);
+        }
+        const recommendedSlots = parsedCatalog.defaultSlots;
+        for (const slotKey of CampaignModelSettings.Settings.Slots) {
+          const defaultModel = recommendedSlots[slotKey];
+          if (typeof defaultModel !== settings.StringType || defaultModel.trim().length === settings.Zero) {
+            throw new Error(settings.InvalidRecommendedCatalogMessage);
+          }
+        }
+
+        const modelsSettingRow = db.prepare(settings.SelectSettingSql).get(settings.ModelsKey);
+        if (modelsSettingRow !== undefined && typeof modelsSettingRow.value_json === settings.StringType) {
+          let parsedGlobalModels = null;
+          try {
+            parsedGlobalModels = JSON.parse(modelsSettingRow.value_json);
+          } catch {
+            parsedGlobalModels = null;
+          }
+          const globalOutcome = SchemaUpgrades.#replaceRetiredSlots(parsedGlobalModels, recommendedSlots);
+          if (globalOutcome.changed) {
+            db.prepare(settings.UpdateSettingSql).run(JSON.stringify(globalOutcome.models), settings.ModelsKey);
+          }
+        }
+
+        const updateCampaignStmt = db.prepare(settings.UpdateCampaignModelsSql);
+        for (const campaignRow of db.prepare(settings.SelectCampaignModelsSql).all()) {
+          if (typeof campaignRow.models_json !== settings.StringType) {
+            continue;
+          }
+          let parsedCampaignModels = null;
+          try {
+            parsedCampaignModels = JSON.parse(campaignRow.models_json);
+          } catch {
+            continue;
+          }
+          const campaignOutcome = SchemaUpgrades.#replaceRetiredSlots(parsedCampaignModels, recommendedSlots);
+          if (campaignOutcome.changed) {
+            updateCampaignStmt.run(JSON.stringify(campaignOutcome.models), campaignRow.id);
+          }
+        }
+      },
+    }),
   ]);
+
+  /**
+   * @param {unknown} parsedModels
+   * @param {Record<string, string>} recommendedSlots
+   * @returns {{changed: boolean, models: unknown}}
+   */
+  static #replaceRetiredSlots(parsedModels, recommendedSlots) {
+    const settings = SchemaUpgrades.Settings;
+    if (
+      typeof parsedModels !== settings.ObjectType ||
+      parsedModels === null ||
+      Array.isArray(parsedModels)
+    ) {
+      return { changed: false, models: parsedModels };
+    }
+    const nextModels = { ...parsedModels };
+    let changed = false;
+    for (const slotKey of CampaignModelSettings.Settings.Slots) {
+      const rawValue = nextModels[slotKey];
+      if (typeof rawValue !== settings.StringType) {
+        continue;
+      }
+      const trimmed = rawValue.trim();
+      if (trimmed.length === settings.Zero) {
+        continue;
+      }
+      const isRetired =
+        settings.RetiredDefaultModels.includes(trimmed.toLowerCase()) ||
+        ModelCatalog.isNonChatVariant(trimmed);
+      if (!isRetired) {
+        continue;
+      }
+      const replacement = recommendedSlots[slotKey];
+      if (typeof replacement === settings.StringType && replacement.trim().length > settings.Zero) {
+        nextModels[slotKey] = replacement.trim();
+        changed = true;
+      }
+    }
+    return { changed, models: nextModels };
+  }
 
   /**
    * @param {import('node:sqlite').DatabaseSync} db

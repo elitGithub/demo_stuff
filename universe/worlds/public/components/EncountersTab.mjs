@@ -3,6 +3,7 @@ import { ErrorText } from './ErrorText.mjs';
 
 export class EncountersTab {
   static #Empty = '';
+  static #SoloCampaignType = 'solo';
   static #Separator = ' | ';
   static #CommaSpace = ', ';
   static #MaxWeightedEntries = 30;
@@ -24,6 +25,7 @@ export class EncountersTab {
   static #MaxNpcNameLength = 80;
   static #MaxNpcFieldLength = 120;
   static #MaxNpcAppearanceLength = 600;
+  static #MaxNpcPersonalityLength = 600;
   static #MaxNpcStatusLength = 300;
   static #RegionRows = 3;
   static #AppearanceRows = 2;
@@ -281,6 +283,9 @@ export class EncountersTab {
     RolePrefix: 'Role: ',
     DemeanorPrefix: 'Demeanor: ',
     StatusPrefix: 'Status: ',
+    MannerPrefix: 'Manner: ',
+    WantsPrefix: 'Wants: ',
+    LimitPrefix: 'Limit: ',
     Edit: 'Edit',
     MarkLeft: 'Mark Left',
     ReenterScene: 'Re-enter Scene',
@@ -298,6 +303,9 @@ export class EncountersTab {
     RoleLabel: 'Role',
     DemeanorLabel: 'Demeanor',
     StatusLabel: 'Status',
+    MannerLabel: 'Manner',
+    WantsLabel: 'Wants',
+    LimitLabel: 'Limit',
   });
 
   static #Errors = Object.freeze({
@@ -359,6 +367,9 @@ export class EncountersTab {
     Role: 'role',
     Demeanor: 'demeanor',
     Status: 'status',
+    Manner: 'manner',
+    Wants: 'wants',
+    Limit: 'limit',
   });
 
   static #OptionalNpcFormFields = Object.freeze([
@@ -367,6 +378,18 @@ export class EncountersTab {
     Object.freeze([EncountersTab.#FieldKey.Age, EncountersTab.#Text.AgeLabel]),
     Object.freeze([EncountersTab.#FieldKey.Role, EncountersTab.#Text.RoleLabel]),
     Object.freeze([EncountersTab.#FieldKey.Demeanor, EncountersTab.#Text.DemeanorLabel]),
+  ]);
+
+  static #PersonalityFormFields = Object.freeze([
+    Object.freeze([EncountersTab.#FieldKey.Manner, EncountersTab.#Text.MannerLabel]),
+    Object.freeze([EncountersTab.#FieldKey.Wants, EncountersTab.#Text.WantsLabel]),
+    Object.freeze([EncountersTab.#FieldKey.Limit, EncountersTab.#Text.LimitLabel]),
+  ]);
+
+  static #PersonalityDisplayFields = Object.freeze([
+    Object.freeze([EncountersTab.#FieldKey.Manner, EncountersTab.#Text.MannerPrefix]),
+    Object.freeze([EncountersTab.#FieldKey.Wants, EncountersTab.#Text.WantsPrefix]),
+    Object.freeze([EncountersTab.#FieldKey.Limit, EncountersTab.#Text.LimitPrefix]),
   ]);
 
   static #NpcFieldLimits = Object.freeze([
@@ -378,6 +401,9 @@ export class EncountersTab {
     Object.freeze([EncountersTab.#FieldKey.Role, EncountersTab.#MaxNpcFieldLength]),
     Object.freeze([EncountersTab.#FieldKey.Demeanor, EncountersTab.#MaxNpcFieldLength]),
     Object.freeze([EncountersTab.#FieldKey.Status, EncountersTab.#MaxNpcStatusLength]),
+    Object.freeze([EncountersTab.#FieldKey.Manner, EncountersTab.#MaxNpcPersonalityLength]),
+    Object.freeze([EncountersTab.#FieldKey.Wants, EncountersTab.#MaxNpcPersonalityLength]),
+    Object.freeze([EncountersTab.#FieldKey.Limit, EncountersTab.#MaxNpcPersonalityLength]),
   ]);
 
   static #NpcHandleLimitEntry = Object.freeze([
@@ -579,6 +605,9 @@ export class EncountersTab {
       role: EncountersTab.#Empty,
       demeanor: EncountersTab.#Empty,
       status: EncountersTab.#Empty,
+      manner: EncountersTab.#Empty,
+      wants: EncountersTab.#Empty,
+      limit: EncountersTab.#Empty,
     };
     if (includeHandle) {
       draft.handle = EncountersTab.#Empty;
@@ -756,7 +785,8 @@ export class EncountersTab {
     configTitle.className = EncountersTab.#Css.Title;
     configTitle.textContent = EncountersTab.#Text.ConfigTitle;
     configHeader.append(configTitle);
-    const canDerive = typeof this.#callbacks[EncountersTab.#Callback.DeriveConfig] === 'function';
+    const isSoloCampaign = this.#campaign?.campaignType === EncountersTab.#SoloCampaignType;
+    const canDerive = isSoloCampaign && typeof this.#callbacks[EncountersTab.#Callback.DeriveConfig] === 'function';
     if (canDerive && !this.#deriveOpen) {
       configHeader.append(
         this.#buildButton(EncountersTab.#Text.DeriveFromRegion, {
@@ -1042,35 +1072,39 @@ export class EncountersTab {
           },
         }),
       ),
-      this.#buildField(
-        EncountersTab.#Text.GroupMinLabel,
-        this.#buildNumberInput({
-          id: EncountersTab.#Ids.GroupMinInput,
-          value: this.#configDraft.groupSizeMin,
-          min: EncountersTab.#MinGroupSize,
-          max: EncountersTab.#MaxGroupSize,
-          disabled: this.#configSaving,
-          onInput: (nextValue) => {
-            this.#configDraft.groupSizeMin = nextValue;
-            this.#configSuccess = EncountersTab.#Empty;
-          },
-        }),
-      ),
-      this.#buildField(
-        EncountersTab.#Text.GroupMaxLabel,
-        this.#buildNumberInput({
-          id: EncountersTab.#Ids.GroupMaxInput,
-          value: this.#configDraft.groupSizeMax,
-          min: EncountersTab.#MinGroupSize,
-          max: EncountersTab.#MaxGroupSize,
-          disabled: this.#configSaving,
-          onInput: (nextValue) => {
-            this.#configDraft.groupSizeMax = nextValue;
-            this.#configSuccess = EncountersTab.#Empty;
-          },
-        }),
-      ),
     );
+    if (isSoloCampaign) {
+      oddsGrid.append(
+        this.#buildField(
+          EncountersTab.#Text.GroupMinLabel,
+          this.#buildNumberInput({
+            id: EncountersTab.#Ids.GroupMinInput,
+            value: this.#configDraft.groupSizeMin,
+            min: EncountersTab.#MinGroupSize,
+            max: EncountersTab.#MaxGroupSize,
+            disabled: this.#configSaving,
+            onInput: (nextValue) => {
+              this.#configDraft.groupSizeMin = nextValue;
+              this.#configSuccess = EncountersTab.#Empty;
+            },
+          }),
+        ),
+        this.#buildField(
+          EncountersTab.#Text.GroupMaxLabel,
+          this.#buildNumberInput({
+            id: EncountersTab.#Ids.GroupMaxInput,
+            value: this.#configDraft.groupSizeMax,
+            min: EncountersTab.#MinGroupSize,
+            max: EncountersTab.#MaxGroupSize,
+            disabled: this.#configSaving,
+            onInput: (nextValue) => {
+              this.#configDraft.groupSizeMax = nextValue;
+              this.#configSuccess = EncountersTab.#Empty;
+            },
+          }),
+        ),
+      );
+    }
     configForm.append(oddsGrid);
 
     const autoAdvanceRow = this.#documentRef.createElement(EncountersTab.#DomTag.Label);
@@ -1152,99 +1186,101 @@ export class EncountersTab {
     tableSection.content.append(tableActions);
     configForm.append(tableSection.details);
 
-    for (const group of EncountersTab.#WeightedGroups) {
-      const groupBox = this.#documentRef.createElement('div');
-      groupBox.className = EncountersTab.#Css.WeightedGroup;
+    if (isSoloCampaign) {
+      for (const group of EncountersTab.#WeightedGroups) {
+        const groupBox = this.#documentRef.createElement('div');
+        groupBox.className = EncountersTab.#Css.WeightedGroup;
 
-      const groupHeader = this.#documentRef.createElement('div');
-      groupHeader.className = EncountersTab.#Css.Header;
-      const groupLabel = this.#documentRef.createElement('span');
-      groupLabel.className = EncountersTab.#Css.FieldLabel;
-      groupLabel.textContent = group.label;
-      const addRowBtn = this.#buildButton(group.addLabel, {
-        id: `${EncountersTab.#Ids.AddRowPrefix}${group.key}`,
-        variant: EncountersTab.#Variant.Secondary,
-        compact: true,
-        disabled: this.#configSaving || this.#configDraft[group.key].length >= EncountersTab.#MaxWeightedEntries,
-        onClick: () => {
-          const nextIndex = this.#configDraft[group.key].length;
-          this.#configDraft[group.key].push({
-            label: EncountersTab.#Empty,
-            weight: String(EncountersTab.#DefaultWeight),
-          });
-          this.#configSuccess = EncountersTab.#Empty;
-          this.#requestRender(`${EncountersTab.#Ids.RowLabelPrefix}${group.key}-${nextIndex}`);
-        },
-      });
-      groupHeader.append(groupLabel, addRowBtn);
-      groupBox.append(groupHeader);
-
-      const rows = this.#configDraft[group.key];
-      for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
-        const rowDraft = rows[rowIndex];
-        const rowEl = this.#documentRef.createElement('div');
-        rowEl.className = EncountersTab.#Css.WeightedRow;
-
-        const labelInput = this.#documentRef.createElement('input');
-        labelInput.id = `${EncountersTab.#Ids.RowLabelPrefix}${group.key}-${rowIndex}`;
-        labelInput.type = 'text';
-        labelInput.className = EncountersTab.#Css.FieldControl;
-        labelInput.maxLength = EncountersTab.#MaxLabelLength;
-        labelInput.placeholder = EncountersTab.#Text.RowLabelPlaceholder;
-        labelInput.value = rowDraft.label;
-        labelInput.disabled = this.#configSaving;
-        labelInput.addEventListener(EncountersTab.#Event.Input, () => {
-          rowDraft.label = labelInput.value;
-          this.#configSuccess = EncountersTab.#Empty;
-        });
-
-        const weightInput = this.#documentRef.createElement('input');
-        weightInput.id = `${EncountersTab.#Ids.RowWeightPrefix}${group.key}-${rowIndex}`;
-        weightInput.type = 'number';
-        weightInput.min = String(EncountersTab.#MinWeight);
-        weightInput.max = String(EncountersTab.#MaxWeight);
-        weightInput.step = '1';
-        weightInput.className = EncountersTab.#Css.WeightInput;
-        weightInput.placeholder = EncountersTab.#Text.RowWeightPlaceholder;
-        weightInput.value = rowDraft.weight;
-        weightInput.disabled = this.#configSaving;
-        weightInput.addEventListener(EncountersTab.#Event.Input, () => {
-          rowDraft.weight = weightInput.value;
-          this.#configSuccess = EncountersTab.#Empty;
-        });
-
-        const removeBtn = this.#buildButton(EncountersTab.#Text.Remove, {
-          id: `${EncountersTab.#Ids.RowRemovePrefix}${group.key}-${rowIndex}`,
-          variant: EncountersTab.#Variant.Ghost,
+        const groupHeader = this.#documentRef.createElement('div');
+        groupHeader.className = EncountersTab.#Css.Header;
+        const groupLabel = this.#documentRef.createElement('span');
+        groupLabel.className = EncountersTab.#Css.FieldLabel;
+        groupLabel.textContent = group.label;
+        const addRowBtn = this.#buildButton(group.addLabel, {
+          id: `${EncountersTab.#Ids.AddRowPrefix}${group.key}`,
+          variant: EncountersTab.#Variant.Secondary,
           compact: true,
-          disabled: this.#configSaving,
+          disabled: this.#configSaving || this.#configDraft[group.key].length >= EncountersTab.#MaxWeightedEntries,
           onClick: () => {
-            this.#configDraft[group.key].splice(rowIndex, 1);
+            const nextIndex = this.#configDraft[group.key].length;
+            this.#configDraft[group.key].push({
+              label: EncountersTab.#Empty,
+              weight: String(EncountersTab.#DefaultWeight),
+            });
             this.#configSuccess = EncountersTab.#Empty;
-            this.#requestRender(`${EncountersTab.#Ids.AddRowPrefix}${group.key}`);
+            this.#requestRender(`${EncountersTab.#Ids.RowLabelPrefix}${group.key}-${nextIndex}`);
           },
         });
+        groupHeader.append(groupLabel, addRowBtn);
+        groupBox.append(groupHeader);
 
-        rowEl.append(labelInput, weightInput, removeBtn);
-        groupBox.append(rowEl);
+        const rows = this.#configDraft[group.key];
+        for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+          const rowDraft = rows[rowIndex];
+          const rowEl = this.#documentRef.createElement('div');
+          rowEl.className = EncountersTab.#Css.WeightedRow;
+
+          const labelInput = this.#documentRef.createElement('input');
+          labelInput.id = `${EncountersTab.#Ids.RowLabelPrefix}${group.key}-${rowIndex}`;
+          labelInput.type = 'text';
+          labelInput.className = EncountersTab.#Css.FieldControl;
+          labelInput.maxLength = EncountersTab.#MaxLabelLength;
+          labelInput.placeholder = EncountersTab.#Text.RowLabelPlaceholder;
+          labelInput.value = rowDraft.label;
+          labelInput.disabled = this.#configSaving;
+          labelInput.addEventListener(EncountersTab.#Event.Input, () => {
+            rowDraft.label = labelInput.value;
+            this.#configSuccess = EncountersTab.#Empty;
+          });
+
+          const weightInput = this.#documentRef.createElement('input');
+          weightInput.id = `${EncountersTab.#Ids.RowWeightPrefix}${group.key}-${rowIndex}`;
+          weightInput.type = 'number';
+          weightInput.min = String(EncountersTab.#MinWeight);
+          weightInput.max = String(EncountersTab.#MaxWeight);
+          weightInput.step = '1';
+          weightInput.className = EncountersTab.#Css.WeightInput;
+          weightInput.placeholder = EncountersTab.#Text.RowWeightPlaceholder;
+          weightInput.value = rowDraft.weight;
+          weightInput.disabled = this.#configSaving;
+          weightInput.addEventListener(EncountersTab.#Event.Input, () => {
+            rowDraft.weight = weightInput.value;
+            this.#configSuccess = EncountersTab.#Empty;
+          });
+
+          const removeBtn = this.#buildButton(EncountersTab.#Text.Remove, {
+            id: `${EncountersTab.#Ids.RowRemovePrefix}${group.key}-${rowIndex}`,
+            variant: EncountersTab.#Variant.Ghost,
+            compact: true,
+            disabled: this.#configSaving,
+            onClick: () => {
+              this.#configDraft[group.key].splice(rowIndex, 1);
+              this.#configSuccess = EncountersTab.#Empty;
+              this.#requestRender(`${EncountersTab.#Ids.AddRowPrefix}${group.key}`);
+            },
+          });
+
+          rowEl.append(labelInput, weightInput, removeBtn);
+          groupBox.append(rowEl);
+        }
+
+        configForm.append(groupBox);
       }
 
-      configForm.append(groupBox);
+      const regionArea = this.#documentRef.createElement('textarea');
+      regionArea.id = EncountersTab.#Ids.RegionNotesInput;
+      regionArea.className = EncountersTab.#Css.FieldControl;
+      regionArea.rows = EncountersTab.#RegionRows;
+      regionArea.maxLength = EncountersTab.#MaxRegionNotesLength;
+      regionArea.placeholder = EncountersTab.#Text.RegionNotesPlaceholder;
+      regionArea.value = this.#configDraft.regionNotes;
+      regionArea.disabled = this.#configSaving;
+      regionArea.addEventListener(EncountersTab.#Event.Input, () => {
+        this.#configDraft.regionNotes = regionArea.value;
+        this.#configSuccess = EncountersTab.#Empty;
+      });
+      configForm.append(this.#buildField(EncountersTab.#Text.RegionNotesLabel, regionArea));
     }
-
-    const regionArea = this.#documentRef.createElement('textarea');
-    regionArea.id = EncountersTab.#Ids.RegionNotesInput;
-    regionArea.className = EncountersTab.#Css.FieldControl;
-    regionArea.rows = EncountersTab.#RegionRows;
-    regionArea.maxLength = EncountersTab.#MaxRegionNotesLength;
-    regionArea.placeholder = EncountersTab.#Text.RegionNotesPlaceholder;
-    regionArea.value = this.#configDraft.regionNotes;
-    regionArea.disabled = this.#configSaving;
-    regionArea.addEventListener(EncountersTab.#Event.Input, () => {
-      this.#configDraft.regionNotes = regionArea.value;
-      this.#configSuccess = EncountersTab.#Empty;
-    });
-    configForm.append(this.#buildField(EncountersTab.#Text.RegionNotesLabel, regionArea));
 
     if (this.#configError.length > 0) {
       configForm.append(this.#buildAlert(this.#configError, EncountersTab.#Css.AlertDanger, true));
@@ -1304,15 +1340,6 @@ export class EncountersTab {
         failConfig(EncountersTab.#Errors.ForcedRelationLength);
         return;
       }
-      if (EncountersTab.#ForbiddenPattern.test(this.#configDraft.regionNotes)) {
-        failConfig(EncountersTab.#Errors.RegionNotesForbidden);
-        return;
-      }
-      const regionNotes = this.#configDraft.regionNotes.trim();
-      if (Array.from(regionNotes).length > EncountersTab.#MaxRegionNotesLength) {
-        failConfig(EncountersTab.#Errors.RegionNotesLength);
-        return;
-      }
 
       const publicOddsText = this.#configDraft.publicOdds.trim();
       const publicOdds = Number.parseInt(publicOddsText, 10);
@@ -1335,28 +1362,51 @@ export class EncountersTab {
         return;
       }
 
-      const minText = this.#configDraft.groupSizeMin.trim();
-      const groupSizeMin = Number.parseInt(minText, 10);
-      if (
-        !EncountersTab.#DigitsPattern.test(minText) ||
-        !Number.isSafeInteger(groupSizeMin) ||
-        groupSizeMin < EncountersTab.#MinGroupSize ||
-        groupSizeMin > EncountersTab.#MaxGroupSize
-      ) {
-        failConfig(EncountersTab.#Errors.GroupMinInvalid);
-        return;
-      }
+      const existingConfig = this.#campaign?.encounterConfig;
+      let groupSizeMin = Number.isInteger(existingConfig?.groupSizeMin)
+        ? existingConfig.groupSizeMin
+        : EncountersTab.#DefaultGroupSizeMin;
+      let groupSizeMax = Number.isInteger(existingConfig?.groupSizeMax)
+        ? existingConfig.groupSizeMax
+        : EncountersTab.#DefaultGroupSizeMax;
+      let regionNotes = typeof existingConfig?.regionNotes === 'string'
+        ? existingConfig.regionNotes
+        : EncountersTab.#Empty;
 
-      const maxText = this.#configDraft.groupSizeMax.trim();
-      const groupSizeMax = Number.parseInt(maxText, 10);
-      if (
-        !EncountersTab.#DigitsPattern.test(maxText) ||
-        !Number.isSafeInteger(groupSizeMax) ||
-        groupSizeMax < groupSizeMin ||
-        groupSizeMax > EncountersTab.#MaxGroupSize
-      ) {
-        failConfig(EncountersTab.#Errors.GroupMaxInvalid);
-        return;
+      if (isSoloCampaign) {
+        if (EncountersTab.#ForbiddenPattern.test(this.#configDraft.regionNotes)) {
+          failConfig(EncountersTab.#Errors.RegionNotesForbidden);
+          return;
+        }
+        regionNotes = this.#configDraft.regionNotes.trim();
+        if (Array.from(regionNotes).length > EncountersTab.#MaxRegionNotesLength) {
+          failConfig(EncountersTab.#Errors.RegionNotesLength);
+          return;
+        }
+
+        const minText = this.#configDraft.groupSizeMin.trim();
+        groupSizeMin = Number.parseInt(minText, 10);
+        if (
+          !EncountersTab.#DigitsPattern.test(minText) ||
+          !Number.isSafeInteger(groupSizeMin) ||
+          groupSizeMin < EncountersTab.#MinGroupSize ||
+          groupSizeMin > EncountersTab.#MaxGroupSize
+        ) {
+          failConfig(EncountersTab.#Errors.GroupMinInvalid);
+          return;
+        }
+
+        const maxText = this.#configDraft.groupSizeMax.trim();
+        groupSizeMax = Number.parseInt(maxText, 10);
+        if (
+          !EncountersTab.#DigitsPattern.test(maxText) ||
+          !Number.isSafeInteger(groupSizeMax) ||
+          groupSizeMax < groupSizeMin ||
+          groupSizeMax > EncountersTab.#MaxGroupSize
+        ) {
+          failConfig(EncountersTab.#Errors.GroupMaxInvalid);
+          return;
+        }
       }
 
       const encounterConfig = {
@@ -1367,6 +1417,14 @@ export class EncountersTab {
         encounterTable: tableCheck.table,
       };
       for (const group of EncountersTab.#WeightedGroups) {
+        if (!isSoloCampaign) {
+          const existingGroup = Array.isArray(existingConfig?.[group.key]) ? existingConfig[group.key] : [];
+          encounterConfig[group.key] = existingGroup.map((entry) => ({
+            label: entry.label,
+            weight: entry.weight,
+          }));
+          continue;
+        }
         const draftRows = this.#configDraft[group.key];
         if (draftRows.length > EncountersTab.#MaxWeightedEntries) {
           failConfig(EncountersTab.#Errors.TooManyWeightedRows);
@@ -1554,6 +1612,9 @@ export class EncountersTab {
                       role: typeof npc.role === 'string' ? npc.role : EncountersTab.#Empty,
                       demeanor: typeof npc.demeanor === 'string' ? npc.demeanor : EncountersTab.#Empty,
                       status: typeof npc.status === 'string' ? npc.status : EncountersTab.#Empty,
+                      manner: typeof npc.manner === 'string' ? npc.manner : EncountersTab.#Empty,
+                      wants: typeof npc.wants === 'string' ? npc.wants : EncountersTab.#Empty,
+                      limit: typeof npc.limit === 'string' ? npc.limit : EncountersTab.#Empty,
                     }))
                   : [];
               } catch (genError) {
@@ -1838,9 +1899,12 @@ export class EncountersTab {
                   gender: npc.gender,
                   age: npc.age,
                   appearance: npc.appearance,
-                  role: npc.role,
-                  demeanor: npc.demeanor,
-                  status: npc.status,
+                  role: typeof npc.role === 'string' ? npc.role : EncountersTab.#Empty,
+                  demeanor: typeof npc.demeanor === 'string' ? npc.demeanor : EncountersTab.#Empty,
+                  status: typeof npc.status === 'string' ? npc.status : EncountersTab.#Empty,
+                  manner: typeof npc.manner === 'string' ? npc.manner : EncountersTab.#Empty,
+                  wants: typeof npc.wants === 'string' ? npc.wants : EncountersTab.#Empty,
+                  limit: typeof npc.limit === 'string' ? npc.limit : EncountersTab.#Empty,
                 };
                 this.#editError = EncountersTab.#Empty;
                 this.#addOpen = false;
@@ -2042,13 +2106,28 @@ export class EncountersTab {
     if (typeof npc.status === 'string' && npc.status.trim().length > 0) {
       mutableParts.push(`${EncountersTab.#Text.StatusPrefix}${npc.status.trim()}`);
     }
-    if (mutableParts.length > 0) {
+    const personalityLines = [];
+    for (const [fieldKey, prefix] of EncountersTab.#PersonalityDisplayFields) {
+      const rawVal = npc[fieldKey];
+      if (typeof rawVal === 'string' && rawVal.trim().length > 0) {
+        personalityLines.push(`${prefix}${rawVal.trim()}`);
+      }
+    }
+    if (mutableParts.length > 0 || personalityLines.length > 0) {
       const mutableBox = this.#documentRef.createElement('div');
       mutableBox.className = EncountersTab.#Css.NpcMutableGrid;
-      const mutableLine = this.#documentRef.createElement('div');
-      mutableLine.className = EncountersTab.#Css.NpcMutableLine;
-      mutableLine.textContent = mutableParts.join(EncountersTab.#Separator);
-      mutableBox.append(mutableLine);
+      if (mutableParts.length > 0) {
+        const mutableLine = this.#documentRef.createElement('div');
+        mutableLine.className = EncountersTab.#Css.NpcMutableLine;
+        mutableLine.textContent = mutableParts.join(EncountersTab.#Separator);
+        mutableBox.append(mutableLine);
+      }
+      for (const personalityLineText of personalityLines) {
+        const personalityLine = this.#documentRef.createElement('div');
+        personalityLine.className = EncountersTab.#Css.NpcMutableLine;
+        personalityLine.textContent = personalityLineText;
+        mutableBox.append(personalityLine);
+      }
       card.append(mutableBox);
     }
   }
@@ -2293,6 +2372,23 @@ export class EncountersTab {
         }),
       ),
     );
+
+    for (const [key, label] of EncountersTab.#PersonalityFormFields) {
+      container.append(
+        this.#buildField(
+          label,
+          this.#buildTextInput({
+            id: `${fieldPrefix}${key}`,
+            value: draft[key],
+            maxLength: EncountersTab.#MaxNpcPersonalityLength,
+            disabled: busy,
+            onInput: (nextValue) => {
+              draft[key] = nextValue;
+            },
+          }),
+        ),
+      );
+    }
   }
 
   /**

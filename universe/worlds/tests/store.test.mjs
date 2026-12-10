@@ -630,7 +630,6 @@ describe('SqliteStore characters and deletion guards', () => {
       LyraPaddedName: '  Lyra Vance  ',
       LyraLowerName: 'lyra vance',
       LyraHomonymSlug: 'lyra_homonym',
-      LyraLowerSlug: 'lyra_lower',
       BramSlug: 'bram',
       BramName: 'Bram',
       BramLowerName: 'bram',
@@ -1526,7 +1525,7 @@ const VERSION_ZERO_CAMPAIGN_ID = 'campaign-old';
 const VERSION_ZERO_TIMESTAMP = '2026-01-01T00:00:00.000Z';
 
 /**
- * @param {string} extraSql
+ * @param {string} [extraSql]
  * @returns {string}
  * @throws {Error}
  */
@@ -1931,8 +1930,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 8,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]),
+      LatestVersion: 9,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -9140,7 +9139,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 8,
+  ExpectedLatest: 9,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9263,7 +9262,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 8,
+  ExpectedLatest: 9,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9697,6 +9696,226 @@ describe(WAVE_4_SAMPLING_STORE_SUITE.SuiteName, () => {
       assert.equal(store.getLocalChangeSeq(), seqBefore);
     } finally {
       store.close();
+    }
+  });
+});
+
+const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
+  SuiteName: 'SchemaUpgrades v9 retired default and :batch migration',
+  TestMigratesRetiredAndBatch: 'replaces retired Hermes and :batch models in settings and campaigns on v8->v9 while preserving custom picks and empty campaign overrides',
+  TestHandlesMalformedAndMissing: 'bumps v8 to v9 without throwing when settings.models is missing or settings/campaign JSON is malformed',
+  TempPrefix: 'worlds-store-v9-migration-',
+  ValidDbName: 'v8-valid.sqlite',
+  MalformedDbName: 'v8-malformed.sqlite',
+  MissingRowDbName: 'v8-missing-row.sqlite',
+  SetVersionEightSql: 'PRAGMA user_version = 8',
+  SelectSettingSql: 'SELECT value_json FROM settings WHERE key = ?',
+  UpsertSettingSql: 'INSERT INTO settings (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json',
+  DeleteSettingSql: 'DELETE FROM settings WHERE key = ?',
+  SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
+  UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
+  ModelsKey: 'models',
+  ExpectedLatest: 9,
+  ParentDir: '..',
+  SrcDir: 'src',
+  OpenRouterDir: 'openrouter',
+  RecommendedFile: 'recommended-models.json',
+  Utf8Encoding: 'utf8',
+  CampaignCustomTitle: 'V8 Custom Campaign',
+  CampaignEmptyTitle: 'V8 Empty Campaign',
+  PaddedMixedRetiredModel: '  NousResearch/Hermes-4-405B  ',
+  RetiredModel: 'nousresearch/hermes-4-405b',
+  BatchModel: 'google/gemini-3.8-flash:batch',
+  BatchUpperModel: 'google/gemini-3.8-flash:BATCH',
+  BatchFreeModel: 'google/gemini-3.8-flash:batch:free',
+  CustomModel: 'anthropic/claude-sonnet-4.5',
+  FreeModel: 'google/gemini-3.8-flash:free',
+  EmptyModelsJson: '{}',
+  MalformedJson: '{broken-json',
+  EmptyString: '',
+  DirectorSlot: 'director',
+  ComposerSlot: 'composer',
+  MainSlot: 'main',
+  RecurringSlot: 'recurring',
+  ScribeSlot: 'scribe',
+  BrainRoundSlot: 'brainRound',
+});
+
+describe(V9_RETIRED_MODEL_UPGRADE_SUITE.SuiteName, () => {
+  it(V9_RETIRED_MODEL_UPGRADE_SUITE.TestMigratesRetiredAndBatch, () => {
+    const suite = V9_RETIRED_MODEL_UPGRADE_SUITE;
+    const defaultSlots = JSON.parse(
+      fs.readFileSync(
+        path.resolve(import.meta.dirname, suite.ParentDir, suite.SrcDir, suite.OpenRouterDir, suite.RecommendedFile),
+        suite.Utf8Encoding,
+      ),
+    ).defaultSlots;
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    try {
+      const dbPath = path.join(tempDir, suite.ValidDbName);
+      const seedStore = new SqliteStore(dbPath);
+      let customCampaignId;
+      let emptyCampaignId;
+      let seqBefore;
+      try {
+        customCampaignId = seedStore.createCampaign({ title: suite.CampaignCustomTitle }).id;
+        emptyCampaignId = seedStore.createCampaign({ title: suite.CampaignEmptyTitle }).id;
+        seqBefore = seedStore.getLocalChangeSeq();
+      } finally {
+        seedStore.close();
+      }
+
+      const globalSeed = {
+        [suite.DirectorSlot]: suite.PaddedMixedRetiredModel,
+        [suite.ComposerSlot]: suite.CustomModel,
+        [suite.MainSlot]: suite.BatchModel,
+        [suite.RecurringSlot]: suite.BatchUpperModel,
+        [suite.ScribeSlot]: suite.BatchFreeModel,
+        [suite.BrainRoundSlot]: suite.EmptyString,
+      };
+      const campaignCustomSeed = {
+        [suite.DirectorSlot]: suite.RetiredModel,
+        [suite.ComposerSlot]: suite.CustomModel,
+        [suite.MainSlot]: suite.BatchModel,
+        [suite.RecurringSlot]: suite.FreeModel,
+        [suite.ScribeSlot]: suite.EmptyString,
+        [suite.BrainRoundSlot]: suite.EmptyString,
+      };
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.prepare(suite.UpsertSettingSql).run(suite.ModelsKey, JSON.stringify(globalSeed));
+        rawDb.prepare(suite.UpdateCampaignModelsSql).run(JSON.stringify(campaignCustomSeed), customCampaignId);
+        rawDb.prepare(suite.UpdateCampaignModelsSql).run(suite.EmptyModelsJson, emptyCampaignId);
+        rawDb.exec(suite.SetVersionEightSql);
+      } finally {
+        rawDb.close();
+      }
+
+      const upgraded = new SqliteStore(dbPath);
+      try {
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatest);
+        assert.equal(upgraded.getLocalChangeSeq(), seqBefore);
+        assert.deepEqual(upgraded.getSettings().models, {
+          [suite.DirectorSlot]: defaultSlots[suite.DirectorSlot],
+          [suite.ComposerSlot]: suite.CustomModel,
+          [suite.MainSlot]: defaultSlots[suite.MainSlot],
+          [suite.RecurringSlot]: defaultSlots[suite.RecurringSlot],
+          [suite.ScribeSlot]: defaultSlots[suite.ScribeSlot],
+          [suite.BrainRoundSlot]: suite.EmptyString,
+        });
+        assert.deepEqual(upgraded.getCampaign(customCampaignId).models, {
+          [suite.DirectorSlot]: defaultSlots[suite.DirectorSlot],
+          [suite.ComposerSlot]: suite.CustomModel,
+          [suite.MainSlot]: defaultSlots[suite.MainSlot],
+          [suite.RecurringSlot]: suite.FreeModel,
+          [suite.ScribeSlot]: suite.EmptyString,
+          [suite.BrainRoundSlot]: suite.EmptyString,
+        });
+      } finally {
+        upgraded.close();
+      }
+
+      const verifyDb = new DatabaseSync(dbPath);
+      try {
+        const emptyRow = verifyDb.prepare(suite.SelectCampaignModelsSql).get(emptyCampaignId);
+        assert.equal(emptyRow.models_json, suite.EmptyModelsJson);
+      } finally {
+        verifyDb.close();
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it(V9_RETIRED_MODEL_UPGRADE_SUITE.TestHandlesMalformedAndMissing, () => {
+    const suite = V9_RETIRED_MODEL_UPGRADE_SUITE;
+    const defaultSlots = JSON.parse(
+      fs.readFileSync(
+        path.resolve(import.meta.dirname, suite.ParentDir, suite.SrcDir, suite.OpenRouterDir, suite.RecommendedFile),
+        suite.Utf8Encoding,
+      ),
+    ).defaultSlots;
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    try {
+      const malformedDbPath = path.join(tempDir, suite.MalformedDbName);
+      const malformedSeedStore = new SqliteStore(malformedDbPath);
+      let malformedCampaignId;
+      try {
+        malformedCampaignId = malformedSeedStore.createCampaign({ title: suite.CampaignCustomTitle }).id;
+      } finally {
+        malformedSeedStore.close();
+      }
+
+      const malformedRawDb = new DatabaseSync(malformedDbPath);
+      try {
+        malformedRawDb.prepare(suite.UpsertSettingSql).run(suite.ModelsKey, suite.MalformedJson);
+        malformedRawDb.prepare(suite.UpdateCampaignModelsSql).run(suite.MalformedJson, malformedCampaignId);
+        malformedRawDb.exec(suite.SetVersionEightSql);
+      } finally {
+        malformedRawDb.close();
+      }
+
+      const upgradedMalformed = new SqliteStore(malformedDbPath);
+      try {
+        assert.equal(readUserVersion(malformedDbPath), suite.ExpectedLatest);
+      } finally {
+        upgradedMalformed.close();
+      }
+
+      const verifyMalformedDb = new DatabaseSync(malformedDbPath);
+      try {
+        const settingRow = verifyMalformedDb.prepare(suite.SelectSettingSql).get(suite.ModelsKey);
+        const campaignRow = verifyMalformedDb.prepare(suite.SelectCampaignModelsSql).get(malformedCampaignId);
+        assert.equal(settingRow.value_json, suite.MalformedJson);
+        assert.equal(campaignRow.models_json, suite.MalformedJson);
+      } finally {
+        verifyMalformedDb.close();
+      }
+
+      const missingRowDbPath = path.join(tempDir, suite.MissingRowDbName);
+      const missingSeedStore = new SqliteStore(missingRowDbPath);
+      let missingCampaignId;
+      try {
+        missingCampaignId = missingSeedStore.createCampaign({ title: suite.CampaignCustomTitle }).id;
+      } finally {
+        missingSeedStore.close();
+      }
+
+      const missingRawDb = new DatabaseSync(missingRowDbPath);
+      try {
+        missingRawDb.prepare(suite.DeleteSettingSql).run(suite.ModelsKey);
+        missingRawDb.prepare(suite.UpdateCampaignModelsSql).run(
+          JSON.stringify({ [suite.DirectorSlot]: suite.RetiredModel }),
+          missingCampaignId,
+        );
+        missingRawDb.exec(suite.SetVersionEightSql);
+      } finally {
+        missingRawDb.close();
+      }
+
+      const upgradedMissing = new SqliteStore(missingRowDbPath);
+      try {
+        assert.equal(readUserVersion(missingRowDbPath), suite.ExpectedLatest);
+      } finally {
+        upgradedMissing.close();
+      }
+
+      const verifyMissingDb = new DatabaseSync(missingRowDbPath);
+      try {
+        const deletedSetting = verifyMissingDb.prepare(suite.SelectSettingSql).get(suite.ModelsKey);
+        const migratedCampaign = verifyMissingDb.prepare(suite.SelectCampaignModelsSql).get(missingCampaignId);
+        assert.equal(deletedSetting, undefined);
+        assert.deepEqual(JSON.parse(migratedCampaign.models_json), {
+          [suite.DirectorSlot]: defaultSlots[suite.DirectorSlot],
+        });
+      } finally {
+        verifyMissingDb.close();
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });

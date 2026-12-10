@@ -216,7 +216,8 @@ describe('ModelCatalog.isValidModelId', () => {
       'thedrummer/cydonia-24b-v4.1',
       'nousresearch/hermes-4-405b',
       '~openai/gpt-luna-latest',
-      'openai/gpt-4o:batch',
+      'google/gemini-3.8-flash:free',
+      'openai/gpt-5:tee',
       'cognitivecomputations/dolphin-mistral-24b-venice-edition',
       'a/b',
       'x-y.z_w/model.v1-2',
@@ -1883,5 +1884,200 @@ describe('ModelAvailabilityService per-campaign scoping', () => {
     const fallbackBlocked = mockService.blockingMessage(suite.MockCampaignId);
     assert.notEqual(fallbackBlocked, null);
     assert.equal(fallbackBlocked.includes(suite.CampaignADirector), true);
+  });
+});
+
+const NON_CHAT_VARIANT_SUITE = Object.freeze({
+  SuiteName: 'ModelCatalog non-chat :batch variant filtering',
+  TestClassification: 'detects :batch variants in isNonChatVariant and rejects them in isValidModelId while keeping :free, :tee, and batch substrings',
+  TestLiveFetch: 'drops :batch models from live listModels() and configuredIds without firing /endpoints requests',
+  TestDiskCache: 'drops cached :batch entries on disk-cache load while preserving served chat models and forcing Unserved status',
+  TestDirectChecks: 'rejects :batch in checkModel with TypeError and returns Unserved plus non-empty modelCheckedAt before and after refresh',
+  TestServiceRefusal: 'refuses :batch in ModelAvailabilityService.checkSlotChanges, checkOverrideChange, and blockingMessage',
+  NonChatIds: Object.freeze([
+    'google/gemini-3.8-flash:batch',
+    'google/gemini-3.8-flash:BATCH',
+    'google/gemini-3.8-flash:batch:free',
+    'google/gemini-3.8-flash:free:batch',
+  ]),
+  AllowedIds: Object.freeze([
+    'google/gemini-3.8-flash',
+    'google/gemini-3.8-flash:free',
+    'openai/gpt-5:tee',
+    'batch/model',
+    'vendor/batch-model',
+  ]),
+  NonStringValues: Object.freeze([null, undefined, 5, Object.freeze({})]),
+  BatchPrimary: 'google/gemini-3.8-flash:batch',
+  BatchUpper: 'google/gemini-3.8-flash:BATCH',
+  BatchFree: 'google/gemini-3.8-flash:batch:free',
+  ServedChatModel: 'google/gemini-3.8-flash',
+  ServedFreeModel: 'google/gemini-3.8-flash:free',
+  ServedTeeModel: 'openai/gpt-5:tee',
+  ServedName: 'Gemini Flash',
+  BatchName: 'Gemini Flash Batch',
+  HttpOk: 200,
+  Zero: 0,
+  One: 1,
+  ContextLength: 131072,
+  ProviderCount: 2,
+  CacheOffsetMs: 60_000,
+  DirectorSlot: 'director',
+  MainSlot: 'main',
+  OverrideCharacter: 'Maya',
+  CampaignId: 'camp-batch',
+  EmptyCharacters: Object.freeze([]),
+  NotChatFallback: 'not a chat model',
+  InvalidSlotRefusal: "Not saved: the main slot model 'google/gemini-3.8-flash:batch' is not a valid OpenRouter model ID.",
+  InvalidOverrideRefusal: "Not saved: Maya's model override 'google/gemini-3.8-flash:batch' is not a valid OpenRouter model ID.",
+  BlockingCheckedFragment: '(checked not a chat model)',
+  ServedVerdictOutcome: 'served',
+});
+
+describe(NON_CHAT_VARIANT_SUITE.SuiteName, () => {
+  it(NON_CHAT_VARIANT_SUITE.TestClassification, () => {
+    const suite = NON_CHAT_VARIANT_SUITE;
+    for (const nonChatId of suite.NonChatIds) {
+      assert.equal(ModelCatalog.isNonChatVariant(nonChatId), true, nonChatId);
+      assert.equal(ModelCatalog.isValidModelId(nonChatId), false, nonChatId);
+    }
+    for (const allowedId of suite.AllowedIds) {
+      assert.equal(ModelCatalog.isNonChatVariant(allowedId), false, allowedId);
+      assert.equal(ModelCatalog.isValidModelId(allowedId), true, allowedId);
+    }
+    for (const nonStringValue of suite.NonStringValues) {
+      assert.equal(ModelCatalog.isNonChatVariant(nonStringValue), false, String(nonStringValue));
+      assert.equal(ModelCatalog.isValidModelId(nonStringValue), false, String(nonStringValue));
+    }
+  });
+
+  it(NON_CHAT_VARIANT_SUITE.TestLiveFetch, async () => {
+    const suite = NON_CHAT_VARIANT_SUITE;
+    const fake = createFakeModelCatalog({
+      nowProvider: () => NowMs,
+      configuredIds: [suite.BatchPrimary, suite.BatchFree],
+      answerList: () => new Response(
+        JSON.stringify({
+          data: [
+            { id: suite.ServedChatModel, name: suite.ServedName },
+            { id: suite.BatchPrimary, name: suite.BatchName },
+            { id: suite.BatchUpper, name: suite.BatchName },
+            { id: suite.BatchFree, name: suite.BatchName },
+            { id: suite.ServedFreeModel, name: suite.ServedName },
+            { id: suite.ServedTeeModel, name: suite.ServedName },
+          ],
+        }),
+        { status: suite.HttpOk },
+      ),
+    });
+
+    const result = await fake.catalog.listModels();
+    assert.deepEqual(
+      result.openrouter.map((model) => model.id),
+      [suite.ServedChatModel, suite.ServedFreeModel, suite.ServedTeeModel],
+    );
+    assert.deepEqual(
+      fake.providerRequests.toSorted(),
+      [suite.ServedChatModel, suite.ServedFreeModel, suite.ServedTeeModel],
+    );
+    for (const nonChatId of suite.NonChatIds) {
+      assert.equal(fake.providerRequests.includes(nonChatId), false, nonChatId);
+      assert.equal(fake.catalog.modelStatus(nonChatId), ModelAvailability.Unserved, nonChatId);
+      assert.equal(fake.catalog.modelCheckedAt(nonChatId), NowIso, nonChatId);
+    }
+  });
+
+  it(NON_CHAT_VARIANT_SUITE.TestDiskCache, async () => {
+    const suite = NON_CHAT_VARIANT_SUITE;
+    const tempDir = createTempDir();
+    const baseEntry = buildCacheFile().models[suite.Zero];
+    const cachePath = writeCacheFile(
+      tempDir,
+      buildCacheFile({
+        models: [
+          { ...baseEntry, id: suite.ServedChatModel, name: suite.ServedName, contextLength: suite.ContextLength, providerCount: suite.ProviderCount },
+          { ...baseEntry, id: suite.BatchPrimary, name: suite.BatchName, providerCount: suite.ProviderCount },
+          { ...baseEntry, id: suite.BatchUpper, name: suite.BatchName, providerCount: suite.ProviderCount },
+        ],
+        verdicts: {
+          [suite.BatchFree]: { outcome: suite.ServedVerdictOutcome, providerCount: suite.One, checkedAt: VerdictTime },
+        },
+      }),
+    );
+
+    const reloaded = createFakeModelCatalog({ cachePath, nowProvider: () => NowMs + suite.CacheOffsetMs });
+    const result = await reloaded.catalog.listModels();
+    assert.equal(reloaded.listRequests, suite.Zero);
+    assert.equal(reloaded.providerRequests.length, suite.Zero);
+    assert.deepEqual(result.openrouter.map((model) => model.id), [suite.ServedChatModel]);
+    assert.equal(reloaded.catalog.modelStatus(suite.ServedChatModel), ModelAvailability.Served);
+    assert.equal(reloaded.catalog.modelStatus(suite.BatchPrimary), ModelAvailability.Unserved);
+    assert.equal(reloaded.catalog.modelStatus(suite.BatchUpper), ModelAvailability.Unserved);
+    assert.equal(reloaded.catalog.modelStatus(suite.BatchFree), ModelAvailability.Unserved);
+    assert.equal(reloaded.catalog.modelCheckedAt(suite.BatchPrimary), NowIso);
+    assert.equal(reloaded.catalog.modelCheckedAt(suite.BatchFree), NowIso);
+  });
+
+  it(NON_CHAT_VARIANT_SUITE.TestDirectChecks, async () => {
+    const suite = NON_CHAT_VARIANT_SUITE;
+    const fake = createFakeModelCatalog({
+      nowProvider: () => NowMs,
+      modelIds: [suite.ServedChatModel],
+    });
+
+    for (const nonChatId of suite.NonChatIds) {
+      assert.equal(fake.catalog.modelStatus(nonChatId), ModelAvailability.Unserved, nonChatId);
+      assert.equal(fake.catalog.modelCheckedAt(nonChatId), suite.NotChatFallback, nonChatId);
+      await assert.rejects(() => fake.catalog.checkModel(nonChatId), TypeError);
+    }
+    assert.equal(fake.providerRequests.length, suite.Zero);
+
+    await fake.catalog.listModels();
+    assert.equal(fake.catalog.modelStatus(suite.BatchPrimary), ModelAvailability.Unserved);
+    assert.equal(fake.catalog.modelCheckedAt(suite.BatchPrimary), NowIso);
+  });
+
+  it(NON_CHAT_VARIANT_SUITE.TestServiceRefusal, async () => {
+    const suite = NON_CHAT_VARIANT_SUITE;
+    const fake = createFakeModelCatalog({ nowProvider: () => NowMs });
+    const store = {
+      /**
+       * @returns {{models: Record<string, string>}}
+       */
+      getSettings() {
+        return {
+          models: {
+            [suite.DirectorSlot]: suite.BatchPrimary,
+            [suite.MainSlot]: suite.ServedChatModel,
+          },
+        };
+      },
+    };
+    const scribeService = {
+      /**
+       * @returns {ReadonlyArray<object>}
+       */
+      listAllCharacters() {
+        return suite.EmptyCharacters;
+      },
+    };
+    const service = new ModelAvailabilityService({
+      modelCatalog: fake.catalog,
+      store,
+      scribeService,
+    });
+
+    const slotCheck = await service.checkSlotChanges({ [suite.MainSlot]: suite.BatchPrimary });
+    assert.deepEqual(slotCheck.refusals, [suite.InvalidSlotRefusal]);
+    assert.equal(fake.providerRequests.length, suite.Zero);
+
+    const overrideCheck = await service.checkOverrideChange(suite.OverrideCharacter, null, suite.BatchPrimary);
+    assert.deepEqual(overrideCheck.refusals, [suite.InvalidOverrideRefusal]);
+    assert.equal(fake.providerRequests.length, suite.Zero);
+
+    const blocked = service.blockingMessage(suite.CampaignId);
+    assert.notEqual(blocked, null);
+    assert.equal(blocked.includes(suite.BatchPrimary), true);
+    assert.equal(blocked.includes(suite.BlockingCheckedFragment), true);
   });
 });

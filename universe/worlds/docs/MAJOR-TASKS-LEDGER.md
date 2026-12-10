@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-10 (Playtest Hygiene, Model Defaults & Async Post-Turn Bookkeeping complete)
+Last updated: 2026-12-10 (Story Drive Stage 4 complete)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -31,19 +31,18 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | Per-Campaign Structured Playtest Reply Log & CLI Reader (`local/reply-logs/<slug>-<shortId>.jsonl` + `general.jsonl`, shared `LogFileRotator`, `call`/`turn` JSONL records, call-site `logContext`, `ReplyLogReader` & `scripts/read-replies.mjs`) | `docs/superpowers/specs/2026-12-08-playtest-reply-log-design.md`, `docs/superpowers/plans/2026-12-08-playtest-reply-log.md` | Done (Tasks 1–3) | `3ba0338`, `a465453` + Task 3 |
 | Story Drive Stage 3 (`BusyLevel`, `SceneSetting`, `Daylight`, `TurnDuration`, 16-cell `EncounterConfig` table, 24h accumulating `Clock`, `PlayerSceneHeader` parser, `SceneGate`, authoritative manual Scene saves on Regenerate, `autoAdvanceClock`, Scene facts/busy/setting & 16-cell table UI) | `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md`, `docs/superpowers/plans/2026-12-09-story-drive-stage-3.md` | Done (Tasks 1–3) | `e1fe64b`, `476d8c9` + Task 3 |
 | Epistemic Boundary & Private Player Thoughts (`((...))`) | `docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md`, `docs/superpowers/plans/2026-12-09-mind-reading-boundary.md` | Done (Tasks 1–2) | `c42696e` + Task 2 |
-| Playtest Hygiene, Model Defaults & Async Post-Turn Bookkeeping (`RP #18` partial, `RP #21`, Scribe subject-label guard, Ensemble quiet-room walk-ons, Zeta Turn-1 presence) | `docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`, `docs/superpowers/plans/2026-12-09-playtest-hygiene-async-bookkeeping.md` | Done (Tasks 1–3) | `eec6cc1` + follow-up |
+| Playtest Hygiene, Model Defaults & Async Post-Turn Bookkeeping (`RP #18` partial, `RP #21`, Scribe subject-label guard, Ensemble quiet-room walk-ons, Zeta Turn-1 presence) | `docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`, `docs/superpowers/plans/2026-12-09-playtest-hygiene-async-bookkeeping.md` | Done (Tasks 1–3) | `eec6cc1`, `9b9970c` |
+| Story Drive Stage 4 (`RP #7`: NPC personality `manner`/`wants`/`limit` + Part H gate, persistent Ensemble `encounter_npcs`, schema v8 `activeWalkOns` migration, observable-only `CharacterBrain` `<active_encounters>`, standalone empty forced `Encounter` turns, scene-aware encounter stance, Ensemble `Encounters` tab & CRUD/generator parity) | `docs/superpowers/specs/2026-12-10-story-drive-stage-4-design.md`, `docs/superpowers/plans/2026-12-10-story-drive-stage-4.md` | Done (Tasks 1–3) | `f8fa6e8`, `65f5645` + Task 3 |
 
 ---
 
 ## Upcoming Major Tasks
 
-### Story Drive — Stages 4–5 (NPC Personalities & Hooks)
+### Story Drive — Stage 5 (Hooks) & World Lorebook
 
-- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (approved 2026-12-05; Decision 9 amended 2026-12-07 for optional Prose Sample), `docs/superpowers/specs/2026-12-08-story-drive-stage-3-design.md` (Stage 3 shipped), `docs/superpowers/specs/2026-12-10-story-drive-stage-4-design.md` (approved 2026-12-10), `docs/superpowers/plans/2026-12-10-story-drive-stage-4.md` (approved 2026-12-10 — Tasks 1–2 complete)
-- **Status:** Stages 1–3 done (`f04f685`, `0b15a54`, `e1fe64b`, `476d8c9`). Build order updated 2026-12-10: **Stage 4 (in progress) -> Stage 5 + World Lorebook (#4) combined**:
-  - **Stage 4 (`RP #7`):** NPC personality (`manner`/`wants`/`limit`), persistent Ensemble `encounter_npcs` records, standalone assistant turn on empty forced `Encounter`, and scene-aware encounter stance (2026-12-10 operator rulings S4-1–S4-4 all Option A).
-  - **Stage 5 + World Lorebook (#4):** Campaign hooks (saved, editable, sent to Director only) designed together with typed multi-paragraph World Lorebook pages (using `docs/FIRST-WORLD-LOREBOOK.md` as baseline).
-- **Goal:** Push the story forward from persistent NPC personalities, scene-keyed rolled encounters, and campaign hooks while keeping scene facts and personalities true.
+- **Reference:** `docs/superpowers/specs/2026-12-05-story-drive-design.md` (Part E), `docs/FIRST-WORLD-LOREBOOK.md`, `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md` (builder-reviewed draft — pending operator approval)
+- **Status:** Stages 1–4 done (`f04f685`, `0b15a54`, `e1fe64b`, `476d8c9`, `c42696e`, `f8fa6e8`, `65f5645` + Stage 4 Task 3). Combined spec drafted and builder-reviewed 2026-12-10 (F1–F4 rulings: typed `glossary_entries` with `category` + `4,000`-char multiline content + `2,000`-char Director/Narrator-only `secretNotes`; 1-pass structured `GlossaryMatcher` + categorized Director index; 3-state `campaign_hooks` `Unused`/`Active`/`Resolved` with `H1`/`H2` codes, consequences, `hooks_before_json` rollback, and manual reset; UI labeled **World Lore** + generator bug fixes + Wizard/Zeta importer wiring).
+- **Goal:** Push the story forward from saved, editable Director-only campaign hooks integrated with typed multi-paragraph World Lorebook pages (using `docs/FIRST-WORLD-LOREBOOK.md` as concrete canon baseline).
 
 ---
 
@@ -58,7 +57,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 ### Walk-On Promotion Wizard
 
 - **Reference:** Story Drive Stage 4 (`encounter_npcs`), `CharacterCard`
-- **Status:** Queued, gated on **Story Drive Stage 4** (ruled 2026-12-07). *Major Task #3 part 1 (Zeta Plot Importer CLI) shipped (`0b15a54`); part 2 (AI-Assisted Plot Builder Wizard) closed as delivered by the 5-step Campaign Builder Wizard (`8d7577e`).*
+- **Status:** Queued, unblocked now that **Story Drive Stage 4** is complete (ruled 2026-12-07). *Major Task #3 part 1 (Zeta Plot Importer CLI) shipped (`0b15a54`); part 2 (AI-Assisted Plot Builder Wizard) closed as delivered by the 5-step Campaign Builder Wizard (`8d7577e`).*
 - **Goal:** Promote recurring `encounter_npcs` records into full cast `CharacterCard` members with AI-drafted cards seeded from the NPC record and turns where they appeared.
 
 ---

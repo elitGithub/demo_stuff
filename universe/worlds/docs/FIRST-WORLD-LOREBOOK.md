@@ -5,9 +5,9 @@ Working canon ledger for the **Echoes of Eldoria** campaign seed (derived from [
 ## 1. Tone & Player Frame
 
 - **Tone:** Grounded mid-fantasy. Real politics, scars, moral grays, bounded power ceilings (no power-scaling escalation), heroic adventure, and earned slowburn bonds. Mostly human surface population with rare non-human bloodlines and distinct hidden peoples that carry real social weight.
-- **Frost (Player) Frame:** Origin and power scale stay completely open per playthrough (native traveler, ancient bloodline, latent powerhouse, or isekai outsider).
-  - **Situational Catalyst:** Frost crosses paths with the plot organically as an accidental witness/catalyst near a fresh **Dungeon** spawn or cracked **Covenant Seal** in the **Greyward Reach** — no prophecy required.
-  - **Optional Isekai Twist:** If the isekai path is chosen, Eldoria's local mana completely misreads Frost — wards, scrying, and mages read him as totally blank/powerless regardless of his true strength; they simply have no clue what he is.
+- **Frost (Player) Frame:** Five documented origin presets live in **Section 6** (reincarnated hunter-mercenary, displaced modern man, unsealed ancient entity, native blacksmith's apprentice, and the active playtest hybrid: disowned local lord of **Frosthold**). Every preset shares the same 4-pillar pre-Silencing core (unnatural constitution, mana-blank signature, weapon instinct + pre-Cataclysm magic potential, native dragon-link), shared visual anchors, and an organic entry into the **Greyward Reach** catalyst plot — no prophecy required.
+  - **Situational Catalyst:** Frost crosses paths with the plot organically near a fresh **Dungeon** spawn, cracked **Covenant Seal**, or Regency border action in the **Greyward Reach** — the specific hook shifts with Frost's origin while landing on the same opening cast web.
+  - **Mana-Blank Rule:** Eldoria's post-Silencing mana web completely misreads Frost — wards, scrying, appraisal stones, and Conclave mages read him as totally blank/null regardless of his true potential because his bloodline runs on older **First Concord** grammar.
 - **Frost-Unlocked Secrets (Rule):** Every Main cast member carries one hidden unique ability locked behind **prolonged time around Frost, genuine friendship/trust, and an optional personal side-quest**. Explicitly **not** tied to romance/sex and **not** tied to any single Frost origin or power trait.
 
 ## 2. World Pillars & Factions
@@ -17,6 +17,7 @@ Working canon ledger for the **Echoes of Eldoria** campaign seed (derived from [
 - **The Calderon Regency:** Expansionist military-noble council. Corrupted the **Silver Dawn Order**, crushed **Korsmark** (~9 years ago), annexed **Aurelion** (~7 years ago), retains the **Shadow Veil Guild** for quiet cleanups, and is secretly cracking **Covenant Seals** (even destabilizing border towns and feeding Dungeon rifts) to weaponize ancient magic.
 - **Aurelion (Fallen Kingdom):** Former realm of House Luminelle. Not blameless — its old court bled border provinces and broke its defense pact when Korsmark fell, leaving itself exposed to Calderon two years later.
 - **Korsmark (Fallen Kingdom):** Fortified iron highland march between Calderon and the Northern Wilds. Fell ~9 years ago when an internal traitor sold the mountain passes to Calderon while Aurelion stayed home.
+- **Kingdom of Frosthold:** Ironically named **lush, green high-valley kingdom** wedged between **Calderon**, **Aurelion**, and **Korsmark** inside a ringed mountain basin (an ancient Switzerland). Fiercely independent, defended by steep mountain passes, and sustained by advanced agricultural magic so it grows more than enough food to remain self-sufficient — leaving rival powers no reason to risk bleeding armies against its passes. Its royal house prizes high magical aptitude.
 - **Adventurer Cartels (Charter Houses):** Darker, mercenary-cartel take on adventurer guilds. Multiple rival syndicates fight over Dungeon claims, salvage monopolies, bounties, and escort turf; locals treat adventurers like licensed sellswords/fixers.
   - **Redbrier Company:** Pragmatic frontier cartel active across the **Greyward Reach** (bounties, triage, road escorts).
   - **Ironledger Syndicate:** Brutal, Calderon-backed cartel tied to noble financiers and high-value extraction/capture contracts.
@@ -218,3 +219,57 @@ Working canon ledger for the **Echoes of Eldoria** campaign seed (derived from [
 | **Margo Halstead** | Recurring | Human (dormant bloodline) | Redbrier Company (Factor) | Straight | — *(unaware fast-healing)* |
 | **Lord-Marshal Garrick Dorn** | Recurring | Human | Calderon Regency / Silver Dawn | Straight | — |
 | **Bram Oakhart** | Recurring | Human | The Broken Ward (Greyward Reach) | Straight (non-romantic) | — |
+
+---
+
+## 6. Frost Origin Cards (5 Presets)
+
+### Shared Baseline (All Frost Presets)
+
+- **Physical & Visual Anchors:**
+  - **Eyes:** Storm-colored blue-grey.
+  - **Hair:** Dark blond / light brown — messy when longer, or soldier-cut short.
+  - **Build Rule:** Teleported modern Frost has an average modern desk-worker build with a little extra weight; native/born-in Frost's build reflects his trade (fit/weathered for hunter, soldier, or smith; thinner for clerk/apothecary; slightly soft for a sidelined noble). Every preset can grow lean and battle-athletic through play.
+  - **Tattoos (under sleeves):** Right arm carries a **full sleeve depicting armor, artifacts, and runes**; left shoulder carries a **origin-specific skull tattoo**.
+  - **Artifact (Open-Ended Hook):** A **pendant with a round blue gemstone** that always returns to him if lost, discarded, or stolen. True nature stays open-ended for a later story hook.
+- **Shared 4-Pillar Core (GM-Only in `secretPremise` / `characterNote` / hidden `features` — never known to cast until demonstrated):**
+  1. **Unnatural Constitution (Ancient Bloodline):** Rapid clotting/healing, multi-day combat and march endurance, heavy resistance to cold, fatigue, and minor poisons.
+  2. **Mana-Blank:** Completely unreadable to all modern magical entities, wards, scrying, appraisal stones, and Conclave mages — perceived as a null/blank point.
+  3. **Natural Weapon Instinct + Pre-Cataclysm Magic Potential:** Innate fluency with weapons plus latent compatibility with **First Concord (pre-Silencing) magic** — explaining why modern magic reads him as blank (he runs on an older, severed grammar). Starts untaught/latent or heavily capped depending on origin.
+  4. **Native Dragon-Link:** Latent pre-Silencing resonance with draconic blood and relics, carrying the potential to calm, bond, or ride dragons.
+
+### 6.1 Card 1 — Reincarnated Otherworlder (Hunter-Mercenary)
+- **Origin & Hook:** Reincarnated with modern Earth memories into an outside kingdom beyond **Calderon**, **Aurelion**, and **Korsmark**. Zero loyalty or stake in local wars. Hunter turned freelance mercenary arriving in the **Greyward Reach** simply to sell cured pelts and harvested animal/monster parts (and take clean silver if it pays).
+- **Appearance:** Age 26, 5'11", lean trail-hardened hunter-mercenary build with calloused bow-and-blade hands, weathered jaw, light windburn. Dark blond / light brown hair, storm-colored blue-grey eyes. Oil-treated dark wool and worn leather coat, bundled pelts and harvest pouches, hunting bow, utility long-knife, plain mercenary short-sword (no faction sigils), returning blue-gemstone pendant.
+- **Left-Shoulder Skull:** Horned beast / monster skull.
+- **Opening Hook:** Dusk arrival on the mist-cut **Greyward Reach** crossroads toward **The Broken Ward** hauling pelts to trade — after skirting fresh Calderon tracks and a freshly disturbed Covenant Seal / Dungeon mouth half a mile back (catching a Regency scout's eye and putting Dorn/Artemis onto the witness trail).
+
+### 6.2 Card 2 — Displaced Otherworlder (Modern Man Teleported Directly)
+- **Origin & Hook:** Plucked straight out of modern Earth into the **Greyward Reach** when a **Calderon** seal-cracking operation tore open a freak rift. Zero native history, coin, or papers.
+- **Appearance:** Age 37, 5'11", average modern build with a little extra weight around the middle from mostly-sitting work, uncalloused hands, unweathered modern face (room to turn athletic as his ancient constitution kicks in). Dark blond / light brown hair, storm-colored blue-grey eyes. Arrives wearing **elegant boots, gray pants, a gray t-shirt, and a black elegant jacket**, carrying a **dead analog wristwatch** (killed by the dimensional rift), a **dead modern phone**, and the returning blue-gemstone pendant.
+- **Left-Shoulder Skull:** Human skull.
+- **Opening Hook:** Literally drops straight out of a collapsing rift into the middle of a blown **Calderon** seal-cracking site near a fresh Dungeon mouth amid smoke, shattered ward-pillars, and panicking soldiers — instantly putting Garrick Dorn's black-wax **Shadow Veil** contract (**Artemis**) on the "rift anomaly," with **The Broken Ward** down the misty ridge.
+
+### 6.3 Card 3 — Unsealed Ancient Entity (First Concord Survivor)
+- **Origin & Hook:** Mortal-shaped pre-Silencing survivor/warden sealed inside a **Covenant Seal** during **The Silencing** thousands of years ago. Wakes with fractured memories into a diminished Eldoria he barely recognizes; deliberately anchors himself in small mortal routines (food, weather, names, kept promises) to stay grounded.
+- **Appearance:** Appears early-to-mid 30s (ageless under stasis), 5'11", lean spare wire-strong frame slightly gaunt from millennia of stasis. Dark blond / light brown hair, storm-colored blue-grey eyes with calm distant focus. Wears unmistakably **archaic pre-Silencing First Concord noble garb** — heavy hand-loomed deep indigo-and-ash draped tunic and shoulder-mantle pinned with a tarnished pale-bronze geometric clasp and worn strapped high-calf archaic boots (like Roman nobility stepping into modern Chicago on a muddy frontier road) — plus the returning blue-gemstone pendant.
+- **Left-Shoulder Skull:** Ancient dragon skull.
+- **Opening Hook:** Calderon diggers force a buried **Covenant Seal** expecting relics and shatter Frost's vault instead, collapsing the shaft behind him as he walks out into cold dusk rain onto the crossroads beside **The Broken Ward**, feeling its cracked dormant Wardstone hum faintly like a broken chime from home.
+
+### 6.4 Card 4 — Native Eldorian Citizen (Blacksmith's Apprentice)
+- **Origin & Hook:** 100% native Eldorian citizen — no Earth memories, no royal blood, no cartel tag. A **blacksmith's apprentice** from a quiet border town near the **Greyward Reach** trying to earn honest silver while Calderon swallowed Korsmark and Aurelion around him, suddenly thrust into a war he never asked for. All four core pillars start completely dormant and unknown to him.
+- **Appearance:** Age 25, 5'11", solid forge-built forearms and shoulders with soot-calloused hands, sun-and-wind-weathered local face. Dark blond / light brown hair, storm-colored blue-grey eyes. Worn wool tunic, patched oiled cloak, heavy work-boots, belt utility knife, small canvas pack (plus a hurriedly grabbed militia blade or forge hammer), returning blue-gemstone pendant (an odd heirloom/trinket he can never lose or pawn).
+- **Left-Shoulder Skull:** Wolf skull.
+- **Opening Hook:** Hauling/escorting a border supply wagon that blunders into a **Calderon** seal-cracking ambush near a fresh Dungeon mouth — Frost drags a wounded driver clear and bolts into the mist with a dropped black-wax Regency dispatch pouch (putting Dorn and Artemis on his trail), limping out onto the dusk crossroads beside **The Broken Ward**.
+
+### 6.5 Card 5 — Disowned Local Lord of Frosthold *(Active Playtest Preset)*
+- **Origin & Public Backstory:** Born a royal son to the king and queen of the **Kingdom of Frosthold**. Expected to inherit his parents' strong magical aptitude, he read as completely null to the court mage. His disappointed parents drove him away and handed him to a distant cousin; he now governs a modest frontier holding bordering the **Greyward Reach**, in his **late 30s**, **melancholic**, married to a lowly noble lady.
+- **Appearance:** Age 38 (late 30s), 5'11", slightly soft ledger-and-saddle minor-lord build (unconditioned and never seriously weapon-trained; turns lean and athletic once forced into training). Dark blond / light brown hair (messy or soldier-cut short), storm-colored blue-grey eyes with tired melancholic steadiness, weathered noble features past first youth. Understated dark travel-lord coat, riding boots, practical wool cloak, plain estate signet, unpracticed travel blade at his hip, returning blue-gemstone pendant.
+- **Left-Shoulder Skull:** **Thorn-crowned human skull biting through a laurel.**
+- **GM-Only Secrets (Frost DOES NOT KNOW at Turn 1):**
+  1. **Unawakened Reincarnated Otherworlder:** He is actually a reincarnated otherworlder whose modern Earth memories will resurface slowly over play.
+  2. **Immeasurable Pre-Cataclysm Potential:** He read as null to Frosthold's court mage because his **ancient pre-Silencing bloodline** awakened through the reincarnation process — his real potential runs on **First Concord** grammar, immeasurable compared to the diminished modern magical system (completely dormant at Turn 1).
+  3. **Untested Weapon Instinct:** Never trained seriously with weapons; only begins training when forced by danger and discovers uncanny natural talent.
+  4. **Dormant Pillars & Pendant:** Unnatural constitution (fast healing, multi-day endurance), native dragon-link, and the returning round blue-gemstone pendant's true purpose all start unrevealed.
+  5. **Assassination Contract Twist:** The "bandit raid" pulling him out to the border is tied to frontier seal-cracking/cleanup, and a black-wax **Shadow Veil** contract (binding **Artemis "Nightshade"**) has been placed directly on **Lord Frost** himself.
+- **Opening Hook:** Called out to investigate a bold "bandit raid" on the border edge of his holding touching the **Greyward Reach** — and hit with the off-screen shock that pushes him off his estate for good (*"your lady wife... found dead with a stab wound..."*, a clean blade kill that smells nothing like petty bandits). Rides out at dusk toward the border crossroads and **The Broken Ward**, unknowingly stepping straight into an active assassination contract and the opening cast web.

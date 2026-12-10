@@ -7,6 +7,16 @@ import { ModelAvailability } from './ModelAvailability.mjs';
 export class ModelCatalog {
   static Settings = Object.freeze({
     AbortMessage: 'Model catalog request aborted.',
+    NonChatVariantTags: Object.freeze(['batch']),
+    NonChatCheckedAtFallback: 'not a chat model',
+    Slash: '/',
+    Colon: ':',
+    DoubleDot: '..',
+    NotFoundIndex: -1,
+    FirstVariantIndex: 1,
+    NextCharOffset: 1,
+    Zero: 0,
+    StringType: 'string',
   });
 
   static #DefaultSlots = Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']);
@@ -211,7 +221,12 @@ export class ModelCatalog {
             if (!ModelCatalog.#isPlainObject(entry)) {
               continue;
             }
-            if (typeof entry.id !== 'string' || entry.id.length === 0 || cachedById.has(entry.id)) {
+            if (
+              typeof entry.id !== ModelCatalog.Settings.StringType ||
+              entry.id.length === ModelCatalog.Settings.Zero ||
+              !ModelCatalog.isValidModelId(entry.id) ||
+              cachedById.has(entry.id)
+            ) {
               continue;
             }
             if (!Number.isInteger(entry.providerCount) || entry.providerCount <= 0) {
@@ -264,8 +279,34 @@ export class ModelCatalog {
    * @param {unknown} modelId
    * @returns {boolean}
    */
+  static isNonChatVariant(modelId) {
+    const settings = ModelCatalog.Settings;
+    if (typeof modelId !== settings.StringType) {
+      return false;
+    }
+    const slashIndex = modelId.indexOf(settings.Slash);
+    if (slashIndex === settings.NotFoundIndex) {
+      return false;
+    }
+    const slugParts = modelId
+      .slice(slashIndex + settings.NextCharOffset)
+      .toLowerCase()
+      .split(settings.Colon);
+    const variantTags = slugParts.slice(settings.FirstVariantIndex);
+    return variantTags.some((tag) => settings.NonChatVariantTags.includes(tag));
+  }
+
+  /**
+   * @param {unknown} modelId
+   * @returns {boolean}
+   */
   static isValidModelId(modelId) {
-    return typeof modelId === 'string' && ModelCatalog.#ModelIdPattern.test(modelId) && !modelId.includes('..');
+    return (
+      typeof modelId === ModelCatalog.Settings.StringType &&
+      ModelCatalog.#ModelIdPattern.test(modelId) &&
+      !modelId.includes(ModelCatalog.Settings.DoubleDot) &&
+      !ModelCatalog.isNonChatVariant(modelId)
+    );
   }
 
   /**
@@ -504,6 +545,9 @@ export class ModelCatalog {
    * @returns {string | null}
    */
   modelStatus(modelId) {
+    if (ModelCatalog.isNonChatVariant(modelId)) {
+      return ModelAvailability.Unserved;
+    }
     const verdict = this.#verdicts.get(modelId);
     if (verdict !== undefined) {
       return verdict.outcome;
@@ -525,6 +569,9 @@ export class ModelCatalog {
    * @returns {string | null}
    */
   modelCheckedAt(modelId) {
+    if (ModelCatalog.isNonChatVariant(modelId)) {
+      return this.#cachedAtIso ?? ModelCatalog.Settings.NonChatCheckedAtFallback;
+    }
     const verdict = this.#verdicts.get(modelId);
     if (verdict !== undefined) {
       return verdict.checkedAt;

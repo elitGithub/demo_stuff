@@ -52,7 +52,7 @@ export class WorldsApp {
   static #BrainCount = Object.freeze({ Pending: 'pending', NeedsReview: 'needsReview', Step: 1 });
   static #GlossaryPageSize = 25;
   static #EncountersPageSize = 25;
-  static #TurnMode = Object.freeze({ Normal: 'normal' });
+  static #TurnMode = Object.freeze({ Normal: 'normal', Encounter: 'encounter' });
   static #SpeakerType = Object.freeze({
     Narrator: 'narrator',
     Player: 'player',
@@ -95,6 +95,16 @@ export class WorldsApp {
   });
   static #EmptyText = '';
   static #Zero = 0;
+  static #One = 1;
+  static #Two = 2;
+  static #DeleteTurnModal = Object.freeze({
+    StandaloneTitle: 'Delete last encounter turn?',
+    StandaloneMessage: 'Remove the most recent encounter reply, and restore the scene state before that turn?',
+    PairTitle: 'Delete last turn pair?',
+    PairMessage: 'Remove the most recent user message and reply, and restore the scene state before that turn?',
+    ConfirmLabel: 'Delete Turn',
+    BusyLabel: 'Deleting...',
+  });
   static #CampaignPinning = Object.freeze({
     StorageKey: 'worlds_active_campaign_id_v1',
     QueryParam: 'campaign',
@@ -378,6 +388,14 @@ export class WorldsApp {
         }
       },
       onRegenerate: async () => {
+        if (this.#chatView.isLastTurnStandaloneEncounter()) {
+          await this.#executeSseTurn({
+            regenerating: true,
+            mode: WorldsApp.#TurnMode.Encounter,
+            oocNudge: this.#chatView.getLastStandaloneEncounterOocNudge(),
+          });
+          return;
+        }
         await this.#executeSseTurn({ regenerating: true });
       },
       /**
@@ -407,11 +425,16 @@ export class WorldsApp {
         if (campaignId === null) {
           return;
         }
+        const isStandaloneEncounter = this.#chatView.isLastTurnStandaloneEncounter();
         this.#confirmModal.open({
-          title: 'Delete last turn pair?',
-          message: 'Remove the most recent user message and reply, and restore the scene state before that turn?',
-          confirmLabel: 'Delete Turn',
-          busyLabel: 'Deleting...',
+          title: isStandaloneEncounter
+            ? WorldsApp.#DeleteTurnModal.StandaloneTitle
+            : WorldsApp.#DeleteTurnModal.PairTitle,
+          message: isStandaloneEncounter
+            ? WorldsApp.#DeleteTurnModal.StandaloneMessage
+            : WorldsApp.#DeleteTurnModal.PairMessage,
+          confirmLabel: WorldsApp.#DeleteTurnModal.ConfirmLabel,
+          busyLabel: WorldsApp.#DeleteTurnModal.BusyLabel,
           /**
            * @returns {Promise<void>}
            * @throws {Error}
@@ -421,7 +444,9 @@ export class WorldsApp {
             try {
               const result = await this.#api.deleteLastTurnPair(campaignId);
               this.#applyTurnState(result.restoredSceneState, result.restoredEncounterNpcs);
-              this.#chatView.removeLastTurnPair();
+              this.#chatView.removeLastTurns(
+                result.deletedUserTurnId === null ? WorldsApp.#One : WorldsApp.#Two,
+              );
               if (!this.#isSoloCampaign()) {
                 try {
                   await Promise.all([
@@ -492,9 +517,7 @@ export class WorldsApp {
             } else if (tabId === WorldsApp.#GlossaryTabId) {
               await this.#loadGlossary(campaignId, { query: this.#inspectorDrawer.getGlossaryQuery() });
             } else if (tabId === WorldsApp.#EncountersTabId) {
-              if (this.#isSoloCampaign()) {
-                await this.#loadEncounterNpcs(campaignId);
-              }
+              await this.#loadEncounterNpcs(campaignId);
             } else if (tabId === 'cast' || tabId === 'scene') {
               await this.#refreshCast({ includeArchived: this.#castIncludeArchived });
             } else if (tabId === 'settings') {
@@ -545,41 +568,6 @@ export class WorldsApp {
               ...currentState,
               presentIds,
               remoteIds,
-            },
-          });
-          this.#applyUpdatedCampaign(updated, { resetDraft: false });
-        },
-        onAddWalkOn: async (walkOnName) => {
-          const campaign = this.#getActiveCampaign();
-          if (campaign === null) {
-            return;
-          }
-          const currentWalkOns = Array.isArray(campaign.sceneState.activeWalkOns)
-            ? campaign.sceneState.activeWalkOns
-            : [];
-          if (currentWalkOns.includes(walkOnName)) {
-            throw new Error(`Walk-on "${walkOnName}" is already active.`);
-          }
-          const updated = await this.#api.updateCampaign(campaign.id, {
-            sceneState: {
-              ...campaign.sceneState,
-              activeWalkOns: [...currentWalkOns, walkOnName],
-            },
-          });
-          this.#applyUpdatedCampaign(updated, { resetDraft: false });
-        },
-        onRemoveWalkOn: async (walkOnName) => {
-          const campaign = this.#getActiveCampaign();
-          if (campaign === null) {
-            return;
-          }
-          const currentWalkOns = Array.isArray(campaign.sceneState.activeWalkOns)
-            ? campaign.sceneState.activeWalkOns
-            : [];
-          const updated = await this.#api.updateCampaign(campaign.id, {
-            sceneState: {
-              ...campaign.sceneState,
-              activeWalkOns: currentWalkOns.filter((entry) => entry !== walkOnName),
             },
           });
           this.#applyUpdatedCampaign(updated, { resetDraft: false });
@@ -1149,7 +1137,7 @@ export class WorldsApp {
          */
         onLoadMoreEncounterNpcs: async ({ active, after }) => {
           const campaignId = this.#activeCampaignId;
-          if (campaignId === null || !this.#isSoloCampaign()) {
+          if (campaignId === null) {
             return;
           }
           const encSeq = this.#encountersLoadSeq;
@@ -1512,6 +1500,7 @@ export class WorldsApp {
         await this.#loadEncounterNpcs(campaignId, { loadSeq });
       } else {
         await Promise.all([
+          this.#loadEncounterNpcs(campaignId, { loadSeq }),
           this.#refreshFindings(campaignId, { loadSeq }),
           this.#refreshMemory(campaignId, { loadSeq }),
           this.#refreshRulings(campaignId, { loadSeq }),
@@ -2327,10 +2316,6 @@ export class WorldsApp {
    * @returns {Promise<void>}
    */
   async #loadEncounterNpcs(campaignId, { loadSeq = null } = {}) {
-    const campaign = this.#campaigns.find((entry) => entry.id === campaignId) ?? null;
-    if (!this.#isSoloCampaign(campaign)) {
-      return;
-    }
     this.#encountersLoadSeq += 1;
     const encSeq = this.#encountersLoadSeq;
     /**
@@ -2370,6 +2355,7 @@ export class WorldsApp {
         nextActiveCursor = extraPage.nextCursor ?? null;
       }
       this.#activeEncounterNpcs = allActiveNpcs;
+      this.#inspectorDrawer.setLiveActiveEncounterNpcs(allActiveNpcs);
       this.#syncComposerSuggestions();
     } catch (loadError) {
       if (!isStaleEncounterLoad()) {
@@ -2493,27 +2479,25 @@ export class WorldsApp {
       });
     }
 
-    if (this.#isSoloCampaign()) {
-      for (const npc of this.#activeEncounterNpcs) {
-        if (npc === null || typeof npc !== 'object' || npc.active !== true) {
-          continue;
-        }
-        const npcName = typeof npc.name === 'string' ? npc.name.trim() : WorldsApp.#EmptyText;
-        const npcHandle = typeof npc.handle === 'string' ? npc.handle.trim() : WorldsApp.#EmptyText;
-        const npcLabel = npcName.length > WorldsApp.#Zero ? npcName : npcHandle;
-        if (npcLabel.length === WorldsApp.#Zero) {
-          continue;
-        }
-        const foldedNpc = npcLabel.toLowerCase();
-        if (seenNames.has(foldedNpc)) {
-          continue;
-        }
-        seenNames.add(foldedNpc);
-        entries.push({
-          label: `${WorldsApp.#Suggestion.AtPrefix}${npcLabel}`,
-          prefix: `${WorldsApp.#Suggestion.AtPrefix}${npcLabel}${WorldsApp.#Suggestion.ColonSpace}`,
-        });
+    for (const npc of this.#activeEncounterNpcs) {
+      if (npc === null || typeof npc !== 'object' || npc.active !== true) {
+        continue;
       }
+      const npcName = typeof npc.name === 'string' ? npc.name.trim() : WorldsApp.#EmptyText;
+      const npcHandle = typeof npc.handle === 'string' ? npc.handle.trim() : WorldsApp.#EmptyText;
+      const npcLabel = npcName.length > WorldsApp.#Zero ? npcName : npcHandle;
+      if (npcLabel.length === WorldsApp.#Zero) {
+        continue;
+      }
+      const foldedNpc = npcLabel.toLowerCase();
+      if (seenNames.has(foldedNpc)) {
+        continue;
+      }
+      seenNames.add(foldedNpc);
+      entries.push({
+        label: `${WorldsApp.#Suggestion.AtPrefix}${npcLabel}`,
+        prefix: `${WorldsApp.#Suggestion.AtPrefix}${npcLabel}${WorldsApp.#Suggestion.ColonSpace}`,
+      });
     }
 
     this.#composerBar.setCastSuggestions(entries);
@@ -2597,9 +2581,9 @@ export class WorldsApp {
           case WorldsApp.#SseEvent.Committed: {
             turnCommitted = true;
             this.#applyTurnState(data?.sceneState, data?.encounterNpcs);
-            if (data?.userTurn && data?.assistantTurn) {
+            if (data?.assistantTurn) {
               this.#chatView.commitStream({
-                userTurn: data.userTurn,
+                userTurn: data.userTurn ?? null,
                 assistantTurn: data.assistantTurn,
               });
             }

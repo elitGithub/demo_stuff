@@ -21,7 +21,7 @@ const tempDirs = [];
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
-  ExpectedSchemaLatest: 8,
+  ExpectedSchemaLatest: 9,
   TempPrefix: 'worlds-solo-store-test-',
   V1DbName: 'v1-legacy.sqlite',
   Timestamp: '2026-11-30T10:00:00.000Z',
@@ -256,7 +256,7 @@ function readUserVersion(dbPath) {
 /**
  * @param {number} sceneNumber
  * @param {string} location
- * @param {Array<string>} presentIds
+ * @param {Array<string>} [presentIds]
  * @returns {object}
  */
 function makeSceneState(sceneNumber, location, presentIds = []) {

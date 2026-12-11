@@ -20,7 +20,10 @@ import { TurnEngine } from './engine/TurnEngine.mjs';
 import { AbortError } from './store/AbortError.mjs';
 import { CampaignModelSettings } from './store/CampaignModelSettings.mjs';
 import { SqliteStore } from './store/SqliteStore.mjs';
+import { AutoSyncScheduler } from './sync/AutoSyncScheduler.mjs';
 import { R2Transport } from './sync/R2Transport.mjs';
+import { SyncPushReason } from './sync/SyncPushReason.mjs';
+import { SyncStatus } from './sync/SyncStatus.mjs';
 import { WorldSync } from './sync/WorldSync.mjs';
 
 export class WorldsServer {
@@ -37,14 +40,18 @@ export class WorldsServer {
     }),
     SyncMode: Object.freeze({
       R2: 'r2',
+      Configured: 'configured',
       LocalOnly: 'local_only',
     }),
     SyncStatus: Object.freeze({
-      Ready: 'ready',
-      Offline: 'offline',
-      Conflict: 'conflict',
+      Ready: SyncStatus.Ready,
+      Offline: SyncStatus.Offline,
+      Conflict: SyncStatus.Conflict,
+      LocalOnly: SyncStatus.LocalOnly,
       Ok: 'ok',
     }),
+    DefaultShutdownTimeoutMs: 60_000,
+    Zero: 0,
     BootPhase: Object.freeze({
       Config: 'config',
       Startup: 'startup',
@@ -76,6 +83,9 @@ export class WorldsServer {
     }),
     Messages: Object.freeze({
       InvalidServerLog: 'serverLog must be null or provide info(), warn(), and error().',
+      InvalidAutoSyncOptions: 'autoSyncOptions must be null or a plain object.',
+      InvalidTimeoutMs: 'timeoutMs must be a positive integer.',
+      ShutdownTimeout: 'Shutdown cloud sync timed out.',
     }),
   });
   static #LoggedErrors = new WeakSet();
@@ -84,6 +94,7 @@ export class WorldsServer {
   #store;
   #ownsStore;
   #syncService;
+  #autoSync;
   #router;
   #modelCatalog;
   #httpServer;
@@ -96,13 +107,14 @@ export class WorldsServer {
   #stopPromise = null;
 
   /**
-   * @param {{config: object, store: object, ownsStore: boolean, syncService: object | null, router: Router, modelCatalog: ModelCatalog, httpServer: import('node:http').Server, activeControllers: Set<AbortController>, csrfToken: string, serverLog?: object | null, turnEngine?: object | null}} options
+   * @param {{config: object, store: object, ownsStore: boolean, syncService: object | null, autoSync?: AutoSyncScheduler | null, router: Router, modelCatalog: ModelCatalog, httpServer: import('node:http').Server, activeControllers: Set<AbortController>, csrfToken: string, serverLog?: object | null, turnEngine?: object | null}} options
    */
   constructor({
     config,
     store,
     ownsStore,
     syncService,
+    autoSync = null,
     router,
     modelCatalog,
     httpServer,
@@ -115,6 +127,7 @@ export class WorldsServer {
     this.#store = store;
     this.#ownsStore = ownsStore;
     this.#syncService = syncService;
+    this.#autoSync = autoSync;
     this.#router = router;
     this.#modelCatalog = modelCatalog;
     this.#httpServer = httpServer;
@@ -125,7 +138,7 @@ export class WorldsServer {
   }
 
   /**
-   * @param {{config?: object | null, store?: object | null, client?: object | null, syncService?: object | null, publicDir?: string, csrfToken?: string, rateLimiter?: RateLimiter, modelCatalog?: ModelCatalog, serverLog?: object | null}} [options]
+   * @param {{config?: object | null, store?: object | null, client?: object | null, syncService?: object | null, autoSyncOptions?: object | null, publicDir?: string, csrfToken?: string, rateLimiter?: RateLimiter, modelCatalog?: ModelCatalog, serverLog?: object | null}} [options]
    * @returns {Promise<WorldsServer>}
    * @throws {Error}
    */
@@ -139,6 +152,7 @@ export class WorldsServer {
       store = null,
       client = null,
       syncService = null,
+      autoSyncOptions = null,
       publicDir = path.resolve(import.meta.dirname, '..', 'public'),
       csrfToken = Security.generateCsrfToken(),
       rateLimiter = new RateLimiter(),
@@ -158,6 +172,12 @@ export class WorldsServer {
       ) {
         throw new TypeError('syncService must be null or provide pullOnStartup() and pushSnapshot().');
       }
+    }
+    if (
+      autoSyncOptions !== null &&
+      (typeof autoSyncOptions !== WorldsServer.Settings.TypeNames.Object || Array.isArray(autoSyncOptions))
+    ) {
+      throw new TypeError(WorldsServer.Settings.Messages.InvalidAutoSyncOptions);
     }
     if (typeof publicDir !== 'string' || publicDir.trim().length === 0) {
       throw new RangeError('publicDir must be a non-empty string.');
@@ -191,8 +211,12 @@ export class WorldsServer {
     });
 
     let syncStatus = {
-      mode: resolvedConfig.r2 ? 'configured' : 'local_only',
-      status: resolvedConfig.r2 ? 'ready' : 'local_only',
+      mode: resolvedConfig.r2
+        ? WorldsServer.Settings.SyncMode.Configured
+        : WorldsServer.Settings.SyncMode.LocalOnly,
+      status: resolvedConfig.r2
+        ? WorldsServer.Settings.SyncStatus.Ready
+        : WorldsServer.Settings.SyncStatus.LocalOnly,
     };
 
     if (syncService !== null && ownsStore) {
@@ -229,9 +253,12 @@ export class WorldsServer {
         warning: syncStatus.warning ?? null,
       });
     } else if (syncService !== null) {
-      syncStatus = typeof syncService.getStatus === 'function'
+      syncStatus = typeof syncService.getStatus === WorldsServer.Settings.TypeNames.Function
         ? syncService.getStatus()
-        : { mode: 'r2', status: 'ready' };
+        : {
+            mode: WorldsServer.Settings.SyncMode.R2,
+            status: WorldsServer.Settings.SyncStatus.Ready,
+          };
     }
 
     const activeStore = ownsStore ? new SqliteStore(resolvedConfig.dbPath) : store;
@@ -311,9 +338,34 @@ export class WorldsServer {
       });
 
       const activeControllers = new Set();
+      let autoSync = null;
+      if (
+        syncService !== null &&
+        typeof syncService.hasUnsavedChanges === WorldsServer.Settings.TypeNames.Function
+      ) {
+        autoSync = new AutoSyncScheduler({
+          syncService,
+          store: activeStore,
+          syncStatePath: resolvedConfig.syncStatePath,
+          serverLog,
+          ...(autoSyncOptions ?? {}),
+        });
+        activeStore.setOnChange?.(() => autoSync.notifyDirty());
+      }
+
+      /**
+       * @returns {object}
+       */
       const getSyncStatus = () => {
-        if (syncService !== null && typeof syncService.getStatus === 'function') {
-          return syncService.getStatus();
+        if (autoSync !== null) {
+          return autoSync.getStatus();
+        }
+        if (syncService !== null && typeof syncService.getStatus === WorldsServer.Settings.TypeNames.Function) {
+          return syncService.getStatus({
+            localChangeSeq: typeof activeStore.getLocalChangeSeq === WorldsServer.Settings.TypeNames.Function
+              ? activeStore.getLocalChangeSeq()
+              : null,
+          });
         }
         return syncStatus;
       };
@@ -328,6 +380,7 @@ export class WorldsServer {
         turnEngine,
         campaignGeneratorService,
         syncService,
+        autoSync,
         publicDir,
         csrfToken,
         port: resolvedConfig.port,
@@ -348,6 +401,7 @@ export class WorldsServer {
         store: activeStore,
         ownsStore,
         syncService,
+        autoSync,
         router,
         modelCatalog: activeModelCatalog,
         httpServer,
@@ -357,6 +411,7 @@ export class WorldsServer {
         turnEngine,
       });
     } catch (initError) {
+      activeStore.setOnChange?.(null);
       if (ownsStore) {
         activeStore.close();
       }
@@ -372,8 +427,9 @@ export class WorldsServer {
   static seedDefaultModelsIfEmpty(store, modelCatalog) {
     const currentSettings = store.getSettings();
     const models = currentSettings.models ?? {};
-    const allBlank = ['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound'].every((slotKey) => {
-      return typeof models[slotKey] !== 'string' || models[slotKey].trim().length === 0;
+    const slotSettings = CampaignModelSettings.Settings;
+    const allBlank = slotSettings.Slots.every((slotKey) => {
+      return typeof models[slotKey] !== slotSettings.TypeNames.String || models[slotKey].trim().length === slotSettings.Zero;
     });
     if (!allBlank) {
       return false;
@@ -674,6 +730,7 @@ export class WorldsServer {
     }
     this.#boundPort = address.port;
     this.#router.setPort(this.#boundPort);
+    this.#autoSync?.start();
     const listenUrl = `${WorldsServer.Settings.HttpPrefix}${WorldsServer.Settings.LoopbackHost}${WorldsServer.Settings.Colon}${this.#boundPort}`;
     this.#serverLog?.info(WorldsServer.Settings.LogScope.ServerListen, {
       url: listenUrl,
@@ -702,11 +759,12 @@ export class WorldsServer {
   /**
    * @param {{timeoutMs?: number}} [options]
    * @returns {Promise<void>}
-   * @throws {Error}
+   * @throws {RangeError | Error}
    */
-  stop({ timeoutMs = 30_000 } = {}) {
-    if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
-      return Promise.reject(new RangeError('timeoutMs must be a positive integer.'));
+  stop(options = {}) {
+    const { timeoutMs = WorldsServer.Settings.DefaultShutdownTimeoutMs } = options ?? {};
+    if (!Number.isInteger(timeoutMs) || timeoutMs <= WorldsServer.Settings.Zero) {
+      return Promise.reject(new RangeError(WorldsServer.Settings.Messages.InvalidTimeoutMs));
     }
     if (this.#stopPromise !== null) {
       return this.#stopPromise;
@@ -714,6 +772,7 @@ export class WorldsServer {
 
     this.#stopPromise = (async () => {
       try {
+        this.#store.setOnChange?.(null);
         for (const controller of this.#activeControllers) {
           if (!controller.signal.aborted) {
             controller.abort(new Error('WorldsServer shutting down.'));
@@ -744,10 +803,17 @@ export class WorldsServer {
           await this.#turnEngine.abortAllBookkeeping();
         }
 
-        if (this.#syncService !== null) {
+        if (this.#autoSync !== null) {
+          try {
+            await this.#autoSync.stopAndFlush({ timeoutMs });
+          } catch (pushError) {
+            WorldsServer.#markLoggedError(pushError);
+            throw pushError;
+          }
+        } else if (this.#syncService !== null) {
           const syncController = new AbortController();
           const timeoutHandle = setTimeout(() => {
-            syncController.abort(new Error('Shutdown cloud sync timed out.'));
+            syncController.abort(new Error(WorldsServer.Settings.Messages.ShutdownTimeout));
           }, timeoutMs);
           let pushResult;
           try {
@@ -755,6 +821,7 @@ export class WorldsServer {
               store: this.#store,
               syncStatePath: this.#config.syncStatePath,
               signal: syncController.signal,
+              reason: SyncPushReason.Shutdown,
             });
           } catch (pushError) {
             this.#serverLog?.error(

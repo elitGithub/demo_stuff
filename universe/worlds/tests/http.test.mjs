@@ -59,6 +59,9 @@ import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { R2Transport } from '../src/sync/R2Transport.mjs';
+import { SyncStatus } from '../src/sync/SyncStatus.mjs';
+import { WorldSync } from '../src/sync/WorldSync.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 import { NarratorMessageShape } from './support/NarratorMessageShape.mjs';
 
@@ -10052,6 +10055,27 @@ describe('Per-slot sampling HTTP settings API', () => {
         presencePenalty: null,
         reasoning: ReasoningEffort.Minimal,
       }),
+      pedant: Object.freeze({
+        temperature: 0.2,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      muse: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      bookPass: Object.freeze({
+        temperature: 0.2,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Low,
+      }),
       brainRound: Object.freeze({
         temperature: 0.3,
         minP: null,
@@ -13811,5 +13835,814 @@ describe(Stage5HttpSuite.SuiteName, () => {
     assert.equal(deleted.restoredHooks[suite.Zero].code, suite.CodeH1);
     assert.equal(deleted.restoredHooks[suite.Zero].status, HookStatus.Unused);
     assert.equal(store.listCampaignHooks(created.campaign.id)[suite.Zero].status, HookStatus.Unused);
+  });
+});
+
+const AutoSyncHttpSuite = Object.freeze({
+  DescribeTitle: 'R2 auto-sync, no-op manual check, shutdown flush, and init cleanup over HTTP',
+  TestAutoPushAndCleanStop: 'auto-pushes HTTP mutations after debounce, skips redundant manual GET-only check, and skips shutdown upload when caught up',
+  TestManualConflict: 'returns HTTP 409 from POST /api/sync/save when another device advances remote control head',
+  TestInitCleanupAndValidation: 'detaches store onChange listener on partial WorldsServer.create init failure and validates autoSyncOptions/Router.autoSync',
+  TempPrefix: 'worlds-autosync-http-',
+  AccountId: 'acc123456',
+  AccessKey: 'AKIAEXAMPLE123',
+  Secret: 'super-secret-r2-key-value',
+  Bucket: 'worlds-http-auto-sync',
+  ControlKey: '_worlds/v1/control.json',
+  SnapshotsPrefix: '_worlds/v1/snapshots/',
+  MethodGet: 'GET',
+  MethodPut: 'PUT',
+  MethodPost: 'POST',
+  MethodDelete: 'DELETE',
+  ListTypeParam: 'list-type',
+  ListTypeValue: '2',
+  PrefixParam: 'prefix',
+  DelimiterParam: 'delimiter',
+  Slash: '/',
+  EmptyText: '',
+  Utf8: 'utf8',
+  JsonContentType: 'application/json',
+  XmlContentType: 'application/xml',
+  OctetContentType: 'application/octet-stream',
+  IfMatchHeader: 'if-match',
+  IfNoneMatchHeader: 'if-none-match',
+  IfNoneMatchAny: '*',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  EtagHeader: 'etag',
+  DateHeader: 'date',
+  LastModifiedHeader: 'last-modified',
+  ContentLengthHeader: 'content-length',
+  EtagPrefix: '"etag-',
+  EtagSuffix: '"',
+  XmlHeader: '<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>',
+  XmlFooter: '</ListBucketResult>',
+  XmlNameOpen: '<Name>',
+  XmlNameClose: '</Name>',
+  XmlPrefixOpen: '<Prefix>',
+  XmlPrefixClose: '</Prefix>',
+  XmlTruncatedFalse: '<IsTruncated>false</IsTruncated>',
+  XmlCommonPrefixOpen: '<CommonPrefixes><Prefix>',
+  XmlCommonPrefixClose: '</Prefix></CommonPrefixes>',
+  XmlContentsOpen: '<Contents><Key>',
+  XmlContentsKeyClose: '</Key><LastModified>',
+  XmlContentsLastModClose: '</LastModified><Size>',
+  XmlContentsSizeClose: '</Size><ETag>',
+  XmlContentsClose: '</ETag></Contents>',
+  Paths: Object.freeze({
+    Health: '/api/health',
+    Campaigns: '/api/campaigns',
+    SyncSave: '/api/sync/save',
+  }),
+  CampaignTitle: 'Auto-Sync Campaign',
+  CampaignPremise: 'Testing debounced background cloud push.',
+  SecondCampaignTitle: 'Post-Cleanup Campaign',
+  SecondCampaignPremise: 'Verifies detached listener does not fire.',
+  LogFileName: 'worlds.log',
+  LocalDirName: 'local',
+  DbFileName: 'worlds.sqlite',
+  SecretsFileName: 'secrets.json',
+  SyncStateFileName: 'sync-state.json',
+  ConflictsDirName: 'conflicts',
+  ModelCacheFileName: 'models.json',
+  ReplyLogDirName: 'reply-logs',
+  PortZero: 0,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  DebounceMs: 40,
+  MaxWaitMs: 120,
+  RetryDelaysMs: Object.freeze([40, 80]),
+  WaitTimeoutMs: 5000,
+  PollIntervalMs: 15,
+  Status: Object.freeze({
+    Ok: 200,
+    Created: 201,
+    NoContent: 204,
+    NotFound: 404,
+    MethodNotAllowed: 405,
+    Conflict: 409,
+    PreconditionFailed: 412,
+  }),
+  TypeNames: Object.freeze({
+    String: 'string',
+    Function: 'function',
+  }),
+  RemoteAdvanceHead: '99999999-9999-4999-8999-999999999999',
+  RemoteAdvanceChange: '88888888-8888-4888-8888-888888888888',
+  RemoteAdvanceEtag: '"etag-remote-device-99"',
+  ScopeSyncAuto: '[sync.auto]',
+  ScopeSyncShutdown: '[sync.shutdown]',
+  ScopeServerStop: '[server.stop]',
+  StatusUnchangedPrefix: 'status=unchanged',
+  InvalidAutoSyncOptions: 'bad-options',
+  EmptyObject: Object.freeze({}),
+  AutoSyncOptionsTypeError: /autoSyncOptions must be null or a plain object/,
+  RouterAutoSyncTypeError: /autoSync must be null or provide runManualPush/,
+  RateLimiterTypeError: /rateLimiter must provide consume/,
+  WaitTimeoutMessage: 'Timed out waiting for condition in AutoSyncHttpSuite.',
+});
+
+/**
+ * @returns {{bucket: Map<string, {body: Buffer, etag: string, lastModified: number, contentType: string}>, fetchImpl: Function, calls: Array<{method: string, key: string, query: string, headers: object}>}}
+ */
+function createAutoSyncMockR2() {
+  const suite = AutoSyncHttpSuite;
+  const bucket = new Map();
+  const calls = [];
+  let etagCounter = suite.Zero;
+
+  /**
+   * @param {string} urlString
+   * @param {{method?: string, headers?: object, body?: Buffer | string}} [init]
+   * @returns {Promise<Response>}
+   */
+  const fetchImpl = async (urlString, init = {}) => {
+    const parsedUrl = new URL(urlString);
+    const method = init.method ?? suite.MethodGet;
+    const rawPath = parsedUrl.pathname;
+    const secondSlashIndex = rawPath.indexOf(suite.Slash, suite.One);
+    const keyPath = secondSlashIndex === -suite.One ? suite.EmptyText : rawPath.slice(secondSlashIndex + suite.One);
+    const key = decodeURIComponent(keyPath);
+    const headers = init.headers ?? {};
+    calls.push({ method, key, query: parsedUrl.search, headers });
+
+    const nowMs = Date.now();
+    const nowDateHeader = new Date(nowMs).toUTCString();
+
+    if (
+      method === suite.MethodGet &&
+      key === suite.EmptyText &&
+      parsedUrl.searchParams.get(suite.ListTypeParam) === suite.ListTypeValue
+    ) {
+      const delimiter = parsedUrl.searchParams.get(suite.DelimiterParam);
+      const prefix = parsedUrl.searchParams.get(suite.PrefixParam) ?? suite.EmptyText;
+      if (delimiter === suite.Slash) {
+        const commonFolders = new Set();
+        for (const entryKey of [...bucket.keys()].sort()) {
+          const slashIndex = entryKey.indexOf(suite.Slash);
+          if (slashIndex !== -suite.One) {
+            commonFolders.add(entryKey.slice(suite.Zero, slashIndex + suite.One));
+          }
+        }
+        const prefixesXml = [...commonFolders]
+          .sort()
+          .map((folder) => `${suite.XmlCommonPrefixOpen}${folder}${suite.XmlCommonPrefixClose}`)
+          .join(suite.EmptyText);
+        const xml = [
+          suite.XmlHeader,
+          suite.XmlNameOpen,
+          suite.Bucket,
+          suite.XmlNameClose,
+          suite.XmlTruncatedFalse,
+          prefixesXml,
+          suite.XmlFooter,
+        ].join(suite.EmptyText);
+        return new Response(xml, {
+          status: suite.Status.Ok,
+          headers: {
+            [suite.ContentTypeHeader]: suite.XmlContentType,
+            [suite.DateHeader]: nowDateHeader,
+          },
+        });
+      }
+
+      const matchingKeys = [...bucket.keys()]
+        .filter((entryKey) => entryKey.startsWith(prefix))
+        .sort();
+      const contentsXml = matchingKeys
+        .map((entryKey) => {
+          const objectEntry = bucket.get(entryKey);
+          return [
+            suite.XmlContentsOpen,
+            entryKey,
+            suite.XmlContentsKeyClose,
+            new Date(objectEntry.lastModified).toISOString(),
+            suite.XmlContentsLastModClose,
+            String(objectEntry.body.length),
+            suite.XmlContentsSizeClose,
+            objectEntry.etag,
+            suite.XmlContentsClose,
+          ].join(suite.EmptyText);
+        })
+        .join(suite.EmptyText);
+      const xml = [
+        suite.XmlHeader,
+        suite.XmlNameOpen,
+        suite.Bucket,
+        suite.XmlNameClose,
+        suite.XmlPrefixOpen,
+        prefix,
+        suite.XmlPrefixClose,
+        suite.XmlTruncatedFalse,
+        contentsXml,
+        suite.XmlFooter,
+      ].join(suite.EmptyText);
+      return new Response(xml, {
+        status: suite.Status.Ok,
+        headers: {
+          [suite.ContentTypeHeader]: suite.XmlContentType,
+          [suite.DateHeader]: nowDateHeader,
+        },
+      });
+    }
+
+    if (method === suite.MethodGet) {
+      const existing = bucket.get(key);
+      if (!existing) {
+        return new Response(suite.EmptyText, {
+          status: suite.Status.NotFound,
+          headers: { [suite.DateHeader]: nowDateHeader },
+        });
+      }
+      return new Response(existing.body, {
+        status: suite.Status.Ok,
+        headers: {
+          [suite.EtagHeader]: existing.etag,
+          [suite.LastModifiedHeader]: new Date(existing.lastModified).toUTCString(),
+          [suite.ContentLengthHeader]: String(existing.body.length),
+          [suite.ContentTypeHeader]: existing.contentType,
+          [suite.DateHeader]: nowDateHeader,
+        },
+      });
+    }
+
+    if (method === suite.MethodPut) {
+      const existing = bucket.get(key);
+      const ifMatch = headers[suite.IfMatchHeader];
+      const ifNoneMatch = headers[suite.IfNoneMatchHeader];
+      if (ifNoneMatch === suite.IfNoneMatchAny && existing !== undefined) {
+        return new Response(suite.EmptyText, {
+          status: suite.Status.PreconditionFailed,
+          headers: { [suite.DateHeader]: nowDateHeader },
+        });
+      }
+      if (ifMatch !== undefined && (!existing || existing.etag !== ifMatch)) {
+        return new Response(suite.EmptyText, {
+          status: suite.Status.PreconditionFailed,
+          headers: { [suite.DateHeader]: nowDateHeader },
+        });
+      }
+      const buffer = Buffer.isBuffer(init.body)
+        ? Buffer.from(init.body)
+        : Buffer.from(String(init.body ?? suite.EmptyText), suite.Utf8);
+      etagCounter += suite.One;
+      const newEtag = `${suite.EtagPrefix}${etagCounter}${suite.EtagSuffix}`;
+      bucket.set(key, {
+        body: buffer,
+        etag: newEtag,
+        lastModified: nowMs,
+        contentType: headers[suite.ContentTypeHeader] ?? suite.OctetContentType,
+      });
+      return new Response(suite.EmptyText, {
+        status: suite.Status.Ok,
+        headers: {
+          [suite.EtagHeader]: newEtag,
+          [suite.DateHeader]: nowDateHeader,
+        },
+      });
+    }
+
+    if (method === suite.MethodDelete) {
+      const existed = bucket.delete(key);
+      return new Response(null, {
+        status: existed ? suite.Status.NoContent : suite.Status.NotFound,
+        headers: { [suite.DateHeader]: nowDateHeader },
+      });
+    }
+
+    return new Response(suite.EmptyText, {
+      status: suite.Status.MethodNotAllowed,
+      headers: { [suite.DateHeader]: nowDateHeader },
+    });
+  };
+
+  return { bucket, fetchImpl, calls };
+}
+
+/**
+ * @param {import('node:test').TestContext} testContext
+ * @returns {{config: object, publicDir: string, logPath: string, r2: ReturnType<typeof createAutoSyncMockR2>, syncService: WorldSync, serverLog: ServerLog}}
+ * @throws {Error}
+ */
+function createAutoSyncServerContext(testContext) {
+  const suite = AutoSyncHttpSuite;
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+  const localDir = path.join(tempRoot, suite.LocalDirName);
+  const publicDir = path.join(tempRoot, suite.LocalDirName);
+  fs.mkdirSync(localDir, { recursive: true });
+  testContext.after(() => {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  const logPath = path.join(localDir, suite.LogFileName);
+  const serverLog = new ServerLog({ filePath: logPath, mirrorToConsole: false });
+  const r2Config = {
+    account: suite.AccountId,
+    accessKey: suite.AccessKey,
+    secret: suite.Secret,
+    bucket: suite.Bucket,
+  };
+  const config = {
+    port: suite.PortZero,
+    localDir,
+    dbPath: path.join(localDir, suite.DbFileName),
+    secretsPath: path.join(localDir, suite.SecretsFileName),
+    syncStatePath: path.join(localDir, suite.SyncStateFileName),
+    conflictsDir: path.join(localDir, suite.ConflictsDirName),
+    modelCachePath: path.join(localDir, suite.ModelCacheFileName),
+    replyLogDir: path.join(localDir, suite.ReplyLogDirName),
+    serverLogPath: logPath,
+    logServer: true,
+    logReplies: false,
+    logRequests: false,
+    r2: r2Config,
+    envApiKey: null,
+  };
+  const r2 = createAutoSyncMockR2();
+  const transport = new R2Transport(r2Config, {
+    fetchImpl: r2.fetchImpl,
+  });
+  const syncService = new WorldSync({
+    transport,
+    bucket: suite.Bucket,
+  });
+  return { config, publicDir, logPath, r2, syncService, serverLog };
+}
+
+/**
+ * @param {() => Promise<unknown>} probe
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function waitForAutoSyncCondition(probe) {
+  const suite = AutoSyncHttpSuite;
+  const deadline = Date.now() + suite.WaitTimeoutMs;
+  while (Date.now() < deadline) {
+    if (await probe()) {
+      return;
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, suite.PollIntervalMs);
+    });
+  }
+  throw new Error(suite.WaitTimeoutMessage);
+}
+
+describe(AutoSyncHttpSuite.DescribeTitle, () => {
+  it(AutoSyncHttpSuite.TestAutoPushAndCleanStop, async (testContext) => {
+    const suite = AutoSyncHttpSuite;
+    const context = createAutoSyncServerContext(testContext);
+    const server = await WorldsServer.create({
+      config: context.config,
+      syncService: context.syncService,
+      autoSyncOptions: {
+        debounceMs: suite.DebounceMs,
+        maxWaitMs: suite.MaxWaitMs,
+        retryDelaysMs: suite.RetryDelaysMs,
+      },
+      publicDir: context.publicDir,
+      modelCatalog: createFakeModelCatalog().catalog,
+      serverLog: context.serverLog,
+    });
+    let stopped = false;
+    testContext.after(async () => {
+      if (!stopped) {
+        await server.stop();
+      }
+    });
+    const started = await server.start();
+
+    const initialHealth = await (await fetch(`${started.url}${suite.Paths.Health}`)).json();
+    assert.equal(initialHealth.sync.status, SyncStatus.Initialized);
+    assert.equal(initialHealth.sync.unsavedChanges, false);
+    assert.equal(initialHealth.sync.nextAutoSaveAt, null);
+
+    const csrfHeaders = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonContentType,
+    };
+    const createRes = await fetch(`${started.url}${suite.Paths.Campaigns}`, {
+      method: suite.MethodPost,
+      headers: csrfHeaders,
+      body: JSON.stringify({
+        title: suite.CampaignTitle,
+        premise: suite.CampaignPremise,
+      }),
+    });
+    assert.equal(createRes.status, suite.Status.Created);
+
+    const dirtyHealth = await (await fetch(`${started.url}${suite.Paths.Health}`)).json();
+    assert.equal(dirtyHealth.sync.status, SyncStatus.Unsaved);
+    assert.equal(dirtyHealth.sync.unsavedChanges, true);
+    assert.equal(typeof dirtyHealth.sync.nextAutoSaveAt, suite.TypeNames.String);
+
+    let settledHealth = null;
+    await waitForAutoSyncCondition(async () => {
+      const candidate = await (await fetch(`${started.url}${suite.Paths.Health}`)).json();
+      if (candidate.sync.status === SyncStatus.Saved && candidate.sync.unsavedChanges === false) {
+        settledHealth = candidate;
+        return true;
+      }
+      return false;
+    });
+
+    assert.equal(settledHealth.sync.nextAutoSaveAt, null);
+    assert.equal(typeof settledHealth.sync.lastSavedAt, suite.TypeNames.String);
+    assert.equal(typeof settledHealth.sync.head, suite.TypeNames.String);
+    assert.equal(
+      context.r2.calls.some(
+        (call) => call.method === suite.MethodPut && call.key.startsWith(suite.SnapshotsPrefix),
+      ),
+      true,
+    );
+
+    const callsBeforeManual = context.r2.calls.length;
+    const manualRes = await fetch(`${started.url}${suite.Paths.SyncSave}`, {
+      method: suite.MethodPost,
+      headers: csrfHeaders,
+    });
+    assert.equal(manualRes.status, suite.Status.Ok);
+    const manualJson = await manualRes.json();
+    assert.equal(manualJson.saved, false);
+    assert.equal(manualJson.status, SyncStatus.Unchanged);
+    assert.equal(manualJson.head, settledHealth.sync.head);
+
+    const manualR2Calls = context.r2.calls.slice(callsBeforeManual);
+    assert.equal(manualR2Calls.length, suite.One);
+    assert.equal(manualR2Calls[suite.Zero].method, suite.MethodGet);
+    assert.equal(manualR2Calls[suite.Zero].key, suite.ControlKey);
+
+    const callsBeforeStop = context.r2.calls.length;
+    await server.stop();
+    stopped = true;
+    const stopR2Calls = context.r2.calls.slice(callsBeforeStop);
+    assert.equal(stopR2Calls.length, suite.Zero);
+
+    const logText = fs.readFileSync(context.logPath, suite.Utf8);
+    assert.equal(logText.includes(suite.ScopeSyncAuto), true);
+    assert.equal(logText.includes(suite.ScopeSyncShutdown), true);
+    assert.equal(logText.includes(suite.StatusUnchangedPrefix), true);
+    assert.equal(logText.includes(suite.ScopeServerStop), true);
+  });
+
+  it(AutoSyncHttpSuite.TestManualConflict, async (testContext) => {
+    const suite = AutoSyncHttpSuite;
+    const context = createAutoSyncServerContext(testContext);
+    const server = await WorldsServer.create({
+      config: context.config,
+      syncService: context.syncService,
+      autoSyncOptions: {
+        debounceMs: suite.DebounceMs,
+        maxWaitMs: suite.MaxWaitMs,
+        retryDelaysMs: suite.RetryDelaysMs,
+      },
+      publicDir: context.publicDir,
+      modelCatalog: createFakeModelCatalog().catalog,
+      serverLog: context.serverLog,
+    });
+    testContext.after(async () => {
+      await server.stop();
+    });
+    const started = await server.start();
+
+    const csrfHeaders = {
+      [suite.OriginHeader]: started.url,
+      [suite.CsrfHeader]: started.csrfToken,
+      [suite.ContentTypeHeader]: suite.JsonContentType,
+    };
+    const createRes = await fetch(`${started.url}${suite.Paths.Campaigns}`, {
+      method: suite.MethodPost,
+      headers: csrfHeaders,
+      body: JSON.stringify({
+        title: suite.CampaignTitle,
+        premise: suite.CampaignPremise,
+      }),
+    });
+    assert.equal(createRes.status, suite.Status.Created);
+
+    await waitForAutoSyncCondition(async () => {
+      const candidate = await (await fetch(`${started.url}${suite.Paths.Health}`)).json();
+      return candidate.sync.status === SyncStatus.Saved && candidate.sync.unsavedChanges === false;
+    });
+
+    const existingControl = context.r2.bucket.get(suite.ControlKey);
+    const parsedControl = JSON.parse(existingControl.body.toString(suite.Utf8));
+    const advancedControl = {
+      ...parsedControl,
+      change: suite.RemoteAdvanceChange,
+      head: suite.RemoteAdvanceHead,
+      updatedAt: new Date().toISOString(),
+    };
+    context.r2.bucket.set(suite.ControlKey, {
+      body: Buffer.from(JSON.stringify(advancedControl), suite.Utf8),
+      etag: suite.RemoteAdvanceEtag,
+      lastModified: Date.now(),
+      contentType: suite.JsonContentType,
+    });
+
+    const conflictRes = await fetch(`${started.url}${suite.Paths.SyncSave}`, {
+      method: suite.MethodPost,
+      headers: csrfHeaders,
+    });
+    assert.equal(conflictRes.status, suite.Status.Conflict);
+    const conflictJson = await conflictRes.json();
+    assert.equal(conflictJson.status, SyncStatus.Conflict);
+    assert.equal(conflictJson.saved, false);
+  });
+
+  it(AutoSyncHttpSuite.TestInitCleanupAndValidation, async (testContext) => {
+    const suite = AutoSyncHttpSuite;
+    const context = createAutoSyncServerContext(testContext);
+    const store = new SqliteStore(context.config.dbPath);
+    testContext.after(() => {
+      store.close();
+    });
+
+    await assert.rejects(
+      () => WorldsServer.create({
+        config: context.config,
+        store,
+        syncService: context.syncService,
+        autoSyncOptions: suite.InvalidAutoSyncOptions,
+        publicDir: context.publicDir,
+        modelCatalog: createFakeModelCatalog().catalog,
+      }),
+      suite.AutoSyncOptionsTypeError,
+    );
+
+    const listenerHistory = [];
+    const originalSetOnChange = store.setOnChange.bind(store);
+    store.setOnChange = (listener) => {
+      listenerHistory.push(listener);
+      originalSetOnChange(listener);
+    };
+
+    await assert.rejects(
+      () => WorldsServer.create({
+        config: context.config,
+        store,
+        syncService: context.syncService,
+        rateLimiter: suite.EmptyObject,
+        publicDir: context.publicDir,
+        modelCatalog: createFakeModelCatalog().catalog,
+      }),
+      suite.RateLimiterTypeError,
+    );
+
+    assert.equal(listenerHistory.length, suite.Two);
+    assert.equal(typeof listenerHistory[suite.Zero], suite.TypeNames.Function);
+    assert.equal(listenerHistory[suite.One], null);
+
+    store.createCampaign({
+      title: suite.SecondCampaignTitle,
+      premise: suite.SecondCampaignPremise,
+    });
+
+    assert.throws(
+      () => new Router({
+        config: context.config,
+        store,
+        scribeService: suite.EmptyObject,
+        pedantService: suite.EmptyObject,
+        museService: suite.EmptyObject,
+        brainRoundService: {
+          /**
+           * @returns {void}
+           */
+          plan() {},
+          /**
+           * @returns {void}
+           */
+          run() {},
+          /**
+           * @returns {void}
+           */
+          status() {},
+        },
+        turnEngine: {
+          /**
+           * @returns {boolean}
+           */
+          isInFlight() {
+            return false;
+          },
+        },
+        autoSync: suite.EmptyObject,
+        publicDir: context.publicDir,
+        csrfToken: suite.AccessKey,
+        port: suite.PortZero,
+        modelCatalog: createFakeModelCatalog().catalog,
+        modelAvailability: {
+          /**
+           * @returns {void}
+           */
+          checkSlotChanges() {},
+          /**
+           * @returns {void}
+           */
+          checkOverrideChange() {},
+          /**
+           * @returns {string}
+           */
+          blockingMessage() {
+            return suite.EmptyText;
+          },
+        },
+      }),
+      suite.RouterAutoSyncTypeError,
+    );
+  });
+});
+
+const RP18_TASK1_HTTP_SUITE = Object.freeze({
+  SuiteName: 'RP #18 Task 1: HTTP bookPassInterval and route-scoped model availability for pedant, muse, and bookPass',
+  TestSettingsAndTurnRouting: 'validates bookPassInterval via PUT /api/settings and scopes dead pedant/muse/bookPass turn availability to Ensemble+enabled+non-empty pedant only',
+  ApiKey: 'sk-rp18-task1-http-key',
+  LiveModel: 'vendor/live-turn',
+  DeadPedant: 'vendor/dead-pedant',
+  DeadMuse: 'vendor/dead-muse',
+  DeadBookPass: 'vendor/dead-book-pass',
+  EmptyText: '',
+  SettingsPath: '/api/settings',
+  CampaignsPrefix: '/api/campaigns/',
+  TurnsSuffix: '/turns',
+  RegenerateSuffix: '/turns/regenerate',
+  MethodPut: 'PUT',
+  MethodPost: 'POST',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  StatusConflict: 409,
+  StatusNotFound: 404,
+  EnsembleTitle: 'Ensemble Harbor',
+  SoloTitle: 'Solo Harbor',
+  PlayerSlug: 'rowan',
+  PlayerName: 'Rowan',
+  TurnText: 'Rowan looks across the quay.',
+  StreamType: 'stream',
+  DirectorReply: '<scene location="Harbor" day="1" time_label="Evening" scene_type="public" style="none" changed="no"/><narrator>Lanterns sway over the water.</narrator>',
+  NarratorReply: 'Lanterns sway over the dark harbor water.',
+  BookPassIntervalTwo: 2,
+  InvalidBookPassIntervals: Object.freeze([-1, 51, 1.5, '2']),
+  DeadModels: Object.freeze(['vendor/dead-pedant', 'vendor/dead-muse', 'vendor/dead-book-pass']),
+  ScriptedTurnRuns: 6,
+  Zero: 0,
+  One: 1,
+});
+
+describe(RP18_TASK1_HTTP_SUITE.SuiteName, () => {
+  it(RP18_TASK1_HTTP_SUITE.TestSettingsAndTurnRouting, async () => {
+    const suite = RP18_TASK1_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const deadSet = new Set(suite.DeadModels);
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.LiveModel],
+      configuredIds: [...suite.DeadModels],
+      answerProvider: (modelId) => {
+        if (deadSet.has(modelId)) {
+          return new Response(suite.EmptyText, { status: suite.StatusNotFound });
+        }
+        return undefined;
+      },
+    });
+    await fakeCatalog.catalog.listModels();
+
+    const scriptedHandlers = [];
+    for (let turnRun = suite.Zero; turnRun < suite.ScriptedTurnRuns; turnRun += suite.One) {
+      scriptedHandlers.push(
+        { text: suite.DirectorReply },
+        { type: suite.StreamType, text: suite.NarratorReply },
+      );
+    }
+    const { client } = createScriptedOpenRouterClient(scriptedHandlers, {
+      store,
+      apiKeyProvider: () => suite.ApiKey,
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    try {
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+
+      const initialSettings = await (await fetch(`${started.url}${suite.SettingsPath}`)).json();
+      assert.equal(initialSettings.bookPassInterval, SqliteStore.Settings.BookPassIntervalDefault);
+
+      const updateRes = await fetch(`${started.url}${suite.SettingsPath}`, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({ bookPassInterval: suite.BookPassIntervalTwo }),
+      });
+      assert.equal(updateRes.status, suite.StatusOk);
+      assert.equal((await updateRes.json()).bookPassInterval, suite.BookPassIntervalTwo);
+
+      for (const badInterval of suite.InvalidBookPassIntervals) {
+        const badRes = await fetch(`${started.url}${suite.SettingsPath}`, {
+          method: suite.MethodPut,
+          headers,
+          body: JSON.stringify({ bookPassInterval: badInterval }),
+        });
+        assert.equal(badRes.status, suite.StatusBadRequest);
+      }
+
+      store.updateSettings({
+        pedantEnabled: true,
+        models: {
+          director: suite.LiveModel,
+          composer: suite.LiveModel,
+          main: suite.LiveModel,
+          recurring: suite.LiveModel,
+          scribe: suite.LiveModel,
+          pedant: suite.DeadPedant,
+          muse: suite.DeadMuse,
+          bookPass: suite.DeadBookPass,
+          brainRound: suite.LiveModel,
+        },
+      });
+
+      const ensemble = store.createCampaign({ title: suite.EnsembleTitle, scribeInterval: suite.Zero });
+      const ensemblePlayer = store.createCharacter(ensemble.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      store.updateCampaign(ensemble.id, { playerCharacterId: ensemblePlayer.id });
+
+      const solo = store.createCampaign({ title: suite.SoloTitle, campaignType: CampaignType.Solo });
+      const soloPlayer = store.createCharacter(solo.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      store.updateCampaign(solo.id, { playerCharacterId: soloPlayer.id });
+
+      const ensembleBlockedTurn = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.TurnsSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({ text: suite.TurnText }) },
+      );
+      assert.equal(ensembleBlockedTurn.status, suite.StatusConflict);
+      assert.equal((await ensembleBlockedTurn.json()).error.includes(suite.DeadPedant), true);
+
+      const soloAllowedTurn = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.TurnsSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({ text: suite.TurnText }) },
+      );
+      assert.equal(soloAllowedTurn.status, suite.StatusOk);
+      await soloAllowedTurn.text();
+
+      const soloAllowedRegen = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.RegenerateSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(soloAllowedRegen.status, suite.StatusOk);
+      await soloAllowedRegen.text();
+
+      store.updateSettings({ pedantEnabled: false });
+      const ensemblePedantOffTurn = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.TurnsSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({ text: suite.TurnText }) },
+      );
+      assert.equal(ensemblePedantOffTurn.status, suite.StatusOk);
+      await ensemblePedantOffTurn.text();
+
+      store.updateSettings({ pedantEnabled: true });
+      const ensembleBlockedRegen = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.RegenerateSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(ensembleBlockedRegen.status, suite.StatusConflict);
+      assert.equal((await ensembleBlockedRegen.json()).error.includes(suite.DeadPedant), true);
+
+      store.updateCampaign(ensemble.id, { models: { pedant: suite.EmptyText } });
+      const ensembleBlankPedantRegen = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.RegenerateSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(ensembleBlankPedantRegen.status, suite.StatusOk);
+      await ensembleBlankPedantRegen.text();
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
   });
 });

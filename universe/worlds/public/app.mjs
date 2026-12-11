@@ -11,6 +11,92 @@ import { InspectorDrawer } from './components/InspectorDrawer.mjs';
 export class WorldsApp {
   static BrainRefreshDebounceMs = 500;
   static BookkeepingPollIntervalMs = 1500;
+  static SyncUi = Object.freeze({
+    HealthPollIntervalMs: 10_000,
+    VisibilityChangeEvent: 'visibilitychange',
+    ConflictStatusCode: 409,
+    BannerKeySeparator: ':',
+    DefaultSavedMessage: 'Saved snapshot to cloud.',
+    DefaultStatusUpdatedMessage: 'Cloud sync status updated.',
+    Modes: Object.freeze({
+      R2: 'r2',
+      LocalOnly: 'local_only',
+      Configured: 'configured',
+    }),
+    Statuses: Object.freeze({
+      LocalOnly: 'local_only',
+      ForeignBucket: 'foreign_bucket',
+      Conflict: 'conflict',
+      Error: 'error',
+      ConflictBackedUp: 'conflict_backed_up',
+      Offline: 'offline',
+      Saving: 'saving',
+      Unsaved: 'unsaved',
+      Synced: 'synced',
+      Saved: 'saved',
+      InSync: 'in_sync',
+      Unchanged: 'unchanged',
+      Pulled: 'pulled',
+      Initialized: 'initialized',
+      Recovered: 'recovered',
+      Ready: 'ready',
+    }),
+    SyncedStatuses: Object.freeze([
+      'synced',
+      'saved',
+      'in_sync',
+      'unchanged',
+      'pulled',
+      'initialized',
+      'recovered',
+      'ready',
+    ]),
+    BannerStatuses: Object.freeze(['conflict', 'conflict_backed_up', 'error']),
+    Labels: Object.freeze({
+      LocalOnly: 'Local only',
+      ForeignBucket: 'Bucket guard error',
+      Conflict: 'Cloud conflict',
+      Error: 'Sync error',
+      ConflictBackedUp: 'Conflict backed up',
+      Offline: 'Cloud offline',
+      Saving: 'Saving...',
+      Unsaved: 'Unsaved changes',
+      Synced: 'Cloud synced',
+      SaveToCloud: 'Save to Cloud',
+    }),
+    Classes: Object.freeze({
+      Pill: 'status-pill',
+      PillSuccess: 'status-pill is-success',
+      PillWarning: 'status-pill is-warning',
+      PillDanger: 'status-pill is-danger',
+      SaveButton: 'btn btn-secondary btn-compact',
+      SaveButtonLoading: 'btn btn-secondary btn-compact is-loading',
+    }),
+    BannerLevels: Object.freeze({
+      Info: 'info',
+      Success: 'success',
+      Warning: 'warning',
+      Danger: 'danger',
+    }),
+    Tooltips: Object.freeze({
+      LocalOnly: 'Local SQLite only (cloud sync not configured).',
+      ForeignBucket: 'Cloud bucket guard blocked sync.',
+      Conflict: 'Remote cloud snapshot has newer changes.',
+      Error: 'Cloud sync error.',
+      ConflictBackedUp: 'Local changes were backed up before pulling cloud snapshot.',
+      Offline: 'Cloud sync offline; changes are saved locally.',
+      Saving: 'Saving snapshot to cloud...',
+      UnsavedPrefix: 'Unsaved local changes',
+      NextAutoSavePrefix: ' (auto-save scheduled for ',
+      NextAutoSaveSuffix: ')',
+      UnsavedSuffix: '.',
+      SyncedPrefix: 'Last synced: ',
+      SyncedReady: 'Cloud sync ready.',
+    }),
+    Messages: Object.freeze({
+      InvalidHealthPollIntervalMs: 'healthPollIntervalMs must be a positive safe integer.',
+    }),
+  });
 
   static #Phase = Object.freeze({
     Directing: 'directing',
@@ -173,6 +259,12 @@ export class WorldsApp {
 
   #activeTurnController = null;
   #syncSaving = false;
+  #healthPollIntervalMs;
+  #healthPollTimer = null;
+  #healthRefreshing = false;
+  #visibilityListener = null;
+  #lastSyncBannerKey = null;
+  #destroyed = false;
   #brainRounds = new Map();
   #brainListSeq = 0;
   #brainStatus = null;
@@ -186,8 +278,8 @@ export class WorldsApp {
   #encountersLoadSeq = 0;
 
   /**
-   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number}} options
-   * @throws {TypeError}
+   * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number, healthPollIntervalMs?: number}} [options]
+   * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
@@ -200,6 +292,7 @@ export class WorldsApp {
       windowRef = null,
       brainRefreshDebounceMs = WorldsApp.BrainRefreshDebounceMs,
       bookkeepingPollIntervalMs = WorldsApp.BookkeepingPollIntervalMs,
+      healthPollIntervalMs = WorldsApp.SyncUi.HealthPollIntervalMs,
     } = options;
     if (api === null || typeof api !== 'object') {
       throw new TypeError('WorldsApi instance is required.');
@@ -207,10 +300,14 @@ export class WorldsApp {
     if (rootElement === null || typeof rootElement !== 'object') {
       throw new TypeError('rootElement is required.');
     }
+    if (!Number.isSafeInteger(healthPollIntervalMs) || healthPollIntervalMs <= WorldsApp.#Zero) {
+      throw new RangeError(WorldsApp.SyncUi.Messages.InvalidHealthPollIntervalMs);
+    }
 
     this.#api = api;
     this.#brainRefreshDebounceMs = brainRefreshDebounceMs;
     this.#bookkeepingPollIntervalMs = bookkeepingPollIntervalMs;
+    this.#healthPollIntervalMs = healthPollIntervalMs;
     this.#rootElement = rootElement;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#windowRef = windowRef ?? (typeof window !== 'undefined' ? window : null);
@@ -1329,6 +1426,27 @@ export class WorldsApp {
   #oldestTurnSeq = null;
 
   /**
+   * @returns {void}
+   */
+  destroy() {
+    this.#destroyed = true;
+    if (this.#healthPollTimer !== null) {
+      clearInterval(this.#healthPollTimer);
+      this.#healthPollTimer = null;
+    }
+    if (
+      this.#visibilityListener !== null &&
+      typeof this.#documentRef?.removeEventListener === WorldsApp.#ValueType.Function
+    ) {
+      this.#documentRef.removeEventListener(
+        WorldsApp.SyncUi.VisibilityChangeEvent,
+        this.#visibilityListener,
+      );
+      this.#visibilityListener = null;
+    }
+  }
+
+  /**
    * @returns {Promise<void>}
    */
   async init() {
@@ -1396,7 +1514,7 @@ export class WorldsApp {
     });
 
     this.#syncSaveBtn.addEventListener('click', async () => {
-      if (this.#syncSaving) {
+      if (this.#syncSaving || Boolean(this.#health?.sync?.saving)) {
         return;
       }
       this.#syncSaving = true;
@@ -1404,29 +1522,52 @@ export class WorldsApp {
       try {
         const result = await this.#api.saveSync();
         if (this.#health !== null) {
+          const isSaved = result.saved === true;
           this.#health = {
             ...this.#health,
             sync: {
               ...(this.#health.sync ?? {}),
               status: result.status,
-              mode: result.status === 'local_only' ? 'local_only' : (this.#health.sync?.mode ?? 'r2'),
+              mode: result.status === WorldsApp.SyncUi.Statuses.LocalOnly
+                ? WorldsApp.SyncUi.Modes.LocalOnly
+                : (this.#health.sync?.mode ?? WorldsApp.SyncUi.Modes.R2),
+              unsavedChanges: false,
+              saving: false,
+              nextAutoSaveAt: null,
+              warning: null,
+              conflictBackupPath: null,
+              head: result.head ?? this.#health.sync?.head ?? null,
+              lastSavedAt: isSaved
+                ? new Date().toISOString()
+                : (this.#health.sync?.lastSavedAt ?? null),
             },
           };
         }
-        const level = result.saved ? 'success' : 'info';
-        const message = result.message || (result.saved ? 'Saved snapshot to cloud.' : 'Cloud sync status updated.');
+        this.#lastSyncBannerKey = null;
+        const level = result.saved
+          ? WorldsApp.SyncUi.BannerLevels.Success
+          : WorldsApp.SyncUi.BannerLevels.Info;
+        const message = result.message || (
+          result.saved
+            ? WorldsApp.SyncUi.DefaultSavedMessage
+            : WorldsApp.SyncUi.DefaultStatusUpdatedMessage
+        );
         this.#setGlobalBanner(message, level);
       } catch (syncError) {
-        if (syncError?.statusCode === 409 && this.#health !== null) {
+        const errorMessage = ErrorText.of(syncError);
+        if (syncError?.statusCode === WorldsApp.SyncUi.ConflictStatusCode && this.#health !== null) {
           this.#health = {
             ...this.#health,
             sync: {
               ...(this.#health.sync ?? {}),
-              status: 'conflict',
+              status: WorldsApp.SyncUi.Statuses.Conflict,
+              saving: false,
+              warning: errorMessage,
             },
           };
+          this.#lastSyncBannerKey = `${WorldsApp.SyncUi.Statuses.Conflict}${WorldsApp.SyncUi.BannerKeySeparator}${errorMessage}`;
         }
-        this.#setGlobalBanner(ErrorText.of(syncError), 'danger');
+        this.#setGlobalBanner(errorMessage, WorldsApp.SyncUi.BannerLevels.Danger);
       } finally {
         this.#syncSaving = false;
         this.#renderTopBar();
@@ -1444,6 +1585,9 @@ export class WorldsApp {
         this.#api.getSettings(),
         this.#api.listCampaigns({ limit: 25 }),
       ]);
+      if (this.#destroyed) {
+        return;
+      }
       this.#health = health;
       this.#settings = settings;
       this.#campaigns = [...(campaignsPage.items ?? [])];
@@ -1452,6 +1596,32 @@ export class WorldsApp {
 
       this.#inspectorDrawer.setSettings(settings);
       this.#renderTopBar();
+
+      if (this.#health?.sync?.mode === WorldsApp.SyncUi.Modes.R2 && !this.#destroyed) {
+        if (this.#healthPollTimer === null) {
+          this.#healthPollTimer = setInterval(() => {
+            if (this.#destroyed || this.#documentRef?.hidden || this.#healthRefreshing) {
+              return;
+            }
+            void this.#refreshHealth({ silent: true });
+          }, this.#healthPollIntervalMs);
+          this.#healthPollTimer?.unref?.();
+        }
+        if (
+          this.#visibilityListener === null &&
+          typeof this.#documentRef?.addEventListener === WorldsApp.#ValueType.Function
+        ) {
+          this.#visibilityListener = () => {
+            if (!this.#documentRef.hidden && !this.#destroyed && !this.#healthRefreshing) {
+              void this.#refreshHealth({ silent: true });
+            }
+          };
+          this.#documentRef.addEventListener(
+            WorldsApp.SyncUi.VisibilityChangeEvent,
+            this.#visibilityListener,
+          );
+        }
+      }
 
       if (this.#campaigns.length > WorldsApp.#Zero) {
         let preferredId = null;
@@ -1896,32 +2066,91 @@ export class WorldsApp {
       this.#spendWarningBanner.textContent = '';
     }
 
-    const syncStatus = this.#health?.sync?.status ?? 'local_only';
-    const syncMode = this.#health?.sync?.mode ?? 'local_only';
-    let syncText = 'Local only';
-    let syncClass = 'status-pill';
-    if (syncMode !== 'local_only' || (syncStatus !== 'local_only' && syncStatus !== 'ready')) {
-      if (syncStatus === 'synced' || syncStatus === 'saved') {
-        syncText = 'Cloud synced';
-        syncClass = 'status-pill is-success';
-      } else if (syncStatus === 'conflict' || syncStatus === 'foreign_bucket') {
-        syncText = syncStatus === 'foreign_bucket' ? 'Bucket guard error' : 'Cloud conflict';
-        syncClass = 'status-pill is-danger';
-      } else if (syncStatus === 'offline') {
-        syncText = 'Cloud offline';
-        syncClass = 'status-pill is-warning';
-      } else {
-        syncText = 'Cloud ready';
-      }
+    const syncInfo = this.#health?.sync ?? null;
+    const syncStatus = syncInfo?.status ?? WorldsApp.SyncUi.Statuses.LocalOnly;
+    const syncMode = syncInfo?.mode ?? WorldsApp.SyncUi.Modes.LocalOnly;
+    const isSaving =
+      this.#syncSaving ||
+      Boolean(syncInfo?.saving) ||
+      syncStatus === WorldsApp.SyncUi.Statuses.Saving;
+    const hasUnsavedChanges =
+      Boolean(syncInfo?.unsavedChanges) ||
+      syncStatus === WorldsApp.SyncUi.Statuses.Unsaved;
+    const warningText = typeof syncInfo?.warning === WorldsApp.#ValueType.String
+      ? syncInfo.warning.trim()
+      : WorldsApp.#EmptyText;
+
+    let syncText = WorldsApp.SyncUi.Labels.LocalOnly;
+    let syncClass = WorldsApp.SyncUi.Classes.Pill;
+    let syncTooltip = WorldsApp.SyncUi.Tooltips.LocalOnly;
+    if (
+      syncMode === WorldsApp.SyncUi.Modes.LocalOnly ||
+      (syncMode === WorldsApp.SyncUi.Modes.Configured && syncStatus === WorldsApp.SyncUi.Statuses.LocalOnly)
+    ) {
+      syncText = WorldsApp.SyncUi.Labels.LocalOnly;
+      syncClass = WorldsApp.SyncUi.Classes.Pill;
+      syncTooltip = WorldsApp.SyncUi.Tooltips.LocalOnly;
+    } else if (syncStatus === WorldsApp.SyncUi.Statuses.ForeignBucket) {
+      syncText = WorldsApp.SyncUi.Labels.ForeignBucket;
+      syncClass = WorldsApp.SyncUi.Classes.PillDanger;
+      syncTooltip = warningText || WorldsApp.SyncUi.Tooltips.ForeignBucket;
+    } else if (syncStatus === WorldsApp.SyncUi.Statuses.Conflict) {
+      syncText = WorldsApp.SyncUi.Labels.Conflict;
+      syncClass = WorldsApp.SyncUi.Classes.PillDanger;
+      syncTooltip = warningText || WorldsApp.SyncUi.Tooltips.Conflict;
+    } else if (isSaving) {
+      syncText = WorldsApp.SyncUi.Labels.Saving;
+      syncClass = WorldsApp.SyncUi.Classes.Pill;
+      syncTooltip = WorldsApp.SyncUi.Tooltips.Saving;
+    } else if (syncStatus === WorldsApp.SyncUi.Statuses.Error) {
+      syncText = WorldsApp.SyncUi.Labels.Error;
+      syncClass = WorldsApp.SyncUi.Classes.PillDanger;
+      syncTooltip = warningText || WorldsApp.SyncUi.Tooltips.Error;
+    } else if (syncStatus === WorldsApp.SyncUi.Statuses.ConflictBackedUp) {
+      syncText = WorldsApp.SyncUi.Labels.ConflictBackedUp;
+      syncClass = WorldsApp.SyncUi.Classes.PillWarning;
+      syncTooltip = warningText || WorldsApp.SyncUi.Tooltips.ConflictBackedUp;
+    } else if (syncStatus === WorldsApp.SyncUi.Statuses.Offline) {
+      syncText = WorldsApp.SyncUi.Labels.Offline;
+      syncClass = WorldsApp.SyncUi.Classes.PillWarning;
+      syncTooltip = warningText || WorldsApp.SyncUi.Tooltips.Offline;
+    } else if (hasUnsavedChanges) {
+      syncText = WorldsApp.SyncUi.Labels.Unsaved;
+      syncClass = WorldsApp.SyncUi.Classes.PillWarning;
+      syncTooltip = syncInfo?.nextAutoSaveAt
+        ? `${WorldsApp.SyncUi.Tooltips.UnsavedPrefix}${WorldsApp.SyncUi.Tooltips.NextAutoSavePrefix}${syncInfo.nextAutoSaveAt}${WorldsApp.SyncUi.Tooltips.NextAutoSaveSuffix}${WorldsApp.SyncUi.Tooltips.UnsavedSuffix}`
+        : `${WorldsApp.SyncUi.Tooltips.UnsavedPrefix}${WorldsApp.SyncUi.Tooltips.UnsavedSuffix}`;
+    } else if (WorldsApp.SyncUi.SyncedStatuses.includes(syncStatus)) {
+      syncText = WorldsApp.SyncUi.Labels.Synced;
+      syncClass = WorldsApp.SyncUi.Classes.PillSuccess;
+      syncTooltip = syncInfo?.lastSavedAt
+        ? `${WorldsApp.SyncUi.Tooltips.SyncedPrefix}${syncInfo.lastSavedAt}`
+        : WorldsApp.SyncUi.Tooltips.SyncedReady;
     }
     this.#syncBadge.textContent = syncText;
     this.#syncBadge.className = syncClass;
+    this.#syncBadge.title = syncTooltip;
 
-    this.#syncSaveBtn.disabled = this.#syncSaving || isTurnRunning;
-    this.#syncSaveBtn.className = this.#syncSaving
-      ? 'btn btn-secondary btn-compact is-loading'
-      : 'btn btn-secondary btn-compact';
-    this.#syncSaveBtn.textContent = this.#syncSaving ? 'Saving...' : 'Save to Cloud';
+    if (WorldsApp.SyncUi.BannerStatuses.includes(syncStatus) && warningText.length > WorldsApp.#Zero) {
+      const bannerKey = `${syncStatus}${WorldsApp.SyncUi.BannerKeySeparator}${warningText}`;
+      if (bannerKey !== this.#lastSyncBannerKey) {
+        this.#lastSyncBannerKey = bannerKey;
+        const bannerLevel = syncStatus === WorldsApp.SyncUi.Statuses.ConflictBackedUp
+          ? WorldsApp.SyncUi.BannerLevels.Warning
+          : WorldsApp.SyncUi.BannerLevels.Danger;
+        this.#setGlobalBanner(warningText, bannerLevel);
+      }
+    } else if (!WorldsApp.SyncUi.BannerStatuses.includes(syncStatus)) {
+      this.#lastSyncBannerKey = null;
+    }
+
+    this.#syncSaveBtn.disabled = isSaving || isTurnRunning;
+    this.#syncSaveBtn.className = isSaving
+      ? WorldsApp.SyncUi.Classes.SaveButtonLoading
+      : WorldsApp.SyncUi.Classes.SaveButton;
+    this.#syncSaveBtn.textContent = isSaving
+      ? WorldsApp.SyncUi.Labels.Saving
+      : WorldsApp.SyncUi.Labels.SaveToCloud;
 
     if (this.#openFindingsTotal > 0) {
       this.#findingsBadge.textContent = String(this.#openFindingsTotal);
@@ -1949,14 +2178,28 @@ export class WorldsApp {
   }
 
   /**
+   * @param {{silent?: boolean}} [options]
    * @returns {Promise<void>}
    */
-  async #refreshHealth() {
+  async #refreshHealth(options = {}) {
+    const { silent = false } = options ?? {};
+    if (this.#healthRefreshing || this.#destroyed) {
+      return;
+    }
+    this.#healthRefreshing = true;
     try {
-      this.#health = await this.#api.getHealth();
+      const nextHealth = await this.#api.getHealth();
+      if (this.#destroyed) {
+        return;
+      }
+      this.#health = nextHealth;
       this.#renderTopBar();
     } catch (healthError) {
-      this.#setGlobalBanner(ErrorText.of(healthError), 'warning');
+      if (!silent && !this.#destroyed) {
+        this.#setGlobalBanner(ErrorText.of(healthError), WorldsApp.SyncUi.BannerLevels.Warning);
+      }
+    } finally {
+      this.#healthRefreshing = false;
     }
   }
 

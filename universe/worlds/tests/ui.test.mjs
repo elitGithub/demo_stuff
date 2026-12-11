@@ -56,6 +56,7 @@ const UnusedApi = Object.freeze({});
 const HarnessDefaults = Object.freeze({
   BrainRefreshDebounceMs: 0,
   BookkeepingPollIntervalMs: 15,
+  HealthPollIntervalMs: 10_000,
   OkStatus: 200,
   MatchGroupIndex: 1,
   SecondCampaignId: 'camp-2',
@@ -131,6 +132,9 @@ const UiConstants = Object.freeze({
     InputType: 'number',
     Step: '1',
     BrainSlot: 'brainRound',
+    PedantSlot: 'pedant',
+    MuseSlot: 'muse',
+    BookPassSlot: 'bookPass',
     OldSlots: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']),
   }),
   SettingsText: Object.freeze({
@@ -262,6 +266,7 @@ function listFilesRecursively(directoryPath) {
 
 /**
  * @returns {{documentRef: object, createRootShell: () => object}}
+ * @throws {Error}
  */
 function createFakeDomEnvironment() {
   let focusedElement = null;
@@ -371,6 +376,7 @@ function createFakeDomEnvironment() {
       this.required = false;
       this.noValidate = false;
       this.placeholder = '';
+      this.title = '';
       this.autocomplete = '';
       this.rows = 0;
       this.min = '';
@@ -738,6 +744,7 @@ function createFakeDomEnvironment() {
 
   const documentRef = {
     body: bodyElement,
+    hidden: false,
     scrollLog,
     /**
      * @returns {FakeElement}
@@ -796,6 +803,16 @@ function createFakeDomEnvironment() {
            */
           preventDefault() {},
         });
+      }
+    },
+    /**
+     * @param {string} eventType
+     * @returns {Promise<void>}
+     */
+    async dispatchDocumentEvent(eventType) {
+      const handlers = [...(docListeners.get(eventType) ?? [])];
+      for (const handler of handlers) {
+        await handler({ type: eventType, target: documentRef });
       }
     },
     /**
@@ -1162,7 +1179,7 @@ function listAlertTexts(root, levelClass) {
 }
 
 /**
- * @param {{brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number, catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean, routeOverride?: ((request: object) => Promise<{status: number, body: object} | null> | {status: number, body: object} | null) | null, ignoreAbortForOverride?: boolean, windowRef?: Window | object | null}} [options]
+ * @param {{brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number, healthPollIntervalMs?: number, catalogHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, refreshHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, settingsPutHandler?: (request: object) => {status: number, body: object}, campaignPatchHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, characterHandler?: (request: object) => {status: number, body: object}, characterGetHandler?: (request: object) => Promise<{status: number, body: object}> | {status: number, body: object}, castItems?: Array<object>, secondCampaign?: boolean, secondCastItems?: Array<object>, turnsByCampaign?: Record<string, Array<object>> | null, ignoreAbortForModels?: boolean, routeOverride?: ((request: object) => Promise<{status: number, body: object} | null> | {status: number, body: object} | null) | null, ignoreAbortForOverride?: boolean, windowRef?: Window | object | null}} [options]
  * @returns {{app: WorldsApp, shell: object, documentRef: object, requests: Array<object>, unexpected: Array<string>}}
  * @throws {TypeError}
  */
@@ -1186,6 +1203,7 @@ function createBrowserHarness({
   windowRef = null,
   brainRefreshDebounceMs = HarnessDefaults.BrainRefreshDebounceMs,
   bookkeepingPollIntervalMs = HarnessDefaults.BookkeepingPollIntervalMs,
+  healthPollIntervalMs = HarnessDefaults.HealthPollIntervalMs,
 } = {}) {
   const { documentRef, createRootShell } = createFakeDomEnvironment();
   const shell = createRootShell();
@@ -1320,6 +1338,7 @@ function createBrowserHarness({
     windowRef,
     brainRefreshDebounceMs,
     bookkeepingPollIntervalMs,
+    healthPollIntervalMs,
   });
   return { app, shell, documentRef, requests, unexpected };
 }
@@ -3055,7 +3074,13 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     fiveFilledStore.updateSettings({ models: oldSlotsFilled });
     assert.equal(WorldsServer.seedDefaultModelsIfEmpty(fiveFilledStore, catalog), false);
     assert.equal(fiveFilledStore.getSettings().models[brainUi.BrainSlot], brainUi.Blank);
-    assert.deepEqual(fiveFilledStore.getSettings().models, { ...oldSlotsFilled, [brainUi.BrainSlot]: brainUi.Blank });
+    assert.deepEqual(fiveFilledStore.getSettings().models, {
+      ...oldSlotsFilled,
+      [brainUi.PedantSlot]: brainUi.Blank,
+      [brainUi.MuseSlot]: brainUi.Blank,
+      [brainUi.BookPassSlot]: brainUi.Blank,
+      [brainUi.BrainSlot]: brainUi.Blank,
+    });
     fiveFilledStore.close();
 
     const onlyBrainStore = new SqliteStore(brainUi.MemoryDb);
@@ -3069,7 +3094,11 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     onlyBrainStore.close();
 
     store.updateSettings({
-      models: Object.fromEntries([...brainUi.OldSlots, brainUi.BrainSlot].map((slotKey) => [slotKey, brainUi.Blank])),
+      models: Object.fromEntries(
+        [...brainUi.OldSlots, brainUi.PedantSlot, brainUi.MuseSlot, brainUi.BookPassSlot, brainUi.BrainSlot].map(
+          (slotKey) => [slotKey, brainUi.Blank],
+        ),
+      ),
     });
 
     const client = new OpenRouterClient({
@@ -29758,5 +29787,593 @@ describe(Stage5UiSuite.SuiteName, () => {
     assert.equal(submitted.glossary[suite.Zero].category, LoreCategory.Faction);
     assert.equal(submitted.glossary[suite.Zero].definition, suite.MultilineDef);
     assert.equal(submitted.glossary[suite.Zero].secretNotes, suite.MultilineSecret);
+  });
+});
+
+const AutoSyncUiSuite = Object.freeze({
+  DescribeTitle: 'WorldsApp live sync badge, Save to Cloud state patching, visibility polling, and banner transitions',
+  TestBadgeMatrix: 'renders exact sync badge text, CSS class, tooltip, and save-button state across every sync status',
+  TestManualSaveAndConflict: 'updates badge immediately on Save to Cloud (saved & unchanged) and keeps 409 conflict danger banner intact',
+  TestLivePollingAndVisibility: 'polls /api/health in r2 mode while visible, pauses when hidden, refreshes on visibilitychange, ignores silent failures, and stops on destroy()',
+  TestLocalOnlyNoPoll: 'starts zero health poll timers or visibility listeners in local_only mode',
+  TestBannerTransitions: 'displays conflict/backup banner once per transition key, avoids overwriting on repeated polls, and re-surfaces after clearing',
+  RouteHealth: 'GET /api/health',
+  RouteSyncSave: 'POST /api/sync/save',
+  RouteKeySeparator: ' ',
+  SyncBadgeSelector: '#sync-badge',
+  SyncSaveBtnSelector: '#sync-save-btn',
+  GlobalBannerSelector: '#global-status-banner',
+  ClickEvent: 'click',
+  StatusCodeOk: 200,
+  StatusCodeConflict: 409,
+  StatusCodeServiceUnavailable: 503,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  FastPollMs: 20,
+  WaitTimeoutMs: 2000,
+  WaitPollMs: 10,
+  HiddenPauseWaitMs: 70,
+  ZeroSpend: Object.freeze({ totalUsd: 0, unpricedCount: 0, callCount: 0 }),
+  NextAutoSaveAt: '2026-12-11T12:05:00.000Z',
+  LastSavedAt: '2026-12-11T12:00:00.000Z',
+  HeadOne: 'head-1',
+  HeadTwo: 'head-2',
+  SavedMessage: 'Saved snapshot to cloud.',
+  UnchangedMessage: 'Already up to date with cloud.',
+  ConflictErrorMessage: 'Remote snapshot has newer changes.',
+  BackupWarningMessage: 'Local unpushed changes backed up before pulling.',
+  PermanentErrorMessage: 'R2 credentials rejected (403).',
+  SecondErrorMessage: 'R2 credentials still failing.',
+  TransientPollFailureMessage: 'Temporary ECONNREFUSED on poll.',
+  ModifiedBannerSentinel: 'User dismissed or saw later info.',
+  BannerWarningClass: 'alert-banner is-warning',
+  BannerDangerClass: 'alert-banner is-danger',
+  EmptyText: '',
+  TimeoutErrorMessage: 'Timed out waiting for AutoSyncUiSuite condition.',
+  InvalidPollIntervalZero: 0,
+  InvalidPollIntervalRange: /healthPollIntervalMs must be a positive safe integer/,
+});
+
+/**
+ * @param {() => boolean} predicate
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function waitForUiSyncCondition(predicate) {
+  const suite = AutoSyncUiSuite;
+  const deadlineMs = Date.now() + suite.WaitTimeoutMs;
+  while (Date.now() < deadlineMs) {
+    if (predicate()) {
+      return;
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, suite.WaitPollMs);
+    });
+  }
+  throw new Error(suite.TimeoutErrorMessage);
+}
+
+describe(AutoSyncUiSuite.DescribeTitle, () => {
+  it(AutoSyncUiSuite.TestBadgeMatrix, async (testContext) => {
+    const suite = AutoSyncUiSuite;
+    const syncUi = WorldsApp.SyncUi;
+    let healthCount = suite.Zero;
+    let currentSyncPayload = {
+      mode: syncUi.Modes.R2,
+      status: syncUi.Statuses.InSync,
+      unsavedChanges: false,
+      saving: false,
+    };
+
+    const harness = createBrowserHarness({
+      healthPollIntervalMs: suite.WaitTimeoutMs,
+      routeOverride: async (request) => {
+        if (`${request.method}${suite.RouteKeySeparator}${request.path}` === suite.RouteHealth) {
+          healthCount += suite.One;
+          return {
+            status: suite.StatusCodeOk,
+            body: {
+              status: UiConstants.HealthStatus.Ok,
+              sync: currentSyncPayload,
+              dailySpend: suite.ZeroSpend,
+            },
+          };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+
+    const badge = harness.shell.querySelector(suite.SyncBadgeSelector);
+    const saveBtn = harness.shell.querySelector(suite.SyncSaveBtnSelector);
+
+    const cases = [
+      {
+        sync: { mode: syncUi.Modes.LocalOnly, status: syncUi.Statuses.LocalOnly },
+        expectedText: syncUi.Labels.LocalOnly,
+        expectedClass: syncUi.Classes.Pill,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.Configured, status: syncUi.Statuses.LocalOnly },
+        expectedText: syncUi.Labels.LocalOnly,
+        expectedClass: syncUi.Classes.Pill,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.InSync, lastSavedAt: suite.LastSavedAt },
+        expectedText: syncUi.Labels.Synced,
+        expectedClass: syncUi.Classes.PillSuccess,
+        expectedTooltipPart: suite.LastSavedAt,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Saved },
+        expectedText: syncUi.Labels.Synced,
+        expectedClass: syncUi.Classes.PillSuccess,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Unchanged },
+        expectedText: syncUi.Labels.Synced,
+        expectedClass: syncUi.Classes.PillSuccess,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Pulled },
+        expectedText: syncUi.Labels.Synced,
+        expectedClass: syncUi.Classes.PillSuccess,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Initialized },
+        expectedText: syncUi.Labels.Synced,
+        expectedClass: syncUi.Classes.PillSuccess,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Recovered },
+        expectedText: syncUi.Labels.Synced,
+        expectedClass: syncUi.Classes.PillSuccess,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Ready },
+        expectedText: syncUi.Labels.Synced,
+        expectedClass: syncUi.Classes.PillSuccess,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Synced },
+        expectedText: syncUi.Labels.Synced,
+        expectedClass: syncUi.Classes.PillSuccess,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: {
+          mode: syncUi.Modes.R2,
+          status: syncUi.Statuses.Unsaved,
+          unsavedChanges: true,
+          nextAutoSaveAt: suite.NextAutoSaveAt,
+        },
+        expectedText: syncUi.Labels.Unsaved,
+        expectedClass: syncUi.Classes.PillWarning,
+        expectedTooltipPart: suite.NextAutoSaveAt,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Saving, saving: true },
+        expectedText: syncUi.Labels.Saving,
+        expectedClass: syncUi.Classes.Pill,
+        expectedDisabled: true,
+        expectedBtnText: syncUi.Labels.Saving,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.Offline },
+        expectedText: syncUi.Labels.Offline,
+        expectedClass: syncUi.Classes.PillWarning,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: {
+          mode: syncUi.Modes.R2,
+          status: syncUi.Statuses.ConflictBackedUp,
+          warning: suite.BackupWarningMessage,
+        },
+        expectedText: syncUi.Labels.ConflictBackedUp,
+        expectedClass: syncUi.Classes.PillWarning,
+        expectedTooltipPart: suite.BackupWarningMessage,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: {
+          mode: syncUi.Modes.R2,
+          status: syncUi.Statuses.Conflict,
+          warning: suite.ConflictErrorMessage,
+        },
+        expectedText: syncUi.Labels.Conflict,
+        expectedClass: syncUi.Classes.PillDanger,
+        expectedTooltipPart: suite.ConflictErrorMessage,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: {
+          mode: syncUi.Modes.R2,
+          status: syncUi.Statuses.Error,
+          warning: suite.PermanentErrorMessage,
+        },
+        expectedText: syncUi.Labels.Error,
+        expectedClass: syncUi.Classes.PillDanger,
+        expectedTooltipPart: suite.PermanentErrorMessage,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+      {
+        sync: { mode: syncUi.Modes.R2, status: syncUi.Statuses.ForeignBucket },
+        expectedText: syncUi.Labels.ForeignBucket,
+        expectedClass: syncUi.Classes.PillDanger,
+        expectedDisabled: false,
+        expectedBtnText: syncUi.Labels.SaveToCloud,
+      },
+    ];
+
+    for (const testCase of cases) {
+      currentSyncPayload = testCase.sync;
+      const beforeCount = healthCount;
+      await harness.documentRef.dispatchDocumentEvent(syncUi.VisibilityChangeEvent);
+      await waitForUiSyncCondition(() => healthCount > beforeCount);
+      await new Promise((resolve) => {
+        setTimeout(resolve, suite.WaitPollMs);
+      });
+      assert.equal(badge.textContent, testCase.expectedText);
+      assert.equal(badge.className, testCase.expectedClass);
+      assert.equal(saveBtn.disabled, testCase.expectedDisabled);
+      assert.equal(saveBtn.textContent, testCase.expectedBtnText);
+      if (testCase.expectedTooltipPart) {
+        assert.equal(badge.title.includes(testCase.expectedTooltipPart), true);
+      } else {
+        assert.equal(badge.title.length > suite.Zero, true);
+      }
+    }
+
+    assert.throws(
+      () => new WorldsApp({
+        api: harness.app,
+        rootElement: harness.shell,
+        healthPollIntervalMs: suite.InvalidPollIntervalZero,
+      }),
+      suite.InvalidPollIntervalRange,
+    );
+  });
+
+  it(AutoSyncUiSuite.TestManualSaveAndConflict, async (testContext) => {
+    const suite = AutoSyncUiSuite;
+    const syncUi = WorldsApp.SyncUi;
+    let saveMode = syncUi.Statuses.Saved;
+    let healthPolls = suite.Zero;
+
+    const harness = createBrowserHarness({
+      healthPollIntervalMs: suite.WaitTimeoutMs,
+      routeOverride: async (request) => {
+        if (`${request.method}${suite.RouteKeySeparator}${request.path}` === suite.RouteHealth) {
+          healthPolls += suite.One;
+          return {
+            status: suite.StatusCodeOk,
+            body: {
+              status: UiConstants.HealthStatus.Ok,
+              sync: {
+                mode: syncUi.Modes.R2,
+                status: syncUi.Statuses.Unsaved,
+                unsavedChanges: true,
+                saving: false,
+                head: suite.HeadOne,
+                nextAutoSaveAt: suite.NextAutoSaveAt,
+              },
+              dailySpend: suite.ZeroSpend,
+            },
+          };
+        }
+        if (`${request.method}${suite.RouteKeySeparator}${request.path}` === suite.RouteSyncSave) {
+          if (saveMode === syncUi.Statuses.Saved) {
+            return {
+              status: suite.StatusCodeOk,
+              body: {
+                status: syncUi.Statuses.Saved,
+                saved: true,
+                head: suite.HeadTwo,
+                message: suite.SavedMessage,
+              },
+            };
+          }
+          if (saveMode === syncUi.Statuses.Unchanged) {
+            return {
+              status: suite.StatusCodeOk,
+              body: {
+                status: syncUi.Statuses.Unchanged,
+                saved: false,
+                head: suite.HeadTwo,
+                message: suite.UnchangedMessage,
+              },
+            };
+          }
+          return {
+            status: suite.StatusCodeConflict,
+            body: {
+              status: syncUi.Statuses.Conflict,
+              saved: false,
+              error: suite.ConflictErrorMessage,
+            },
+          };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+
+    const badge = harness.shell.querySelector(suite.SyncBadgeSelector);
+    const saveBtn = harness.shell.querySelector(suite.SyncSaveBtnSelector);
+    const banner = harness.shell.querySelector(suite.GlobalBannerSelector);
+
+    assert.equal(badge.textContent, syncUi.Labels.Unsaved);
+    const pollsBeforeSave = healthPolls;
+
+    await saveBtn.dispatchEvent(suite.ClickEvent);
+    assert.equal(healthPolls, pollsBeforeSave);
+    assert.equal(badge.textContent, syncUi.Labels.Synced);
+    assert.equal(badge.className, syncUi.Classes.PillSuccess);
+    assert.equal(badge.title.includes(syncUi.Tooltips.SyncedPrefix), true);
+    assert.equal(banner.textContent, suite.SavedMessage);
+
+    saveMode = syncUi.Statuses.Unchanged;
+    await saveBtn.dispatchEvent(suite.ClickEvent);
+    assert.equal(badge.textContent, syncUi.Labels.Synced);
+    assert.equal(banner.textContent, suite.UnchangedMessage);
+
+    saveMode = syncUi.Statuses.Conflict;
+    await saveBtn.dispatchEvent(suite.ClickEvent);
+    assert.equal(badge.textContent, syncUi.Labels.Conflict);
+    assert.equal(badge.className, syncUi.Classes.PillDanger);
+    assert.equal(banner.textContent, suite.ConflictErrorMessage);
+    assert.equal(banner.className, suite.BannerDangerClass);
+  });
+
+  it(AutoSyncUiSuite.TestLivePollingAndVisibility, async (testContext) => {
+    const suite = AutoSyncUiSuite;
+    const syncUi = WorldsApp.SyncUi;
+    let healthCount = suite.Zero;
+    let currentHealthState = {
+      status: suite.StatusCodeOk,
+      body: {
+        status: UiConstants.HealthStatus.Ok,
+        sync: {
+          mode: syncUi.Modes.R2,
+          status: syncUi.Statuses.Unsaved,
+          unsavedChanges: true,
+          saving: false,
+        },
+        dailySpend: suite.ZeroSpend,
+      },
+    };
+
+    const harness = createBrowserHarness({
+      healthPollIntervalMs: suite.FastPollMs,
+      routeOverride: async (request) => {
+        if (`${request.method}${suite.RouteKeySeparator}${request.path}` === suite.RouteHealth) {
+          healthCount += suite.One;
+          return currentHealthState;
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+
+    const badge = harness.shell.querySelector(suite.SyncBadgeSelector);
+    const banner = harness.shell.querySelector(suite.GlobalBannerSelector);
+    assert.equal(badge.textContent, syncUi.Labels.Unsaved);
+    assert.equal(harness.documentRef.getDocumentListenerCount(syncUi.VisibilityChangeEvent), suite.One);
+
+    currentHealthState = {
+      status: suite.StatusCodeOk,
+      body: {
+        status: UiConstants.HealthStatus.Ok,
+        sync: {
+          mode: syncUi.Modes.R2,
+          status: syncUi.Statuses.Saved,
+          unsavedChanges: false,
+          saving: false,
+          lastSavedAt: suite.LastSavedAt,
+        },
+        dailySpend: suite.ZeroSpend,
+      },
+    };
+    await waitForUiSyncCondition(() => badge.textContent === syncUi.Labels.Synced);
+
+    harness.documentRef.hidden = true;
+    const countWhileHiddenStart = healthCount;
+    await new Promise((resolve) => {
+      setTimeout(resolve, suite.HiddenPauseWaitMs);
+    });
+    assert.equal(healthCount, countWhileHiddenStart);
+
+    currentHealthState = {
+      status: suite.StatusCodeOk,
+      body: {
+        status: UiConstants.HealthStatus.Ok,
+        sync: {
+          mode: syncUi.Modes.R2,
+          status: syncUi.Statuses.Offline,
+          unsavedChanges: true,
+          saving: false,
+        },
+        dailySpend: suite.ZeroSpend,
+      },
+    };
+    harness.documentRef.hidden = false;
+    await harness.documentRef.dispatchDocumentEvent(syncUi.VisibilityChangeEvent);
+    await waitForUiSyncCondition(() => badge.textContent === syncUi.Labels.Offline);
+
+    currentHealthState = {
+      status: suite.StatusCodeServiceUnavailable,
+      body: { error: suite.TransientPollFailureMessage },
+    };
+    const countBeforeErrorPoll = healthCount;
+    await waitForUiSyncCondition(() => healthCount > countBeforeErrorPoll);
+    assert.equal(banner.textContent, suite.EmptyText);
+    assert.equal(banner.className, suite.EmptyText);
+
+    harness.app.destroy();
+    harness.app.destroy();
+    assert.equal(harness.documentRef.getDocumentListenerCount(syncUi.VisibilityChangeEvent), suite.Zero);
+    const countAfterDestroy = healthCount;
+    await new Promise((resolve) => {
+      setTimeout(resolve, suite.HiddenPauseWaitMs);
+    });
+    assert.equal(healthCount, countAfterDestroy);
+  });
+
+  it(AutoSyncUiSuite.TestLocalOnlyNoPoll, async (testContext) => {
+    const suite = AutoSyncUiSuite;
+    const syncUi = WorldsApp.SyncUi;
+    let healthCount = suite.Zero;
+
+    const harness = createBrowserHarness({
+      healthPollIntervalMs: suite.FastPollMs,
+      routeOverride: async (request) => {
+        if (`${request.method}${suite.RouteKeySeparator}${request.path}` === suite.RouteHealth) {
+          healthCount += suite.One;
+          return {
+            status: suite.StatusCodeOk,
+            body: {
+              status: UiConstants.HealthStatus.Ok,
+              sync: {
+                mode: syncUi.Modes.LocalOnly,
+                status: syncUi.Statuses.LocalOnly,
+              },
+              dailySpend: suite.ZeroSpend,
+            },
+          };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    assert.equal(healthCount, suite.One);
+    assert.equal(harness.documentRef.getDocumentListenerCount(syncUi.VisibilityChangeEvent), suite.Zero);
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, suite.HiddenPauseWaitMs);
+    });
+    assert.equal(healthCount, suite.One);
+  });
+
+  it(AutoSyncUiSuite.TestBannerTransitions, async (testContext) => {
+    const suite = AutoSyncUiSuite;
+    const syncUi = WorldsApp.SyncUi;
+    let healthCount = suite.Zero;
+    let currentSync = {
+      mode: syncUi.Modes.R2,
+      status: syncUi.Statuses.ConflictBackedUp,
+      warning: suite.BackupWarningMessage,
+      unsavedChanges: false,
+      saving: false,
+    };
+
+    const harness = createBrowserHarness({
+      healthPollIntervalMs: suite.WaitTimeoutMs,
+      routeOverride: async (request) => {
+        if (`${request.method}${suite.RouteKeySeparator}${request.path}` === suite.RouteHealth) {
+          healthCount += suite.One;
+          return {
+            status: suite.StatusCodeOk,
+            body: {
+              status: UiConstants.HealthStatus.Ok,
+              sync: currentSync,
+              dailySpend: suite.ZeroSpend,
+            },
+          };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+    const badge = harness.shell.querySelector(suite.SyncBadgeSelector);
+    const banner = harness.shell.querySelector(suite.GlobalBannerSelector);
+    assert.equal(banner.textContent, suite.BackupWarningMessage);
+    assert.equal(banner.className, suite.BannerWarningClass);
+
+    banner.textContent = suite.ModifiedBannerSentinel;
+    const pollOneBefore = healthCount;
+    await harness.documentRef.dispatchDocumentEvent(syncUi.VisibilityChangeEvent);
+    await waitForUiSyncCondition(() => healthCount > pollOneBefore);
+    await new Promise((resolve) => {
+      setTimeout(resolve, suite.WaitPollMs);
+    });
+    assert.equal(banner.textContent, suite.ModifiedBannerSentinel);
+
+    currentSync = {
+      mode: syncUi.Modes.R2,
+      status: syncUi.Statuses.InSync,
+      warning: null,
+      unsavedChanges: false,
+      saving: false,
+    };
+    const pollTwoBefore = healthCount;
+    await harness.documentRef.dispatchDocumentEvent(syncUi.VisibilityChangeEvent);
+    await waitForUiSyncCondition(
+      () => healthCount > pollTwoBefore && badge.textContent === syncUi.Labels.Synced,
+    );
+    await new Promise((resolve) => {
+      setTimeout(resolve, suite.WaitPollMs);
+    });
+
+    currentSync = {
+      mode: syncUi.Modes.R2,
+      status: syncUi.Statuses.Error,
+      warning: suite.SecondErrorMessage,
+      unsavedChanges: false,
+      saving: false,
+    };
+    const pollThreeBefore = healthCount;
+    await harness.documentRef.dispatchDocumentEvent(syncUi.VisibilityChangeEvent);
+    await waitForUiSyncCondition(
+      () => healthCount > pollThreeBefore && banner.textContent === suite.SecondErrorMessage,
+    );
+    assert.equal(banner.textContent, suite.SecondErrorMessage);
+    assert.equal(banner.className, suite.BannerDangerClass);
   });
 });

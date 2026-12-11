@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-10 (Story Drive Stage 5 & World Lorebook complete; Unified Speaker Cards folded into UI & Workspace Overhaul)
+Last updated: 2026-12-11 (R2 Auto-Sync & No-Op Guard complete; Hosted Deployment held; 7 parked backlog items promoted to standalone tasks)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -33,7 +33,8 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | Epistemic Boundary & Private Player Thoughts (`((...))`) | `docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md`, `docs/superpowers/plans/2026-12-09-mind-reading-boundary.md` | Done (Tasks 1–2) | `c42696e` + Task 2 |
 | Playtest Hygiene, Model Defaults & Async Post-Turn Bookkeeping (`RP #18` partial, `RP #21`, Scribe subject-label guard, Ensemble quiet-room walk-ons, Zeta Turn-1 presence) | `docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`, `docs/superpowers/plans/2026-12-09-playtest-hygiene-async-bookkeeping.md` | Done (Tasks 1–3) | `eec6cc1`, `9b9970c` |
 | Story Drive Stage 4 (`RP #7`: NPC personality `manner`/`wants`/`limit` + Part H gate, persistent Ensemble `encounter_npcs`, schema v8 `activeWalkOns` migration, observable-only `CharacterBrain` `<active_encounters>`, standalone empty forced `Encounter` turns, scene-aware encounter stance, Ensemble `Encounters` tab & CRUD/generator parity) | `docs/superpowers/specs/2026-12-10-story-drive-stage-4-design.md`, `docs/superpowers/plans/2026-12-10-story-drive-stage-4.md` | Done (Tasks 1–3) | `f8fa6e8`, `65f5645`, `43db3ba` |
-| Story Drive Stage 5 (Living Campaign Hooks) & World Lorebook (`LoreCategory` + `4,000`-char multiline content + `2,000`-char Director/Narrator-only `secretNotes` in `glossary_entries`, structured `GlossaryMatcher` + categorized Director index, `HookStatus` 3-state `campaign_hooks` with `H1`/`H2` codes, consequences, `hooks_before_json` rollback, haystack handoff, generator cast/placeholder fixes, Wizard/Zeta importer wiring, `/hooks` & `/glossary?category=` API, **World Lore** + **Story Hooks** UI) | `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md`, `docs/superpowers/plans/2026-12-10-stage-5-hooks-world-lorebook.md` | Done (Tasks 1–3) | `478ed56` + Task 3 |
+| Story Drive Stage 5 (Living Campaign Hooks) & World Lorebook (`LoreCategory` + `4,000`-char multiline content + `2,000`-char Director/Narrator-only `secretNotes` in `glossary_entries`, structured `GlossaryMatcher` + categorized Director index, `HookStatus` 3-state `campaign_hooks` with `H1`/`H2` codes, consequences, `hooks_before_json` rollback, haystack handoff, generator cast/placeholder fixes, Wizard/Zeta importer wiring, `/hooks` & `/glossary?category=` API, **World Lore** + **Story Hooks** UI) | `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md`, `docs/superpowers/plans/2026-12-10-stage-5-hooks-world-lorebook.md` | Done (Tasks 1–3) | `00c00a1` |
+| R2 Auto-Sync & No-Op Guard (commit-safe `SqliteStore.setOnChange`, `SyncPushReason` / `SyncStatus` enums, no-op push guard, 24h prune throttle, `AutoSyncScheduler` 2m/10m debounce + retry backoff + 60s shutdown flush, `WorldsServer` / `Router` wiring, live top-bar sync badge & 10s tab-visible polling) | `docs/superpowers/specs/2026-12-10-r2-auto-sync-design.md`, `docs/superpowers/plans/2026-12-10-r2-auto-sync.md` | Done (Tasks 1–2) | `688f833` + Task 2 |
 
 ---
 
@@ -91,12 +92,74 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ---
 
+### Hosted Deployment (Wasmer Edge / Hosting Option TBD)
+
+- **Reference:** `src/server.mjs`, `src/store/SqliteStore.mjs`, `src/config.mjs`, `src/http/Router.mjs`
+- **Status:** Held until operator commits to a hosting option (ruled 2026-12-11; originally queued 2026-12-10; not yet brainstormed/specified).
+- **Goal:** Deploy `universe/worlds` as a hosted app with persistent SQLite storage (e.g., Wasmer Edge or another chosen host):
+  - Persistent volume mount + `DELETE` journal mode.
+  - Verify `node:sqlite` and SSE streaming behavior on the target runtime.
+  - Authentication gate for hosted access.
+  - `0.0.0.0` / `PORT` binding and deployment layout.
+
+---
+
+### Character Brain Phase 2 ("Later" Items)
+
+- **Reference:** `docs/superpowers/specs/2026-11-28-character-brain-design.md` ("Later"), `src/brain/`
+- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
+- **Goal:** Expand Character Brain with timed automatic rounds, saved `<thoughts>` as round input, a running record per character, a second draft of an empty card, mood or trust meters, off-screen life and rumour spreading, a campaign-wide direction, and brain rounds for recurring characters.
+
+---
+
+### Regenerate Scene & Witness Retention
+
+- **Reference:** `docs/HANDOFF-2026-11-26-reply-tuning.md:32`, `src/engine/TurnEngine.mjs`
+- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
+- **Goal:** Revisit Regenerate behavior where the player turn currently keeps its first plan's `sceneNumber` and `witnessIds` instead of aligning with the regenerated plan.
+
+---
+
+### Zeta Seeder Malformed-Subject Guard
+
+- **Reference:** `scripts/seed-from-export.mjs`
+- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
+- **Goal:** Warn or filter bogus `kind: null` fact-ID subjects (e.g. `F220`–`F226` from column-shifted Zeta Scribe logs) during `seed-from-export.mjs`.
+
+---
+
+### Single-Box Regeneration & Image/Avatar Generation
+
+- **Reference:** `README.md`, `src/engine/TurnEngine.mjs`, `public/components/ChatView.mjs`
+- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; deferred until after unified speaker cards and **UI & Workspace Overhaul**; not yet brainstormed/specified).
+- **Goal:** Regenerate an individual speaker beat/box without rerunning the entire turn, and support image/avatar generation on character and speaker cards.
+
+---
+
+### Solo `encounter_npcs` `remote` Presence Tier
+
+- **Reference:** `docs/superpowers/specs/2026-12-09-solo-director-npc-hygiene-design.md` (Option C), `src/engine/EncounterNpcRoster.mjs`, `src/engine/Director.mjs`
+- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
+- **Goal:** Add a `remote` presence state (mirroring Ensemble's `<remote>`) to Solo `encounter_npcs` for persistent phone/group-chat contacts without marking them physically present.
+
+---
+
+### Layer 3 Private-Thought vs. Public-Action Classifier
+
+- **Reference:** `docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md`, `src/engine/PrivateThoughts.mjs`, `src/engine/TurnEngine.mjs`
+- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
+- **Goal:** Fast/decision-model classifier to separate unspoken private player thoughts from public actions automatically when not wrapped in `((...))`, if playtesting shows Layers 1–2 are not sufficient on their own.
+
+---
+
+### Multi-Model Refusal & Explicit-Content Routing
+
+- **Reference:** `docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`, `src/openrouter/OpenRouterClient.mjs`, `src/engine/TurnEngine.mjs`
+- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
+- **Goal:** Rather than refusing consenting-adult scenes or letting models invent unapproved explicit scenarios, route/fallback to an uncensored model or retry with guidance to keep prose non-explicit and strictly within player-approved bounds.
+
+---
+
 ## Parked Backlog & Known Limits
 
-- **Character Brain later items (`docs/superpowers/specs/2026-11-28-character-brain-design.md`, "Later"):** a timer that starts rounds, saved thoughts as round input, a running record per character, a second draft of an empty card, mood or trust meters, off-screen life and rumour spreading, a campaign-wide direction, rounds for recurring characters.
-- **Regenerate scene/witness retention (`docs/HANDOFF-2026-11-26-reply-tuning.md:32`):** On Regenerate, the player turn keeps its first plan's `sceneNumber` and `witnessIds`.
-- **Zeta seeder malformed-subject guard (optional):** Warn or filter bogus `kind: null` fact-ID subjects (e.g. `F220`–`F226` from column-shifted Zeta Scribe logs) during `seed-from-export.mjs`.
-- **Single-box regeneration & image/avatar generation:** Deferred until after unified speaker cards and UI overhaul (`README.md`).
-- **Solo `encounter_npcs` `remote` presence tier (Option C from 2026-12-09 brainstorm, `docs/superpowers/specs/2026-12-09-solo-director-npc-hygiene-design.md`):** Parked future idea to add a `remote` presence state (mirroring Ensemble's `<remote>`) to Solo `encounter_npcs` for persistent phone/group-chat contacts without marking them physically present.
-- **Layer 3 fast/decision-model private-thought vs. public-action classifier (`docs/superpowers/specs/2026-12-09-mind-reading-boundary-design.md`):** Parked until playtesting shows whether Layer 1 epistemic rules + Layer 2 `((...))` private thought delimiters need automatic classification.
-- **Multi-model refusal / explicit-content routing (`docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`):** Rather than refusing consenting-adult scenes or letting models invent unapproved explicit scenarios, route/fallback to an uncensored model or retry with guidance to keep prose non-explicit and strictly within player-approved bounds.
+*(None — all prior parked items promoted to standalone tasks above on 2026-12-11.)*

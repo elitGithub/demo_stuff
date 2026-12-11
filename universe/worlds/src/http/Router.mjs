@@ -24,6 +24,8 @@ import { FindingStatus } from '../store/enums/FindingStatus.mjs';
 import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { SyncPushReason } from '../sync/SyncPushReason.mjs';
+import { SyncStatus } from '../sync/SyncStatus.mjs';
 import { RateLimiter } from './RateLimiter.mjs';
 import { Security } from './Security.mjs';
 import { SseStream } from './SseStream.mjs';
@@ -46,6 +48,7 @@ export class Router {
     'replyReserve',
     'brainRoundTurns',
     SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
+    SqliteStore.Settings.BookPassIntervalKey,
     'openRouterApiKey',
   ]);
   static #SettingsContextLabel = 'settings';
@@ -347,10 +350,12 @@ export class Router {
       SseError: 'sse.error',
     }),
     Status: Object.freeze({
-      LocalOnly: 'local_only',
-      Conflict: 'conflict',
-      Saved: 'saved',
+      LocalOnly: SyncStatus.LocalOnly,
+      Conflict: SyncStatus.Conflict,
+      Saved: SyncStatus.Saved,
+      Unchanged: SyncStatus.Unchanged,
     }),
+    ModeConfigured: 'configured',
     Event: Object.freeze({
       Error: 'error',
     }),
@@ -370,6 +375,7 @@ export class Router {
       Boolean: 'boolean',
     }),
     InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
+    InvalidAutoSyncMessage: 'autoSync must be null or provide runManualPush().',
   });
   static #Bookkeeping = Object.freeze({
     Segment: 'bookkeeping',
@@ -404,6 +410,7 @@ export class Router {
   #turnEngine;
   #campaignGeneratorService;
   #syncService;
+  #autoSync;
   #publicDir;
   #csrfToken;
   #port;
@@ -419,7 +426,7 @@ export class Router {
   #deletingCampaigns = new Set();
 
   /**
-   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} options
+   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -437,6 +444,7 @@ export class Router {
       turnEngine,
       campaignGeneratorService = null,
       syncService = null,
+      autoSync = null,
       publicDir,
       csrfToken,
       port,
@@ -485,6 +493,14 @@ export class Router {
     }
     if (syncService !== null && (typeof syncService !== 'object' || typeof syncService.pushSnapshot !== 'function')) {
       throw new TypeError('syncService must be null or provide pushSnapshot().');
+    }
+    if (
+      autoSync !== null &&
+      (typeof autoSync !== Router.#Logging.TypeNames.Object ||
+        Array.isArray(autoSync) ||
+        typeof autoSync.runManualPush !== Router.#Logging.TypeNames.Function)
+    ) {
+      throw new TypeError(Router.#Logging.InvalidAutoSyncMessage);
     }
     if (typeof publicDir !== 'string' || publicDir.trim().length === 0) {
       throw new RangeError('publicDir must be a non-empty string.');
@@ -539,6 +555,7 @@ export class Router {
     this.#turnEngine = turnEngine;
     this.#campaignGeneratorService = campaignGeneratorService;
     this.#syncService = syncService;
+    this.#autoSync = autoSync;
     this.#publicDir = publicDir;
     this.#csrfToken = csrfToken;
     this.#port = port;
@@ -742,12 +759,14 @@ export class Router {
         const todayUtc = new Date().toISOString().slice(0, 10);
         const sync = this.#getSyncStatus !== null
           ? this.#getSyncStatus()
-          : this.#syncService !== null && typeof this.#syncService.getStatus === 'function'
-            ? this.#syncService.getStatus()
-            : {
-                mode: this.#config.r2 ? 'configured' : 'local_only',
-                status: 'local_only',
-              };
+          : this.#autoSync !== null && typeof this.#autoSync.getStatus === Router.#Logging.TypeNames.Function
+            ? this.#autoSync.getStatus()
+            : this.#syncService !== null && typeof this.#syncService.getStatus === Router.#Logging.TypeNames.Function
+              ? this.#syncService.getStatus()
+              : {
+                  mode: this.#config.r2 ? Router.#Logging.ModeConfigured : Router.#Logging.Status.LocalOnly,
+                  status: Router.#Logging.Status.LocalOnly,
+                };
         this.#sendJson(response, 200, {
           status: 'ok',
           sync,
@@ -896,7 +915,7 @@ export class Router {
           return;
         }
         await Security.readJsonBody(request, { allowEmpty: true });
-        if (this.#syncService === null) {
+        if (this.#syncService === null && this.#autoSync === null) {
           this.#serverLog?.info(Router.#Logging.Scope.SyncManual, {
             status: Router.#Logging.Status.LocalOnly,
             saved: false,
@@ -912,10 +931,14 @@ export class Router {
         let syncResult;
         try {
           syncResult = await this.#runWithAbortController(request, response, async (signal) => {
+            if (this.#autoSync !== null) {
+              return await this.#autoSync.runManualPush({ signal });
+            }
             return await this.#syncService.pushSnapshot({
               store: this.#store,
               syncStatePath: this.#config.syncStatePath,
               signal,
+              reason: SyncPushReason.Manual,
             });
           });
         } catch (syncError) {
@@ -948,7 +971,7 @@ export class Router {
 
         const savedFlag = typeof syncResult?.saved === Router.#Logging.TypeNames.Boolean
           ? syncResult.saved
-          : true;
+          : syncResult?.status !== Router.#Logging.Status.Unchanged;
         this.#serverLog?.info(Router.#Logging.Scope.SyncManual, {
           status: syncResult?.status ?? Router.#Logging.Status.Saved,
           saved: savedFlag,
@@ -1972,10 +1995,7 @@ export class Router {
             }
 
             const profile = CampaignTypeProfile.for(campaign.campaignType);
-            this.#assertModelsAvailable(campaignId, {
-              slots: profile.requiredModelSlots,
-              includeOverrides: profile.usesCharacterBrains,
-            });
+            this.#assertModelsAvailable(campaignId, this.#turnAvailabilityOptions(campaignId, profile));
             this.#requireIdleCampaign(campaignId);
 
             await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
@@ -2030,10 +2050,7 @@ export class Router {
             throw this.#createHttpError(404, 'No latest turn pair available to regenerate.');
           }
           const profile = CampaignTypeProfile.for(campaign.campaignType);
-          this.#assertModelsAvailable(campaignId, {
-            slots: profile.requiredModelSlots,
-            includeOverrides: profile.usesCharacterBrains,
-          });
+          this.#assertModelsAvailable(campaignId, this.#turnAvailabilityOptions(campaignId, profile));
           this.#requireIdleCampaign(campaignId);
 
           await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
@@ -3331,6 +3348,31 @@ export class Router {
       throw this.#createHttpError(400, overrideChecks.refusals.join(' '));
     }
     return overrideChecks.warnings;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {Readonly<{runsPedant: boolean, requiredModelSlots: ReadonlyArray<string>, usesCharacterBrains: boolean}>} profile
+   * @returns {{slots: ReadonlyArray<string>, includeOverrides: boolean}}
+   */
+  #turnAvailabilityOptions(campaignId, profile) {
+    const slotSettings = CampaignModelSettings.Settings;
+    const pedantSlot = slotSettings.SlotNames.Pedant;
+    const storeSettings = this.#store.getSettings();
+    const resolvedModels = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings).models;
+    const pedantModel = resolvedModels[pedantSlot];
+    const slots = (
+      profile.runsPedant &&
+      storeSettings.pedantEnabled &&
+      typeof pedantModel === slotSettings.TypeNames.String &&
+      pedantModel.trim().length > slotSettings.Zero
+    )
+      ? [...profile.requiredModelSlots, pedantSlot]
+      : profile.requiredModelSlots;
+    return {
+      slots,
+      includeOverrides: profile.usesCharacterBrains,
+    };
   }
 
   /**

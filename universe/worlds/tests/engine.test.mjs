@@ -24948,3 +24948,156 @@ describe(RP18_TASK1_PEDANT_GATE_SUITE.SuiteName, () => {
     }
   });
 });
+
+const ENSEMBLE_CONTINUE_SUITE = Object.freeze({
+  SuiteTitle: 'RP #18 Task 3: Ensemble Go on... (continueScene + includePlayer) forced Narrator, zero-cast/directorMissed fallback, and rollback',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Six: 6,
+  ScribeIntervalZero: 0,
+  EmptyText: '',
+  OocNudge: 'Let tension build between Lize and Frost.',
+  PlayerSpeakingStyle: 'Measured and calm.',
+  BeatGoal: 'Watch the window quietly.',
+  NarratorBeat: 'Rain taps the shuttered pane while Frost sets his glass aside with a quiet exhale.',
+  NarratorRegenBeat: 'Thunder rolls far off as Frost shifts his shoulders toward the door.',
+  NarratorZeroCastBeat: 'Dust drifts across the silent hall while the hearth embers settle.',
+  LizeThoughts: 'He looks ready to speak.',
+  LizeReply: '"You heard that too, didn\'t you?" Lize asks softly.',
+  LizeRegenReply: '"We should bolt the shutter," Lize murmurs.',
+  UntaggedDirectorMiss: 'Director forgot all XML tags.',
+  PlayerVoiceOpenTag: '<player_voice>',
+  IncludeMeRuleMarker: 'Include me opt-in for this turn',
+  ContinueStageCue: 'Continue scene: the scene is continuing from the previous beat.',
+  CastBoundaryMarker: 'leave Frost and every other character to their own turns',
+});
+
+describe(ENSEMBLE_CONTINUE_SUITE.SuiteTitle, () => {
+  it('forces Narrator on Ensemble includePlayer, injects <player_voice>, preserves strict CharacterBrain boundary, and supports Regenerate and Delete', async () => {
+    const suite = ENSEMBLE_CONTINUE_SUITE;
+    const fixture = createWorldFixture({
+      scribeInterval: suite.ScribeIntervalZero,
+      pedantEnabled: false,
+    });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      store.updateCharacter(campaign.id, frost.id, {
+        card: {
+          ...frost.card,
+          speakingStyle: suite.PlayerSpeakingStyle,
+        },
+      });
+      const directorNoNarration = buildTaggedDirectorPlan({
+        presentSlugs: [frost.slug, lize.slug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: lize.slug, beatGoal: suite.BeatGoal }],
+        narratorDirective: suite.EmptyText,
+      });
+
+      const { client, calls } = createScriptedClient([
+        { text: directorNoNarration },
+        buildNarratorStreamEntry(suite.NarratorBeat),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+        { text: directorNoNarration },
+        buildNarratorStreamEntry(suite.NarratorRegenBeat),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeRegenReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const turnResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.EmptyText,
+        continueScene: true,
+        includePlayer: true,
+        oocNudge: suite.OocNudge,
+      });
+
+      assert.equal(turnResult.userTurn, null);
+      assert.equal(turnResult.assistantTurn.mode, TurnMode.Normal);
+      assert.equal(turnResult.assistantTurn.directorPlan.continueScene, true);
+      assert.equal(turnResult.assistantTurn.directorPlan.includePlayer, true);
+      assert.equal(turnResult.assistantTurn.oocNudge, suite.OocNudge);
+      assert.equal(turnResult.assistantTurn.beats.length, suite.Two);
+      assert.equal(turnResult.assistantTurn.beats[suite.Zero].speakerType, SpeakerType.Narrator);
+      assert.equal(turnResult.assistantTurn.beats[suite.One].speakerType, SpeakerType.Character);
+
+      const narratorSys = calls[suite.One].payload.messages[suite.Zero].content;
+      assert.ok(narratorSys.includes(suite.PlayerVoiceOpenTag));
+      assert.ok(narratorSys.includes(suite.PlayerSpeakingStyle));
+      assert.ok(narratorSys.includes(suite.IncludeMeRuleMarker));
+
+      const brainSys = calls[suite.Two].payload.messages[suite.Zero].content;
+      const brainUser = calls[suite.Two].payload.messages[calls[suite.Two].payload.messages.length - suite.One].content;
+      assert.ok(brainSys.includes(suite.CastBoundaryMarker));
+      assert.ok(brainUser.includes(suite.ContinueStageCue));
+
+      const regenResult = await engine.regenerateLastTurn({ campaignId: campaign.id });
+      assert.equal(regenResult.userTurn, null);
+      assert.equal(regenResult.assistantTurn.directorPlan.continueScene, true);
+      assert.equal(regenResult.assistantTurn.directorPlan.includePlayer, true);
+      assert.equal(regenResult.assistantTurn.oocNudge, suite.OocNudge);
+      assert.equal(calls.length, suite.Six);
+
+      const deleted = store.deleteLastTurnPair(campaign.id);
+      assert.equal(deleted.deletedUserTurnId, null);
+      assert.equal(deleted.deletedAssistantTurnId, regenResult.assistantTurn.id);
+      assert.equal(store.listTurns(campaign.id).total, suite.Zero);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('forces Narrator on Ensemble Go on... when 0 cast are present and Director misses tags so zero-boxes never happens', async () => {
+    const suite = ENSEMBLE_CONTINUE_SUITE;
+    const fixture = createWorldFixture({
+      scribeInterval: suite.ScribeIntervalZero,
+      pedantEnabled: false,
+    });
+    const { store, campaign, frost } = fixture;
+    try {
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id],
+          remoteIds: [],
+        },
+      });
+
+      const { client, calls } = createScriptedClient([
+        { text: suite.UntaggedDirectorMiss },
+        { text: suite.UntaggedDirectorMiss },
+        buildNarratorStreamEntry(suite.NarratorZeroCastBeat),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.EmptyText,
+        continueScene: true,
+        includePlayer: false,
+      });
+
+      assert.equal(calls.length, suite.Three);
+      assert.equal(result.plan.directorMissed, true);
+      assert.equal(result.assistantTurn.beats.length, suite.One);
+      assert.equal(result.assistantTurn.beats[suite.Zero].speakerType, SpeakerType.Narrator);
+      assert.equal(result.assistantTurn.beats[suite.Zero].text, suite.NarratorZeroCastBeat);
+    } finally {
+      store.close();
+    }
+  });
+});

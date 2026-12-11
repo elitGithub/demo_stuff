@@ -139,6 +139,23 @@ export class TurnEngine {
     HistoryTag: CharacterBrain.Settings.Tag.History,
     HistoryMode: Object.freeze({ Text: 'text', Messages: 'messages' }),
     NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
+    ContinueSceneTypeError: 'continueScene must be a boolean.',
+    IncludePlayerTypeError: 'includePlayer must be a boolean.',
+    IncludePlayerRequiresContinueError: 'includePlayer can only be used with continueScene.',
+    ContinueSceneTextError: 'continueScene turns must not include player message text.',
+    ContinueSceneModeError: 'continueScene requires normal mode.',
+    PlayerVoiceNamePrefix: 'Name: ',
+    PlayerVoiceSpace: ' ',
+    PlayerVoiceWhitespacePattern: /\s+/g,
+    PlayerVoiceFields: Object.freeze([
+      Object.freeze({ key: 'personalitySummary', label: 'Personality' }),
+      Object.freeze({ key: 'traits', label: 'Traits' }),
+      Object.freeze({ key: 'habits', label: 'Habits' }),
+      Object.freeze({ key: 'behavior', label: 'Behaviour' }),
+      Object.freeze({ key: 'speakingStyle', label: 'Speaking style' }),
+      Object.freeze({ key: 'speakingQuirks', label: 'Speaking quirks' }),
+      Object.freeze({ key: 'characterNote', label: 'Notes' }),
+    ]),
     NarratorLabel: SpeakerType.label(SpeakerType.Narrator),
     ObjectType: 'object',
     FunctionType: 'function',
@@ -389,8 +406,8 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaignId: string, text: string, mode?: string, narration?: string | null, oocNudge?: string | null, signal?: AbortSignal | null, emit?: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null}} options
-   * @returns {Promise<Readonly<{userTurn: object, assistantTurn: object, sceneState: object, plan: object, truncated: boolean}>>}
+   * @param {{campaignId: string, text?: string, mode?: string, narration?: string | null, oocNudge?: string | null, continueScene?: boolean, includePlayer?: boolean, signal?: AbortSignal | null, emit?: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null}} [options]
+   * @returns {Promise<Readonly<{userTurn: object | null, assistantTurn: object, sceneState: object, plan: object, truncated: boolean}>>}
    * @throws {Error}
    */
   async runTurn(options = {}) {
@@ -398,37 +415,55 @@ export class TurnEngine {
       throw new TypeError('runTurn options must be a plain object.');
     }
 
+    const engineSettings = TurnEngine.Settings;
     const {
       campaignId,
-      text,
+      text = engineSettings.EmptyText,
       mode = TurnMode.Normal,
       narration = null,
       oocNudge = null,
+      continueScene = false,
+      includePlayer = false,
       signal = null,
       emit = null,
     } = options;
 
     this.#acquireLock(campaignId);
     try {
-      if (typeof text !== 'string') {
+      if (typeof text !== engineSettings.StringType) {
         throw new TypeError('text must be a string.');
       }
       if (narration !== null) {
-        throw new RangeError(TurnEngine.Settings.NarrationRemovedMessage);
+        throw new RangeError(engineSettings.NarrationRemovedMessage);
       }
       TurnMode.label(mode);
-      if (oocNudge !== null && typeof oocNudge !== 'string') {
+      if (typeof continueScene !== engineSettings.BooleanType) {
+        throw new TypeError(engineSettings.ContinueSceneTypeError);
+      }
+      if (typeof includePlayer !== engineSettings.BooleanType) {
+        throw new TypeError(engineSettings.IncludePlayerTypeError);
+      }
+      if (includePlayer && !continueScene) {
+        throw new RangeError(engineSettings.IncludePlayerRequiresContinueError);
+      }
+      if (continueScene && text.trim().length > engineSettings.Zero) {
+        throw new RangeError(engineSettings.ContinueSceneTextError);
+      }
+      if (continueScene && mode !== TurnMode.Normal) {
+        throw new RangeError(engineSettings.ContinueSceneModeError);
+      }
+      if (oocNudge !== null && typeof oocNudge !== engineSettings.StringType) {
         throw new TypeError('oocNudge must be null or a string.');
       }
       AbortError.requireSignal(signal);
-      if (emit !== null && typeof emit !== 'function') {
+      if (emit !== null && typeof emit !== engineSettings.FunctionType) {
         throw new TypeError('emit must be null or a function.');
       }
 
       this.#throwIfAborted(signal);
       if (this.#bookkeepingJobs.has(campaignId)) {
-        await this.#emitEvent(emit, TurnEngine.Settings.Event.Phase, {
-          phase: TurnEngine.Settings.Phase.Bookkeeping,
+        await this.#emitEvent(emit, engineSettings.Event.Phase, {
+          phase: engineSettings.Phase.Bookkeeping,
         });
         await this.awaitBookkeeping(campaignId, { signal });
         this.#throwIfAborted(signal);
@@ -439,7 +474,7 @@ export class TurnEngine {
       const scribeState = profile.runsScribe ? this.#scribeService.loadState(campaignId).state : null;
       const preEncounterNpcs = profile.usesEncounterNpcs
         ? this.#store.listAllEncounterNpcs(campaignId)
-        : TurnEngine.Settings.EmptyEncounterNpcs;
+        : engineSettings.EmptyEncounterNpcs;
       const preHooks = this.#store.listCampaignHooks(snapshot.campaign.id);
 
       return await this.#executePipeline({
@@ -455,6 +490,8 @@ export class TurnEngine {
         rawText: text,
         mode,
         oocNudge,
+        continueScene,
+        includePlayer,
         signal,
         emit,
       });
@@ -599,6 +636,15 @@ export class TurnEngine {
         ? storedBeforeHooks
         : this.#store.listCampaignHooks(campaignId);
 
+      const isStandaloneContinue =
+        isStandalone &&
+        assistantTurn.mode === TurnMode.Normal &&
+        assistantTurn.directorPlan !== null &&
+        typeof assistantTurn.directorPlan === engineSettings.ObjectType &&
+        assistantTurn.directorPlan.continueScene === true;
+      const replayIncludePlayer =
+        isStandaloneContinue && assistantTurn.directorPlan.includePlayer === true;
+
       return await this.#executePipeline({
         campaign: snapshot.campaign,
         profile,
@@ -613,8 +659,10 @@ export class TurnEngine {
         existingUserTurn: isStandalone ? null : userTurn,
         existingStandaloneTurn: isStandalone ? assistantTurn : null,
         inspectorEditedFields,
-        mode: isStandalone ? TurnMode.Encounter : userTurn.mode,
+        mode: isStandalone ? (isStandaloneContinue ? TurnMode.Normal : TurnMode.Encounter) : userTurn.mode,
         oocNudge: isStandalone ? assistantTurn.oocNudge : userTurn.oocNudge,
+        continueScene: isStandaloneContinue,
+        includePlayer: replayIncludePlayer,
         signal,
         emit,
         beforeCommit: () => {
@@ -1313,7 +1361,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, usesSoloEncounterSlots: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, preHooks?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, existingStandaloneTurn?: object | null, inspectorEditedFields?: Readonly<{clock: boolean, dayOfWeek: boolean, location: boolean}> | null, mode: string, oocNudge: string | null, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
+   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, usesSoloEncounterSlots: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, preHooks?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, existingStandaloneTurn?: object | null, inspectorEditedFields?: Readonly<{clock: boolean, dayOfWeek: boolean, location: boolean}> | null, mode: string, oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
    * @returns {Promise<Readonly<{userTurn: object | null, assistantTurn: object, sceneState: object, plan: object, truncated: boolean, hooks: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>}>>}
    * @throws {Error}
    */
@@ -1333,6 +1381,8 @@ export class TurnEngine {
     inspectorEditedFields = null,
     mode,
     oocNudge,
+    continueScene = false,
+    includePlayer = false,
     signal,
     emit,
     beforeCommit = null,
@@ -1350,9 +1400,20 @@ export class TurnEngine {
       return character.id !== campaign.playerCharacterId && !preParticipantSet.has(character.id);
     });
 
+    const isExistingStandaloneContinue =
+      existingStandaloneTurn !== null &&
+      existingStandaloneTurn.mode === TurnMode.Normal &&
+      existingStandaloneTurn.directorPlan !== null &&
+      typeof existingStandaloneTurn.directorPlan === engineSettings.ObjectType &&
+      existingStandaloneTurn.directorPlan.continueScene === true;
+    const isStandaloneContinue =
+      (existingUserTurn === null && existingStandaloneTurn === null && continueScene === true) ||
+      isExistingStandaloneContinue;
+    const effectiveIncludePlayer = isStandaloneContinue && includePlayer === true;
     const isStandaloneEmptyEncounter =
       (existingUserTurn === null && existingStandaloneTurn === null && mode === TurnMode.Encounter && rawText.trim().length === engineSettings.Zero) ||
-      existingStandaloneTurn !== null;
+      (existingStandaloneTurn !== null && !isExistingStandaloneContinue);
+    const isStandalone = isStandaloneEmptyEncounter || isStandaloneContinue;
 
     let effectiveMode = mode;
     let storedRawText = engineSettings.EmptyText;
@@ -1369,6 +1430,10 @@ export class TurnEngine {
         .join(engineSettings.LineSeparator);
     } else if (isStandaloneEmptyEncounter) {
       effectiveMode = TurnMode.Encounter;
+      storedRawText = engineSettings.EmptyText;
+      directorTurnInput = engineSettings.EmptyText;
+    } else if (isStandaloneContinue) {
+      effectiveMode = TurnMode.Normal;
       storedRawText = engineSettings.EmptyText;
       directorTurnInput = engineSettings.EmptyText;
     } else {
@@ -1505,7 +1570,7 @@ export class TurnEngine {
       targetTurnSeq = existingUserTurn.seq + engineSettings.One;
     } else if (existingStandaloneTurn !== null) {
       targetTurnSeq = existingStandaloneTurn.seq;
-    } else if (isStandaloneEmptyEncounter) {
+    } else if (isStandalone) {
       targetTurnSeq = maxPriorSeq + engineSettings.One;
     } else {
       targetTurnSeq = maxPriorSeq + engineSettings.Two;
@@ -1626,6 +1691,8 @@ export class TurnEngine {
       recentTurns: priorTurns,
       turnInput: directorTurnInput,
       mode: effectiveMode,
+      continueScene: isStandaloneContinue,
+      includePlayer: effectiveIncludePlayer,
       playerHeader,
       oocNudge: normalizedOocNudge,
       encounterRoll,
@@ -1667,7 +1734,7 @@ export class TurnEngine {
       playerChar === null ||
       (plan.userInputKind === Director.Settings.InputKind.NarratorDirection && !nextParticipantSet.has(playerChar.id));
 
-    const resolvedBeats = existingUserTurn === null && !isStandaloneEmptyEncounter
+    const resolvedBeats = existingUserTurn === null && !isStandalone
       ? parsedBeats.map((beat) => {
           if (!beat.explicit && beat.kind === PlayerBeatKind.Player && convertUnmarkedToNarrator) {
             return Object.freeze({
@@ -1685,7 +1752,7 @@ export class TurnEngine {
 
     if (
       existingUserTurn === null &&
-      !isStandaloneEmptyEncounter &&
+      !isStandalone &&
       effectiveMode !== TurnMode.Encounter &&
       resolvedBeats.every((beat) => beat.speakerType === SpeakerType.Narrator)
     ) {
@@ -1760,7 +1827,7 @@ export class TurnEngine {
       startedHooks.length > engineSettings.Zero;
     const autoAdvanceClock = campaign.autoAdvanceClock ?? (campaign.timeRollOdds > engineSettings.Zero);
     let visiblePlayerText = engineSettings.EmptyText;
-    if (!isStandaloneEmptyEncounter) {
+    if (!isStandalone) {
       visiblePlayerText = existingUserTurn === null
         ? resolvedBeats
             .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
@@ -1831,6 +1898,7 @@ export class TurnEngine {
       location: gateResult.nextLocation,
       npcAdds: filteredNpcAdds,
       gateRejections: allRejectedChanges,
+      ...(isStandaloneContinue ? { continueScene: true, includePlayer: effectiveIncludePlayer } : {}),
     };
     const gatedPlan = Object.freeze(gatedPlanPayload);
 
@@ -1894,7 +1962,7 @@ export class TurnEngine {
       : new Set([...nextParticipantSet].filter((characterId) => !preParticipantSet.has(characterId)));
 
     let userHasPlayerBeat = false;
-    if (!isStandaloneEmptyEncounter) {
+    if (!isStandalone) {
       userHasPlayerBeat = existingUserTurn === null
         ? resolvedBeats.some((beat) => beat.speakerType === SpeakerType.Player)
         : existingUserTurn.beats.some((beat) => beat.speakerType === SpeakerType.Player);
@@ -1914,7 +1982,7 @@ export class TurnEngine {
     let storedUserBeats = null;
     let userTurnWitnessIds = [];
     let inSceneUserTurnLines = [];
-    if (!isStandaloneEmptyEncounter) {
+    if (!isStandalone) {
       storedUserBeats = existingUserTurn === null
         ? resolvedBeats.map((beat) => ({
             speakerType: beat.speakerType,
@@ -1992,7 +2060,8 @@ export class TurnEngine {
       arrivingNonPlayerSet.size > 0 ||
       arrivedEncounterNpcs.length > engineSettings.Zero ||
       leftEncounterNpcs.length > engineSettings.Zero ||
-      plan.pacing === Director.Settings.Pacing.NarratorOnly;
+      plan.pacing === Director.Settings.Pacing.NarratorOnly ||
+      (isStandaloneContinue && (effectiveIncludePlayer || plan.responders.length === engineSettings.Zero));
 
     if (shouldRunNarrator) {
       this.#throwIfAborted(signal);
@@ -2069,6 +2138,28 @@ export class TurnEngine {
       });
 
       const forcedRelation = campaign.encounterConfig.forcedRelation;
+      let playerVoiceText = engineSettings.EmptyText;
+      if (isStandaloneContinue && effectiveIncludePlayer && playerChar !== null) {
+        const voiceLines = [];
+        if (typeof playerChar.name === engineSettings.StringType && playerChar.name.trim().length > engineSettings.Zero) {
+          voiceLines.push(`${engineSettings.PlayerVoiceNamePrefix}${playerChar.name.trim()}`);
+        }
+        if (playerChar.card !== null && typeof playerChar.card === engineSettings.ObjectType) {
+          for (const fieldSpec of engineSettings.PlayerVoiceFields) {
+            const rawField = playerChar.card[fieldSpec.key];
+            if (typeof rawField !== engineSettings.StringType) {
+              continue;
+            }
+            const normalized = CharacterCard.requestValue(rawField)
+              .replace(engineSettings.PlayerVoiceWhitespacePattern, engineSettings.PlayerVoiceSpace)
+              .trim();
+            if (normalized.length > engineSettings.Zero) {
+              voiceLines.push(`${fieldSpec.label}${engineSettings.SoloSceneFactSeparator}${normalized}`);
+            }
+          }
+        }
+        playerVoiceText = voiceLines.join(engineSettings.LineSeparator);
+      }
       let ensembleCastNames = engineSettings.EmptyCastNames;
       let narratorPayload;
       if (profile.usesSoloEncounterSlots) {
@@ -2115,6 +2206,7 @@ export class TurnEngine {
           campaignType: profile.type,
           playerName,
           playerSummary,
+          playerVoiceText,
           sceneStateText,
           activeEncountersText: engineSettings.EmptyText,
           glossaryText: engineSettings.EmptyText,
@@ -2126,6 +2218,8 @@ export class TurnEngine {
           direction: narratorDirection,
           forcedRelation,
           hasSceneFacts,
+          continueScene: isStandaloneContinue,
+          includePlayer: effectiveIncludePlayer,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
           overruleLines,
@@ -2187,6 +2281,7 @@ export class TurnEngine {
                 campaignType: profile.type,
                 playerName,
                 playerSummary,
+                playerVoiceText,
                 sceneStateText,
                 activeEncountersText,
                 glossaryText: engineSettings.EmptyText,
@@ -2198,6 +2293,8 @@ export class TurnEngine {
                 direction: narratorDirection,
                 forcedRelation,
                 hasSceneFacts,
+                continueScene: isStandaloneContinue,
+                includePlayer: effectiveIncludePlayer,
                 ruleLines: narratorRuleLines,
                 styleRuleLines: narratorStyleRuleLines,
                 overruleLines,
@@ -2219,6 +2316,7 @@ export class TurnEngine {
           campaignType: profile.type,
           playerName,
           playerSummary,
+          playerVoiceText,
           sceneStateText,
           activeEncountersText,
           glossaryText: soloGlossaryText,
@@ -2230,6 +2328,8 @@ export class TurnEngine {
           direction: narratorDirection,
           forcedRelation,
           hasSceneFacts,
+          continueScene: isStandaloneContinue,
+          includePlayer: effectiveIncludePlayer,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
           overruleLines,
@@ -2249,6 +2349,7 @@ export class TurnEngine {
           campaignType: profile.type,
           playerName,
           playerSummary,
+          playerVoiceText,
           sceneStateText,
           activeEncountersText,
           glossaryText: soloGlossaryText,
@@ -2260,6 +2361,8 @@ export class TurnEngine {
           direction: narratorDirection,
           forcedRelation,
           hasSceneFacts,
+          continueScene: isStandaloneContinue,
+          includePlayer: effectiveIncludePlayer,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
           overruleLines,
@@ -2311,6 +2414,7 @@ export class TurnEngine {
             return Narrator.buildMessages({
               campaign,
               playerName,
+              playerVoiceText,
               activeEncountersText,
               glossaryText,
               storyState: storyStateText,
@@ -2322,6 +2426,8 @@ export class TurnEngine {
               direction: narratorDirection,
               forcedRelation,
               hasSceneFacts,
+              continueScene: isStandaloneContinue,
+              includePlayer: effectiveIncludePlayer,
               ruleLines: narratorRuleLines,
               styleRuleLines: narratorStyleRuleLines,
               overruleLines,
@@ -2351,6 +2457,7 @@ export class TurnEngine {
         narratorPayload = {
           campaign,
           playerName,
+          playerVoiceText,
           activeEncountersText: narratorContext.activeEncountersText,
           glossaryText: narratorContext.glossaryText,
           storyState: narratorContext.storyState,
@@ -2362,6 +2469,8 @@ export class TurnEngine {
           direction: narratorDirection,
           forcedRelation,
           hasSceneFacts,
+          continueScene: isStandaloneContinue,
+          includePlayer: effectiveIncludePlayer,
           ruleLines: narratorRuleLines,
           styleRuleLines: narratorStyleRuleLines,
           overruleLines,
@@ -2595,6 +2704,8 @@ export class TurnEngine {
               sceneAnchor,
               clockLine,
               hasSceneFacts,
+              continueScene: isStandaloneContinue,
+              includePlayer: effectiveIncludePlayer,
               ruleLines: characterRuleLines,
               styleRuleLines: characterStyleRuleLines,
               overruleLines,
@@ -2642,6 +2753,8 @@ export class TurnEngine {
           sceneAnchor,
           clockLine,
           hasSceneFacts,
+          continueScene: isStandaloneContinue,
+          includePlayer: effectiveIncludePlayer,
           ruleLines: characterRuleLines,
           styleRuleLines: characterStyleRuleLines,
           overruleLines,
@@ -2808,7 +2921,7 @@ export class TurnEngine {
       witnessIds: witnessIdsList,
       directorPlan: gatedPlan,
       truncated: anyTruncated,
-      ...(isStandaloneEmptyEncounter ? { oocNudge: normalizedOocNudge } : {}),
+      ...(isStandalone ? { oocNudge: normalizedOocNudge } : {}),
     };
 
     const committed = this.#store.runTransaction(() => {
@@ -2831,7 +2944,7 @@ export class TurnEngine {
             : {}),
         });
       }
-      if (isStandaloneEmptyEncounter) {
+      if (isStandalone) {
         return this.#store.commitStandaloneAssistantTurn({
           campaignId: campaign.id,
           assistantTurn: assistantPayload,

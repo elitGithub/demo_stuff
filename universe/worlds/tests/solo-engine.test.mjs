@@ -6296,3 +6296,219 @@ describe('Solo Director physical-presence rules and configurable history window'
     }
   });
 });
+
+const SOLO_CONTINUE_SUITE = Object.freeze({
+  SuiteTitle: 'RP #18 Task 3: Solo Go on... (continueScene + includePlayer) prompts, persistence, regenerate, and delete',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Five: 5,
+  EmptyText: '',
+  NonEmptyText: 'I step forward.',
+  OocNudgeOne: 'Keep the fog creeping in.',
+  OocNudgeTwo: 'Let the dock bell toll twice.',
+  InvalidBool: 'yes',
+  PlayerSpeakingStyle: 'Terse and dry.',
+  PlayerSpeakingQuirks: 'Taps the iron railing.',
+  NarrationOne: 'Mist curls over the wet pier planks as footsteps pause near the arch.',
+  NarrationTwo: 'The watchman lifts his lantern, and Frost gives a short nod before stepping back into the shadows.',
+  NarrationRegen: 'The watchman raises his horn, and Frost narrows his eyes toward the darkened channel.',
+  WrongLineMarker: 'WRONG: As ',
+  PlayerVoiceOpenTag: '<player_voice>',
+  IncludeMeRuleMarker: 'Include me opt-in for this turn',
+  StrictAgencyMarker: 'Do not speak, act, or decide for ',
+  ContinueCueOffMarker: '[Continue scene: the player yielded the floor without acting.',
+  ContinueCueOnMarker: '[Continue scene (Include me):',
+  LocationTwo: 'South Pier',
+  HookText: 'A courier boat approaches without lanterns.',
+  HookActiveStatus: 'active',
+  HookUnusedStatus: 'unused',
+  DirectorContinueOne: [
+    '<scene changed="no">North Gate | day 1 | Morning | public</scene>',
+    '<duration>short</duration>',
+    '<busy>sparse</busy>',
+    '<setting>outdoors</setting>',
+    '<situation>Fog rolls across the gate.</situation>',
+    '<input>narrator</input>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator>Mist thickens around the gatehouse.</narrator>',
+    '<style>none</style>',
+  ].join('\n'),
+  DirectorContinueTwo: [
+    '<scene changed="yes">South Pier | day 1 | Afternoon | public</scene>',
+    '<duration>medium</duration>',
+    '<busy>busy</busy>',
+    '<setting>outdoors</setting>',
+    '<situation>Lanterns blink along South Pier.</situation>',
+    '<input>narrator</input>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator>The watchman hails the pier and waits for a reaction.</narrator>',
+    '<style>tension</style>',
+    '<npc_add handle="watchman" name="Garr" species="Human" gender="Male" age="Adult" role="Watchman" demeanor="Alert" status="Waiting">Dark waxed cloak.</npc_add>',
+    '<hook_start id="H1"/>',
+  ].join('\n'),
+});
+
+describe(SOLO_CONTINUE_SUITE.SuiteTitle, () => {
+  it('validates continueScene and includePlayer constraints strictly before running', async () => {
+    const suite = SOLO_CONTINUE_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      const { client } = createScriptedOpenRouterClient([], soloWorld.store);
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: soloWorld.campaign.id, text: suite.EmptyText, continueScene: suite.InvalidBool }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: soloWorld.campaign.id, text: suite.EmptyText, includePlayer: suite.InvalidBool }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: soloWorld.campaign.id, text: suite.NonEmptyText, includePlayer: true }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => engine.runTurn({ campaignId: soloWorld.campaign.id, text: suite.NonEmptyText, continueScene: true }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: soloWorld.campaign.id,
+          text: suite.EmptyText,
+          mode: TurnMode.Encounter,
+          continueScene: true,
+        }),
+        RangeError,
+      );
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
+  it('enforces strict vs includePlayer Solo prompts, survives two consecutive Go on... turns, regenerates with rollback, and deletes cleanly', async () => {
+    const suite = SOLO_CONTINUE_SUITE;
+    const soloWorld = createSoloWorld({ publicOdds: suite.Zero, privateOdds: suite.Zero });
+    try {
+      soloWorld.store.updateCharacter(soloWorld.campaign.id, soloWorld.player.id, {
+        card: {
+          ...soloWorld.player.card,
+          speakingStyle: suite.PlayerSpeakingStyle,
+          speakingQuirks: suite.PlayerSpeakingQuirks,
+        },
+      });
+      const seededHook = soloWorld.store.createCampaignHook(soloWorld.campaign.id, {
+        text: suite.HookText,
+      });
+
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: suite.DirectorContinueOne },
+        buildNarrationStream(suite.NarrationOne),
+        { text: suite.DirectorContinueTwo },
+        buildNarrationStream(suite.NarrationTwo),
+        { text: suite.DirectorContinueOne },
+        buildNarrationStream(suite.NarrationRegen),
+      ], soloWorld.store);
+
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      const firstTurn = await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: suite.EmptyText,
+        continueScene: true,
+        includePlayer: false,
+        oocNudge: suite.OocNudgeOne,
+      });
+
+      assert.equal(firstTurn.userTurn, null);
+      assert.equal(firstTurn.assistantTurn.mode, TurnMode.Normal);
+      assert.notEqual(firstTurn.assistantTurn.sceneStateBefore, null);
+      assert.equal(firstTurn.assistantTurn.oocNudge, suite.OocNudgeOne);
+      assert.equal(firstTurn.assistantTurn.directorPlan.continueScene, true);
+      assert.equal(firstTurn.assistantTurn.directorPlan.includePlayer, false);
+
+      const firstDirSys = calls[suite.Zero].payload.messages[suite.Zero].content;
+      const firstDirUser = calls[suite.Zero].payload.messages[suite.One].content;
+      const firstNarSys = calls[suite.One].payload.messages[suite.Zero].content;
+      const firstNarUser = NarratorMessageShape.finalUserContent(calls[suite.One].payload.messages);
+      assert.equal(firstDirSys.includes(suite.IncludeMeRuleMarker), false);
+      assert.ok(firstDirUser.includes(suite.ContinueCueOffMarker));
+      assert.ok(firstNarSys.includes(suite.WrongLineMarker));
+      assert.equal(firstNarSys.includes(suite.PlayerVoiceOpenTag), false);
+      assert.ok(firstNarUser.includes(suite.StrictAgencyMarker));
+
+      const secondTurn = await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: suite.EmptyText,
+        continueScene: true,
+        includePlayer: true,
+        oocNudge: suite.OocNudgeTwo,
+      });
+
+      assert.equal(secondTurn.userTurn, null);
+      assert.equal(secondTurn.assistantTurn.mode, TurnMode.Normal);
+      assert.equal(secondTurn.assistantTurn.directorPlan.continueScene, true);
+      assert.equal(secondTurn.assistantTurn.directorPlan.includePlayer, true);
+      assert.equal(secondTurn.assistantTurn.oocNudge, suite.OocNudgeTwo);
+      assert.equal(secondTurn.sceneState.location, suite.LocationTwo);
+      assert.equal(soloWorld.store.listAllEncounterNpcs(soloWorld.campaign.id).length, suite.One);
+      assert.equal(
+        soloWorld.store.listCampaignHooks(soloWorld.campaign.id).find((hook) => hook.id === seededHook.id).status,
+        suite.HookActiveStatus,
+      );
+
+      const secondDirSys = calls[suite.Two].payload.messages[suite.Zero].content;
+      const secondDirUser = calls[suite.Two].payload.messages[suite.One].content;
+      const secondNarSys = calls[suite.Three].payload.messages[suite.Zero].content;
+      assert.ok(secondDirSys.includes(suite.IncludeMeRuleMarker));
+      assert.ok(secondDirUser.includes(suite.ContinueCueOnMarker));
+      assert.equal(secondNarSys.includes(suite.WrongLineMarker), false);
+      assert.ok(secondNarSys.includes(suite.IncludeMeRuleMarker));
+      assert.ok(secondNarSys.includes(suite.PlayerVoiceOpenTag));
+      assert.ok(secondNarSys.includes(suite.PlayerSpeakingQuirks));
+
+      const regenerated = await engine.regenerateLastTurn({ campaignId: soloWorld.campaign.id });
+      assert.equal(regenerated.userTurn, null);
+      assert.equal(regenerated.assistantTurn.mode, TurnMode.Normal);
+      assert.equal(regenerated.assistantTurn.directorPlan.continueScene, true);
+      assert.equal(regenerated.assistantTurn.directorPlan.includePlayer, true);
+      assert.equal(regenerated.assistantTurn.oocNudge, suite.OocNudgeTwo);
+      assert.equal(regenerated.sceneState.location, Fixture.LocationNorthGate);
+      assert.equal(soloWorld.store.listAllEncounterNpcs(soloWorld.campaign.id).length, suite.Zero);
+      assert.equal(
+        soloWorld.store.listCampaignHooks(soloWorld.campaign.id).find((hook) => hook.id === seededHook.id).status,
+        suite.HookUnusedStatus,
+      );
+      const regenNarSys = calls[suite.Five].payload.messages[suite.Zero].content;
+      assert.ok(regenNarSys.includes(suite.PlayerVoiceOpenTag));
+
+      const deletedSecond = soloWorld.store.deleteLastTurnPair(soloWorld.campaign.id);
+      assert.equal(deletedSecond.deletedUserTurnId, null);
+      assert.equal(deletedSecond.deletedAssistantTurnId, regenerated.assistantTurn.id);
+      assert.equal(soloWorld.store.listTurns(soloWorld.campaign.id).total, suite.One);
+
+      const deletedFirst = soloWorld.store.deleteLastTurnPair(soloWorld.campaign.id);
+      assert.equal(deletedFirst.deletedUserTurnId, null);
+      assert.equal(deletedFirst.deletedAssistantTurnId, firstTurn.assistantTurn.id);
+      assert.equal(soloWorld.store.listTurns(soloWorld.campaign.id).total, suite.Zero);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+});

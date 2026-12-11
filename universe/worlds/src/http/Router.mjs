@@ -332,7 +332,7 @@ export class Router {
     Segment: 'turns',
     PreviewSegment: 'preview',
     PreviewKeys: Object.freeze(['text']),
-    CreateKeys: Object.freeze(['text', 'mode', 'oocNudge']),
+    CreateKeys: Object.freeze(['text', 'mode', 'oocNudge', 'continueScene', 'includePlayer']),
     NarrationKey: 'narration',
     NarrationRemovedMessage: 'The narration field has been removed. Use @: lines in text instead.',
     PreviewLabel: 'turn preview',
@@ -341,7 +341,30 @@ export class Router {
     MethodNotAllowed: 'Method not allowed.',
     TextTypeError: 'text must be a string.',
     OocNudgeTypeError: 'oocNudge must be null or a string.',
+    ContinueSceneTypeError: 'continueScene must be a boolean.',
+    IncludePlayerTypeError: 'includePlayer must be a boolean.',
+    IncludePlayerRequiresContinueError: 'includePlayer can only be used with continueScene.',
+    ContinueSceneTextError: 'continueScene turns must not include player message text.',
+    ContinueSceneModeError: 'continueScene requires normal mode.',
+    StatusBadRequest: 400,
     EmptyText: '',
+  });
+  static #Muse = Object.freeze({
+    Segment: 'muse',
+    RepliesSegment: 'replies',
+    RepliesLabel: 'museReplies',
+    NoKeys: Object.freeze([]),
+    AvailabilityOptions: Object.freeze({
+      slots: Object.freeze([CampaignModelSettings.Settings.SlotNames.Muse]),
+      includeOverrides: false,
+    }),
+    MethodPost: 'POST',
+    MethodNotAllowed: 'Method not allowed.',
+    SegmentCount: 5,
+    RouteIndex: 3,
+    SubRouteIndex: 4,
+    StatusOk: 200,
+    StatusMethodNotAllowed: 405,
   });
   static #Logging = Object.freeze({
     Scope: Object.freeze({
@@ -718,6 +741,9 @@ export class Router {
               (segments.length === 5 &&
                 segments[3] === 'memory' &&
                 (segments[4] === 'update' || segments[4] === 'tell' || segments[4] === 'muse')) ||
+              (segments.length === Router.#Muse.SegmentCount &&
+                segments[Router.#Muse.RouteIndex] === Router.#Muse.Segment &&
+                segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment) ||
               (segments.length === 5 &&
                 segments[3] === Router.#Brain.Segment &&
                 segments[4] === Router.#Brain.Rounds) ||
@@ -1978,19 +2004,40 @@ export class Router {
             }
             this.#assertAllowedKeys(body, Router.#Turn.CreateKeys, Router.#Turn.TurnLabel);
 
+            const continueScene = body.continueScene === undefined ? false : body.continueScene;
+            if (typeof continueScene !== Router.#Logging.TypeNames.Boolean) {
+              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneTypeError);
+            }
+            const includePlayer = body.includePlayer === undefined ? false : body.includePlayer;
+            if (typeof includePlayer !== Router.#Logging.TypeNames.Boolean) {
+              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.IncludePlayerTypeError);
+            }
+            if (includePlayer && !continueScene) {
+              throw this.#createHttpError(
+                Router.#Turn.StatusBadRequest,
+                Router.#Turn.IncludePlayerRequiresContinueError,
+              );
+            }
+
             const mode = body.mode === undefined ? TurnMode.Normal : body.mode;
             TurnMode.label(mode);
-            const rawText = body.text === undefined && mode === TurnMode.Encounter
+            if (continueScene && mode !== TurnMode.Normal) {
+              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneModeError);
+            }
+            const rawText = body.text === undefined && (mode === TurnMode.Encounter || continueScene)
               ? Router.#Turn.EmptyText
               : body.text;
-            if (typeof rawText !== 'string') {
-              throw this.#createHttpError(400, Router.#Turn.TextTypeError);
+            if (typeof rawText !== Router.#Logging.TypeNames.String) {
+              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.TextTypeError);
+            }
+            if (continueScene && rawText.trim().length > Router.#Bookkeeping.Zero) {
+              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.ContinueSceneTextError);
             }
             const oocNudge = body.oocNudge === undefined ? null : body.oocNudge;
-            if (oocNudge !== null && typeof oocNudge !== 'string') {
-              throw this.#createHttpError(400, Router.#Turn.OocNudgeTypeError);
+            if (oocNudge !== null && typeof oocNudge !== Router.#Logging.TypeNames.String) {
+              throw this.#createHttpError(Router.#Turn.StatusBadRequest, Router.#Turn.OocNudgeTypeError);
             }
-            if (!(mode === TurnMode.Encounter && rawText.trim().length === 0)) {
+            if (!continueScene && !(mode === TurnMode.Encounter && rawText.trim().length === Router.#Bookkeeping.Zero)) {
               this.#readCampaignPlayerMessage(campaign, rawText, mode);
             }
 
@@ -2005,6 +2052,8 @@ export class Router {
                   text: rawText,
                   mode,
                   oocNudge,
+                  continueScene,
+                  includePlayer,
                   signal,
                   emit,
                 });
@@ -2383,7 +2432,7 @@ export class Router {
             this.#sendJson(response, 405, { error: 'Method not allowed.' });
             return;
           }
-          this.#requireEnsembleCampaign(campaignId);
+          const campaign = this.#requireCampaign(campaignId);
           const body = await Security.readJsonBody(request, { allowEmpty: true });
           this.#assertAllowedKeys(body, ['excludeThreadIds'], 'muse');
           const excludeThreadIds = body.excludeThreadIds === undefined ? [] : body.excludeThreadIds;
@@ -2395,11 +2444,13 @@ export class Router {
               throw this.#createHttpError(400, 'excludeThreadIds must contain non-empty strings.');
             }
           }
-          this.#assertModelsAvailable(campaignId);
+          this.#assertModelsAvailable(campaignId, Router.#Muse.AvailabilityOptions);
 
           const suggestion = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
             return await this.#runWithAbortController(request, response, async (signal) => {
-              await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              if (campaign.campaignType !== CampaignType.Solo) {
+                await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              }
               return await this.#museService.suggestDevelopment({
                 campaignId,
                 excludeThreadIds,
@@ -2408,6 +2459,35 @@ export class Router {
             });
           });
           this.#sendJson(response, 200, { suggestion });
+          return;
+        }
+
+        if (
+          segments.length === Router.#Muse.SegmentCount &&
+          segments[Router.#Muse.RouteIndex] === Router.#Muse.Segment &&
+          segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment
+        ) {
+          if (method !== Router.#Muse.MethodPost) {
+            this.#sendJson(response, Router.#Muse.StatusMethodNotAllowed, { error: Router.#Muse.MethodNotAllowed });
+            return;
+          }
+          const campaign = this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, Router.#Muse.NoKeys, Router.#Muse.RepliesLabel);
+          this.#assertModelsAvailable(campaignId, Router.#Muse.AvailabilityOptions);
+
+          const result = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+            return await this.#runWithAbortController(request, response, async (signal) => {
+              if (campaign.campaignType !== CampaignType.Solo) {
+                await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              }
+              return await this.#museService.suggestPlayerReplies({
+                campaignId,
+                signal,
+              });
+            });
+          });
+          this.#sendJson(response, Router.#Muse.StatusOk, result);
           return;
         }
 

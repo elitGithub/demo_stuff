@@ -1,8 +1,24 @@
+import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
+import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
+import { TagBlock } from '../engine/TagBlock.mjs';
+import { TagReader } from '../engine/TagReader.mjs';
+import { FormatRepair } from '../openrouter/FormatRepair.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
+import { CharacterCard } from '../store/CharacterCard.mjs';
+import { BusyLevel } from '../store/enums/BusyLevel.mjs';
+import { CampaignType } from '../store/enums/CampaignType.mjs';
+import { HookStatus } from '../store/enums/HookStatus.mjs';
+import { ProsePov } from '../store/enums/ProsePov.mjs';
+import { ProseTense } from '../store/enums/ProseTense.mjs';
+import { SceneSetting } from '../store/enums/SceneSetting.mjs';
+import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
+import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { ScribeAnalyzer } from './ScribeAnalyzer.mjs';
 import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
@@ -10,247 +26,1119 @@ import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
 export class MuseService {
   static Settings = Object.freeze({
     EmptyText: '',
+    Space: ' ',
+    LineSeparator: '\n',
+    SectionSeparator: '\n\n',
+    CommaSpace: ', ',
+    ColonSpace: ': ',
+    PipeSeparator: ' | ',
+    BulletPrefix: '- ',
+    OpenParen: ' (',
+    CloseParen: ')',
+    PositionOpen: '[#',
+    PositionClose: '] ',
     NarratorLinePrefix: '@: ',
+    HookIdPrefix: 'hook:',
+    RoleSystem: 'system',
+    RoleUser: 'user',
+    SourceKind: Object.freeze({
+      Hook: 'hook',
+      Thread: 'thread',
+    }),
+    Tag: Object.freeze({
+      Campaign: 'campaign',
+      StorytellerSecret: 'storyteller_secret',
+      Player: 'player',
+      Scene: 'scene',
+      Target: 'target',
+      RecentMessages: 'recent_messages',
+      Suggestion: 'suggestion',
+      Option: 'option',
+    }),
+    Attr: Object.freeze({
+      Label: 'label',
+    }),
+    Labels: Object.freeze({
+      Premise: 'Premise',
+      StyleNotes: 'Style notes',
+      Tone: 'Tone',
+      ProsePov: 'Prose POV',
+      ProseTense: 'Prose tense',
+      DayPrefix: 'Day ',
+      Location: 'Location',
+      Setting: 'Setting',
+      Busy: 'Busy',
+      SceneType: 'Scene type',
+      Situation: 'Situation',
+      SceneFacts: 'Scene facts:',
+      Present: 'Present',
+      Remote: 'Remote',
+      ActiveEncounters: 'Active encounter NPCs:',
+      HookSourcePrefix: 'Source: Campaign Hook (',
+      ThreadSourcePrefix: 'Source: Open Story Thread (',
+      Status: 'Status',
+      Hook: 'Hook',
+      Consequence: 'Consequence',
+      Thread: 'Thread',
+      Name: 'Name',
+      AliasesOpen: ' (also: ',
+      OptionPrefix: 'Option ',
+      PlayerFallback: 'Player',
+      NarratorFallback: 'Narrator',
+      None: '(none)',
+      CurrentScene: 'Current scene',
+      UnnamedNpc: 'Unnamed NPC',
+      NpcRole: 'role',
+      NpcDemeanor: 'demeanor',
+      NpcStatus: 'status',
+      NpcSpecies: 'species',
+      NpcGender: 'gender',
+      NpcAge: 'age',
+      NpcAppearance: 'appearance',
+      NpcManner: 'manner',
+      NpcWants: 'wants',
+      NpcLimit: 'limit',
+    }),
+    PlayerCardFields: Object.freeze([
+      Object.freeze({ key: 'age', label: 'Age' }),
+      Object.freeze({ key: 'hair', label: 'Hair' }),
+      Object.freeze({ key: 'eyes', label: 'Eyes' }),
+      Object.freeze({ key: 'height', label: 'Height' }),
+      Object.freeze({ key: 'body', label: 'Body' }),
+      Object.freeze({ key: 'face', label: 'Face' }),
+      Object.freeze({ key: 'features', label: 'Features' }),
+      Object.freeze({ key: 'personalitySummary', label: 'Personality' }),
+      Object.freeze({ key: 'traits', label: 'Traits' }),
+      Object.freeze({ key: 'habits', label: 'Habits' }),
+      Object.freeze({ key: 'behavior', label: 'Behaviour' }),
+      Object.freeze({ key: 'likes', label: 'Likes' }),
+      Object.freeze({ key: 'dislikes', label: 'Dislikes' }),
+      Object.freeze({ key: 'speakingStyle', label: 'Speaking style' }),
+      Object.freeze({ key: 'speakingQuirks', label: 'Speaking quirks' }),
+      Object.freeze({ key: 'scenario', label: 'Background' }),
+      Object.freeze({ key: 'characterNote', label: 'Notes' }),
+    ]),
+    OuterQuotePairs: Object.freeze([
+      Object.freeze(['"', '"']),
+      Object.freeze(["'", "'"]),
+      Object.freeze(['\u201c', '\u201d']),
+      Object.freeze(['\u2018', '\u2019']),
+    ]),
+    SuggestRepairLines: Object.freeze([
+      'Your previous response did not contain a valid <suggestion>...</suggestion> tag.',
+      'Output strictly one <suggestion>...</suggestion> block containing one vivid narrator event (at most 40 words) with no text outside the tag.',
+    ]),
+    ReplyOptionsRepairLines: Object.freeze([
+      'Your previous response did not contain valid <option label="...">...</option> tags.',
+      'Output strictly 3 distinct player-perspective candidate messages wrapped in <option label="2-4 word cue">message text</option> tags with no commentary outside the tags.',
+    ]),
+    SuggestMaxTokensCap: 600,
+    RepliesMaxTokensCap: 1200,
+    SuggestRecentLimit: 12,
+    RepliesRecentLimit: 16,
+    MaxReplyOptions: 3,
+    DefaultReplyReserve: 1200,
+    Zero: 0,
+    One: 1,
+    MinQuoteLength: 2,
+    Types: Object.freeze({
+      String: 'string',
+      Object: 'object',
+      Function: 'function',
+    }),
+    Messages: Object.freeze({
+      InvalidStore: 'store must be a valid StoryStore instance.',
+      InvalidClient: 'client must be null or an OpenRouterClient with complete().',
+      InvalidScribeService: 'scribeService must be a valid ScribeService instance.',
+      InvalidModelProvider: 'modelProvider must be null or a function.',
+      InvalidModelCatalog: 'modelCatalog must be null or an object with contextLength().',
+      InvalidCampaignId: 'campaignId must be a non-empty string.',
+      InvalidExcludeThreadIds: 'excludeThreadIds must be an array.',
+      CampaignNotFoundPrefix: 'Campaign not found: ',
+      ClientRequired: 'OpenRouterClient is required for MuseService.',
+      ModelNotConfigured: 'Muse model is not configured.',
+      InvalidSuggestionFormat: 'Muse returned an invalid suggestion format.',
+      InvalidReplyOptions: 'Muse could not draft reply options.',
+      BudgetExceededPrefix: 'Muse mandatory prompt exceeds context budget for model ',
+      Period: '.',
+    }),
     /**
      * @returns {RegExp}
      */
     get StripPrefixPattern() {
       return /^(?:@(?:\s*narrator)?|narrator):\s*/i;
     },
+    /**
+     * @returns {RegExp}
+     */
+    get WhitespacePattern() {
+      return /\s+/g;
+    },
   });
 
   static SuggestPrompt = Object.freeze([
-    'You help a storyteller keep an ongoing adult fiction roleplay moving. You do not continue the story yourself.',
-    'You receive the SCENE as it stands, one open THREAD the story left hanging, and the RECENT MESSAGES.',
-    'Write one narrator line, at most 40 words, that brings the THREAD back into this scene as a development the characters must react to: an arrival, a discovery, a message, a consequence. It must fit the scene and contradict nothing in the recent messages.',
-    'Return the suggestion in your own words.',
+    'You help a storyteller keep an ongoing adult fiction roleplay moving. You do not continue the whole scene yourself.',
+    'You receive <campaign>, <scene>, <target> (one open campaign hook or story thread), and <recent_messages>.',
+    'Write one vivid narrator event, at most 40 words, that pulls the <target> hook or thread into the current scene as an arrival, discovery, interruption, message, or consequence that characters must react to.',
+    'Fit the scene, match the campaign tone, contradict nothing in <recent_messages>, and NEVER speak, act, or decide for the player character.',
+    'Output strictly one XML tag with no prefix or commentary outside it:',
+    '<suggestion>One vivid narrator event (at most 40 words).</suggestion>',
+  ]).join('\n');
+
+  static ReplyOptionsPrompt = Object.freeze([
+    'You help a player draft their next message in an ongoing adult fiction roleplay.',
+    'You receive <campaign>, optional <player> character details, the observable <scene>, and <recent_messages> containing ONLY what the player character knows.',
+    'Write 3 distinct candidate messages FROM THE PLAYER\'S PERSPECTIVE, varying approach or tone (for example: direct/inquisitive, cautious/observant, bold/action-oriented).',
+    'Match the player card voice and quirks (when provided) and the campaign tone, using "spoken dialogue" and *actions* naturally. Keep each option concise (1 to 4 sentences).',
+    'NEVER invent hidden secrets the player does not know and NEVER write replies for other characters.',
+    'Output strictly 3 tags with no text before or after them:',
+    '<option label="2-4 word cue">Candidate player message</option>',
+    '<option label="2-4 word cue">Candidate player message</option>',
+    '<option label="2-4 word cue">Candidate player message</option>',
   ]).join('\n');
 
   #store;
   #client;
   #scribeService;
   #modelProvider;
+  #modelCatalog;
 
   /**
-   * @param {{store: object, client?: object | null, scribeService: object, modelProvider?: ((context: {stage: string, campaignId: string}) => string | Promise<string>) | null}} options
+   * @param {{store: object, client?: object | null, scribeService: object, modelProvider?: ((context: {stage: string, campaignId: string}) => string | Promise<string>) | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null}} [options]
    * @throws {TypeError}
    */
-  constructor({ store, client = null, scribeService, modelProvider = null } = {}) {
-    if (store === null || typeof store !== 'object') {
-      throw new TypeError('store must be a valid StoryStore instance.');
+  constructor({ store, client = null, scribeService, modelProvider = null, modelCatalog = null } = {}) {
+    const settings = MuseService.Settings;
+    const types = settings.Types;
+    const messages = settings.Messages;
+    if (store === null || typeof store !== types.Object) {
+      throw new TypeError(messages.InvalidStore);
     }
-    if (client !== null && (typeof client !== 'object' || typeof client.complete !== 'function')) {
-      throw new TypeError('client must be null or an OpenRouterClient with complete().');
+    if (client !== null && (typeof client !== types.Object || typeof client.complete !== types.Function)) {
+      throw new TypeError(messages.InvalidClient);
     }
-    if (scribeService === null || typeof scribeService !== 'object' || typeof scribeService.loadState !== 'function') {
-      throw new TypeError('scribeService must be a valid ScribeService instance.');
+    if (
+      scribeService === null ||
+      typeof scribeService !== types.Object ||
+      typeof scribeService.loadState !== types.Function
+    ) {
+      throw new TypeError(messages.InvalidScribeService);
     }
-    if (modelProvider !== null && typeof modelProvider !== 'function') {
-      throw new TypeError('modelProvider must be null or a function.');
+    if (modelProvider !== null && typeof modelProvider !== types.Function) {
+      throw new TypeError(messages.InvalidModelProvider);
+    }
+    if (
+      modelCatalog !== null &&
+      (typeof modelCatalog !== types.Object || Array.isArray(modelCatalog) || typeof modelCatalog.contextLength !== types.Function)
+    ) {
+      throw new TypeError(messages.InvalidModelCatalog);
     }
     this.#store = store;
     this.#client = client;
     this.#scribeService = scribeService;
     this.#modelProvider = modelProvider;
+    this.#modelCatalog = modelCatalog;
   }
 
   /**
-   * @param {object} state
-   * @param {{present: ReadonlyArray<{subject: string | null}>} | null} now
-   * @param {readonly string[]} [exclude]
-   * @returns {object | null}
-   */
-  static thread(state, now, exclude = []) {
-    const open = state.threads.filter((threadEntry) => {
-      return threadEntry.closed === null && !exclude.includes(threadEntry.id);
-    });
-    if (open.length === 0) {
-      return null;
-    }
-    if (now === null) {
-      return open[0];
-    }
-    const worlds = new Set();
-    for (const subject of state.subjects) {
-      if (subject.kind === ScribeCategory.SubjectKinds.World) {
-        worlds.add(subject.id);
-      }
-    }
-    const present = new Set();
-    for (const person of now.present) {
-      if (person.subject !== null && !worlds.has(person.subject)) {
-        present.add(person.subject);
-      }
-    }
-    const near = open.find((threadEntry) => {
-      return ScribeAnalyzer.select(state, threadEntry.text, '', 0).some((id) => present.has(id));
-    });
-    return near === undefined ? open[0] : near;
-  }
-
-  /**
-   * @param {{day: number, place: string, reach: string, present: ReadonlyArray<{label?: string, subject?: string | null}>, summary: string, modelResponse?: string} | null} now
-   * @param {{text: string}} threadEntry
-   * @param {readonly object[]} recent
+   * @param {string} text
    * @returns {string}
    */
-  static suggestInput(now, threadEntry, recent) {
-    let scene = '(unknown)';
-    if (now !== null) {
-      const labels = now.present.map((person) => {
-        return ScribeIntakeAdapter.collapse(person.label ?? person.subject ?? 'Unknown');
-      });
-      scene = now.modelResponse ?? [
-        `Day ${now.day}`,
-        ScribeIntakeAdapter.collapse(now.place),
-        now.reach.toLowerCase(),
-        `present: ${labels.length === 0 ? 'nobody' : labels.join(', ')}`,
-        ScribeIntakeAdapter.collapse(now.summary),
-      ].join(' | ');
+  static #stripOuterQuotes(text) {
+    const settings = MuseService.Settings;
+    let current = text.trim();
+    while (current.length >= settings.MinQuoteLength) {
+      let unwrapped = false;
+      for (const [openQuote, closeQuote] of settings.OuterQuotePairs) {
+        if (current.startsWith(openQuote) && current.endsWith(closeQuote)) {
+          const inner = current.slice(settings.One, -settings.One);
+          if (!inner.includes(closeQuote)) {
+            current = inner.trim();
+            unwrapped = true;
+            break;
+          }
+        }
+      }
+      if (!unwrapped) {
+        break;
+      }
     }
-    return [
-      `SCENE:\n${scene}`,
-      `THREAD:\n${threadEntry.text}`,
-      `RECENT MESSAGES:\n${ScribeIntakeAdapter.transcript(recent.slice(-10))}`,
-    ].join('\n\n');
+    return current;
   }
 
   /**
-   * @param {unknown} text
+   * @param {unknown} rawText
    * @returns {string | null}
+   * @throws {TypeError | RangeError}
    */
-  static line(text) {
-    if (typeof text !== 'string') {
+  static parseSuggestion(rawText) {
+    const settings = MuseService.Settings;
+    if (typeof rawText !== settings.Types.String) {
       return null;
     }
-    const trimmed = text.trim();
-    if (trimmed.length === 0) {
-      return null;
+    const tags = TagReader.read(rawText, settings.Tag.Suggestion);
+    for (const tag of tags) {
+      const strippedQuotes = MuseService.#stripOuterQuotes(tag.body);
+      const strippedPrefix = strippedQuotes.replace(settings.StripPrefixPattern, settings.EmptyText);
+      const cleaned = MuseService.#stripOuterQuotes(strippedPrefix).trim();
+      if (cleaned.length > settings.Zero) {
+        return cleaned;
+      }
     }
-    if (/^LINE:[ \t]*/i.test(trimmed)) {
-      const remainder = trimmed.replace(/^LINE:[ \t]*/i, '').trim();
-      return remainder.length === 0 ? null : remainder;
-    }
-    return trimmed;
+    return null;
   }
 
   /**
-   * @param {{campaignId: string, excludeThreadIds?: ReadonlyArray<string>, signal?: AbortSignal | null}} options
-   * @returns {Promise<Readonly<{threadId: string, threadTitle: string, text: string}> | null>}
+   * @param {unknown} rawText
+   * @returns {ReadonlyArray<Readonly<{label: string, text: string}>>}
+   * @throws {TypeError | RangeError}
+   */
+  static parseReplyOptions(rawText) {
+    const settings = MuseService.Settings;
+    if (typeof rawText !== settings.Types.String) {
+      return Object.freeze([]);
+    }
+    const tags = TagReader.read(rawText, settings.Tag.Option);
+    const options = [];
+    const seenKeys = new Set();
+    for (const tag of tags) {
+      if (options.length >= settings.MaxReplyOptions) {
+        break;
+      }
+      const body = tag.body.trim();
+      if (body.length === settings.Zero) {
+        continue;
+      }
+      const dedupeKey = body.replace(settings.WhitespacePattern, settings.Space).toLowerCase();
+      if (seenKeys.has(dedupeKey)) {
+        continue;
+      }
+      seenKeys.add(dedupeKey);
+      const rawLabel = tag.attributes[settings.Attr.Label];
+      const trimmedLabel = typeof rawLabel === settings.Types.String ? rawLabel.trim() : settings.EmptyText;
+      const label = trimmedLabel.length > settings.Zero
+        ? trimmedLabel
+        : `${settings.Labels.OptionPrefix}${options.length + settings.One}`;
+      options.push(Object.freeze({ label, text: body }));
+    }
+    return Object.freeze(options);
+  }
+
+  /**
+   * @param {{hooks: ReadonlyArray<object>, state?: object | null, presentSubjectIds?: ReadonlySet<string> | null, excludeThreadIds?: ReadonlyArray<string>}} options
+   * @returns {Readonly<{id: string, title: string, sourceKind: string, hook: object | null, thread: object | null}> | null}
+   */
+  static selectCandidate({ hooks, state = null, presentSubjectIds = null, excludeThreadIds = [] }) {
+    const settings = MuseService.Settings;
+    const excludeSet = new Set(excludeThreadIds);
+
+    const activeHooks = [];
+    const unusedHooks = [];
+    for (const hook of hooks) {
+      const candidateId = `${settings.HookIdPrefix}${hook.id}`;
+      if (excludeSet.has(candidateId)) {
+        continue;
+      }
+      if (hook.status === HookStatus.Active) {
+        activeHooks.push(
+          Object.freeze({
+            id: candidateId,
+            title: hook.text,
+            sourceKind: settings.SourceKind.Hook,
+            hook,
+            thread: null,
+          }),
+        );
+      } else if (hook.status === HookStatus.Unused) {
+        unusedHooks.push(
+          Object.freeze({
+            id: candidateId,
+            title: hook.text,
+            sourceKind: settings.SourceKind.Hook,
+            hook,
+            thread: null,
+          }),
+        );
+      }
+    }
+
+    const relevantThreads = [];
+    const remainingThreads = [];
+    if (state !== null && Array.isArray(state.threads)) {
+      const openThreads = state.threads.filter((threadEntry) => {
+        return threadEntry.closed === null && !excludeSet.has(threadEntry.id);
+      });
+      const worldSubjectIds = new Set();
+      if (Array.isArray(state.subjects)) {
+        for (const subject of state.subjects) {
+          if (subject.kind === ScribeCategory.SubjectKinds.World) {
+            worldSubjectIds.add(subject.id);
+          }
+        }
+      }
+      const nonWorldPresent = new Set();
+      if (presentSubjectIds !== null) {
+        for (const subjectId of presentSubjectIds) {
+          if (!worldSubjectIds.has(subjectId)) {
+            nonWorldPresent.add(subjectId);
+          }
+        }
+      }
+      for (const threadEntry of openThreads) {
+        const isRelevant = nonWorldPresent.size > settings.Zero && ScribeAnalyzer.select(
+          state,
+          threadEntry.text,
+          settings.EmptyText,
+          settings.Zero,
+        ).some((subjectId) => nonWorldPresent.has(subjectId));
+        const candidate = Object.freeze({
+          id: threadEntry.id,
+          title: threadEntry.text,
+          sourceKind: settings.SourceKind.Thread,
+          hook: null,
+          thread: threadEntry,
+        });
+        if (isRelevant) {
+          relevantThreads.push(candidate);
+        } else {
+          remainingThreads.push(candidate);
+        }
+      }
+    }
+
+    const orderedCandidates = [
+      ...activeHooks,
+      ...relevantThreads,
+      ...unusedHooks,
+      ...remainingThreads,
+    ];
+    return orderedCandidates.length > settings.Zero ? orderedCandidates[settings.Zero] : null;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} maxTokensCap
+   * @returns {Promise<Readonly<{model: string, sampling: object, budget: object, maxTokens: number}>>}
+   * @throws {Error}
+   */
+  async #resolveExecutionConfig(campaignId, maxTokensCap) {
+    const settings = MuseService.Settings;
+    const types = settings.Types;
+    const messages = settings.Messages;
+    if (this.#client === null) {
+      throw new Error(messages.ClientRequired);
+    }
+    const storeSettings = this.#store.getSettings();
+    const resolved = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings);
+    const museSlot = CampaignModelSettings.Settings.SlotNames.Muse;
+    const rawModel = this.#modelProvider !== null
+      ? await this.#modelProvider({ stage: SpendStage.Muse, campaignId })
+      : resolved.models[museSlot];
+    if (typeof rawModel !== types.String || rawModel.trim().length === settings.Zero) {
+      throw new Error(messages.ModelNotConfigured);
+    }
+    const model = rawModel.trim();
+    const sampling = resolved.sampling[museSlot];
+    const replyReserve = Number.isInteger(storeSettings.replyReserve) && storeSettings.replyReserve > settings.Zero
+      ? storeSettings.replyReserve
+      : settings.DefaultReplyReserve;
+    const maxTokens = Math.min(replyReserve, maxTokensCap);
+    const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(model);
+    const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model });
+    const budget = RequestBudget.create({ contextLength, replyReserve: maxTokens, charsPerToken });
+    return Object.freeze({ model, sampling, budget, maxTokens });
+  }
+
+  /**
+   * @param {{budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, systemPrompt: string, buildUserPrompt: (recentSlice: ReadonlyArray<string>) => string, entries: ReadonlyArray<string>, model: string}} options
+   * @returns {string}
+   * @throws {RangeError}
+   */
+  #fitRecentMessages({ budget, systemPrompt, buildUserPrompt, entries, model }) {
+    const settings = MuseService.Settings;
+    const systemTokens = budget.estimate(systemPrompt);
+    const mandatoryPrompt = buildUserPrompt([]);
+    if (!budget.fits(systemTokens, mandatoryPrompt)) {
+      throw new RangeError(`${settings.Messages.BudgetExceededPrefix}${model}${settings.Messages.Period}`);
+    }
+    const kept = [];
+    for (let entryIndex = entries.length - settings.One; entryIndex >= settings.Zero; entryIndex -= settings.One) {
+      const candidateSlice = [entries[entryIndex], ...kept];
+      if (budget.fits(systemTokens, buildUserPrompt(candidateSlice))) {
+        kept.unshift(entries[entryIndex]);
+      } else {
+        break;
+      }
+    }
+    return buildUserPrompt(kept);
+  }
+
+  /**
+   * @param {{campaign: object, includeSecret: boolean}} options
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError | RangeError}
+   */
+  #formatCampaignBlock({ campaign, includeSecret }) {
+    const settings = MuseService.Settings;
+    const labels = settings.Labels;
+    const types = settings.Types;
+    const lines = [];
+    const premise = typeof campaign.premise === types.String ? campaign.premise.trim() : settings.EmptyText;
+    if (premise.length > settings.Zero) {
+      lines.push(`${labels.Premise}${settings.ColonSpace}${premise}`);
+    }
+    if (includeSecret) {
+      const secretPremise = typeof campaign.secretPremise === types.String
+        ? campaign.secretPremise.trim()
+        : settings.EmptyText;
+      if (secretPremise.length > settings.Zero) {
+        lines.push(...TagBlock.wrapTextIfAny(settings.Tag.StorytellerSecret, secretPremise));
+      }
+    }
+    const styleNotes = typeof campaign.styleNotes === types.String ? campaign.styleNotes.trim() : settings.EmptyText;
+    if (styleNotes.length > settings.Zero) {
+      lines.push(`${labels.StyleNotes}${settings.ColonSpace}${styleNotes}`);
+    }
+    const activeStyle = campaign.sceneState !== null &&
+      typeof campaign.sceneState === types.Object &&
+      typeof campaign.sceneState.style === types.String
+      ? campaign.sceneState.style
+      : SceneStyle.None;
+    const toneText = activeStyle !== SceneStyle.None &&
+      campaign.sceneStyles !== null &&
+      typeof campaign.sceneStyles === types.Object &&
+      typeof campaign.sceneStyles[activeStyle] === types.String
+      ? campaign.sceneStyles[activeStyle].trim()
+      : settings.EmptyText;
+    if (toneText.length > settings.Zero) {
+      lines.push(`${labels.Tone}${settings.ColonSpace}${toneText}`);
+    }
+    if (typeof campaign.prosePov === types.String && ProsePov.AllValues.includes(campaign.prosePov)) {
+      lines.push(`${labels.ProsePov}${settings.ColonSpace}${ProsePov.label(campaign.prosePov)}`);
+    }
+    if (typeof campaign.proseTense === types.String && ProseTense.AllValues.includes(campaign.proseTense)) {
+      lines.push(`${labels.ProseTense}${settings.ColonSpace}${ProseTense.label(campaign.proseTense)}`);
+    }
+    return TagBlock.wrapIfAny(settings.Tag.Campaign, lines);
+  }
+
+  /**
+   * @param {{sceneState: object | null, situation: string, charactersById: Map<string, object>, activeNpcs: ReadonlyArray<object>, observableOnly: boolean}} options
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError | RangeError}
+   */
+  #formatSceneBlock({ sceneState, situation, charactersById, activeNpcs, observableOnly }) {
+    const settings = MuseService.Settings;
+    const labels = settings.Labels;
+    const types = settings.Types;
+    const lines = [];
+
+    if (sceneState !== null && typeof sceneState === types.Object) {
+      const dayNumber = Number.isInteger(sceneState.day) && sceneState.day >= settings.One
+        ? sceneState.day
+        : settings.One;
+      const dayOfWeek = typeof sceneState.dayOfWeek === types.String && sceneState.dayOfWeek.trim().length > settings.Zero
+        ? `${settings.OpenParen}${sceneState.dayOfWeek.trim()}${settings.CloseParen}`
+        : settings.EmptyText;
+      const timeLabel = typeof sceneState.timeLabel === types.String && sceneState.timeLabel.trim().length > settings.Zero
+        ? `${settings.CommaSpace}${sceneState.timeLabel.trim()}`
+        : settings.EmptyText;
+      lines.push(`${labels.DayPrefix}${dayNumber}${dayOfWeek}${timeLabel}`);
+
+      const location = typeof sceneState.location === types.String && sceneState.location.trim().length > settings.Zero
+        ? sceneState.location.trim()
+        : labels.CurrentScene;
+      lines.push(`${labels.Location}${settings.ColonSpace}${location}`);
+
+      if (typeof sceneState.setting === types.String && SceneSetting.AllValues.includes(sceneState.setting)) {
+        lines.push(`${labels.Setting}${settings.ColonSpace}${SceneSetting.label(sceneState.setting)}`);
+      }
+      if (typeof sceneState.busyLevel === types.String && BusyLevel.AllValues.includes(sceneState.busyLevel)) {
+        lines.push(`${labels.Busy}${settings.ColonSpace}${BusyLevel.label(sceneState.busyLevel)}`);
+      }
+      if (sceneState.sceneType === SceneType.Public || sceneState.sceneType === SceneType.Private) {
+        lines.push(`${labels.SceneType}${settings.ColonSpace}${SceneType.label(sceneState.sceneType)}`);
+      }
+      if (situation.length > settings.Zero) {
+        lines.push(`${labels.Situation}${settings.ColonSpace}${situation}`);
+      }
+      if (Array.isArray(sceneState.facts)) {
+        const factLines = sceneState.facts
+          .filter((fact) => {
+            return (
+              fact !== null &&
+              typeof fact === types.Object &&
+              typeof fact.key === types.String &&
+              typeof fact.text === types.String &&
+              fact.key.trim().length > settings.Zero &&
+              fact.text.trim().length > settings.Zero
+            );
+          })
+          .map((fact) => `${settings.BulletPrefix}${fact.key.trim()}${settings.ColonSpace}${fact.text.trim()}`);
+        if (factLines.length > settings.Zero) {
+          lines.push(labels.SceneFacts, ...factLines);
+        }
+      }
+      if (Array.isArray(sceneState.presentIds) && sceneState.presentIds.length > settings.Zero) {
+        const presentNames = sceneState.presentIds
+          .map((characterId) => charactersById.get(characterId)?.name ?? settings.EmptyText)
+          .filter((name) => name.length > settings.Zero);
+        if (presentNames.length > settings.Zero) {
+          lines.push(`${labels.Present}${settings.ColonSpace}${presentNames.join(settings.CommaSpace)}`);
+        }
+      }
+      if (Array.isArray(sceneState.remoteIds) && sceneState.remoteIds.length > settings.Zero) {
+        const remoteNames = sceneState.remoteIds
+          .map((characterId) => charactersById.get(characterId)?.name ?? settings.EmptyText)
+          .filter((name) => name.length > settings.Zero);
+        if (remoteNames.length > settings.Zero) {
+          lines.push(`${labels.Remote}${settings.ColonSpace}${remoteNames.join(settings.CommaSpace)}`);
+        }
+      }
+    } else if (situation.length > settings.Zero) {
+      lines.push(`${labels.Situation}${settings.ColonSpace}${situation}`);
+    }
+
+    if (activeNpcs.length > settings.Zero) {
+      const npcLines = activeNpcs.map((npc) => {
+        const displayName = typeof npc.name === types.String && npc.name.trim().length > settings.Zero
+          ? npc.name.trim()
+          : (typeof npc.handle === types.String && npc.handle.trim().length > settings.Zero
+            ? npc.handle.trim()
+            : labels.UnnamedNpc);
+        const detailFields = observableOnly
+          ? [
+              [labels.NpcSpecies, npc.species],
+              [labels.NpcGender, npc.gender],
+              [labels.NpcAge, npc.age],
+              [labels.NpcRole, npc.role],
+              [labels.NpcDemeanor, npc.demeanor],
+              [labels.NpcStatus, npc.status],
+              [labels.NpcAppearance, npc.appearance],
+            ]
+          : [
+              [labels.NpcSpecies, npc.species],
+              [labels.NpcRole, npc.role],
+              [labels.NpcDemeanor, npc.demeanor],
+              [labels.NpcStatus, npc.status],
+              [labels.NpcManner, npc.manner],
+              [labels.NpcWants, npc.wants],
+              [labels.NpcLimit, npc.limit],
+            ];
+        const details = detailFields
+          .filter(([, rawValue]) => typeof rawValue === types.String && rawValue.trim().length > settings.Zero)
+          .map(([fieldLabel, rawValue]) => `${fieldLabel}${settings.ColonSpace}${rawValue.trim()}`);
+        return details.length > settings.Zero
+          ? `${settings.BulletPrefix}${displayName}${settings.PipeSeparator}${details.join(settings.PipeSeparator)}`
+          : `${settings.BulletPrefix}${displayName}`;
+      });
+      lines.push(labels.ActiveEncounters, ...npcLines);
+    }
+
+    return TagBlock.wrapIfAny(settings.Tag.Scene, lines);
+  }
+
+  /**
+   * @param {{campaignId: string, excludeThreadIds?: ReadonlyArray<string>, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{threadId: string, threadTitle: string, sourceKind: string, text: string}> | null>}
    * @throws {Error}
    */
   async suggestDevelopment({ campaignId, excludeThreadIds = [], signal = null } = {}) {
-    if (typeof campaignId !== 'string' || campaignId.trim().length === 0) {
-      throw new RangeError('campaignId must be a non-empty string.');
+    const settings = MuseService.Settings;
+    const types = settings.Types;
+    const labels = settings.Labels;
+    const messagesConfig = settings.Messages;
+
+    if (typeof campaignId !== types.String || campaignId.trim().length === settings.Zero) {
+      throw new RangeError(messagesConfig.InvalidCampaignId);
     }
     if (!Array.isArray(excludeThreadIds)) {
-      throw new TypeError('excludeThreadIds must be an array.');
+      throw new TypeError(messagesConfig.InvalidExcludeThreadIds);
     }
     AbortError.requireSignal(signal);
+    AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
 
-    const loaded = this.#scribeService.loadState(campaignId);
-    const { state, messages } = loaded;
     const campaign = this.#store.getCampaign(campaignId);
-    const allCharacters = this.#scribeService.listAllCharacters(campaignId);
-    const charactersById = new Map(allCharacters.map((character) => [character.id, character]));
-    const subjectLabels = ScribeAnalyzer.labels(state);
+    if (campaign === null) {
+      throw new Error(`${messagesConfig.CampaignNotFoundPrefix}${campaignId}`);
+    }
 
-    let now = null;
-    if (campaign !== null && campaign.sceneState !== null && typeof campaign.sceneState === 'object') {
-      const sceneState = campaign.sceneState;
-      const presentMembers = [];
-      const seenMemberIds = new Set();
-      for (const idList of [sceneState.presentIds, sceneState.remoteIds]) {
-        if (!Array.isArray(idList)) {
-          continue;
-        }
-        for (const charId of idList) {
-          if (seenMemberIds.has(charId)) {
+    const hooks = this.#store.listCampaignHooks(campaignId);
+    const activeNpcs = this.#store
+      .listAllEncounterNpcs(campaignId)
+      .filter((npc) => npc !== null && typeof npc === types.Object && npc.active === true);
+    const isSolo = campaign.campaignType === CampaignType.Solo;
+
+    let state = null;
+    let recentMessageEntries = [];
+    let charactersById = new Map();
+    let presentSubjectIds = new Set();
+    let latestSituation = settings.EmptyText;
+
+    if (isSolo) {
+      const recentTurnsDesc = this.#store.listTurns(campaignId, { limit: settings.SuggestRecentLimit }).items;
+      const recentTurns = [...recentTurnsDesc].reverse();
+      const playerChar = typeof campaign.playerCharacterId === types.String && campaign.playerCharacterId.length > settings.Zero
+        ? this.#store.getCharacter(campaignId, campaign.playerCharacterId)
+        : null;
+      if (playerChar !== null) {
+        charactersById.set(playerChar.id, playerChar);
+      }
+      const adapted = ScribeIntakeAdapter.fromTurns(recentTurns, {
+        playerCharacterId: campaign.playerCharacterId ?? null,
+        playerName: playerChar?.name ?? null,
+      });
+      recentMessageEntries = adapted.messages
+        .filter((message) => typeof message.text === types.String && message.text.length > settings.Zero)
+        .map((message) => `${settings.PositionOpen}${message.position}${settings.PositionClose}${message.text}`);
+      const latestTurn = recentTurns.at(-settings.One) ?? null;
+      if (
+        latestTurn !== null &&
+        latestTurn.directorPlan !== null &&
+        typeof latestTurn.directorPlan === types.Object &&
+        typeof latestTurn.directorPlan.situation === types.String
+      ) {
+        latestSituation = latestTurn.directorPlan.situation.trim();
+      }
+    } else {
+      const loaded = this.#scribeService.loadState(campaignId);
+      state = loaded.state;
+      const allCharacters = this.#scribeService.listAllCharacters(campaignId);
+      charactersById = new Map(allCharacters.map((character) => [character.id, character]));
+      if (campaign.sceneState !== null && typeof campaign.sceneState === types.Object) {
+        for (const idList of [campaign.sceneState.presentIds, campaign.sceneState.remoteIds]) {
+          if (!Array.isArray(idList)) {
             continue;
           }
-          seenMemberIds.add(charId);
-          const character = charactersById.get(charId);
-          if (character !== undefined) {
-            presentMembers.push({
-              subject: character.scribeSubjectId ?? null,
-              label: character.name,
-            });
+          for (const characterId of idList) {
+            const character = charactersById.get(characterId);
+            if (character !== undefined && typeof character.scribeSubjectId === types.String && character.scribeSubjectId.length > settings.Zero) {
+              presentSubjectIds.add(character.scribeSubjectId);
+            }
+          }
+        }
+      } else if (state.scenes.length > settings.Zero) {
+        const latestScene = state.scenes.at(-settings.One);
+        for (const attendee of latestScene.present) {
+          if (typeof attendee.subject === types.String && attendee.subject.length > settings.Zero) {
+            presentSubjectIds.add(attendee.subject);
           }
         }
       }
-      const latestRecordedScene = state.scenes.at(-1) ?? null;
-      const place = typeof sceneState.location === 'string' && sceneState.location.trim().length > 0
-        ? sceneState.location.trim()
-        : latestRecordedScene?.place ?? 'Current scene';
-      const summary = latestRecordedScene?.summary ?? (campaign.premise || place);
-      now = {
-        day: Number.isInteger(sceneState.day) && sceneState.day >= 1 ? sceneState.day : 1,
-        place,
-        reach: sceneState.sceneType === SceneType.Private ? 'Private' : 'Public',
-        present: presentMembers,
-        summary,
-      };
-    } else if (state.scenes.length > 0) {
-      const latestScene = state.scenes.at(-1);
-      now = {
-        day: latestScene.day,
-        place: latestScene.place,
-        reach: latestScene.reach,
-        present: latestScene.present.map((attendee) => ({
-          subject: attendee.subject,
-          label: subjectLabels.get(attendee.subject) ?? attendee.subject,
-        })),
-        summary: latestScene.summary,
-      };
+      const recentTurnsDesc = this.#store.listTurns(campaignId, { limit: settings.One }).items;
+      const latestTurn = recentTurnsDesc[settings.Zero] ?? null;
+      if (
+        latestTurn !== null &&
+        latestTurn.directorPlan !== null &&
+        typeof latestTurn.directorPlan === types.Object &&
+        typeof latestTurn.directorPlan.situation === types.String &&
+        latestTurn.directorPlan.situation.trim().length > settings.Zero
+      ) {
+        latestSituation = latestTurn.directorPlan.situation.trim();
+      } else if (state.scenes.length > settings.Zero) {
+        const latestRecordedScene = state.scenes.at(-settings.One);
+        if (typeof latestRecordedScene.summary === types.String) {
+          latestSituation = latestRecordedScene.summary.trim();
+        }
+      }
+      recentMessageEntries = loaded.messages
+        .slice(-settings.SuggestRecentLimit)
+        .filter((message) => typeof message.text === types.String && message.text.length > settings.Zero)
+        .map((message) => `${settings.PositionOpen}${message.position}${settings.PositionClose}${message.text}`);
     }
 
-    const chosen = MuseService.thread(state, now, excludeThreadIds);
-    if (chosen === null) {
+    const candidate = MuseService.selectCandidate({
+      hooks,
+      state,
+      presentSubjectIds,
+      excludeThreadIds,
+    });
+    if (candidate === null) {
       return null;
     }
 
-    if (this.#client === null) {
-      throw new Error('OpenRouterClient is required for MuseService.suggestDevelopment().');
-    }
-    const rawModel = this.#modelProvider !== null
-      ? await this.#modelProvider({ stage: SpendStage.Muse, campaignId })
-      : CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models.scribe;
-    if (typeof rawModel !== 'string' || rawModel.trim().length === 0) {
-      throw new Error('Muse model is not configured.');
-    }
-    const model = rawModel.trim();
+    const execution = await this.#resolveExecutionConfig(campaignId, settings.SuggestMaxTokensCap);
 
-    const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId).sampling.scribe;
+    const targetLines = [];
+    if (candidate.sourceKind === settings.SourceKind.Hook) {
+      const hook = candidate.hook;
+      targetLines.push(`${labels.HookSourcePrefix}${hook.code}${settings.CloseParen}`);
+      targetLines.push(`${labels.Status}${settings.ColonSpace}${HookStatus.label(hook.status)}`);
+      targetLines.push(`${labels.Hook}${settings.ColonSpace}${hook.text}`);
+      if (typeof hook.consequence === types.String && hook.consequence.trim().length > settings.Zero) {
+        targetLines.push(`${labels.Consequence}${settings.ColonSpace}${hook.consequence.trim()}`);
+      }
+    } else {
+      const threadEntry = candidate.thread;
+      targetLines.push(`${labels.ThreadSourcePrefix}${threadEntry.id}${settings.CloseParen}`);
+      targetLines.push(`${labels.Thread}${settings.ColonSpace}${threadEntry.text}`);
+    }
+
+    const fixedSections = [
+      ...this.#formatCampaignBlock({ campaign, includeSecret: true }),
+      ...this.#formatSceneBlock({
+        sceneState: campaign.sceneState ?? null,
+        situation: latestSituation,
+        charactersById,
+        activeNpcs,
+        observableOnly: false,
+      }),
+      TagBlock.wrap(settings.Tag.Target, targetLines),
+    ];
+
+    /**
+     * @param {ReadonlyArray<string>} recentSlice
+     * @returns {string}
+     * @throws {TypeError}
+     */
+    const buildUserPrompt = (recentSlice) => {
+      const recentBody = recentSlice.length > settings.Zero
+        ? recentSlice.join(settings.SectionSeparator)
+        : labels.None;
+      return [
+        ...fixedSections,
+        TagBlock.wrap(settings.Tag.RecentMessages, [recentBody]),
+      ].join(settings.SectionSeparator);
+    };
+
+    const userPrompt = this.#fitRecentMessages({
+      budget: execution.budget,
+      systemPrompt: MuseService.SuggestPrompt,
+      buildUserPrompt,
+      entries: recentMessageEntries,
+      model: execution.model,
+    });
+
     const completion = await this.#client.complete({
-      model,
+      model: execution.model,
       messages: [
-        { role: 'system', content: MuseService.SuggestPrompt },
-        { role: 'user', content: MuseService.suggestInput(now, chosen, messages) },
+        { role: settings.RoleSystem, content: MuseService.SuggestPrompt },
+        { role: settings.RoleUser, content: userPrompt },
       ],
-      temperature: scribeSampling.temperature,
-      minP: scribeSampling.minP,
-      frequencyPenalty: scribeSampling.frequencyPenalty,
-      presencePenalty: scribeSampling.presencePenalty,
-      reasoning: scribeSampling.reasoning,
+      temperature: execution.sampling.temperature,
+      minP: execution.sampling.minP,
+      frequencyPenalty: execution.sampling.frequencyPenalty,
+      presencePenalty: execution.sampling.presencePenalty,
+      reasoning: execution.sampling.reasoning,
+      maxTokens: execution.maxTokens,
       stage: SpendStage.Muse,
       campaignId,
       logContext: Object.freeze({ action: ReplyLogAction.MuseSuggest }),
       signal,
     });
 
-    const parsedLine = MuseService.line(completion.text);
-    if (parsedLine === null) {
-      throw new Error('Muse returned an empty suggestion.');
+    let body = MuseService.parseSuggestion(completion.text);
+    if (
+      body === null &&
+      completion.truncated !== true &&
+      typeof completion.text === types.String &&
+      completion.text.trim().length > settings.Zero
+    ) {
+      const repairResult = await FormatRepair.run({
+        client: this.#client,
+        model: execution.model,
+        systemPrompt: MuseService.SuggestPrompt,
+        originalUserPrompt: userPrompt,
+        invalidOutput: completion.text,
+        repairInstructions: settings.SuggestRepairLines,
+        budget: execution.budget,
+        sampling: execution.sampling,
+        maxTokens: execution.maxTokens,
+        stage: SpendStage.Muse,
+        campaignId,
+        logContext: Object.freeze({ action: ReplyLogAction.MuseSuggestRepair }),
+        signal,
+      });
+      if (
+        !repairResult.skippedBudget &&
+        repairResult.completion !== null &&
+        repairResult.completion.truncated !== true
+      ) {
+        body = MuseService.parseSuggestion(repairResult.completion.text);
+      }
     }
-    const body = parsedLine.replace(MuseService.Settings.StripPrefixPattern, MuseService.Settings.EmptyText).trim();
-    if (body.length === 0) {
-      throw new Error('Muse returned an empty suggestion.');
+
+    if (body === null) {
+      throw new Error(messagesConfig.InvalidSuggestionFormat);
     }
 
     return Object.freeze({
-      threadId: chosen.id,
-      threadTitle: chosen.text,
-      text: `${MuseService.Settings.NarratorLinePrefix}${body}`,
+      threadId: candidate.id,
+      threadTitle: candidate.title,
+      sourceKind: candidate.sourceKind,
+      text: `${settings.NarratorLinePrefix}${body}`,
     });
+  }
+
+  /**
+   * @param {{campaignId: string, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<Readonly<{options: ReadonlyArray<Readonly<{label: string, text: string}>>}>>}
+   * @throws {Error}
+   */
+  async suggestPlayerReplies({ campaignId, signal = null } = {}) {
+    const settings = MuseService.Settings;
+    const types = settings.Types;
+    const labels = settings.Labels;
+    const messagesConfig = settings.Messages;
+
+    if (typeof campaignId !== types.String || campaignId.trim().length === settings.Zero) {
+      throw new RangeError(messagesConfig.InvalidCampaignId);
+    }
+    AbortError.requireSignal(signal);
+    AbortError.throwIfAborted(signal, AbortError.Settings.RequestMessage);
+
+    const campaign = this.#store.getCampaign(campaignId);
+    if (campaign === null) {
+      throw new Error(`${messagesConfig.CampaignNotFoundPrefix}${campaignId}`);
+    }
+
+    const execution = await this.#resolveExecutionConfig(campaignId, settings.RepliesMaxTokensCap);
+
+    const playerCharacter = typeof campaign.playerCharacterId === types.String && campaign.playerCharacterId.length > settings.Zero
+      ? this.#store.getCharacter(campaignId, campaign.playerCharacterId)
+      : null;
+
+    const charactersById = new Map();
+    if (campaign.sceneState !== null && typeof campaign.sceneState === types.Object) {
+      for (const idList of [campaign.sceneState.presentIds, campaign.sceneState.remoteIds]) {
+        if (!Array.isArray(idList)) {
+          continue;
+        }
+        for (const characterId of idList) {
+          if (charactersById.has(characterId)) {
+            continue;
+          }
+          const character = this.#store.getCharacter(campaignId, characterId);
+          if (character !== null) {
+            charactersById.set(characterId, Object.freeze({ id: character.id, name: character.name }));
+          }
+        }
+      }
+    }
+
+    const activeNpcs = this.#store
+      .listAllEncounterNpcs(campaignId)
+      .filter((npc) => npc !== null && typeof npc === types.Object && npc.active === true);
+
+    const recentTurnsDesc = this.#store.listTurns(campaignId, { limit: settings.RepliesRecentLimit }).items;
+    const recentTurns = [...recentTurnsDesc].reverse();
+
+    let latestSituation = settings.EmptyText;
+    const latestTurn = recentTurns.at(-settings.One) ?? null;
+    if (
+      latestTurn !== null &&
+      latestTurn.directorPlan !== null &&
+      typeof latestTurn.directorPlan === types.Object &&
+      typeof latestTurn.directorPlan.situation === types.String
+    ) {
+      let latestTurnWitnessed = true;
+      if (playerCharacter !== null) {
+        if (
+          Array.isArray(latestTurn.witnessIds) &&
+          latestTurn.witnessIds.length > settings.Zero &&
+          !latestTurn.witnessIds.includes(playerCharacter.id)
+        ) {
+          latestTurnWitnessed = false;
+        }
+        if (
+          latestTurnWitnessed &&
+          Array.isArray(latestTurn.beats) &&
+          latestTurn.beats.length > settings.Zero &&
+          latestTurn.beats.every((beat) => {
+            return (
+              beat !== null &&
+              typeof beat === types.Object &&
+              Array.isArray(beat.witnessIds) &&
+              beat.witnessIds.length > settings.Zero
+            );
+          }) &&
+          !latestTurn.beats.some((beat) => beat.witnessIds.includes(playerCharacter.id))
+        ) {
+          latestTurnWitnessed = false;
+        }
+      }
+      if (latestTurnWitnessed) {
+        latestSituation = latestTurn.directorPlan.situation.trim();
+      }
+    }
+
+    const recentTurnEntries = [];
+    for (const turn of recentTurns) {
+      const turnLines = [];
+      if (Array.isArray(turn.beats) && turn.beats.length > settings.Zero) {
+        const sortedBeats = [...turn.beats].sort((left, right) => (left.seq ?? settings.Zero) - (right.seq ?? settings.Zero));
+        for (const beat of sortedBeats) {
+          if (beat === null || typeof beat !== types.Object) {
+            continue;
+          }
+          if (PlayerMessageReader.isAwayStoredBeat(turn, beat)) {
+            continue;
+          }
+          if (
+            playerCharacter !== null &&
+            Array.isArray(beat.witnessIds) &&
+            beat.witnessIds.length > settings.Zero &&
+            !beat.witnessIds.includes(playerCharacter.id)
+          ) {
+            continue;
+          }
+          const rawBeatText = typeof beat.text === types.String ? beat.text.trim() : settings.EmptyText;
+          if (rawBeatText.length === settings.Zero) {
+            continue;
+          }
+          const speakerLabel = SpeakerLabel.of(
+            {
+              speakerType: beat.speakerType ?? SpeakerType.Narrator,
+              speakerName: typeof beat.speakerName === types.String && beat.speakerName.trim().length > settings.Zero
+                ? beat.speakerName.trim()
+                : labels.NarratorFallback,
+            },
+            turn.role,
+          );
+          turnLines.push(`${speakerLabel}${settings.ColonSpace}${rawBeatText}`);
+        }
+      } else if (typeof turn.rawText === types.String && turn.rawText.trim().length > settings.Zero) {
+        const rawTurnWitnessed =
+          playerCharacter === null ||
+          !Array.isArray(turn.witnessIds) ||
+          turn.witnessIds.length === settings.Zero ||
+          turn.witnessIds.includes(playerCharacter.id);
+        if (rawTurnWitnessed) {
+          const fallbackSpeaker = turn.role === TurnRole.User
+            ? (playerCharacter?.name ?? labels.PlayerFallback)
+            : labels.NarratorFallback;
+          turnLines.push(`${fallbackSpeaker}${settings.ColonSpace}${turn.rawText.trim()}`);
+        }
+      }
+      if (turnLines.length > settings.Zero) {
+        recentTurnEntries.push(
+          `${settings.PositionOpen}${turn.seq}${settings.PositionClose}${turnLines.join(settings.LineSeparator)}`,
+        );
+      }
+    }
+
+    const playerLines = [];
+    if (playerCharacter !== null) {
+      const trimmedName = typeof playerCharacter.name === types.String ? playerCharacter.name.trim() : settings.EmptyText;
+      const aliases = Array.isArray(playerCharacter.aliases)
+        ? playerCharacter.aliases
+            .filter((alias) => typeof alias === types.String && alias.trim().length > settings.Zero)
+            .map((alias) => alias.trim())
+        : [];
+      if (trimmedName.length > settings.Zero) {
+        const aliasSuffix = aliases.length > settings.Zero
+          ? `${labels.AliasesOpen}${aliases.join(settings.CommaSpace)}${settings.CloseParen}`
+          : settings.EmptyText;
+        playerLines.push(`${labels.Name}${settings.ColonSpace}${trimmedName}${aliasSuffix}`);
+      }
+      if (playerCharacter.card !== null && typeof playerCharacter.card === types.Object) {
+        for (const fieldSpec of settings.PlayerCardFields) {
+          const rawField = playerCharacter.card[fieldSpec.key];
+          if (typeof rawField !== types.String) {
+            continue;
+          }
+          const normalized = CharacterCard.requestValue(rawField)
+            .replace(settings.WhitespacePattern, settings.Space)
+            .trim();
+          if (normalized.length > settings.Zero) {
+            playerLines.push(`${fieldSpec.label}${settings.ColonSpace}${normalized}`);
+          }
+        }
+      }
+    }
+
+    const fixedSections = [
+      ...this.#formatCampaignBlock({ campaign, includeSecret: false }),
+      ...TagBlock.wrapIfAny(settings.Tag.Player, playerLines),
+      ...this.#formatSceneBlock({
+        sceneState: campaign.sceneState ?? null,
+        situation: latestSituation,
+        charactersById,
+        activeNpcs,
+        observableOnly: true,
+      }),
+    ];
+
+    /**
+     * @param {ReadonlyArray<string>} recentSlice
+     * @returns {string}
+     * @throws {TypeError}
+     */
+    const buildUserPrompt = (recentSlice) => {
+      const recentBody = recentSlice.length > settings.Zero
+        ? recentSlice.join(settings.SectionSeparator)
+        : labels.None;
+      return [
+        ...fixedSections,
+        TagBlock.wrap(settings.Tag.RecentMessages, [recentBody]),
+      ].join(settings.SectionSeparator);
+    };
+
+    const userPrompt = this.#fitRecentMessages({
+      budget: execution.budget,
+      systemPrompt: MuseService.ReplyOptionsPrompt,
+      buildUserPrompt,
+      entries: recentTurnEntries,
+      model: execution.model,
+    });
+
+    const completion = await this.#client.complete({
+      model: execution.model,
+      messages: [
+        { role: settings.RoleSystem, content: MuseService.ReplyOptionsPrompt },
+        { role: settings.RoleUser, content: userPrompt },
+      ],
+      temperature: execution.sampling.temperature,
+      minP: execution.sampling.minP,
+      frequencyPenalty: execution.sampling.frequencyPenalty,
+      presencePenalty: execution.sampling.presencePenalty,
+      reasoning: execution.sampling.reasoning,
+      maxTokens: execution.maxTokens,
+      stage: SpendStage.Muse,
+      campaignId,
+      logContext: Object.freeze({ action: ReplyLogAction.MuseReplyOptions }),
+      signal,
+    });
+
+    let options = MuseService.parseReplyOptions(completion.text);
+    if (
+      options.length === settings.Zero &&
+      completion.truncated !== true &&
+      typeof completion.text === types.String &&
+      completion.text.trim().length > settings.Zero
+    ) {
+      const repairResult = await FormatRepair.run({
+        client: this.#client,
+        model: execution.model,
+        systemPrompt: MuseService.ReplyOptionsPrompt,
+        originalUserPrompt: userPrompt,
+        invalidOutput: completion.text,
+        repairInstructions: settings.ReplyOptionsRepairLines,
+        budget: execution.budget,
+        sampling: execution.sampling,
+        maxTokens: execution.maxTokens,
+        stage: SpendStage.Muse,
+        campaignId,
+        logContext: Object.freeze({ action: ReplyLogAction.MuseReplyOptionsRepair }),
+        signal,
+      });
+      if (
+        !repairResult.skippedBudget &&
+        repairResult.completion !== null &&
+        repairResult.completion.truncated !== true
+      ) {
+        options = MuseService.parseReplyOptions(repairResult.completion.text);
+      }
+    }
+
+    if (options.length === settings.Zero) {
+      throw new Error(messagesConfig.InvalidReplyOptions);
+    }
+
+    return Object.freeze({ options });
+  }
+
+  static {
+    Object.freeze(this);
   }
 }

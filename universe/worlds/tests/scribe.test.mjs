@@ -43,14 +43,14 @@ const MuseFixtures = Object.freeze({
   ExpectedPrefix: '@: ',
   ThreadId: 'T1',
   ThreadText: 'Signal fire on the headland',
-  AtPrefixReply: 'LINE: @: Lanterns flicker along the quay.',
+  AtPrefixReply: '<suggestion>@: Lanterns flicker along the quay.</suggestion>',
   AtPrefixExpected: '@: Lanterns flicker along the quay.',
-  AtNarratorReply: 'LINE: @Narrator: A distant bell tolls twice.',
+  AtNarratorReply: '<suggestion>@Narrator: A distant bell tolls twice.</suggestion>',
   AtNarratorExpected: '@: A distant bell tolls twice.',
-  PlainReply: 'LINE: Footsteps echo outside the gate.',
+  PlainReply: '<suggestion>Footsteps echo outside the gate.</suggestion>',
   PlainExpected: '@: Footsteps echo outside the gate.',
-  EmptyAtReply: 'LINE: @:   ',
-  EmptySuggestionPattern: /empty suggestion/i,
+  EmptyAtReply: '<suggestion>@:   </suggestion>',
+  EmptySuggestionPattern: /invalid suggestion format/i,
 });
 
 /**
@@ -104,11 +104,15 @@ function createFakeClient(responses, { store = null } = {}) {
 }
 
 /**
- * @param {{scribeModel?: string, pedantModel?: string}} [options]
+ * @param {{scribeModel?: string, pedantModel?: string, museModel?: string}} [options]
  * @returns {{store: SqliteStore, campaign: object, rowan: object, mara: object, vesper: object, corin: object}}
  * @throws {Error}
  */
-function createSeededCampaign({ scribeModel = 'openai/gpt-4.1-mini', pedantModel = scribeModel } = {}) {
+function createSeededCampaign({
+  scribeModel = 'openai/gpt-4.1-mini',
+  pedantModel = scribeModel,
+  museModel = scribeModel,
+} = {}) {
   const store = new SqliteStore(':memory:');
   store.updateSettings({
     models: {
@@ -118,6 +122,7 @@ function createSeededCampaign({ scribeModel = 'openai/gpt-4.1-mini', pedantModel
       recurring: 'openai/gpt-4.1-mini',
       scribe: scribeModel,
       pedant: pedantModel,
+      muse: museModel,
     },
   });
 
@@ -1246,7 +1251,7 @@ describe('MuseService thread revival and static codebase invariants', () => {
       store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: 0, dirty: false });
 
       const { client } = createFakeClient([
-        'LINE: Narrator: A courier slips a sealed envelope beneath the bedroom door.',
+        '<suggestion>Narrator: A courier slips a sealed envelope beneath the bedroom door.</suggestion>',
       ], { store });
       const scribeService = new ScribeService({ store, client });
       const museService = new MuseService({ store, client, scribeService });
@@ -1254,6 +1259,7 @@ describe('MuseService thread revival and static codebase invariants', () => {
       const suggestion = await museService.suggestDevelopment({ campaignId: campaign.id });
       assert.equal(suggestion.threadId, 'T2');
       assert.equal(suggestion.threadTitle, 'Mara promised to return the silver seal');
+      assert.equal(suggestion.sourceKind, MuseService.Settings.SourceKind.Thread);
       assert.equal(suggestion.text, '@: A courier slips a sealed envelope beneath the bedroom door.');
       assert.equal(store.listTurns(campaign.id).total, 0);
 
@@ -1302,6 +1308,7 @@ describe('MuseService thread revival and static codebase invariants', () => {
         MuseFixtures.AtPrefixReply,
         MuseFixtures.AtNarratorReply,
         MuseFixtures.PlainReply,
+        MuseFixtures.EmptyAtReply,
         MuseFixtures.EmptyAtReply,
       ], { store });
       const scribeService = new ScribeService({ store, client });
@@ -1993,16 +2000,19 @@ describe('Task 3 adversarial review regressions', () => {
         });
       }, /target subject/i);
 
-      assert.equal(MuseService.line('LINE:   \n   '), null);
-      assert.equal(MuseService.line('LINE:'), null);
+      assert.equal(MuseService.parseSuggestion('<suggestion>   \n   </suggestion>'), null);
+      assert.equal(MuseService.parseSuggestion('<suggestion></suggestion>'), null);
       assert.equal(
-        MuseService.line('LINE: First line arrives.\nSecond line settles.'),
+        MuseService.parseSuggestion('<suggestion>First line arrives.\nSecond line settles.</suggestion>'),
         'First line arrives.\nSecond line settles.',
       );
 
-      const { client: blankMuseClient } = createFakeClient(['LINE:   \n   '], { store });
+      const { client: blankMuseClient } = createFakeClient(
+        ['<suggestion>   \n   </suggestion>', '<suggestion>   </suggestion>'],
+        { store },
+      );
       const museService = new MuseService({ store, client: blankMuseClient, scribeService });
-      await assert.rejects(() => museService.suggestDevelopment({ campaignId: campaign.id }), /empty suggestion/i);
+      await assert.rejects(() => museService.suggestDevelopment({ campaignId: campaign.id }), /invalid suggestion format/i);
     } finally {
       store.close();
     }
@@ -8659,7 +8669,7 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
     RoundNoneReply: '<none/>',
     ThreadId: 'T1',
     ThreadText: 'Mara promised to inspect the harbor lock.',
-    MuseReply: 'LINE: @: A watch bell rings near the harbor lock.',
+    MuseReply: '<suggestion>@: A watch bell rings near the harbor lock.</suggestion>',
     ScribeCaseOne: Object.freeze({
       temperature: 0,
       minP: 0.07,
@@ -8864,6 +8874,7 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
         sampling: {
           scribe: SamplingSuite.PedantMuseCaseOne,
           pedant: SamplingSuite.PedantMuseCaseOne,
+          muse: SamplingSuite.PedantMuseCaseOne,
         },
       });
       const firstBatch = createFakeClient([BudgetSuite.PedantNone, SamplingSuite.MuseReply]);
@@ -8884,6 +8895,7 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
         sampling: {
           scribe: SamplingSuite.PedantMuseCaseTwo,
           pedant: SamplingSuite.PedantMuseCaseTwo,
+          muse: SamplingSuite.PedantMuseCaseTwo,
         },
       });
       const secondBatch = createFakeClient([BudgetSuite.PedantNone, SamplingSuite.MuseReply]);
@@ -9031,11 +9043,13 @@ const PER_CAMPAIGN_SCRIBE_SUITE = Object.freeze({
   CampaignAModels: Object.freeze({
     scribe: 'camp-a/scribe',
     pedant: 'camp-a/pedant',
+    muse: 'camp-a/muse',
     brainRound: 'camp-a/brain',
   }),
   CampaignBModels: Object.freeze({
     scribe: 'camp-b/scribe',
     pedant: 'camp-b/pedant',
+    muse: 'camp-b/muse',
     brainRound: '',
   }),
   CampaignASampling: Object.freeze({
@@ -9051,6 +9065,13 @@ const PER_CAMPAIGN_SCRIBE_SUITE = Object.freeze({
       minP: 0.03,
       frequencyPenalty: 0.05,
       presencePenalty: 0.1,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    muse: Object.freeze({
+      temperature: 0.65,
+      minP: 0.07,
+      frequencyPenalty: 0.12,
+      presencePenalty: 0.18,
       reasoning: ReasoningEffort.Minimal,
     }),
     brainRound: Object.freeze({
@@ -9076,6 +9097,13 @@ const PER_CAMPAIGN_SCRIBE_SUITE = Object.freeze({
       presencePenalty: null,
       reasoning: ReasoningEffort.None,
     }),
+    muse: Object.freeze({
+      temperature: 0.8,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.None,
+    }),
     brainRound: Object.freeze({
       temperature: 0.6,
       minP: 0.1,
@@ -9090,7 +9118,7 @@ const PER_CAMPAIGN_SCRIBE_SUITE = Object.freeze({
   MaraName: 'Mara',
   TellReply: '=== FACTS\nRowan | trait | carries a bronze key\n',
   PedantNone: '=== CONTRADICTIONS\n',
-  MuseReply: 'LINE: @: A watch bell rings near the pier.',
+  MuseReply: '<suggestion>@: A watch bell rings near the pier.</suggestion>',
   TellInstruction: 'The pier lantern flickers.',
   ThreadId: 'T1',
   ThreadText: 'Mara inspects the pier lock.',
@@ -9209,7 +9237,7 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
         campaignId: campA.id,
       });
 
-      for (const scribeIndex of [suite.Zero, suite.One, suite.Three]) {
+      for (const scribeIndex of [suite.Zero, suite.One]) {
         const callPayload = batchA.calls[scribeIndex];
         assert.equal(callPayload.model, suite.CampaignAModels.scribe);
         assert.equal(callPayload.temperature, suite.CampaignASampling.scribe.temperature);
@@ -9218,6 +9246,9 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
       assert.equal(batchA.calls[suite.Two].model, suite.CampaignAModels.pedant);
       assert.equal(batchA.calls[suite.Two].temperature, suite.CampaignASampling.pedant.temperature);
       assert.equal(batchA.calls[suite.Two].min_p, suite.CampaignASampling.pedant.minP);
+      assert.equal(batchA.calls[suite.Three].model, suite.CampaignAModels.muse);
+      assert.equal(batchA.calls[suite.Three].temperature, suite.CampaignASampling.muse.temperature);
+      assert.equal(batchA.calls[suite.Three].min_p, suite.CampaignASampling.muse.minP);
 
       const batchB = createFakeClient([
         factReplyFor(BudgetSuite.KeptTag),
@@ -9236,7 +9267,7 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
         campaignId: campB.id,
       });
 
-      for (const scribeIndex of [suite.Zero, suite.One, suite.Three]) {
+      for (const scribeIndex of [suite.Zero, suite.One]) {
         const callPayload = batchB.calls[scribeIndex];
         assert.equal(callPayload.model, suite.CampaignBModels.scribe);
         assert.equal(callPayload.temperature, suite.CampaignBSampling.scribe.temperature);
@@ -9245,6 +9276,9 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
       assert.equal(batchB.calls[suite.Two].model, suite.CampaignBModels.pedant);
       assert.equal(batchB.calls[suite.Two].temperature, suite.CampaignBSampling.pedant.temperature);
       assert.equal(Object.hasOwn(batchB.calls[suite.Two], suite.MinPKey), false);
+      assert.equal(batchB.calls[suite.Three].model, suite.CampaignBModels.muse);
+      assert.equal(batchB.calls[suite.Three].temperature, suite.CampaignBSampling.muse.temperature);
+      assert.equal(Object.hasOwn(batchB.calls[suite.Three], suite.MinPKey), false);
 
       importTurnRun({
         store,
@@ -9402,6 +9436,20 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
         saveScribeBook(targetCampaignId, payload) {
           return store.saveScribeBook(targetCampaignId, payload);
         },
+        /**
+         * @param {string} targetCampaignId
+         * @returns {Array<object>}
+         */
+        listCampaignHooks(targetCampaignId) {
+          return store.listCampaignHooks(targetCampaignId);
+        },
+        /**
+         * @param {string} targetCampaignId
+         * @returns {Array<object>}
+         */
+        listAllEncounterNpcs(targetCampaignId) {
+          return store.listAllEncounterNpcs(targetCampaignId);
+        },
       };
 
       const batch = createFakeClient([suite.PedantNone, suite.MuseReply, suite.TellReply]);
@@ -9417,11 +9465,10 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
 
       assert.equal(batch.calls[suite.Zero].model, suite.GlobalModels.pedant);
       assert.equal(batch.calls[suite.Zero].temperature, suite.CampaignASampling.pedant.temperature);
-      for (const scribeIndex of [suite.One, suite.Two]) {
-        const callPayload = batch.calls[scribeIndex];
-        assert.equal(callPayload.model, suite.GlobalModels.scribe);
-        assert.equal(callPayload.temperature, suite.CampaignASampling.scribe.temperature);
-      }
+      assert.equal(batch.calls[suite.One].model, suite.GlobalModels.muse);
+      assert.equal(batch.calls[suite.One].temperature, suite.CampaignASampling.muse.temperature);
+      assert.equal(batch.calls[suite.Two].model, suite.GlobalModels.scribe);
+      assert.equal(batch.calls[suite.Two].temperature, suite.CampaignASampling.scribe.temperature);
     } finally {
       store.close();
     }

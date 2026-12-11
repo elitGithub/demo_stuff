@@ -797,6 +797,7 @@ describe('Hardened WorldsServer HTTP security, body limits, rate limits, and red
           main: 'openrouter/main',
           recurring: 'openrouter/rec',
           scribe: 'openrouter/scribe',
+          muse: 'openrouter/muse',
         },
         publicOdds: 0,
         privateOdds: 0,
@@ -957,7 +958,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
         ].join('\n'),
       },
       {
-        text: 'LINE: Narrator: A sudden knock echoed from the cellar stairs below.',
+        text: '<suggestion>Narrator: A sudden knock echoed from the cellar stairs below.</suggestion>',
       },
     ], { store });
 
@@ -998,6 +999,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
           main: 'openrouter/main',
           recurring: 'openrouter/recurring',
           scribe: 'openrouter/scribe',
+          muse: 'openrouter/muse',
         },
         publicOdds: 0,
         privateOdds: 0,
@@ -1501,6 +1503,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
           main: 'openrouter/main',
           recurring: 'openrouter/rec',
           scribe: 'openrouter/scribe',
+          muse: 'openrouter/muse',
         },
         publicOdds: 0,
         privateOdds: 0,
@@ -1797,7 +1800,7 @@ describe('Task 6 adversarial review regressions', () => {
         return new Response(
           JSON.stringify({
             choices: [{
-              message: { content: 'LINE: Narrator: A courier arrives asking about the vault audit.' },
+              message: { content: '<suggestion>Narrator: A courier arrives asking about the vault audit.</suggestion>' },
               finish_reason: 'stop',
             }],
             usage: { prompt_tokens: 30, completion_tokens: 15, cost: 0.0003 },
@@ -1837,6 +1840,7 @@ describe('Task 6 adversarial review regressions', () => {
           main: 'openrouter/main',
           recurring: 'openrouter/rec',
           scribe: 'openrouter/scribe',
+          muse: 'openrouter/muse',
         },
         publicOdds: 0,
         privateOdds: 0,
@@ -2055,6 +2059,7 @@ describe('Task 6 adversarial review regressions', () => {
           main: 'openrouter/main',
           recurring: 'openrouter/rec',
           scribe: 'openrouter/scribe',
+          muse: 'openrouter/muse',
         },
         publicOdds: 0,
         privateOdds: 0,
@@ -3450,7 +3455,6 @@ describe('Model availability over HTTP', () => {
       ['POST', 'memory/update', {}],
       ['POST', 'memory/tell', { action: 'preview', instruction: 'Remember the key.' }],
       ['POST', 'memory/tell', { action: 'commit', operations: [] }],
-      ['POST', 'memory/muse', {}],
     ];
 
     /**
@@ -3564,7 +3568,7 @@ describe('Model availability over HTTP', () => {
         slug: 'maya', name: 'Maya', tier: CharacterTier.Main, avatarToken: AvatarToken.Rose, modelOverride: 'dead/model',
       });
 
-      const blocked = await send(context, 'POST', `/api/campaigns/${campaignId}/memory/muse`, {});
+      const blocked = await send(context, 'POST', `/api/campaigns/${campaignId}/memory/update`, {});
       assert.equal(blocked.status, 409);
       assert.equal(
         blocked.json.error,
@@ -4517,6 +4521,7 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
           main: 'openrouter/main',
           recurring: 'openrouter/rec',
           scribe: 'openrouter/scribe',
+          muse: 'openrouter/muse',
         },
         publicOdds: 0,
         privateOdds: 0,
@@ -8473,7 +8478,6 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Memory), undefined],
       [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Memory, SoloHttp.Segments.Update), {}],
       [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Memory, SoloHttp.Segments.Tell), SoloHttp.Values.TellPreviewPayload],
-      [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Memory, SoloHttp.Segments.Muse), {}],
       [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Findings), undefined],
       [SoloHttp.Methods.Post, campaignRoute(solo.id, SoloHttp.Segments.Findings, SoloHttp.Values.BogusId, SoloHttp.Segments.Resolve), { action: FindingStatus.Dismissed }],
       [SoloHttp.Methods.Get, campaignRoute(solo.id, SoloHttp.Segments.Brain), undefined],
@@ -8491,6 +8495,15 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       assert.equal(res.status, SoloHttp.Status.BadRequest, `${method} ${pathName}`);
       assert.equal(res.json.error, SoloHttp.Messages.NotAvailableForSolo);
     }
+
+    const soloMuseRes = await requestSoloJson(
+      context,
+      SoloHttp.Methods.Post,
+      campaignRoute(solo.id, SoloHttp.Segments.Memory, SoloHttp.Segments.Muse),
+      {},
+    );
+    assert.equal(soloMuseRes.status, SoloHttp.Status.Ok);
+    assert.equal(soloMuseRes.json.suggestion, null);
 
     assert.equal((await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.Memory))).status, SoloHttp.Status.Ok);
     assert.equal((await requestSoloJson(context, SoloHttp.Methods.Get, campaignRoute(ensemble.id, SoloHttp.Segments.Findings))).status, SoloHttp.Status.Ok);
@@ -14639,6 +14652,292 @@ describe(RP18_TASK1_HTTP_SUITE.SuiteName, () => {
       );
       assert.equal(ensembleBlankPedantRegen.status, suite.StatusOk);
       await ensembleBlankPedantRegen.text();
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+const RP18_TASK3_HTTP_SUITE = Object.freeze({
+  SuiteTitle: 'RP #18 Task 3: HTTP Go on... (/turns), Solo & Ensemble /memory/muse, /muse/replies, and Muse slot availability',
+  ApiKey: 'sk-rp18-task3-http',
+  LiveModel: 'ok/live',
+  DeadMuseModel: 'dead/muse',
+  DeadMainModel: 'dead/main',
+  DeadOverrideModel: 'dead/override',
+  SoloTitle: 'Solo Task 3 HTTP',
+  EnsembleTitle: 'Ensemble Task 3 HTTP',
+  PlayerSlug: 'rowan',
+  PlayerName: 'Rowan',
+  CastSlug: 'lize',
+  CastName: 'Lize',
+  HookText: 'A bell rings from the quarantined berth.',
+  SuggestReply: '<suggestion>A harbor bell tolls three times from the quarantined berth.</suggestion>',
+  ExpectedSuggestText: '@: A harbor bell tolls three times from the quarantined berth.',
+  RepliesReply: [
+    '<option label="Check the pier">*I tighten my coat and head toward the berth.*</option>',
+    '<option label="Ask quietly">"Did the watch clear that ship?" *I ask low.*</option>',
+  ].join('\n'),
+  DirectorContinueReply: [
+    '<scene changed="no">Harbor | day 1 | Evening | public</scene>',
+    '<situation>Lanterns sway over the pier.</situation>',
+    '<input>narrator</input>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator>Mist rolls across the planks.</narrator>',
+    '<style>none</style>',
+  ].join('\n'),
+  NarratorContinueLine: 'Mist curls across the harbor planks while the berth bell fades.',
+  NarratorRegenLine: 'Cold spray slaps the pilings as the fog horn answers back.',
+  OocNudge: 'Keep the mood eerie.',
+  MethodPost: 'POST',
+  MethodDelete: 'DELETE',
+  CampaignsPrefix: '/api/campaigns/',
+  TurnsSuffix: '/turns',
+  RegenerateSuffix: '/turns/regenerate',
+  DeleteLastSuffix: '/turns/last',
+  MuseDevSuffix: '/memory/muse',
+  MuseRepliesSuffix: '/muse/replies',
+  BogusCampaignId: 'missing-campaign-id',
+  UnknownBodyKey: 'extra',
+  UnknownBodyValue: true,
+  InvalidBool: 'true',
+  NonEmptyText: 'Hello there.',
+  EmptyText: '',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  StatusForbidden: 403,
+  StatusNotFound: 404,
+  StatusConflict: 409,
+  ContentTypeJson: 'application/json',
+  HeaderOrigin: 'origin',
+  HeaderCsrf: 'x-worlds-csrf',
+  HeaderContentType: 'content-type',
+  FakeProviderName: 'fake-provider',
+});
+
+describe(RP18_TASK3_HTTP_SUITE.SuiteTitle, () => {
+  it('validates Go on... turns, runs Solo continue + regenerate + delete, serves Solo /memory/muse & /muse/replies, and scopes 409 strictly to dead muse slot', async () => {
+    const suite = RP18_TASK3_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+
+    const catalogRecord = createFakeModelCatalog({
+      modelIds: [suite.LiveModel, suite.DeadMuseModel, suite.DeadMainModel, suite.DeadOverrideModel],
+      /**
+       * @param {string} modelId
+       * @returns {Response}
+       */
+      answerProvider: (modelId) => {
+        const endpoints = modelId === suite.LiveModel ? [{ name: suite.FakeProviderName }] : [];
+        return new Response(JSON.stringify({ data: { endpoints } }), {
+          status: suite.StatusOk,
+          headers: { [suite.HeaderContentType]: suite.ContentTypeJson },
+        });
+      },
+    });
+    await catalogRecord.catalog.listModels();
+
+    const { client } = createScriptedOpenRouterClient([
+      { text: suite.DirectorContinueReply },
+      { type: STREAM_HANDLER_TYPE, text: suite.NarratorContinueLine },
+      { text: suite.DirectorContinueReply },
+      { type: STREAM_HANDLER_TYPE, text: suite.NarratorRegenLine },
+      { text: suite.SuggestReply },
+      { text: suite.RepliesReply },
+      { text: suite.RepliesReply },
+    ], { store });
+
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: catalogRecord.catalog,
+    });
+    const started = await server.start();
+
+    try {
+      const headers = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderCsrf]: started.csrfToken,
+        [suite.HeaderContentType]: suite.ContentTypeJson,
+      };
+      const noCsrfHeaders = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderContentType]: suite.ContentTypeJson,
+      };
+
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: suite.LiveModel,
+          composer: suite.LiveModel,
+          main: suite.LiveModel,
+          recurring: suite.LiveModel,
+          scribe: suite.LiveModel,
+          pedant: suite.LiveModel,
+          muse: suite.LiveModel,
+          bookPass: suite.LiveModel,
+          brainRound: suite.LiveModel,
+        },
+      });
+
+      const solo = store.createCampaign({
+        title: suite.SoloTitle,
+        campaignType: CampaignType.Solo,
+      });
+      const soloPlayer = store.createCharacter(solo.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      store.updateCampaign(solo.id, { playerCharacterId: soloPlayer.id });
+      store.createCampaignHook(solo.id, { text: suite.HookText });
+
+      const ensemble = store.createCampaign({
+        title: suite.EnsembleTitle,
+        campaignType: CampaignType.Ensemble,
+        scribeInterval: suite.Zero,
+      });
+      const ensemblePlayer = store.createCharacter(ensemble.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      store.createCharacter(ensemble.id, {
+        slug: suite.CastSlug,
+        name: suite.CastName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+        modelOverride: suite.DeadOverrideModel,
+      });
+      store.updateCampaign(ensemble.id, {
+        playerCharacterId: ensemblePlayer.id,
+        models: { main: suite.DeadMainModel },
+      });
+
+      const invalidTurnBodies = [
+        { includePlayer: true, text: suite.NonEmptyText },
+        { continueScene: true, text: suite.NonEmptyText },
+        { continueScene: true, mode: TurnMode.Encounter },
+        { continueScene: suite.InvalidBool },
+        { continueScene: true, includePlayer: suite.InvalidBool },
+      ];
+      for (const badBody of invalidTurnBodies) {
+        const badRes = await fetch(
+          `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.TurnsSuffix}`,
+          { method: suite.MethodPost, headers, body: JSON.stringify(badBody) },
+        );
+        assert.equal(badRes.status, suite.StatusBadRequest);
+      }
+
+      const continueRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.TurnsSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ continueScene: true, includePlayer: true, oocNudge: suite.OocNudge }),
+        },
+      );
+      assert.equal(continueRes.status, suite.StatusOk);
+      await continueRes.text();
+
+      const storedAfterContinue = store.listTurns(solo.id).items;
+      assert.equal(storedAfterContinue.length, suite.One);
+      assert.equal(storedAfterContinue[suite.Zero].mode, TurnMode.Normal);
+      assert.equal(storedAfterContinue[suite.Zero].directorPlan.continueScene, true);
+      assert.equal(storedAfterContinue[suite.Zero].directorPlan.includePlayer, true);
+      assert.equal(storedAfterContinue[suite.Zero].oocNudge, suite.OocNudge);
+
+      const regenRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.RegenerateSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(regenRes.status, suite.StatusOk);
+      await regenRes.text();
+
+      const deleteRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.DeleteLastSuffix}`,
+        { method: suite.MethodDelete, headers },
+      );
+      assert.equal(deleteRes.status, suite.StatusOk);
+      assert.equal(store.listTurns(solo.id).total, suite.Zero);
+
+      const soloMuseDevRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDevSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(soloMuseDevRes.status, suite.StatusOk);
+      const soloMuseDevJson = await soloMuseDevRes.json();
+      assert.equal(soloMuseDevJson.suggestion.text, suite.ExpectedSuggestText);
+
+      const soloRepliesRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseRepliesSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(soloRepliesRes.status, suite.StatusOk);
+      const soloRepliesJson = await soloRepliesRes.json();
+      assert.equal(soloRepliesJson.options.length, suite.Two);
+
+      const ensembleRepliesWithDeadMain = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.MuseRepliesSuffix}`,
+        { method: suite.MethodPost, headers, body: suite.EmptyText },
+      );
+      assert.equal(ensembleRepliesWithDeadMain.status, suite.StatusOk);
+
+      const badRepliesKeyRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseRepliesSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ [suite.UnknownBodyKey]: suite.UnknownBodyValue }),
+        },
+      );
+      assert.equal(badRepliesKeyRes.status, suite.StatusBadRequest);
+
+      const noCsrfRepliesRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseRepliesSuffix}`,
+        { method: suite.MethodPost, headers: noCsrfHeaders, body: JSON.stringify({}) },
+      );
+      assert.equal(noCsrfRepliesRes.status, suite.StatusForbidden);
+
+      const notFoundDevRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${suite.BogusCampaignId}${suite.MuseDevSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(notFoundDevRes.status, suite.StatusNotFound);
+
+      const notFoundRepliesRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${suite.BogusCampaignId}${suite.MuseRepliesSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(notFoundRepliesRes.status, suite.StatusNotFound);
+
+      store.updateCampaign(solo.id, { models: { muse: suite.DeadMuseModel } });
+      const blockedDevRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseDevSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(blockedDevRes.status, suite.StatusConflict);
+      assert.ok((await blockedDevRes.json()).error.includes(suite.DeadMuseModel));
+
+      const blockedRepliesRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.MuseRepliesSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(blockedRepliesRes.status, suite.StatusConflict);
+      assert.ok((await blockedRepliesRes.json()).error.includes(suite.DeadMuseModel));
     } finally {
       await server.stop();
       store.close();

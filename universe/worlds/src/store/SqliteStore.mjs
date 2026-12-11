@@ -493,6 +493,7 @@ export class SqliteStore {
     One: 1,
     FunctionType: 'function',
     ObjectType: 'object',
+    StringType: 'string',
     ThenMethod: 'then',
     OnChangeTypeError: 'onChange listener must be null or a function.',
     TransactionSyncError: 'runTransaction operation must be synchronous.',
@@ -3190,7 +3191,7 @@ export class SqliteStore {
         assistantTurn: this.#mapTurn(rows[0], beatsByTurnId.get(rows[0].id)),
       };
     }
-    if (this.#isStandaloneEncounterTail(rows)) {
+    if (this.#isStandaloneAssistantTail(rows)) {
       const beatsByTurnId = this.#loadBeatsForTurnIds([rows[0].id]);
       return {
         kind: SqliteStore.Settings.RegenerableKindStandaloneEncounter,
@@ -3663,7 +3664,7 @@ export class SqliteStore {
       if (
         rows.length === 0 ||
         rows[0].id !== previousAssistantTurnId ||
-        !this.#isStandaloneEncounterTail(rows)
+        !this.#isStandaloneAssistantTail(rows)
       ) {
         throw new Error('The latest turn is not the given standalone encounter assistant turn.');
       }
@@ -3714,20 +3715,36 @@ export class SqliteStore {
   /**
    * @param {Array<Record<string, unknown>>} rows
    * @returns {boolean}
+   * @throws {SyntaxError}
    */
-  #isStandaloneEncounterTail(rows) {
-    if (rows.length === 0) {
+  #isStandaloneAssistantTail(rows) {
+    const settings = SqliteStore.Settings;
+    if (rows.length === settings.Zero) {
       return false;
     }
-    const latestRow = rows[0];
+    const latestRow = rows[settings.Zero];
     if (
       latestRow.role !== TurnRole.Assistant ||
-      latestRow.mode !== TurnMode.Encounter ||
       latestRow.scene_state_before_json === null
     ) {
       return false;
     }
-    return rows.length === 1 || rows[1].role !== TurnRole.User;
+    if (rows.length > settings.One && rows[settings.One].role === TurnRole.User) {
+      return false;
+    }
+    if (latestRow.mode === TurnMode.Encounter) {
+      return true;
+    }
+    if (latestRow.mode === TurnMode.Normal && typeof latestRow.director_plan_json === settings.StringType) {
+      const parsedPlan = JSON.parse(latestRow.director_plan_json);
+      return (
+        parsedPlan !== null &&
+        typeof parsedPlan === settings.ObjectType &&
+        !Array.isArray(parsedPlan) &&
+        parsedPlan.continueScene === true
+      );
+    }
+    return false;
   }
 
   /**
@@ -3779,7 +3796,13 @@ export class SqliteStore {
       TurnMode.Encounter,
       normalizedNextSceneState.sceneNumber,
     );
-    if (validatedAssistant.mode !== TurnMode.Encounter) {
+    const isStandaloneContinue =
+      validatedAssistant.mode === TurnMode.Normal &&
+      validatedAssistant.directorPlan !== null &&
+      typeof validatedAssistant.directorPlan === settings.ObjectType &&
+      !Array.isArray(validatedAssistant.directorPlan) &&
+      validatedAssistant.directorPlan.continueScene === true;
+    if (validatedAssistant.mode !== TurnMode.Encounter && !isStandaloneContinue) {
       throw new RangeError(settings.StandaloneEncounterModeError);
     }
     return {
@@ -4227,7 +4250,7 @@ export class SqliteStore {
       if (rows.length === 0) {
         return null;
       }
-      const isStandalone = this.#isStandaloneEncounterTail(rows);
+      const isStandalone = this.#isStandaloneAssistantTail(rows);
       if (!isStandalone && (rows.length < 2 || rows[0].role !== TurnRole.Assistant || rows[1].role !== TurnRole.User)) {
         throw new Error('Latest turns do not form a complete user and assistant pair.');
       }

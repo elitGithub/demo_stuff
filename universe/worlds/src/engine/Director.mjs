@@ -208,6 +208,9 @@ export class Director {
     FactColonSeparator: ': ',
     StringType: 'string',
     ObjectType: 'object',
+    BooleanType: 'boolean',
+    ContinueSceneTypeError: 'continueScene must be a boolean.',
+    IncludePlayerTypeError: 'includePlayer must be a boolean.',
     Zero: 0,
     One: 1,
     Radix: 10,
@@ -509,7 +512,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -526,6 +529,8 @@ export class Director {
       recentTurns = [],
       turnInput,
       mode,
+      continueScene = false,
+      includePlayer = false,
       playerHeader = null,
       oocNudge = null,
       encounterRoll,
@@ -589,6 +594,12 @@ export class Director {
       throw new TypeError('turnInput must be a string.');
     }
     TurnMode.label(mode);
+    if (typeof continueScene !== settings.BooleanType) {
+      throw new TypeError(settings.ContinueSceneTypeError);
+    }
+    if (typeof includePlayer !== settings.BooleanType) {
+      throw new TypeError(settings.IncludePlayerTypeError);
+    }
     if (
       playerHeader !== null &&
       (
@@ -718,6 +729,10 @@ export class Director {
     const playerChar = typeof campaign.playerCharacterId === 'string' && campaign.playerCharacterId.length > 0
       ? nonArchivedById.get(campaign.playerCharacterId) ?? null
       : null;
+    const playerLabel =
+      playerChar !== null && typeof playerChar.name === 'string' && playerChar.name.trim().length > 0
+        ? `${playerChar.name.trim()} (${settings.DefaultPlayerLabel})`
+        : settings.DefaultPlayerLabel;
 
     const prePresentSet = new Set(preState.presentIds);
     const preRemoteSet = new Set(preState.remoteIds);
@@ -741,6 +756,12 @@ export class Director {
     const trimmedTurnInput = turnInput.trim();
     if (trimmedTurnInput.length > 0) {
       inputLines.push(trimmedTurnInput);
+    } else if (continueScene) {
+      inputLines.push(
+        includePlayer
+          ? `[Continue scene (Include me): advance the scene naturally from the last beat and allow a brief, natural in-character reaction or short response from ${playerLabel}.]`
+          : `[Continue scene: the player yielded the floor without acting. Advance the scene, NPCs, or cast naturally from the last beat without speaking or acting for ${playerLabel}.]`,
+      );
     } else if (mode === TurnMode.Encounter) {
       inputLines.push(settings.EmptyEncounterInputCue);
     }
@@ -821,11 +842,9 @@ export class Director {
 
     let systemPrompt;
     let userPromptSections;
-    const playerLabel =
-      playerChar !== null && typeof playerChar.name === 'string' && playerChar.name.trim().length > 0
-        ? `${playerChar.name.trim()} (${settings.DefaultPlayerLabel})`
-        : settings.DefaultPlayerLabel;
-    const playerAgencyRule = `Player agency: Direct only the world, environment, and NPCs—leave ${playerLabel}'s dialogue, choices, actions, and inner thoughts to the player. You may refer to ${playerLabel} naturally as the target of NPC attention, speech, or events, and always leave the next player move open.`;
+    const playerAgencyRule = continueScene && includePlayer
+      ? `Player agency (Include me opt-in for this turn): Advance the world, environment, and NPCs naturally from the last beat, and allow the Narrator to weave a brief, natural in-character reaction or short response (1–2 sentences) from ${playerLabel} grounded in their card before pausing at a clear opening for the player. Never take major plot decisions for ${playerLabel}.`
+      : `Player agency: Direct only the world, environment, and NPCs—leave ${playerLabel}'s dialogue, choices, actions, and inner thoughts to the player. You may refer to ${playerLabel} naturally as the target of NPC attention, speech, or events, and always leave the next player move open.`;
 
     if (isSolo) {
       const rawSoloConfig = encounterConfig !== null ? encounterConfig : campaign.encounterConfig;

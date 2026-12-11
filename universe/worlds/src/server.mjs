@@ -314,6 +314,7 @@ export class WorldsServer {
         store: activeStore,
         client: activeClient,
         scribeService,
+        modelCatalog: activeModelCatalog,
       });
       const brainRoundService = new BrainRoundService({
         store: activeStore,

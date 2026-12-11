@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS scribe_books (
   campaign_id TEXT PRIMARY KEY REFERENCES campaigns(id) ON DELETE CASCADE,
   book_json TEXT NOT NULL,
   last_turn_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_turn_seq >= 0),
+  last_book_pass_scene INTEGER NOT NULL DEFAULT 0 CHECK (last_book_pass_scene >= 0),
   dirty INTEGER NOT NULL DEFAULT 0 CHECK (dirty IN (0, 1)),
   updated_at TEXT NOT NULL
 );
@@ -165,6 +166,7 @@ CREATE TABLE IF NOT EXISTS brain_round_characters (
   draft INTEGER NOT NULL DEFAULT 0 CHECK (draft IN (0, 1)),
   message TEXT,
   spend_id TEXT REFERENCES spend_log(id) ON DELETE SET NULL,
+  repair_spend_id TEXT REFERENCES spend_log(id) ON DELETE SET NULL,
   started_at TEXT,
   finished_at TEXT
 );

@@ -8,7 +8,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 10;
+  static Latest = 11;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -90,6 +90,13 @@ export class SchemaUpgrades {
     )`,
     CreateCampaignHooksIndexSql: `CREATE INDEX IF NOT EXISTS idx_campaign_hooks_campaign_pos
       ON campaign_hooks (campaign_id, position ASC, id ASC)`,
+    ScribeBooksTable: 'scribe_books',
+    LastBookPassSceneColumn: 'last_book_pass_scene',
+    AddLastBookPassSceneSql: 'ALTER TABLE scribe_books ADD COLUMN last_book_pass_scene INTEGER NOT NULL DEFAULT 0 CHECK (last_book_pass_scene >= 0)',
+    BrainRoundCharactersTable: 'brain_round_characters',
+    RepairSpendIdColumn: 'repair_spend_id',
+    AddRepairSpendIdSql: 'ALTER TABLE brain_round_characters ADD COLUMN repair_spend_id TEXT REFERENCES spend_log(id) ON DELETE SET NULL',
+    EmptyText: '',
   });
 
   static steps = Object.freeze([
@@ -369,28 +376,7 @@ export class SchemaUpgrades {
        */
       apply(db) {
         const settings = SchemaUpgrades.Settings;
-        const rawCatalog = fs.readFileSync(
-          new URL(settings.RecommendedModelsRelativePath, import.meta.url),
-          settings.Utf8Encoding,
-        );
-        const parsedCatalog = JSON.parse(rawCatalog);
-        if (
-          typeof parsedCatalog !== settings.ObjectType ||
-          parsedCatalog === null ||
-          Array.isArray(parsedCatalog) ||
-          typeof parsedCatalog.defaultSlots !== settings.ObjectType ||
-          parsedCatalog.defaultSlots === null ||
-          Array.isArray(parsedCatalog.defaultSlots)
-        ) {
-          throw new Error(settings.InvalidRecommendedCatalogMessage);
-        }
-        const recommendedSlots = parsedCatalog.defaultSlots;
-        for (const slotKey of CampaignModelSettings.Settings.Slots) {
-          const defaultModel = recommendedSlots[slotKey];
-          if (typeof defaultModel !== settings.StringType || defaultModel.trim().length === settings.Zero) {
-            throw new Error(settings.InvalidRecommendedCatalogMessage);
-          }
-        }
+        const recommendedSlots = SchemaUpgrades.#loadRecommendedSlots();
 
         const modelsSettingRow = db.prepare(settings.SelectSettingSql).get(settings.ModelsKey);
         if (modelsSettingRow !== undefined && typeof modelsSettingRow.value_json === settings.StringType) {
@@ -447,7 +433,142 @@ export class SchemaUpgrades {
         db.exec(settings.CreateCampaignHooksIndexSql);
       },
     }),
+    Object.freeze({
+      version: 11,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.ScribeBooksTable, settings.LastBookPassSceneColumn)) {
+          db.exec(settings.AddLastBookPassSceneSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.BrainRoundCharactersTable, settings.RepairSpendIdColumn)) {
+          db.exec(settings.AddRepairSpendIdSql);
+        }
+
+        const recommendedSlots = SchemaUpgrades.#loadRecommendedSlots();
+
+        const modelsSettingRow = db.prepare(settings.SelectSettingSql).get(settings.ModelsKey);
+        if (modelsSettingRow !== undefined && typeof modelsSettingRow.value_json === settings.StringType) {
+          let parsedGlobalModels = null;
+          try {
+            parsedGlobalModels = JSON.parse(modelsSettingRow.value_json);
+          } catch {
+            parsedGlobalModels = null;
+          }
+          const globalOutcome = SchemaUpgrades.#backfillNewSlots(parsedGlobalModels, recommendedSlots, {
+            requireNonEmptyValue: true,
+          });
+          if (globalOutcome.changed) {
+            db.prepare(settings.UpdateSettingSql).run(JSON.stringify(globalOutcome.models), settings.ModelsKey);
+          }
+        }
+
+        const updateCampaignStmt = db.prepare(settings.UpdateCampaignModelsSql);
+        for (const campaignRow of db.prepare(settings.SelectCampaignModelsSql).all()) {
+          if (typeof campaignRow.models_json !== settings.StringType) {
+            continue;
+          }
+          let parsedCampaignModels = null;
+          try {
+            parsedCampaignModels = JSON.parse(campaignRow.models_json);
+          } catch {
+            continue;
+          }
+          const campaignOutcome = SchemaUpgrades.#backfillNewSlots(parsedCampaignModels, recommendedSlots, {
+            requireNonEmptyValue: false,
+          });
+          if (campaignOutcome.changed) {
+            updateCampaignStmt.run(JSON.stringify(campaignOutcome.models), campaignRow.id);
+          }
+        }
+      },
+    }),
   ]);
+
+  /**
+   * @returns {Record<string, string>}
+   * @throws {Error}
+   */
+  static #loadRecommendedSlots() {
+    const settings = SchemaUpgrades.Settings;
+    const rawCatalog = fs.readFileSync(
+      new URL(settings.RecommendedModelsRelativePath, import.meta.url),
+      settings.Utf8Encoding,
+    );
+    const parsedCatalog = JSON.parse(rawCatalog);
+    if (
+      !SchemaUpgrades.#isPlainObject(parsedCatalog) ||
+      !SchemaUpgrades.#isPlainObject(parsedCatalog.defaultSlots)
+    ) {
+      throw new Error(settings.InvalidRecommendedCatalogMessage);
+    }
+    const recommendedSlots = parsedCatalog.defaultSlots;
+    for (const slotKey of CampaignModelSettings.Settings.Slots) {
+      const defaultModel = recommendedSlots[slotKey];
+      if (typeof defaultModel !== settings.StringType || defaultModel.trim().length === settings.Zero) {
+        throw new Error(settings.InvalidRecommendedCatalogMessage);
+      }
+    }
+    return recommendedSlots;
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  static #isPlainObject(value) {
+    return typeof value === SchemaUpgrades.Settings.ObjectType && value !== null && !Array.isArray(value);
+  }
+
+  /**
+   * @param {unknown} parsedModels
+   * @param {Record<string, string>} recommendedSlots
+   * @param {{requireNonEmptyValue?: boolean}} [options]
+   * @returns {{changed: boolean, models: unknown}}
+   */
+  static #backfillNewSlots(parsedModels, recommendedSlots, { requireNonEmptyValue = false } = {}) {
+    const settings = SchemaUpgrades.Settings;
+    if (!SchemaUpgrades.#isPlainObject(parsedModels)) {
+      return { changed: false, models: parsedModels };
+    }
+    if (Object.keys(parsedModels).length === settings.Zero) {
+      return { changed: false, models: parsedModels };
+    }
+    if (requireNonEmptyValue) {
+      const hasPopulatedSlot = Object.values(parsedModels).some((slotValue) => {
+        return typeof slotValue === settings.StringType && slotValue.trim().length > settings.Zero;
+      });
+      if (!hasPopulatedSlot) {
+        return { changed: false, models: parsedModels };
+      }
+    }
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
+    const nextModels = { ...parsedModels };
+    const existingScribe = typeof nextModels[slotNames.Scribe] === settings.StringType
+      ? nextModels[slotNames.Scribe].trim()
+      : settings.EmptyText;
+    const newSlotDefaults = [
+      [
+        slotNames.Pedant,
+        existingScribe.length > settings.Zero ? existingScribe : recommendedSlots[slotNames.Pedant].trim(),
+      ],
+      [slotNames.Muse, recommendedSlots[slotNames.Muse].trim()],
+      [slotNames.BookPass, recommendedSlots[slotNames.BookPass].trim()],
+    ];
+    let changed = false;
+    for (const [slotKey, defaultValue] of newSlotDefaults) {
+      if (!Object.hasOwn(nextModels, slotKey)) {
+        nextModels[slotKey] = defaultValue;
+        changed = true;
+      }
+    }
+    return { changed, models: nextModels };
+  }
 
   /**
    * @param {unknown} parsedModels
@@ -456,11 +577,7 @@ export class SchemaUpgrades {
    */
   static #replaceRetiredSlots(parsedModels, recommendedSlots) {
     const settings = SchemaUpgrades.Settings;
-    if (
-      typeof parsedModels !== settings.ObjectType ||
-      parsedModels === null ||
-      Array.isArray(parsedModels)
-    ) {
+    if (!SchemaUpgrades.#isPlainObject(parsedModels)) {
       return { changed: false, models: parsedModels };
     }
     const nextModels = { ...parsedModels };

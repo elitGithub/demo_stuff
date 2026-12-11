@@ -1,12 +1,20 @@
 export const ReplyLogAction = Object.freeze({
   Play: 'play',
   Regenerate: 'regenerate',
+  DirectorRepair: 'director_repair',
   ScribeUpdate: 'scribe_update',
   ScribeRepair: 'scribe_repair',
   ScribeTell: 'scribe_tell',
   PedantCheck: 'pedant_check',
+  PedantRepair: 'pedant_repair',
   MuseSuggest: 'muse_suggest',
+  MuseSuggestRepair: 'muse_suggest_repair',
+  MuseReplyOptions: 'muse_reply_options',
+  MuseReplyOptionsRepair: 'muse_reply_options_repair',
+  BookPass: 'book_pass',
+  BookPassRepair: 'book_pass_repair',
   BrainRound: 'brain_round',
+  BrainRoundRepair: 'brain_round_repair',
   BrainSummary: 'brain_summary',
   GenerateScenario: 'generate_scenario',
   GeneratePlayer: 'generate_player',
@@ -20,12 +28,20 @@ export const ReplyLogAction = Object.freeze({
   AllValues: Object.freeze([
     'play',
     'regenerate',
+    'director_repair',
     'scribe_update',
     'scribe_repair',
     'scribe_tell',
     'pedant_check',
+    'pedant_repair',
     'muse_suggest',
+    'muse_suggest_repair',
+    'muse_reply_options',
+    'muse_reply_options_repair',
+    'book_pass',
+    'book_pass_repair',
     'brain_round',
+    'brain_round_repair',
     'brain_summary',
     'generate_scenario',
     'generate_player',
@@ -51,6 +67,9 @@ export const ReplyLogAction = Object.freeze({
       case ReplyLogAction.Regenerate: {
         return 'Regenerate';
       }
+      case ReplyLogAction.DirectorRepair: {
+        return 'Director Repair';
+      }
       case ReplyLogAction.ScribeUpdate: {
         return 'Scribe Update';
       }
@@ -63,11 +82,32 @@ export const ReplyLogAction = Object.freeze({
       case ReplyLogAction.PedantCheck: {
         return 'Pedant Check';
       }
+      case ReplyLogAction.PedantRepair: {
+        return 'Pedant Repair';
+      }
       case ReplyLogAction.MuseSuggest: {
         return 'Muse Suggest';
       }
+      case ReplyLogAction.MuseSuggestRepair: {
+        return 'Muse Suggest Repair';
+      }
+      case ReplyLogAction.MuseReplyOptions: {
+        return 'Muse Reply Options';
+      }
+      case ReplyLogAction.MuseReplyOptionsRepair: {
+        return 'Muse Reply Options Repair';
+      }
+      case ReplyLogAction.BookPass: {
+        return 'Book Pass';
+      }
+      case ReplyLogAction.BookPassRepair: {
+        return 'Book Pass Repair';
+      }
       case ReplyLogAction.BrainRound: {
         return 'Brain Round';
+      }
+      case ReplyLogAction.BrainRoundRepair: {
+        return 'Brain Round Repair';
       }
       case ReplyLogAction.BrainSummary: {
         return 'Brain Summary';

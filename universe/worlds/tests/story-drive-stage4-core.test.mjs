@@ -23,7 +23,7 @@ const Fixture = Object.freeze({
   MemoryDb: ':memory:',
   TempPrefix: 'worlds-stage4-core-',
   UpgradeDbName: 'v7-upgrade.sqlite',
-  ExpectedLatestVersion: 10,
+  ExpectedLatestVersion: 11,
   Zero: 0,
   One: 1,
   Two: 2,

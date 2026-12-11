@@ -218,6 +218,13 @@ export class PedantService {
   }
 
   /**
+   * @returns {boolean}
+   */
+  usesCustomModelProvider() {
+    return this.#modelProvider !== null;
+  }
+
+  /**
    * @param {object} state
    * @param {object} fact
    * @returns {boolean}
@@ -258,9 +265,10 @@ export class PedantService {
     if (this.#client === null) {
       throw new Error('OpenRouterClient is required for PedantService.checkTurn().');
     }
+    const pedantSlot = CampaignModelSettings.Settings.SlotNames.Pedant;
     const rawModel = this.#modelProvider !== null
       ? await this.#modelProvider({ stage: SpendStage.Pedant, campaignId })
-      : CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models.scribe;
+      : CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models[pedantSlot];
     if (typeof rawModel !== 'string' || rawModel.trim().length === 0) {
       throw new Error('Pedant model is not configured.');
     }
@@ -418,7 +426,11 @@ export class PedantService {
 
     const storeSettings = this.#store.getSettings();
     const replyReserve = storeSettings.replyReserve;
-    const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings).sampling.scribe;
+    const pedantSampling = CampaignModelSettings.resolveForCampaign(
+      this.#store,
+      campaignId,
+      storeSettings,
+    ).sampling[pedantSlot];
     const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(model);
     const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model });
     const budget = RequestBudget.create({ contextLength, replyReserve, charsPerToken });
@@ -469,11 +481,11 @@ export class PedantService {
         { role: 'system', content: PedantService.Prompt },
         { role: 'user', content: buildUserPrompt(selectedRecent, selectedSince) },
       ],
-      temperature: scribeSampling.temperature,
-      minP: scribeSampling.minP,
-      frequencyPenalty: scribeSampling.frequencyPenalty,
-      presencePenalty: scribeSampling.presencePenalty,
-      reasoning: scribeSampling.reasoning,
+      temperature: pedantSampling.temperature,
+      minP: pedantSampling.minP,
+      frequencyPenalty: pedantSampling.frequencyPenalty,
+      presencePenalty: pedantSampling.presencePenalty,
+      reasoning: pedantSampling.reasoning,
       maxTokens: replyReserve,
       stage: SpendStage.Pedant,
       campaignId,

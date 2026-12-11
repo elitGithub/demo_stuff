@@ -2896,9 +2896,21 @@ export class TurnEngine {
       ...(profile.usesEncounterNpcs ? { encounterNpcs: nextEncounterNpcs } : {}),
     });
 
+    const pedantSlot = CampaignModelSettings.Settings.SlotNames.Pedant;
+    const pedantModel = settings.models[pedantSlot];
+    const pedantModelAvailable = this.#pedantService !== null && (
+      (
+        typeof this.#pedantService.usesCustomModelProvider === engineSettings.FunctionType &&
+        this.#pedantService.usesCustomModelProvider()
+      ) ||
+      (
+        typeof pedantModel === engineSettings.StringType &&
+        pedantModel.trim().length > engineSettings.Zero
+      )
+    );
     const willRunPedant =
       profile.runsPedant &&
-      this.#pedantService !== null &&
+      pedantModelAvailable &&
       settings.pedantEnabled &&
       scribeState !== null &&
       (scribeState.facts.length > engineSettings.Zero || scribeState.subjects.length > engineSettings.Zero);

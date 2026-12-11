@@ -22,7 +22,7 @@ const Fixture = Object.freeze({
   MemoryDb: ':memory:',
   TempPrefix: 'worlds-stage5-core-',
   UpgradeDbName: 'v9-upgrade.sqlite',
-  ExpectedLatestVersion: 10,
+  ExpectedLatestVersion: 11,
   SetVersionNineSql: 'PRAGMA user_version = 9',
   ReadUserVersionSql: 'PRAGMA user_version',
   TableInfoHooksSql: 'PRAGMA table_info(campaign_hooks)',

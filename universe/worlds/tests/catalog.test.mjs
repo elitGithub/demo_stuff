@@ -6,6 +6,9 @@ import { after, describe, it } from 'node:test';
 import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
 import { ModelAvailabilityService } from '../src/openrouter/ModelAvailabilityService.mjs';
 import { ModelCatalog } from '../src/openrouter/ModelCatalog.mjs';
+import { WorldsServer } from '../src/server.mjs';
+import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
+import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
 const NowMs = 1_800_000_000_000;
@@ -36,6 +39,9 @@ const BrainCatalog = Object.freeze({
   CatalogFileName: 'recommended-models.json',
   ParentDir: '..',
   DefaultBrainModel: 'deepseek/deepseek-v4.1-flash-1017',
+  DefaultPedantModel: 'deepseek/deepseek-v4.1-flash-1017',
+  DefaultMuseModel: 'google/gemini-3.8-flash',
+  DefaultBookPassModel: 'google/gemini-3.8-flash',
   DeadDirector: 'dead/dir',
   DeadBrain: 'dead/brain',
   DeadOverride: 'dead/maya',
@@ -257,7 +263,7 @@ describe('ModelCatalog.isValidModelId', () => {
 });
 
 describe('ModelCatalog constructor and defaults', () => {
-  it('serves the 6 verified default slots and no static recommended list', () => {
+  it('serves the 9 verified default slots and no static recommended list', () => {
     const catalog = new ModelCatalog();
     assert.deepEqual({ ...catalog.getDefaults() }, {
       director: 'deepseek/deepseek-v4.1-flash-1017',
@@ -265,6 +271,9 @@ describe('ModelCatalog constructor and defaults', () => {
       main: 'google/gemini-3.8-flash',
       recurring: 'deepseek/deepseek-v4.1-flash-1017',
       scribe: 'deepseek/deepseek-v4.1-flash-1017',
+      pedant: BrainCatalog.DefaultPedantModel,
+      muse: BrainCatalog.DefaultMuseModel,
+      bookPass: BrainCatalog.DefaultBookPassModel,
       brainRound: BrainCatalog.DefaultBrainModel,
     });
     assert.equal(Object.isFrozen(catalog.getDefaults()), true);
@@ -2079,5 +2088,119 @@ describe(NON_CHAT_VARIANT_SUITE.SuiteName, () => {
     assert.notEqual(blocked, null);
     assert.equal(blocked.includes(suite.BatchPrimary), true);
     assert.equal(blocked.includes(suite.BlockingCheckedFragment), true);
+  });
+});
+
+const RP18_TASK1_CATALOG_SUITE = Object.freeze({
+  SuiteName: 'RP #18 Task 1: 9-slot catalog validation, availability checks, and server seeding',
+  TestCatalogMissingNewSlots: 'refuses catalog files missing pedant, muse, or bookPass default slots',
+  TestAvailabilityChecksNewSlots: 'checks pedant, muse, and bookPass slot changes in ModelAvailabilityService',
+  TestSeedDefaultModelsNineSlots: 'seeds all 9 default slots when blank and skips seeding if any new slot is populated',
+  NewSlots: Object.freeze([
+    CampaignModelSettings.Settings.SlotNames.Pedant,
+    CampaignModelSettings.Settings.SlotNames.Muse,
+    CampaignModelSettings.Settings.SlotNames.BookPass,
+  ]),
+  FilePrefix: 'missing-',
+  FileSuffix: '.json',
+  DeadModelPrefix: 'dead/',
+  ServedModel: 'vendor/live-model',
+  StatusNotFound: 404,
+  MemoryDb: ':memory:',
+  Zero: 0,
+  One: 1,
+  EmptyCharacters: Object.freeze([]),
+});
+
+describe(RP18_TASK1_CATALOG_SUITE.SuiteName, () => {
+  it(RP18_TASK1_CATALOG_SUITE.TestCatalogMissingNewSlots, () => {
+    const suite = RP18_TASK1_CATALOG_SUITE;
+    const tempDir = createTempDir();
+    const catalogSourcePath = path.resolve(
+      import.meta.dirname,
+      BrainCatalog.ParentDir,
+      BrainCatalog.SourceDirName,
+      BrainCatalog.CatalogDirName,
+      BrainCatalog.CatalogFileName,
+    );
+    const baseCatalog = JSON.parse(fs.readFileSync(catalogSourcePath, BrainCatalog.Encoding));
+    for (const slotKey of suite.NewSlots) {
+      const brokenCatalog = structuredClone(baseCatalog);
+      delete brokenCatalog.defaultSlots[slotKey];
+      const filePath = path.join(tempDir, `${suite.FilePrefix}${slotKey}${suite.FileSuffix}`);
+      fs.writeFileSync(filePath, JSON.stringify(brokenCatalog), BrainCatalog.Encoding);
+      assert.throws(
+        () => new ModelCatalog({ catalogPath: filePath }),
+        new RangeError(`defaultSlots.${slotKey} must be a non-empty string.`),
+      );
+    }
+  });
+
+  it(RP18_TASK1_CATALOG_SUITE.TestAvailabilityChecksNewSlots, async () => {
+    const suite = RP18_TASK1_CATALOG_SUITE;
+    const fake = createFakeModelCatalog({
+      nowProvider: () => NowMs,
+      modelIds: [suite.ServedModel],
+      answerProvider: (modelId) => {
+        if (modelId.startsWith(suite.DeadModelPrefix)) {
+          return new Response(BrainCatalog.Blank, { status: suite.StatusNotFound });
+        }
+        return undefined;
+      },
+    });
+    const store = {
+      /**
+       * @returns {{models: Record<string, string>}}
+       */
+      getSettings() {
+        return { models: CampaignModelSettings.emptyModels() };
+      },
+    };
+    const scribeService = {
+      /**
+       * @returns {ReadonlyArray<object>}
+       */
+      listAllCharacters() {
+        return suite.EmptyCharacters;
+      },
+    };
+    const service = new ModelAvailabilityService({
+      modelCatalog: fake.catalog,
+      store,
+      scribeService,
+    });
+
+    for (const slotKey of suite.NewSlots) {
+      const deadModel = `${suite.DeadModelPrefix}${slotKey}`;
+      const result = await service.checkSlotChanges({ [slotKey]: deadModel });
+      assert.equal(result.refusals.length, suite.One);
+      assert.equal(result.refusals[suite.Zero].includes(slotKey), true);
+      assert.equal(result.refusals[suite.Zero].includes(deadModel), true);
+    }
+  });
+
+  it(RP18_TASK1_CATALOG_SUITE.TestSeedDefaultModelsNineSlots, () => {
+    const suite = RP18_TASK1_CATALOG_SUITE;
+    const catalog = new ModelCatalog();
+
+    const emptyStore = new SqliteStore(suite.MemoryDb);
+    try {
+      assert.equal(WorldsServer.seedDefaultModelsIfEmpty(emptyStore, catalog), true);
+      assert.deepEqual(emptyStore.getSettings().models, { ...catalog.getDefaults() });
+    } finally {
+      emptyStore.close();
+    }
+
+    for (const slotKey of suite.NewSlots) {
+      const partialStore = new SqliteStore(suite.MemoryDb);
+      try {
+        partialStore.updateSettings({ models: { [slotKey]: suite.ServedModel } });
+        assert.equal(WorldsServer.seedDefaultModelsIfEmpty(partialStore, catalog), false);
+        assert.equal(partialStore.getSettings().models[slotKey], suite.ServedModel);
+        assert.equal(partialStore.getSettings().models[BrainSlotName.Director], BrainCatalog.Blank);
+      } finally {
+        partialStore.close();
+      }
+    }
   });
 });

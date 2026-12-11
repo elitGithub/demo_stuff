@@ -19,11 +19,44 @@ export class CampaignModelSettings {
     MaxPenalty: 2,
   });
 
+  static #SlotNames = Object.freeze({
+    Director: 'director',
+    Composer: 'composer',
+    Main: 'main',
+    Recurring: 'recurring',
+    Scribe: 'scribe',
+    Pedant: 'pedant',
+    Muse: 'muse',
+    BookPass: 'bookPass',
+    BrainRound: 'brainRound',
+  });
+
   static Settings = Object.freeze({
     ModelsKey: 'models',
     SamplingKey: 'sampling',
-    Slots: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']),
-    SlotSet: Object.freeze(new Set(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound'])),
+    SlotNames: CampaignModelSettings.#SlotNames,
+    Slots: Object.freeze([
+      CampaignModelSettings.#SlotNames.Director,
+      CampaignModelSettings.#SlotNames.Composer,
+      CampaignModelSettings.#SlotNames.Main,
+      CampaignModelSettings.#SlotNames.Recurring,
+      CampaignModelSettings.#SlotNames.Scribe,
+      CampaignModelSettings.#SlotNames.Pedant,
+      CampaignModelSettings.#SlotNames.Muse,
+      CampaignModelSettings.#SlotNames.BookPass,
+      CampaignModelSettings.#SlotNames.BrainRound,
+    ]),
+    SlotSet: Object.freeze(new Set([
+      CampaignModelSettings.#SlotNames.Director,
+      CampaignModelSettings.#SlotNames.Composer,
+      CampaignModelSettings.#SlotNames.Main,
+      CampaignModelSettings.#SlotNames.Recurring,
+      CampaignModelSettings.#SlotNames.Scribe,
+      CampaignModelSettings.#SlotNames.Pedant,
+      CampaignModelSettings.#SlotNames.Muse,
+      CampaignModelSettings.#SlotNames.BookPass,
+      CampaignModelSettings.#SlotNames.BrainRound,
+    ])),
     SamplingFields: CampaignModelSettings.#SamplingFields,
     SamplingFieldKeys: Object.freeze([
       CampaignModelSettings.#SamplingFields.Temperature,
@@ -88,14 +121,35 @@ export class CampaignModelSettings {
         presencePenalty: 0.15,
         reasoning: ReasoningEffort.None,
       }),
-      scribe: Object.freeze({
+      [CampaignModelSettings.#SlotNames.Scribe]: Object.freeze({
         temperature: 0.2,
         minP: null,
         frequencyPenalty: null,
         presencePenalty: null,
         reasoning: ReasoningEffort.Minimal,
       }),
-      brainRound: Object.freeze({
+      [CampaignModelSettings.#SlotNames.Pedant]: Object.freeze({
+        temperature: 0.2,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      [CampaignModelSettings.#SlotNames.Muse]: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      [CampaignModelSettings.#SlotNames.BookPass]: Object.freeze({
+        temperature: 0.2,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Low,
+      }),
+      [CampaignModelSettings.#SlotNames.BrainRound]: Object.freeze({
         temperature: 0.3,
         minP: null,
         frequencyPenalty: null,
@@ -176,22 +230,26 @@ export class CampaignModelSettings {
   });
 
   /**
-   * @returns {{director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}}
+   * @returns {{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}}
    */
   static emptyModels() {
     const emptyText = CampaignModelSettings.Settings.EmptyText;
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
     return {
-      director: emptyText,
-      composer: emptyText,
-      main: emptyText,
-      recurring: emptyText,
-      scribe: emptyText,
-      brainRound: emptyText,
+      [slotNames.Director]: emptyText,
+      [slotNames.Composer]: emptyText,
+      [slotNames.Main]: emptyText,
+      [slotNames.Recurring]: emptyText,
+      [slotNames.Scribe]: emptyText,
+      [slotNames.Pedant]: emptyText,
+      [slotNames.Muse]: emptyText,
+      [slotNames.BookPass]: emptyText,
+      [slotNames.BrainRound]: emptyText,
     };
   }
 
   /**
-   * @returns {{director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}}
+   * @returns {{director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, pedant: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, muse: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, bookPass: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}}
    */
   static defaultSampling() {
     const settings = CampaignModelSettings.Settings;
@@ -220,7 +278,7 @@ export class CampaignModelSettings {
   /**
    * @param {unknown} rawValue
    * @param {Record<string, string> | null} [fallbackModels]
-   * @returns {{director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}}
+   * @returns {{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}}
    */
   static normalizeModels(rawValue, fallbackModels = null) {
     const settings = CampaignModelSettings.Settings;
@@ -242,7 +300,7 @@ export class CampaignModelSettings {
   /**
    * @param {unknown} rawValue
    * @param {Record<string, {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string}> | null} [fallbackSampling]
-   * @returns {{director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}}
+   * @returns {{director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, pedant: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, muse: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, bookPass: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}}
    */
   static normalizeSampling(rawValue, fallbackSampling = null) {
     const settings = CampaignModelSettings.Settings;
@@ -281,7 +339,7 @@ export class CampaignModelSettings {
   /**
    * @param {Record<string, string>} currentModels
    * @param {unknown} patchValue
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, changed: boolean}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, changed: boolean}}
    * @throws {TypeError | RangeError}
    */
   static mergeModelsPatch(currentModels, patchValue) {
@@ -314,7 +372,7 @@ export class CampaignModelSettings {
   /**
    * @param {Record<string, {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string}>} currentSampling
    * @param {unknown} patchValue
-   * @returns {{sampling: {director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}, changed: boolean}}
+   * @returns {{sampling: {director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, pedant: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, muse: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, bookPass: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}, changed: boolean}}
    * @throws {TypeError | RangeError}
    */
   static mergeSamplingPatch(currentSampling, patchValue) {

@@ -314,6 +314,14 @@ export class SqliteStore {
     SoloDirectorHistoryTurnsDefault: 24,
     SoloDirectorHistoryTurnsMin: 2,
     SoloDirectorHistoryTurnsMax: 100,
+    BookPassIntervalKey: 'bookPassInterval',
+    BookPassIntervalDefault: 1,
+    BookPassIntervalMin: 0,
+    BookPassIntervalMax: 50,
+    SceneNumberError: 'sceneNumber must be a non-negative integer.',
+    RepairSpendIdField: 'repairSpendId',
+    UpdateScribeBookPassSceneSql: 'UPDATE scribe_books SET last_book_pass_scene = ?, updated_at = ? WHERE campaign_id = ?',
+    ClampScribeBookPassSceneSql: 'UPDATE scribe_books SET last_book_pass_scene = MIN(last_book_pass_scene, ?), updated_at = ? WHERE campaign_id = ?',
     LikeEscapeChar: '\\',
     ControlCharPattern: /\p{Cc}/u,
     EntryListKindOrder: Object.freeze([EntryKind.Direction, ...CardEntryRules.Settings.RequestOrder]),
@@ -410,8 +418,10 @@ export class SqliteStore {
           )
         )
     )`,
-    AttachSpendToFailedRowSql: `UPDATE brain_round_characters SET spend_id = ?
-      WHERE id = ? AND state = ? AND spend_id IS NULL`,
+    AttachSpendToFailedRowSql: `UPDATE brain_round_characters
+      SET spend_id = COALESCE(spend_id, ?), repair_spend_id = COALESCE(repair_spend_id, ?)
+      WHERE id = ? AND state = ?
+        AND ((? IS NOT NULL AND spend_id IS NULL) OR (? IS NOT NULL AND repair_spend_id IS NULL))`,
     UndeliveredSummaryIdsSql: `SELECT brain_summaries.id AS id FROM brain_summaries
       WHERE brain_summaries.character_id = ?
         AND brain_summaries.stale = 0
@@ -456,7 +466,7 @@ export class SqliteStore {
           SELECT 1 FROM beats JOIN json_each(beats.witness_ids_json) AS witness
           WHERE beats.turn_id = turns.id AND witness.value = ?
         )`,
-    FailRoundCharacterSql: 'UPDATE brain_round_characters SET state = ?, message = ?, spend_id = ?, finished_at = ? WHERE id = ?',
+    FailRoundCharacterSql: 'UPDATE brain_round_characters SET state = ?, message = ?, spend_id = ?, repair_spend_id = ?, finished_at = ? WHERE id = ?',
     BrainCastSql: 'FROM characters WHERE campaign_id = ? AND archived = 0 AND tier = ? AND is_player = 0',
     BrainCastOrderSql: 'ORDER BY name ASC, id ASC',
     SelectAllCampaignModelsSql: 'SELECT models_json FROM campaigns',
@@ -606,7 +616,7 @@ export class SqliteStore {
   }
 
   /**
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number, bookPassInterval: number}}
    * @throws {SyntaxError}
    */
   getSettings() {
@@ -623,6 +633,7 @@ export class SqliteStore {
       replyReserve: 3000,
       brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
       soloDirectorHistoryTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
+      bookPassInterval: SqliteStore.Settings.BookPassIntervalDefault,
     };
     const rows = this.#db.prepare('SELECT key, value_json FROM settings').all();
     for (const row of rows) {
@@ -642,7 +653,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} patch
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number, bookPassInterval: number}}
    * @throws {TypeError | RangeError | SyntaxError}
    */
   updateSettings(patch) {
@@ -662,6 +673,7 @@ export class SqliteStore {
       'replyReserve',
       'brainRoundTurns',
       SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
+      SqliteStore.Settings.BookPassIntervalKey,
     ]);
     const editableStyleSet = new Set(SceneStyle.EditableValues);
     const patchEntries = Object.entries(patch);
@@ -743,6 +755,17 @@ export class SqliteStore {
           ) {
             throw new RangeError(
               `${patchKey} must be an integer from ${SqliteStore.Settings.SoloDirectorHistoryTurnsMin} to ${SqliteStore.Settings.SoloDirectorHistoryTurnsMax}.`,
+            );
+          }
+          updates.push([patchKey, JSON.stringify(patchValue)]);
+        } else if (patchKey === SqliteStore.Settings.BookPassIntervalKey) {
+          if (
+            !Number.isSafeInteger(patchValue) ||
+            patchValue < SqliteStore.Settings.BookPassIntervalMin ||
+            patchValue > SqliteStore.Settings.BookPassIntervalMax
+          ) {
+            throw new RangeError(
+              `${patchKey} must be an integer from ${SqliteStore.Settings.BookPassIntervalMin} to ${SqliteStore.Settings.BookPassIntervalMax}.`,
             );
           }
           updates.push([patchKey, JSON.stringify(patchValue)]);
@@ -2098,23 +2121,28 @@ export class SqliteStore {
    * @param {string} rowId
    * @param {string} message
    * @param {string | null} [spendId]
+   * @param {string | null} [repairSpendId]
    * @returns {boolean}
    * @throws {RangeError}
    */
-  failBrainRoundCharacter(rowId, message, spendId = null) {
+  failBrainRoundCharacter(rowId, message, spendId = null, repairSpendId = null) {
     this.#validateNonEmptyString(rowId, 'rowId');
     this.#validateNonEmptyString(message, 'message');
     if (spendId !== null) {
       this.#validateNonEmptyString(spendId, 'spendId');
     }
+    if (repairSpendId !== null) {
+      this.#validateNonEmptyString(repairSpendId, SqliteStore.Settings.RepairSpendIdField);
+    }
     return this.#runTransaction(() => {
-      if (this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId) === null) {
+      if (this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId, repairSpendId) === null) {
         return false;
       }
       this.#db.prepare(SqliteStore.Settings.FailRoundCharacterSql).run(
         RoundCharacterState.Failed,
         message,
         spendId,
+        repairSpendId,
         new Date().toISOString(),
         rowId,
       );
@@ -2125,7 +2153,7 @@ export class SqliteStore {
 
   /**
    * @param {string} rowId
-   * @param {{proposals: ReadonlyArray<{action: string, entryId: string | null, kind: string | null, aboutName: string | null, field: string | null, text: string | null}>, readFromSeq: number | null, readToSeq: number | null, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean, spendId: string | null}} result
+   * @param {{proposals: ReadonlyArray<{action: string, entryId: string | null, kind: string | null, aboutName: string | null, field: string | null, text: string | null}>, readFromSeq: number | null, readToSeq: number | null, readTurns: number, summarisedTurns: number, skippedTurns: number, droppedTags: number, truncated: boolean, spendId: string | null, repairSpendId?: string | null}} result
    * @returns {boolean}
    * @throws {TypeError|RangeError}
    */
@@ -2139,6 +2167,7 @@ export class SqliteStore {
     droppedTags,
     truncated,
     spendId,
+    repairSpendId = null,
   }) {
     this.#validateNonEmptyString(rowId, 'rowId');
     const messages = SqliteStore.Settings.BrainMessages;
@@ -2168,8 +2197,11 @@ export class SqliteStore {
     if (spendId !== null) {
       this.#validateNonEmptyString(spendId, 'spendId');
     }
+    if (repairSpendId !== null) {
+      this.#validateNonEmptyString(repairSpendId, SqliteStore.Settings.RepairSpendIdField);
+    }
     return this.#runTransaction(() => {
-      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId);
+      const row = this.#checkRoundCharacter(rowId, RoundCharacterState.Running, spendId, repairSpendId);
       if (row === null) {
         return false;
       }
@@ -2199,7 +2231,7 @@ export class SqliteStore {
       this.#db.prepare(
         `UPDATE brain_round_characters
          SET state = ?, read_from_seq = ?, read_to_seq = ?, read_turns = ?, summarised_turns = ?,
-             skipped_turns = ?, dropped_tags = ?, truncated = ?, spend_id = ?, finished_at = ?
+             skipped_turns = ?, dropped_tags = ?, truncated = ?, spend_id = ?, repair_spend_id = ?, finished_at = ?
          WHERE id = ?`,
       ).run(
         RoundCharacterState.Done,
@@ -2211,6 +2243,7 @@ export class SqliteStore {
         droppedTags,
         truncated ? 1 : 0,
         spendId,
+        repairSpendId,
         now,
         rowId,
       );
@@ -2465,6 +2498,7 @@ export class SqliteStore {
 
       const openRows = this.#db.prepare(
         `SELECT brain_round_characters.id AS id, brain_round_characters.spend_id AS spend_id,
+                brain_round_characters.repair_spend_id AS repair_spend_id,
                 characters.name AS name
          FROM brain_round_characters
          JOIN brain_rounds ON brain_rounds.id = brain_round_characters.round_id
@@ -2485,6 +2519,7 @@ export class SqliteStore {
           RoundCharacterState.Failed,
           messages.turnChangedDuringRound(openRow.name),
           openRow.spend_id,
+          openRow.repair_spend_id,
           now,
           openRow.id,
         );
@@ -2706,14 +2741,16 @@ export class SqliteStore {
       return null;
     }
     const totals = this.#db.prepare(
-      `WITH round_rows AS (SELECT id, spend_id FROM brain_round_characters WHERE round_id = ?)
+      `WITH round_rows AS (SELECT id, spend_id, repair_spend_id FROM brain_round_characters WHERE round_id = ?)
        SELECT
          (SELECT COUNT(*) FROM round_rows) AS characters,
          (SELECT COUNT(*) FROM brain_proposals
           WHERE round_character_id IN (SELECT id FROM round_rows)) AS proposals,
          (SELECT SUM(cost_usd) FROM spend_log
           WHERE id IN (
-            SELECT spend_id FROM round_rows
+            SELECT spend_id FROM round_rows WHERE spend_id IS NOT NULL
+            UNION
+            SELECT repair_spend_id FROM round_rows WHERE repair_spend_id IS NOT NULL
             UNION
             SELECT spend_id FROM brain_summaries WHERE round_character_id IN (SELECT id FROM round_rows)
           )) AS cost_usd`,
@@ -3662,6 +3699,7 @@ export class SqliteStore {
       if (validated.validatedNextHooks !== null) {
         this.#replaceCampaignHooksInTx(campaignId, validated.validatedNextHooks);
       }
+      this.#clampScribeBookPassScene(campaignId, validated.normalizedSceneStateBefore.sceneNumber, now);
 
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM turns WHERE id = ?').get(assistantTurnId);
@@ -4159,6 +4197,7 @@ export class SqliteStore {
          updated_at = ?
          WHERE campaign_id = ?`,
       ).run(campaignId, now, campaignId);
+      this.#clampScribeBookPassScene(campaignId, restoredSceneState.sceneNumber, now);
       this.#db.prepare(
         'UPDATE campaigns SET scene_state_json = ?, updated_at = ? WHERE id = ?',
       ).run(JSON.stringify(restoredSceneState), now, campaignId);
@@ -4237,6 +4276,7 @@ export class SqliteStore {
          updated_at = ?
          WHERE campaign_id = ?`,
       ).run(campaignId, now, campaignId);
+      this.#clampScribeBookPassScene(campaignId, restoredSceneState.sceneNumber, now);
       this.#db.prepare(
         'UPDATE campaigns SET scene_state_json = ?, updated_at = ? WHERE id = ?',
       ).run(JSON.stringify(restoredSceneState), now, campaignId);
@@ -4256,7 +4296,7 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @returns {{campaignId: string, bookJson: string, lastTurnSeq: number, dirty: boolean, updatedAt: string} | null}
+   * @returns {{campaignId: string, bookJson: string, lastTurnSeq: number, lastBookPassScene: number, dirty: boolean, updatedAt: string} | null}
    * @throws {RangeError}
    */
   getScribeBook(campaignId) {
@@ -4271,9 +4311,45 @@ export class SqliteStore {
       campaignId: row.campaign_id,
       bookJson: row.book_json,
       lastTurnSeq: Number(row.last_turn_seq),
+      lastBookPassScene: Number(row.last_book_pass_scene),
       dirty: row.dirty === 1,
       updatedAt: row.updated_at,
     };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} sceneNumber
+   * @returns {boolean}
+   * @throws {RangeError}
+   */
+  updateScribeBookPassScene(campaignId, sceneNumber) {
+    const settings = SqliteStore.Settings;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    if (!Number.isSafeInteger(sceneNumber) || sceneNumber < settings.ZeroValue) {
+      throw new RangeError(settings.SceneNumberError);
+    }
+    const now = new Date().toISOString();
+    return this.#runTransaction(() => {
+      const result = this.#db.prepare(settings.UpdateScribeBookPassSceneSql).run(sceneNumber, now, campaignId);
+      if (Number(result.changes) > settings.NoRows) {
+        this.#bumpChangeSeq();
+        return true;
+      }
+      return false;
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {number} restoredSceneNumber
+   * @param {string} now
+   * @returns {void}
+   */
+  #clampScribeBookPassScene(campaignId, restoredSceneNumber, now) {
+    const settings = SqliteStore.Settings;
+    const maxCompletedScene = Math.max(settings.ZeroValue, restoredSceneNumber - settings.StepOne);
+    this.#db.prepare(settings.ClampScribeBookPassSceneSql).run(maxCompletedScene, now, campaignId);
   }
 
   /**
@@ -6862,9 +6938,10 @@ export class SqliteStore {
    * @param {string} rowId
    * @param {string} requiredState
    * @param {string | null} spendId
+   * @param {string | null} [repairSpendId]
    * @returns {{character_id: string, to_seq: number, campaign_id: string, name: string, tier: string, is_player: number, archived: number} | null}
    */
-  #checkRoundCharacter(rowId, requiredState, spendId) {
+  #checkRoundCharacter(rowId, requiredState, spendId, repairSpendId = null) {
     const row = this.#db.prepare(
       `SELECT brain_round_characters.character_id AS character_id, brain_round_characters.to_seq AS to_seq,
               brain_rounds.campaign_id AS campaign_id, characters.name AS name, characters.tier AS tier,
@@ -6875,11 +6952,14 @@ export class SqliteStore {
        WHERE brain_round_characters.id = ? AND brain_round_characters.state = ?`,
     ).get(rowId, requiredState);
     if (row === undefined) {
-      if (spendId !== null) {
+      if (spendId !== null || repairSpendId !== null) {
         const attached = this.#db.prepare(SqliteStore.Settings.AttachSpendToFailedRowSql).run(
           spendId,
+          repairSpendId,
           rowId,
           RoundCharacterState.Failed,
+          spendId,
+          repairSpendId,
         );
         if (Number(attached.changes) > SqliteStore.Settings.NoRows) {
           this.#bumpChangeSeq();
@@ -6892,6 +6972,7 @@ export class SqliteStore {
         RoundCharacterState.Failed,
         SqliteStore.Settings.BrainMessages.noLongerMain(row.name),
         spendId,
+        repairSpendId,
         new Date().toISOString(),
         rowId,
       );

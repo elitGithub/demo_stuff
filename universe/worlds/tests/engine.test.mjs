@@ -267,6 +267,7 @@ function createWorldFixture({
       main: 'openai/gpt-4.1',
       recurring: 'openai/gpt-4.1-mini',
       scribe: 'openai/gpt-4.1-mini',
+      pedant: 'openai/gpt-4.1-mini',
       ...models,
     },
   });
@@ -24836,6 +24837,107 @@ describe(ASYNC_BOOKKEEPING_ENGINE_SUITE.SuiteName, () => {
       const abortedStatus = engine.getBookkeepingStatus(campaign.id);
       assert.equal(abortedStatus.pending, false);
       assert.equal(abortedStatus.lastError, null);
+    } finally {
+      fixture.store.close();
+    }
+  });
+});
+
+const RP18_TASK1_PEDANT_GATE_SUITE = Object.freeze({
+  SuiteName: 'RP #18 Task 1: TurnEngine blank pedant slot gate',
+  TestBlankPedantDisablesCleanly: 'skips Pedant without warning spam when models.pedant is blank, while allowing custom modelProvider to run',
+  EmptyText: '',
+  ScribeIntervalHigh: 10,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Directive: 'Quiet evening in the hall.',
+  NarratorLine: 'The hearth settles into amber coals.',
+  TurnText: 'Frost checks the door latch.',
+  CustomPedantModel: 'vendor/custom-pedant',
+  PedantNone: '=== CONTRADICTIONS\n(none)',
+});
+
+describe(RP18_TASK1_PEDANT_GATE_SUITE.SuiteName, () => {
+  it(RP18_TASK1_PEDANT_GATE_SUITE.TestBlankPedantDisablesCleanly, async () => {
+    const suite = RP18_TASK1_PEDANT_GATE_SUITE;
+    const fixture = createWorldFixture({
+      scribeInterval: suite.ScribeIntervalHigh,
+      pedantEnabled: true,
+      models: { pedant: suite.EmptyText },
+    });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const log = ScribeLogCore.create();
+      let state = ScribeReplay.run(log, []);
+      for (const participant of [frost, lize]) {
+        ScribeLogCore.syncCharacterSubject(log, state, {
+          subjectId: participant.scribeSubjectId,
+          name: participant.name,
+          aliases: participant.aliases,
+        });
+        state = ScribeReplay.run(log, []);
+      }
+      store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: suite.Zero, dirty: false });
+
+      const blankRun = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.Directive,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarratorLine),
+      ], { store });
+      const scribeService = new ScribeService({ store, client: blankRun.client });
+      const standardPedant = new PedantService({ store, client: blankRun.client, scribeService });
+      const blankEngine = new TurnEngine({
+        store,
+        client: blankRun.client,
+        scribeService,
+        pedantService: standardPedant,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const blankResult = await blankEngine.runTurn({ campaignId: campaign.id, text: suite.TurnText });
+      await blankEngine.awaitBookkeeping(campaign.id);
+      assert.equal(blankResult.bookkeepingPending, false);
+      assert.equal(blankRun.calls.length, suite.Two);
+      assert.equal(blankEngine.getBookkeepingStatus(campaign.id).lastError, null);
+
+      const customRun = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.Directive,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarratorLine),
+        { text: suite.PedantNone },
+      ], { store });
+      const customScribe = new ScribeService({ store, client: customRun.client });
+      const customPedant = new PedantService({
+        store,
+        client: customRun.client,
+        scribeService: customScribe,
+        modelProvider: () => suite.CustomPedantModel,
+      });
+      const customEngine = new TurnEngine({
+        store,
+        client: customRun.client,
+        scribeService: customScribe,
+        pedantService: customPedant,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const customResult = await customEngine.runTurn({ campaignId: campaign.id, text: suite.TurnText });
+      await customEngine.awaitBookkeeping(campaign.id);
+      assert.equal(customResult.bookkeepingPending, true);
+      assert.equal(customRun.calls.length, suite.Three);
+      assert.equal(customRun.calls[suite.Two].payload.model, suite.CustomPedantModel);
     } finally {
       fixture.store.close();
     }

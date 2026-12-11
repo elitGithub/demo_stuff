@@ -103,11 +103,11 @@ function createFakeClient(responses, { store = null } = {}) {
 }
 
 /**
- * @param {{scribeModel?: string}} [options]
+ * @param {{scribeModel?: string, pedantModel?: string}} [options]
  * @returns {{store: SqliteStore, campaign: object, rowan: object, mara: object, vesper: object, corin: object}}
  * @throws {Error}
  */
-function createSeededCampaign({ scribeModel = 'openai/gpt-4.1-mini' } = {}) {
+function createSeededCampaign({ scribeModel = 'openai/gpt-4.1-mini', pedantModel = scribeModel } = {}) {
   const store = new SqliteStore(':memory:');
   store.updateSettings({
     models: {
@@ -116,6 +116,7 @@ function createSeededCampaign({ scribeModel = 'openai/gpt-4.1-mini' } = {}) {
       main: 'openai/gpt-4.1',
       recurring: 'openai/gpt-4.1-mini',
       scribe: scribeModel,
+      pedant: pedantModel,
     },
   });
 
@@ -8861,7 +8862,12 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
       });
       const replyTurn = store.getTurn(campaign.id, imported.at(SamplingSuite.LastIndex).id);
 
-      store.updateCampaign(campaign.id, { sampling: { scribe: SamplingSuite.PedantMuseCaseOne } });
+      store.updateCampaign(campaign.id, {
+        sampling: {
+          scribe: SamplingSuite.PedantMuseCaseOne,
+          pedant: SamplingSuite.PedantMuseCaseOne,
+        },
+      });
       const firstBatch = createFakeClient([BudgetSuite.PedantNone, SamplingSuite.MuseReply]);
       const firstScribe = new ScribeService({ store });
       await new PedantService({ store, client: firstBatch.client, scribeService: firstScribe }).checkTurn({
@@ -8876,7 +8882,12 @@ describe('Per-slot sampling forwarding across Scribe, Pedant, Muse, and BrainRou
       assertPayloadSampling(firstBatch.calls[SamplingSuite.FirstIndex], SamplingSuite.PedantMuseCaseOne);
       assertPayloadSampling(firstBatch.calls[SamplingSuite.SecondIndex], SamplingSuite.PedantMuseCaseOne);
 
-      store.updateCampaign(campaign.id, { sampling: { scribe: SamplingSuite.PedantMuseCaseTwo } });
+      store.updateCampaign(campaign.id, {
+        sampling: {
+          scribe: SamplingSuite.PedantMuseCaseTwo,
+          pedant: SamplingSuite.PedantMuseCaseTwo,
+        },
+      });
       const secondBatch = createFakeClient([BudgetSuite.PedantNone, SamplingSuite.MuseReply]);
       const secondScribe = new ScribeService({ store });
       await new PedantService({ store, client: secondBatch.client, scribeService: secondScribe }).checkTurn({
@@ -9014,14 +9025,19 @@ const PER_CAMPAIGN_SCRIBE_SUITE = Object.freeze({
     main: 'global/main',
     recurring: 'global/rec',
     scribe: 'global/scribe',
+    pedant: 'global/pedant',
+    muse: 'global/muse',
+    bookPass: 'global/book-pass',
     brainRound: 'global/brain',
   }),
   CampaignAModels: Object.freeze({
     scribe: 'camp-a/scribe',
+    pedant: 'camp-a/pedant',
     brainRound: 'camp-a/brain',
   }),
   CampaignBModels: Object.freeze({
     scribe: 'camp-b/scribe',
+    pedant: 'camp-b/pedant',
     brainRound: '',
   }),
   CampaignASampling: Object.freeze({
@@ -9031,6 +9047,13 @@ const PER_CAMPAIGN_SCRIBE_SUITE = Object.freeze({
       frequencyPenalty: 0.1,
       presencePenalty: 0.2,
       reasoning: ReasoningEffort.Low,
+    }),
+    pedant: Object.freeze({
+      temperature: 0.12,
+      minP: 0.03,
+      frequencyPenalty: 0.05,
+      presencePenalty: 0.1,
+      reasoning: ReasoningEffort.Minimal,
     }),
     brainRound: Object.freeze({
       temperature: 0.25,
@@ -9047,6 +9070,13 @@ const PER_CAMPAIGN_SCRIBE_SUITE = Object.freeze({
       frequencyPenalty: null,
       presencePenalty: null,
       reasoning: ReasoningEffort.Minimal,
+    }),
+    pedant: Object.freeze({
+      temperature: 0.35,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.None,
     }),
     brainRound: Object.freeze({
       temperature: 0.6,
@@ -9181,11 +9211,15 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
         campaignId: campA.id,
       });
 
-      for (const callPayload of batchA.calls) {
+      for (const scribeIndex of [suite.Zero, suite.One, suite.Three]) {
+        const callPayload = batchA.calls[scribeIndex];
         assert.equal(callPayload.model, suite.CampaignAModels.scribe);
         assert.equal(callPayload.temperature, suite.CampaignASampling.scribe.temperature);
         assert.equal(callPayload.min_p, suite.CampaignASampling.scribe.minP);
       }
+      assert.equal(batchA.calls[suite.Two].model, suite.CampaignAModels.pedant);
+      assert.equal(batchA.calls[suite.Two].temperature, suite.CampaignASampling.pedant.temperature);
+      assert.equal(batchA.calls[suite.Two].min_p, suite.CampaignASampling.pedant.minP);
 
       const batchB = createFakeClient([
         factReplyFor(BudgetSuite.KeptTag),
@@ -9204,11 +9238,15 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
         campaignId: campB.id,
       });
 
-      for (const callPayload of batchB.calls) {
+      for (const scribeIndex of [suite.Zero, suite.One, suite.Three]) {
+        const callPayload = batchB.calls[scribeIndex];
         assert.equal(callPayload.model, suite.CampaignBModels.scribe);
         assert.equal(callPayload.temperature, suite.CampaignBSampling.scribe.temperature);
         assert.equal(Object.hasOwn(callPayload, suite.MinPKey), false);
       }
+      assert.equal(batchB.calls[suite.Two].model, suite.CampaignBModels.pedant);
+      assert.equal(batchB.calls[suite.Two].temperature, suite.CampaignBSampling.pedant.temperature);
+      assert.equal(Object.hasOwn(batchB.calls[suite.Two], suite.MinPKey), false);
 
       importTurnRun({
         store,
@@ -9379,7 +9417,10 @@ describe('Per-campaign models and sampling in ScribeService, PedantService, Muse
       });
       await scribe.tellPreview({ campaignId: campaign.id, instruction: suite.TellInstruction });
 
-      for (const callPayload of batch.calls) {
+      assert.equal(batch.calls[suite.Zero].model, suite.GlobalModels.pedant);
+      assert.equal(batch.calls[suite.Zero].temperature, suite.CampaignASampling.pedant.temperature);
+      for (const scribeIndex of [suite.One, suite.Two]) {
+        const callPayload = batch.calls[scribeIndex];
         assert.equal(callPayload.model, suite.GlobalModels.scribe);
         assert.equal(callPayload.temperature, suite.CampaignASampling.scribe.temperature);
       }
@@ -11514,4 +11555,105 @@ describe(SCRIBE_TASK1_HYGIENE_SUITE.SuiteName, () => {
     assert.equal(changesParsed.operations[suite.Zero].text, suite.ChangeStatement);
   });
 });
+
+const RP18_TASK1_PEDANT_SLOT_SUITE = Object.freeze({
+  SuiteName: 'RP #18 Task 1: PedantService dedicated pedant slot and sampling isolation',
+  TestIndependentSlotAndSampling: 'reads models.pedant and sampling.pedant independently of scribe, rejects blank pedant model, and exposes usesCustomModelProvider()',
+  ScribeModel: 'vendor/scribe-only',
+  PedantModel: 'vendor/pedant-dedicated',
+  CustomProviderModel: 'vendor/pedant-provider',
+  EmptyText: '',
+  ScribeSampling: Object.freeze({
+    temperature: 0.9,
+    minP: 0.2,
+    frequencyPenalty: 0.4,
+    presencePenalty: 0.3,
+    reasoning: ReasoningEffort.High,
+  }),
+  PedantSampling: Object.freeze({
+    temperature: 0.15,
+    minP: 0.05,
+    frequencyPenalty: -0.1,
+    presencePenalty: 0.25,
+    reasoning: ReasoningEffort.Low,
+  }),
+  PedantNone: '=== CONTRADICTIONS\n(none)',
+  MissingPedantError: 'Pedant model is not configured.',
+  FirstTurn: 1,
+  TurnCount: 2,
+  Zero: 0,
+  One: 1,
+  LastIndex: -1,
+});
+
+describe(RP18_TASK1_PEDANT_SLOT_SUITE.SuiteName, () => {
+  it(RP18_TASK1_PEDANT_SLOT_SUITE.TestIndependentSlotAndSampling, async () => {
+    const suite = RP18_TASK1_PEDANT_SLOT_SUITE;
+    const { store, campaign, rowan, mara, vesper, corin } = createSeededCampaign({
+      scribeModel: suite.ScribeModel,
+      pedantModel: suite.PedantModel,
+    });
+    try {
+      seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
+      const imported = importTurnRun({
+        store,
+        campaign,
+        rowan,
+        mara,
+        firstNumber: suite.FirstTurn,
+        count: suite.TurnCount,
+        bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars),
+      });
+      const replyTurn = store.getTurn(campaign.id, imported.at(suite.LastIndex).id);
+      store.updateCampaign(campaign.id, {
+        models: {
+          scribe: suite.ScribeModel,
+          pedant: suite.PedantModel,
+        },
+        sampling: {
+          scribe: suite.ScribeSampling,
+          pedant: suite.PedantSampling,
+        },
+      });
+
+      const scribeService = new ScribeService({ store });
+      const firstBatch = createFakeClient([suite.PedantNone]);
+      const standardPedant = new PedantService({ store, client: firstBatch.client, scribeService });
+      assert.equal(standardPedant.usesCustomModelProvider(), false);
+      await standardPedant.checkTurn({ campaignId: campaign.id, turn: replyTurn });
+
+      assert.equal(firstBatch.calls.length, suite.One);
+      assert.equal(firstBatch.calls[suite.Zero].model, suite.PedantModel);
+      assert.equal(firstBatch.calls[suite.Zero].temperature, suite.PedantSampling.temperature);
+      assert.equal(firstBatch.calls[suite.Zero].min_p, suite.PedantSampling.minP);
+      assert.equal(firstBatch.calls[suite.Zero].frequency_penalty, suite.PedantSampling.frequencyPenalty);
+      assert.equal(firstBatch.calls[suite.Zero].presence_penalty, suite.PedantSampling.presencePenalty);
+      assert.deepEqual(firstBatch.calls[suite.Zero].reasoning, {
+        effort: suite.PedantSampling.reasoning,
+        exclude: true,
+      });
+
+      store.updateCampaign(campaign.id, { models: { pedant: suite.EmptyText } });
+      await assert.rejects(
+        () => standardPedant.checkTurn({ campaignId: campaign.id, turn: replyTurn }),
+        new Error(suite.MissingPedantError),
+      );
+
+      const providerBatch = createFakeClient([suite.PedantNone]);
+      const customProviderPedant = new PedantService({
+        store,
+        client: providerBatch.client,
+        scribeService,
+        modelProvider: () => suite.CustomProviderModel,
+      });
+      assert.equal(customProviderPedant.usesCustomModelProvider(), true);
+      await customProviderPedant.checkTurn({ campaignId: campaign.id, turn: replyTurn });
+      assert.equal(providerBatch.calls.length, suite.One);
+      assert.equal(providerBatch.calls[suite.Zero].model, suite.CustomProviderModel);
+    } finally {
+      store.close();
+    }
+  });
+});
+
 

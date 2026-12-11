@@ -34,6 +34,7 @@ import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { WorldsServer } from '../src/server.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 
 const tempDirs = [];
@@ -52,7 +53,7 @@ const BrainSettings = Object.freeze({
   DbName: 'old-settings.sqlite',
   ModelsKey: 'models',
   Blank: '',
-  SlotKeys: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'brainRound']),
+  SlotKeys: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'pedant', 'muse', 'bookPass', 'brainRound']),
   MemoryDb: ':memory:',
   InsertSettingSql: 'INSERT INTO settings (key, value_json) VALUES (?, ?)',
   UnknownKey: 'unknownKey',
@@ -155,6 +156,7 @@ describe('SqliteStore settings and campaigns', () => {
         replyReserve: 3000,
         brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
         soloDirectorHistoryTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
+        bookPassInterval: SqliteStore.Settings.BookPassIntervalDefault,
       });
 
       const updated = store.updateSettings({
@@ -263,15 +265,20 @@ describe('SqliteStore settings and campaigns', () => {
     const store = new SqliteStore(dbPath);
     try {
       const before = store.getSettings();
-      assert.deepEqual(before.models, { ...BrainSettings.OldModels, brainRound: BrainSettings.Blank });
+      const blankNewSlots = {
+        pedant: BrainSettings.Blank,
+        muse: BrainSettings.Blank,
+        bookPass: BrainSettings.Blank,
+      };
+      assert.deepEqual(before.models, { ...BrainSettings.OldModels, ...blankNewSlots, brainRound: BrainSettings.Blank });
       assert.equal(before.brainRoundTurns, BrainSettings.DefaultTurns);
 
       const afterOtherSave = store.updateSettings({ publicOdds: BrainSettings.OtherOdds });
-      assert.deepEqual(afterOtherSave.models, { ...BrainSettings.OldModels, brainRound: BrainSettings.Blank });
+      assert.deepEqual(afterOtherSave.models, { ...BrainSettings.OldModels, ...blankNewSlots, brainRound: BrainSettings.Blank });
       assert.equal(afterOtherSave.brainRoundTurns, BrainSettings.DefaultTurns);
 
       const afterSlotSave = store.updateSettings({ models: { brainRound: BrainSettings.TrimmedModel } });
-      assert.deepEqual(afterSlotSave.models, { ...BrainSettings.OldModels, brainRound: BrainSettings.TrimmedModel });
+      assert.deepEqual(afterSlotSave.models, { ...BrainSettings.OldModels, ...blankNewSlots, brainRound: BrainSettings.TrimmedModel });
     } finally {
       store.close();
     }
@@ -1930,8 +1937,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 10,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+      LatestVersion: 11,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -8617,6 +8624,27 @@ const SAMPLING_STORE_SUITE = Object.freeze({
       presencePenalty: null,
       reasoning: ReasoningEffort.Minimal,
     }),
+    pedant: Object.freeze({
+      temperature: 0.2,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    muse: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    bookPass: Object.freeze({
+      temperature: 0.2,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Low,
+    }),
     brainRound: Object.freeze({
       temperature: 0.3,
       minP: null,
@@ -8761,6 +8789,9 @@ const CAMPAIGN_MODEL_SETTINGS_SUITE = Object.freeze({
     main: 'global/main-1',
     recurring: 'global/rec-1',
     scribe: 'global/scribe-1',
+    pedant: 'global/pedant-1',
+    muse: 'global/muse-1',
+    bookPass: 'global/book-pass-1',
     brainRound: 'global/brain-1',
   }),
   InitialGlobalSampling: Object.freeze({
@@ -8798,6 +8829,27 @@ const CAMPAIGN_MODEL_SETTINGS_SUITE = Object.freeze({
       frequencyPenalty: null,
       presencePenalty: null,
       reasoning: ReasoningEffort.Minimal,
+    }),
+    pedant: Object.freeze({
+      temperature: 0.18,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    muse: Object.freeze({
+      temperature: 0.78,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    bookPass: Object.freeze({
+      temperature: 0.22,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Low,
     }),
     brainRound: Object.freeze({
       temperature: 0.25,
@@ -9139,7 +9191,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 10,
+  ExpectedLatest: 11,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9262,7 +9314,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 10,
+  ExpectedLatest: 11,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9715,7 +9767,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 10,
+  ExpectedLatest: 11,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -9738,6 +9790,9 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   MainSlot: 'main',
   RecurringSlot: 'recurring',
   ScribeSlot: 'scribe',
+  PedantSlot: 'pedant',
+  MuseSlot: 'muse',
+  BookPassSlot: 'bookPass',
   BrainRoundSlot: 'brainRound',
 });
 
@@ -9803,6 +9858,9 @@ describe(V9_RETIRED_MODEL_UPGRADE_SUITE.SuiteName, () => {
           [suite.MainSlot]: defaultSlots[suite.MainSlot],
           [suite.RecurringSlot]: defaultSlots[suite.RecurringSlot],
           [suite.ScribeSlot]: defaultSlots[suite.ScribeSlot],
+          [suite.PedantSlot]: defaultSlots[suite.ScribeSlot],
+          [suite.MuseSlot]: defaultSlots[suite.MuseSlot],
+          [suite.BookPassSlot]: defaultSlots[suite.BookPassSlot],
           [suite.BrainRoundSlot]: suite.EmptyString,
         });
         assert.deepEqual(upgraded.getCampaign(customCampaignId).models, {
@@ -9811,6 +9869,9 @@ describe(V9_RETIRED_MODEL_UPGRADE_SUITE.SuiteName, () => {
           [suite.MainSlot]: defaultSlots[suite.MainSlot],
           [suite.RecurringSlot]: suite.FreeModel,
           [suite.ScribeSlot]: suite.EmptyString,
+          [suite.PedantSlot]: defaultSlots[suite.PedantSlot],
+          [suite.MuseSlot]: defaultSlots[suite.MuseSlot],
+          [suite.BookPassSlot]: defaultSlots[suite.BookPassSlot],
           [suite.BrainRoundSlot]: suite.EmptyString,
         });
       } finally {
@@ -9910,6 +9971,9 @@ describe(V9_RETIRED_MODEL_UPGRADE_SUITE.SuiteName, () => {
         assert.equal(deletedSetting, undefined);
         assert.deepEqual(JSON.parse(migratedCampaign.models_json), {
           [suite.DirectorSlot]: defaultSlots[suite.DirectorSlot],
+          [suite.PedantSlot]: defaultSlots[suite.PedantSlot],
+          [suite.MuseSlot]: defaultSlots[suite.MuseSlot],
+          [suite.BookPassSlot]: defaultSlots[suite.BookPassSlot],
         });
       } finally {
         verifyMissingDb.close();
@@ -9991,6 +10055,563 @@ describe('SqliteStore.setOnChange', () => {
       store.createCampaign({ title: OnChangeSuite.RolledBackTitle });
       assert.equal(store.getLocalChangeSeq(), OnChangeSuite.Four);
       assert.deepEqual(observedSeqs, [OnChangeSuite.One, OnChangeSuite.Two, OnChangeSuite.Three]);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const RP18_TASK1_STORE_SUITE = Object.freeze({
+  SuiteName: 'RP #18 Task 1: Schema v11 migration, bookPassInterval, lastBookPassScene clamp, and brain repairSpendId',
+  TestMigration: 'upgrades v10 database to v11, adds columns, backfills populated global/campaign slots without breaking blank global seeding or empty campaign inheritance',
+  TestBookPassInterval: 'validates bookPassInterval bounds [0, 50], defaults to 1, and preserves local_change_seq on refusal',
+  TestBookPassSceneAndClamp: 'persists lastBookPassScene, fires onChange, preserves it on saveScribeBook, and clamps on turn delete/replace rollback',
+  TestBrainRepairSpend: 'persists repairSpendId on finish/fail brain round rows, validates it, and sums it in getLastBrainRound().costUsd',
+  MemoryDb: ':memory:',
+  TempPrefix: 'worlds-store-rp18-v11-',
+  PopulatedDbName: 'v10-populated.sqlite',
+  BlankDbName: 'v10-blank.sqlite',
+  SetVersionTenSql: 'PRAGMA user_version = 10',
+  DropV11ColumnsSql: `
+    ALTER TABLE scribe_books DROP COLUMN last_book_pass_scene;
+    ALTER TABLE brain_round_characters DROP COLUMN repair_spend_id;
+  `,
+  UpsertSettingSql: 'INSERT INTO settings (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json',
+  UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
+  SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
+  TableInfoScribeBooksSql: 'PRAGMA table_info(scribe_books)',
+  TableInfoBrainRoundCharsSql: 'PRAGMA table_info(brain_round_characters)',
+  LastBookPassSceneColumn: 'last_book_pass_scene',
+  RepairSpendIdColumn: 'repair_spend_id',
+  ModelsKey: CampaignModelSettings.Settings.ModelsKey,
+  ParentDir: '..',
+  SrcDir: 'src',
+  OpenRouterDir: 'openrouter',
+  RecommendedFile: 'recommended-models.json',
+  Utf8Encoding: 'utf8',
+  EmptyModelsJson: '{}',
+  EmptyText: '',
+  CampaignInheritedTitle: 'Inherited Global',
+  CampaignPopulatedTitle: 'Populated Override',
+  CampaignExplicitBlankPedantTitle: 'Explicit Blank Pedant',
+  CampaignBlankScribeTitle: 'Blank Scribe Override',
+  CampaignTitle: 'Book Pass Realm',
+  PlayerSlug: 'kael',
+  PlayerName: 'Kael',
+  CastSlug: 'lyra',
+  CastName: 'Lyra',
+  ThirdCastSlug: 'toren',
+  ThirdCastName: 'Toren',
+  LocationTavern: 'Harbor Tavern',
+  LocationDock: 'Foggy Dock',
+  LocationVault: 'Salt Vault',
+  TurnTextOne: 'We leave the tavern.',
+  TurnReplyOne: 'Rain lashes the dock.',
+  TurnTextTwo: 'We enter the vault.',
+  TurnReplyTwo: 'Cold air rises from the steps.',
+  EncounterText: 'A watchman steps out of the mist.',
+  EncounterReplacementText: 'The watchman fades back into the fog.',
+  BookJsonInitial: JSON.stringify({ entries: [], read: {}, nextSequence: 1, nextThread: 1, revision: 1 }),
+  BookJsonUpdated: JSON.stringify({ entries: [], read: {}, nextSequence: 2, nextThread: 1, revision: 2 }),
+  CustomDirector: 'custom/dir',
+  CustomScribe: 'custom/scribe-v2',
+  OverrideScribe: 'override/scribe-v3',
+  SpendModel: 'openai/gpt-4.1-mini',
+  BrainFailMessage: 'Malformed proposals.',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  PrimaryCostUsd: 0.0125,
+  RepairCostUsd: 0.0075,
+  FailedPrimaryCostUsd: 0.004,
+  FailedRepairCostUsd: 0.006,
+  InterruptedPrimaryCostUsd: 0.003,
+  InterruptedRepairCostUsd: 0.007,
+  ExpectedTotalCostUsd: 0.04,
+  CostEpsilon: 1e-9,
+  PromptTokens: 100,
+  CompletionTokens: 50,
+  InvalidBookPassIntervals: Object.freeze([
+    -1,
+    51,
+    1.5,
+    '1',
+    null,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]),
+  BookPassIntervalRefusal: 'bookPassInterval must be an integer from 0 to 50.',
+  InvalidSceneNumbers: Object.freeze([-1, 1.5, '2', null, Number.NaN, Number.MAX_SAFE_INTEGER + 1]),
+  InvalidCampaignIds: Object.freeze(['', '   ', null, 42]),
+  InvalidRepairSpendIds: Object.freeze(['', '   ', 42]),
+  UnknownCampaignId: 'camp-missing-book',
+});
+
+describe(RP18_TASK1_STORE_SUITE.SuiteName, () => {
+  it(RP18_TASK1_STORE_SUITE.TestMigration, () => {
+    const suite = RP18_TASK1_STORE_SUITE;
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
+    const defaultSlots = JSON.parse(
+      fs.readFileSync(
+        path.resolve(import.meta.dirname, suite.ParentDir, suite.SrcDir, suite.OpenRouterDir, suite.RecommendedFile),
+        suite.Utf8Encoding,
+      ),
+    ).defaultSlots;
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+
+    const populatedDbPath = path.join(tempDir, suite.PopulatedDbName);
+    const seedPopulated = new SqliteStore(populatedDbPath);
+    let inheritedId;
+    let populatedOverrideId;
+    let explicitBlankPedantId;
+    let blankScribeOverrideId;
+    let seqBefore;
+    try {
+      inheritedId = seedPopulated.createCampaign({ title: suite.CampaignInheritedTitle }).id;
+      populatedOverrideId = seedPopulated.createCampaign({ title: suite.CampaignPopulatedTitle }).id;
+      explicitBlankPedantId = seedPopulated.createCampaign({ title: suite.CampaignExplicitBlankPedantTitle }).id;
+      blankScribeOverrideId = seedPopulated.createCampaign({ title: suite.CampaignBlankScribeTitle }).id;
+      seqBefore = seedPopulated.getLocalChangeSeq();
+    } finally {
+      seedPopulated.close();
+    }
+
+    const rawPopulatedDb = new DatabaseSync(populatedDbPath);
+    try {
+      rawPopulatedDb.exec(suite.DropV11ColumnsSql);
+      rawPopulatedDb.prepare(suite.UpsertSettingSql).run(
+        suite.ModelsKey,
+        JSON.stringify({
+          [slotNames.Director]: suite.CustomDirector,
+          [slotNames.Scribe]: suite.CustomScribe,
+        }),
+      );
+      rawPopulatedDb.prepare(suite.UpdateCampaignModelsSql).run(suite.EmptyModelsJson, inheritedId);
+      rawPopulatedDb.prepare(suite.UpdateCampaignModelsSql).run(
+        JSON.stringify({
+          [slotNames.Director]: suite.CustomDirector,
+          [slotNames.Scribe]: suite.OverrideScribe,
+        }),
+        populatedOverrideId,
+      );
+      rawPopulatedDb.prepare(suite.UpdateCampaignModelsSql).run(
+        JSON.stringify({
+          [slotNames.Director]: suite.CustomDirector,
+          [slotNames.Scribe]: suite.OverrideScribe,
+          [slotNames.Pedant]: suite.EmptyText,
+        }),
+        explicitBlankPedantId,
+      );
+      rawPopulatedDb.prepare(suite.UpdateCampaignModelsSql).run(
+        JSON.stringify({
+          [slotNames.Director]: suite.CustomDirector,
+          [slotNames.Scribe]: suite.EmptyText,
+        }),
+        blankScribeOverrideId,
+      );
+      rawPopulatedDb.exec(suite.SetVersionTenSql);
+    } finally {
+      rawPopulatedDb.close();
+    }
+
+    const upgradedPopulated = new SqliteStore(populatedDbPath);
+    try {
+      assert.equal(readUserVersion(populatedDbPath), SchemaUpgrades.Latest);
+      assert.equal(upgradedPopulated.getLocalChangeSeq(), seqBefore);
+
+      const globalModels = upgradedPopulated.getSettings().models;
+      assert.equal(globalModels[slotNames.Pedant], suite.CustomScribe);
+      assert.equal(globalModels[slotNames.Muse], defaultSlots[slotNames.Muse]);
+      assert.equal(globalModels[slotNames.BookPass], defaultSlots[slotNames.BookPass]);
+
+      const overrideModels = upgradedPopulated.getCampaign(populatedOverrideId).models;
+      assert.equal(overrideModels[slotNames.Pedant], suite.OverrideScribe);
+      assert.equal(overrideModels[slotNames.Muse], defaultSlots[slotNames.Muse]);
+      assert.equal(overrideModels[slotNames.BookPass], defaultSlots[slotNames.BookPass]);
+
+      const explicitBlankModels = upgradedPopulated.getCampaign(explicitBlankPedantId).models;
+      assert.equal(explicitBlankModels[slotNames.Pedant], suite.EmptyText);
+      assert.equal(explicitBlankModels[slotNames.Muse], defaultSlots[slotNames.Muse]);
+      assert.equal(explicitBlankModels[slotNames.BookPass], defaultSlots[slotNames.BookPass]);
+
+      const blankScribeModels = upgradedPopulated.getCampaign(blankScribeOverrideId).models;
+      assert.equal(blankScribeModels[slotNames.Pedant], defaultSlots[slotNames.Pedant]);
+      assert.equal(blankScribeModels[slotNames.Muse], defaultSlots[slotNames.Muse]);
+      assert.equal(blankScribeModels[slotNames.BookPass], defaultSlots[slotNames.BookPass]);
+    } finally {
+      upgradedPopulated.close();
+    }
+
+    const verifyPopulatedDb = new DatabaseSync(populatedDbPath);
+    try {
+      const inheritedRow = verifyPopulatedDb.prepare(suite.SelectCampaignModelsSql).get(inheritedId);
+      assert.equal(inheritedRow.models_json, suite.EmptyModelsJson);
+      const bookCols = verifyPopulatedDb.prepare(suite.TableInfoScribeBooksSql).all().map((column) => column.name);
+      const roundCols = verifyPopulatedDb.prepare(suite.TableInfoBrainRoundCharsSql).all().map((column) => column.name);
+      assert.equal(bookCols.includes(suite.LastBookPassSceneColumn), true);
+      assert.equal(roundCols.includes(suite.RepairSpendIdColumn), true);
+    } finally {
+      verifyPopulatedDb.close();
+    }
+
+    const blankDbPath = path.join(tempDir, suite.BlankDbName);
+    const seedBlank = new SqliteStore(blankDbPath);
+    seedBlank.close();
+    const rawBlankDb = new DatabaseSync(blankDbPath);
+    try {
+      rawBlankDb.exec(suite.DropV11ColumnsSql);
+      rawBlankDb.prepare(suite.UpsertSettingSql).run(
+        suite.ModelsKey,
+        JSON.stringify({
+          [slotNames.Director]: suite.EmptyText,
+          [slotNames.Composer]: suite.EmptyText,
+          [slotNames.Main]: suite.EmptyText,
+          [slotNames.Recurring]: suite.EmptyText,
+          [slotNames.Scribe]: suite.EmptyText,
+          [slotNames.BrainRound]: suite.EmptyText,
+        }),
+      );
+      rawBlankDb.exec(suite.SetVersionTenSql);
+    } finally {
+      rawBlankDb.close();
+    }
+
+    const upgradedBlank = new SqliteStore(blankDbPath);
+    try {
+      const blankModels = upgradedBlank.getSettings().models;
+      for (const slotKey of CampaignModelSettings.Settings.Slots) {
+        assert.equal(blankModels[slotKey], suite.EmptyText);
+      }
+      const seeded = WorldsServer.seedDefaultModelsIfEmpty(upgradedBlank, {
+        /**
+         * @returns {Record<string, string>}
+         */
+        getDefaults() {
+          return defaultSlots;
+        },
+      });
+      assert.equal(seeded, true);
+      assert.deepEqual(upgradedBlank.getSettings().models, defaultSlots);
+    } finally {
+      upgradedBlank.close();
+    }
+  });
+
+  it(RP18_TASK1_STORE_SUITE.TestBookPassInterval, () => {
+    const suite = RP18_TASK1_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      assert.equal(store.getSettings().bookPassInterval, SqliteStore.Settings.BookPassIntervalDefault);
+      assert.equal(
+        store.updateSettings({ bookPassInterval: SqliteStore.Settings.BookPassIntervalMin }).bookPassInterval,
+        SqliteStore.Settings.BookPassIntervalMin,
+      );
+      assert.equal(
+        store.updateSettings({ bookPassInterval: SqliteStore.Settings.BookPassIntervalMax }).bookPassInterval,
+        SqliteStore.Settings.BookPassIntervalMax,
+      );
+      const seqBeforeRefusals = store.getLocalChangeSeq();
+      for (const invalidInterval of suite.InvalidBookPassIntervals) {
+        assert.throws(
+          () => store.updateSettings({ bookPassInterval: invalidInterval }),
+          new RangeError(suite.BookPassIntervalRefusal),
+        );
+      }
+      assert.equal(store.getLocalChangeSeq(), seqBeforeRefusals);
+      assert.equal(store.getSettings().bookPassInterval, SqliteStore.Settings.BookPassIntervalMax);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP18_TASK1_STORE_SUITE.TestBookPassSceneAndClamp, () => {
+    const suite = RP18_TASK1_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        sceneState: buildSceneState(suite.LocationTavern, suite.One, []),
+      });
+      const player = store.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      store.updateCampaign(campaign.id, { playerCharacterId: player.id });
+
+      for (const badId of suite.InvalidCampaignIds) {
+        assert.throws(() => store.updateScribeBookPassScene(badId, suite.One), RangeError);
+      }
+      for (const badScene of suite.InvalidSceneNumbers) {
+        assert.throws(() => store.updateScribeBookPassScene(campaign.id, badScene), RangeError);
+      }
+
+      const observedSeqs = [];
+      store.setOnChange((changeSeq) => {
+        observedSeqs.push(changeSeq);
+      });
+      assert.equal(store.updateScribeBookPassScene(suite.UnknownCampaignId, suite.One), false);
+      assert.equal(observedSeqs.length, suite.Zero);
+
+      store.saveScribeBook(campaign.id, {
+        bookJson: suite.BookJsonInitial,
+        lastTurnSeq: suite.Zero,
+        dirty: false,
+      });
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.Zero);
+
+      const seqBeforeUpdate = observedSeqs.length;
+      assert.equal(store.updateScribeBookPassScene(campaign.id, suite.Two), true);
+      assert.equal(observedSeqs.length, seqBeforeUpdate + suite.One);
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.Two);
+
+      store.saveScribeBook(campaign.id, {
+        bookJson: suite.BookJsonUpdated,
+        lastTurnSeq: suite.Two,
+        dirty: false,
+      });
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.Two);
+
+      const sceneTwoState = buildSceneState(suite.LocationDock, suite.Two, [player.id]);
+      const sceneThreeState = buildSceneState(suite.LocationVault, suite.Three, [player.id]);
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.TurnTextOne, sceneNumber: suite.One, witnessIds: [player.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.TurnTextOne },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.TurnReplyOne, sceneNumber: suite.Two, witnessIds: [player.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.TurnReplyOne }],
+        nextSceneState: sceneTwoState,
+      });
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.TurnTextTwo, sceneNumber: suite.Two, witnessIds: [player.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.TurnTextTwo },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.TurnReplyTwo, sceneNumber: suite.Three, witnessIds: [player.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.TurnReplyTwo }],
+        nextSceneState: sceneThreeState,
+      });
+
+      store.updateScribeBookPassScene(campaign.id, suite.Two);
+      store.deleteLastAssistantTurn(campaign.id);
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
+
+      store.commitAssistantTurn({
+        campaignId: campaign.id,
+        userTurnId: store.listTurns(campaign.id).items[suite.Zero].id,
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.TurnReplyTwo, sceneNumber: suite.Three, witnessIds: [player.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.TurnReplyTwo }],
+        nextSceneState: sceneThreeState,
+        spendIds: [],
+        sceneStateBefore: sceneTwoState,
+      });
+      store.updateScribeBookPassScene(campaign.id, suite.Two);
+      store.deleteLastTurnPair(campaign.id);
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
+
+      const sceneOneState = buildSceneState(suite.LocationTavern, suite.One, [player.id]);
+      store.updateScribeBookPassScene(campaign.id, suite.One);
+      const forwardStandalone = store.commitStandaloneAssistantTurn({
+        campaignId: campaign.id,
+        assistantTurn: { mode: TurnMode.Encounter, rawText: suite.EncounterText, sceneNumber: suite.One, witnessIds: [player.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.EncounterText }],
+        nextSceneState: sceneOneState,
+        sceneStateBefore: sceneOneState,
+      });
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
+      assert.ok(forwardStandalone.assistantTurn !== null);
+
+      const standaloneCommitted = store.commitStandaloneAssistantTurn({
+        campaignId: campaign.id,
+        assistantTurn: { mode: TurnMode.Encounter, rawText: suite.EncounterText, sceneNumber: suite.Three, witnessIds: [player.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.EncounterText }],
+        nextSceneState: sceneThreeState,
+        sceneStateBefore: sceneTwoState,
+      });
+      store.updateScribeBookPassScene(campaign.id, suite.Two);
+      store.replaceStandaloneAssistantTurn({
+        campaignId: campaign.id,
+        previousAssistantTurnId: standaloneCommitted.assistantTurn.id,
+        assistantTurn: { mode: TurnMode.Encounter, rawText: suite.EncounterReplacementText, sceneNumber: suite.Two, witnessIds: [player.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.EncounterReplacementText }],
+        nextSceneState: sceneTwoState,
+        sceneStateBefore: sceneTwoState,
+      });
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP18_TASK1_STORE_SUITE.TestBrainRepairSpend, () => {
+    const suite = RP18_TASK1_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const firstChar = store.createCharacter(campaign.id, {
+        slug: suite.CastSlug,
+        name: suite.CastName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      const secondChar = store.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Amber,
+      });
+      const thirdChar = store.createCharacter(campaign.id, {
+        slug: suite.ThirdCastSlug,
+        name: suite.ThirdCastName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Teal,
+      });
+      const opened = store.createBrainRound(campaign.id, {
+        model: suite.SpendModel,
+        toSeq: suite.Four,
+        characters: [
+          { characterId: firstChar.id, fromSeq: suite.Zero, draft: false },
+          { characterId: secondChar.id, fromSeq: suite.Zero, draft: false },
+          { characterId: thirdChar.id, fromSeq: suite.Zero, draft: false },
+        ],
+      });
+      const { round, rows } = opened;
+      const [firstRow, secondRow, thirdRow] = rows;
+
+      const primarySpend = store.recordSpend({
+        campaignId: campaign.id,
+        stage: SpendStage.Mind,
+        model: suite.SpendModel,
+        promptTokens: suite.PromptTokens,
+        completionTokens: suite.CompletionTokens,
+        costUsd: suite.PrimaryCostUsd,
+      });
+      const repairSpend = store.recordSpend({
+        campaignId: campaign.id,
+        stage: SpendStage.Mind,
+        model: suite.SpendModel,
+        promptTokens: suite.PromptTokens,
+        completionTokens: suite.CompletionTokens,
+        costUsd: suite.RepairCostUsd,
+      });
+      const failedPrimarySpend = store.recordSpend({
+        campaignId: campaign.id,
+        stage: SpendStage.Mind,
+        model: suite.SpendModel,
+        promptTokens: suite.PromptTokens,
+        completionTokens: suite.CompletionTokens,
+        costUsd: suite.FailedPrimaryCostUsd,
+      });
+      const failedRepairSpend = store.recordSpend({
+        campaignId: campaign.id,
+        stage: SpendStage.Mind,
+        model: suite.SpendModel,
+        promptTokens: suite.PromptTokens,
+        completionTokens: suite.CompletionTokens,
+        costUsd: suite.FailedRepairCostUsd,
+      });
+      const interruptedPrimarySpend = store.recordSpend({
+        campaignId: campaign.id,
+        stage: SpendStage.Mind,
+        model: suite.SpendModel,
+        promptTokens: suite.PromptTokens,
+        completionTokens: suite.CompletionTokens,
+        costUsd: suite.InterruptedPrimaryCostUsd,
+      });
+      const interruptedRepairSpend = store.recordSpend({
+        campaignId: campaign.id,
+        stage: SpendStage.Mind,
+        model: suite.SpendModel,
+        promptTokens: suite.PromptTokens,
+        completionTokens: suite.CompletionTokens,
+        costUsd: suite.InterruptedRepairCostUsd,
+      });
+
+      assert.equal(store.startBrainRoundCharacter(firstRow.id), true);
+      for (const badRepairSpend of suite.InvalidRepairSpendIds) {
+        assert.throws(
+          () => store.finishBrainRoundCharacter(firstRow.id, {
+            proposals: [],
+            readFromSeq: suite.One,
+            readToSeq: suite.Four,
+            readTurns: suite.Four,
+            summarisedTurns: suite.Zero,
+            skippedTurns: suite.Zero,
+            droppedTags: suite.Zero,
+            truncated: false,
+            spendId: primarySpend.id,
+            repairSpendId: badRepairSpend,
+          }),
+          RangeError,
+        );
+      }
+      assert.equal(
+        store.finishBrainRoundCharacter(firstRow.id, {
+          proposals: [],
+          readFromSeq: suite.One,
+          readToSeq: suite.Four,
+          readTurns: suite.Four,
+          summarisedTurns: suite.Zero,
+          skippedTurns: suite.Zero,
+          droppedTags: suite.Zero,
+          truncated: false,
+          spendId: primarySpend.id,
+          repairSpendId: repairSpend.id,
+        }),
+        true,
+      );
+
+      assert.equal(store.startBrainRoundCharacter(secondRow.id), true);
+      for (const badRepairSpend of suite.InvalidRepairSpendIds) {
+        assert.throws(
+          () => store.failBrainRoundCharacter(secondRow.id, suite.BrainFailMessage, failedPrimarySpend.id, badRepairSpend),
+          RangeError,
+        );
+      }
+      assert.equal(
+        store.failBrainRoundCharacter(
+          secondRow.id,
+          suite.BrainFailMessage,
+          failedPrimarySpend.id,
+          failedRepairSpend.id,
+        ),
+        true,
+      );
+
+      assert.equal(store.startBrainRoundCharacter(thirdRow.id), true);
+      store.reportChangedTurns(campaign.id, {
+        turns: [{ seq: suite.Two, witnessIds: [thirdChar.id] }],
+        removed: false,
+      });
+      assert.equal(
+        store.finishBrainRoundCharacter(thirdRow.id, {
+          proposals: [],
+          readFromSeq: suite.One,
+          readToSeq: suite.Four,
+          readTurns: suite.Four,
+          summarisedTurns: suite.Zero,
+          skippedTurns: suite.Zero,
+          droppedTags: suite.Zero,
+          truncated: false,
+          spendId: interruptedPrimarySpend.id,
+          repairSpendId: interruptedRepairSpend.id,
+        }),
+        false,
+      );
+      store.endBrainRound(round.id, RoundState.Done);
+
+      const summary = store.getLastBrainRound(campaign.id);
+      assert.ok(summary !== null);
+      assert.ok(Math.abs(summary.costUsd - suite.ExpectedTotalCostUsd) < suite.CostEpsilon);
     } finally {
       store.close();
     }

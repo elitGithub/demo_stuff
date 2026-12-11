@@ -21,7 +21,7 @@ const tempDirs = [];
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
-  ExpectedSchemaLatest: 10,
+  ExpectedSchemaLatest: 11,
   TempPrefix: 'worlds-solo-store-test-',
   V1DbName: 'v1-legacy.sqlite',
   Timestamp: '2026-11-30T10:00:00.000Z',
@@ -1387,6 +1387,9 @@ const SOLO_MODEL_SETTINGS_SUITE = Object.freeze({
     main: 'solo-global/main',
     recurring: 'solo-global/rec',
     scribe: 'solo-global/scribe',
+    pedant: 'solo-global/pedant',
+    muse: 'solo-global/muse',
+    bookPass: 'solo-global/book-pass',
     brainRound: 'solo-global/brain',
   }),
   SoloAModelOverride: Object.freeze({

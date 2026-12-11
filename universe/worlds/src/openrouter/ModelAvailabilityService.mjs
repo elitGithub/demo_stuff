@@ -4,7 +4,7 @@ import { ModelCatalog } from './ModelCatalog.mjs';
 
 export class ModelAvailabilityService {
   static TurnSlots = Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']);
-  static #Slots = Object.freeze([...ModelAvailabilityService.TurnSlots, 'brainRound']);
+  static #Slots = CampaignModelSettings.Settings.Slots;
   static #Status = Object.freeze({
     BadRequest: 400,
     Conflict: 409,

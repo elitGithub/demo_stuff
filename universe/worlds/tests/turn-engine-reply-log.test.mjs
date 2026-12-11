@@ -72,6 +72,7 @@ const Suite = Object.freeze({
     Main: 'openai/gpt-4.1',
     Recurring: 'openai/gpt-4.1-mini',
     Scribe: 'openai/gpt-4.1-mini',
+    Pedant: 'openai/gpt-4.1-mini',
     BrainRound: 'openai/gpt-4.1-mini',
   }),
   CampaignTitle: 'Harbor Watch',
@@ -258,6 +259,7 @@ function setupStore({
       main: Suite.Models.Main,
       recurring: Suite.Models.Recurring,
       scribe: Suite.Models.Scribe,
+      pedant: Suite.Models.Pedant,
       brainRound: Suite.Models.BrainRound,
     },
   });

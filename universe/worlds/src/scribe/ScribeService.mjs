@@ -1,6 +1,7 @@
 import { CastNameMatcher } from '../engine/CastNameMatcher.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { FormatRepair } from '../openrouter/FormatRepair.mjs';
 import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
@@ -29,9 +30,6 @@ export class ScribeService {
       'Re-output strictly using === SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, === THREADS blocks.',
       'If there are no entries for a section, omit it or write (none). Do not include prose explanations.',
     ]),
-    PreviousOutputHeading: 'Previous invalid output:',
-    OriginalInputHeading: 'Original input:',
-    TrailingLeadSurrogatePattern: /[\uD800-\uDBFF]$/u,
     TraitCategory: 'trait',
     QuotedDialogueTraitPattern: /^(?:states|says|said|asks|asked|tells|told|replies|replied|whispers|whispered|mutters|muttered|shouts|shouted|calls|called|remarks|remarked|declares|declared|adds|added|answers|answered|comments|commented)\s+["\u201c'\u2018]/i,
     FactOperationTypes: Object.freeze([ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change, ScribeAnswer.Type.Refine]),
@@ -52,6 +50,11 @@ export class ScribeService {
     ScribeAnswer.Type.Refine,
     ScribeAnswer.Type.End,
   ]);
+
+  static #Messages = Object.freeze({
+    RepairBudgetExceeded: 'Scribe returned unparseable output and repair prompt exceeds model context budget.',
+    RepairUnparseable: 'Scribe returned unparseable output after repair retry.',
+  });
 
   #store;
   #client;
@@ -816,21 +819,6 @@ export class ScribeService {
     const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings).sampling.scribe;
     const settings = ScribeService.Settings;
     const analyzerSettings = ScribeAnalyzer.Settings;
-
-    /**
-     * @param {string} batchPrompt
-     * @param {string} previousOutput
-     * @returns {string}
-     */
-    const buildRepairPrompt = (batchPrompt, previousOutput) => [
-      ...settings.RepairLines,
-      analyzerSettings.Nothing,
-      settings.PreviousOutputHeading,
-      previousOutput,
-      analyzerSettings.Nothing,
-      settings.OriginalInputHeading,
-      batchPrompt,
-    ].join(analyzerSettings.Newline);
     let remainingMissingSceneTurns = [...missingSceneTurns];
     let unpersistedSubjectUpdates = pendingSubjectUpdates;
     let cursor = 0;
@@ -857,7 +845,11 @@ export class ScribeService {
         const candidateIds = new Set(candidateTurns.map((turn) => turn.id));
         const candidateMessages = messages.filter((message) => candidateIds.has(message.id));
         const candidatePrompt = ScribeAnalyzer.input(state, player, candidateMessages, profile, premise, secretPremise);
-        const candidateRepairPrompt = buildRepairPrompt(candidatePrompt, analyzerSettings.Nothing);
+        const candidateRepairPrompt = FormatRepair.buildUserPrompt({
+          repairInstructions: settings.RepairLines,
+          invalidOutput: analyzerSettings.Nothing,
+          originalUserPrompt: candidatePrompt,
+        });
         if (!budget.fits(systemTokens, candidateRepairPrompt)) {
           if (candidateTurns.length === 1) {
             const usedTokens = systemTokens + budget.estimate(candidateRepairPrompt);
@@ -895,41 +887,29 @@ export class ScribeService {
       if (completion.truncated !== true) {
         parsed = ScribeAnswer.parseStory(completion.text);
         if (completion.text.trim().length > 0 && parsed.rows.size === 0 && parsed.refused.length > 0) {
-          let repairOutput = completion.text;
-          if (!budget.fits(systemTokens, buildRepairPrompt(batchPrompt, repairOutput))) {
-            const baseTokens = budget.estimate(buildRepairPrompt(batchPrompt, analyzerSettings.Nothing));
-            const maxReplyChars = Math.max(0, Math.floor((budget.limitTokens - systemTokens - baseTokens) * charsPerToken));
-            repairOutput = completion.text.slice(0, maxReplyChars);
-            while (!budget.fits(systemTokens, buildRepairPrompt(batchPrompt, repairOutput))) {
-              if (repairOutput.length === 0) {
-                throw new Error('Scribe returned unparseable output and repair prompt exceeds model context budget.');
-              }
-              repairOutput = repairOutput.slice(0, repairOutput.length - 1);
-            }
-            repairOutput = repairOutput.replace(settings.TrailingLeadSurrogatePattern, analyzerSettings.Nothing);
-          }
-
-          answer = await this.#client.complete({
+          const repairResult = await FormatRepair.run({
+            client: this.#client,
             model,
-            messages: [
-              { role: 'system', content: ScribeAnalyzer.StoryPrompt },
-              { role: 'user', content: buildRepairPrompt(batchPrompt, repairOutput) },
-            ],
-            temperature: scribeSampling.temperature,
-            minP: scribeSampling.minP,
-            frequencyPenalty: scribeSampling.frequencyPenalty,
-            presencePenalty: scribeSampling.presencePenalty,
-            reasoning: scribeSampling.reasoning,
+            systemPrompt: ScribeAnalyzer.StoryPrompt,
+            originalUserPrompt: batchPrompt,
+            invalidOutput: completion.text,
+            repairInstructions: settings.RepairLines,
+            budget,
+            sampling: scribeSampling,
             maxTokens: replyReserve,
             stage: SpendStage.Scribe,
             campaignId,
             logContext: repairLogContext,
             signal,
           });
+          if (repairResult.skippedBudget) {
+            throw new Error(ScribeService.#Messages.RepairBudgetExceeded);
+          }
+          answer = repairResult.completion;
           if (answer.truncated !== true) {
             parsed = ScribeAnswer.parseStory(answer.text);
             if (answer.text.trim().length > 0 && parsed.rows.size === 0 && parsed.refused.length > 0) {
-              throw new Error('Scribe returned unparseable output after repair retry.');
+              throw new Error(ScribeService.#Messages.RepairUnparseable);
             }
           }
         }

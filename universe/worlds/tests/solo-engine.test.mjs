@@ -2450,8 +2450,8 @@ describe('Director required campaign and encounter roll fields', () => {
     try {
       const { client, calls } = createScriptedOpenRouterClient(
         [
-          { text: Fixture.UntaggedDirectorMiss },
-          { text: Fixture.UntaggedDirectorMiss },
+          { text: Fixture.EmptyText },
+          { text: Fixture.EmptyText },
         ],
         store,
       );
@@ -2487,7 +2487,7 @@ describe('Director required campaign and encounter roll fields', () => {
   it('renders plausibilityRequired true unchanged in the solo ENCOUNTER ROLL section', async () => {
     const { store, campaign, player } = createSoloWorld();
     try {
-      const { client, calls } = createScriptedOpenRouterClient([{ text: Fixture.UntaggedDirectorMiss }], store);
+      const { client, calls } = createScriptedOpenRouterClient([{ text: Fixture.EmptyText }], store);
       const plausibleRoll = { ...Fixture.EncounterRollIdle, triggered: true, plausibilityRequired: true };
 
       await Director.planTurn(buildSoloPlanTurnOptions({ campaign, player, client }, { encounterRoll: plausibleRoll }));
@@ -2782,6 +2782,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       const { client, calls } = createScriptedOpenRouterClient(
         [
           { text: Fixture.UntaggedDirectorMiss },
+          { text: Fixture.UntaggedDirectorMiss },
           buildNarrationStream(Fixture.NarrationMissed),
         ],
         store,
@@ -2800,7 +2801,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
         text: Fixture.PlayerActionMiss,
       });
 
-      assert.equal(calls.length, 2);
+      assert.equal(calls.length, 3);
       assert.equal(result.plan.directorMissed, true);
       assert.equal(result.plan.pacing, Director.Settings.Pacing.NarratorOnly);
       assert.deepEqual(result.plan.responders, []);
@@ -2812,7 +2813,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(result.sceneState.presentIds.includes(player.id), true);
       assert.equal(result.assistantTurn.beats[0].text, Fixture.NarrationMissed);
       assert.equal(
-        calls[1].payload.messages[1].content.includes(TurnEngine.Settings.DefaultSceneDirection),
+        calls[2].payload.messages[1].content.includes(TurnEngine.Settings.DefaultSceneDirection),
         true,
       );
 

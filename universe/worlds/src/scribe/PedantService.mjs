@@ -1,4 +1,5 @@
 import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { FormatRepair } from '../openrouter/FormatRepair.mjs';
 import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
@@ -81,6 +82,41 @@ export class PedantService {
       ReplyOpen: 'REPLY (#',
       ReplyClose: '):',
     }),
+    RepairLines: Object.freeze([
+      'Your previous response did not follow the required pipe-delimited block format.',
+      'Re-output strictly using === CONTRADICTIONS, === LEAKS, and === MISSPELLINGS blocks with pipe-separated rows.',
+      'If there are no findings, reply with (none) only. Do not include prose explanations.',
+    ]),
+  });
+
+  static #Parse = Object.freeze({
+    StringType: 'string',
+    EmptyText: '',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Pipe: '|',
+    PipeJoin: ' | ',
+    FactPrefix: 'F',
+    BlockContradictions: 'CONTRADICTIONS',
+    BlockLeaks: 'LEAKS',
+    BlockMisspellings: 'MISSPELLINGS',
+    FindingBlocks: Object.freeze(['CONTRADICTIONS', 'LEAKS', 'MISSPELLINGS']),
+    IgnoredBlocks: Object.freeze(['SITUATION', 'NOW']),
+    BlockAliases: Object.freeze({ MISSPELLING: 'MISSPELLINGS' }),
+    FormatControlPattern: /\p{Cf}/gu,
+    NonLetterPattern: /[^\p{L}]/gu,
+    EdgePipePattern: /^\|\s*|\s*\|$/gu,
+    FactIdDecorPattern: /[`\[\]*_]|:+(?=[`\[\]*_]*$)/gu,
+    OuterMarkdownPattern: /^(\*\*|\*|_|`)([\s\S]*)\1$/u,
+    BoldReplacement: '$1',
+    MarkdownInnerReplacement: '$2',
+    ExplicitNonePattern: /^(?:none|\(none\)|<none\s*\/>|no\s+(?:findings|issues(?:\s+found)?|contradictions|leaks|misspellings|errors|problems)(?:\s+found)?|nothing\s+to\s+report)\.?$/iu,
+    FactNumberPattern: /^F0*(\d+)$/iu,
+    CandidateNumberPattern: /^N\s*0*([1-9]\d*)$/iu,
+    InvalidTextMessage: 'text must be a string.',
   });
 
   #store;
@@ -215,6 +251,134 @@ export class PedantService {
       }
     }
     return false;
+  }
+
+  /**
+   * @param {string} text
+   * @returns {Readonly<{contradictions: readonly object[], leaks: readonly object[], misspellings: readonly object[], hasValidBlock: boolean, isExplicitNone: boolean, unrecognizedContentLines: number}>}
+   * @throws {TypeError}
+   */
+  static parseReply(text) {
+    const parse = PedantService.#Parse;
+    if (typeof text !== parse.StringType) {
+      throw new TypeError(parse.InvalidTextMessage);
+    }
+    const parsedContradictions = [];
+    const parsedLeaks = [];
+    const parsedMisspellings = [];
+    let activeBlock = null;
+    let hasValidBlock = false;
+    let unrecognizedContentLines = parse.Zero;
+    let explicitNoneLines = parse.Zero;
+    let sawIgnoredBlock = false;
+
+    for (const rawLine of text.split(ScribeAnswer.Settings.LineBreak)) {
+      const cleanedLine = rawLine
+        .replace(parse.FormatControlPattern, parse.EmptyText)
+        .trim()
+        .replace(ScribeAnswer.Settings.ListMarkers, parse.EmptyText)
+        .replace(ScribeAnswer.Settings.Bold, parse.BoldReplacement)
+        .replace(ScribeAnswer.Settings.ListMarkers, parse.EmptyText)
+        .trim();
+      if (cleanedLine === parse.EmptyText || ScribeAnswer.Settings.Fence.test(cleanedLine)) {
+        continue;
+      }
+      const letters = cleanedLine.replace(parse.NonLetterPattern, parse.EmptyText).toUpperCase();
+      const heading = parse.BlockAliases[letters] ?? letters;
+      if (parse.FindingBlocks.includes(heading)) {
+        activeBlock = heading;
+        hasValidBlock = true;
+        continue;
+      }
+      if (parse.IgnoredBlocks.includes(heading)) {
+        activeBlock = heading;
+        sawIgnoredBlock = true;
+        continue;
+      }
+
+      let strippedLine = cleanedLine;
+      while (parse.OuterMarkdownPattern.test(strippedLine)) {
+        strippedLine = strippedLine.replace(parse.OuterMarkdownPattern, parse.MarkdownInnerReplacement).trim();
+      }
+      const unedged = cleanedLine.replace(parse.EdgePipePattern, parse.EmptyText);
+      const isNoneLine = parse.ExplicitNonePattern.test(unedged)
+        || parse.ExplicitNonePattern.test(cleanedLine)
+        || parse.ExplicitNonePattern.test(strippedLine);
+
+      if (activeBlock === null) {
+        if (isNoneLine) {
+          explicitNoneLines += parse.One;
+        } else {
+          unrecognizedContentLines += parse.One;
+        }
+        continue;
+      }
+      if (parse.IgnoredBlocks.includes(activeBlock)) {
+        continue;
+      }
+      if (isNoneLine) {
+        continue;
+      }
+      if (activeBlock === parse.BlockMisspellings) {
+        const names = unedged.split(parse.Pipe).map((field) => field.trim());
+        if (
+          names.length === parse.Two &&
+          names.every(Boolean) &&
+          !names.every((field) => parse.CandidateNumberPattern.test(field))
+        ) {
+          parsedMisspellings.push(Object.freeze({ written: names[parse.Zero], intended: names[parse.One] }));
+        } else {
+          unrecognizedContentLines += parse.One;
+        }
+        continue;
+      }
+      const fields = unedged.split(parse.Pipe).map((field) => field.trim());
+      const factIdToken = fields[parse.Zero].replace(parse.FactIdDecorPattern, parse.EmptyText).trim();
+      const factMatch = factIdToken.match(parse.FactNumberPattern);
+      if (factMatch === null) {
+        unrecognizedContentLines += parse.One;
+        continue;
+      }
+      const factId = `${parse.FactPrefix}${factMatch[parse.One]}`;
+      if (activeBlock === parse.BlockContradictions && fields.length >= parse.Four) {
+        const said = fields.slice(parse.Three).join(parse.PipeJoin).trim();
+        if (said.length === parse.Zero) {
+          unrecognizedContentLines += parse.One;
+          continue;
+        }
+        parsedContradictions.push(Object.freeze({
+          fact: factId,
+          label: fields[parse.One],
+          category: fields[parse.Two],
+          said,
+        }));
+      } else if (activeBlock === parse.BlockLeaks && fields.length >= parse.Three) {
+        const words = fields.slice(parse.Two).join(parse.PipeJoin).trim();
+        if (words.length === parse.Zero) {
+          unrecognizedContentLines += parse.One;
+          continue;
+        }
+        parsedLeaks.push(Object.freeze({
+          fact: factId,
+          speaker: fields[parse.One],
+          words,
+        }));
+      } else {
+        unrecognizedContentLines += parse.One;
+      }
+    }
+
+    const isExplicitNone = text.trim().length === parse.Zero
+      || (!hasValidBlock && !sawIgnoredBlock && explicitNoneLines > parse.Zero && unrecognizedContentLines === parse.Zero);
+
+    return Object.freeze({
+      contradictions: Object.freeze(parsedContradictions),
+      leaks: Object.freeze(parsedLeaks),
+      misspellings: Object.freeze(parsedMisspellings),
+      hasValidBlock,
+      isExplicitNone,
+      unrecognizedContentLines,
+    });
   }
 
   /**
@@ -475,11 +639,12 @@ export class PedantService {
       selectedRecent = candidateRecent;
     }
 
+    const userPrompt = buildUserPrompt(selectedRecent, selectedSince);
     const completion = await this.#client.complete({
       model,
       messages: [
         { role: 'system', content: PedantService.Prompt },
-        { role: 'user', content: buildUserPrompt(selectedRecent, selectedSince) },
+        { role: 'user', content: userPrompt },
       ],
       temperature: pedantSampling.temperature,
       minP: pedantSampling.minP,
@@ -493,78 +658,39 @@ export class PedantService {
       signal,
     });
 
-    const parsedContradictions = [];
-    const parsedLeaks = [];
-    const parsedMisspellings = [];
-    const blockAliases = { MISSPELLING: 'MISSPELLINGS' };
-    const nonePattern = /^(?:none|\(none\))\.?$/iu;
-    const factNumberPattern = /^F0*(\d+)$/iu;
-    const candidateNumberPattern = /^N\s*0*([1-9]\d*)$/iu;
-    let activeBlock = null;
-
-    for (const rawLine of completion.text.split(ScribeAnswer.Settings.LineBreak)) {
-      const cleanedLine = rawLine
-        .replace(/\p{Cf}/gu, '')
-        .trim()
-        .replace(ScribeAnswer.Settings.ListMarkers, '')
-        .replace(ScribeAnswer.Settings.Bold, '$1')
-        .replace(ScribeAnswer.Settings.ListMarkers, '')
-        .trim();
-      const letters = cleanedLine.replace(/[^\p{L}]/gu, '').toUpperCase();
-      const heading = blockAliases[letters] ?? letters;
-      if (['CONTRADICTIONS', 'LEAKS', 'MISSPELLINGS', 'SITUATION', 'NOW'].includes(heading)) {
-        activeBlock = heading;
-        continue;
-      }
-      if (cleanedLine === '' || ScribeAnswer.Settings.Fence.test(cleanedLine) || activeBlock === null) {
-        continue;
-      }
-      const unedged = cleanedLine.replace(/^\|\s*|\s*\|$/gu, '');
-      if (nonePattern.test(unedged) || nonePattern.test(cleanedLine)) {
-        continue;
-      }
-      if (activeBlock === 'MISSPELLINGS') {
-        const names = unedged.split('|').map((field) => field.trim());
-        if (names.length === 2 && names.every(Boolean) && !names.every((field) => candidateNumberPattern.test(field))) {
-          parsedMisspellings.push({ written: names[0], intended: names[1] });
-        }
-        continue;
-      }
-      if (activeBlock !== 'CONTRADICTIONS' && activeBlock !== 'LEAKS') {
-        continue;
-      }
-      const fields = unedged.split('|').map((field) => field.trim());
-      const factIdToken = fields[0].replace(/[`\[\]*_]|:+(?=[`\[\]*_]*$)/gu, '').trim();
-      const factMatch = factIdToken.match(factNumberPattern);
-      if (factMatch === null) {
-        continue;
-      }
-      const factId = `F${factMatch[1]}`;
-      if (activeBlock === 'CONTRADICTIONS' && fields.length >= 4) {
-        const said = fields.slice(3).join(' | ').trim();
-        if (said.length === 0) {
-          continue;
-        }
-        parsedContradictions.push({
-          fact: factId,
-          label: fields[1],
-          category: fields[2],
-          said,
-        });
-      } else if (activeBlock === 'LEAKS' && fields.length >= 3) {
-        const words = fields.slice(2).join(' | ').trim();
-        if (words.length === 0) {
-          continue;
-        }
-        parsedLeaks.push({
-          fact: factId,
-          speaker: fields[1],
-          words,
-        });
+    const settings = PedantService.Settings;
+    let parsed = PedantService.parseReply(completion.text);
+    const totalValidRows = parsed.contradictions.length + parsed.leaks.length + parsed.misspellings.length;
+    if (
+      completion.truncated !== true &&
+      completion.text.trim().length > settings.Zero &&
+      !parsed.isExplicitNone &&
+      totalValidRows === settings.Zero &&
+      (!parsed.hasValidBlock || parsed.unrecognizedContentLines > settings.Zero)
+    ) {
+      const repairResult = await FormatRepair.run({
+        client: this.#client,
+        model,
+        systemPrompt: PedantService.Prompt,
+        originalUserPrompt: userPrompt,
+        invalidOutput: completion.text,
+        repairInstructions: settings.RepairLines,
+        budget,
+        sampling: pedantSampling,
+        maxTokens: replyReserve,
+        stage: SpendStage.Pedant,
+        campaignId,
+        logContext: ReplyLog.mergeContext(logContext, ReplyLogAction.PedantRepair, { overrideAction: true }),
+        signal,
+      });
+      if (!repairResult.skippedBudget && repairResult.completion !== null && repairResult.completion.truncated !== true) {
+        parsed = PedantService.parseReply(repairResult.completion.text);
       }
     }
 
-    const settings = PedantService.Settings;
+    const parsedContradictions = parsed.contradictions;
+    const parsedLeaks = parsed.leaks;
+    const parsedMisspellings = parsed.misspellings;
     const toInsert = [];
     const dedupeKeys = new Set();
 

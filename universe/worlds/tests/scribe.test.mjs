@@ -7,6 +7,7 @@ import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
+import { FormatRepair } from '../src/openrouter/FormatRepair.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { CardFiling } from '../src/scribe/CardFiling.mjs';
 import { MuseService } from '../src/scribe/MuseService.mjs';
@@ -2132,17 +2133,16 @@ describe('Task 3 adversarial review regressions', () => {
         },
       });
 
+      const blankQuoteReply = [
+        '=== CONTRADICTIONS',
+        `${publicFact.id} | Mara | trait |   `,
+        `${publicFact.id} | Mara | trait |`,
+        '=== LEAKS',
+        `${publicFact.id} | Lyra |   `,
+        `${publicFact.id} | Lyra |`,
+      ].join('\n');
       const { client: blankPedantClient } = createFakeClient(
-        [
-          [
-            '=== CONTRADICTIONS',
-            `${publicFact.id} | Mara | trait |   `,
-            `${publicFact.id} | Mara | trait |`,
-            '=== LEAKS',
-            `${publicFact.id} | Lyra |   `,
-            `${publicFact.id} | Lyra |`,
-          ].join('\n'),
-        ],
+        [blankQuoteReply, blankQuoteReply],
         { store },
       );
       const blankPedantService = new PedantService({ store, client: blankPedantClient, scribeService: okScribeService });
@@ -6544,9 +6544,6 @@ const BudgetSuite = Object.freeze({
       'Re-output strictly using === SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, === THREADS blocks.',
       'If there are no entries for a section, omit it or write (none). Do not include prose explanations.',
     ]),
-    PreviousOutputHeading: 'Previous invalid output:',
-    OriginalInputHeading: 'Original input:',
-    TrailingLeadSurrogatePattern: /[\uD800-\uDBFF]$/u,
     TraitCategory: 'trait',
     QuotedDialogueTraitPattern: /^(?:states|says|said|asks|asked|tells|told|replies|replied|whispers|whispered|mutters|muttered|shouts|shouted|calls|called|remarks|remarked|declares|declared|adds|added|answers|answered|comments|commented)\s+["\u201c'\u2018]/i,
     FactOperationTypes: Object.freeze([ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change, ScribeAnswer.Type.Refine]),
@@ -6600,6 +6597,11 @@ const BudgetSuite = Object.freeze({
       ReplyOpen: 'REPLY (#',
       ReplyClose: '):',
     }),
+    RepairLines: Object.freeze([
+      'Your previous response did not follow the required pipe-delimited block format.',
+      'Re-output strictly using === CONTRADICTIONS, === LEAKS, and === MISSPELLINGS blocks with pipe-separated rows.',
+      'If there are no findings, reply with (none) only. Do not include prose explanations.',
+    ]),
   }),
   LargeTurnCount: 300,
   LargeReadTurns: 10,
@@ -6831,18 +6833,14 @@ function requestFits({ call, userText = call.messages[1].content, systemPrompt, 
  * @param {string} batchPrompt
  * @param {string} previousOutput
  * @returns {string}
+ * @throws {TypeError}
  */
 function repairPromptFor(batchPrompt, previousOutput) {
-  const settings = ScribeService.Settings;
-  return [
-    ...settings.RepairLines,
-    BudgetSuite.Empty,
-    settings.PreviousOutputHeading,
-    previousOutput,
-    BudgetSuite.Empty,
-    settings.OriginalInputHeading,
-    batchPrompt,
-  ].join(BudgetSuite.Newline);
+  return FormatRepair.buildUserPrompt({
+    repairInstructions: ScribeService.Settings.RepairLines,
+    invalidOutput: previousOutput,
+    originalUserPrompt: batchPrompt,
+  });
 }
 
 /**
@@ -7355,10 +7353,10 @@ describe('Scribe repair retry under the context budget', () => {
       const expectedRepair = [
         ...BudgetSuite.ExpectedScribeSettings.RepairLines,
         BudgetSuite.Empty,
-        BudgetSuite.ExpectedScribeSettings.PreviousOutputHeading,
+        FormatRepair.Settings.PreviousOutputHeading,
         BudgetSuite.Garbage,
         BudgetSuite.Empty,
-        BudgetSuite.ExpectedScribeSettings.OriginalInputHeading,
+        FormatRepair.Settings.OriginalInputHeading,
         calls[0].messages[1].content,
       ].join(BudgetSuite.Newline);
       assert.equal(calls[1].messages[1].content, expectedRepair);
@@ -8296,9 +8294,9 @@ describe('Scribe repair room and trimming edges', () => {
 
       assert.equal(calls.length, 2);
       const repairContent = calls[1].messages[1].content;
-      const previousStart = repairContent.indexOf(ScribeService.Settings.PreviousOutputHeading)
-        + ScribeService.Settings.PreviousOutputHeading.length;
-      const previousEnd = repairContent.indexOf(ScribeService.Settings.OriginalInputHeading);
+      const previousStart = repairContent.indexOf(FormatRepair.Settings.PreviousOutputHeading)
+        + FormatRepair.Settings.PreviousOutputHeading.length;
+      const previousEnd = repairContent.indexOf(FormatRepair.Settings.OriginalInputHeading);
       assert.equal(repairContent.slice(previousStart, previousEnd).isWellFormed(), true);
       assert.equal(
         requestFits({

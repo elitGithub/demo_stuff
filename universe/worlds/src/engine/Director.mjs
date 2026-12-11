@@ -1,3 +1,6 @@
+import { FormatRepair } from '../openrouter/FormatRepair.mjs';
+import { ReplyLog } from '../openrouter/ReplyLog.mjs';
+import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
@@ -180,6 +183,16 @@ export class Director {
       '<hook_start id="{H1}"/>',
       '<hook_resolve id="{H1}">{optional brief outcome or off-screen consequence}</hook_resolve>',
     ]),
+    SoloRepairLines: Object.freeze([
+      'Your previous response did not contain the required XML tags.',
+      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <encounter>, <pacing>, <narrator>, <style>, and any applicable <npc_*>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
+      'Do not include prose explanations outside the tags.',
+    ]),
+    EnsembleRepairLines: Object.freeze([
+      'Your previous response did not contain the required XML tags.',
+      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <present>, <remote>, <offscreen>, <encounter>, <pacing>, <narrator>, <direction>, <style>, and any applicable <npc_*>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
+      'Do not include prose explanations outside the tags.',
+    ]),
     CampaignHooksRule: 'Campaign hooks (unused & active): Bring an unused hook from <unused_hooks> into the scene via <hook_start id="H1"/> when the story needs conflict or a hook fits where the scene is, leaving the player free to answer. For active hooks in <active_hooks>, NEVER nag, repeat, or force an ignored hook onto the player—if the player walks away or ignores it, either let one natural off-screen consequence surface later when that faction or place becomes relevant, or close it cleanly with <hook_resolve id="H1">brief consequence</hook_resolve>.',
     EmptyEncounterInputCue: '[Forced encounter trigger — no player message; introduce the rolled encounter naturally into the current scene]',
     BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active NPCs in <active_encounters> with blank manner, wants, or limit, fill them via <npc_update>.',
@@ -358,6 +371,23 @@ export class Director {
   static #readAttr(attributes, attrName) {
     const rawValue = attributes[attrName];
     return typeof rawValue === 'string' ? rawValue.trim() : Director.Settings.EmptyText;
+  }
+
+  /**
+   * @param {string} rawReply
+   * @param {ReadonlyArray<string>} recognisedTags
+   * @returns {Readonly<{tagMap: Map<string, ReadonlyArray<{body: string, attributes: Readonly<Record<string, string>>}>>, totalMatchedTags: number}>}
+   * @throws {TypeError}
+   */
+  static #readRecognisedTags(rawReply, recognisedTags) {
+    const tagMap = new Map();
+    let totalMatchedTags = Director.Settings.Zero;
+    for (const tagName of recognisedTags) {
+      const matchedTags = TagReader.read(rawReply, tagName);
+      tagMap.set(tagName, matchedTags);
+      totalMatchedTags += matchedTags.length;
+    }
+    return Object.freeze({ tagMap, totalMatchedTags });
   }
 
   /**
@@ -1246,9 +1276,10 @@ export class Director {
       userPromptSections = userSectionsWith(`${settings.RecentTurnsHeader}${recentTurnsBody}`);
     }
 
+    const userPrompt = userPromptSections.join(settings.SectionSeparator);
     const messages = [
       { role: settings.RoleSystem, content: systemPrompt },
-      { role: settings.RoleUser, content: userPromptSections.join(settings.SectionSeparator) },
+      { role: settings.RoleUser, content: userPrompt },
     ];
 
     const spendIds = [];
@@ -1266,21 +1297,57 @@ export class Director {
       logContext,
       signal,
     });
-    if (typeof completion.spendId === 'string' && completion.spendId.length > 0) {
+    if (typeof completion.spendId === settings.StringType && completion.spendId.length > settings.Zero) {
       spendIds.push(completion.spendId);
     }
 
-    const rawReply = typeof completion.text === 'string' ? completion.text : settings.EmptyText;
-    const tagMap = new Map();
+    const rawReply = typeof completion.text === settings.StringType ? completion.text : settings.EmptyText;
     const recognisedTags = isSolo ? settings.SoloRecognisedTags : settings.RecognisedTags;
-    let totalMatchedTags = 0;
-    for (const tagName of recognisedTags) {
-      const matchedTags = TagReader.read(rawReply, tagName);
-      tagMap.set(tagName, matchedTags);
-      totalMatchedTags += matchedTags.length;
-    }
+    const primaryTags = Director.#readRecognisedTags(rawReply, recognisedTags);
+    let tagMap = primaryTags.tagMap;
+    let directorMissed = primaryTags.totalMatchedTags === settings.Zero;
 
-    const directorMissed = totalMatchedTags === 0;
+    if (directorMissed && completion.truncated !== true && rawReply.trim().length > settings.Zero) {
+      const repairResult = await FormatRepair.run({
+        client,
+        model: normalizedModel,
+        systemPrompt,
+        originalUserPrompt: userPrompt,
+        invalidOutput: rawReply,
+        repairInstructions: isSolo ? settings.SoloRepairLines : settings.EnsembleRepairLines,
+        budget: effectiveBudget,
+        sampling: {
+          temperature,
+          minP,
+          frequencyPenalty,
+          presencePenalty,
+          reasoning,
+        },
+        maxTokens: replyReserve,
+        stage: SpendStage.Director,
+        campaignId: campaign.id,
+        logContext: ReplyLog.mergeContext(logContext, ReplyLogAction.DirectorRepair, { overrideAction: true }),
+        signal,
+      });
+      if (!repairResult.skippedBudget && repairResult.completion !== null) {
+        if (
+          typeof repairResult.completion.spendId === settings.StringType &&
+          repairResult.completion.spendId.length > settings.Zero
+        ) {
+          spendIds.push(repairResult.completion.spendId);
+        }
+        if (repairResult.completion.truncated !== true) {
+          const repairedReply = typeof repairResult.completion.text === settings.StringType
+            ? repairResult.completion.text
+            : settings.EmptyText;
+          const repaired = Director.#readRecognisedTags(repairedReply, recognisedTags);
+          if (repaired.totalMatchedTags > settings.Zero) {
+            tagMap = repaired.tagMap;
+            directorMissed = false;
+          }
+        }
+      }
+    }
 
     let sceneChanged = false;
     let sceneNumber = preState.sceneNumber;

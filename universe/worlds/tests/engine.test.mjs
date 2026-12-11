@@ -804,7 +804,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
     });
   });
 
-  it('falls back cleanly on full miss without a repair call and preserves preState and preState.style', async () => {
+  it('falls back cleanly on full miss after one repair retry (skipping empty) and preserves preState and preState.style', async () => {
     const fixture = createWorldFixture();
     const { store, campaign, frost, lize, viola } = fixture;
     const preState = {
@@ -821,7 +821,8 @@ describe('Director tagged invariants and full-miss fallback', () => {
       '<scene changed="yes">unclosed scene tag',
       '',
     ]) {
-      const { client, calls } = createScriptedClient([{ text: missText }], { store });
+      const queuedResponses = missText.length > 0 ? [{ text: missText }, { text: missText }] : [{ text: missText }];
+      const { client, calls } = createScriptedClient(queuedResponses, { store });
       const missResult = await Director.planTurn({
         campaign,
         characters: [frost, lize, viola],
@@ -839,7 +840,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
         client,
       });
 
-      assert.equal(calls.length, 1);
+      assert.equal(calls.length, queuedResponses.length);
       assert.equal(missResult.plan.directorMissed, true);
       assert.equal(missResult.plan.sceneChanged, false);
       assert.equal(missResult.nextState.sceneNumber, preState.sceneNumber);
@@ -7016,7 +7017,10 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
     const ownedFixture = extraOptions.fixture === undefined;
     const fixture = ownedFixture ? createWorldFixture() : extraOptions.fixture;
     const { store, campaign, frost, lize, viola, collette } = fixture;
-    const { client, calls } = createScriptedClient([{ text: replyText }], { store });
+    const { client, calls } = createScriptedClient(
+      [{ text: replyText }, { text: extraOptions.repairReplyText ?? replyText }],
+      { store },
+    );
     try {
       const result = await Director.planTurn({
         campaign,
@@ -16829,7 +16833,7 @@ describe('BrainRoundService run', () => {
   });
 
   it(suite.Titles.NothingUsable, async () => {
-    await withRunWorld({ handlers: [{ text: suite.Answer.Hello }] }, async (context) => {
+    await withRunWorld({ handlers: [{ text: suite.Answer.Hello }, { text: suite.Answer.Hello }] }, async (context) => {
       playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [context.lize.id] });
       await runRound(context);
       const row = latestRow(context, context.lize.id);
@@ -17278,7 +17282,7 @@ describe('BrainRoundService run', () => {
   });
 
   it(suite.Titles.FailedPaid, async () => {
-    await withRunWorld({ handlers: [{ text: suite.Answer.Hello }, answerNone()] }, async (context) => {
+    await withRunWorld({ handlers: [{ text: suite.Answer.Hello }, { text: suite.Answer.Hello }, answerNone()] }, async (context) => {
       const { lize, viola } = context;
       playTurns(context, { count: suite.FirstRoundTurns, witnessIds: [lize.id, viola.id] });
       await runRound(context);
@@ -22390,6 +22394,7 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
       const { store, campaign, frost, lize } = fixture;
       const { client } = createScriptedClient([
         { text: suite.ParsedReplyWithStrayLength },
+        { text: suite.FallbackUnrecognisedReply },
         { text: suite.FallbackUnrecognisedReply },
       ], { store });
 

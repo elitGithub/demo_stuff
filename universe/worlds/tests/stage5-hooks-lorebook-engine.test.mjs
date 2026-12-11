@@ -444,6 +444,7 @@ describe('Stage 5 Director & TurnEngine hooks and World Lorebook integration', (
           [
             { text: Fixture.DirectorValidHookSoloReply },
             { text: Fixture.DirectorMissedText },
+            { text: Fixture.DirectorMissedText },
           ],
           soloStore,
         );
@@ -616,6 +617,7 @@ describe('Stage 5 Director & TurnEngine hooks and World Lorebook integration', (
           { chunks: [Fixture.NarrationKeepTwo] },
           { text: Fixture.DirectorResolveHookReply },
           { chunks: [Fixture.NarrationKeepOne] },
+          { text: Fixture.DirectorMissedText },
           { text: Fixture.DirectorMissedText },
           { chunks: [Fixture.NarrationKeepTwo] },
         ],

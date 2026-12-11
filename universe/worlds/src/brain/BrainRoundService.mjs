@@ -3,6 +3,7 @@ import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { StorySlice } from '../engine/StorySlice.mjs';
 import { WitnessFilter } from '../engine/WitnessFilter.mjs';
+import { FormatRepair } from '../openrouter/FormatRepair.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
@@ -29,6 +30,16 @@ export class BrainRoundService {
     Slot: Object.freeze({ BrainRound: 'brainRound', Scribe: 'scribe' }),
     Count: Object.freeze({ None: 0, Unit: 1 }),
     Index: Object.freeze({ First: 0, Last: -1 }),
+    RepairLines: Object.freeze([
+      'Your previous response did not contain any usable XML tags.',
+      'Re-output strictly using <add>, <replace>, <retire>, or <none/> tags with double-quoted attributes matching the rules.',
+      'If nothing changed, reply with <none/> only. Do not include prose explanations.',
+    ]),
+    DraftRepairLines: Object.freeze([
+      'Your previous response did not contain any usable XML tags.',
+      'Re-output strictly using <add>, <replace>, <retire>, <field>, or <none/> tags with double-quoted attributes matching the rules.',
+      'If nothing changed, reply with <none/> only. Do not include prose explanations.',
+    ]),
     Messages: Object.freeze({
       BadStore: 'store must provide loadBrainCoverage().',
       BadClient: 'client must provide complete().',
@@ -309,6 +320,7 @@ export class BrainRoundService {
         await this.#emit(emit, BrainRoundEvent.CharacterStarted, { characterId });
         let written = settings.Count.None;
         let unstoredSpendId = null;
+        let unstoredRepairSpendId = null;
         try {
           const entries = store.loadCurrentCardEntries(campaignId, [characterId]).get(characterId);
           const base = { campaign, character, entries, draft: row.draft };
@@ -565,13 +577,51 @@ export class BrainRoundService {
             signal,
           });
           unstoredSpendId = result.spendId;
-          const answer = BrainRoundAnswer.read({
+          let effectiveTruncated = result.truncated === true;
+          let answer = BrainRoundAnswer.read({
             text: result.text,
             aliases: request.aliases,
             entries,
             draft: row.draft,
             cast,
           });
+          if (
+            answer.proposals.length === settings.Count.None
+            && !answer.none
+            && result.truncated !== true
+            && result.text.trim().length > settings.Count.None
+          ) {
+            const repairResult = await FormatRepair.run({
+              client: this.#client,
+              model: planned.model,
+              systemPrompt: request.messages[settings.Index.First].content,
+              originalUserPrompt: request.messages[settings.Count.Unit].content,
+              invalidOutput: result.text,
+              repairInstructions: row.draft ? settings.DraftRepairLines : settings.RepairLines,
+              budget: roundBudget,
+              sampling: planned.roundSampling,
+              maxTokens: planned.replyReserve,
+              stage: SpendStage.Mind,
+              campaignId,
+              logContext: Object.freeze({
+                runId: round.id,
+                action: ReplyLogAction.BrainRoundRepair,
+                characterName: name,
+              }),
+              signal,
+            });
+            if (!repairResult.skippedBudget && repairResult.completion !== null) {
+              unstoredRepairSpendId = repairResult.completion.spendId ?? null;
+              effectiveTruncated = repairResult.completion.truncated === true;
+              answer = BrainRoundAnswer.read({
+                text: repairResult.completion.text,
+                aliases: request.aliases,
+                entries,
+                draft: row.draft,
+                cast,
+              });
+            }
+          }
           if (answer.proposals.length === settings.Count.None && !answer.none) {
             throw new Error(messages.nothingUsable(name));
           }
@@ -590,12 +640,14 @@ export class BrainRoundService {
             summarisedTurns,
             skippedTurns,
             droppedTags: answer.droppedTags,
-            truncated: result.truncated,
+            truncated: effectiveTruncated,
             spendId: result.spendId,
+            repairSpendId: unstoredRepairSpendId,
           })) {
             await this.#emitSilentEnd({ emit, rowId: row.id, characterId, name });
           } else {
             unstoredSpendId = null;
+            unstoredRepairSpendId = null;
             await this.#emit(emit, BrainRoundEvent.CharacterDone, {
               characterId,
               proposals: answer.proposals.length,
@@ -603,14 +655,14 @@ export class BrainRoundService {
               summarisedTurns,
               skippedTurns,
               droppedTags: answer.droppedTags,
-              truncated: result.truncated,
+              truncated: effectiveTruncated,
             });
           }
         } catch (error) {
           if (signal?.aborted) {
             throw error;
           }
-          if (store.failBrainRoundCharacter(row.id, error.message, unstoredSpendId)) {
+          if (store.failBrainRoundCharacter(row.id, error.message, unstoredSpendId, unstoredRepairSpendId)) {
             await this.#emit(emit, BrainRoundEvent.CharacterFailed, { characterId, message: error.message });
           } else {
             await this.#emitSilentEnd({ emit, rowId: row.id, characterId, name });

@@ -166,6 +166,7 @@ export class TurnEngine {
     Two: 2,
     InvalidReplyLogMessage: 'replyLog must be null or provide appendTurn().',
     InvalidServerLogMessage: 'serverLog must be null or provide info(), warn(), and error().',
+    InvalidBookPassServiceMessage: 'bookPassService must be null or a valid BookPassService instance.',
     BookkeepingConflictMessage: 'Post-turn bookkeeping is still running for this campaign.',
     BookkeepingAbortMessage: 'Post-turn bookkeeping aborted.',
     BookkeepingWaitAbortMessage: 'Turn aborted while waiting for post-turn bookkeeping.',
@@ -199,6 +200,7 @@ export class TurnEngine {
   #client;
   #scribeService;
   #pedantService;
+  #bookPassService;
   #random;
   #modelCatalog;
   #replyLog;
@@ -208,7 +210,7 @@ export class TurnEngine {
   #bookkeepingStatus = new Map();
 
   /**
-   * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}, replyLog?: {appendTurn: (record: object) => void} | null, serverLog?: {info: (scope: string, fields?: Record<string, unknown>) => void, warn: (scope: string, fields?: Record<string, unknown>) => void, error: (scope: string, fields?: Record<string, unknown>) => void} | null}} [options]
+   * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, bookPassService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}, replyLog?: {appendTurn: (record: object) => void} | null, serverLog?: {info: (scope: string, fields?: Record<string, unknown>) => void, warn: (scope: string, fields?: Record<string, unknown>) => void, error: (scope: string, fields?: Record<string, unknown>) => void} | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -221,6 +223,7 @@ export class TurnEngine {
       client,
       scribeService,
       pedantService = null,
+      bookPassService = null,
       random = Math.random,
       modelCatalog,
       replyLog = null,
@@ -243,6 +246,16 @@ export class TurnEngine {
     }
     if (pedantService !== null && (typeof pedantService !== 'object' || typeof pedantService.checkTurn !== 'function')) {
       throw new TypeError('pedantService must be null or a valid PedantService instance.');
+    }
+    if (
+      bookPassService !== null &&
+      (
+        typeof bookPassService !== TurnEngine.Settings.ObjectType ||
+        Array.isArray(bookPassService) ||
+        typeof bookPassService.runForScene !== TurnEngine.Settings.FunctionType
+      )
+    ) {
+      throw new TypeError(TurnEngine.Settings.InvalidBookPassServiceMessage);
     }
     if (typeof random !== 'function') {
       throw new TypeError('random must be a function.');
@@ -282,6 +295,7 @@ export class TurnEngine {
     this.#client = client;
     this.#scribeService = scribeService;
     this.#pedantService = pedantService;
+    this.#bookPassService = bookPassService;
     this.#random = random;
     this.#modelCatalog = modelCatalog;
     this.#replyLog = replyLog;
@@ -3031,6 +3045,8 @@ export class TurnEngine {
     const scribeLogContext = Object.freeze({ ...turnLogContext, turnSeq: committed.assistantTurn.seq });
     let willRunScribe = false;
     let upToSeq = null;
+    let completedSceneNumber = null;
+    let willRunBookPass = false;
     if (profile.runsScribe) {
       if (gateResult.sceneChanged) {
         const postCommitTurns = [
@@ -3045,6 +3061,32 @@ export class TurnEngine {
           willRunScribe = true;
           upToSeq = priorSceneMaxSeq;
         }
+        const candidateCompletedScene = nextState.sceneNumber - engineSettings.One;
+        if (
+          this.#bookPassService !== null &&
+          settings.bookPassInterval > engineSettings.Zero &&
+          candidateCompletedScene >= engineSettings.One &&
+          postCommitTurns.some((turn) => turn.sceneNumber === candidateCompletedScene)
+        ) {
+          const bookPassSlot = CampaignModelSettings.Settings.SlotNames.BookPass;
+          const bookPassModel = settings.models[bookPassSlot];
+          const bookPassModelAvailable = (
+            typeof this.#bookPassService.usesCustomModelProvider === engineSettings.FunctionType &&
+            this.#bookPassService.usesCustomModelProvider()
+          ) || (
+            typeof bookPassModel === engineSettings.StringType &&
+            bookPassModel.trim().length > engineSettings.Zero
+          );
+          const currentLastBookPassScene =
+            this.#store.getScribeBook(campaign.id)?.lastBookPassScene ?? engineSettings.Zero;
+          if (
+            bookPassModelAvailable &&
+            candidateCompletedScene - currentLastBookPassScene >= settings.bookPassInterval
+          ) {
+            completedSceneNumber = candidateCompletedScene;
+            willRunBookPass = true;
+          }
+        }
       } else if (
         campaign.scribeInterval > engineSettings.Zero &&
         this.#store.countTurnsSinceScribe(campaign.id) >= campaign.scribeInterval
@@ -3053,7 +3095,7 @@ export class TurnEngine {
       }
     }
 
-    if ((willRunPedant || willRunScribe) && (signal === null || !signal.aborted)) {
+    if ((willRunPedant || willRunScribe || willRunBookPass) && (signal === null || !signal.aborted)) {
       const jobController = new AbortController();
       const previousStatus = this.#bookkeepingStatus.get(campaign.id) ?? engineSettings.IdleBookkeepingStatus;
       const jobEntry = {
@@ -3136,6 +3178,31 @@ export class TurnEngine {
                   turnSeq: committed.assistantTurn.seq,
                   stage: SpendStage.Scribe,
                   message: scribeWarning,
+                });
+              }
+            }
+          }
+
+          if (willRunBookPass && !jobController.signal.aborted && scribeSummary.error === null) {
+            try {
+              await this.#bookPassService.runForScene({
+                campaignId: campaign.id,
+                sceneNumber: completedSceneNumber,
+                force: false,
+                logContext: scribeLogContext,
+                signal: jobController.signal,
+              });
+            } catch (bookPassError) {
+              if (!AbortError.is(bookPassError) && !jobController.signal.aborted) {
+                const bookPassWarning = bookPassError instanceof Error
+                  ? bookPassError.message
+                  : String(bookPassError);
+                turnWarnings.push(bookPassWarning);
+                this.#serverLog?.warn(engineSettings.BookkeepingLogScope, {
+                  campaignId: campaign.id,
+                  turnSeq: committed.assistantTurn.seq,
+                  stage: SpendStage.Scribe,
+                  message: bookPassWarning,
                 });
               }
             }

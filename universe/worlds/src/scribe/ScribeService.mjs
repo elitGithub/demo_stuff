@@ -1,4 +1,3 @@
-import { CastNameMatcher } from '../engine/CastNameMatcher.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
@@ -17,6 +16,7 @@ import { ScribeCategory } from './ScribeCategory.mjs';
 import { ScribeIntakeAdapter } from './ScribeIntakeAdapter.mjs';
 import { ScribeKnowledge } from './ScribeKnowledge.mjs';
 import { ScribeLogCore } from './ScribeLogCore.mjs';
+import { ScribeOperationFilter } from './ScribeOperationFilter.mjs';
 import { ScribeReplay } from './ScribeReplay.mjs';
 import { ScribeText } from './ScribeText.mjs';
 
@@ -30,26 +30,13 @@ export class ScribeService {
       'Re-output strictly using === SUBJECTS, === NAMES, === FACTS, === CHANGES, === TOLD, === NIGHTS, === THREADS blocks.',
       'If there are no entries for a section, omit it or write (none). Do not include prose explanations.',
     ]),
-    TraitCategory: 'trait',
-    QuotedDialogueTraitPattern: /^(?:states|says|said|asks|asked|tells|told|replies|replied|whispers|whispered|mutters|muttered|shouts|shouted|calls|called|remarks|remarked|declares|declared|adds|added|answers|answered|comments|commented)\s+["\u201c'\u2018]/i,
-    FactOperationTypes: Object.freeze([ScribeAnswer.Type.Fact, ScribeAnswer.Type.Change, ScribeAnswer.Type.Refine]),
-    LabeledOperationTypes: Object.freeze([
-      ScribeAnswer.Type.Subject,
-      ScribeAnswer.Type.Alias,
-      ScribeAnswer.Type.Fact,
-      ScribeAnswer.Type.Change,
-      ScribeAnswer.Type.Refine,
-      ScribeAnswer.Type.End,
-      ScribeAnswer.Type.Told,
-    ]),
+    TraitCategory: ScribeOperationFilter.Settings.TraitCategory,
+    QuotedDialogueTraitPattern: ScribeOperationFilter.Settings.QuotedDialogueTraitPattern,
+    FactOperationTypes: ScribeOperationFilter.Settings.FactOperationTypes,
+    LabeledOperationTypes: ScribeOperationFilter.Settings.LabeledOperationTypes,
   });
 
-  static #AbsentCastFilterTypes = Object.freeze([
-    ScribeAnswer.Type.Fact,
-    ScribeAnswer.Type.Change,
-    ScribeAnswer.Type.Refine,
-    ScribeAnswer.Type.End,
-  ]);
+  static #ExcludedStoryTypes = Object.freeze([ScribeAnswer.Type.Scene]);
 
   static #Messages = Object.freeze({
     RepairBudgetExceeded: 'Scribe returned unparseable output and repair prompt exceeds model context budget.',
@@ -938,169 +925,15 @@ export class ScribeService {
       const sceneTurns = [...sceneTurnMap.values()].sort((left, right) => left.seq - right.seq);
       const sceneOps = this.synthesizeSceneOperations(sceneTurns, charactersById);
 
-      const serviceSettings = ScribeService.Settings;
-      const llmOps = [...parsed.rows.values()].filter((operation) => {
-        if (operation.type === ScribeAnswer.Type.Scene) {
-          return false;
-        }
-        if (
-          serviceSettings.FactOperationTypes.includes(operation.type) &&
-          operation.category === serviceSettings.TraitCategory &&
-          typeof operation.text === 'string' &&
-          serviceSettings.QuotedDialogueTraitPattern.test(operation.text.trim())
-        ) {
-          return false;
-        }
-        if (serviceSettings.LabeledOperationTypes.includes(operation.type)) {
-          for (const fieldValue of [operation.label, operation.name, operation.target, operation.owner]) {
-            if (typeof fieldValue === 'string' && ScribeAnswer.Settings.FactId.test(fieldValue.trim())) {
-              return false;
-            }
-          }
-        }
-        return true;
-      });
-
-      const castBySubjectId = new Map();
-      for (const character of allCharacters) {
-        if (
-          !character.archived &&
-          character.isPlayer !== true &&
-          typeof character.scribeSubjectId === 'string' &&
-          character.scribeSubjectId.trim().length > 0
-        ) {
-          const survivingId = ScribeKnowledge.survivor(state, character.scribeSubjectId.trim());
-          castBySubjectId.set(survivingId, character);
-        }
-      }
-
-      const subjectIdByNormName = new Map();
-      const subjectAkaById = new Map();
-      /**
-       * @param {unknown} rawName
-       * @param {string} subjectId
-       * @returns {void}
-       */
-      const registerNormName = (rawName, subjectId) => {
-        if (typeof rawName !== 'string' || rawName.trim().length === 0) {
-          return;
-        }
-        const normName = ScribeText.normaliseName(rawName);
-        if (normName.length > 0 && !subjectIdByNormName.has(normName)) {
-          subjectIdByNormName.set(normName, subjectId);
-        }
-      };
-
-      const activeSubjects = state.subjects.filter((subject) => subject.mergedInto === null);
-      for (const subject of activeSubjects) {
-        subjectAkaById.set(subject.id, subject.aka);
-        registerNormName(subject.label, subject.id);
-      }
-      for (const subject of activeSubjects) {
-        registerNormName(subject.name, subject.id);
-      }
-      for (const subject of activeSubjects) {
-        if (Array.isArray(subject.aka)) {
-          for (const aka of subject.aka) {
-            registerNormName(aka, subject.id);
-          }
-        }
-      }
-
-      const factSubjectById = new Map();
-      for (const fact of state.facts) {
-        factSubjectById.set(fact.id, ScribeKnowledge.survivor(state, fact.subject));
-      }
-
-      /**
-       * @param {Set<string>} targetSet
-       * @param {unknown} characterId
-       * @returns {void}
-       */
-      const addCharacterSubject = (targetSet, characterId) => {
-        if (typeof characterId !== 'string') {
-          return;
-        }
-        const character = charactersById.get(characterId);
-        if (
-          character !== undefined &&
-          typeof character.scribeSubjectId === 'string' &&
-          character.scribeSubjectId.trim().length > 0
-        ) {
-          targetSet.add(ScribeKnowledge.survivor(state, character.scribeSubjectId.trim()));
-        }
-      };
-
-      /**
-       * @param {Set<string>} targetSet
-       * @param {{subject?: unknown, label?: unknown, from: number | null, until: number | null}} attendee
-       * @param {number} seq
-       * @returns {void}
-       */
-      const addAttendeeSubject = (targetSet, attendee, seq) => {
-        if (!ScribeKnowledge.within(attendee, seq)) {
-          return;
-        }
-        if (typeof attendee.subject === 'string' && attendee.subject.trim().length > 0) {
-          targetSet.add(ScribeKnowledge.survivor(state, attendee.subject.trim()));
-          return;
-        }
-        if (typeof attendee.label === 'string' && attendee.label.trim().length > 0) {
-          const resolvedId = subjectIdByNormName.get(ScribeText.normaliseName(attendee.label));
-          if (resolvedId !== undefined) {
-            targetSet.add(resolvedId);
-          }
-        }
-      };
-
-      const presentSubjectIdsBySeq = new Map();
-      for (const turn of turns) {
-        const presentSet = new Set();
-        if (Array.isArray(turn.beats)) {
-          for (const beat of turn.beats) {
-            if (PlayerMessageReader.isAwayStoredBeat(turn, beat)) {
-              continue;
-            }
-            addCharacterSubject(presentSet, beat?.characterId);
-            if (Array.isArray(beat?.witnessIds)) {
-              for (const witnessId of beat.witnessIds) {
-                addCharacterSubject(presentSet, witnessId);
-              }
-            }
-          }
-        }
-
-        const existingScene = ScribeKnowledge.sceneAt(state, turn.seq);
-        if (existingScene !== null && Array.isArray(existingScene.present)) {
-          for (const attendee of existingScene.present) {
-            addAttendeeSubject(presentSet, attendee, turn.seq);
-          }
-        }
-
-        for (const sceneOp of sceneOps) {
-          if (sceneOp.first <= turn.seq && turn.seq <= sceneOp.last) {
-            for (const attendee of sceneOp.present) {
-              addAttendeeSubject(presentSet, attendee, turn.seq);
-            }
-          }
-        }
-
-        presentSubjectIdsBySeq.set(turn.seq, presentSet);
-      }
-
-      const turnTextBySeq = new Map(messages.map((message) => [message.position, message.text]));
-      const filteredLlmOps = CastNameMatcher.filterAbsentCastOperations({
-        operations: llmOps,
-        castBySubjectId,
-        subjectIdByNormName,
-        subjectAkaById,
-        factSubjectById,
-        presentSubjectIdsBySeq,
-        turnTextBySeq,
-        aliasType: ScribeAnswer.Type.Alias,
-        factLikeTypes: ScribeService.#AbsentCastFilterTypes,
-        toldType: ScribeAnswer.Type.Told,
-        normaliseName: ScribeText.normaliseName,
+      const filteredLlmOps = ScribeOperationFilter.filter({
+        operations: [...parsed.rows.values()],
+        state,
+        allCharacters,
+        charactersById,
+        turns,
+        messages,
+        sceneOps,
+        excludedTypes: ScribeService.#ExcludedStoryTypes,
       });
 
       const appendResult = ScribeLogCore.append(log, state, [...sceneOps, ...filteredLlmOps], {

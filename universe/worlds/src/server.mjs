@@ -13,6 +13,7 @@ import { ModelAvailabilityService } from './openrouter/ModelAvailabilityService.
 import { ModelCatalog } from './openrouter/ModelCatalog.mjs';
 import { OpenRouterClient } from './openrouter/OpenRouterClient.mjs';
 import { ReplyLog } from './openrouter/ReplyLog.mjs';
+import { BookPassService } from './scribe/BookPassService.mjs';
 import { MuseService } from './scribe/MuseService.mjs';
 import { PedantService } from './scribe/PedantService.mjs';
 import { ScribeService } from './scribe/ScribeService.mjs';
@@ -316,6 +317,12 @@ export class WorldsServer {
         scribeService,
         modelCatalog: activeModelCatalog,
       });
+      const bookPassService = new BookPassService({
+        store: activeStore,
+        client: activeClient,
+        scribeService,
+        modelCatalog: activeModelCatalog,
+      });
       const brainRoundService = new BrainRoundService({
         store: activeStore,
         client: activeClient,
@@ -328,6 +335,7 @@ export class WorldsServer {
         client: activeClient,
         scribeService,
         pedantService,
+        bookPassService,
         modelCatalog: activeModelCatalog,
         replyLog: activeReplyLog,
         serverLog,
@@ -377,6 +385,7 @@ export class WorldsServer {
         scribeService,
         pedantService,
         museService,
+        bookPassService,
         brainRoundService,
         turnEngine,
         campaignGeneratorService,

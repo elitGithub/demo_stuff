@@ -39,6 +39,7 @@ import { WitnessFilter } from '../src/engine/WitnessFilter.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
 import { ReplyLogRecordType } from '../src/openrouter/ReplyLogRecordType.mjs';
+import { BookPassService } from '../src/scribe/BookPassService.mjs';
 import { PedantService } from '../src/scribe/PedantService.mjs';
 import { ScribeAnswer } from '../src/scribe/ScribeAnswer.mjs';
 import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
@@ -25096,6 +25097,389 @@ describe(ENSEMBLE_CONTINUE_SUITE.SuiteTitle, () => {
       assert.equal(result.assistantTurn.beats.length, suite.One);
       assert.equal(result.assistantTurn.beats[suite.Zero].speakerType, SpeakerType.Narrator);
       assert.equal(result.assistantTurn.beats[suite.Zero].text, suite.NarratorZeroCastBeat);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const BOOK_PASS_ENGINE_SUITE = Object.freeze({
+  SuiteTitle: 'RP #18 Task 4: TurnEngine async Book Pass auto-trigger, intervals, error isolation, and rollback clamp',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  BookPassModel: 'test/book-pass-engine',
+  BlankModel: '',
+  LocationTwo: 'Stone Courtyard',
+  LocationThree: 'Bell Tower',
+  UserSceneOne: 'Frost examines the dusty map on the bedroom table.',
+  NarratorSceneOne: 'Dust motes drift over the cracked ledger on the table.',
+  UserMoveTwo: 'Frost walks out to Stone Courtyard.',
+  NarratorMoveTwo: 'Cool evening air greets Frost in Stone Courtyard.',
+  UserMoveThree: 'Frost climbs to Bell Tower.',
+  NarratorMoveThree: 'The bronze bell hangs silent above Bell Tower.',
+  ScribeOpenThread: '=== THREADS\nOPEN | Decode the dusty map before nightfall | #2',
+  ScribeClean: '=== FACTS\n(none)',
+  BookPassCloseThread: '=== THREADS\nCLOSE T1 | Frost finished inspecting the map | #2',
+  BookPassClean: '(none)',
+  ThreadOneId: 'T1',
+  ScribeBoom: 'Scribe upstream 500 error',
+  BookPassBoom: 'Book pass upstream 500 error',
+  StagePedant: 'pedant',
+  StageScribe: 'scribe',
+  StageBookPass: 'bookPass',
+});
+
+describe(BOOK_PASS_ENGINE_SUITE.SuiteTitle, () => {
+  it('runs Book Pass AFTER Pedant and Scribe on scene change, closes threads, and clamps lastBookPassScene on turn delete so Scene 1 re-audits', async () => {
+    const suite = BOOK_PASS_ENGINE_SUITE;
+    const fixture = createWorldFixture({
+      scribeInterval: suite.Zero,
+      pedantEnabled: true,
+      models: { bookPass: suite.BookPassModel },
+    });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      store.updateSettings({ bookPassInterval: suite.One });
+
+      const sceneOneDirector = buildTaggedDirectorPlan({
+        sceneChanged: false,
+        presentSlugs: [frost.slug, lize.slug],
+        narratorDirective: suite.NarratorSceneOne,
+      });
+      const sceneTwoDirector = buildTaggedDirectorPlan({
+        sceneChanged: true,
+        location: suite.LocationTwo,
+        presentSlugs: [frost.slug, lize.slug],
+        narratorDirective: suite.NarratorMoveTwo,
+      });
+
+      const orderLog = [];
+      const { client } = createScriptedClient([
+        { text: sceneOneDirector },
+        buildNarratorStreamEntry(suite.NarratorSceneOne),
+        { text: sceneTwoDirector },
+        buildNarratorStreamEntry(suite.NarratorMoveTwo),
+        { text: suite.ScribeOpenThread },
+        { text: suite.BookPassCloseThread },
+        { text: sceneTwoDirector },
+        buildNarratorStreamEntry(suite.NarratorMoveTwo),
+        { text: suite.BookPassClean },
+      ], { store });
+
+      const scribeService = new ScribeService({ store, client });
+      const realUpdateMemory = scribeService.updateMemory.bind(scribeService);
+      scribeService.updateMemory = async (options) => {
+        orderLog.push(suite.StageScribe);
+        return await realUpdateMemory(options);
+      };
+
+      const pedantService = {
+        /**
+         * @returns {boolean}
+         */
+        usesCustomModelProvider() {
+          return true;
+        },
+        /**
+         * @returns {Promise<Array<object>>}
+         */
+        async checkTurn() {
+          orderLog.push(suite.StagePedant);
+          return [];
+        },
+      };
+
+      const realBookPass = new BookPassService({ store, client, scribeService });
+      const bookPassService = {
+        /**
+         * @returns {boolean}
+         */
+        usesCustomModelProvider() {
+          return realBookPass.usesCustomModelProvider();
+        },
+        /**
+         * @param {object} options
+         * @returns {Promise<object>}
+         * @throws {Error}
+         */
+        async runForScene(options) {
+          orderLog.push(suite.StageBookPass);
+          return await realBookPass.runForScene(options);
+        },
+      };
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        pedantService,
+        bookPassService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserSceneOne });
+      await engine.awaitBookkeeping(campaign.id);
+      assert.equal(store.getScribeBook(campaign.id), null);
+
+      const moveResult = await engine.runTurn({ campaignId: campaign.id, text: suite.UserMoveTwo });
+      assert.equal(moveResult.bookkeepingPending, true);
+      await engine.awaitBookkeeping(campaign.id);
+      assert.equal(engine.getBookkeepingStatus(campaign.id).lastError, null);
+
+      assert.deepEqual(orderLog, [suite.StageScribe, suite.StageBookPass]);
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
+      const closedThread = scribeService
+        .loadState(campaign.id)
+        .state.threads.find((thread) => thread.id === suite.ThreadOneId);
+      assert.notEqual(closedThread.closed, null);
+
+      engine.deleteLastTurnPair({ campaignId: campaign.id });
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.Zero);
+
+      orderLog.length = suite.Zero;
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserMoveTwo });
+      await engine.awaitBookkeeping(campaign.id);
+      assert.deepEqual(orderLog, [suite.StagePedant, suite.StageScribe, suite.StageBookPass]);
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.One);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('respects bookPassInterval = 0, bookPassInterval = 2, and blank models.bookPass', async () => {
+    const suite = BOOK_PASS_ENGINE_SUITE;
+    const fixture = createWorldFixture({
+      scribeInterval: suite.Zero,
+      pedantEnabled: false,
+      models: { bookPass: suite.BookPassModel },
+    });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      const sceneOneDirector = buildTaggedDirectorPlan({
+        sceneChanged: false,
+        presentSlugs: [frost.slug, lize.slug],
+        narratorDirective: suite.NarratorSceneOne,
+      });
+      const sceneTwoDirector = buildTaggedDirectorPlan({
+        sceneChanged: true,
+        location: suite.LocationTwo,
+        presentSlugs: [frost.slug, lize.slug],
+        narratorDirective: suite.NarratorMoveTwo,
+      });
+      const sceneThreeDirector = buildTaggedDirectorPlan({
+        sceneChanged: true,
+        location: suite.LocationThree,
+        presentSlugs: [frost.slug, lize.slug],
+        narratorDirective: suite.NarratorMoveThree,
+      });
+
+      const { client } = createScriptedClient([
+        { text: sceneOneDirector },
+        buildNarratorStreamEntry(suite.NarratorSceneOne),
+        { text: sceneTwoDirector },
+        buildNarratorStreamEntry(suite.NarratorMoveTwo),
+        { text: suite.ScribeClean },
+        { text: sceneThreeDirector },
+        buildNarratorStreamEntry(suite.NarratorMoveThree),
+        { text: suite.ScribeClean },
+      ], { store });
+
+      const scribeService = new ScribeService({ store, client });
+      const auditedScenes = [];
+      const realBookPass = new BookPassService({ store, client, scribeService });
+      const bookPassService = {
+        /**
+         * @returns {boolean}
+         */
+        usesCustomModelProvider() {
+          return false;
+        },
+        /**
+         * @param {object} options
+         * @returns {Promise<object>}
+         * @throws {Error}
+         */
+        async runForScene(options) {
+          auditedScenes.push(options.sceneNumber);
+          return await realBookPass.runForScene(options);
+        },
+      };
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        bookPassService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      store.updateSettings({ bookPassInterval: suite.Zero });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserSceneOne });
+      await engine.awaitBookkeeping(campaign.id);
+
+      store.updateSettings({ bookPassInterval: suite.Two });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserMoveTwo });
+      await engine.awaitBookkeeping(campaign.id);
+      assert.deepEqual(auditedScenes, []);
+
+      store.updateCampaign(campaign.id, { models: { bookPass: suite.BlankModel } });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserMoveThree });
+      await engine.awaitBookkeeping(campaign.id);
+      assert.deepEqual(auditedScenes, []);
+
+      engine.deleteLastTurnPair({ campaignId: campaign.id });
+      store.updateCampaign(campaign.id, { models: { bookPass: suite.BookPassModel } });
+      const { client: rerunClient } = createScriptedClient([
+        { text: sceneThreeDirector },
+        buildNarratorStreamEntry(suite.NarratorMoveThree),
+        { text: suite.ScribeClean },
+        { text: suite.BookPassClean },
+      ], { store });
+      const rerunScribe = new ScribeService({ store, client: rerunClient });
+      const rerunRealBookPass = new BookPassService({ store, client: rerunClient, scribeService: rerunScribe });
+      const rerunEngine = new TurnEngine({
+        store,
+        client: rerunClient,
+        scribeService: rerunScribe,
+        bookPassService: {
+          /**
+           * @returns {boolean}
+           */
+          usesCustomModelProvider() {
+            return false;
+          },
+          /**
+           * @param {object} options
+           * @returns {Promise<object>}
+           * @throws {Error}
+           */
+          async runForScene(options) {
+            auditedScenes.push(options.sceneNumber);
+            return await rerunRealBookPass.runForScene(options);
+          },
+        },
+        modelCatalog: createContextCatalog(),
+      });
+
+      await rerunEngine.runTurn({ campaignId: campaign.id, text: suite.UserMoveThree });
+      await rerunEngine.awaitBookkeeping(campaign.id);
+      assert.deepEqual(auditedScenes, [suite.Two]);
+      assert.equal(store.getScribeBook(campaign.id).lastBookPassScene, suite.Two);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('skips Book Pass when Scribe fails and isolates Book Pass errors without crashing the turn', async () => {
+    const suite = BOOK_PASS_ENGINE_SUITE;
+    const fixture = createWorldFixture({
+      scribeInterval: suite.Zero,
+      pedantEnabled: false,
+      models: { bookPass: suite.BookPassModel },
+    });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      store.updateSettings({
+        bookPassInterval: suite.One,
+        models: { bookPass: suite.BookPassModel },
+      });
+
+      const sceneOneDirector = buildTaggedDirectorPlan({
+        sceneChanged: false,
+        presentSlugs: [frost.slug, lize.slug],
+        narratorDirective: suite.NarratorSceneOne,
+      });
+      const sceneTwoDirector = buildTaggedDirectorPlan({
+        sceneChanged: true,
+        location: suite.LocationTwo,
+        presentSlugs: [frost.slug, lize.slug],
+        narratorDirective: suite.NarratorMoveTwo,
+      });
+      const sceneThreeDirector = buildTaggedDirectorPlan({
+        sceneChanged: true,
+        location: suite.LocationThree,
+        presentSlugs: [frost.slug, lize.slug],
+        narratorDirective: suite.NarratorMoveThree,
+      });
+
+      const { client } = createScriptedClient([
+        { text: sceneOneDirector },
+        buildNarratorStreamEntry(suite.NarratorSceneOne),
+        { text: sceneTwoDirector },
+        buildNarratorStreamEntry(suite.NarratorMoveTwo),
+        { text: sceneThreeDirector },
+        buildNarratorStreamEntry(suite.NarratorMoveThree),
+      ], { store });
+
+      let scribeShouldFail = true;
+      let bookPassCalls = suite.Zero;
+      const baseScribe = new ScribeService({ store, client });
+      const scribeService = {
+        /**
+         * @param {string} campaignId
+         * @returns {object}
+         * @throws {Error}
+         */
+        loadState(campaignId) {
+          return baseScribe.loadState(campaignId);
+        },
+        /**
+         * @returns {Promise<object>}
+         * @throws {Error}
+         */
+        async updateMemory() {
+          if (scribeShouldFail) {
+            throw new Error(suite.ScribeBoom);
+          }
+          return Object.freeze({
+            updated: false,
+            operationsAdded: suite.Zero,
+            scenesAdded: suite.Zero,
+            refused: Object.freeze([]),
+          });
+        },
+      };
+      const bookPassService = {
+        /**
+         * @returns {boolean}
+         */
+        usesCustomModelProvider() {
+          return true;
+        },
+        /**
+         * @returns {Promise<never>}
+         * @throws {Error}
+         */
+        async runForScene() {
+          bookPassCalls += suite.One;
+          throw new Error(suite.BookPassBoom);
+        },
+      };
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        bookPassService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserSceneOne });
+      await engine.awaitBookkeeping(campaign.id);
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.UserMoveTwo });
+      await engine.awaitBookkeeping(campaign.id);
+      assert.equal(bookPassCalls, suite.Zero);
+      assert.equal(engine.getBookkeepingStatus(campaign.id).lastError, suite.ScribeBoom);
+
+      scribeShouldFail = false;
+      const moveThree = await engine.runTurn({ campaignId: campaign.id, text: suite.UserMoveThree });
+      assert.equal(moveThree.assistantTurn.sceneNumber, suite.Three);
+      await engine.awaitBookkeeping(campaign.id);
+      assert.equal(bookPassCalls, suite.One);
+      assert.equal(engine.getBookkeepingStatus(campaign.id).lastError, suite.BookPassBoom);
     } finally {
       store.close();
     }

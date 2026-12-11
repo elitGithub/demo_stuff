@@ -14945,3 +14945,600 @@ describe(RP18_TASK3_HTTP_SUITE.SuiteTitle, () => {
     }
   });
 });
+
+const BOOK_PASS_HTTP_SUITE = Object.freeze({
+  SuiteTitle: 'RP #18 Task 4 HTTP: POST /api/campaigns/:id/memory/book-pass',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  BadSceneZero: 0,
+  BadSceneNegative: -1,
+  BadSceneFloat: 1.5,
+  BadSceneString: '1',
+  LiveModel: 'ok/bp-live',
+  BlankModel: '',
+  DeadBookPassModel: 'dead/bp-model',
+  DeadScribeModel: 'dead/bp-scribe',
+  DeadMainModel: 'dead/bp-main',
+  ApiKey: 'sk-book-pass-http-key',
+  FakeProviderName: 'fake-provider',
+  SoloTitle: 'Solo Book Pass',
+  EnsembleTitle: 'Ensemble Book Pass',
+  PlayerSlug: 'rowan',
+  PlayerName: 'Rowan Vale',
+  CastSlug: 'mara',
+  CastName: 'Mara Kest',
+  RowanSubjectId: 'S1',
+  MaraSubjectId: 'S2',
+  LocationOne: 'Harbor Pier',
+  LocationTwo: 'Watchtower',
+  TimeMorning: 'Morning',
+  TimeEvening: 'Evening',
+  UserOne: 'Rowan inspects the harbor manifest with Mara.',
+  AssistantOne: 'Mara admits she hid the manifest beneath the wet floorboards.',
+  UserTwo: 'Rowan climbs the steps to Watchtower.',
+  AssistantTwo: 'The sea wind whistles through Watchtower.',
+  ScribeOpenThreadReply: '=== THREADS\nOPEN | Recover the hidden harbor manifest | #2',
+  BookPassCloseReply: '=== THREADS\nCLOSE T1 | Mara revealed the manifest under the floorboards | #2',
+  BookPassCleanReply: '(none)',
+  HeaderOrigin: 'Origin',
+  HeaderCsrf: 'X-Worlds-CSRF',
+  HeaderContentType: 'Content-Type',
+  ContentTypeJson: 'application/json',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  CampaignsPrefix: '/api/campaigns/',
+  BookPassSuffix: '/memory/book-pass',
+  BogusCampaignId: 'missing-book-pass-campaign',
+  UnknownKey: 'extra',
+  UnknownValue: true,
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  StatusForbidden: 403,
+  StatusNotFound: 404,
+  StatusMethodNotAllowed: 405,
+  StatusConflict: 409,
+  StatusTooManyRequests: 429,
+  SkippedNoSceneTurns: 'no_scene_turns',
+  NotAvailableForSolo: 'Not available for solo campaigns.',
+  ModelNotConfigured: 'Book pass model is not configured.',
+  BusyMessage: 'Something else is running for this campaign. Try again when it has finished.',
+  EmptyBody: '',
+});
+
+describe(BOOK_PASS_HTTP_SUITE.SuiteTitle, () => {
+  it('enforces method, CSRF, Solo/404, body validation, Brain Round 409, conditional Scribe/BookPass availability, catch-up Scribe, and rate limit', async () => {
+    const suite = BOOK_PASS_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const catalogRecord = createFakeModelCatalog({
+      modelIds: [suite.LiveModel, suite.DeadBookPassModel, suite.DeadScribeModel, suite.DeadMainModel],
+      /**
+       * @param {string} modelId
+       * @returns {Response}
+       */
+      answerProvider: (modelId) => {
+        const endpoints = modelId === suite.LiveModel ? [{ name: suite.FakeProviderName }] : [];
+        return new Response(JSON.stringify({ data: { endpoints } }), {
+          status: suite.StatusOk,
+          headers: { [suite.HeaderContentType]: suite.ContentTypeJson },
+        });
+      },
+    });
+    await catalogRecord.catalog.listModels();
+
+    const { client, calls } = createScriptedOpenRouterClient(
+      [
+        { text: suite.ScribeOpenThreadReply },
+        { text: suite.BookPassCloseReply },
+        { text: suite.BookPassCleanReply },
+      ],
+      { store },
+    );
+
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: catalogRecord.catalog,
+    });
+    const started = await server.start();
+
+    try {
+      const headers = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderCsrf]: started.csrfToken,
+        [suite.HeaderContentType]: suite.ContentTypeJson,
+      };
+      const noCsrfHeaders = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderContentType]: suite.ContentTypeJson,
+      };
+
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: suite.LiveModel,
+          composer: suite.LiveModel,
+          main: suite.DeadMainModel,
+          recurring: suite.LiveModel,
+          scribe: suite.LiveModel,
+          pedant: suite.LiveModel,
+          muse: suite.LiveModel,
+          bookPass: suite.LiveModel,
+          brainRound: suite.LiveModel,
+        },
+      });
+
+      const solo = store.createCampaign({
+        title: suite.SoloTitle,
+        campaignType: CampaignType.Solo,
+      });
+      const ensemble = store.createCampaign({
+        title: suite.EnsembleTitle,
+        campaignType: CampaignType.Ensemble,
+        scribeInterval: suite.Zero,
+        sceneState: {
+          sceneNumber: suite.One,
+          day: suite.One,
+          timeLabel: suite.TimeMorning,
+          location: suite.LocationOne,
+          sceneType: SceneType.Public,
+          presentIds: [],
+          remoteIds: [],
+          activeWalkOns: [],
+        },
+      });
+      const rowan = store.createCharacter(ensemble.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Teal,
+        scribeSubjectId: suite.RowanSubjectId,
+      });
+      const mara = store.createCharacter(ensemble.id, {
+        slug: suite.CastSlug,
+        name: suite.CastName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+        scribeSubjectId: suite.MaraSubjectId,
+      });
+      store.updateCampaign(ensemble.id, {
+        playerCharacterId: rowan.id,
+        sceneState: {
+          ...ensemble.sceneState,
+          presentIds: [rowan.id, mara.id],
+        },
+      });
+
+      /**
+       * @param {string} campaignId
+       * @returns {string}
+       */
+      const endpoint = (campaignId) => `${started.url}${suite.CampaignsPrefix}${campaignId}${suite.BookPassSuffix}`;
+
+      const getRes = await fetch(endpoint(ensemble.id), { method: suite.MethodGet });
+      assert.equal(getRes.status, suite.StatusMethodNotAllowed);
+
+      const noCsrfRes = await fetch(endpoint(ensemble.id), {
+        method: suite.MethodPost,
+        headers: noCsrfHeaders,
+        body: suite.EmptyBody,
+      });
+      assert.equal(noCsrfRes.status, suite.StatusForbidden);
+
+      const missingRes = await fetch(endpoint(suite.BogusCampaignId), {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(missingRes.status, suite.StatusNotFound);
+
+      const soloRes = await fetch(endpoint(solo.id), {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(soloRes.status, suite.StatusBadRequest);
+      assert.equal((await soloRes.json()).error, suite.NotAvailableForSolo);
+
+      const badBodies = [
+        { [suite.UnknownKey]: suite.UnknownValue },
+        { sceneNumber: suite.BadSceneZero },
+        { sceneNumber: suite.BadSceneNegative },
+        { sceneNumber: suite.BadSceneFloat },
+        { sceneNumber: suite.BadSceneString },
+      ];
+      for (const badBody of badBodies) {
+        const badRes = await fetch(endpoint(ensemble.id), {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify(badBody),
+        });
+        assert.equal(badRes.status, suite.StatusBadRequest);
+      }
+
+      const emptyTurnsRes = await fetch(endpoint(ensemble.id), {
+        method: suite.MethodPost,
+        headers,
+        body: suite.EmptyBody,
+      });
+      assert.equal(emptyTurnsRes.status, suite.StatusOk);
+      assert.deepEqual(await emptyTurnsRes.json(), {
+        ran: false,
+        sceneNumber: null,
+        operationsAdded: suite.Zero,
+        threadsClosed: suite.Zero,
+        threadsOpened: suite.Zero,
+        factsEnded: suite.Zero,
+        skippedReason: suite.SkippedNoSceneTurns,
+      });
+
+      const sceneOneState = {
+        ...ensemble.sceneState,
+        sceneNumber: suite.One,
+        presentIds: [rowan.id, mara.id],
+      };
+      const sceneTwoState = {
+        ...sceneOneState,
+        sceneNumber: suite.Two,
+        timeLabel: suite.TimeEvening,
+        location: suite.LocationTwo,
+      };
+      store.commitTurnPair({
+        campaignId: ensemble.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserOne,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserOne,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.AssistantOne,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.AssistantOne,
+            witnessIds: [rowan.id, mara.id],
+          },
+        ],
+        nextSceneState: sceneOneState,
+      });
+      const pairTwo = store.commitTurnPair({
+        campaignId: ensemble.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserTwo,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserTwo,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.AssistantTwo,
+          sceneNumber: suite.Two,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.AssistantTwo,
+            witnessIds: [rowan.id, mara.id],
+          },
+        ],
+        nextSceneState: sceneTwoState,
+      });
+
+      const openedRound = store.createBrainRound(ensemble.id, {
+        model: suite.LiveModel,
+        toSeq: pairTwo.assistantTurn.seq,
+        characters: [{ characterId: mara.id, fromSeq: suite.Zero, draft: false }],
+      });
+      const busyBrainRes = await fetch(endpoint(ensemble.id), {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(busyBrainRes.status, suite.StatusConflict);
+      assert.equal((await busyBrainRes.json()).error, suite.BusyMessage);
+      store.endBrainRound(openedRound.round.id, RoundState.Done);
+
+      store.updateCampaign(ensemble.id, { models: { bookPass: suite.BlankModel } });
+      const blankBookPassRes = await fetch(endpoint(ensemble.id), {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(blankBookPassRes.status, suite.StatusBadRequest);
+      assert.equal((await blankBookPassRes.json()).error, suite.ModelNotConfigured);
+      assert.equal(calls.length, suite.Zero);
+
+      store.updateCampaign(ensemble.id, { models: { bookPass: suite.DeadBookPassModel } });
+      const deadBookPassRes = await fetch(endpoint(ensemble.id), {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(deadBookPassRes.status, suite.StatusConflict);
+      assert.ok((await deadBookPassRes.json()).error.includes(suite.DeadBookPassModel));
+
+      store.updateCampaign(ensemble.id, {
+        models: { bookPass: suite.LiveModel, scribe: suite.DeadScribeModel },
+      });
+      const deadScribeUnreadRes = await fetch(endpoint(ensemble.id), {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(deadScribeUnreadRes.status, suite.StatusConflict);
+      assert.ok((await deadScribeUnreadRes.json()).error.includes(suite.DeadScribeModel));
+
+      store.updateCampaign(ensemble.id, {
+        models: { bookPass: suite.LiveModel, scribe: suite.LiveModel },
+      });
+      const catchUpAndAuditRes = await fetch(endpoint(ensemble.id), {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(catchUpAndAuditRes.status, suite.StatusOk);
+      assert.deepEqual(await catchUpAndAuditRes.json(), {
+        ran: true,
+        sceneNumber: suite.One,
+        operationsAdded: suite.One,
+        threadsClosed: suite.One,
+        threadsOpened: suite.Zero,
+        factsEnded: suite.Zero,
+        skippedReason: null,
+      });
+      assert.equal(calls.length, suite.Two);
+      assert.equal(store.getScribeBook(ensemble.id).lastTurnSeq, suite.Two);
+      assert.equal(store.getScribeBook(ensemble.id).lastBookPassScene, suite.One);
+
+      store.updateCampaign(ensemble.id, {
+        models: { bookPass: suite.LiveModel, scribe: suite.DeadScribeModel },
+      });
+      const caughtUpWithDeadScribeRes = await fetch(endpoint(ensemble.id), {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ sceneNumber: suite.One }),
+      });
+      assert.equal(caughtUpWithDeadScribeRes.status, suite.StatusOk);
+      assert.deepEqual(await caughtUpWithDeadScribeRes.json(), {
+        ran: true,
+        sceneNumber: suite.One,
+        operationsAdded: suite.Zero,
+        threadsClosed: suite.Zero,
+        threadsOpened: suite.Zero,
+        factsEnded: suite.Zero,
+        skippedReason: null,
+      });
+      assert.equal(calls.length, suite.Three);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('rate-limits POST /api/campaigns/:id/memory/book-pass under the LLM bucket', async () => {
+    const suite = BOOK_PASS_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const catalogRecord = createFakeModelCatalog({
+      modelIds: [suite.LiveModel],
+      /**
+       * @returns {Response}
+       */
+      answerProvider: () => {
+        return new Response(JSON.stringify({ data: { endpoints: [{ name: suite.FakeProviderName }] } }), {
+          status: suite.StatusOk,
+          headers: { [suite.HeaderContentType]: suite.ContentTypeJson },
+        });
+      },
+    });
+    await catalogRecord.catalog.listModels();
+
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: catalogRecord.catalog,
+      rateLimiter: new RateLimiter({ llmLimit: suite.One }),
+    });
+    const started = await server.start();
+
+    try {
+      const headers = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderCsrf]: started.csrfToken,
+        [suite.HeaderContentType]: suite.ContentTypeJson,
+      };
+      const ensemble = store.createCampaign({
+        title: suite.EnsembleTitle,
+        campaignType: CampaignType.Ensemble,
+      });
+      const url = `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.BookPassSuffix}`;
+
+      const firstRes = await fetch(url, { method: suite.MethodPost, headers, body: JSON.stringify({}) });
+      assert.equal(firstRes.status, suite.StatusOk);
+
+      const secondRes = await fetch(url, { method: suite.MethodPost, headers, body: JSON.stringify({}) });
+      assert.equal(secondRes.status, suite.StatusTooManyRequests);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('defaults targetSceneNumber to Scene 1 (currentSceneNumber) when no prior completed scene exists', async () => {
+    const suite = BOOK_PASS_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const catalogRecord = createFakeModelCatalog({
+      modelIds: [suite.LiveModel],
+      /**
+       * @returns {Response}
+       */
+      answerProvider: () => {
+        return new Response(JSON.stringify({ data: { endpoints: [{ name: suite.FakeProviderName }] } }), {
+          status: suite.StatusOk,
+          headers: { [suite.HeaderContentType]: suite.ContentTypeJson },
+        });
+      },
+    });
+    await catalogRecord.catalog.listModels();
+
+    const { client, calls } = createScriptedOpenRouterClient(
+      [{ text: suite.ScribeOpenThreadReply }, { text: suite.BookPassCloseReply }],
+      { store },
+    );
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: catalogRecord.catalog,
+    });
+    const started = await server.start();
+
+    try {
+      const headers = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderCsrf]: started.csrfToken,
+        [suite.HeaderContentType]: suite.ContentTypeJson,
+      };
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: suite.LiveModel,
+          composer: suite.LiveModel,
+          main: suite.LiveModel,
+          recurring: suite.LiveModel,
+          scribe: suite.LiveModel,
+          pedant: suite.LiveModel,
+          muse: suite.LiveModel,
+          bookPass: suite.LiveModel,
+          brainRound: suite.LiveModel,
+        },
+      });
+      const ensemble = store.createCampaign({
+        title: suite.EnsembleTitle,
+        campaignType: CampaignType.Ensemble,
+        scribeInterval: suite.Zero,
+        sceneState: {
+          sceneNumber: suite.One,
+          day: suite.One,
+          timeLabel: suite.TimeMorning,
+          location: suite.LocationOne,
+          sceneType: SceneType.Public,
+          presentIds: [],
+          remoteIds: [],
+          activeWalkOns: [],
+        },
+      });
+      const rowan = store.createCharacter(ensemble.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Teal,
+        scribeSubjectId: suite.RowanSubjectId,
+      });
+      const mara = store.createCharacter(ensemble.id, {
+        slug: suite.CastSlug,
+        name: suite.CastName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+        scribeSubjectId: suite.MaraSubjectId,
+      });
+      const sceneOneState = {
+        ...ensemble.sceneState,
+        presentIds: [rowan.id, mara.id],
+      };
+      store.updateCampaign(ensemble.id, {
+        playerCharacterId: rowan.id,
+        sceneState: sceneOneState,
+      });
+      store.commitTurnPair({
+        campaignId: ensemble.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserOne,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserOne,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.AssistantOne,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.AssistantOne,
+            witnessIds: [rowan.id, mara.id],
+          },
+        ],
+        nextSceneState: sceneOneState,
+      });
+
+      const res = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.BookPassSuffix}`,
+        { method: suite.MethodPost, headers, body: JSON.stringify({}) },
+      );
+      assert.equal(res.status, suite.StatusOk);
+      assert.deepEqual(await res.json(), {
+        ran: true,
+        sceneNumber: suite.One,
+        operationsAdded: suite.One,
+        threadsClosed: suite.One,
+        threadsOpened: suite.Zero,
+        factsEnded: suite.Zero,
+        skippedReason: null,
+      });
+      assert.equal(calls.length, suite.Two);
+      assert.equal(store.getScribeBook(ensemble.id).lastBookPassScene, suite.One);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});

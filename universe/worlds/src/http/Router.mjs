@@ -366,6 +366,32 @@ export class Router {
     StatusOk: 200,
     StatusMethodNotAllowed: 405,
   });
+  static #BookPass = Object.freeze({
+    MemorySegment: 'memory',
+    Segment: 'book-pass',
+    Label: 'bookPass',
+    AllowedKeys: Object.freeze(['sceneNumber']),
+    MethodPost: 'POST',
+    SegmentCount: 5,
+    RouteIndex: 3,
+    SubRouteIndex: 4,
+    StatusOk: 200,
+    StatusBadRequest: 400,
+    StatusConflict: 409,
+    StatusMethodNotAllowed: 405,
+    StatusServiceUnavailable: 503,
+    Zero: 0,
+    One: 1,
+    PageLimit: 50,
+    SkippedNoSceneTurns: 'no_scene_turns',
+    Messages: Object.freeze({
+      MethodNotAllowed: 'Method not allowed.',
+      BadService: 'bookPassService must be null or provide runForScene().',
+      Unavailable: 'Book pass service is not available.',
+      InvalidSceneNumber: 'sceneNumber must be a positive integer.',
+      ModelNotConfigured: 'Book pass model is not configured.',
+    }),
+  });
   static #Logging = Object.freeze({
     Scope: Object.freeze({
       SyncManual: 'sync.manual',
@@ -429,6 +455,7 @@ export class Router {
   #scribeService;
   #pedantService;
   #museService;
+  #bookPassService;
   #brainRoundService;
   #turnEngine;
   #campaignGeneratorService;
@@ -449,7 +476,7 @@ export class Router {
   #deletingCampaigns = new Set();
 
   /**
-   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
+   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -463,6 +490,7 @@ export class Router {
       scribeService,
       pedantService,
       museService,
+      bookPassService = null,
       brainRoundService,
       turnEngine,
       campaignGeneratorService = null,
@@ -493,6 +521,16 @@ export class Router {
     }
     if (museService === null || typeof museService !== 'object') {
       throw new TypeError('museService must be a MuseService instance.');
+    }
+    if (
+      bookPassService !== null &&
+      (
+        typeof bookPassService !== Router.#Logging.TypeNames.Object ||
+        Array.isArray(bookPassService) ||
+        typeof bookPassService.runForScene !== Router.#Logging.TypeNames.Function
+      )
+    ) {
+      throw new TypeError(Router.#BookPass.Messages.BadService);
     }
     if (
       brainRoundService === null ||
@@ -574,6 +612,7 @@ export class Router {
     this.#scribeService = scribeService;
     this.#pedantService = pedantService;
     this.#museService = museService;
+    this.#bookPassService = bookPassService;
     this.#brainRoundService = brainRoundService;
     this.#turnEngine = turnEngine;
     this.#campaignGeneratorService = campaignGeneratorService;
@@ -740,7 +779,12 @@ export class Router {
               (segments.length === 5 && segments[3] === 'turns' && segments[4] === 'regenerate') ||
               (segments.length === 5 &&
                 segments[3] === 'memory' &&
-                (segments[4] === 'update' || segments[4] === 'tell' || segments[4] === 'muse')) ||
+                (
+                  segments[4] === 'update' ||
+                  segments[4] === 'tell' ||
+                  segments[4] === 'muse' ||
+                  segments[4] === Router.#BookPass.Segment
+                )) ||
               (segments.length === Router.#Muse.SegmentCount &&
                 segments[Router.#Muse.RouteIndex] === Router.#Muse.Segment &&
                 segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment) ||
@@ -2351,6 +2395,166 @@ export class Router {
             operationsAdded: memoryResult.operationsAdded,
             dirty: false,
           });
+          return;
+        }
+
+        if (
+          segments.length === Router.#BookPass.SegmentCount &&
+          segments[Router.#BookPass.RouteIndex] === Router.#BookPass.MemorySegment &&
+          segments[Router.#BookPass.SubRouteIndex] === Router.#BookPass.Segment
+        ) {
+          if (method !== Router.#BookPass.MethodPost) {
+            this.#sendJson(response, Router.#BookPass.StatusMethodNotAllowed, {
+              error: Router.#BookPass.Messages.MethodNotAllowed,
+            });
+            return;
+          }
+          const campaign = this.#requireEnsembleCampaign(campaignId);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, Router.#BookPass.AllowedKeys, Router.#BookPass.Label);
+          if (
+            body.sceneNumber !== undefined &&
+            (!Number.isSafeInteger(body.sceneNumber) || body.sceneNumber < Router.#BookPass.One)
+          ) {
+            throw this.#createHttpError(
+              Router.#BookPass.StatusBadRequest,
+              Router.#BookPass.Messages.InvalidSceneNumber,
+            );
+          }
+          if (this.#bookPassService === null) {
+            throw this.#createHttpError(
+              Router.#BookPass.StatusServiceUnavailable,
+              Router.#BookPass.Messages.Unavailable,
+            );
+          }
+          this.#requireIdleCampaign(campaignId);
+          if (
+            typeof this.#store.getRunningBrainRound === Router.#Logging.TypeNames.Function &&
+            this.#store.getRunningBrainRound(campaignId) !== null
+          ) {
+            throw this.#createHttpError(Router.#BookPass.StatusConflict, Router.#CampaignBusyMessage);
+          }
+
+          const collectedTurns = [];
+          let beforeSeq = null;
+          while (true) {
+            const turnPage = this.#store.listTurns(campaignId, {
+              limit: Router.#BookPass.PageLimit,
+              beforeSeq,
+            });
+            collectedTurns.push(...turnPage.items);
+            if (turnPage.nextCursor === null) {
+              break;
+            }
+            beforeSeq = turnPage.nextCursor;
+          }
+          const allTurns = collectedTurns.sort((leftTurn, rightTurn) => leftTurn.seq - rightTurn.seq);
+
+          let targetSceneNumber;
+          if (body.sceneNumber !== undefined) {
+            targetSceneNumber = body.sceneNumber;
+          } else {
+            const currentSceneNumber =
+              Number.isSafeInteger(campaign.sceneState?.sceneNumber) &&
+              campaign.sceneState.sceneNumber >= Router.#BookPass.One
+                ? campaign.sceneState.sceneNumber
+                : Router.#BookPass.One;
+            const priorSceneTurns = allTurns.filter((turn) => turn.sceneNumber < currentSceneNumber);
+            if (priorSceneTurns.length > Router.#BookPass.Zero) {
+              targetSceneNumber = priorSceneTurns.reduce(
+                (maxScene, turn) => Math.max(maxScene, turn.sceneNumber),
+                Router.#BookPass.Zero,
+              );
+            } else if (allTurns.some((turn) => turn.sceneNumber === currentSceneNumber)) {
+              targetSceneNumber = currentSceneNumber;
+            } else {
+              this.#sendJson(response, Router.#BookPass.StatusOk, {
+                ran: false,
+                sceneNumber: null,
+                operationsAdded: Router.#BookPass.Zero,
+                threadsClosed: Router.#BookPass.Zero,
+                threadsOpened: Router.#BookPass.Zero,
+                factsEnded: Router.#BookPass.Zero,
+                skippedReason: Router.#BookPass.SkippedNoSceneTurns,
+              });
+              return;
+            }
+          }
+
+          const sceneMaxSeq = allTurns
+            .filter((turn) => turn.sceneNumber === targetSceneNumber)
+            .reduce((maxSeq, turn) => Math.max(maxSeq, turn.seq), Router.#BookPass.Zero);
+
+          /**
+           * @returns {boolean}
+           * @throws {SyntaxError}
+           */
+          const hasUnreadUpToScene = () => {
+            if (sceneMaxSeq === Router.#BookPass.Zero) {
+              return false;
+            }
+            const bookRow = this.#store.getScribeBook(campaignId);
+            if (bookRow === null) {
+              return allTurns.some((turn) => turn.seq <= sceneMaxSeq);
+            }
+            const parsedLog = JSON.parse(bookRow.bookJson);
+            const readMap =
+              parsedLog !== null &&
+              typeof parsedLog === Router.#Logging.TypeNames.Object &&
+              parsedLog.read !== null &&
+              typeof parsedLog.read === Router.#Logging.TypeNames.Object
+                ? parsedLog.read
+                : null;
+            return allTurns.some((turn) => {
+              return turn.seq <= sceneMaxSeq && (readMap === null || !Object.hasOwn(readMap, turn.id));
+            });
+          };
+
+          const slotNames = CampaignModelSettings.Settings.SlotNames;
+          const hasCustomBookPassModel =
+            typeof this.#bookPassService.usesCustomModelProvider === Router.#Logging.TypeNames.Function &&
+            this.#bookPassService.usesCustomModelProvider() === true;
+          const resolvedBookPassModel =
+            CampaignModelSettings.resolveForCampaign(this.#store, campaignId).models[slotNames.BookPass];
+          if (
+            !hasCustomBookPassModel &&
+            (
+              typeof resolvedBookPassModel !== Router.#Logging.TypeNames.String ||
+              resolvedBookPassModel.trim().length === Router.#BookPass.Zero
+            )
+          ) {
+            throw this.#createHttpError(
+              Router.#BookPass.StatusBadRequest,
+              Router.#BookPass.Messages.ModelNotConfigured,
+            );
+          }
+
+          const requiredSlots = hasUnreadUpToScene()
+            ? [slotNames.BookPass, slotNames.Scribe]
+            : [slotNames.BookPass];
+          this.#assertModelsAvailable(campaignId, { slots: requiredSlots, includeOverrides: false });
+
+          const summary = await this.#withCampaignLock(campaignId, { exclusive: true }, async () => {
+            if (
+              typeof this.#store.getRunningBrainRound === Router.#Logging.TypeNames.Function &&
+              this.#store.getRunningBrainRound(campaignId) !== null
+            ) {
+              throw this.#createHttpError(Router.#BookPass.StatusConflict, Router.#CampaignBusyMessage);
+            }
+            return await this.#runWithAbortController(request, response, async (signal) => {
+              await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              if (hasUnreadUpToScene()) {
+                await this.#scribeService.updateMemory({ campaignId, upToSeq: sceneMaxSeq, signal });
+              }
+              return await this.#bookPassService.runForScene({
+                campaignId,
+                sceneNumber: targetSceneNumber,
+                force: true,
+                signal,
+              });
+            });
+          });
+          this.#sendJson(response, Router.#BookPass.StatusOk, summary);
           return;
         }
 

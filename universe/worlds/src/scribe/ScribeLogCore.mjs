@@ -1369,7 +1369,7 @@ export const ScribeLogCore = Object.freeze({
    * @param {object} log
    * @param {object} state
    * @param {readonly object[]} operations
-   * @param {{messages: readonly object[], origin: string, sources?: ReadonlyMap<number, object>, results?: ReadonlyMap<number, string>}} stretch
+   * @param {{messages: readonly object[], origin: string, sources?: ReadonlyMap<number, object>, results?: ReadonlyMap<number, string>, recordRead?: boolean}} stretch
    * @returns {Readonly<{entry: object, refused: ReadonlyArray<Readonly<{operation: object, reason: string}>>}>}
    * @throws {Error}
    */
@@ -1386,7 +1386,11 @@ export const ScribeLogCore = Object.freeze({
     if (state.revision !== log.revision) {
       throw new Error(settings.StaleState);
     }
+    if (stretch.recordRead !== undefined && typeof stretch.recordRead !== 'boolean') {
+      throw new Error(settings.InvalidOperation);
+    }
     const story = stretch.origin === origins.Story;
+    const recordRead = stretch.recordRead !== false;
     const sources = stretch.sources ?? new Map(stretch.messages.map((message) => [message.position, message]));
     const messageIds = [];
     const cites = new Map();
@@ -1415,7 +1419,7 @@ export const ScribeLogCore = Object.freeze({
         before = scene;
       }
     }
-    if (story) {
+    if (story && recordRead) {
       for (const id of messageIds) {
         if (Object.hasOwn(log.read, id)) {
           throw new Error(settings.AlreadyRead);
@@ -1527,11 +1531,11 @@ export const ScribeLogCore = Object.freeze({
       sequence: log.nextSequence,
       kind: ScribeLogCore.Kind.Update,
       origin: stretch.origin,
-      messageIds: story ? messageIds : [],
+      messageIds: story && recordRead ? messageIds : [],
       operations: resolved,
       withdrawn: false,
     };
-    if (story && stretch.results) {
+    if (story && recordRead && stretch.results) {
       entry.sources = stretch.messages.map((message) => ({
         id: message.id,
         position: message.position,

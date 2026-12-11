@@ -1333,12 +1333,19 @@ describe('MuseService thread revival and static codebase invariants', () => {
   });
 
   it('contains zero background timers (setInterval/setTimeout) across src/scribe/', () => {
-    const scribeDir = path.resolve('/var/www/demo_stuff/universe/worlds/src/scribe');
-    const files = fs.readdirSync(scribeDir).filter((fileName) => fileName.endsWith('.mjs'));
-    assert.equal(files.length, 12);
+    const timerCheck = Object.freeze({
+      ScribeDir: '/var/www/demo_stuff/universe/worlds/src/scribe',
+      Extension: '.mjs',
+      ExpectedFileCount: 14,
+      Encoding: 'utf8',
+      TimerPattern: /\bset(?:Interval|Timeout)\b/,
+    });
+    const scribeDir = path.resolve(timerCheck.ScribeDir);
+    const files = fs.readdirSync(scribeDir).filter((fileName) => fileName.endsWith(timerCheck.Extension));
+    assert.equal(files.length, timerCheck.ExpectedFileCount);
     for (const fileName of files) {
-      const content = fs.readFileSync(path.join(scribeDir, fileName), 'utf8');
-      assert.equal(/\bset(?:Interval|Timeout)\b/.test(content), false, `Timer found in ${fileName}`);
+      const content = fs.readFileSync(path.join(scribeDir, fileName), timerCheck.Encoding);
+      assert.equal(timerCheck.TimerPattern.test(content), false, `Timer found in ${fileName}`);
     }
   });
 

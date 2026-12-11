@@ -50,6 +50,7 @@ export class GlossaryTab {
   static #MinGenerateCount = 1;
   static #MaxGenerateCount = 15;
   static #DefaultGenerateCount = 5;
+  static #CampaignTypeSolo = 'solo';
   static #DigitsPattern = /^\d+$/;
   static #EmptyPage = Object.freeze({
     items: Object.freeze([]),
@@ -113,6 +114,10 @@ export class GlossaryTab {
     DeleteButtonPrefix: 'glossary-delete-',
     LoadMore: 'glossary-load-more',
     HookPrefix: 'glossary-hook-',
+    MuseSection: 'glossary-muse-section',
+    MuseSuggestBtn: 'glossary-muse-suggest-btn',
+    MuseAnotherBtn: 'glossary-muse-another-btn',
+    MuseUseBtn: 'glossary-muse-use-btn',
   });
 
   static #HookSuffix = Object.freeze({
@@ -160,6 +165,7 @@ export class GlossaryTab {
     Actions: 'action-row-end',
     Pager: 'pager-footer',
     AlertInfo: 'inline-alert',
+    AlertWarning: 'inline-alert is-warning',
     AlertDanger: 'inline-alert is-danger',
     PillDefault: 'tag-pill',
     PillWarning: 'tag-pill is-warning',
@@ -189,6 +195,8 @@ export class GlossaryTab {
     CreateHook: 'onCreateHook',
     UpdateHook: 'onUpdateHook',
     RequestDeleteHook: 'onRequestDeleteHook',
+    MuseSuggest: 'onMuseSuggest',
+    UseMuse: 'onUseMuse',
   });
 
   static #Text = Object.freeze({
@@ -247,6 +255,14 @@ export class GlossaryTab {
     HookResetUnused: 'Reset to Unused',
     HooksLoading: 'Loading story hooks...',
     HooksEmpty: 'No story hooks yet.',
+    MuseTitle: 'Muse',
+    MuseSuggest: 'Suggest development',
+    MuseThinking: 'Thinking...',
+    MuseAnother: 'Another',
+    MuseUse: 'Use',
+    MuseSourcePrefix: 'Hook: ',
+    MuseEmptyInitial: 'No open hooks or threads available for Muse.',
+    MuseEmptyExhausted: 'No more open hooks or threads available.',
     RequiredStar: '*',
   });
 
@@ -336,6 +352,7 @@ export class GlossaryTab {
   #callbacks;
   #requestRender;
   #campaignId = null;
+  #campaignType = null;
   #campaignVersion = 0;
   #query = GlossaryTab.#Empty;
   #queryDraft = GlossaryTab.#Empty;
@@ -361,6 +378,10 @@ export class GlossaryTab {
   #previewBusyIndex = null;
   #previewAddingAll = false;
   #hooksState = GlossaryTab.createEmptyHooksState();
+  #museSuggestion = null;
+  #museExcludeIds = [];
+  #museLoading = false;
+  #museError = GlossaryTab.#Empty;
 
   /**
    * @param {unknown} value
@@ -1121,14 +1142,20 @@ export class GlossaryTab {
 
   /**
    * @param {string | null} campaignId
+   * @param {string | null} [campaignType]
    * @returns {void}
    */
-  setCampaign(campaignId) {
+  setCampaign(campaignId, campaignType = null) {
     if (campaignId === this.#campaignId) {
+      if (campaignType !== null && campaignType !== this.#campaignType) {
+        this.#campaignType = campaignType;
+        this.#requestRender();
+      }
       return;
     }
     this.#campaignVersion += 1;
     this.#campaignId = campaignId;
+    this.#campaignType = campaignType;
     this.#query = GlossaryTab.#Empty;
     this.#queryDraft = GlossaryTab.#Empty;
     this.#categoryFilter = GlossaryTab.#Empty;
@@ -1153,6 +1180,10 @@ export class GlossaryTab {
     this.#previewBusyIndex = null;
     this.#previewAddingAll = false;
     this.#hooksState = GlossaryTab.createEmptyHooksState();
+    this.#museSuggestion = null;
+    this.#museExcludeIds = [];
+    this.#museLoading = false;
+    this.#museError = GlossaryTab.#Empty;
     this.#requestRender();
   }
 
@@ -1975,7 +2006,123 @@ export class GlossaryTab {
           : null,
       }),
     );
+
+    if (
+      this.#campaignType === GlossaryTab.#CampaignTypeSolo &&
+      typeof this.#callbacks[GlossaryTab.#Callback.MuseSuggest] === 'function'
+    ) {
+      const museSection = this.#documentRef.createElement(GlossaryTab.#Tag.Section);
+      museSection.id = GlossaryTab.#Ids.MuseSection;
+      museSection.className = GlossaryTab.#Css.Section;
+
+      const museHeader = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+      museHeader.className = GlossaryTab.#Css.Header;
+      const museTitle = this.#documentRef.createElement(GlossaryTab.#Tag.HeadingThree);
+      museTitle.className = GlossaryTab.#Css.Title;
+      museTitle.textContent = GlossaryTab.#Text.MuseTitle;
+      const suggestBtn = this.#buildButton(GlossaryTab.#Text.MuseSuggest, {
+        id: GlossaryTab.#Ids.MuseSuggestBtn,
+        variant: GlossaryTab.#Variant.Secondary,
+        compact: true,
+        busy: this.#museLoading,
+        busyLabel: GlossaryTab.#Text.MuseThinking,
+        onClick: async () => {
+          await this.#requestMuseSuggestion({
+            excludeId: null,
+            emptyMessage: GlossaryTab.#Text.MuseEmptyInitial,
+          });
+        },
+      });
+      museHeader.append(museTitle, suggestBtn);
+      museSection.append(museHeader);
+
+      if (this.#museError.length > 0) {
+        museSection.append(this.#buildAlert(this.#museError, GlossaryTab.#Css.AlertWarning, false));
+      }
+
+      if (this.#museSuggestion !== null) {
+        const suggestion = this.#museSuggestion;
+        const museCard = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+        museCard.className = GlossaryTab.#Css.Card;
+
+        const sourceMeta = this.#buildMeta(`${GlossaryTab.#Text.MuseSourcePrefix}${suggestion.threadTitle}`);
+        const copyEl = this.#documentRef.createElement(GlossaryTab.#Tag.Paragraph);
+        copyEl.className = GlossaryTab.#Css.Copy;
+        copyEl.textContent = suggestion.text;
+
+        const museActions = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+        museActions.className = GlossaryTab.#Css.Actions;
+        museActions.append(
+          this.#buildButton(GlossaryTab.#Text.MuseAnother, {
+            id: GlossaryTab.#Ids.MuseAnotherBtn,
+            variant: GlossaryTab.#Variant.Ghost,
+            compact: true,
+            disabled: this.#museLoading,
+            onClick: async () => {
+              await this.#requestMuseSuggestion({
+                excludeId: typeof suggestion.threadId === 'string' ? suggestion.threadId : null,
+                emptyMessage: GlossaryTab.#Text.MuseEmptyExhausted,
+              });
+            },
+          }),
+          this.#buildButton(GlossaryTab.#Text.MuseUse, {
+            id: GlossaryTab.#Ids.MuseUseBtn,
+            variant: GlossaryTab.#Variant.Primary,
+            compact: true,
+            disabled: typeof this.#callbacks[GlossaryTab.#Callback.UseMuse] !== 'function',
+            onClick: () => {
+              if (typeof this.#callbacks[GlossaryTab.#Callback.UseMuse] === 'function') {
+                this.#callbacks[GlossaryTab.#Callback.UseMuse](suggestion.text);
+              }
+            },
+          }),
+        );
+        museCard.append(sourceMeta, copyEl, museActions);
+        museSection.append(museCard);
+      }
+      section.append(museSection);
+    }
+
     return section;
+  }
+
+  /**
+   * @param {{excludeId: string | null, emptyMessage: string}} options
+   * @returns {Promise<void>}
+   */
+  async #requestMuseSuggestion({ excludeId, emptyMessage }) {
+    if (this.#museLoading || typeof this.#callbacks[GlossaryTab.#Callback.MuseSuggest] !== 'function') {
+      return;
+    }
+    if (excludeId === null) {
+      this.#museExcludeIds = [];
+    } else if (typeof excludeId === 'string' && excludeId.length > 0 && !this.#museExcludeIds.includes(excludeId)) {
+      this.#museExcludeIds.push(excludeId);
+    }
+    const version = this.#campaignVersion;
+    this.#museLoading = true;
+    this.#museError = GlossaryTab.#Empty;
+    this.#requestRender();
+    try {
+      const suggestion = await this.#callbacks[GlossaryTab.#Callback.MuseSuggest]([...this.#museExcludeIds]);
+      if (version !== this.#campaignVersion) {
+        return;
+      }
+      this.#museSuggestion = suggestion ?? null;
+      if (this.#museSuggestion === null) {
+        this.#museError = emptyMessage;
+      }
+    } catch (museError) {
+      if (version !== this.#campaignVersion) {
+        return;
+      }
+      this.#museError = ErrorText.of(museError);
+    } finally {
+      if (version === this.#campaignVersion) {
+        this.#museLoading = false;
+        this.#requestRender();
+      }
+    }
   }
 
   /**

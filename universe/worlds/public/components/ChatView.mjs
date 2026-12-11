@@ -298,7 +298,7 @@ export class ChatView {
   }
 
   /**
-   * @param {{userText?: string, userSpeakerName?: string, userCharacterId?: string | null, userSpeakerType?: string, oocNudge?: string | null, mode?: string, previewBeats?: Array<object> | null, regenerating?: boolean}} options
+   * @param {{userText?: string, userSpeakerName?: string, userCharacterId?: string | null, userSpeakerType?: string, oocNudge?: string | null, mode?: string, previewBeats?: Array<object> | null, regenerating?: boolean, continueScene?: boolean}} [options]
    * @returns {void}
    */
   startStreaming({
@@ -310,6 +310,7 @@ export class ChatView {
     mode = ChatView.#NormalMode,
     previewBeats = null,
     regenerating = false,
+    continueScene = false,
   } = {}) {
     this.#clearEditState();
     this.#streamingBeatElements = new Map();
@@ -317,6 +318,7 @@ export class ChatView {
     this.#streamingPlaceholderList = null;
     this.#streamingState = {
       regenerating: Boolean(regenerating),
+      continueScene: Boolean(continueScene),
       userText,
       userSpeakerName,
       userCharacterId,
@@ -400,15 +402,23 @@ export class ChatView {
   /**
    * @returns {boolean}
    */
-  isLastTurnStandaloneEncounter() {
-    return this.#findLastStandaloneEncounterTurn() !== null;
+  isLastTurnStandalone() {
+    return this.#findLastStandaloneAssistantTurn() !== null;
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  isLastTurnStandaloneContinue() {
+    const standaloneTurn = this.#findLastStandaloneAssistantTurn();
+    return ChatView.#isStandaloneContinueTurn(standaloneTurn);
   }
 
   /**
    * @returns {string | null}
    */
-  getLastStandaloneEncounterOocNudge() {
-    const standaloneTurn = this.#findLastStandaloneEncounterTurn();
+  getLastStandaloneOocNudge() {
+    const standaloneTurn = this.#findLastStandaloneAssistantTurn();
     if (standaloneTurn === null || typeof standaloneTurn.oocNudge !== 'string') {
       return null;
     }
@@ -416,9 +426,23 @@ export class ChatView {
   }
 
   /**
+   * @returns {boolean}
+   */
+  isLastTurnStandaloneEncounter() {
+    return this.isLastTurnStandalone();
+  }
+
+  /**
+   * @returns {string | null}
+   */
+  getLastStandaloneEncounterOocNudge() {
+    return this.getLastStandaloneOocNudge();
+  }
+
+  /**
    * @returns {object | null}
    */
-  #findLastStandaloneEncounterTurn() {
+  #findLastStandaloneAssistantTurn() {
     if (this.#turns.length === ChatView.#Zero) {
       return null;
     }
@@ -426,7 +450,7 @@ export class ChatView {
     const prevTurn = this.#turns.length >= ChatView.#Two
       ? this.#turns[this.#turns.length - ChatView.#Two]
       : null;
-    return ChatView.#isStandaloneEncounterTail(lastTurn, prevTurn) ? lastTurn : null;
+    return ChatView.#isStandaloneAssistantTail(lastTurn, prevTurn) ? lastTurn : null;
   }
 
   /**
@@ -585,7 +609,7 @@ export class ChatView {
       previousVisibleTurn !== null &&
       previousVisibleTurn.role === ChatView.#UserRole;
     const canRegenerateOrDeleteLast =
-      isPairTail || ChatView.#isStandaloneEncounterTail(lastVisibleTurn, previousVisibleTurn);
+      isPairTail || ChatView.#isStandaloneAssistantTail(lastVisibleTurn, previousVisibleTurn);
 
     const isEnsemble = this.#campaignType === ChatView.#CampaignType.Ensemble;
 
@@ -609,7 +633,8 @@ export class ChatView {
 
       const showOocPill =
         turn.role === ChatView.#UserRole ||
-        (turn.role === ChatView.#AssistantRole && turn.mode === ChatView.#EncounterMode);
+        (turn.role === ChatView.#AssistantRole && turn.mode === ChatView.#EncounterMode) ||
+        ChatView.#isStandaloneContinueTurn(turn);
 
       if (isEnsemble) {
         for (let beatIndex = ChatView.#Zero; beatIndex < beats.length; beatIndex += ChatView.#One) {
@@ -715,8 +740,9 @@ export class ChatView {
     if (this.#streamingState !== null) {
       const streamState = this.#streamingState;
       const showStreamingStandaloneOoc =
-        streamState.mode === ChatView.#EncounterMode &&
-        streamState.userText.trim().length === ChatView.#Zero;
+        streamState.continueScene ||
+        (streamState.mode === ChatView.#EncounterMode &&
+          streamState.userText.trim().length === ChatView.#Zero);
       const skipOptimisticUserCard = streamState.regenerating || showStreamingStandaloneOoc;
       const userHeaderText = streamState.mode === ChatView.#EncounterMode
         ? ChatView.#PendingEncounterHeader
@@ -1275,17 +1301,37 @@ export class ChatView {
   }
 
   /**
+   * @param {object | null} turn
+   * @returns {boolean}
+   */
+  static #isStandaloneContinueTurn(turn) {
+    return (
+      turn !== null &&
+      turn.role === ChatView.#AssistantRole &&
+      turn.mode === ChatView.#NormalMode &&
+      turn.directorPlan !== null &&
+      typeof turn.directorPlan === 'object' &&
+      turn.directorPlan.continueScene === true
+    );
+  }
+
+  /**
    * @param {object | null} lastTurn
    * @param {object | null} prevTurn
    * @returns {boolean}
    */
-  static #isStandaloneEncounterTail(lastTurn, prevTurn) {
-    return (
-      lastTurn !== null &&
-      lastTurn.role === ChatView.#AssistantRole &&
-      lastTurn.mode === ChatView.#EncounterMode &&
-      (prevTurn === null || prevTurn.role !== ChatView.#UserRole)
-    );
+  static #isStandaloneAssistantTail(lastTurn, prevTurn) {
+    if (
+      lastTurn === null ||
+      lastTurn.role !== ChatView.#AssistantRole ||
+      (prevTurn !== null && prevTurn.role === ChatView.#UserRole)
+    ) {
+      return false;
+    }
+    if (lastTurn.mode === ChatView.#EncounterMode) {
+      return true;
+    }
+    return ChatView.#isStandaloneContinueTurn(lastTurn);
   }
 
   /**

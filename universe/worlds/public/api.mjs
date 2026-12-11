@@ -86,6 +86,25 @@ export class WorldsApi {
     PathSuffix: '/bookkeeping',
   });
 
+  static #Turn = Object.freeze({
+    MethodPost: 'POST',
+    DefaultMode: 'normal',
+    PathPrefix: '/api/campaigns/',
+    PathSuffix: '/turns',
+  });
+
+  static #Muse = Object.freeze({
+    MethodPost: 'POST',
+    PathPrefix: '/api/campaigns/',
+    RepliesPathSuffix: '/muse/replies',
+  });
+
+  static #BookPass = Object.freeze({
+    MethodPost: 'POST',
+    PathPrefix: '/api/campaigns/',
+    PathSuffix: '/memory/book-pass',
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -902,17 +921,28 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{text: string, mode?: 'normal' | 'narrator' | 'encounter', oocNudge?: string | null}} payload
-   * @param {{onEvent: (payload: {event: string, data: unknown}) => void | Promise<void>, signal?: AbortSignal | null}} options
+   * @param {{text: string, mode?: 'normal' | 'narrator' | 'encounter', oocNudge?: string | null, continueScene?: boolean, includePlayer?: boolean}} payload
+   * @param {{onEvent: (payload: {event: string, data: unknown}) => void | Promise<void>, signal?: AbortSignal | null}} [options]
    * @returns {Promise<void>}
    * @throws {Error}
    */
-  async runTurn(campaignId, { text, mode = 'normal', oocNudge = null }, { onEvent, signal = null } = {}) {
-    await this.#openSse('POST', `/api/campaigns/${encodeURIComponent(campaignId)}/turns`, {
-      body: { text, mode, oocNudge },
-      onEvent,
-      signal,
-    });
+  async runTurn(
+    campaignId,
+    { text, mode = WorldsApi.#Turn.DefaultMode, oocNudge = null, continueScene = false, includePlayer = false },
+    { onEvent, signal = null } = {},
+  ) {
+    const body = continueScene === true
+      ? { text, mode, oocNudge, continueScene: true, includePlayer: Boolean(includePlayer) }
+      : { text, mode, oocNudge };
+    await this.#openSse(
+      WorldsApi.#Turn.MethodPost,
+      `${WorldsApi.#Turn.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Turn.PathSuffix}`,
+      {
+        body,
+        onEvent,
+        signal,
+      },
+    );
   }
 
   /**
@@ -1009,6 +1039,24 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
+   * @param {{sceneNumber?: number | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{ran: boolean, sceneNumber: number | null, operationsAdded: number, threadsClosed: number, threadsOpened: number, factsEnded: number, skippedReason: string | null}>}
+   * @throws {Error}
+   */
+  async runBookPass(campaignId, { sceneNumber = null, signal = null } = {}) {
+    const body = sceneNumber !== null ? { sceneNumber } : {};
+    return await this.#requestJson(
+      WorldsApi.#BookPass.MethodPost,
+      `${WorldsApi.#BookPass.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#BookPass.PathSuffix}`,
+      {
+        body,
+        signal,
+      },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
    * @param {string} instruction
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<{operations: Array<object>, refused: Array<unknown>, changes: Array<string>}>}
@@ -1038,7 +1086,7 @@ export class WorldsApi {
   /**
    * @param {string} campaignId
    * @param {{excludeThreadIds?: Array<string>, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{suggestion: {threadId: string, threadTitle: string, text: string} | null}>}
+   * @returns {Promise<{suggestion: {threadId: string, threadTitle: string, text: string, sourceKind?: string} | null}>}
    * @throws {Error}
    */
   async museSuggest(campaignId, { excludeThreadIds = [], signal = null } = {}) {
@@ -1046,6 +1094,23 @@ export class WorldsApi {
       body: { excludeThreadIds },
       signal,
     });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{options: Array<{label: string, text: string}>}>}
+   * @throws {Error}
+   */
+  async museSuggestReplies(campaignId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Muse.MethodPost,
+      `${WorldsApi.#Muse.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Muse.RepliesPathSuffix}`,
+      {
+        body: {},
+        signal,
+      },
+    );
   }
 
   /**

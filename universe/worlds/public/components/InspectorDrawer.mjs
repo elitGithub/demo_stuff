@@ -51,7 +51,10 @@ export class InspectorDrawer {
     { key: 'composer', label: 'Narrator model' },
     { key: 'main', label: 'Main character model' },
     { key: 'recurring', label: 'Recurring character model' },
-    { key: 'scribe', label: 'Scribe / Pedant / Muse model' },
+    { key: 'scribe', label: 'Scribe model' },
+    { key: 'pedant', label: 'Pedant model' },
+    { key: 'muse', label: 'Muse model' },
+    { key: 'bookPass', label: 'Book pass model' },
     { key: 'brainRound', label: 'Brain round model' },
   ]);
 
@@ -112,6 +115,27 @@ export class InspectorDrawer {
       frequencyPenalty: null,
       presencePenalty: null,
       reasoning: InspectorDrawer.#ReasoningValues.Minimal,
+    }),
+    pedant: Object.freeze({
+      temperature: 0.2,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: InspectorDrawer.#ReasoningValues.Minimal,
+    }),
+    muse: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: InspectorDrawer.#ReasoningValues.Minimal,
+    }),
+    bookPass: Object.freeze({
+      temperature: 0.2,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: InspectorDrawer.#ReasoningValues.Low,
     }),
     brainRound: Object.freeze({
       temperature: 0.3,
@@ -323,6 +347,42 @@ export class InspectorDrawer {
   static #DefaultSoloDirectorHistoryTurns = 24;
   static #SoloDirectorHistoryTurnsMin = 2;
   static #SoloDirectorHistoryTurnsMax = 100;
+  static #BookPassIntervalInputId = 'settings-book-pass-interval';
+  static #BookPassIntervalLabel = 'Book pass interval (scenes)';
+  static #DefaultBookPassInterval = 1;
+  static #BookPassIntervalMin = 0;
+  static #BookPassIntervalMax = 50;
+  static #MemoryBookPass = Object.freeze({
+    ButtonId: 'memory-book-pass-btn',
+    Label: 'Run book pass',
+    BusyLabel: 'Auditing...',
+    HeaderActionsClass: 'header-actions',
+    SkippedNoTurns: 'no_scene_turns',
+    SkippedNoModel: 'model_not_configured',
+    SkippedNoTurnsMessage: 'Book pass skipped: no completed scene turns to audit yet.',
+    SkippedNoModelMessage: 'Book pass skipped: Book pass model is not configured.',
+    SkippedGenericPrefix: 'Book pass skipped: ',
+    ScenePrefix: 'Book pass (Scene ',
+    SceneSuffix: '): ',
+    CleanSuffix: 'Book already clean.',
+    UpdatedSuffix: ' updated',
+    ThreadsClosedSingular: '1 thread closed',
+    ThreadsClosedPluralSuffix: ' threads closed',
+    ThreadsOpenedSingular: '1 thread opened',
+    ThreadsOpenedPluralSuffix: ' threads opened',
+    FactsEndedSingular: '1 fact ended',
+    FactsEndedPluralSuffix: ' facts ended',
+    PartSeparator: ', ',
+    Period: '.',
+    One: 1,
+  });
+  static #MuseCopy = Object.freeze({
+    EmptyInitial: 'No open hooks or threads available for Muse.',
+    EmptyExhausted: 'No more open hooks or threads available.',
+    SourceKindHook: 'hook',
+    HookPrefix: 'Hook: ',
+    ThreadPrefix: 'Thread: ',
+  });
   static #IntegerPattern = /^\d+$/;
   static #SceneStyleMetaClass = 'item-meta scene-style-meta';
   static #SceneStyleStatusClass = 'scene-style-status';
@@ -516,6 +576,9 @@ export class InspectorDrawer {
     loading: false,
     loadingMore: false,
     updating: false,
+    bookPassRunning: false,
+    bookPassNotice: '',
+    bookPassNoticeLevel: 'info',
     error: '',
     tellInstruction: '',
     tellPreview: null,
@@ -561,6 +624,7 @@ export class InspectorDrawer {
       publicOdds: '8',
       privateOdds: '30',
       scribeInterval: '1',
+      bookPassInterval: String(InspectorDrawer.#DefaultBookPassInterval),
       maxRepliesPerCharacter: String(InspectorDrawer.#DefaultMaxReplies),
       replyReserve: String(InspectorDrawer.#DefaultReplyReserve),
       brainRoundTurns: String(InspectorDrawer.#DefaultBrainRoundTurns),
@@ -787,6 +851,7 @@ export class InspectorDrawer {
       }
     }
     this.#encountersTab.setCampaign(campaign, { resetDraft });
+    this.#glossaryTab.setCampaign(nextId, campaign?.campaignType ?? null);
     if (previousId !== nextId) {
       this.#settingsData.editingGlobalDefaults = false;
       this.#settingsData.error = InspectorDrawer.#EmptyText;
@@ -816,6 +881,10 @@ export class InspectorDrawer {
       this.#memoryData.dirty = false;
       this.#memoryData.loading = false;
       this.#memoryData.loadingMore = false;
+      this.#memoryData.updating = false;
+      this.#memoryData.bookPassRunning = false;
+      this.#memoryData.bookPassNotice = InspectorDrawer.#EmptyText;
+      this.#memoryData.bookPassNoticeLevel = InspectorDrawer.#SettingsText.InfoLevel;
       this.#findingsData.items = [];
       this.#findingsData.total = 0;
       this.#findingsData.nextCursor = null;
@@ -829,6 +898,7 @@ export class InspectorDrawer {
       this.#memoryData.tellError = '';
       this.#memoryData.museSuggestion = null;
       this.#memoryData.museExcludeIds = [];
+      this.#memoryData.museLoading = false;
       this.#memoryData.museError = '';
       this.#memoryData.query = '';
       this.#memoryData.queryDraft = '';
@@ -836,7 +906,6 @@ export class InspectorDrawer {
       this.#findingsData.error = '';
       this.#brainWaiting = 0;
       this.#brainTab.setCampaign(nextId);
-      this.#glossaryTab.setCampaign(nextId);
       if (nextId !== null) {
         if (this.#activeTab === InspectorDrawer.#BrainTabId && typeof this.#callbacks.onLoadBrain === 'function') {
           void this.#callbacks.onLoadBrain();
@@ -2398,29 +2467,129 @@ export class InspectorDrawer {
           bookTitleGroup.append(this.#buildBadge('Memory out of date', 'is-dirty'));
         }
 
+        const runBookPassBtn = this.#buildButton(InspectorDrawer.#MemoryBookPass.Label, {
+          id: InspectorDrawer.#MemoryBookPass.ButtonId,
+          variant: InspectorDrawer.#SettingsText.SecondaryVariant,
+          compact: true,
+          busy: this.#memoryData.bookPassRunning,
+          busyLabel: InspectorDrawer.#MemoryBookPass.BusyLabel,
+          disabled:
+            this.#memoryData.updating ||
+            this.#memoryData.loading ||
+            this.#memoryData.loadingMore ||
+            typeof this.#callbacks.onRunBookPass !== InspectorDrawer.#Findings.FunctionType,
+          onClick: async () => {
+            if (
+              this.#memoryData.bookPassRunning ||
+              this.#memoryData.updating ||
+              this.#memoryData.loading ||
+              this.#memoryData.loadingMore ||
+              typeof this.#callbacks.onRunBookPass !== InspectorDrawer.#Findings.FunctionType
+            ) {
+              return;
+            }
+            const switchSeq = this.#castRequestSeq;
+            this.#memoryData.bookPassRunning = true;
+            this.#memoryData.error = InspectorDrawer.#EmptyText;
+            this.#memoryData.bookPassNotice = InspectorDrawer.#EmptyText;
+            this.render();
+            try {
+              const summary = await this.#callbacks.onRunBookPass();
+              if (switchSeq !== this.#castRequestSeq) {
+                return;
+              }
+              if (summary !== null && typeof summary === 'object') {
+                if (summary.ran !== true) {
+                  this.#memoryData.bookPassNoticeLevel = InspectorDrawer.#SettingsText.WarningLevel;
+                  if (summary.skippedReason === InspectorDrawer.#MemoryBookPass.SkippedNoTurns) {
+                    this.#memoryData.bookPassNotice = InspectorDrawer.#MemoryBookPass.SkippedNoTurnsMessage;
+                  } else if (summary.skippedReason === InspectorDrawer.#MemoryBookPass.SkippedNoModel) {
+                    this.#memoryData.bookPassNotice = InspectorDrawer.#MemoryBookPass.SkippedNoModelMessage;
+                  } else {
+                    this.#memoryData.bookPassNotice = `${InspectorDrawer.#MemoryBookPass.SkippedGenericPrefix}${String(summary.skippedReason ?? InspectorDrawer.#EmptyText)}${InspectorDrawer.#MemoryBookPass.Period}`;
+                  }
+                } else {
+                  const scenePrefix = `${InspectorDrawer.#MemoryBookPass.ScenePrefix}${summary.sceneNumber}${InspectorDrawer.#MemoryBookPass.SceneSuffix}`;
+                  this.#memoryData.bookPassNoticeLevel = InspectorDrawer.#SettingsText.SuccessLevel;
+                  const operationsAdded = Number(summary.operationsAdded ?? InspectorDrawer.#SettingsNumbers.Zero);
+                  if (operationsAdded <= InspectorDrawer.#SettingsNumbers.Zero) {
+                    this.#memoryData.bookPassNotice = `${scenePrefix}${InspectorDrawer.#MemoryBookPass.CleanSuffix}`;
+                  } else {
+                    const summaryParts = [`${operationsAdded}${InspectorDrawer.#MemoryBookPass.UpdatedSuffix}`];
+                    const threadsClosed = Number(summary.threadsClosed ?? InspectorDrawer.#SettingsNumbers.Zero);
+                    const threadsOpened = Number(summary.threadsOpened ?? InspectorDrawer.#SettingsNumbers.Zero);
+                    const factsEnded = Number(summary.factsEnded ?? InspectorDrawer.#SettingsNumbers.Zero);
+                    if (threadsClosed > InspectorDrawer.#SettingsNumbers.Zero) {
+                      summaryParts.push(
+                        threadsClosed === InspectorDrawer.#MemoryBookPass.One
+                          ? InspectorDrawer.#MemoryBookPass.ThreadsClosedSingular
+                          : `${threadsClosed}${InspectorDrawer.#MemoryBookPass.ThreadsClosedPluralSuffix}`,
+                      );
+                    }
+                    if (threadsOpened > InspectorDrawer.#SettingsNumbers.Zero) {
+                      summaryParts.push(
+                        threadsOpened === InspectorDrawer.#MemoryBookPass.One
+                          ? InspectorDrawer.#MemoryBookPass.ThreadsOpenedSingular
+                          : `${threadsOpened}${InspectorDrawer.#MemoryBookPass.ThreadsOpenedPluralSuffix}`,
+                      );
+                    }
+                    if (factsEnded > InspectorDrawer.#SettingsNumbers.Zero) {
+                      summaryParts.push(
+                        factsEnded === InspectorDrawer.#MemoryBookPass.One
+                          ? InspectorDrawer.#MemoryBookPass.FactsEndedSingular
+                          : `${factsEnded}${InspectorDrawer.#MemoryBookPass.FactsEndedPluralSuffix}`,
+                      );
+                    }
+                    this.#memoryData.bookPassNotice = `${scenePrefix}${summaryParts.join(InspectorDrawer.#MemoryBookPass.PartSeparator)}${InspectorDrawer.#MemoryBookPass.Period}`;
+                  }
+                }
+              }
+            } catch (bookPassError) {
+              if (switchSeq === this.#castRequestSeq) {
+                this.#memoryData.error = ErrorText.of(bookPassError);
+              }
+            } finally {
+              if (switchSeq === this.#castRequestSeq) {
+                this.#memoryData.bookPassRunning = false;
+                this.render();
+              }
+            }
+          },
+        });
+
         const updateMemBtn = this.#buildButton('Update Memory', {
           variant: 'primary',
           compact: true,
           busy: this.#memoryData.updating,
           busyLabel: 'Updating...',
+          disabled: this.#memoryData.bookPassRunning,
           onClick: async () => {
-            if (this.#memoryData.updating) {
+            if (this.#memoryData.updating || this.#memoryData.bookPassRunning) {
               return;
             }
+            const switchSeq = this.#castRequestSeq;
             this.#memoryData.updating = true;
             this.#memoryData.error = '';
+            this.#memoryData.bookPassNotice = InspectorDrawer.#EmptyText;
             this.render();
             try {
               await this.#callbacks.onUpdateMemory();
             } catch (memError) {
-              this.#memoryData.error = ErrorText.of(memError);
+              if (switchSeq === this.#castRequestSeq) {
+                this.#memoryData.error = ErrorText.of(memError);
+              }
             } finally {
-              this.#memoryData.updating = false;
-              this.render();
+              if (switchSeq === this.#castRequestSeq) {
+                this.#memoryData.updating = false;
+                this.render();
+              }
             }
           },
         });
-        bookHeader.append(bookTitleGroup, updateMemBtn);
+        const bookHeaderActions = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+        bookHeaderActions.className = InspectorDrawer.#MemoryBookPass.HeaderActionsClass;
+        bookHeaderActions.append(runBookPassBtn, updateMemBtn);
+        bookHeader.append(bookTitleGroup, bookHeaderActions);
         bookSection.append(bookHeader);
 
         const statsLine = this.#documentRef.createElement('div');
@@ -2428,6 +2597,8 @@ export class InspectorDrawer {
         statsLine.textContent = `Turns since Scribe: ${this.#memoryData.turnsSinceScribe} · Last read seq: #${this.#memoryData.lastTurnSeq}`;
         bookSection.append(statsLine);
 
+        const memoryNavigationBusy =
+          this.#memoryData.loading || this.#memoryData.bookPassRunning || this.#memoryData.updating;
         const sectionPills = this.#documentRef.createElement('div');
         sectionPills.className = 'pill-group';
         for (const sectionEntry of InspectorDrawer.#MemorySections) {
@@ -2436,10 +2607,10 @@ export class InspectorDrawer {
           const btn = this.#documentRef.createElement('button');
           btn.type = 'button';
           btn.className = isCurrent ? 'pill-btn is-active' : 'pill-btn';
-          btn.disabled = this.#memoryData.loading;
+          btn.disabled = memoryNavigationBusy;
           btn.textContent = `${sectionEntry.label} (${count})`;
           btn.addEventListener('click', async () => {
-            if (this.#memoryData.loading) {
+            if (this.#memoryData.loading || this.#memoryData.bookPassRunning || this.#memoryData.updating) {
               return;
             }
             this.#memoryData.section = sectionEntry.id;
@@ -2459,6 +2630,7 @@ export class InspectorDrawer {
         searchInput.className = 'field-control';
         searchInput.placeholder = 'Filter memory entries...';
         searchInput.value = this.#memoryData.queryDraft;
+        searchInput.disabled = this.#memoryData.bookPassRunning || this.#memoryData.updating;
         searchInput.addEventListener('input', () => {
           this.#memoryData.queryDraft = searchInput.value;
         });
@@ -2468,6 +2640,7 @@ export class InspectorDrawer {
           type: 'submit',
           busy: this.#memoryData.loading,
           busyLabel: 'Loading...',
+          disabled: this.#memoryData.bookPassRunning || this.#memoryData.updating,
         });
         searchForm.append(searchInput, searchBtn);
         if (this.#memoryData.query.length > 0) {
@@ -2475,8 +2648,11 @@ export class InspectorDrawer {
             this.#buildButton('Clear', {
               variant: 'ghost',
               compact: true,
-              disabled: this.#memoryData.loading,
+              disabled: memoryNavigationBusy,
               onClick: async () => {
+                if (this.#memoryData.loading || this.#memoryData.bookPassRunning || this.#memoryData.updating) {
+                  return;
+                }
                 this.#memoryData.query = '';
                 this.#memoryData.queryDraft = '';
                 await this.#loadMemory(InspectorDrawer.#MemoryBusyKey.Loading, {
@@ -2489,7 +2665,7 @@ export class InspectorDrawer {
         }
         searchForm.addEventListener('submit', async (event) => {
           event.preventDefault();
-          if (this.#memoryData.loading) {
+          if (this.#memoryData.loading || this.#memoryData.bookPassRunning || this.#memoryData.updating) {
             return;
           }
           this.#memoryData.query = this.#memoryData.queryDraft.trim();
@@ -2499,6 +2675,12 @@ export class InspectorDrawer {
           });
         });
         bookSection.append(searchForm);
+
+        if (this.#memoryData.bookPassNotice.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          bookSection.append(
+            this.#buildAlert(this.#memoryData.bookPassNotice, this.#memoryData.bookPassNoticeLevel),
+          );
+        }
 
         if (this.#memoryData.error.length > 0) {
           bookSection.append(this.#buildAlert(this.#memoryData.error, 'danger'));
@@ -2723,20 +2905,29 @@ export class InspectorDrawer {
             if (this.#memoryData.museLoading) {
               return;
             }
+            const switchSeq = this.#castRequestSeq;
+            this.#memoryData.museExcludeIds = [];
             this.#memoryData.museLoading = true;
             this.#memoryData.museError = '';
             this.render();
             try {
-              const suggestion = await this.#callbacks.onMuseSuggest(this.#memoryData.museExcludeIds);
+              const suggestion = await this.#callbacks.onMuseSuggest([...this.#memoryData.museExcludeIds]);
+              if (switchSeq !== this.#castRequestSeq) {
+                return;
+              }
               this.#memoryData.museSuggestion = suggestion;
               if (suggestion === null) {
-                this.#memoryData.museError = 'No open threads available for Muse.';
+                this.#memoryData.museError = InspectorDrawer.#MuseCopy.EmptyInitial;
               }
             } catch (museError) {
-              this.#memoryData.museError = ErrorText.of(museError);
+              if (switchSeq === this.#castRequestSeq) {
+                this.#memoryData.museError = ErrorText.of(museError);
+              }
             } finally {
-              this.#memoryData.museLoading = false;
-              this.render();
+              if (switchSeq === this.#castRequestSeq) {
+                this.#memoryData.museLoading = false;
+                this.render();
+              }
             }
           },
         });
@@ -2754,7 +2945,10 @@ export class InspectorDrawer {
 
           const threadMeta = this.#documentRef.createElement('div');
           threadMeta.className = 'item-meta';
-          threadMeta.textContent = `Thread: ${suggestion.threadTitle}`;
+          const sourcePrefix = suggestion.sourceKind === InspectorDrawer.#MuseCopy.SourceKindHook
+            ? InspectorDrawer.#MuseCopy.HookPrefix
+            : InspectorDrawer.#MuseCopy.ThreadPrefix;
+          threadMeta.textContent = `${sourcePrefix}${suggestion.threadTitle}`;
 
           const textCopy = this.#documentRef.createElement('p');
           textCopy.className = 'item-copy';
@@ -2771,6 +2965,7 @@ export class InspectorDrawer {
                 if (this.#memoryData.museLoading) {
                   return;
                 }
+                const switchSeq = this.#castRequestSeq;
                 if (typeof suggestion.threadId === 'string' && !this.#memoryData.museExcludeIds.includes(suggestion.threadId)) {
                   this.#memoryData.museExcludeIds.push(suggestion.threadId);
                 }
@@ -2779,15 +2974,22 @@ export class InspectorDrawer {
                 this.render();
                 try {
                   const nextSuggestion = await this.#callbacks.onMuseSuggest(this.#memoryData.museExcludeIds);
+                  if (switchSeq !== this.#castRequestSeq) {
+                    return;
+                  }
                   this.#memoryData.museSuggestion = nextSuggestion;
                   if (nextSuggestion === null) {
-                    this.#memoryData.museError = 'No more open threads available.';
+                    this.#memoryData.museError = InspectorDrawer.#MuseCopy.EmptyExhausted;
                   }
                 } catch (museError) {
-                  this.#memoryData.museError = ErrorText.of(museError);
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#memoryData.museError = ErrorText.of(museError);
+                  }
                 } finally {
-                  this.#memoryData.museLoading = false;
-                  this.render();
+                  if (switchSeq === this.#castRequestSeq) {
+                    this.#memoryData.museLoading = false;
+                    this.render();
+                  }
                 }
               },
             }),
@@ -3345,6 +3547,20 @@ export class InspectorDrawer {
         });
         oddsGrid.append(this.#buildField('Default Scribe interval', intervalInput));
 
+        const bookPassIntervalInput = this.#documentRef.createElement(InspectorDrawer.#SettingsText.InputTag);
+        bookPassIntervalInput.id = InspectorDrawer.#BookPassIntervalInputId;
+        bookPassIntervalInput.type = InspectorDrawer.#SettingsText.NumberType;
+        bookPassIntervalInput.min = String(InspectorDrawer.#BookPassIntervalMin);
+        bookPassIntervalInput.max = String(InspectorDrawer.#BookPassIntervalMax);
+        bookPassIntervalInput.step = InspectorDrawer.#SettingsText.IntegerStep;
+        bookPassIntervalInput.className = InspectorDrawer.#SettingsText.ControlClass;
+        bookPassIntervalInput.value = draft.bookPassInterval;
+        bookPassIntervalInput.disabled = busy;
+        bookPassIntervalInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
+          draft.bookPassInterval = bookPassIntervalInput.value;
+        });
+        oddsGrid.append(this.#buildField(InspectorDrawer.#BookPassIntervalLabel, bookPassIntervalInput));
+
         const warnInput = this.#documentRef.createElement('input');
         warnInput.id = 'settings-daily-warn';
         warnInput.type = 'number';
@@ -3562,6 +3778,11 @@ export class InspectorDrawer {
           const publicOdds = Number.parseInt(draft.publicOdds, InspectorDrawer.#SettingsNumbers.DecimalRadix);
           const privateOdds = Number.parseInt(draft.privateOdds, InspectorDrawer.#SettingsNumbers.DecimalRadix);
           const scribeInterval = Number.parseInt(draft.scribeInterval, InspectorDrawer.#SettingsNumbers.DecimalRadix);
+          const trimmedBookPassInterval = draft.bookPassInterval.trim();
+          const bookPassInterval = Number.parseInt(
+            trimmedBookPassInterval,
+            InspectorDrawer.#SettingsNumbers.DecimalRadix,
+          );
           const trimmedMaxReplies = draft.maxRepliesPerCharacter.trim();
           const maxRepliesPerCharacter = Number.parseInt(trimmedMaxReplies, InspectorDrawer.#SettingsNumbers.DecimalRadix);
           const trimmedReplyReserve = draft.replyReserve.trim();
@@ -3585,6 +3806,16 @@ export class InspectorDrawer {
           }
           if (!InspectorDrawer.#IntegerPattern.test(draft.scribeInterval.trim()) || !Number.isSafeInteger(scribeInterval) || scribeInterval < InspectorDrawer.#SettingsNumbers.Zero) {
             this.#settingsData.error = InspectorDrawer.#SettingsText.ScribeIntervalError;
+            this.render();
+            return;
+          }
+          if (
+            !InspectorDrawer.#IntegerPattern.test(trimmedBookPassInterval) ||
+            !Number.isSafeInteger(bookPassInterval) ||
+            bookPassInterval < InspectorDrawer.#BookPassIntervalMin ||
+            bookPassInterval > InspectorDrawer.#BookPassIntervalMax
+          ) {
+            this.#settingsData.error = `${InspectorDrawer.#BookPassIntervalLabel} must be an integer from ${InspectorDrawer.#BookPassIntervalMin} to ${InspectorDrawer.#BookPassIntervalMax}.`;
             this.render();
             return;
           }
@@ -3651,6 +3882,7 @@ export class InspectorDrawer {
             publicOdds,
             privateOdds,
             scribeInterval,
+            bookPassInterval,
             maxRepliesPerCharacter,
             replyReserve,
             brainRoundTurns,
@@ -4002,6 +4234,9 @@ export class InspectorDrawer {
     this.#settingsData.draft.publicOdds = String(settings.publicOdds);
     this.#settingsData.draft.privateOdds = String(settings.privateOdds);
     this.#settingsData.draft.scribeInterval = String(settings.scribeInterval);
+    this.#settingsData.draft.bookPassInterval = String(
+      settings.bookPassInterval ?? InspectorDrawer.#DefaultBookPassInterval,
+    );
     this.#settingsData.draft.maxRepliesPerCharacter = String(settings.maxRepliesPerCharacter);
     this.#settingsData.draft.replyReserve = String(settings.replyReserve);
     this.#settingsData.draft.brainRoundTurns = String(settings.brainRoundTurns);

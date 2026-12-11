@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-11 (R2 Auto-Sync & No-Op Guard complete; Hosted Deployment held; 7 parked backlog items promoted to standalone tasks)
+Last updated: 2026-12-11 (RP #18 Pipeline, Muse, Go on..., Suggest a reply & Project 3 Book Pass complete; R2 Auto-Sync & No-Op Guard complete; Hosted Deployment held)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -35,6 +35,7 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | Story Drive Stage 4 (`RP #7`: NPC personality `manner`/`wants`/`limit` + Part H gate, persistent Ensemble `encounter_npcs`, schema v8 `activeWalkOns` migration, observable-only `CharacterBrain` `<active_encounters>`, standalone empty forced `Encounter` turns, scene-aware encounter stance, Ensemble `Encounters` tab & CRUD/generator parity) | `docs/superpowers/specs/2026-12-10-story-drive-stage-4-design.md`, `docs/superpowers/plans/2026-12-10-story-drive-stage-4.md` | Done (Tasks 1–3) | `f8fa6e8`, `65f5645`, `43db3ba` |
 | Story Drive Stage 5 (Living Campaign Hooks) & World Lorebook (`LoreCategory` + `4,000`-char multiline content + `2,000`-char Director/Narrator-only `secretNotes` in `glossary_entries`, structured `GlossaryMatcher` + categorized Director index, `HookStatus` 3-state `campaign_hooks` with `H1`/`H2` codes, consequences, `hooks_before_json` rollback, haystack handoff, generator cast/placeholder fixes, Wizard/Zeta importer wiring, `/hooks` & `/glossary?category=` API, **World Lore** + **Story Hooks** UI) | `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md`, `docs/superpowers/plans/2026-12-10-stage-5-hooks-world-lorebook.md` | Done (Tasks 1–3) | `00c00a1` |
 | R2 Auto-Sync & No-Op Guard (commit-safe `SqliteStore.setOnChange`, `SyncPushReason` / `SyncStatus` enums, no-op push guard, 24h prune throttle, `AutoSyncScheduler` 2m/10m debounce + retry backoff + 60s shutdown flush, `WorldsServer` / `Router` wiring, live top-bar sync badge & 10s tab-visible polling) | `docs/superpowers/specs/2026-12-10-r2-auto-sync-design.md`, `docs/superpowers/plans/2026-12-10-r2-auto-sync.md` | Done (Tasks 1–2) | `688f833` + Task 2 |
+| RP #18 Scribe / Pedant / Muse Pipeline, `Go on...` + `Include me`, `Suggest a reply`, Format-Miss Retries & Project 3 Book Pass (9 model/sampling slots `pedant`/`muse`/`bookPass`, schema v11 + `bookPassInterval`, shared budgeted `FormatRepair` across 6 structured stages, Solo+Ensemble `MuseService` + epistemically isolated `suggestPlayerReplies`, standalone `Go on...` + `Include me` turns, `BookPassService` + `ScribeOperationFilter` + `ScribeLogCore` `recordRead: false`, and full UI controls) | `docs/superpowers/specs/2026-12-11-rp18-pipeline-muse-bookpass-design.md`, `docs/superpowers/plans/2026-12-11-rp18-pipeline-muse-bookpass.md` | Done (Tasks 1–5) | `0230a03` + Task 5 |
 
 ---
 
@@ -54,17 +55,6 @@ Living index of completed foundations and upcoming major initiatives discussed f
 - **Status:** Queued by the operator 2026-12-05 (not brainstormed/specified yet).
 - **Encounter Regions:** Several regions per campaign, each with its own population/encounter mix (e.g. Havenport town mostly human vs. frontier town Xamashu equal split); open for brainstorm how the current region changes as the story moves.
 - **Large Encounter Groups (remove arbitrary cap of 12):** No fixed ceiling on group size (e.g. an army of 3,000); roller draws individual slots only for acting/speaking members and passes the rest as a count so the Narrator summarizes the crowd without crashing memory or overflowing context budget. Remove `MaxGroupSize = 12` across `EncounterConfig.mjs`, `CampaignGeneratorService.mjs`, `CampaignBuilderModal.mjs`, and `EncountersTab.mjs` (consolidating the duplicated validation into one shared helper).
-
----
-
-### Scribe / Pedant / Muse Pipeline, Latency & Model Defaults (`RP #18`, `RP #21`)
-
-- **Reference:** `src/openrouter/recommended-models.json`, `src/engine/TurnEngine.mjs`, `src/scribe/ScribeService.mjs`, `src/scribe/PedantService.mjs`, `src/scribe/MuseService.mjs`, `public/app.mjs`, `docs/RP-TUNING-LEDGER.md` (`#18`, `#21`), `docs/superpowers/specs/2026-12-09-playtest-hygiene-async-bookkeeping-design.md`
-- **Status:** Consolidated 2026-12-07; expanded 2026-12-09 after `f6827d13` playtest latency audit (supersedes `docs/PROMPTS-TO-CHECK.md` and old Major Task #2 parts 3–4; Pedant deterministic guards shipped in `d533cfb`–`f14cf10`; Major Task #2 part 1 *Editable Prompt Protocol Templates* closed as covered by per-campaign rules/styles + Wave 4). **`RP #21` async post-turn bookkeeping, `hermes-4-405b` removal (`google/gemini-3.8-flash` + `deepseek/deepseek-v4.1-flash-1017` defaults), and logic-stage `maxTokens` caps (`Director = 1500`, `Pedant = 1500`, `Scribe = 3000`, `BrainRound = 2500`) shipped 2026-12-10; dedicated Pedant slot, Muse audit, and periodic book pass remain queued.**
-- **Goal:**
-  - ~~Remove `nousresearch/hermes-4-405b` from `recommended-models.json` and tune model defaults~~ **(shipped 2026-12-10)**; ~~cap logic-stage `maxTokens`~~ **(shipped 2026-12-10)**; ~~ship server-managed async post-turn bookkeeping (`RP #21`)~~ **(shipped 2026-12-10)**.
-  - Evaluate a dedicated Pedant model slot / multi-model flow (uncensored extractor + strict Stage-2 contradiction verifier / refusal fallback).
-  - Audit `MuseService` prompts/parsers and add the Reply Tuning Project 3 periodic scene-scoped book pass + format-miss reformat retries.
 
 ---
 

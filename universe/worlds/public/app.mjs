@@ -186,6 +186,8 @@ export class WorldsApp {
   static #DeleteTurnModal = Object.freeze({
     StandaloneTitle: 'Delete last encounter turn?',
     StandaloneMessage: 'Remove the most recent encounter reply, and restore the scene state before that turn?',
+    StandaloneContinueTitle: 'Delete last continuation turn?',
+    StandaloneContinueMessage: 'Remove the most recent continuation reply, and restore the scene state before that turn?',
     PairTitle: 'Delete last turn pair?',
     PairMessage: 'Remove the most recent user message and reply, and restore the scene state before that turn?',
     ConfirmLabel: 'Delete Turn',
@@ -432,6 +434,8 @@ export class WorldsApp {
                 this.#chatView.setCampaignActive(false);
                 this.#composerBar.setCampaignActive(false);
                 this.#composerBar.clearPreview();
+                this.#composerBar.clearReplySuggestions();
+                this.#composerBar.resetContinueOptions();
                 this.#syncComposerSuggestions();
                 this.#inspectorDrawer.setCampaign(null);
                 this.#renderTopBar();
@@ -511,11 +515,13 @@ export class WorldsApp {
         }
       },
       onRegenerate: async () => {
-        if (this.#chatView.isLastTurnStandaloneEncounter()) {
+        if (this.#chatView.isLastTurnStandalone()) {
+          const isContinue = this.#chatView.isLastTurnStandaloneContinue();
           await this.#executeSseTurn({
             regenerating: true,
-            mode: WorldsApp.#TurnMode.Encounter,
-            oocNudge: this.#chatView.getLastStandaloneEncounterOocNudge(),
+            mode: isContinue ? WorldsApp.#TurnMode.Normal : WorldsApp.#TurnMode.Encounter,
+            continueScene: isContinue,
+            oocNudge: this.#chatView.getLastStandaloneOocNudge(),
           });
           return;
         }
@@ -548,14 +554,21 @@ export class WorldsApp {
         if (campaignId === null) {
           return;
         }
-        const isStandaloneEncounter = this.#chatView.isLastTurnStandaloneEncounter();
+        const isStandalone = this.#chatView.isLastTurnStandalone();
+        const isStandaloneContinue = this.#chatView.isLastTurnStandaloneContinue();
+        const modalTitle = !isStandalone
+          ? WorldsApp.#DeleteTurnModal.PairTitle
+          : isStandaloneContinue
+            ? WorldsApp.#DeleteTurnModal.StandaloneContinueTitle
+            : WorldsApp.#DeleteTurnModal.StandaloneTitle;
+        const modalMessage = !isStandalone
+          ? WorldsApp.#DeleteTurnModal.PairMessage
+          : isStandaloneContinue
+            ? WorldsApp.#DeleteTurnModal.StandaloneContinueMessage
+            : WorldsApp.#DeleteTurnModal.StandaloneMessage;
         this.#confirmModal.open({
-          title: isStandaloneEncounter
-            ? WorldsApp.#DeleteTurnModal.StandaloneTitle
-            : WorldsApp.#DeleteTurnModal.PairTitle,
-          message: isStandaloneEncounter
-            ? WorldsApp.#DeleteTurnModal.StandaloneMessage
-            : WorldsApp.#DeleteTurnModal.PairMessage,
+          title: modalTitle,
+          message: modalMessage,
           confirmLabel: WorldsApp.#DeleteTurnModal.ConfirmLabel,
           busyLabel: WorldsApp.#DeleteTurnModal.BusyLabel,
           /**
@@ -592,8 +605,15 @@ export class WorldsApp {
     this.#composerBar = new ComposerBar({
       container: composerContainer,
       documentRef: this.#documentRef,
-      onSend: async ({ text, mode, oocNudge }) => {
-        await this.#executeSseTurn({ text, mode, oocNudge, regenerating: false });
+      onSend: async ({ text, mode, oocNudge, continueScene = false, includePlayer = false }) => {
+        await this.#executeSseTurn({
+          text,
+          mode,
+          oocNudge,
+          continueScene,
+          includePlayer,
+          regenerating: false,
+        });
       },
       onStop: () => {
         if (this.#activeTurnController !== null && !this.#activeTurnController.signal.aborted) {
@@ -605,6 +625,19 @@ export class WorldsApp {
           return null;
         }
         return await this.#api.previewTurn(this.#activeCampaignId, text, { signal });
+      },
+      onSuggestReplies: async ({ signal }) => {
+        const campaignId = this.#activeCampaignId;
+        if (campaignId === null) {
+          return null;
+        }
+        const loadSeq = this.#campaignLoadSeq;
+        const result = await this.#api.museSuggestReplies(campaignId, { signal });
+        if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+          return null;
+        }
+        await this.#refreshHealth();
+        return result;
       },
     });
 
@@ -802,6 +835,23 @@ export class WorldsApp {
             this.#refreshHealth(),
           ]);
         },
+        onRunBookPass: async () => {
+          const campaignId = this.#activeCampaignId;
+          if (campaignId === null) {
+            return null;
+          }
+          const loadSeq = this.#campaignLoadSeq;
+          const summary = await this.#api.runBookPass(campaignId);
+          if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+            return null;
+          }
+          await Promise.all([
+            this.#refreshMemory(campaignId, { loadSeq }),
+            this.#refreshRulings(campaignId, { loadSeq }),
+            this.#refreshHealth(),
+          ]);
+          return summary;
+        },
         onTellPreview: async (instruction) => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
@@ -827,7 +877,11 @@ export class WorldsApp {
           if (campaignId === null) {
             return null;
           }
+          const loadSeq = this.#campaignLoadSeq;
           const result = await this.#api.museSuggest(campaignId, { excludeThreadIds });
+          if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+            return null;
+          }
           await this.#refreshHealth();
           return result.suggestion ?? null;
         },
@@ -1709,6 +1763,8 @@ export class WorldsApp {
     this.#chatView.setCampaignActive(activeCampaign !== null);
     this.#composerBar.setCampaignActive(activeCampaign !== null);
     this.#composerBar.clearPreview();
+    this.#composerBar.clearReplySuggestions();
+    this.#composerBar.resetContinueOptions();
     this.#composerBar.setAlert(null);
     this.#syncComposerSuggestions();
     this.#inspectorDrawer.setCampaign(activeCampaign, { resetDraft: true, skipEncounterLoad: true });
@@ -2932,10 +2988,17 @@ export class WorldsApp {
   }
 
   /**
-   * @param {{text?: string, mode?: 'normal' | 'narrator' | 'encounter', oocNudge?: string | null, regenerating?: boolean}} options
+   * @param {{text?: string, mode?: 'normal' | 'narrator' | 'encounter', oocNudge?: string | null, continueScene?: boolean, includePlayer?: boolean, regenerating?: boolean}} options
    * @returns {Promise<void>}
    */
-  async #executeSseTurn({ text = WorldsApp.#EmptyText, mode = WorldsApp.#TurnMode.Normal, oocNudge = null, regenerating = false }) {
+  async #executeSseTurn({
+    text = WorldsApp.#EmptyText,
+    mode = WorldsApp.#TurnMode.Normal,
+    oocNudge = null,
+    continueScene = false,
+    includePlayer = false,
+    regenerating = false,
+  }) {
     const campaign = this.#getActiveCampaign();
     if (campaign === null || this.#activeTurnController !== null) {
       return;
@@ -2947,6 +3010,7 @@ export class WorldsApp {
     this.#stopBookkeepingPoll();
     const controller = new AbortController();
     this.#activeTurnController = controller;
+    this.#composerBar.clearReplySuggestions();
     this.#composerBar.setStreaming(true);
     this.#composerBar.setAlert(null);
     this.#composerBar.setPhase(
@@ -2957,10 +3021,11 @@ export class WorldsApp {
     const playerCharacter = campaign.playerCharacterId
       ? this.#activeCharacters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null
       : null;
-    const previewBeats = regenerating ? null : this.#composerBar.getPreviewForText(text);
+    const previewBeats = regenerating || continueScene ? null : this.#composerBar.getPreviewForText(text);
 
     this.#chatView.startStreaming({
       regenerating,
+      continueScene,
       userText: text,
       userSpeakerType: playerCharacter === null ? WorldsApp.#SpeakerType.Narrator : WorldsApp.#SpeakerType.Player,
       userCharacterId: playerCharacter === null ? null : playerCharacter.id,
@@ -3016,7 +3081,11 @@ export class WorldsApp {
               });
             }
             if (!regenerating) {
-              this.#composerBar.clearDraft();
+              if (continueScene) {
+                this.#composerBar.clearOocNudge();
+              } else {
+                this.#composerBar.clearDraft();
+              }
             }
             break;
           }
@@ -3066,7 +3135,7 @@ export class WorldsApp {
           signal: controller.signal,
         });
       } else {
-        await this.#api.runTurn(campaignId, { text, mode, oocNudge }, {
+        await this.#api.runTurn(campaignId, { text, mode, oocNudge, continueScene, includePlayer }, {
           onEvent,
           signal: controller.signal,
         });

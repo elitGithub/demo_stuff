@@ -18,12 +18,20 @@ export class ComposerBar {
     OrderedList: 'ol',
     ListItem: 'li',
     Span: 'span',
+    Paragraph: 'p',
   });
 
   static #Id = Object.freeze({
     Suggestions: 'composer-suggestions',
     OocInput: 'composer-ooc-input',
     PreviewToggle: 'composer-preview-toggle',
+    ContinueButton: 'composer-continue-btn',
+    IncludeMe: 'composer-include-me',
+    SuggestRepliesButton: 'composer-suggest-replies-btn',
+    ReplyOptions: 'composer-reply-options',
+    ReplyOptionsRefresh: 'composer-reply-options-refresh',
+    ReplyOptionsDismiss: 'composer-reply-options-dismiss',
+    ReplyOptionUsePrefix: 'composer-reply-option-use-',
     TextInput: 'composer-text-input',
     Preview: 'composer-preview',
   });
@@ -34,8 +42,21 @@ export class ComposerBar {
     MetaRow: 'composer-meta-row',
     BtnGhostCompact: 'btn btn-ghost btn-compact',
     BtnSecondary: 'btn btn-secondary',
+    BtnSecondaryCompact: 'btn btn-secondary btn-compact',
+    BtnSecondaryCompactLoading: 'btn btn-secondary btn-compact is-loading',
     BtnPrimary: 'btn btn-primary',
+    BtnPrimaryCompact: 'btn btn-primary btn-compact',
     BtnDanger: 'btn is-danger',
+    IncludeMeToggle: 'composer-include-me-toggle',
+    ReplyOptionsTray: 'composer-reply-options',
+    ReplyOptionsHeader: 'composer-reply-options-header',
+    ReplyOptionsTitle: 'composer-reply-options-title',
+    ReplyOptionsActions: 'composer-reply-options-actions',
+    ReplyOptionsList: 'composer-reply-options-list',
+    ReplyOptionCard: 'composer-reply-option-card',
+    ReplyOptionLabel: 'composer-reply-option-label',
+    ReplyOptionText: 'composer-reply-option-text',
+    ReplyOptionFooter: 'composer-reply-option-footer',
     FieldGroup: 'field-group',
     SrOnly: 'sr-only',
     FieldControl: 'field-control',
@@ -60,6 +81,15 @@ export class ComposerBar {
   static #Label = Object.freeze({
     OocToggle: 'OOC Nudge',
     Preview: 'Preview',
+    ContinueScene: 'Go on...',
+    IncludeMe: 'Include me',
+    SuggestReplies: 'Suggest a reply',
+    SuggestRepliesBusy: 'Drafting...',
+    ReplyOptionsHeading: 'Suggested replies',
+    ReplyOptionFallbackPrefix: 'Option ',
+    Use: 'Use',
+    Refresh: 'Refresh',
+    Dismiss: 'Dismiss',
     Message: 'Message',
     Encounter: 'Encounter',
     Send: 'Send',
@@ -91,8 +121,10 @@ export class ComposerBar {
     ContainerRequired: 'container element is required.',
     CallbacksRequired: 'onSend and onStop callbacks are required.',
     PreviewCallbackType: 'onPreview must be null or a function.',
+    SuggestRepliesCallbackType: 'onSuggestReplies must be null or a function.',
     EmptyMessage: 'Write a message before sending, or click Encounter.',
     EmptyPreview: 'Write a message before previewing.',
+    EmptyReplySuggestions: 'Muse could not draft reply options.',
     AbortName: 'AbortError',
   });
 
@@ -125,6 +157,7 @@ export class ComposerBar {
   static #ControlType = Object.freeze({
     Button: 'button',
     Text: 'text',
+    Checkbox: 'checkbox',
   });
 
   static #Mode = Object.freeze({
@@ -141,6 +174,7 @@ export class ComposerBar {
 
   static #Numbers = Object.freeze({
     TextareaRows: 3,
+    MaxReplyOptions: 3,
     NotFound: -1,
     Zero: 0,
     One: 1,
@@ -151,6 +185,7 @@ export class ComposerBar {
   #onSend;
   #onStop;
   #onPreview;
+  #onSuggestReplies;
   #campaignActive = false;
   #streaming = false;
   #oocExpanded = false;
@@ -159,13 +194,21 @@ export class ComposerBar {
   #previewAbortController = null;
   #previewSeq = ComposerBar.#Numbers.Zero;
   #cachedPreview = null;
+  #replyOptionsAbortController = null;
+  #replyOptionsSeq = ComposerBar.#Numbers.Zero;
+  #replyOptionsLoading = false;
+  #replyOptions = [];
 
   #phaseBanner;
   #alertBox;
   #oocToggleButton;
   #previewButton;
+  #continueButton;
+  #includeMeInput;
+  #suggestRepliesButton;
   #oocWrapper;
   #oocInput;
+  #replyOptionsEl;
   #suggestionsEl;
   #textarea;
   #encounterButton;
@@ -173,7 +216,7 @@ export class ComposerBar {
   #previewEl;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal}) => Promise<{mode?: string, beats: Array<object>} | null>) | null}} options
+   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, onSuggestReplies?: ((options: {signal: AbortSignal}) => Promise<{options?: Array<{label: string, text: string}>} | null>) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -186,6 +229,7 @@ export class ComposerBar {
       onSend,
       onStop,
       onPreview = null,
+      onSuggestReplies = null,
     } = options;
     if (container === null || typeof container !== 'object') {
       throw new TypeError(ComposerBar.#Error.ContainerRequired);
@@ -196,11 +240,15 @@ export class ComposerBar {
     if (onPreview !== null && typeof onPreview !== 'function') {
       throw new TypeError(ComposerBar.#Error.PreviewCallbackType);
     }
+    if (onSuggestReplies !== null && typeof onSuggestReplies !== 'function') {
+      throw new TypeError(ComposerBar.#Error.SuggestRepliesCallbackType);
+    }
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSend = onSend;
     this.#onStop = onStop;
     this.#onPreview = onPreview;
+    this.#onSuggestReplies = onSuggestReplies;
     this.mount();
   }
 
@@ -358,7 +406,60 @@ export class ComposerBar {
       }
     });
 
-    metaRow.append(this.#oocToggleButton, this.#previewButton);
+    this.#continueButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    this.#continueButton.id = ComposerBar.#Id.ContinueButton;
+    this.#continueButton.type = ComposerBar.#ControlType.Button;
+    this.#continueButton.className = ComposerBar.#Class.BtnSecondaryCompact;
+    this.#continueButton.textContent = ComposerBar.#Label.ContinueScene;
+    this.#continueButton.addEventListener(ComposerBar.#Event.Click, () => {
+      if (!this.#campaignActive || this.#streaming) {
+        return;
+      }
+      this.#cancelPendingPreview();
+      this.#hidePreview();
+      this.clearReplySuggestions();
+      this.setAlert(null);
+      const trimmedOoc = this.#oocInput.value.trim();
+      void this.#onSend({
+        text: ComposerBar.#Label.Empty,
+        mode: ComposerBar.#Mode.Normal,
+        continueScene: true,
+        includePlayer: this.#includeMeInput.checked === true,
+        oocNudge: trimmedOoc.length > ComposerBar.#Numbers.Zero ? trimmedOoc : null,
+      });
+    });
+
+    const includeMeLabel = this.#documentRef.createElement(ComposerBar.#Tag.Label);
+    includeMeLabel.className = ComposerBar.#Class.IncludeMeToggle;
+    includeMeLabel.setAttribute(ComposerBar.#Attr.For, ComposerBar.#Id.IncludeMe);
+
+    this.#includeMeInput = this.#documentRef.createElement(ComposerBar.#Tag.Input);
+    this.#includeMeInput.id = ComposerBar.#Id.IncludeMe;
+    this.#includeMeInput.type = ComposerBar.#ControlType.Checkbox;
+    this.#includeMeInput.checked = false;
+
+    const includeMeText = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+    includeMeText.textContent = ComposerBar.#Label.IncludeMe;
+    includeMeLabel.append(this.#includeMeInput, includeMeText);
+
+    this.#suggestRepliesButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    this.#suggestRepliesButton.id = ComposerBar.#Id.SuggestRepliesButton;
+    this.#suggestRepliesButton.type = ComposerBar.#ControlType.Button;
+    this.#suggestRepliesButton.className = ComposerBar.#Class.BtnSecondaryCompact;
+    this.#suggestRepliesButton.textContent = ComposerBar.#Label.SuggestReplies;
+    this.#suggestRepliesButton.setAttribute(ComposerBar.#Attr.AriaControls, ComposerBar.#Id.ReplyOptions);
+    this.#suggestRepliesButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.False);
+    this.#suggestRepliesButton.addEventListener(ComposerBar.#Event.Click, () => {
+      void this.#requestReplySuggestions();
+    });
+
+    metaRow.append(
+      this.#oocToggleButton,
+      this.#previewButton,
+      this.#continueButton,
+      includeMeLabel,
+      this.#suggestRepliesButton,
+    );
 
     this.#oocWrapper = this.#documentRef.createElement(ComposerBar.#Tag.Div);
     this.#oocWrapper.className = `${ComposerBar.#Class.FieldGroup} ${ComposerBar.#Class.IsHidden}`;
@@ -375,6 +476,12 @@ export class ComposerBar {
     this.#oocInput.placeholder = ComposerBar.#Placeholder.Ooc;
 
     this.#oocWrapper.append(oocLabel, this.#oocInput);
+
+    this.#replyOptionsEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    this.#replyOptionsEl.id = ComposerBar.#Id.ReplyOptions;
+    this.#replyOptionsEl.className = `${ComposerBar.#Class.ReplyOptionsTray} ${ComposerBar.#Class.IsHidden}`;
+    this.#replyOptionsEl.setAttribute(ComposerBar.#Attr.Role, ComposerBar.#Attr.Group);
+    this.#replyOptionsEl.setAttribute(ComposerBar.#Attr.AriaLabel, ComposerBar.#Label.ReplyOptionsHeading);
 
     this.#suggestionsEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
     this.#suggestionsEl.id = ComposerBar.#Id.Suggestions;
@@ -454,6 +561,7 @@ export class ComposerBar {
       this.#alertBox,
       metaRow,
       this.#oocWrapper,
+      this.#replyOptionsEl,
       this.#suggestionsEl,
       controlsRow,
       this.#previewEl,
@@ -470,6 +578,8 @@ export class ComposerBar {
     this.#campaignActive = Boolean(active);
     if (!this.#campaignActive) {
       this.clearPreview();
+      this.clearReplySuggestions();
+      this.resetContinueOptions();
     }
     this.#updateControls();
   }
@@ -485,6 +595,7 @@ export class ComposerBar {
       if (this.#previewEl !== undefined && this.#previewEl.classList.contains(ComposerBar.#Class.IsLoading)) {
         this.#hidePreview();
       }
+      this.clearReplySuggestions();
     }
     this.#updateControls();
   }
@@ -604,12 +715,42 @@ export class ComposerBar {
   /**
    * @returns {void}
    */
+  clearReplySuggestions() {
+    this.#cancelPendingReplySuggestions();
+    this.#replyOptionsLoading = false;
+    this.#replyOptions = [];
+    this.#renderReplyOptions();
+    this.#updateControls();
+  }
+
+  /**
+   * @returns {void}
+   */
+  resetContinueOptions() {
+    if (this.#includeMeInput !== undefined) {
+      this.#includeMeInput.checked = false;
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  clearOocNudge() {
+    if (this.#oocInput !== undefined) {
+      this.#oocInput.value = ComposerBar.#Label.Empty;
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
   clearDraft() {
     this.#textarea.value = ComposerBar.#Label.Empty;
     this.#textarea.selectionStart = ComposerBar.#Numbers.Zero;
     this.#textarea.selectionEnd = ComposerBar.#Numbers.Zero;
     this.#oocInput.value = ComposerBar.#Label.Empty;
     this.clearPreview();
+    this.clearReplySuggestions();
     this.#syncSuggestions();
   }
 
@@ -736,12 +877,214 @@ export class ComposerBar {
   /**
    * @returns {void}
    */
+  #cancelPendingReplySuggestions() {
+    if (this.#replyOptionsAbortController !== null) {
+      this.#replyOptionsAbortController.abort();
+      this.#replyOptionsAbortController = null;
+    }
+    this.#replyOptionsSeq += ComposerBar.#Numbers.One;
+  }
+
+  /**
+   * @returns {Promise<void>}
+   */
+  async #requestReplySuggestions() {
+    if (!this.#campaignActive || this.#streaming || this.#replyOptionsLoading || this.#onSuggestReplies === null) {
+      return;
+    }
+    this.setAlert(null);
+    this.#cancelPendingReplySuggestions();
+    const requestSeq = this.#replyOptionsSeq;
+    const controller = new AbortController();
+    this.#replyOptionsAbortController = controller;
+    this.#replyOptionsLoading = true;
+    this.#updateControls();
+    this.#renderReplyOptions();
+
+    try {
+      const result = await this.#onSuggestReplies({ signal: controller.signal });
+      if (
+        requestSeq !== this.#replyOptionsSeq ||
+        controller.signal.aborted ||
+        !this.#campaignActive ||
+        this.#streaming
+      ) {
+        return;
+      }
+      const rawOptions = Array.isArray(result?.options) ? result.options : [];
+      const normalized = [];
+      for (const rawOption of rawOptions) {
+        if (rawOption === null || typeof rawOption !== 'object') {
+          continue;
+        }
+        const trimmedText = typeof rawOption.text === 'string'
+          ? rawOption.text.trim()
+          : ComposerBar.#Label.Empty;
+        if (trimmedText.length === ComposerBar.#Numbers.Zero) {
+          continue;
+        }
+        const trimmedLabel = typeof rawOption.label === 'string'
+          ? rawOption.label.trim()
+          : ComposerBar.#Label.Empty;
+        normalized.push({
+          label: trimmedLabel.length > ComposerBar.#Numbers.Zero
+            ? trimmedLabel
+            : `${ComposerBar.#Label.ReplyOptionFallbackPrefix}${normalized.length + ComposerBar.#Numbers.One}`,
+          text: trimmedText,
+        });
+        if (normalized.length >= ComposerBar.#Numbers.MaxReplyOptions) {
+          break;
+        }
+      }
+      this.#replyOptions = normalized;
+      if (normalized.length === ComposerBar.#Numbers.Zero) {
+        this.setAlert(ComposerBar.#Error.EmptyReplySuggestions, { level: ComposerBar.#AlertLevel.Warning });
+      }
+    } catch (suggestError) {
+      if (
+        requestSeq !== this.#replyOptionsSeq ||
+        controller.signal.aborted ||
+        !this.#campaignActive ||
+        this.#streaming ||
+        suggestError?.name === ComposerBar.#Error.AbortName
+      ) {
+        return;
+      }
+      this.setAlert(ErrorText.of(suggestError), { level: ComposerBar.#AlertLevel.Error });
+    } finally {
+      if (this.#replyOptionsAbortController === controller) {
+        this.#replyOptionsAbortController = null;
+      }
+      if (requestSeq === this.#replyOptionsSeq) {
+        this.#replyOptionsLoading = false;
+        this.#updateControls();
+        this.#renderReplyOptions();
+      }
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #renderReplyOptions() {
+    if (this.#documentRef === null || this.#replyOptionsEl === undefined) {
+      return;
+    }
+    if (this.#replyOptions.length === ComposerBar.#Numbers.Zero) {
+      this.#replyOptionsEl.replaceChildren();
+      this.#replyOptionsEl.className = `${ComposerBar.#Class.ReplyOptionsTray} ${ComposerBar.#Class.IsHidden}`;
+      if (this.#suggestRepliesButton !== undefined) {
+        this.#suggestRepliesButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.False);
+      }
+      return;
+    }
+
+    const inputDisabled = !this.#campaignActive || this.#streaming;
+    const headerEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    headerEl.className = ComposerBar.#Class.ReplyOptionsHeader;
+
+    const titleEl = this.#documentRef.createElement(ComposerBar.#Tag.Span);
+    titleEl.className = ComposerBar.#Class.ReplyOptionsTitle;
+    titleEl.textContent = ComposerBar.#Label.ReplyOptionsHeading;
+
+    const actionsEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    actionsEl.className = ComposerBar.#Class.ReplyOptionsActions;
+
+    const refreshBtn = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    refreshBtn.id = ComposerBar.#Id.ReplyOptionsRefresh;
+    refreshBtn.type = ComposerBar.#ControlType.Button;
+    refreshBtn.className = this.#replyOptionsLoading
+      ? ComposerBar.#Class.BtnSecondaryCompactLoading
+      : ComposerBar.#Class.BtnGhostCompact;
+    refreshBtn.textContent = this.#replyOptionsLoading
+      ? ComposerBar.#Label.SuggestRepliesBusy
+      : ComposerBar.#Label.Refresh;
+    refreshBtn.disabled = inputDisabled || this.#replyOptionsLoading || this.#onSuggestReplies === null;
+    refreshBtn.addEventListener(ComposerBar.#Event.Click, () => {
+      void this.#requestReplySuggestions();
+    });
+
+    const dismissBtn = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    dismissBtn.id = ComposerBar.#Id.ReplyOptionsDismiss;
+    dismissBtn.type = ComposerBar.#ControlType.Button;
+    dismissBtn.className = ComposerBar.#Class.BtnGhostCompact;
+    dismissBtn.textContent = ComposerBar.#Label.Dismiss;
+    dismissBtn.addEventListener(ComposerBar.#Event.Click, () => {
+      this.clearReplySuggestions();
+      if (this.#suggestRepliesButton !== undefined && typeof this.#suggestRepliesButton.focus === 'function') {
+        this.#suggestRepliesButton.focus();
+      }
+    });
+
+    actionsEl.append(refreshBtn, dismissBtn);
+    headerEl.append(titleEl, actionsEl);
+
+    const listEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    listEl.className = ComposerBar.#Class.ReplyOptionsList;
+
+    for (let optionIndex = ComposerBar.#Numbers.Zero; optionIndex < this.#replyOptions.length; optionIndex += ComposerBar.#Numbers.One) {
+      const option = this.#replyOptions[optionIndex];
+      const cardEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+      cardEl.className = ComposerBar.#Class.ReplyOptionCard;
+
+      const labelEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+      labelEl.className = ComposerBar.#Class.ReplyOptionLabel;
+      labelEl.textContent = option.label;
+
+      const textEl = this.#documentRef.createElement(ComposerBar.#Tag.Paragraph);
+      textEl.className = ComposerBar.#Class.ReplyOptionText;
+      textEl.textContent = option.text;
+
+      const footerEl = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+      footerEl.className = ComposerBar.#Class.ReplyOptionFooter;
+
+      const useBtn = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+      useBtn.id = `${ComposerBar.#Id.ReplyOptionUsePrefix}${optionIndex}`;
+      useBtn.type = ComposerBar.#ControlType.Button;
+      useBtn.className = ComposerBar.#Class.BtnPrimaryCompact;
+      useBtn.textContent = ComposerBar.#Label.Use;
+      useBtn.disabled = inputDisabled;
+      useBtn.addEventListener(ComposerBar.#Event.Click, () => {
+        if (!this.#campaignActive || this.#streaming) {
+          return;
+        }
+        this.clearReplySuggestions();
+        this.setDraftText(option.text);
+      });
+
+      footerEl.append(useBtn);
+      cardEl.append(labelEl, textEl, footerEl);
+      listEl.append(cardEl);
+    }
+
+    this.#replyOptionsEl.replaceChildren(headerEl, listEl);
+    this.#replyOptionsEl.className = ComposerBar.#Class.ReplyOptionsTray;
+    if (this.#suggestRepliesButton !== undefined) {
+      this.#suggestRepliesButton.setAttribute(ComposerBar.#Attr.AriaExpanded, ComposerBar.#Attr.True);
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
   #updateControls() {
+    if (this.#documentRef === null || this.#textarea === undefined) {
+      return;
+    }
     const inputDisabled = !this.#campaignActive || this.#streaming;
     this.#textarea.disabled = inputDisabled;
     this.#oocInput.disabled = inputDisabled;
     this.#oocToggleButton.disabled = !this.#campaignActive;
     this.#previewButton.disabled = inputDisabled || this.#onPreview === null;
+    this.#continueButton.disabled = inputDisabled;
+    this.#includeMeInput.disabled = inputDisabled;
+    this.#suggestRepliesButton.disabled = inputDisabled || this.#onSuggestReplies === null || this.#replyOptionsLoading;
+    this.#suggestRepliesButton.className = this.#replyOptionsLoading
+      ? ComposerBar.#Class.BtnSecondaryCompactLoading
+      : ComposerBar.#Class.BtnSecondaryCompact;
+    this.#suggestRepliesButton.textContent = this.#replyOptionsLoading
+      ? ComposerBar.#Label.SuggestRepliesBusy
+      : ComposerBar.#Label.SuggestReplies;
     this.#encounterButton.disabled = inputDisabled;
 
     this.#syncSuggestions();
@@ -772,6 +1115,7 @@ export class ComposerBar {
     if (this.getPreviewForText(rawText) === null) {
       this.#hidePreview();
     }
+    this.clearReplySuggestions();
 
     this.setAlert(null);
     const trimmedOoc = this.#oocInput.value.trim();

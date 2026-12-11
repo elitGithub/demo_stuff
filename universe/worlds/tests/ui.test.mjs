@@ -108,7 +108,10 @@ const UiConstants = Object.freeze({
       'Narrator model',
       'Main character model',
       'Recurring character model',
-      'Scribe / Pedant / Muse model',
+      'Scribe model',
+      'Pedant model',
+      'Muse model',
+      'Book pass model',
       'Brain round model',
     ]),
     TurnsLabel: 'Turns a brain round reads in full',
@@ -982,6 +985,9 @@ function buildCatalog(count, { fetchedAt = '2026-11-25T12:00:00.000Z', stale = f
       main: 'vendor/model-000',
       recurring: 'vendor/model-000',
       scribe: 'vendor/model-000',
+      pedant: 'vendor/model-000',
+      muse: 'vendor/model-000',
+      bookPass: 'vendor/model-000',
       brainRound: 'vendor/model-000',
     },
     openrouter,
@@ -1002,6 +1008,9 @@ function buildBrowserSettings() {
       main: 'vendor/model-003',
       recurring: 'vendor/model-004',
       scribe: 'vendor/model-005',
+      pedant: 'vendor/model-005',
+      muse: 'vendor/model-002',
+      bookPass: 'vendor/model-002',
       brainRound: 'vendor/model-006',
     },
     sampling: {
@@ -1040,6 +1049,27 @@ function buildBrowserSettings() {
         presencePenalty: null,
         reasoning: 'minimal',
       },
+      pedant: {
+        temperature: 0.2,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: 'minimal',
+      },
+      muse: {
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: 'minimal',
+      },
+      bookPass: {
+        temperature: 0.2,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: 'low',
+      },
       brainRound: {
         temperature: 0.3,
         minP: null,
@@ -1052,6 +1082,7 @@ function buildBrowserSettings() {
     publicOdds: 8,
     privateOdds: 30,
     scribeInterval: 1,
+    bookPassInterval: 1,
     pedantEnabled: true,
     dailyWarnUsd: null,
     maxRepliesPerCharacter: 1,
@@ -1534,6 +1565,9 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.beat-thoughts-toggle',
       '.beat-thoughts',
       '.composer-bar',
+      '.composer-include-me-toggle',
+      '.composer-reply-options',
+      '.composer-reply-option-card',
       '.composer-suggestions',
       '.composer-suggestion-chip',
       '.composer-preview',
@@ -30375,5 +30409,1007 @@ describe(AutoSyncUiSuite.DescribeTitle, () => {
     );
     assert.equal(banner.textContent, suite.SecondErrorMessage);
     assert.equal(banner.className, suite.BannerDangerClass);
+  });
+});
+
+const Rp18UiSuite = Object.freeze({
+  StatusOk: 200,
+  StatusError: 500,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  SceneTwo: 2,
+  BookPassMin: 0,
+  BookPassMax: 50,
+  RouteSep: ' ',
+  Empty: '',
+  Csrf: 'rp18-ui-csrf',
+  BaseUrl: 'http://worlds.example',
+  MemorySectionSubjects: 'subjects',
+  BodyKeys: Object.freeze({
+    ContinueScene: 'continueScene',
+    IncludePlayer: 'includePlayer',
+  }),
+  SseEvents: Object.freeze({
+    Committed: 'committed',
+    Done: 'done',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    Form: 'form',
+    Label: 'label',
+    Button: 'button',
+    PillBtn: '.pill-btn',
+    InlineAlert: '.inline-alert',
+    ComposerBar: '#composer-bar',
+    BookPassIntervalInput: '#settings-book-pass-interval',
+    ContinueBtn: '#composer-continue-btn',
+    IncludeMe: '#composer-include-me',
+    SuggestRepliesBtn: '#composer-suggest-replies-btn',
+    ReplyOptions: '#composer-reply-options',
+    ReplyOptionCard: '.composer-reply-option-card',
+    ReplyOptionUseFirst: '#composer-reply-option-use-0',
+    ReplyOptionsRefresh: '#composer-reply-options-refresh',
+    ReplyOptionsDismiss: '#composer-reply-options-dismiss',
+    TextInput: '#composer-text-input',
+    OocInput: '#composer-ooc-input',
+    ChatView: '#chat-view',
+    TurnCard: '.turn-card',
+    TurnRoleUser: '.turn-role-user',
+    TurnRoleAssistant: '.turn-role-assistant',
+    TurnOocPill: '.turn-ooc-pill',
+    MemoryBookPassBtn: '#memory-book-pass-btn',
+    MemoryTabBtn: '#drawer-tab-memory',
+    GlossaryTabBtn: '#drawer-tab-glossary',
+    GlossaryMuseSection: '#glossary-muse-section',
+    GlossaryMuseSuggestBtn: '#glossary-muse-suggest-btn',
+    GlossaryMuseAnotherBtn: '#glossary-muse-another-btn',
+    GlossaryMuseUseBtn: '#glossary-muse-use-btn',
+    ModalRoot: '#modal-root',
+    ModelPrefix: '#settings-model-',
+    TempPrefix: '#settings-temp-',
+    MinPPrefix: '#settings-minp-',
+    FreqPrefix: '#settings-freqpen-',
+    PresPrefix: '#settings-prespen-',
+    ReasoningPrefix: '#settings-reasoning-',
+  }),
+  SlotKeys: Object.freeze([
+    'director',
+    'composer',
+    'main',
+    'recurring',
+    'scribe',
+    'pedant',
+    'muse',
+    'bookPass',
+    'brainRound',
+  ]),
+  SlotSamplingChecks: Object.freeze([
+    Object.freeze({ key: 'pedant', temp: '0.2', minP: '', freq: '', pres: '', reasoning: 'minimal' }),
+    Object.freeze({ key: 'muse', temp: '0.7', minP: '0.06', freq: '0.15', pres: '0.15', reasoning: 'minimal' }),
+    Object.freeze({ key: 'bookPass', temp: '0.2', minP: '', freq: '', pres: '', reasoning: 'low' }),
+  ]),
+  BadBookPassIntervals: Object.freeze(['-1', '51', '1.5', '']),
+  GoodBookPassIntervals: Object.freeze(['0', '50']),
+  BookPassIntervalError: 'Book pass interval (scenes) must be an integer from 0 to 50.',
+  SettingsTab: 'settings',
+  ClassHidden: 'is-hidden',
+  DraftText: 'Unsent player draft text that must survive Go on.',
+  OocText: 'Keep the tavern lantern flickering.',
+  FailedOocText: 'Preserve this OOC note when Go on fails.',
+  ContinueBeatText: 'The barkeep sets a tin mug down beside the lamp.',
+  ContinueRegenBeatText: 'The barkeep wipes the counter and listens to the rain.',
+  ContinueTurnId: 'turn-cont-1',
+  ContinueBeatId: 'beat-cont-1',
+  RegenSuffix: '-regen',
+  NarratorName: 'Narrator',
+  SoloCampaignId: 'camp-solo-1',
+  SoloCampaignTitle: 'Solo Harbor',
+  SoloCampaignTwoId: 'camp-solo-2',
+  SoloCampaignTwoTitle: 'Solo Keep',
+  CampaignOneId: 'camp-1',
+  CampaignTwoId: 'camp-2',
+  Routes: Object.freeze({
+    PostTurnsCamp1: 'POST /api/campaigns/camp-1/turns',
+    PostRegenerateCamp1: 'POST /api/campaigns/camp-1/turns/regenerate',
+    DeleteLastTurnCamp1: 'DELETE /api/campaigns/camp-1/turns/last',
+    PostRepliesCamp1: 'POST /api/campaigns/camp-1/muse/replies',
+    PostBookPassCamp1: 'POST /api/campaigns/camp-1/memory/book-pass',
+    GetMemoryCamp1: 'GET /api/campaigns/camp-1/memory',
+    PostMuseCamp1: 'POST /api/campaigns/camp-1/memory/muse',
+    GetGlossaryCamp1: 'GET /api/campaigns/camp-1/glossary',
+    GetCampaigns: 'GET /api/campaigns',
+    GetTurnsSolo1: 'GET /api/campaigns/camp-solo-1/turns',
+    GetTurnsSolo2: 'GET /api/campaigns/camp-solo-2/turns',
+    GetCharsSolo1: 'GET /api/campaigns/camp-solo-1/characters',
+    GetCharsSolo2: 'GET /api/campaigns/camp-solo-2/characters',
+    GetEncSolo1: 'GET /api/campaigns/camp-solo-1/encounter-npcs',
+    GetEncSolo2: 'GET /api/campaigns/camp-solo-2/encounter-npcs',
+    GetHooksSolo1: 'GET /api/campaigns/camp-solo-1/hooks',
+    GetHooksSolo2: 'GET /api/campaigns/camp-solo-2/hooks',
+    GetGlossarySolo1: 'GET /api/campaigns/camp-solo-1/glossary',
+    GetGlossarySolo2: 'GET /api/campaigns/camp-solo-2/glossary',
+    PostMuseSolo1: 'POST /api/campaigns/camp-solo-1/memory/muse',
+    PostMuseSolo2: 'POST /api/campaigns/camp-solo-2/memory/muse',
+  }),
+  Labels: Object.freeze({
+    Drafting: 'Drafting...',
+    SuggestReply: 'Suggest a reply',
+    Auditing: 'Auditing...',
+    RunBookPass: 'Run book pass',
+    Search: 'Search',
+    Send: 'Send',
+    Regenerate: 'Regenerate',
+    Delete: 'Delete',
+    DeleteTurnConfirm: 'Delete Turn',
+    DeleteContinueTitle: 'Delete last continuation turn?',
+    SuggestDevelopment: 'Suggest development',
+    Thinking: 'Thinking...',
+    Another: 'Another',
+    MuseEmptyInitial: 'No open hooks or threads available for Muse.',
+    MuseEmptyExhausted: 'No more open hooks or threads available.',
+    MuseEmptyReplies: 'Muse could not draft reply options.',
+    HookLabelPrefix: 'Hook: ',
+    ThreadLabelPrefix: 'Thread: ',
+  }),
+  Errors: Object.freeze({
+    GoOnFailed: 'Upstream continue failure.',
+    RepliesFailed: 'Muse reply model unreachable.',
+    BookPassFailed: 'Book pass model unreachable.',
+  }),
+  ReplyOptionsSetOne: Object.freeze([
+    Object.freeze({ label: 'Direct question', text: '"Who sent the ledger to the docks?"' }),
+    Object.freeze({ label: 'Quietly observe', text: '*I scan the alley doorway before answering.*' }),
+    Object.freeze({ label: 'Press forward', text: '*I step inside and lay the key on the counter.*' }),
+  ]),
+  ReplyOptionsSetTwo: Object.freeze([
+    Object.freeze({ label: 'Dry humor', text: '"You always greet guests with a drawn latch?"' }),
+  ]),
+  BookPassSummaries: Object.freeze({
+    Updated: Object.freeze({
+      ran: true,
+      sceneNumber: 2,
+      operationsAdded: 3,
+      threadsClosed: 1,
+      threadsOpened: 0,
+      factsEnded: 1,
+      skippedReason: null,
+    }),
+    UpdatedText: 'Book pass (Scene 2): 3 updated, 1 thread closed, 1 fact ended.',
+    Clean: Object.freeze({
+      ran: true,
+      sceneNumber: 2,
+      operationsAdded: 0,
+      threadsClosed: 0,
+      threadsOpened: 0,
+      factsEnded: 0,
+      skippedReason: null,
+    }),
+    CleanText: 'Book pass (Scene 2): Book already clean.',
+    SkippedNoTurns: Object.freeze({
+      ran: false,
+      sceneNumber: null,
+      operationsAdded: 0,
+      threadsClosed: 0,
+      threadsOpened: 0,
+      factsEnded: 0,
+      skippedReason: 'no_scene_turns',
+    }),
+    SkippedNoTurnsText: 'Book pass skipped: no completed scene turns to audit yet.',
+  }),
+  EnsembleSuggestions: Object.freeze({
+    Hook: Object.freeze({
+      threadId: 'hook:hook-e1',
+      threadTitle: 'H1: Missing harbor manifest.',
+      sourceKind: 'hook',
+      text: '@: A harbor clerk drops the torn manifest near the table.',
+    }),
+    Thread: Object.freeze({
+      threadId: 'T7',
+      threadTitle: 'The locked cellar beneath the inn.',
+      sourceKind: 'thread',
+      text: '@: Muffled knocking rises from the cellar grate.',
+    }),
+  }),
+  SoloHooks: Object.freeze([
+    Object.freeze({
+      id: 'hook-1',
+      code: 'H1',
+      text: 'The customs seal on the crate is cracked.',
+      status: HookStatus.Active,
+      consequence: '',
+    }),
+    Object.freeze({
+      id: 'hook-2',
+      code: 'H2',
+      text: 'A ferryman recognizes the brass ring.',
+      status: HookStatus.Unused,
+      consequence: '',
+    }),
+  ]),
+  SoloSuggestions: Object.freeze({
+    First: Object.freeze({
+      threadId: 'hook:hook-1',
+      threadTitle: 'H1: The customs seal on the crate is cracked.',
+      sourceKind: 'hook',
+      text: '@: A dock inspector pauses beside the cracked customs seal.',
+    }),
+    Second: Object.freeze({
+      threadId: 'hook:hook-2',
+      threadTitle: 'H2: A ferryman recognizes the brass ring.',
+      sourceKind: 'hook',
+      text: '@: The ferryman stares at the brass ring on the rail.',
+    }),
+  }),
+  NormalPayloadText: 'I step onto the dock.',
+  SceneState: Object.freeze({
+    sceneNumber: 2,
+    day: 1,
+    timeLabel: TimeOfDay.Evening,
+    location: 'Harbor Inn',
+    sceneType: SceneType.Public,
+    presentIds: Object.freeze([]),
+    remoteIds: Object.freeze([]),
+    offscreenNotes: Object.freeze({}),
+    busyLevel: null,
+    setting: null,
+    dayOfWeek: null,
+    facts: Object.freeze([]),
+  }),
+});
+
+/**
+ * @param {Array<{event: string, data: object}>} events
+ * @returns {Response}
+ */
+function buildRp18SseResponse(events) {
+  const chunks = events.map((entry) => `event: ${entry.event}\ndata: ${JSON.stringify(entry.data)}\n\n`);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(chunk));
+      }
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: Rp18UiSuite.StatusOk,
+    headers: { [UiConstants.HttpHeader.ContentType]: UiConstants.ContentType.Sse },
+  });
+}
+
+describe('RP #18 Task 5 UI (9 slots, bookPassInterval, Go on..., Suggest a reply, Run book pass, Solo Muse)', () => {
+  it('renders all 9 model slots with sampling defaults, validates Book pass interval (0..50), and saves payload', async () => {
+    const suite = Rp18UiSuite;
+    const savedPatches = [];
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async (patch) => {
+          savedPatches.push(patch);
+        },
+        onRefreshModels: async () => {},
+      },
+    });
+    const settings = buildBrowserSettings();
+    drawer.setSettings(settings);
+    drawer.setModelCatalog(buildCatalog(suite.Three));
+    drawer.setTab(suite.SettingsTab);
+
+    const labels = drawerEl.querySelectorAll(suite.Selector.Label).map((labelEl) => labelEl.textContent);
+    const labelIndexes = UiConstants.BrainUi.SlotLabels.map((slotLabel) => labels.indexOf(slotLabel));
+    assert.equal(labelIndexes.length, suite.SlotKeys.length);
+    assert.equal(labelIndexes.includes(-suite.One), false);
+    assert.deepEqual(labelIndexes, labelIndexes.toSorted((leftIdx, rightIdx) => leftIdx - rightIdx));
+
+    for (const slotKey of suite.SlotKeys) {
+      assert.ok(drawerEl.querySelector(`${suite.Selector.ModelPrefix}${slotKey}`) !== null, slotKey);
+    }
+    for (const check of suite.SlotSamplingChecks) {
+      assert.equal(drawerEl.querySelector(`${suite.Selector.TempPrefix}${check.key}`).value, check.temp);
+      assert.equal(drawerEl.querySelector(`${suite.Selector.MinPPrefix}${check.key}`).value, check.minP);
+      assert.equal(drawerEl.querySelector(`${suite.Selector.FreqPrefix}${check.key}`).value, check.freq);
+      assert.equal(drawerEl.querySelector(`${suite.Selector.PresPrefix}${check.key}`).value, check.pres);
+      assert.equal(drawerEl.querySelector(`${suite.Selector.ReasoningPrefix}${check.key}`).value, check.reasoning);
+    }
+
+    const intervalInput = drawerEl.querySelector(suite.Selector.BookPassIntervalInput);
+    assert.ok(intervalInput !== null);
+    assert.equal(intervalInput.min, String(suite.BookPassMin));
+    assert.equal(intervalInput.max, String(suite.BookPassMax));
+    assert.equal(intervalInput.value, String(settings.bookPassInterval));
+
+    for (const badValue of suite.BadBookPassIntervals) {
+      const currentInput = drawerEl.querySelector(suite.Selector.BookPassIntervalInput);
+      currentInput.value = badValue;
+      await currentInput.dispatchEvent(suite.Event.Input);
+      await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+      assert.equal(savedPatches.length, suite.Zero, badValue);
+      assert.ok(drawerEl.textContent.includes(suite.BookPassIntervalError), badValue);
+    }
+
+    for (const goodValue of suite.GoodBookPassIntervals) {
+      const currentInput = drawerEl.querySelector(suite.Selector.BookPassIntervalInput);
+      currentInput.value = goodValue;
+      await currentInput.dispatchEvent(suite.Event.Input);
+      await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    }
+
+    assert.equal(savedPatches.length, suite.Two);
+    assert.equal(savedPatches[suite.Zero].bookPassInterval, suite.BookPassMin);
+    assert.equal(savedPatches[suite.One].bookPassInterval, suite.BookPassMax);
+    assert.equal(Object.keys(savedPatches[suite.One].models).length, suite.SlotKeys.length);
+
+    drawer.setSettings({ ...settings, bookPassInterval: suite.BookPassMin });
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.BookPassIntervalInput).value,
+      String(suite.BookPassMin),
+    );
+  });
+
+  it('sends Go on... with Include me (OFF -> ON), preserves unsent draft, skips optimistic User card, regenerates/deletes standalone turn, preserves OOC on failure, and resets Include me on switch', async (testContext) => {
+    const suite = Rp18UiSuite;
+    const sentBodies = [];
+    const deleteCalls = [];
+    let regenCalls = suite.Zero;
+    let releaseStream = null;
+    let releaseRegenStream = null;
+
+    const apiBodies = [];
+    const directApi = new WorldsApi({
+      csrfToken: suite.Csrf,
+      baseUrl: suite.BaseUrl,
+      fetchImpl: async (url, init) => {
+        apiBodies.push({ url, body: JSON.parse(init.body) });
+        return buildRp18SseResponse([]);
+      },
+    });
+    await directApi.runTurn(suite.CampaignOneId, { text: suite.NormalPayloadText }, { onEvent: () => {} });
+    assert.equal(Object.hasOwn(apiBodies[suite.Zero].body, suite.BodyKeys.ContinueScene), false);
+    assert.equal(Object.hasOwn(apiBodies[suite.Zero].body, suite.BodyKeys.IncludePlayer), false);
+
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      routeOverride: async (request) => {
+        const routeKey = `${request.method}${suite.RouteSep}${request.path}`;
+        if (routeKey === suite.Routes.PostTurnsCamp1) {
+          sentBodies.push(request.body);
+          if (sentBodies.length === suite.Three) {
+            return { status: suite.StatusError, body: { error: suite.Errors.GoOnFailed } };
+          }
+          if (sentBodies.length === suite.One) {
+            await new Promise((resolve) => {
+              releaseStream = resolve;
+            });
+          }
+          const committedAssistant = {
+            id: `${suite.ContinueTurnId}-${sentBodies.length}`,
+            campaignId: suite.CampaignOneId,
+            seq: sentBodies.length,
+            role: TurnRole.Assistant,
+            mode: TurnMode.Normal,
+            sceneNumber: suite.SceneTwo,
+            oocNudge: request.body.oocNudge,
+            directorPlan: {
+              continueScene: true,
+              includePlayer: Boolean(request.body.includePlayer),
+            },
+            rawText: suite.ContinueBeatText,
+            beats: [
+              {
+                id: `${suite.ContinueBeatId}-${sentBodies.length}`,
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: suite.NarratorName,
+                text: suite.ContinueBeatText,
+              },
+            ],
+          };
+          return buildRp18SseResponse([
+            {
+              event: suite.SseEvents.Committed,
+              data: {
+                userTurn: null,
+                assistantTurn: committedAssistant,
+                sceneState: suite.SceneState,
+              },
+            },
+            {
+              event: suite.SseEvents.Done,
+              data: {
+                sceneState: suite.SceneState,
+                bookkeepingPending: false,
+              },
+            },
+          ]);
+        }
+        if (routeKey === suite.Routes.PostRegenerateCamp1) {
+          regenCalls += suite.One;
+          await new Promise((resolve) => {
+            releaseRegenStream = resolve;
+          });
+          const regeneratedAssistant = {
+            id: `${suite.ContinueTurnId}${suite.RegenSuffix}`,
+            campaignId: suite.CampaignOneId,
+            seq: suite.One,
+            role: TurnRole.Assistant,
+            mode: TurnMode.Normal,
+            sceneNumber: suite.SceneTwo,
+            oocNudge: suite.OocText,
+            directorPlan: {
+              continueScene: true,
+              includePlayer: false,
+            },
+            rawText: suite.ContinueRegenBeatText,
+            beats: [
+              {
+                id: `${suite.ContinueBeatId}${suite.RegenSuffix}`,
+                speakerType: SpeakerType.Narrator,
+                characterId: null,
+                speakerName: suite.NarratorName,
+                text: suite.ContinueRegenBeatText,
+              },
+            ],
+          };
+          return buildRp18SseResponse([
+            {
+              event: suite.SseEvents.Committed,
+              data: {
+                userTurn: null,
+                assistantTurn: regeneratedAssistant,
+                sceneState: suite.SceneState,
+              },
+            },
+            {
+              event: suite.SseEvents.Done,
+              data: {
+                sceneState: suite.SceneState,
+                bookkeepingPending: false,
+              },
+            },
+          ]);
+        }
+        if (routeKey === suite.Routes.DeleteLastTurnCamp1) {
+          deleteCalls.push(request.path);
+          return {
+            status: suite.StatusOk,
+            body: {
+              deletedUserTurnId: null,
+              deletedAssistantTurnId: `${suite.ContinueTurnId}-${suite.Two}`,
+              deletedSeqs: [suite.Two],
+              restoredSceneState: suite.SceneState,
+            },
+          };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+
+    const textarea = harness.shell.querySelector(suite.Selector.TextInput);
+    const oocInput = harness.shell.querySelector(suite.Selector.OocInput);
+    const continueBtn = harness.shell.querySelector(suite.Selector.ContinueBtn);
+    const includeMeInput = harness.shell.querySelector(suite.Selector.IncludeMe);
+    const chatEl = harness.shell.querySelector(suite.Selector.ChatView);
+
+    assert.equal(includeMeInput.checked, false);
+    textarea.value = suite.DraftText;
+    oocInput.value = suite.OocText;
+
+    const firstClick = continueBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => releaseStream !== null);
+
+    assert.equal(chatEl.querySelectorAll(suite.Selector.TurnRoleUser).length, suite.Zero);
+    assert.ok(chatEl.querySelectorAll(suite.Selector.TurnRoleAssistant).length >= suite.One);
+    assert.equal(continueBtn.disabled, true);
+    assert.equal(includeMeInput.disabled, true);
+
+    releaseStream();
+    await firstClick;
+    await waitForUiSyncCondition(() => !continueBtn.disabled);
+
+    assert.deepEqual(sentBodies[suite.Zero], {
+      text: suite.Empty,
+      mode: TurnMode.Normal,
+      oocNudge: suite.OocText,
+      continueScene: true,
+      includePlayer: false,
+    });
+    assert.equal(textarea.value, suite.DraftText);
+    assert.equal(oocInput.value, suite.Empty);
+
+    const oocPills = chatEl.querySelectorAll(suite.Selector.TurnOocPill);
+    assert.equal(oocPills.length, suite.One);
+    assert.ok(oocPills[suite.Zero].textContent.includes(suite.OocText));
+
+    const regenBtn = chatEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.Regenerate);
+    assert.ok(regenBtn !== undefined);
+    const regenPromise = regenBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => releaseRegenStream !== null);
+
+    assert.equal(chatEl.querySelectorAll(suite.Selector.TurnRoleUser).length, suite.Zero);
+    const regenStreamingOoc = chatEl.querySelectorAll(suite.Selector.TurnOocPill);
+    assert.equal(regenStreamingOoc.length, suite.One);
+    assert.ok(regenStreamingOoc[suite.Zero].textContent.includes(suite.OocText));
+
+    releaseRegenStream();
+    await regenPromise;
+    await waitForUiSyncCondition(() => regenCalls === suite.One && !continueBtn.disabled);
+    assert.ok(chatEl.textContent.includes(suite.ContinueRegenBeatText));
+
+    includeMeInput.checked = true;
+    await continueBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => sentBodies.length === suite.Two && !continueBtn.disabled);
+
+    assert.deepEqual(sentBodies[suite.One], {
+      text: suite.Empty,
+      mode: TurnMode.Normal,
+      oocNudge: null,
+      continueScene: true,
+      includePlayer: true,
+    });
+    assert.equal(textarea.value, suite.DraftText);
+
+    oocInput.value = suite.FailedOocText;
+    await continueBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => sentBodies.length === suite.Three && !continueBtn.disabled);
+    assert.equal(oocInput.value, suite.FailedOocText);
+    assert.equal(textarea.value, suite.DraftText);
+
+    const deleteBtn = chatEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.Delete);
+    assert.ok(deleteBtn !== undefined);
+    await deleteBtn.dispatchEvent(suite.Event.Click);
+
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    assert.ok(modalRoot.textContent.includes(suite.Labels.DeleteContinueTitle));
+    const confirmDeleteBtn = modalRoot
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.DeleteTurnConfirm);
+    assert.ok(confirmDeleteBtn !== undefined);
+    await confirmDeleteBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => deleteCalls.length === suite.One);
+    assert.equal(chatEl.querySelectorAll(suite.Selector.TurnCard).length, suite.One);
+
+    assert.equal(includeMeInput.checked, true);
+    await harness.app.selectCampaign(suite.CampaignTwoId);
+    assert.equal(includeMeInput.checked, false);
+  });
+
+  it('drafts Suggest a reply cards, loads text on Use without auto-sending, aborts on campaign switch or turn start, and surfaces empty/error alerts', async (testContext) => {
+    const suite = Rp18UiSuite;
+    let replyCalls = suite.Zero;
+    let turnCalls = suite.Zero;
+    let capturedPendingSignal = null;
+    let resolvePendingRequest = null;
+    let replyMode = suite.One;
+
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      routeOverride: async (request) => {
+        const routeKey = `${request.method}${suite.RouteSep}${request.path}`;
+        if (routeKey === suite.Routes.PostTurnsCamp1) {
+          turnCalls += suite.One;
+          return buildRp18SseResponse([]);
+        }
+        if (routeKey === suite.Routes.PostRepliesCamp1) {
+          replyCalls += suite.One;
+          assert.deepEqual(request.body, {});
+          if (replyMode === suite.One) {
+            return { status: suite.StatusOk, body: { options: suite.ReplyOptionsSetOne } };
+          }
+          if (replyMode === suite.Two) {
+            return { status: suite.StatusOk, body: { options: suite.ReplyOptionsSetTwo } };
+          }
+          if (replyMode === suite.Three) {
+            capturedPendingSignal = request.signal;
+            return await new Promise((resolve) => {
+              resolvePendingRequest = () => resolve({ status: suite.StatusOk, body: { options: suite.ReplyOptionsSetOne } });
+            });
+          }
+          if (replyMode === suite.Four) {
+            return { status: suite.StatusOk, body: { options: [] } };
+          }
+          return { status: suite.StatusError, body: { error: suite.Errors.RepliesFailed } };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+
+    const composerEl = harness.shell.querySelector(suite.Selector.ComposerBar);
+    const suggestBtn = harness.shell.querySelector(suite.Selector.SuggestRepliesBtn);
+    const trayEl = harness.shell.querySelector(suite.Selector.ReplyOptions);
+    const textarea = harness.shell.querySelector(suite.Selector.TextInput);
+
+    assert.equal(trayEl.classList.contains(suite.ClassHidden), true);
+    assert.equal(suggestBtn.textContent, suite.Labels.SuggestReply);
+
+    await suggestBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !trayEl.classList.contains(suite.ClassHidden));
+    assert.equal(trayEl.querySelectorAll(suite.Selector.ReplyOptionCard).length, suite.Three);
+
+    replyMode = suite.Two;
+    const refreshBtn = trayEl.querySelector(suite.Selector.ReplyOptionsRefresh);
+    assert.ok(refreshBtn !== null);
+    await refreshBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => trayEl.querySelectorAll(suite.Selector.ReplyOptionCard).length === suite.One);
+    assert.ok(trayEl.textContent.includes(suite.ReplyOptionsSetTwo[suite.Zero].text));
+
+    const useFirstBtn = trayEl.querySelector(suite.Selector.ReplyOptionUseFirst);
+    assert.ok(useFirstBtn !== null);
+    await useFirstBtn.dispatchEvent(suite.Event.Click);
+
+    assert.equal(textarea.value, suite.ReplyOptionsSetTwo[suite.Zero].text);
+    assert.equal(harness.documentRef.activeElement, textarea);
+    assert.equal(trayEl.classList.contains(suite.ClassHidden), true);
+    assert.equal(turnCalls, suite.Zero);
+
+    replyMode = suite.Three;
+    const pendingPromise = suggestBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => capturedPendingSignal !== null);
+    assert.equal(suggestBtn.disabled, true);
+    assert.equal(suggestBtn.textContent, suite.Labels.Drafting);
+
+    await harness.app.selectCampaign(suite.CampaignTwoId);
+    assert.equal(capturedPendingSignal.aborted, true);
+    if (resolvePendingRequest !== null) {
+      resolvePendingRequest();
+    }
+    await pendingPromise;
+    assert.equal(trayEl.classList.contains(suite.ClassHidden), true);
+    assert.equal(suggestBtn.textContent, suite.Labels.SuggestReply);
+
+    await harness.app.selectCampaign(suite.CampaignOneId);
+    replyMode = suite.One;
+    await suggestBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !trayEl.classList.contains(suite.ClassHidden));
+    const dismissBtn = trayEl.querySelector(suite.Selector.ReplyOptionsDismiss);
+    assert.ok(dismissBtn !== null);
+    await dismissBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(trayEl.classList.contains(suite.ClassHidden), true);
+    assert.equal(harness.documentRef.activeElement, suggestBtn);
+    assert.equal(turnCalls, suite.Zero);
+
+    replyMode = suite.Four;
+    const callsBeforeEmpty = replyCalls;
+    await suggestBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => replyCalls > callsBeforeEmpty && !suggestBtn.disabled);
+    assert.equal(trayEl.classList.contains(suite.ClassHidden), true);
+    assert.ok(composerEl.querySelector(suite.Selector.InlineAlert).textContent.includes(suite.Labels.MuseEmptyReplies));
+
+    replyMode = suite.BookPassMax;
+    const callsBeforeErr = replyCalls;
+    await suggestBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => replyCalls > callsBeforeErr && !suggestBtn.disabled);
+    assert.ok(composerEl.querySelector(suite.Selector.InlineAlert).textContent.includes(suite.Errors.RepliesFailed));
+
+    capturedPendingSignal = null;
+    resolvePendingRequest = null;
+    replyMode = suite.Three;
+    const turnAbortSuggestPromise = suggestBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => capturedPendingSignal !== null);
+    textarea.value = suite.NormalPayloadText;
+    const sendBtn = composerEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.Send);
+    assert.ok(sendBtn !== undefined);
+    await sendBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => turnCalls === suite.One);
+    assert.equal(capturedPendingSignal.aborted, true);
+    if (resolvePendingRequest !== null) {
+      resolvePendingRequest();
+    }
+    await turnAbortSuggestPromise;
+    assert.equal(trayEl.classList.contains(suite.ClassHidden), true);
+  });
+
+  it('runs Ensemble Memory Run book pass, handles errors/campaign-switch guards, resets Muse exclusions on Suggest development, and hides Glossary Muse in Ensemble', async (testContext) => {
+    const suite = Rp18UiSuite;
+    let bookPassMode = suite.One;
+    let memoryLoads = suite.Zero;
+    let releaseBookPass = null;
+    let releaseMuse = null;
+    let museEmptyOnce = true;
+    const museExcludeHistory = [];
+
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      routeOverride: async (request) => {
+        const routeKey = `${request.method}${suite.RouteSep}${request.path}`;
+        if (routeKey === suite.Routes.GetGlossaryCamp1) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (routeKey === suite.Routes.GetMemoryCamp1) {
+          memoryLoads += suite.One;
+          return {
+            status: suite.StatusOk,
+            body: {
+              ...buildPage([]),
+              section: suite.MemorySectionSubjects,
+              dirty: false,
+              lastTurnSeq: memoryLoads,
+              turnsSinceScribe: suite.Zero,
+              counts: { subjects: suite.Zero, facts: suite.Zero, relations: suite.Zero, threads: suite.Zero, rulings: suite.Zero },
+            },
+          };
+        }
+        if (routeKey === suite.Routes.PostBookPassCamp1) {
+          assert.deepEqual(request.body, {});
+          if (bookPassMode === suite.One) {
+            await new Promise((resolve) => {
+              releaseBookPass = resolve;
+            });
+            return { status: suite.StatusOk, body: suite.BookPassSummaries.Updated };
+          }
+          if (bookPassMode === suite.Two) {
+            return { status: suite.StatusOk, body: suite.BookPassSummaries.Clean };
+          }
+          if (bookPassMode === suite.Three) {
+            return { status: suite.StatusOk, body: suite.BookPassSummaries.SkippedNoTurns };
+          }
+          if (bookPassMode === suite.Four) {
+            return { status: suite.StatusError, body: { error: suite.Errors.BookPassFailed } };
+          }
+          await new Promise((resolve) => {
+            releaseBookPass = resolve;
+          });
+          return { status: suite.StatusOk, body: suite.BookPassSummaries.Updated };
+        }
+        if (routeKey === suite.Routes.PostMuseCamp1) {
+          museExcludeHistory.push([...request.body.excludeThreadIds]);
+          if (museEmptyOnce) {
+            museEmptyOnce = false;
+            return { status: suite.StatusOk, body: { suggestion: null } };
+          }
+          if (releaseMuse === false) {
+            await new Promise((resolve) => {
+              releaseMuse = resolve;
+            });
+            return { status: suite.StatusOk, body: { suggestion: suite.EnsembleSuggestions.Hook } };
+          }
+          if (request.body.excludeThreadIds.length === suite.Zero) {
+            return { status: suite.StatusOk, body: { suggestion: suite.EnsembleSuggestions.Hook } };
+          }
+          if (request.body.excludeThreadIds.length === suite.One) {
+            return { status: suite.StatusOk, body: { suggestion: suite.EnsembleSuggestions.Thread } };
+          }
+          return { status: suite.StatusOk, body: { suggestion: null } };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    await drawerEl.querySelector(suite.Selector.GlossaryTabBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.GlossaryMuseSection), null);
+
+    await drawerEl.querySelector(suite.Selector.MemoryTabBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.querySelector(suite.Selector.MemoryBookPassBtn) !== null);
+
+    const loadsBefore = memoryLoads;
+    const bookPassBtn = drawerEl.querySelector(suite.Selector.MemoryBookPassBtn);
+    assert.equal(bookPassBtn.textContent, suite.Labels.RunBookPass);
+
+    const runOnePromise = bookPassBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => releaseBookPass !== null);
+
+    const busyBtn = drawerEl.querySelector(suite.Selector.MemoryBookPassBtn);
+    assert.equal(busyBtn.disabled, true);
+    assert.equal(busyBtn.textContent, suite.Labels.Auditing);
+    const pillButtons = drawerEl.querySelectorAll(suite.Selector.PillBtn);
+    assert.ok(pillButtons.length > suite.Zero);
+    for (const pillBtn of pillButtons) {
+      assert.equal(pillBtn.disabled, true);
+    }
+    const searchBtn = drawerEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.Search);
+    assert.ok(searchBtn !== undefined);
+    assert.equal(searchBtn.disabled, true);
+
+    releaseBookPass();
+    releaseBookPass = null;
+    await runOnePromise;
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.BookPassSummaries.UpdatedText));
+    assert.ok(memoryLoads > loadsBefore);
+
+    bookPassMode = suite.Two;
+    await drawerEl.querySelector(suite.Selector.MemoryBookPassBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.BookPassSummaries.CleanText));
+
+    bookPassMode = suite.Three;
+    await drawerEl.querySelector(suite.Selector.MemoryBookPassBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.BookPassSummaries.SkippedNoTurnsText));
+
+    bookPassMode = suite.Four;
+    await drawerEl.querySelector(suite.Selector.MemoryBookPassBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.Errors.BookPassFailed));
+
+    /**
+     * @returns {HTMLElement | undefined}
+     */
+    const findSuggestBtn = () => {
+      return drawerEl
+        .querySelectorAll(suite.Selector.Button)
+        .find((btn) => btn.textContent === suite.Labels.SuggestDevelopment || btn.textContent === suite.Labels.Thinking);
+    };
+    await findSuggestBtn().dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.Labels.MuseEmptyInitial));
+
+    await findSuggestBtn().dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.EnsembleSuggestions.Hook.text));
+    assert.ok(
+      drawerEl.textContent.includes(`${suite.Labels.HookLabelPrefix}${suite.EnsembleSuggestions.Hook.threadTitle}`),
+    );
+
+    const anotherBtn = drawerEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.Another);
+    assert.ok(anotherBtn !== undefined);
+    await anotherBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.EnsembleSuggestions.Thread.text));
+    assert.ok(
+      drawerEl.textContent.includes(`${suite.Labels.ThreadLabelPrefix}${suite.EnsembleSuggestions.Thread.threadTitle}`),
+    );
+
+    const anotherSecondBtn = drawerEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.Another);
+    await anotherSecondBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.Labels.MuseEmptyExhausted));
+
+    await findSuggestBtn().dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.EnsembleSuggestions.Hook.text));
+    assert.deepEqual(museExcludeHistory[museExcludeHistory.length - suite.One], []);
+
+    releaseMuse = false;
+    const midFlightMusePromise = findSuggestBtn().dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => typeof releaseMuse === 'function');
+    assert.equal(findSuggestBtn().textContent, suite.Labels.Thinking);
+    assert.equal(findSuggestBtn().disabled, true);
+
+    await harness.app.selectCampaign(suite.CampaignTwoId);
+    const switchedSuggestBtn = findSuggestBtn();
+    assert.ok(switchedSuggestBtn !== undefined);
+    assert.equal(switchedSuggestBtn.disabled, false);
+    assert.equal(switchedSuggestBtn.textContent, suite.Labels.SuggestDevelopment);
+    releaseMuse();
+    releaseMuse = null;
+    await midFlightMusePromise;
+    assert.equal(drawerEl.textContent.includes(suite.EnsembleSuggestions.Hook.text), false);
+
+    await harness.app.selectCampaign(suite.CampaignOneId);
+    bookPassMode = suite.BookPassMax;
+    releaseBookPass = null;
+    const staleBookPassPromise = drawerEl.querySelector(suite.Selector.MemoryBookPassBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => releaseBookPass !== null);
+    await harness.app.selectCampaign(suite.CampaignTwoId);
+    releaseBookPass();
+    await staleBookPassPromise;
+    assert.equal(drawerEl.textContent.includes(suite.BookPassSummaries.UpdatedText), false);
+    assert.equal(drawerEl.querySelector(suite.Selector.MemoryBookPassBtn).disabled, false);
+  });
+
+  it('renders Solo GlossaryTab Muse section, cycles Suggest development -> Another -> fresh Suggest development -> Use, and resets on campaign switch', async (testContext) => {
+    const suite = Rp18UiSuite;
+    const museRequests = [];
+    const soloOne = {
+      ...BrowserCampaign,
+      id: suite.SoloCampaignId,
+      title: suite.SoloCampaignTitle,
+      campaignType: CampaignType.Solo,
+    };
+    const soloTwo = {
+      ...BrowserCampaign,
+      id: suite.SoloCampaignTwoId,
+      title: suite.SoloCampaignTwoTitle,
+      campaignType: CampaignType.Solo,
+    };
+
+    const harness = createBrowserHarness({
+      routeOverride: async (request) => {
+        const routeKey = `${request.method}${suite.RouteSep}${request.path}`;
+        if (routeKey === suite.Routes.GetCampaigns) {
+          return { status: suite.StatusOk, body: buildPage([soloOne, soloTwo]) };
+        }
+        if (
+          routeKey === suite.Routes.GetTurnsSolo1 ||
+          routeKey === suite.Routes.GetTurnsSolo2 ||
+          routeKey === suite.Routes.GetCharsSolo1 ||
+          routeKey === suite.Routes.GetCharsSolo2 ||
+          routeKey === suite.Routes.GetEncSolo1 ||
+          routeKey === suite.Routes.GetEncSolo2 ||
+          routeKey === suite.Routes.GetGlossarySolo1 ||
+          routeKey === suite.Routes.GetGlossarySolo2
+        ) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (routeKey === suite.Routes.GetHooksSolo1 || routeKey === suite.Routes.GetHooksSolo2) {
+          return { status: suite.StatusOk, body: { items: suite.SoloHooks } };
+        }
+        if (routeKey === suite.Routes.PostMuseSolo1 || routeKey === suite.Routes.PostMuseSolo2) {
+          museRequests.push({ path: request.path, excludeThreadIds: [...request.body.excludeThreadIds] });
+          if (request.body.excludeThreadIds.length === suite.Zero) {
+            return { status: suite.StatusOk, body: { suggestion: suite.SoloSuggestions.First } };
+          }
+          if (request.body.excludeThreadIds.length === suite.One) {
+            return { status: suite.StatusOk, body: { suggestion: suite.SoloSuggestions.Second } };
+          }
+          return { status: suite.StatusOk, body: { suggestion: null } };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    const glossaryTabBtn = drawerEl.querySelector(suite.Selector.GlossaryTabBtn);
+    await glossaryTabBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.querySelector(suite.Selector.GlossaryMuseSection) !== null);
+
+    await drawerEl.querySelector(suite.Selector.GlossaryMuseSuggestBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.SoloSuggestions.First.text));
+    assert.deepEqual(museRequests[suite.Zero].excludeThreadIds, []);
+
+    await drawerEl.querySelector(suite.Selector.GlossaryMuseAnotherBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.SoloSuggestions.Second.text));
+    assert.deepEqual(museRequests[suite.One].excludeThreadIds, [suite.SoloSuggestions.First.threadId]);
+
+    await drawerEl.querySelector(suite.Selector.GlossaryMuseUseBtn).dispatchEvent(suite.Event.Click);
+    const textarea = harness.shell.querySelector(suite.Selector.TextInput);
+    assert.equal(textarea.value, suite.SoloSuggestions.Second.text);
+    assert.equal(harness.documentRef.activeElement, textarea);
+
+    await drawerEl.querySelector(suite.Selector.GlossaryMuseAnotherBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.Labels.MuseEmptyExhausted));
+
+    await drawerEl.querySelector(suite.Selector.GlossaryMuseSuggestBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.SoloSuggestions.First.text));
+    assert.deepEqual(museRequests[museRequests.length - suite.One].excludeThreadIds, []);
+
+    await harness.app.selectCampaign(suite.SoloCampaignTwoId);
+    assert.equal(drawerEl.textContent.includes(suite.SoloSuggestions.First.text), false);
+    assert.equal(drawerEl.textContent.includes(suite.Labels.MuseEmptyExhausted), false);
+
+    await drawerEl.querySelector(suite.Selector.GlossaryMuseSuggestBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.SoloSuggestions.First.text));
+    assert.deepEqual(museRequests[museRequests.length - suite.One].excludeThreadIds, []);
   });
 });

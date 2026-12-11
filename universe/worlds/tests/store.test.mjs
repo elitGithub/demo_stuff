@@ -9919,3 +9919,80 @@ describe(V9_RETIRED_MODEL_UPGRADE_SUITE.SuiteName, () => {
     }
   });
 });
+
+describe('SqliteStore.setOnChange', () => {
+  it('fires only after outer commit with transactionDepth reset, ignores rollbacks, and validates listener', () => {
+    const OnChangeSuite = Object.freeze({
+      MemoryDb: ':memory:',
+      InvalidListener: 'not-a-fn',
+      ListenerErrorMessage: 'onChange listener must be null or a function.',
+      AlphaTitle: 'Committed Realm',
+      FollowUpTitle: 'Listener Write Realm',
+      RolledBackTitle: 'Rolled Back Realm',
+      SavepointRollbackTitle: 'Savepoint Rolled Back',
+      SavepointCommitTitle: 'Savepoint Committed',
+      InnerErrorMessage: 'abort transaction',
+      SavepointErrorMessage: 'abort savepoint',
+      One: 1,
+      Two: 2,
+      Three: 3,
+      Four: 4,
+    });
+
+    const store = new SqliteStore(OnChangeSuite.MemoryDb);
+    try {
+      assert.throws(
+        () => store.setOnChange(OnChangeSuite.InvalidListener),
+        new TypeError(OnChangeSuite.ListenerErrorMessage),
+      );
+
+      const observedSeqs = [];
+      let triggerNestedWrite = true;
+      store.setOnChange((localChangeSeq) => {
+        observedSeqs.push(localChangeSeq);
+        if (triggerNestedWrite) {
+          triggerNestedWrite = false;
+          store.createCampaign({ title: OnChangeSuite.FollowUpTitle });
+        }
+      });
+
+      store.createCampaign({ title: OnChangeSuite.AlphaTitle });
+      assert.deepEqual(observedSeqs, [OnChangeSuite.One, OnChangeSuite.Two]);
+
+      assert.throws(
+        () => store.runTransaction(() => {
+          store.createCampaign({ title: OnChangeSuite.RolledBackTitle });
+          throw new Error(OnChangeSuite.InnerErrorMessage);
+        }),
+        new Error(OnChangeSuite.InnerErrorMessage),
+      );
+      assert.deepEqual(observedSeqs, [OnChangeSuite.One, OnChangeSuite.Two]);
+
+      store.runTransaction(() => {
+        try {
+          store.runTransaction(() => {
+            store.createCampaign({ title: OnChangeSuite.SavepointRollbackTitle });
+            throw new Error(OnChangeSuite.SavepointErrorMessage);
+          });
+        } catch {
+        }
+      });
+      assert.deepEqual(observedSeqs, [OnChangeSuite.One, OnChangeSuite.Two]);
+
+      store.runTransaction(() => {
+        store.runTransaction(() => {
+          store.createCampaign({ title: OnChangeSuite.SavepointCommitTitle });
+        });
+        assert.equal(observedSeqs.length, OnChangeSuite.Two);
+      });
+      assert.deepEqual(observedSeqs, [OnChangeSuite.One, OnChangeSuite.Two, OnChangeSuite.Three]);
+
+      store.setOnChange(null);
+      store.createCampaign({ title: OnChangeSuite.RolledBackTitle });
+      assert.equal(store.getLocalChangeSeq(), OnChangeSuite.Four);
+      assert.deepEqual(observedSeqs, [OnChangeSuite.One, OnChangeSuite.Two, OnChangeSuite.Three]);
+    } finally {
+      store.close();
+    }
+  });
+});

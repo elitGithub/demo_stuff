@@ -479,6 +479,21 @@ export class SqliteStore {
     SamplingFieldKeys: CampaignModelSettings.Settings.SamplingFieldKeys,
     SamplingBounds: CampaignModelSettings.Settings.SamplingBounds,
     DefaultSampling: CampaignModelSettings.Settings.DefaultSampling,
+    Zero: 0,
+    One: 1,
+    FunctionType: 'function',
+    ObjectType: 'object',
+    ThenMethod: 'then',
+    OnChangeTypeError: 'onChange listener must be null or a function.',
+    TransactionSyncError: 'runTransaction operation must be synchronous.',
+    BeginImmediateSql: 'BEGIN IMMEDIATE',
+    CommitSql: 'COMMIT',
+    RollbackSql: 'ROLLBACK',
+    SavepointPrefix: 'worlds_sp_',
+    SavepointSqlPrefix: 'SAVEPOINT ',
+    ReleaseSavepointPrefix: 'RELEASE SAVEPOINT ',
+    RollbackToSavepointPrefix: 'ROLLBACK TO SAVEPOINT ',
+    BumpChangeSeqSql: 'UPDATE sync_meta SET local_change_seq = local_change_seq + 1 WHERE id = 1',
     /**
      * @returns {RegExp}
      */
@@ -490,6 +505,8 @@ export class SqliteStore {
   #db;
   #closed = false;
   #transactionDepth = 0;
+  #onChange = null;
+  #txBumpStack = [];
   #ruleDefaults;
 
   /**
@@ -547,6 +564,18 @@ export class SqliteStore {
       this.#db.close();
       this.#closed = true;
     }
+  }
+
+  /**
+   * @param {((localChangeSeq: number) => void) | null} listener
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  setOnChange(listener) {
+    if (listener !== null && typeof listener !== SqliteStore.Settings.FunctionType) {
+      throw new TypeError(SqliteStore.Settings.OnChangeTypeError);
+    }
+    this.#onChange = listener;
   }
 
   /**
@@ -6020,52 +6049,68 @@ export class SqliteStore {
    * @throws {Error}
    */
   #runTransaction(operation) {
-    if (this.#transactionDepth === 0) {
-      this.#db.exec('BEGIN IMMEDIATE');
-      this.#transactionDepth = 1;
+    if (this.#transactionDepth === SqliteStore.Settings.Zero) {
+      this.#db.exec(SqliteStore.Settings.BeginImmediateSql);
+      this.#transactionDepth = SqliteStore.Settings.One;
+      this.#txBumpStack.push(false);
+      let committed = false;
+      let bumped = false;
+      let result;
       try {
-        const result = operation();
+        result = operation();
         if (
           result !== null &&
-          (typeof result === 'object' || typeof result === 'function') &&
-          typeof result.then === 'function'
+          (typeof result === SqliteStore.Settings.ObjectType || typeof result === SqliteStore.Settings.FunctionType) &&
+          typeof result[SqliteStore.Settings.ThenMethod] === SqliteStore.Settings.FunctionType
         ) {
-          throw new TypeError('runTransaction operation must be synchronous.');
+          throw new TypeError(SqliteStore.Settings.TransactionSyncError);
         }
-        this.#db.exec('COMMIT');
-        return result;
+        this.#db.exec(SqliteStore.Settings.CommitSql);
+        committed = true;
       } catch (error) {
         if (this.#db.isTransaction) {
-          this.#db.exec('ROLLBACK');
+          this.#db.exec(SqliteStore.Settings.RollbackSql);
         }
         throw error;
       } finally {
-        this.#transactionDepth = 0;
+        bumped = Boolean(this.#txBumpStack.pop());
+        this.#transactionDepth = SqliteStore.Settings.Zero;
       }
+      if (committed && bumped) {
+        this.#notifyChange();
+      }
+      return result;
     }
 
-    const savepointName = `worlds_sp_${this.#transactionDepth}`;
-    this.#db.exec(`SAVEPOINT ${savepointName}`);
-    this.#transactionDepth += 1;
+    const savepointName = `${SqliteStore.Settings.SavepointPrefix}${this.#transactionDepth}`;
+    this.#db.exec(`${SqliteStore.Settings.SavepointSqlPrefix}${savepointName}`);
+    this.#transactionDepth += SqliteStore.Settings.One;
+    this.#txBumpStack.push(false);
+    let released = false;
     try {
       const result = operation();
       if (
         result !== null &&
-        (typeof result === 'object' || typeof result === 'function') &&
-        typeof result.then === 'function'
+        (typeof result === SqliteStore.Settings.ObjectType || typeof result === SqliteStore.Settings.FunctionType) &&
+        typeof result[SqliteStore.Settings.ThenMethod] === SqliteStore.Settings.FunctionType
       ) {
-        throw new TypeError('runTransaction operation must be synchronous.');
+        throw new TypeError(SqliteStore.Settings.TransactionSyncError);
       }
-      this.#db.exec(`RELEASE SAVEPOINT ${savepointName}`);
+      this.#db.exec(`${SqliteStore.Settings.ReleaseSavepointPrefix}${savepointName}`);
+      released = true;
       return result;
     } catch (error) {
       if (this.#db.isTransaction) {
-        this.#db.exec(`ROLLBACK TO SAVEPOINT ${savepointName}`);
-        this.#db.exec(`RELEASE SAVEPOINT ${savepointName}`);
+        this.#db.exec(`${SqliteStore.Settings.RollbackToSavepointPrefix}${savepointName}`);
+        this.#db.exec(`${SqliteStore.Settings.ReleaseSavepointPrefix}${savepointName}`);
       }
       throw error;
     } finally {
-      this.#transactionDepth -= 1;
+      const childBumped = Boolean(this.#txBumpStack.pop());
+      this.#transactionDepth -= SqliteStore.Settings.One;
+      if (released && childBumped && this.#txBumpStack.length > SqliteStore.Settings.Zero) {
+        this.#txBumpStack[this.#txBumpStack.length - SqliteStore.Settings.One] = true;
+      }
     }
   }
 
@@ -6073,9 +6118,21 @@ export class SqliteStore {
    * @returns {void}
    */
   #bumpChangeSeq() {
-    this.#db.prepare(
-      'UPDATE sync_meta SET local_change_seq = local_change_seq + 1 WHERE id = 1',
-    ).run();
+    this.#db.prepare(SqliteStore.Settings.BumpChangeSeqSql).run();
+    if (this.#txBumpStack.length > SqliteStore.Settings.Zero) {
+      this.#txBumpStack[this.#txBumpStack.length - SqliteStore.Settings.One] = true;
+    } else {
+      this.#notifyChange();
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #notifyChange() {
+    if (this.#onChange !== null) {
+      this.#onChange(this.getLocalChangeSeq());
+    }
   }
 
   /**

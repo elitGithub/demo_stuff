@@ -19,6 +19,8 @@ import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
+import { R2CliSync } from '../sync/R2CliSync.mjs';
+import { SyncStatus } from '../sync/SyncStatus.mjs';
 import { ZetaPlotReader } from './ZetaPlotReader.mjs';
 import { ZetaPlotStructurer } from './ZetaPlotStructurer.mjs';
 
@@ -45,6 +47,7 @@ export class ZetaPlotImporter {
       AllPresent: 'allPresent',
       DryRun: 'dryRun',
       Force: 'force',
+      Sync: 'sync',
     }),
     Tables: Object.freeze({
       Settings: 'settings',
@@ -72,6 +75,14 @@ export class ZetaPlotImporter {
       ClientInvalid: 'options.client must be null or provide a complete() function.',
       ConfigInvalid: 'options.config must be null or a plain config object.',
       FetchImplInvalid: 'options.fetchImpl must be null or a function.',
+      SyncServiceInvalid: 'options.syncService must be null or provide pullOnStartup() and pushSnapshot() functions.',
+      SyncWithDryRun: '--sync cannot be combined with --dry-run.',
+      SyncWithDb: '--sync cannot be combined with --db; R2 sync targets the configured default database.',
+      SyncPullOffline: 'R2 pull failed (offline); aborting import before writing locally.',
+      SyncPullConflictPrefix: 'R2 pull backed up unpushed local changes to ',
+      SyncPullConflictSuffix: '; aborting import before writing locally.',
+      SyncPullConflictNoPath: 'R2 pull encountered a conflict backup; aborting import before writing locally.',
+      SyncPushConflict: 'Import saved locally, but R2 push hit a remote conflict. Run node scripts/sync-r2.mjs pull to reconcile.',
       ParsedPlotInvalid: 'parsedPlot must be a plain object.',
       CampaignInvalid: 'campaign must be a plain object with a valid sceneState.',
       PlayerInvalid: 'player must be null or a plain object with id and name strings.',
@@ -407,7 +418,7 @@ export class ZetaPlotImporter {
   }
 
   /**
-   * @param {{exportPath: string, dbPath?: string | null, title?: string | null, playerName?: string | null, withHistory?: boolean, noParse?: boolean, solo?: boolean, allPresent?: boolean, model?: string | null, dryRun?: boolean, force?: boolean, allowedRoots?: readonly string[], client?: {complete: Function} | null, config?: object | null, fetchImpl?: typeof fetch | null}} [options]
+   * @param {{exportPath: string, dbPath?: string | null, title?: string | null, playerName?: string | null, withHistory?: boolean, noParse?: boolean, solo?: boolean, allPresent?: boolean, model?: string | null, dryRun?: boolean, force?: boolean, sync?: boolean, allowedRoots?: readonly string[], client?: {complete: Function} | null, config?: object | null, fetchImpl?: typeof fetch | null, syncService?: {pullOnStartup: Function, pushSnapshot: Function} | null}} [options]
    * @returns {Promise<Readonly<object>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -428,6 +439,7 @@ export class ZetaPlotImporter {
       client = null,
       config = null,
       fetchImpl = null,
+      syncService = null,
     } = options;
 
     const withHistory = ZetaPlotImporter.#readBooleanOption(options.withHistory, settings.OptionNames.WithHistory, false);
@@ -436,6 +448,7 @@ export class ZetaPlotImporter {
     const allPresent = ZetaPlotImporter.#readBooleanOption(options.allPresent, settings.OptionNames.AllPresent, false);
     const dryRun = ZetaPlotImporter.#readBooleanOption(options.dryRun, settings.OptionNames.DryRun, false);
     const force = ZetaPlotImporter.#readBooleanOption(options.force, settings.OptionNames.Force, false);
+    const sync = ZetaPlotImporter.#readBooleanOption(options.sync, settings.OptionNames.Sync, false);
 
     if (model !== null && model !== undefined && typeof model !== 'string') {
       throw new TypeError(messages.ModelMustBeStringOrNull);
@@ -455,6 +468,22 @@ export class ZetaPlotImporter {
     if (fetchImpl !== null && typeof fetchImpl !== 'function') {
       throw new TypeError(messages.FetchImplInvalid);
     }
+    if (
+      syncService !== null
+      && (
+        typeof syncService !== 'object'
+        || typeof syncService.pullOnStartup !== 'function'
+        || typeof syncService.pushSnapshot !== 'function'
+      )
+    ) {
+      throw new TypeError(messages.SyncServiceInvalid);
+    }
+    if (sync && dryRun) {
+      throw new Error(messages.SyncWithDryRun);
+    }
+    if (sync && dbPath !== null) {
+      throw new Error(messages.SyncWithDb);
+    }
 
     const safeExportPath = ZetaPlotReader.resolveSafeExportPath(exportPath, allowedRoots);
     const rawJsonText = fs.readFileSync(safeExportPath, settings.EncodingUtf8);
@@ -471,6 +500,28 @@ export class ZetaPlotImporter {
       : resolvedConfig.dbPath;
     if (resolvedDbPath.includes(settings.NulCharacter)) {
       throw new Error(messages.DbPathInvalid);
+    }
+
+    let activeSync = null;
+    let pullResult = null;
+    if (sync) {
+      activeSync = syncService ?? R2CliSync.createSyncService({ config: resolvedConfig, fetchImpl });
+      if (activeSync === null) {
+        throw new Error(R2CliSync.Settings.Messages.NotConfigured);
+      }
+      pullResult = await R2CliSync.pull({
+        config: resolvedConfig,
+        syncService: activeSync,
+      });
+      if (pullResult.offline) {
+        throw new Error(messages.SyncPullOffline);
+      }
+      if (pullResult.conflictBackupPath !== null || pullResult.status === SyncStatus.ConflictBackedUp) {
+        const conflictMessage = pullResult.conflictBackupPath !== null
+          ? `${messages.SyncPullConflictPrefix}${pullResult.conflictBackupPath}${messages.SyncPullConflictSuffix}`
+          : messages.SyncPullConflictNoPath;
+        throw new Error(conflictMessage);
+      }
     }
 
     const campaignType = solo ? CampaignType.Solo : CampaignType.Ensemble;
@@ -556,9 +607,10 @@ export class ZetaPlotImporter {
       fs.mkdirSync(path.dirname(resolvedDbPath), { recursive: true });
     }
 
+    let persisted;
     const store = new SqliteStore(resolvedDbPath);
     try {
-      const persisted = store.runTransaction(() => {
+      persisted = store.runTransaction(() => {
         let existingCampaign = null;
         let afterCursor = null;
         do {
@@ -666,18 +718,37 @@ export class ZetaPlotImporter {
           turnsImported: insertedTurns.length,
         };
       });
-
-      return Object.freeze({
-        ...baseSummary,
-        turnsImported: persisted.turnsImported,
-        warnings: Object.freeze(warnings),
-        dbPath: resolvedDbPath,
-        campaignId: persisted.campaignId,
-        replacedExisting: persisted.replacedExisting,
-      });
     } finally {
       store.close();
     }
+
+    let syncSummary = null;
+    if (sync) {
+      const pushResult = await R2CliSync.push({
+        config: resolvedConfig,
+        syncService: activeSync,
+      });
+      if (pushResult.conflict || pushResult.status === SyncStatus.Conflict) {
+        throw new Error(messages.SyncPushConflict);
+      }
+      syncSummary = Object.freeze({
+        pull: pullResult,
+        push: pushResult,
+      });
+    }
+
+    const finalSummary = {
+      ...baseSummary,
+      turnsImported: persisted.turnsImported,
+      warnings: Object.freeze(warnings),
+      dbPath: resolvedDbPath,
+      campaignId: persisted.campaignId,
+      replacedExisting: persisted.replacedExisting,
+    };
+    if (syncSummary !== null) {
+      finalSummary.sync = syncSummary;
+    }
+    return Object.freeze(finalSummary);
   }
 
   static {

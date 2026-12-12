@@ -1822,3 +1822,186 @@ test('ZetaSeeder seeds a book whose operator facts keep their status when the re
     store.close();
   }
 });
+
+const MALFORMED_SUBJECT_GUARD_SUITE = Object.freeze({
+  SuiteFileName: 'malformed-subjects.json',
+  CleanFileName: 'clean-subjects.json',
+  PlayerRef: 'corin-vale',
+  SubjectIds: Object.freeze({
+    Dara: 'S10',
+    FactF220: 'S11',
+    FactF226: 'S12',
+    TypedItem: 'S13',
+  }),
+  Labels: Object.freeze({
+    Dara: 'Dara',
+    FactF220: 'F220',
+    FactF226: 'F226',
+    TypedItem: 'F100',
+  }),
+  Kinds: Object.freeze({
+    Item: 'item',
+  }),
+  Categories: Object.freeze({
+    Appearance: 'appearance',
+  }),
+  FactIds: Object.freeze({
+    Dara: 'F10',
+    MalformedOne: 'F11',
+    MalformedTwo: 'F12',
+    TypedItem: 'F13',
+  }),
+  FactTexts: Object.freeze({
+    Dara: 'silver braid',
+    MalformedOne: 'shifted row one',
+    MalformedTwo: 'shifted row two',
+    TypedItem: 'numbered relic',
+  }),
+  CiteId: 'msg-obs-1',
+  WarningPrefix: 'Warning: found 2 malformed kind:null fact-ID subject(s) imported unchanged:',
+  ExpectedDeltaSubjects: 4,
+  ExpectedDeltaFacts: 4,
+  NextId: 14,
+  Zero: 0,
+  One: 1,
+});
+
+test('ZetaSeeder warns to stderr on malformed kind:null fact-ID subjects while importing all subjects and counts unchanged', (testContext) => {
+  const suite = MALFORMED_SUBJECT_GUARD_SUITE;
+  const workDir = makeTempDir(testContext);
+
+  assert.equal(ZetaSeeder.isMalformedFactIdSubject({ assumed: true }, suite.Labels.FactF220), true);
+  assert.equal(ZetaSeeder.isMalformedFactIdSubject({ assumed: true }, suite.Labels.FactF226.toLowerCase()), true);
+  assert.equal(ZetaSeeder.isMalformedFactIdSubject({ assumed: true }, suite.Labels.Dara), false);
+  assert.equal(ZetaSeeder.isMalformedFactIdSubject({ assumed: false }, suite.Labels.TypedItem), false);
+  assert.equal(ZetaSeeder.isMalformedFactIdSubject(null, suite.Labels.FactF220), false);
+
+  const cleanBundle = buildScribeBundleFixture();
+  const cleanPath = writeBundle(workDir, suite.CleanFileName, cleanBundle);
+  const cleanStderrChunks = [];
+  const cleanSummary = ZetaSeeder.run({
+    exportPath: cleanPath,
+    dryRun: true,
+    playerRef: suite.PlayerRef,
+    allowedRoots: [workDir],
+    stderr: {
+      /**
+       * @param {string} chunk
+       * @returns {boolean}
+       */
+      write(chunk) {
+        cleanStderrChunks.push(chunk);
+        return true;
+      },
+    },
+  });
+  assert.equal(cleanStderrChunks.length, suite.Zero);
+
+  const bundle = buildScribeBundleFixture();
+  bundle.book.log.nextSubject = suite.NextId;
+  bundle.book.log.nextFact = suite.NextId;
+  bundle.book.log.entries[suite.Zero].operations.push(
+    { type: ScribeAnswer.Type.Subject, subject: suite.SubjectIds.Dara, label: suite.Labels.Dara, kind: null },
+    { type: ScribeAnswer.Type.Subject, subject: suite.SubjectIds.FactF220, label: suite.Labels.FactF220, kind: null },
+    { type: ScribeAnswer.Type.Subject, subject: suite.SubjectIds.FactF226, label: suite.Labels.FactF226, kind: null },
+    { type: ScribeAnswer.Type.Subject, subject: suite.SubjectIds.TypedItem, label: suite.Labels.TypedItem, kind: suite.Kinds.Item },
+    {
+      type: ScribeAnswer.Type.Fact,
+      fact: suite.FactIds.Dara,
+      subject: suite.SubjectIds.Dara,
+      label: suite.Labels.Dara,
+      category: suite.Categories.Appearance,
+      target: null,
+      targetText: null,
+      other: null,
+      text: suite.FactTexts.Dara,
+      cite: suite.CiteId,
+      position: suite.One,
+      hidden: false,
+    },
+    {
+      type: ScribeAnswer.Type.Fact,
+      fact: suite.FactIds.MalformedOne,
+      subject: suite.SubjectIds.FactF220,
+      label: suite.Labels.FactF220,
+      category: suite.Categories.Appearance,
+      target: null,
+      targetText: null,
+      other: null,
+      text: suite.FactTexts.MalformedOne,
+      cite: suite.CiteId,
+      position: suite.One,
+      hidden: false,
+    },
+    {
+      type: ScribeAnswer.Type.Fact,
+      fact: suite.FactIds.MalformedTwo,
+      subject: suite.SubjectIds.FactF226,
+      label: suite.Labels.FactF226,
+      category: suite.Categories.Appearance,
+      target: null,
+      targetText: null,
+      other: null,
+      text: suite.FactTexts.MalformedTwo,
+      cite: suite.CiteId,
+      position: suite.One,
+      hidden: false,
+    },
+    {
+      type: ScribeAnswer.Type.Fact,
+      fact: suite.FactIds.TypedItem,
+      subject: suite.SubjectIds.TypedItem,
+      label: suite.Labels.TypedItem,
+      category: suite.Categories.Appearance,
+      target: null,
+      targetText: null,
+      other: null,
+      text: suite.FactTexts.TypedItem,
+      cite: suite.CiteId,
+      position: suite.One,
+      hidden: false,
+    },
+  );
+
+  const parsed = ZetaSeeder.parseExport(JSON.stringify(bundle), { playerRef: suite.PlayerRef });
+  assert.deepEqual(parsed.malformedSubjects, [
+    { id: suite.SubjectIds.FactF220, label: suite.Labels.FactF220 },
+    { id: suite.SubjectIds.FactF226, label: suite.Labels.FactF226 },
+  ]);
+  assert.equal(parsed.subjects.some((subject) => subject.name === suite.Labels.FactF220), true);
+  assert.equal(parsed.subjects.some((subject) => subject.name === suite.Labels.FactF226), true);
+
+  const exportPath = writeBundle(workDir, suite.SuiteFileName, bundle);
+  const stderrChunks = [];
+  const summary = ZetaSeeder.run({
+    exportPath,
+    dryRun: true,
+    playerRef: suite.PlayerRef,
+    allowedRoots: [workDir],
+    stderr: {
+      /**
+       * @param {string} chunk
+       * @returns {boolean}
+       */
+      write(chunk) {
+        stderrChunks.push(chunk);
+        return true;
+      },
+    },
+  });
+
+  assert.equal(stderrChunks.length, suite.One);
+  const warningText = stderrChunks[suite.Zero];
+  assert.equal(warningText.startsWith(suite.WarningPrefix), true);
+  assert.equal(warningText.includes(`${suite.SubjectIds.FactF220} (${suite.Labels.FactF220})`), true);
+  assert.equal(warningText.includes(`${suite.SubjectIds.FactF226} (${suite.Labels.FactF226})`), true);
+  assert.equal(warningText.includes(suite.Labels.Dara), false);
+  assert.equal(warningText.includes(suite.Labels.TypedItem), false);
+
+  assert.deepEqual(Object.keys(summary), Object.keys(cleanSummary));
+  assert.equal(summary.subjects, cleanSummary.subjects + suite.ExpectedDeltaSubjects);
+  assert.equal(summary.facts, cleanSummary.facts + suite.ExpectedDeltaFacts);
+  assert.equal(summary.relations, cleanSummary.relations);
+  assert.equal(summary.claims, cleanSummary.claims);
+  assert.equal(summary.threads, cleanSummary.threads);
+});

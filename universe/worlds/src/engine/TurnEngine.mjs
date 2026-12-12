@@ -692,7 +692,7 @@ export class TurnEngine {
         includePlayer: replayIncludePlayer,
         signal,
         emit,
-        beforeCommit: () => {
+        beforeCommit: ({ userSceneOrWitnessesChanged = false, updatedUserTurnWitnessIds = [] } = {}) => {
           if (!isStandalone) {
             const deleted = this.#store.deleteLastAssistantTurn(campaignId);
             if (deleted === null) {
@@ -703,11 +703,26 @@ export class TurnEngine {
             turns: [{ seq: assistantTurn.seq, witnessIds: this.#unionBeatWitnessIds(assistantTurn) }],
             removed: true,
           });
+          if (!isStandalone && userSceneOrWitnessesChanged) {
+            const affectedUserWitnessIds = [
+              ...new Set([...this.#unionBeatWitnessIds(userTurn), ...updatedUserTurnWitnessIds]),
+            ];
+            this.#store.reportChangedTurns(campaignId, {
+              turns: [{ seq: userTurn.seq, witnessIds: affectedUserWitnessIds }],
+              removed: false,
+            });
+          }
           if (profile.runsScribe) {
+            const withdrawIds = !isStandalone && userSceneOrWitnessesChanged
+              ? [userTurn.id, assistantTurn.id]
+              : [assistantTurn.id];
+            const scribeRemainingTurns = !isStandalone && userSceneOrWitnessesChanged
+              ? priorTurns
+              : remainingTurns;
             this.#withdrawFromSavedBook(
               campaignId,
-              [assistantTurn.id],
-              remainingTurns,
+              withdrawIds,
+              scribeRemainingTurns,
               snapshot.allCharacters,
               snapshot.campaign,
             );
@@ -867,6 +882,25 @@ export class TurnEngine {
     } finally {
       this.#inFlight.delete(campaignId);
     }
+  }
+
+  /**
+   * @param {ReadonlyArray<string> | null | undefined} left
+   * @param {ReadonlyArray<string> | null | undefined} right
+   * @returns {boolean}
+   */
+  static #sameStringSet(left, right) {
+    const leftSet = new Set(Array.isArray(left) ? left : []);
+    const rightSet = new Set(Array.isArray(right) ? right : []);
+    if (leftSet.size !== rightSet.size) {
+      return false;
+    }
+    for (const item of leftSet) {
+      if (!rightSet.has(item)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -1573,7 +1607,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, usesSoloEncounterSlots: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, preHooks?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, existingStandaloneTurn?: object | null, inspectorEditedFields?: Readonly<{clock: boolean, dayOfWeek: boolean, location: boolean}> | null, mode: string, oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
+   * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, usesSoloEncounterSlots: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, preHooks?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, existingStandaloneTurn?: object | null, inspectorEditedFields?: Readonly<{clock: boolean, dayOfWeek: boolean, location: boolean}> | null, mode: string, oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: ((details?: {userSceneOrWitnessesChanged: boolean, updatedUserTurnWitnessIds: string[]}) => void) | null}} pipelineInput
    * @returns {Promise<Readonly<{userTurn: object | null, assistantTurn: object, sceneState: object, plan: object, truncated: boolean, hooks: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>}>>}
    * @throws {Error}
    */
@@ -2236,29 +2270,51 @@ export class TurnEngine {
     }
 
     let storedUserBeats = null;
+    let regenBeatUpdates = null;
     let userTurnWitnessIds = [];
+    let userSceneOrWitnessesChanged = false;
     let inSceneUserTurnLines = [];
     if (!isStandalone) {
-      storedUserBeats = existingUserTurn === null
-        ? resolvedBeats.map((beat) => ({
-            speakerType: beat.speakerType,
-            characterId: beat.characterId,
-            speakerName: beat.speakerName,
-            text: beat.text,
-            witnessIds: beat.kind === PlayerBeatKind.Absent ? [beat.characterId] : sceneUserWitnessIds,
-            mindPacket: null,
-          }))
-        : null;
-      userTurnWitnessIds = existingUserTurn === null
-        ? this.#unionBeatWitnessIds({ beats: storedUserBeats })
-        : this.#unionBeatWitnessIds(existingUserTurn);
-      inSceneUserTurnLines = existingUserTurn === null
-        ? resolvedBeats
-            .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
-            .map((beat) => SpeakerLabel.line(beat, TurnRole.User, false))
-        : regenBeatEntries
-            .filter(({ isAway }) => !isAway)
-            .map(({ beat }) => SpeakerLabel.line(beat, TurnRole.User, false));
+      if (existingUserTurn === null) {
+        storedUserBeats = resolvedBeats.map((beat) => ({
+          speakerType: beat.speakerType,
+          characterId: beat.characterId,
+          speakerName: beat.speakerName,
+          text: beat.text,
+          witnessIds: beat.kind === PlayerBeatKind.Absent ? [beat.characterId] : sceneUserWitnessIds,
+          mindPacket: null,
+        }));
+        userTurnWitnessIds = this.#unionBeatWitnessIds({ beats: storedUserBeats });
+        inSceneUserTurnLines = resolvedBeats
+          .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
+          .map((beat) => SpeakerLabel.line(beat, TurnRole.User, false));
+      } else {
+        regenBeatUpdates = regenBeatEntries.map(({ beat, isAway }) => ({
+          beatId: beat.id,
+          witnessIds: isAway ? [beat.characterId] : sceneUserWitnessIds,
+        }));
+        userTurnWitnessIds = this.#unionBeatWitnessIds({ beats: regenBeatUpdates });
+        const priorSceneAfter = existingUserTurn.sceneStateAfter;
+        const sceneAfterChanged =
+          priorSceneAfter === null ||
+          priorSceneAfter === undefined ||
+          priorSceneAfter.location !== nextState.location ||
+          priorSceneAfter.day !== nextState.day ||
+          priorSceneAfter.timeLabel !== nextState.timeLabel ||
+          priorSceneAfter.sceneType !== nextState.sceneType ||
+          !TurnEngine.#sameStringSet(priorSceneAfter.presentIds, nextState.presentIds) ||
+          !TurnEngine.#sameStringSet(priorSceneAfter.remoteIds, nextState.remoteIds);
+        userSceneOrWitnessesChanged =
+          existingUserTurn.sceneNumber !== nextState.sceneNumber ||
+          !TurnEngine.#sameStringSet(existingUserTurn.witnessIds, userTurnWitnessIds) ||
+          regenBeatEntries.some(
+            ({ beat }, beatIndex) => !TurnEngine.#sameStringSet(beat.witnessIds, regenBeatUpdates[beatIndex].witnessIds),
+          ) ||
+          sceneAfterChanged;
+        inSceneUserTurnLines = regenBeatEntries
+          .filter(({ isAway }) => !isAway)
+          .map(({ beat }) => SpeakerLabel.line(beat, TurnRole.User, false));
+      }
     }
 
     const arrivingNonPlayerSet = new Set(
@@ -3185,7 +3241,10 @@ export class TurnEngine {
 
     const committed = this.#store.runTransaction(() => {
       if (beforeCommit !== null) {
-        beforeCommit();
+        beforeCommit({
+          userSceneOrWitnessesChanged,
+          updatedUserTurnWitnessIds: userTurnWitnessIds,
+        });
       }
       if (existingStandaloneTurn !== null) {
         return this.#store.replaceStandaloneAssistantTurn({
@@ -3229,6 +3288,11 @@ export class TurnEngine {
           sceneStateBefore: preState,
           hooksBefore: preHooks,
           nextHooks,
+          userTurnUpdate: {
+            sceneNumber: nextState.sceneNumber,
+            witnessIds: userTurnWitnessIds,
+            beatUpdates: regenBeatUpdates,
+          },
           ...(profile.usesEncounterNpcs ? { nextEncounterNpcs } : {}),
         });
         return { userTurn: this.#store.getTurn(campaign.id, existingUserTurn.id), assistantTurn };

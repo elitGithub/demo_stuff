@@ -121,6 +121,19 @@ export class SqliteStore {
     }),
     GlossaryCursorKeys: Object.freeze(['alwaysActive', 'position', 'id']),
     EncounterNpcCursorKeys: Object.freeze(['active', 'introducedTurnSeq', 'id']),
+    UserTurnUpdateKeys: Object.freeze(['sceneNumber', 'witnessIds', 'beatUpdates']),
+    BeatWitnessUpdateKeys: Object.freeze(['beatId', 'witnessIds']),
+    UserTurnUpdateMessages: Object.freeze({
+      Label: 'userTurnUpdate',
+      WitnessIdsField: 'userTurnUpdate.witnessIds',
+      BeatUpdateLabel: 'userTurnUpdate.beatUpdates entry',
+      BeatIdField: 'userTurnUpdate.beatUpdates[].beatId',
+      BeatWitnessIdsField: 'userTurnUpdate.beatUpdates[].witnessIds',
+      SceneNumberInvalid: 'userTurnUpdate.sceneNumber must be a positive integer.',
+      BeatUpdatesEmpty: 'userTurnUpdate.beatUpdates must be a non-empty array.',
+      DuplicateBeatId: 'userTurnUpdate.beatUpdates must not contain duplicate beatId values.',
+      CoverageMismatch: 'userTurnUpdate.beatUpdates must cover every beat of the target user turn.',
+    }),
     GlossaryAllowedKeys: Object.freeze([
       'term',
       'aliases',
@@ -3448,7 +3461,7 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, nextEncounterNpcs?: Array<Record<string, unknown>> | null, sceneStateBefore?: Record<string, unknown> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null}} payload
+   * @param {{campaignId: string, userTurnId: string, assistantTurn: Record<string, unknown>, assistantBeats: Array<Record<string, unknown>>, nextSceneState: Record<string, unknown>, spendIds: Array<string>, nextEncounterNpcs?: Array<Record<string, unknown>> | null, sceneStateBefore?: Record<string, unknown> | null, hooksBefore?: Array<Record<string, unknown>> | null, nextHooks?: Array<Record<string, unknown>> | null, userTurnUpdate?: {sceneNumber: number, witnessIds: Array<string>, beatUpdates: Array<{beatId: string, witnessIds: Array<string>}>} | null}} payload
    * @returns {{id: string, campaignId: string, seq: number, role: string, mode: string, rawText: string, oocNudge: string | null, sceneNumber: number, witnessIds: Array<string>, sceneStateBefore: object | null, sceneStateAfter: object | null, encounterNpcsBefore: Array<object> | null, hooksBefore: Array<object> | null, directorPlan: object | null, truncated: boolean, createdAt: string, beats: Array<object>}}
    * @throws {Error}
    */
@@ -3463,6 +3476,7 @@ export class SqliteStore {
     sceneStateBefore = null,
     hooksBefore = null,
     nextHooks = null,
+    userTurnUpdate = null,
   }) {
     const settings = SqliteStore.Settings;
     this.#validateNonEmptyString(campaignId, 'campaignId');
@@ -3472,6 +3486,40 @@ export class SqliteStore {
     }
     if (!Array.isArray(assistantBeats) || assistantBeats.length === 0) {
       throw new RangeError('assistantBeats must be a non-empty array.');
+    }
+    let validatedUserTurnUpdate = null;
+    if (userTurnUpdate !== null) {
+      const updateMessages = settings.UserTurnUpdateMessages;
+      this.#assertPlainObject(userTurnUpdate, updateMessages.Label, settings.UserTurnUpdateKeys);
+      if (!Number.isInteger(userTurnUpdate.sceneNumber) || userTurnUpdate.sceneNumber < settings.StepOne) {
+        throw new RangeError(updateMessages.SceneNumberInvalid);
+      }
+      const updatedWitnessIds = this.#validateStringArray(
+        userTurnUpdate.witnessIds,
+        updateMessages.WitnessIdsField,
+      );
+      if (!Array.isArray(userTurnUpdate.beatUpdates) || userTurnUpdate.beatUpdates.length === settings.ZeroValue) {
+        throw new RangeError(updateMessages.BeatUpdatesEmpty);
+      }
+      const seenBeatIds = new Set();
+      const validatedBeatUpdates = [];
+      for (const beatUpdate of userTurnUpdate.beatUpdates) {
+        this.#assertPlainObject(beatUpdate, updateMessages.BeatUpdateLabel, settings.BeatWitnessUpdateKeys);
+        this.#validateNonEmptyString(beatUpdate.beatId, updateMessages.BeatIdField);
+        if (seenBeatIds.has(beatUpdate.beatId)) {
+          throw new RangeError(updateMessages.DuplicateBeatId);
+        }
+        seenBeatIds.add(beatUpdate.beatId);
+        validatedBeatUpdates.push({
+          beatId: beatUpdate.beatId,
+          witnessIds: this.#validateStringArray(beatUpdate.witnessIds, updateMessages.BeatWitnessIdsField),
+        });
+      }
+      validatedUserTurnUpdate = {
+        sceneNumber: userTurnUpdate.sceneNumber,
+        witnessIds: updatedWitnessIds,
+        beatUpdates: validatedBeatUpdates,
+      };
     }
     const normalizedNextSceneState = this.#normalizeSceneState(nextSceneState, null);
     const normalizedSceneStateBefore = sceneStateBefore === null
@@ -3508,6 +3556,52 @@ export class SqliteStore {
         throw new Error('The latest turn is not the given user turn.');
       }
 
+      const nextSceneJson = JSON.stringify(normalizedNextSceneState);
+      if (validatedUserTurnUpdate !== null) {
+        const existingBeatRows = this.#db.prepare(
+          'SELECT id FROM beats WHERE turn_id = ?',
+        ).all(userTurnId);
+        const existingBeatIds = new Set(existingBeatRows.map((row) => row.id));
+        if (
+          validatedUserTurnUpdate.beatUpdates.length !== existingBeatIds.size ||
+          validatedUserTurnUpdate.beatUpdates.some((beatUpdate) => !existingBeatIds.has(beatUpdate.beatId))
+        ) {
+          throw new RangeError(settings.UserTurnUpdateMessages.CoverageMismatch);
+        }
+
+        const priorWitnessSet = new Set(JSON.parse(latestRow.witness_ids_json));
+        this.#db.prepare(
+          'UPDATE turns SET scene_number = ?, witness_ids_json = ?, scene_state_after_json = ? WHERE id = ? AND campaign_id = ?',
+        ).run(
+          validatedUserTurnUpdate.sceneNumber,
+          JSON.stringify(validatedUserTurnUpdate.witnessIds),
+          nextSceneJson,
+          userTurnId,
+          campaignId,
+        );
+        const updateBeatStmt = this.#db.prepare(
+          'UPDATE beats SET witness_ids_json = ? WHERE id = ? AND turn_id = ?',
+        );
+        for (const beatUpdate of validatedUserTurnUpdate.beatUpdates) {
+          updateBeatStmt.run(JSON.stringify(beatUpdate.witnessIds), beatUpdate.beatId, userTurnId);
+        }
+
+        const newlyAddedWitnessIds = validatedUserTurnUpdate.witnessIds.filter(
+          (witnessId) => !priorWitnessSet.has(witnessId),
+        );
+        if (newlyAddedWitnessIds.length > settings.ZeroValue) {
+          const userTurnSeq = Number(latestRow.seq);
+          this.#db.prepare(
+            'UPDATE brain_reads SET read_seq = ? WHERE campaign_id = ? AND read_seq >= ? AND character_id IN (SELECT value FROM json_each(?))',
+          ).run(
+            userTurnSeq - settings.StepOne,
+            campaignId,
+            userTurnSeq,
+            JSON.stringify(newlyAddedWitnessIds),
+          );
+        }
+      }
+
       const assistantTurnId = randomUUID();
       this.#storeAssistantTurn({
         campaignId,
@@ -3517,7 +3611,7 @@ export class SqliteStore {
         sceneBeforeJson: normalizedSceneStateBefore === null
           ? campaignRow.scene_state_json
           : JSON.stringify(normalizedSceneStateBefore),
-        sceneAfterJson: JSON.stringify(normalizedNextSceneState),
+        sceneAfterJson: nextSceneJson,
         encounterNpcsBeforeJson: null,
         hooksBeforeJson: validatedBeforeHooks === null ? null : JSON.stringify(validatedBeforeHooks),
         spendIds: validSpendIds,

@@ -51,6 +51,11 @@ const HELP_FLAGS = Object.freeze([Flag.Help, Flag.HelpShort]);
 const KNOWN_FLAGS = Object.freeze([...VALUE_FLAGS, Flag.DryRun, Flag.Force, ...HELP_FLAGS]);
 const TRAILING_HIGH_SURROGATE = /[\uD800-\uDBFF]$/;
 const SUBJECT_ID_PATTERN = /^S(\d+)$/;
+const MALFORMED_FACT_ID_LABEL_PATTERN = /^F\d+$/i;
+const MALFORMED_SUBJECT_WARNING_PREFIX = 'Warning: found ';
+const MALFORMED_SUBJECT_WARNING_MIDDLE = ' malformed kind:null fact-ID subject(s) imported unchanged: ';
+const MALFORMED_SUBJECT_WARNING_SEPARATOR = ', ';
+const MALFORMED_SUBJECT_WARNING_SUFFIX = '.\n';
 const USAGE = `Usage: node scripts/seed-from-export.mjs [exportPath] [${Flag.Title} <title>] [${Flag.Db} <sqlitePath>] `
   + `[${Flag.Main} <slugNameAliasOrSubjectId,...>] [${Flag.Player} <slugNameAliasOrSubjectId>] [${Flag.DryRun}] [${Flag.Force}]\n`;
 const AVATAR_TOKENS = Object.freeze([
@@ -65,6 +70,15 @@ const AVATAR_TOKENS = Object.freeze([
 ]);
 
 export class ZetaSeeder {
+  /**
+   * @param {object | null | undefined} subject
+   * @param {unknown} name
+   * @returns {boolean}
+   */
+  static isMalformedFactIdSubject(subject, name) {
+    return Boolean(subject && subject.assumed === true && typeof name === 'string' && MALFORMED_FACT_ID_LABEL_PATTERN.test(name));
+  }
+
   /**
    * @param {unknown} value
    * @returns {boolean}
@@ -268,8 +282,8 @@ export class ZetaSeeder {
 
   /**
    * @param {string} rawJsonText
-   * @param {{titleOverride?: string | null, mainRefs?: string[], playerRef?: string | null}} options
-   * @returns {{title: string, subjects: object[], characters: object[], facts: object[], threads: object[], initialScene: object, readThrough: number, chatMessages: number}}
+   * @param {{titleOverride?: string | null, mainRefs?: string[], playerRef?: string | null}} [options]
+   * @returns {{title: string, subjects: object[], malformedSubjects: Array<{id: string, label: string}>, characters: object[], facts: object[], threads: object[], initialScene: object, sceneCount: number, turns: object[], readThrough: number, chatMessages: number}}
    * @throws {Error}
    */
   static parseExport(rawJsonText, { titleOverride = null, mainRefs = [], playerRef = null } = {}) {
@@ -404,6 +418,7 @@ export class ZetaSeeder {
     }
 
     const subjects = [];
+    const malformedSubjects = [];
     for (const subject of state.subjects) {
       if (subject.mergedInto !== null) {
         continue;
@@ -415,6 +430,9 @@ export class ZetaSeeder {
       const nameForm = ScribeText.normaliseName(name);
       if (nameForm === ScribeAnswer.Settings.NarratorName) {
         continue;
+      }
+      if (ZetaSeeder.isMalformedFactIdSubject(subject, name)) {
+        malformedSubjects.push({ id: subject.id, label: name });
       }
       const recordedNames = state.aliases.filter((record) => record.subject === subject.id).map((record) => record.name);
       const aliases = [];
@@ -691,6 +709,7 @@ export class ZetaSeeder {
     return {
       title: campaignTitle,
       subjects,
+      malformedSubjects,
       characters,
       facts,
       threads,
@@ -831,7 +850,7 @@ export class ZetaSeeder {
   }
 
   /**
-   * @param {{exportPath?: string, dbPath?: string | null, title?: string | null, dryRun?: boolean, force?: boolean, mainRefs?: string[], playerRef?: string | null, allowedRoots?: string[]}} options
+   * @param {{exportPath?: string, dbPath?: string | null, title?: string | null, dryRun?: boolean, force?: boolean, mainRefs?: string[], playerRef?: string | null, allowedRoots?: string[], stderr?: {write: (chunk: string) => unknown} | null}} [options]
    * @returns {object}
    * @throws {Error}
    */
@@ -844,10 +863,23 @@ export class ZetaSeeder {
     mainRefs = [],
     playerRef = null,
     allowedRoots = [DEFAULT_ALLOWED_ROOT],
+    stderr = process.stderr,
   } = {}) {
     const safeExportPath = ZetaSeeder.resolveSafeExportPath(exportPath, allowedRoots);
     const rawJsonText = fs.readFileSync(safeExportPath, 'utf8');
     const parsedExport = ZetaSeeder.parseExport(rawJsonText, { titleOverride: title, mainRefs, playerRef });
+    if (
+      parsedExport.malformedSubjects.length > 0 &&
+      stderr !== null &&
+      typeof stderr.write === 'function'
+    ) {
+      const subjectSummary = parsedExport.malformedSubjects
+        .map((entry) => `${entry.id} (${entry.label})`)
+        .join(MALFORMED_SUBJECT_WARNING_SEPARATOR);
+      stderr.write(
+        `${MALFORMED_SUBJECT_WARNING_PREFIX}${parsedExport.malformedSubjects.length}${MALFORMED_SUBJECT_WARNING_MIDDLE}${subjectSummary}${MALFORMED_SUBJECT_WARNING_SUFFIX}`,
+      );
+    }
     const materialized = ZetaSeeder.materializeScribeLog(parsedExport);
     const liveFacts = materialized.state.facts.filter((fact) => ScribeReplay.live(fact));
     const relationCount = liveFacts.filter((fact) => fact.category === ScribeCategory.Settings.RelationCategory).length;

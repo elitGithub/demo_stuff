@@ -25498,3 +25498,301 @@ describe(BOOK_PASS_ENGINE_SUITE.SuiteTitle, () => {
     }
   });
 });
+
+const REGEN_USER_WITNESSES_SUITE = Object.freeze({
+  SuiteTitle: 'Regenerate scene and user-turn witness retention',
+  TestChangedSceneAndWitnesses: 'updates userTurn sceneNumber, beat witnesses, away isolation, brain staleness, and Scribe book on changed regenerate',
+  TestUnchangedLeavesScribeUserIntact: 'leaves userTurn.id intact in Scribe and skips user reportChangedTurns when scene and witnesses are unchanged',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  SceneOneLocation: 'Oak Bedroom',
+  SceneTwoLocation: 'Stone Courtyard',
+  TurnOneText: 'I light the hearth.',
+  TurnTwoText: 'I check the lantern.\n\n@Viola: Bring the ledger.',
+  NarrationOne: 'Warm light settles over the oak boards.',
+  NarrationTwo: 'The lantern glass is clear.',
+  NarrationRegen: 'Cold air sweeps the flagstones outside.',
+  ScribeClean: '=== FACTS\n(none)',
+  BrainModel: 'openai/gpt-4.1-mini',
+  ProposalText: 'Lize noticed the unlocked lantern clasp.',
+});
+
+describe(REGEN_USER_WITNESSES_SUITE.SuiteTitle, () => {
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @param {ReadonlyArray<object>} characters
+   * @returns {void}
+   * @throws {Error}
+   */
+  function seedScribeCharacters(store, campaignId, characters) {
+    const log = ScribeLogCore.create();
+    let state = ScribeReplay.run(log, []);
+    for (const character of characters) {
+      ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: character.scribeSubjectId,
+        name: character.name,
+        aliases: character.aliases,
+      });
+      state = ScribeReplay.run(log, []);
+    }
+    store.saveScribeBook(campaignId, {
+      bookJson: JSON.stringify(log),
+      lastTurnSeq: REGEN_USER_WITNESSES_SUITE.Zero,
+      dirty: false,
+    });
+  }
+
+  it(REGEN_USER_WITNESSES_SUITE.TestChangedSceneAndWitnesses, async () => {
+    const suite = REGEN_USER_WITNESSES_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.One, pedantEnabled: false });
+    const { store, campaign, frost, lize, viola, mirra } = fixture;
+    try {
+      store.updateCampaign(campaign.id, {
+        sceneState: { presentIds: [frost.id, lize.id] },
+      });
+      seedScribeCharacters(store, campaign.id, [frost, lize, viola, mirra]);
+
+      const { client } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            location: suite.SceneOneLocation,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.NarrationOne,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarrationOne),
+        { text: suite.ScribeClean },
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            location: suite.SceneOneLocation,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.NarrationTwo,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarrationTwo),
+        { text: suite.ScribeClean },
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: true,
+            location: suite.SceneTwoLocation,
+            presentSlugs: [frost.slug, mirra.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.NarrationRegen,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarrationRegen),
+        { text: suite.ScribeClean },
+        { text: suite.ScribeClean },
+      ], { store });
+
+      const scribeService = new ScribeService({ store, client });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnOneText });
+      await engine.awaitBookkeeping(campaign.id);
+
+      const secondTurn = await engine.runTurn({ campaignId: campaign.id, text: suite.TurnTwoText });
+      await engine.awaitBookkeeping(campaign.id);
+      assert.equal(secondTurn.userTurn.sceneNumber, suite.One);
+      assert.deepEqual([...secondTurn.userTurn.witnessIds].sort(), [frost.id, lize.id, viola.id].sort());
+      assert.deepEqual([...secondTurn.userTurn.beats[suite.Zero].witnessIds].sort(), [frost.id, lize.id].sort());
+      assert.deepEqual(secondTurn.userTurn.beats[suite.One].witnessIds, [viola.id]);
+
+      const readBeforeRegen = scribeService.loadState(campaign.id).log.read;
+      assert.equal(Object.hasOwn(readBeforeRegen, secondTurn.userTurn.id), true);
+
+      const openedRound = store.createBrainRound(campaign.id, {
+        model: suite.BrainModel,
+        toSeq: secondTurn.assistantTurn.seq,
+        characters: [
+          { characterId: lize.id, fromSeq: suite.Zero, draft: false },
+          { characterId: mirra.id, fromSeq: suite.Zero, draft: false },
+        ],
+      });
+      for (const roundRow of openedRound.rows) {
+        store.startBrainRoundCharacter(roundRow.id);
+        store.finishBrainRoundCharacter(roundRow.id, {
+          proposals: roundRow.characterId === lize.id
+            ? [
+                {
+                  action: ProposalAction.Add,
+                  entryId: null,
+                  kind: EntryKind.Trait,
+                  aboutName: null,
+                  field: null,
+                  text: suite.ProposalText,
+                },
+              ]
+            : [],
+          readFromSeq: suite.One,
+          readToSeq: secondTurn.assistantTurn.seq,
+          readTurns: secondTurn.assistantTurn.seq,
+          summarisedTurns: suite.Zero,
+          skippedTurns: suite.Zero,
+          droppedTags: suite.Zero,
+          truncated: false,
+          spendId: null,
+        });
+      }
+      store.endBrainRound(openedRound.round.id, RoundState.Done);
+
+      const reportedCalls = [];
+      const originalReport = store.reportChangedTurns.bind(store);
+      /**
+       * @param {string} targetCampaignId
+       * @param {{turns: ReadonlyArray<{seq: number, witnessIds: string[]}>, removed: boolean}} change
+       * @returns {object}
+       * @throws {Error}
+       */
+      store.reportChangedTurns = (targetCampaignId, change) => {
+        reportedCalls.push(change);
+        return originalReport(targetCampaignId, change);
+      };
+
+      let regenResult;
+      try {
+        regenResult = await engine.regenerateLastTurn({ campaignId: campaign.id });
+      } finally {
+        store.reportChangedTurns = originalReport;
+      }
+
+      assert.equal(regenResult.userTurn.sceneNumber, suite.Two);
+      assert.equal(regenResult.userTurn.sceneStateAfter.location, suite.SceneTwoLocation);
+      assert.deepEqual([...regenResult.userTurn.witnessIds].sort(), [frost.id, mirra.id, viola.id].sort());
+      assert.deepEqual([...regenResult.userTurn.beats[suite.Zero].witnessIds].sort(), [frost.id, mirra.id].sort());
+      assert.deepEqual(regenResult.userTurn.beats[suite.One].witnessIds, [viola.id]);
+
+      assert.equal(reportedCalls.length, suite.Two);
+      assert.equal(reportedCalls[suite.Zero].removed, true);
+      assert.equal(reportedCalls[suite.Zero].turns[suite.Zero].seq, secondTurn.assistantTurn.seq);
+      assert.equal(reportedCalls[suite.One].removed, false);
+      assert.equal(reportedCalls[suite.One].turns[suite.Zero].seq, secondTurn.userTurn.seq);
+      assert.deepEqual(
+        [...reportedCalls[suite.One].turns[suite.Zero].witnessIds].sort(),
+        [frost.id, lize.id, mirra.id, viola.id].sort(),
+      );
+
+      const lizeProposal = store.listPendingBrainProposals(campaign.id).items.find((entry) => entry.characterId === lize.id);
+      assert.equal(lizeProposal.basedOnChangedTurn, true);
+      assert.equal(store.getBrainReadSeq(mirra.id), secondTurn.userTurn.seq - suite.One);
+
+      const readImmediatelyAfterRegen = scribeService.loadState(campaign.id).log.read;
+      assert.equal(Object.hasOwn(readImmediatelyAfterRegen, secondTurn.userTurn.id), false);
+
+      await engine.awaitBookkeeping(campaign.id);
+      await scribeService.updateMemory({
+        campaignId: campaign.id,
+        upToSeq: regenResult.assistantTurn.seq,
+      });
+      const reloadedScribe = scribeService.loadState(campaign.id);
+      assert.equal(Object.hasOwn(reloadedScribe.log.read, secondTurn.userTurn.id), true);
+      const sceneTwo = reloadedScribe.state.scenes.find((scene) => scene.place === suite.SceneTwoLocation);
+      assert.ok(sceneTwo !== undefined);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(REGEN_USER_WITNESSES_SUITE.TestUnchangedLeavesScribeUserIntact, async () => {
+    const suite = REGEN_USER_WITNESSES_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.One, pedantEnabled: false });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      store.updateCampaign(campaign.id, {
+        sceneState: { presentIds: [frost.id, lize.id] },
+      });
+      seedScribeCharacters(store, campaign.id, [frost, lize]);
+
+      const { client } = createScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            location: suite.SceneOneLocation,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.NarrationOne,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarrationOne),
+        { text: suite.ScribeClean },
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            location: suite.SceneOneLocation,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: suite.NarrationRegen,
+          }),
+        },
+        buildNarratorStreamEntry(suite.NarrationRegen),
+        { text: suite.ScribeClean },
+      ], { store });
+
+      const scribeService = new ScribeService({ store, client });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const firstTurn = await engine.runTurn({ campaignId: campaign.id, text: suite.TurnOneText });
+      await engine.awaitBookkeeping(campaign.id);
+
+      const reportedCalls = [];
+      const savedBooks = [];
+      const originalReport = store.reportChangedTurns.bind(store);
+      const originalSaveBook = store.saveScribeBook.bind(store);
+      /**
+       * @param {string} targetCampaignId
+       * @param {{turns: ReadonlyArray<{seq: number, witnessIds: string[]}>, removed: boolean}} change
+       * @returns {object}
+       * @throws {Error}
+       */
+      store.reportChangedTurns = (targetCampaignId, change) => {
+        reportedCalls.push(change);
+        return originalReport(targetCampaignId, change);
+      };
+      /**
+       * @param {string} targetCampaignId
+       * @param {object} bookPayload
+       * @returns {object}
+       * @throws {Error}
+       */
+      store.saveScribeBook = (targetCampaignId, bookPayload) => {
+        savedBooks.push(JSON.parse(bookPayload.bookJson));
+        return originalSaveBook(targetCampaignId, bookPayload);
+      };
+
+      try {
+        await engine.regenerateLastTurn({ campaignId: campaign.id });
+      } finally {
+        store.reportChangedTurns = originalReport;
+        store.saveScribeBook = originalSaveBook;
+      }
+
+      assert.equal(reportedCalls.length, suite.One);
+      assert.equal(reportedCalls[suite.Zero].removed, true);
+      assert.equal(reportedCalls[suite.Zero].turns[suite.Zero].seq, firstTurn.assistantTurn.seq);
+      assert.equal(savedBooks.length, suite.One);
+      assert.equal(Object.hasOwn(savedBooks[suite.Zero].read, firstTurn.userTurn.id), true);
+      assert.equal(Object.hasOwn(savedBooks[suite.Zero].read, firstTurn.assistantTurn.id), false);
+      assert.equal(Object.hasOwn(scribeService.loadState(campaign.id).log.read, firstTurn.userTurn.id), true);
+
+      await engine.awaitBookkeeping(campaign.id);
+    } finally {
+      store.close();
+    }
+  });
+});

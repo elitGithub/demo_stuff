@@ -7,7 +7,12 @@
   },
   "scripts": {
     "start": "node src/server.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "sync:status": "node scripts/sync-r2.mjs status",
+    "sync:pull": "node scripts/sync-r2.mjs pull",
+    "sync:push": "node scripts/sync-r2.mjs push",
+    "import:zeta": "node scripts/import-zeta-plot.mjs",
+    "import:zeta:sync": "node scripts/import-zeta-plot.mjs --sync"
   },
   "dependencies": {
     "dotenv": "^16.4.7"

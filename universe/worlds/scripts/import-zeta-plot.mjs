@@ -9,6 +9,7 @@ const Flag = Object.freeze({
   AllPresent: '--all-present',
   DryRun: '--dry-run',
   Force: '--force',
+  Sync: '--sync',
   Help: '--help',
   HelpShort: '-h',
   Model: '--model',
@@ -27,6 +28,7 @@ const KnownFlags = Object.freeze([
   Flag.AllPresent,
   Flag.DryRun,
   Flag.Force,
+  Flag.Sync,
   ...HelpFlags,
   ...ValueFlags,
 ]);
@@ -47,7 +49,7 @@ export class ZetaPlotCli {
     Usage: [
       `Usage: node scripts/import-zeta-plot.mjs <exportPath> [${Flag.WithHistory}] [${Flag.NoParse}] [${Flag.Solo}] [${Flag.AllPresent}]`,
       `  [${Flag.Model} <id>] [${Flag.Title} <name>] [${Flag.PlayerName} <name>] [${Flag.Db} <sqlitePath>]`,
-      `  [${Flag.DryRun}] [${Flag.Force}] [${Flag.Help}|${Flag.HelpShort}]${Newline}`,
+      `  [${Flag.DryRun}] [${Flag.Force}] [${Flag.Sync}] [${Flag.Help}|${Flag.HelpShort}]${Newline}`,
     ].join(Newline),
     Messages: Object.freeze({
       ArgvMustBeArray: 'argv must be an array.',
@@ -64,7 +66,7 @@ export class ZetaPlotCli {
 
   /**
    * @param {readonly string[]} argv
-   * @returns {Readonly<{exportPath: string | null, withHistory: boolean, noParse: boolean, solo: boolean, allPresent: boolean, model: string | null, title: string | null, playerName: string | null, dbPath: string | null, dryRun: boolean, force: boolean, help: boolean}>}
+   * @returns {Readonly<{exportPath: string | null, withHistory: boolean, noParse: boolean, solo: boolean, allPresent: boolean, model: string | null, title: string | null, playerName: string | null, dbPath: string | null, dryRun: boolean, force: boolean, sync: boolean, help: boolean}>}
    * @throws {TypeError | Error}
    */
   static parseCliArgs(argv) {
@@ -88,6 +90,7 @@ export class ZetaPlotCli {
     let allPresent = false;
     let dryRun = false;
     let force = false;
+    let sync = false;
     let help = false;
     let model = null;
     let title = null;
@@ -119,6 +122,8 @@ export class ZetaPlotCli {
         dryRun = true;
       } else if (arg === flag.Force) {
         force = true;
+      } else if (arg === flag.Sync) {
+        sync = true;
       } else if (settings.ValueFlags.includes(arg)) {
         const nextValue = argv[index + 1];
         if (
@@ -164,6 +169,7 @@ export class ZetaPlotCli {
       dbPath,
       dryRun,
       force,
+      sync,
       help,
     });
   }
@@ -193,6 +199,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === currentFilePath) {
       model: cliOptions.model,
       dryRun: cliOptions.dryRun,
       force: cliOptions.force,
+      sync: cliOptions.sync,
     });
     process.stdout.write(
       `${JSON.stringify(result, null, ZetaPlotCli.Settings.JsonIndent)}${ZetaPlotCli.Settings.Newline}`,

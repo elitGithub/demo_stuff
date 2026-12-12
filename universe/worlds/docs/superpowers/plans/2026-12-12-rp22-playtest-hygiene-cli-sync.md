@@ -3,7 +3,7 @@
 Date: 2026-12-12
 Scope: `universe/worlds`
 Design Spec: `docs/superpowers/specs/2026-12-12-rp22-playtest-hygiene-cli-sync-design.md` (Approved 2026-12-12)
-Status: In progress — Task 1 Commit-ready (2026-12-12)
+Status: Complete — Task 1 Done (`5ddab79`), Task 2 Commit-ready (2026-12-12)
 
 Execution rule: One task at a time, each leaving the full `node --test` suite green and commit-ready. No task starts until the operator commits the previous task. Code laws and `.agents/skills/code-law-audit/scripts/audit-js-diff.mjs` apply to every touched source and test file.
 

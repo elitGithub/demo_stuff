@@ -10617,3 +10617,416 @@ describe(RP18_TASK1_STORE_SUITE.SuiteName, () => {
     }
   });
 });
+
+const REGEN_USER_TURN_STORE_SUITE = Object.freeze({
+  SuiteName: 'SqliteStore.commitAssistantTurn userTurnUpdate',
+  TestUpdatesUserTurn: 'atomically updates user turn sceneNumber, witnessIds, sceneStateAfter, and beat witnessIds while keeping immutable fields intact',
+  TestRejectsInvalidBeatUpdates: 'rejects invalid userTurnUpdate payloads and partial, duplicate, or foreign beatUpdates without mutating DB',
+  TestRewindsNewWitnessesOnly: 'rewinds brain_reads strictly for newly added witnesses at or past userTurn.seq',
+  MemoryDb: ':memory:',
+  CampaignOneTitle: 'Harbor Watch',
+  CampaignTwoTitle: 'Other Watch',
+  FrostSlug: 'frost',
+  FrostName: 'Frost',
+  LizeSlug: 'lize',
+  LizeName: 'Lize',
+  AdaSlug: 'ada',
+  AdaName: 'Ada',
+  ViolaSlug: 'viola',
+  ViolaName: 'Viola',
+  OtherSlug: 'other',
+  OtherName: 'Other',
+  InitialLocation: 'Oak Bedroom',
+  RegenLocation: 'Harbor Pier',
+  Evening: 'Evening',
+  Night: 'Night',
+  RawUserText: 'I step inside.\n\n@Ada: Wait outside.',
+  UserBeatOneText: 'I step inside.',
+  UserBeatTwoText: '@Ada: Wait outside.',
+  OocNudge: 'Stay sharp.',
+  SecondUserText: 'I check the lock.',
+  SecondBeatTwoText: '@Viola: Watch the gate.',
+  ReplyTextOne: 'The lamp flickers.',
+  ReplyTextTwo: 'Wind rattles the shutters.',
+  RegenReplyText: 'Waves slap against the pilings.',
+  BrainModel: 'openai/gpt-4.1-mini',
+  EmptyBeatUpdates: Object.freeze([]),
+  InvalidPayloads: Object.freeze(['not-an-object', Object.freeze([])]),
+  UnsupportedPayload: Object.freeze({ sceneNumber: 1, witnessIds: Object.freeze([]), beatUpdates: Object.freeze([]), extraKey: true }),
+  InvalidSceneNumbers: Object.freeze([0, -1, 1.5, '2']),
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+});
+
+describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
+  /**
+   * @param {string} location
+   * @param {number} sceneNumber
+   * @param {ReadonlyArray<string>} presentIds
+   * @returns {object}
+   */
+  function buildRegenSceneState(location, sceneNumber, presentIds) {
+    return {
+      sceneNumber,
+      day: REGEN_USER_TURN_STORE_SUITE.One,
+      timeLabel: REGEN_USER_TURN_STORE_SUITE.Evening,
+      slotMinutes: REGEN_USER_TURN_STORE_SUITE.Zero,
+      dayOfWeek: null,
+      location,
+      sceneType: SceneType.Private,
+      busyLevel: null,
+      setting: null,
+      facts: [],
+      presentIds: [...presentIds],
+      remoteIds: [],
+      offscreenNotes: {},
+      activeWalkOns: [],
+      style: SceneStyle.None,
+      pinnedStyle: null,
+    };
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @param {string} slug
+   * @param {string} name
+   * @param {boolean} isPlayer
+   * @returns {object}
+   * @throws {Error}
+   */
+  function addCampaignCharacter(store, campaignId, slug, name, isPlayer) {
+    return store.createCharacter(campaignId, {
+      slug,
+      name,
+      isPlayer,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Slate,
+    });
+  }
+
+  /**
+   * @param {SqliteStore} store
+   * @param {string} campaignId
+   * @param {ReadonlyArray<{characterId: string, readToSeq: number}>} targets
+   * @param {number} toSeq
+   * @returns {void}
+   * @throws {Error}
+   */
+  function seedBrainReadSeqs(store, campaignId, targets, toSeq) {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const opened = store.createBrainRound(campaignId, {
+      model: suite.BrainModel,
+      toSeq,
+      characters: targets.map((target) => ({
+        characterId: target.characterId,
+        fromSeq: suite.Zero,
+        draft: false,
+      })),
+    });
+    opened.rows.forEach((row, rowIndex) => {
+      const target = targets[rowIndex];
+      store.startBrainRoundCharacter(row.id);
+      store.finishBrainRoundCharacter(row.id, {
+        proposals: [],
+        readFromSeq: suite.One,
+        readToSeq: target.readToSeq,
+        readTurns: target.readToSeq,
+        summarisedTurns: suite.Zero,
+        skippedTurns: suite.Zero,
+        droppedTags: suite.Zero,
+        truncated: false,
+        spendId: null,
+      });
+    });
+    store.endBrainRound(opened.round.id, RoundState.Done);
+  }
+
+  it(REGEN_USER_TURN_STORE_SUITE.TestUpdatesUserTurn, () => {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const initialScene = buildRegenSceneState(suite.InitialLocation, suite.One, []);
+      const campaign = store.createCampaign({ title: suite.CampaignOneTitle, sceneState: initialScene });
+      const frost = addCampaignCharacter(store, campaign.id, suite.FrostSlug, suite.FrostName, true);
+      const lize = addCampaignCharacter(store, campaign.id, suite.LizeSlug, suite.LizeName, false);
+      const ada = addCampaignCharacter(store, campaign.id, suite.AdaSlug, suite.AdaName, false);
+      const sceneBefore = buildRegenSceneState(suite.InitialLocation, suite.One, [frost.id, lize.id]);
+
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.RawUserText,
+          oocNudge: suite.OocNudge,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, lize.id, ada.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: frost.name,
+          text: suite.UserBeatOneText,
+          witnessIds: [frost.id, lize.id],
+        },
+        userExtraBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: ada.id,
+            speakerName: ada.name,
+            text: suite.UserBeatTwoText,
+            witnessIds: [ada.id],
+          },
+        ],
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.ReplyTextOne,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, lize.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            speakerName: SqliteStore.Settings.NarratorSpeakerName,
+            text: suite.ReplyTextOne,
+            witnessIds: [frost.id, lize.id],
+          },
+        ],
+        nextSceneState: sceneBefore,
+        spendIds: [],
+      });
+
+      const userBefore = store.getTurn(campaign.id, pair.userTurn.id);
+      store.deleteLastAssistantTurn(campaign.id);
+
+      const regenScene = {
+        ...buildRegenSceneState(suite.RegenLocation, suite.Two, [frost.id]),
+        timeLabel: suite.Night,
+      };
+      store.commitAssistantTurn({
+        campaignId: campaign.id,
+        userTurnId: pair.userTurn.id,
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.RegenReplyText,
+          sceneNumber: suite.Two,
+          witnessIds: [frost.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            speakerName: SqliteStore.Settings.NarratorSpeakerName,
+            text: suite.RegenReplyText,
+            witnessIds: [frost.id],
+          },
+        ],
+        nextSceneState: regenScene,
+        spendIds: [],
+        sceneStateBefore: sceneBefore,
+        userTurnUpdate: {
+          sceneNumber: suite.Two,
+          witnessIds: [frost.id, ada.id],
+          beatUpdates: [
+            { beatId: userBefore.beats[suite.Zero].id, witnessIds: [frost.id] },
+            { beatId: userBefore.beats[suite.One].id, witnessIds: [ada.id] },
+          ],
+        },
+      });
+
+      const userAfter = store.getTurn(campaign.id, pair.userTurn.id);
+      assert.equal(userAfter.sceneNumber, suite.Two);
+      assert.deepEqual(userAfter.witnessIds, [frost.id, ada.id]);
+      assert.equal(userAfter.sceneStateAfter.location, suite.RegenLocation);
+      assert.equal(userAfter.sceneStateAfter.timeLabel, suite.Night);
+      assert.equal(userAfter.sceneStateAfter.sceneNumber, suite.Two);
+      assert.deepEqual(userAfter.beats[suite.Zero].witnessIds, [frost.id]);
+      assert.deepEqual(userAfter.beats[suite.One].witnessIds, [ada.id]);
+      assert.equal(userAfter.rawText, userBefore.rawText);
+      assert.equal(userAfter.mode, userBefore.mode);
+      assert.equal(userAfter.oocNudge, userBefore.oocNudge);
+      assert.deepEqual(userAfter.sceneStateBefore, userBefore.sceneStateBefore);
+      assert.equal(userAfter.beats[suite.Zero].text, userBefore.beats[suite.Zero].text);
+      assert.equal(userAfter.beats[suite.One].text, userBefore.beats[suite.One].text);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(REGEN_USER_TURN_STORE_SUITE.TestRejectsInvalidBeatUpdates, () => {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const initialScene = buildRegenSceneState(suite.InitialLocation, suite.One, []);
+      const campaign = store.createCampaign({ title: suite.CampaignOneTitle, sceneState: initialScene });
+      const frost = addCampaignCharacter(store, campaign.id, suite.FrostSlug, suite.FrostName, true);
+      const lize = addCampaignCharacter(store, campaign.id, suite.LizeSlug, suite.LizeName, false);
+      const viola = addCampaignCharacter(store, campaign.id, suite.ViolaSlug, suite.ViolaName, false);
+      const sceneState = buildRegenSceneState(suite.InitialLocation, suite.One, [frost.id, lize.id]);
+
+      const firstPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserBeatOneText, sceneNumber: suite.One, witnessIds: [frost.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: frost.name, text: suite.UserBeatOneText, witnessIds: [frost.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.ReplyTextOne, sceneNumber: suite.One, witnessIds: [frost.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.ReplyTextOne, witnessIds: [frost.id] }],
+        nextSceneState: sceneState,
+      });
+
+      const secondPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.SecondUserText, sceneNumber: suite.One, witnessIds: [frost.id, lize.id, viola.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: frost.name, text: suite.SecondUserText, witnessIds: [frost.id, lize.id] },
+        userExtraBeats: [{ speakerType: SpeakerType.Character, characterId: viola.id, speakerName: viola.name, text: suite.SecondBeatTwoText, witnessIds: [viola.id] }],
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.ReplyTextTwo, sceneNumber: suite.One, witnessIds: [frost.id, lize.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.ReplyTextTwo, witnessIds: [frost.id, lize.id] }],
+        nextSceneState: sceneState,
+      });
+
+      store.deleteLastAssistantTurn(campaign.id);
+      const beatOneId = secondPair.userTurn.beats[suite.Zero].id;
+      const beatTwoId = secondPair.userTurn.beats[suite.One].id;
+      const foreignBeatId = firstPair.userTurn.beats[suite.Zero].id;
+
+      /**
+       * @param {unknown} userTurnUpdate
+       * @returns {object}
+       * @throws {Error}
+       */
+      const tryCommit = (userTurnUpdate) => store.commitAssistantTurn({
+        campaignId: campaign.id,
+        userTurnId: secondPair.userTurn.id,
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.RegenReplyText, sceneNumber: suite.Two, witnessIds: [frost.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.RegenReplyText, witnessIds: [frost.id] }],
+        nextSceneState: buildRegenSceneState(suite.RegenLocation, suite.Two, [frost.id]),
+        spendIds: [],
+        userTurnUpdate,
+      });
+
+      for (const badPayload of suite.InvalidPayloads) {
+        assert.throws(() => tryCommit(badPayload), TypeError);
+      }
+      assert.throws(() => tryCommit(suite.UnsupportedPayload), RangeError);
+      for (const badScene of suite.InvalidSceneNumbers) {
+        assert.throws(
+          () => tryCommit({
+            sceneNumber: badScene,
+            witnessIds: [frost.id],
+            beatUpdates: [{ beatId: beatOneId, witnessIds: [frost.id] }, { beatId: beatTwoId, witnessIds: [viola.id] }],
+          }),
+          RangeError,
+        );
+      }
+      assert.throws(
+        () => tryCommit({ sceneNumber: suite.Two, witnessIds: [frost.id], beatUpdates: suite.EmptyBeatUpdates }),
+        RangeError,
+      );
+      assert.throws(
+        () => tryCommit({
+          sceneNumber: suite.Two,
+          witnessIds: [frost.id],
+          beatUpdates: [{ beatId: beatOneId, witnessIds: [frost.id] }, { beatId: beatOneId, witnessIds: [frost.id] }],
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => tryCommit({
+          sceneNumber: suite.Two,
+          witnessIds: [frost.id],
+          beatUpdates: [{ beatId: beatOneId, witnessIds: [frost.id] }],
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => tryCommit({
+          sceneNumber: suite.Two,
+          witnessIds: [frost.id],
+          beatUpdates: [{ beatId: beatOneId, witnessIds: [frost.id] }, { beatId: foreignBeatId, witnessIds: [viola.id] }],
+        }),
+        RangeError,
+      );
+
+      assert.equal(store.getLatestTurnPair(campaign.id).assistantTurn, null);
+      const untouchedUser = store.getTurn(campaign.id, secondPair.userTurn.id);
+      assert.equal(untouchedUser.sceneNumber, suite.One);
+      assert.deepEqual(untouchedUser.witnessIds, [frost.id, lize.id, viola.id]);
+      assert.deepEqual(untouchedUser.beats[suite.Zero].witnessIds, [frost.id, lize.id]);
+      assert.deepEqual(untouchedUser.beats[suite.One].witnessIds, [viola.id]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(REGEN_USER_TURN_STORE_SUITE.TestRewindsNewWitnessesOnly, () => {
+    const suite = REGEN_USER_TURN_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const initialScene = buildRegenSceneState(suite.InitialLocation, suite.One, []);
+      const campaign = store.createCampaign({ title: suite.CampaignOneTitle, sceneState: initialScene });
+      const otherCampaign = store.createCampaign({ title: suite.CampaignTwoTitle, sceneState: initialScene });
+      const frost = addCampaignCharacter(store, campaign.id, suite.FrostSlug, suite.FrostName, true);
+      const lize = addCampaignCharacter(store, campaign.id, suite.LizeSlug, suite.LizeName, false);
+      const ada = addCampaignCharacter(store, campaign.id, suite.AdaSlug, suite.AdaName, false);
+      const viola = addCampaignCharacter(store, campaign.id, suite.ViolaSlug, suite.ViolaName, false);
+      const otherChar = addCampaignCharacter(store, otherCampaign.id, suite.OtherSlug, suite.OtherName, false);
+      const sceneState = buildRegenSceneState(suite.InitialLocation, suite.One, [frost.id, lize.id]);
+
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserBeatOneText, sceneNumber: suite.One, witnessIds: [frost.id, lize.id, ada.id, viola.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: frost.name, text: suite.UserBeatOneText, witnessIds: [frost.id, lize.id, ada.id, viola.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.ReplyTextOne, sceneNumber: suite.One, witnessIds: [frost.id, lize.id, ada.id, viola.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.ReplyTextOne, witnessIds: [frost.id, lize.id, ada.id, viola.id] }],
+        nextSceneState: sceneState,
+      });
+
+      const secondPair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.SecondUserText, sceneNumber: suite.One, witnessIds: [frost.id, lize.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: frost.name, text: suite.SecondUserText, witnessIds: [frost.id, lize.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.ReplyTextTwo, sceneNumber: suite.One, witnessIds: [frost.id, lize.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.ReplyTextTwo, witnessIds: [frost.id, lize.id] }],
+        nextSceneState: sceneState,
+      });
+
+      seedBrainReadSeqs(
+        store,
+        campaign.id,
+        [
+          { characterId: lize.id, readToSeq: suite.Four },
+          { characterId: ada.id, readToSeq: suite.Four },
+          { characterId: viola.id, readToSeq: suite.Two },
+        ],
+        suite.Four,
+      );
+      seedBrainReadSeqs(store, otherCampaign.id, [{ characterId: otherChar.id, readToSeq: suite.Five }], suite.Five);
+
+      store.deleteLastAssistantTurn(campaign.id);
+      assert.equal(secondPair.userTurn.seq, suite.Three);
+
+      store.commitAssistantTurn({
+        campaignId: campaign.id,
+        userTurnId: secondPair.userTurn.id,
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.RegenReplyText, sceneNumber: suite.Two, witnessIds: [frost.id, lize.id, ada.id, viola.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.RegenReplyText, witnessIds: [frost.id, lize.id, ada.id, viola.id] }],
+        nextSceneState: buildRegenSceneState(suite.RegenLocation, suite.Two, [frost.id, lize.id, ada.id, viola.id]),
+        spendIds: [],
+        userTurnUpdate: {
+          sceneNumber: suite.Two,
+          witnessIds: [frost.id, lize.id, ada.id, viola.id],
+          beatUpdates: [{ beatId: secondPair.userTurn.beats[suite.Zero].id, witnessIds: [frost.id, lize.id, ada.id, viola.id] }],
+        },
+      });
+
+      assert.equal(store.getBrainReadSeq(lize.id), suite.Four);
+      assert.equal(store.getBrainReadSeq(ada.id), suite.Two);
+      assert.equal(store.getBrainReadSeq(viola.id), suite.Two);
+      assert.equal(store.getBrainReadSeq(otherChar.id), suite.Five);
+    } finally {
+      store.close();
+    }
+  });
+});

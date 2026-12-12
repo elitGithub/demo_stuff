@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-11 (RP #18 Pipeline, Muse, Go on..., Suggest a reply & Project 3 Book Pass complete; R2 Auto-Sync & No-Op Guard complete; Hosted Deployment held)
+Last updated: 2026-12-12 (Task 1 Regenerate Scene & Witness Retention + Zeta Seeder Malformed-Subject Guard complete; Unified `encounter_npcs` `remote` Presence Tier spec/plan approved — Tasks 2–3 queued; RP #22 complete; Hosted Deployment held)
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -36,6 +36,8 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | Story Drive Stage 5 (Living Campaign Hooks) & World Lorebook (`LoreCategory` + `4,000`-char multiline content + `2,000`-char Director/Narrator-only `secretNotes` in `glossary_entries`, structured `GlossaryMatcher` + categorized Director index, `HookStatus` 3-state `campaign_hooks` with `H1`/`H2` codes, consequences, `hooks_before_json` rollback, haystack handoff, generator cast/placeholder fixes, Wizard/Zeta importer wiring, `/hooks` & `/glossary?category=` API, **World Lore** + **Story Hooks** UI) | `docs/superpowers/specs/2026-12-10-stage-5-hooks-world-lorebook-design.md`, `docs/superpowers/plans/2026-12-10-stage-5-hooks-world-lorebook.md` | Done (Tasks 1–3) | `00c00a1` |
 | R2 Auto-Sync & No-Op Guard (commit-safe `SqliteStore.setOnChange`, `SyncPushReason` / `SyncStatus` enums, no-op push guard, 24h prune throttle, `AutoSyncScheduler` 2m/10m debounce + retry backoff + 60s shutdown flush, `WorldsServer` / `Router` wiring, live top-bar sync badge & 10s tab-visible polling) | `docs/superpowers/specs/2026-12-10-r2-auto-sync-design.md`, `docs/superpowers/plans/2026-12-10-r2-auto-sync.md` | Done (Tasks 1–2) | `688f833` + Task 2 |
 | RP #18 Scribe / Pedant / Muse Pipeline, `Go on...` + `Include me`, `Suggest a reply`, Format-Miss Retries & Project 3 Book Pass (9 model/sampling slots `pedant`/`muse`/`bookPass`, schema v11 + `bookPassInterval`, shared budgeted `FormatRepair` across 6 structured stages, Solo+Ensemble `MuseService` + epistemically isolated `suggestPlayerReplies`, standalone `Go on...` + `Include me` turns, `BookPassService` + `ScribeOperationFilter` + `ScribeLogCore` `recordRead: false`, and full UI controls) | `docs/superpowers/specs/2026-12-11-rp18-pipeline-muse-bookpass-design.md`, `docs/superpowers/plans/2026-12-11-rp18-pipeline-muse-bookpass.md` | Done (Tasks 1–5) | `0230a03` + Task 5 |
+| RP #22 Playtest Hygiene Pass 2 & Offline CLI R2 Sync (cast-alias collision guards, `DoorwaySceneRule` / `AntiLoopRule` / `PhysicalStateAndPropRule` prompt rules, 1-shot `SceneGate` Director re-plan with `ReplyLogAction.DirectorGateReplan`, paired relocation clamp & binding scene anchor, shared `R2CliSync`, `scripts/sync-r2.mjs`, opt-in `scripts/import-zeta-plot.mjs --sync`) | `docs/superpowers/specs/2026-12-12-rp22-playtest-hygiene-cli-sync-design.md`, `docs/superpowers/plans/2026-12-12-rp22-playtest-hygiene-cli-sync.md` | Done (Tasks 1–2) | `5ddab79` + Task 2 |
+| Regenerate Scene & Witness Retention + Zeta Seeder Malformed-Subject Guard (`SqliteStore.commitAssistantTurn` atomic `userTurnUpdate` + `scene_state_after_json` + selective `brain_reads` rewind, `TurnEngine` regenerate diff & conditional Scribe withdrawal, `ZetaSeeder.isMalformedFactIdSubject` `stderr` warning without altering counts) | `docs/superpowers/specs/2026-12-12-regenerate-witnesses-remote-npcs-seeder-guard-design.md`, `docs/superpowers/plans/2026-12-12-regenerate-witnesses-remote-npcs-seeder-guard.md` | Done (Task 1) | Working tree |
 
 ---
 
@@ -102,22 +104,6 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ---
 
-### Regenerate Scene & Witness Retention
-
-- **Reference:** `docs/HANDOFF-2026-11-26-reply-tuning.md:32`, `src/engine/TurnEngine.mjs`
-- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
-- **Goal:** Revisit Regenerate behavior where the player turn currently keeps its first plan's `sceneNumber` and `witnessIds` instead of aligning with the regenerated plan.
-
----
-
-### Zeta Seeder Malformed-Subject Guard
-
-- **Reference:** `scripts/seed-from-export.mjs`
-- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
-- **Goal:** Warn or filter bogus `kind: null` fact-ID subjects (e.g. `F220`–`F226` from column-shifted Zeta Scribe logs) during `seed-from-export.mjs`.
-
----
-
 ### Single-Box Regeneration & Image/Avatar Generation
 
 - **Reference:** `README.md`, `src/engine/TurnEngine.mjs`, `public/components/ChatView.mjs`
@@ -126,11 +112,11 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ---
 
-### Solo `encounter_npcs` `remote` Presence Tier
+### Unified `encounter_npcs` `remote` Presence Tier (Solo & Ensemble)
 
-- **Reference:** `docs/superpowers/specs/2026-12-09-solo-director-npc-hygiene-design.md` (Option C), `src/engine/EncounterNpcRoster.mjs`, `src/engine/Director.mjs`
-- **Status:** Promoted from Parked Backlog to standalone task (ruled by operator 2026-12-11; not yet brainstormed/specified).
-- **Goal:** Add a `remote` presence state (mirroring Ensemble's `<remote>`) to Solo `encounter_npcs` for persistent phone/group-chat contacts without marking them physically present.
+- **Reference:** `docs/superpowers/specs/2026-12-12-regenerate-witnesses-remote-npcs-seeder-guard-design.md`, `docs/superpowers/plans/2026-12-12-regenerate-witnesses-remote-npcs-seeder-guard.md`
+- **Status:** Spec and plan approved by operator (2026-12-12); Tasks 2–3 queued after Task 1 commit.
+- **Goal:** Table-backed `presence` enum (`active` | `remote` | `departed`, schema v12) across Solo & Ensemble `encounter_npcs`, with `<npc_remote>` / `<remote_encounters>`, scene-change drop unless `<npc_stay>`, API pagination, and Encounters/Scene UI support.
 
 ---
 

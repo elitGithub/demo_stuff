@@ -17,7 +17,27 @@ export class ContentRefusalError extends Error {
   });
 
   /**
-   * @param {{message?: string | null, stage?: string | null, reason?: string | null, attemptedModels?: ReadonlyArray<string>, attemptedNonExplicit?: boolean}} [options]
+   * @param {unknown} rawList
+   * @returns {ReadonlyArray<string>}
+   */
+  static #normalizeStringList(rawList) {
+    const settings = ContentRefusalError.Settings;
+    if (!Array.isArray(rawList)) {
+      return Object.freeze([]);
+    }
+    return Object.freeze(
+      rawList
+        .filter(
+          (entry) =>
+            typeof entry === settings.Types.String &&
+            entry.trim().length > settings.Zero,
+        )
+        .map((entry) => entry.trim()),
+    );
+  }
+
+  /**
+   * @param {{message?: string | null, stage?: string | null, reason?: string | null, attemptedModels?: ReadonlyArray<string>, attemptedNonExplicit?: boolean, spendIds?: ReadonlyArray<string>}} [options]
    */
   constructor(options = {}) {
     const settings = ContentRefusalError.Settings;
@@ -35,17 +55,8 @@ export class ContentRefusalError extends Error {
       normalizedOptions.reason.trim().length > settings.Zero
         ? normalizedOptions.reason.trim()
         : null;
-    const attemptedModels = Array.isArray(normalizedOptions.attemptedModels)
-      ? Object.freeze(
-        normalizedOptions.attemptedModels
-          .filter(
-            (modelEntry) =>
-              typeof modelEntry === settings.Types.String &&
-              modelEntry.trim().length > settings.Zero,
-          )
-          .map((modelEntry) => modelEntry.trim()),
-      )
-      : Object.freeze([]);
+    const attemptedModels = ContentRefusalError.#normalizeStringList(normalizedOptions.attemptedModels);
+    const spendIds = ContentRefusalError.#normalizeStringList(normalizedOptions.spendIds);
     const attemptedNonExplicit = Boolean(normalizedOptions.attemptedNonExplicit);
 
     let resolvedMessage;
@@ -72,6 +83,7 @@ export class ContentRefusalError extends Error {
     this.reason = reason;
     this.attemptedModels = attemptedModels;
     this.attemptedNonExplicit = attemptedNonExplicit;
+    this.spendIds = spendIds;
   }
 
   /**

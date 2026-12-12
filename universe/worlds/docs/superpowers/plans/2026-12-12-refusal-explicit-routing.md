@@ -3,7 +3,7 @@
 Date: 2026-12-12
 Spec: `docs/superpowers/specs/2026-12-12-refusal-explicit-routing-design.md`
 Scope: `universe/worlds`
-Status: Approved by operator (2026-12-12) — Tasks 1–2 complete (Task 2 awaiting commit); Tasks 3–4 pending
+Status: Approved by operator (2026-12-12) — Tasks 1–3 complete (Task 3 awaiting commit); Task 4 pending
 
 ## Code-Law & Verification Checklist (Applies to Every Task)
 

@@ -4,6 +4,7 @@ import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
 import { Clock } from './Clock.mjs';
+import { ContentGuidance } from './ContentGuidance.mjs';
 import { HistoryMessages } from './HistoryMessages.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
@@ -83,6 +84,7 @@ export class Narrator {
     HasSceneFactsTypeError: 'hasSceneFacts must be a boolean.',
     ContinueSceneTypeError: 'continueScene must be a boolean.',
     IncludePlayerTypeError: 'includePlayer must be a boolean.',
+    NonExplicitRetryTypeError: 'nonExplicitRetry must be a boolean.',
     SceneFactsBindingRule: 'Scene facts are binding; a word\'s usual picture never beats what was written.',
   });
 
@@ -120,7 +122,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[]}} [options]
+   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[]}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -151,6 +153,7 @@ export class Narrator {
       hasSceneFacts = false,
       continueScene = false,
       includePlayer = false,
+      nonExplicitRetry = false,
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
@@ -165,6 +168,9 @@ export class Narrator {
     }
     if (typeof includePlayer !== settings.BooleanType) {
       throw new TypeError(settings.IncludePlayerTypeError);
+    }
+    if (typeof nonExplicitRetry !== settings.BooleanType) {
+      throw new TypeError(settings.NonExplicitRetryTypeError);
     }
 
     if (campaign === null || typeof campaign !== 'object' || Array.isArray(campaign)) {
@@ -291,8 +297,14 @@ export class Narrator {
     if (hasSceneFacts) {
       rulesLines.push(settings.SceneFactsBindingRule);
     }
+    const contentGuidanceLines = ContentGuidance.proseLines(campaign.contentCeiling, { nonExplicitRetry });
     if (isSolo) {
-      rulesLines.push(settings.RemoteEncountersRule, settings.EpistemicRule, settings.PhysicalStateAndPropRule);
+      rulesLines.push(
+        settings.RemoteEncountersRule,
+        settings.EpistemicRule,
+        settings.PhysicalStateAndPropRule,
+        ...contentGuidanceLines,
+      );
       if (!(continueScene && includePlayer)) {
         rulesLines.push(
           `WRONG: As ${playerShort} stepped inside, ${playerShort}'s eyes scanned the booth. "Must be closing soon," ${playerShort} mused.`,
@@ -308,6 +320,7 @@ export class Narrator {
         settings.RemoteEncountersRule,
         settings.EpistemicRule,
         settings.PhysicalStateAndPropRule,
+        ...contentGuidanceLines,
         settings.EnsembleSecretRule,
         '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
       );
@@ -409,8 +422,8 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
-   * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null}>>}
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
   static async narrate(options = {}) {
@@ -440,6 +453,7 @@ export class Narrator {
       hasSceneFacts = false,
       continueScene = false,
       includePlayer = false,
+      nonExplicitRetry = false,
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
@@ -482,13 +496,22 @@ export class Narrator {
       hasSceneFacts,
       continueScene,
       includePlayer,
+      nonExplicitRetry,
       ruleLines,
       styleRuleLines,
       overruleLines,
       castNames,
     });
 
-    const { visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({
+    const {
+      raw,
+      visible: resolvedVisible,
+      truncated,
+      spendId,
+      refused,
+      refusal,
+      finishReason,
+    } = await ReplyStream.run({
       model,
       messages,
       temperature,
@@ -513,6 +536,10 @@ export class Narrator {
       narration,
       truncated,
       spendId,
+      refused,
+      refusal,
+      finishReason,
+      raw,
     });
   }
 

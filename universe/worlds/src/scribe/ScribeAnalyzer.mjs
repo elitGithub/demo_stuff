@@ -1,3 +1,4 @@
+import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { PlayerOverrules } from '../engine/PlayerOverrules.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { TagBlock } from '../engine/TagBlock.mjs';
@@ -188,6 +189,7 @@ export const ScribeAnalyzer = Object.freeze({
       '12. THREADS: something left hanging that the story could pick up later: a threat, a promise, a plan, a mystery, someone due back. A fact, a feeling or something already finished is not a thread. At most two new threads per stretch. Never repeat the open list.',
       '13. Preserve each account and its speaker when sources disagree. Record what the story establishes and leave unknowns open.',
       `14. When the player's text ${PlayerOverrules.ScribeInstruction}`,
+      ...ContentGuidance.logicLines(),
     ]),
 
     NotesPromptLines: Object.freeze([
@@ -237,6 +239,7 @@ export const ScribeAnalyzer = Object.freeze({
       '6. Mark a fact hidden when the note says it is a secret or known only to the subject.',
       '7. Keep the operator’s wording when a note falls outside these blocks.',
       `8. When a note ${PlayerOverrules.ScribeInstruction}`,
+      ...ContentGuidance.logicLines(),
     ]),
   }),
 

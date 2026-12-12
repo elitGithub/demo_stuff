@@ -44,7 +44,7 @@ const MuseTestSuite = Object.freeze({
   HighReplyReserve: 2500,
   DefaultReserveThreeThousand: 3000,
   SmallReplyReserve: 400,
-  TightContextLength: 900,
+  TightContextLength: 1050,
   MidContextLength: 2500,
   TinyOverflowContextLength: 100,
   MuseModel: 'google/gemini-3.8-flash',

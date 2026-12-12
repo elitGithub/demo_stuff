@@ -4,6 +4,7 @@ import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { StorySlice } from '../engine/StorySlice.mjs';
 import { WitnessFilter } from '../engine/WitnessFilter.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
+import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
@@ -11,6 +12,7 @@ import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { CoverageReason } from '../store/enums/CoverageReason.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
+import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { RoundState } from '../store/enums/RoundState.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
@@ -27,7 +29,12 @@ export class BrainRoundService {
     EmptySeq: 0,
     EmptyText: '',
     MeasureText: '.',
-    Slot: Object.freeze({ BrainRound: 'brainRound', Scribe: 'scribe' }),
+    StringType: 'string',
+    Slot: Object.freeze({
+      BrainRound: 'brainRound',
+      Scribe: 'scribe',
+      LogicFallback: CampaignModelSettings.Settings.SlotNames.LogicFallback,
+    }),
     Count: Object.freeze({ None: 0, Unit: 1 }),
     Index: Object.freeze({ First: 0, Last: -1 }),
     RepairLines: Object.freeze([
@@ -294,6 +301,29 @@ export class BrainRoundService {
       const turns = loaded.turns.filter((turn) => turn.seq <= planned.toSeq);
       const allCharacters = this.#scribeService.listAllCharacters(campaignId);
       const campaign = store.getCampaign(campaignId);
+      const resolvedRunSettings = CampaignModelSettings.resolveForCampaign(store, campaignId);
+      const rawLogicFallback = resolvedRunSettings.models[settings.Slot.LogicFallback];
+      const logicFallbackModel =
+        typeof rawLogicFallback === settings.StringType && rawLogicFallback.trim().length > settings.Count.None
+          ? rawLogicFallback.trim()
+          : null;
+      const rawFallbackSampling = resolvedRunSettings.sampling[settings.Slot.LogicFallback]
+        ?? CampaignModelSettings.Settings.DefaultSampling[settings.Slot.LogicFallback];
+      const logicFallbackSampling = Object.freeze({
+        temperature: rawFallbackSampling.temperature,
+        minP: rawFallbackSampling.minP,
+        frequencyPenalty: rawFallbackSampling.frequencyPenalty,
+        presencePenalty: rawFallbackSampling.presencePenalty,
+        reasoning: rawFallbackSampling.reasoning,
+      });
+      const refusalPolicy = RefusalPolicy.isValid(campaign.refusalPolicy)
+        ? campaign.refusalPolicy
+        : RefusalPolicy.Default;
+      const refusalConfig = Object.freeze({
+        refusalPolicy,
+        logicFallbackModel,
+        logicFallbackSampling,
+      });
       const player = allCharacters.find((candidate) => candidate.id === campaign.playerCharacterId);
       const playerName = player === undefined ? null : player.name;
       const turnsById = new Map(turns.map((turn) => [turn.id, turn]));
@@ -400,6 +430,7 @@ export class BrainRoundService {
             }
             const rewritten = await this.#summarise({
               planned,
+              refusalConfig,
               campaignId,
               roundId: round.id,
               name,
@@ -447,6 +478,7 @@ export class BrainRoundService {
                 }
                 const batchSummary = await this.#summarise({
                   planned,
+                  refusalConfig,
                   campaignId,
                   roundId: round.id,
                   name,
@@ -490,92 +522,193 @@ export class BrainRoundService {
               revised: summary.toSeq <= row.fromSeq,
             }))
             .sort((left, right) => right.fromSeq - left.fromSeq);
-          let earlier = [];
-          for (const candidate of candidates) {
-            const attempt = [candidate, ...earlier];
-            const attemptMessages = this.#roundMessages({
-              base,
-              storyState: settings.EmptyText,
-              earlier: attempt,
-              witnessed: settings.EmptyText,
-            }).messages;
-            if (!this.#fits(attemptMessages, roundBudget)) {
-              break;
+          /**
+           * @param {ReturnType<typeof RequestBudget.create>} targetBudget
+           * @param {boolean} nonExplicitRetry
+           * @param {string} targetModel
+           * @returns {{earlier: Array<object>, sent: Array<object>, readFromSeq: number | null, readToSeq: number | null, request: ReturnType<typeof BrainRoundRequest.buildMessages>}}
+           * @throws {Error}
+           */
+          const packRoundForBudget = (targetBudget, nonExplicitRetry, targetModel) => {
+            const targetContextLength = this.#modelCatalog.contextLength(targetModel);
+            const attemptMandatoryTokens = this.#tokensOf(
+              this.#roundMessages({
+                base,
+                storyState: settings.EmptyText,
+                earlier: [],
+                witnessed: settings.EmptyText,
+                nonExplicitRetry,
+              }).messages,
+              targetBudget,
+            );
+            if (targetBudget.limitTokens !== null && attemptMandatoryTokens > targetBudget.limitTokens) {
+              throw new Error(messages.mandatoryTooBig({
+                name,
+                model: targetModel,
+                mandatoryTokens: attemptMandatoryTokens,
+                limitTokens: targetBudget.limitTokens,
+                contextLength: targetContextLength,
+              }));
             }
-            earlier = attempt;
-          }
-          let sent = [];
-          for (const turn of chosen.toReversed()) {
-            const attempt = [turn, ...sent];
-            const attemptMessages = this.#roundMessages({
-              base,
-              storyState: settings.EmptyText,
-              earlier,
-              witnessed: this.#turnsText(attempt),
-            }).messages;
-            if (!this.#fits(attemptMessages, roundBudget)) {
-              break;
+            let packedEarlier = [];
+            for (const candidate of candidates) {
+              const attempt = [candidate, ...packedEarlier];
+              const attemptMessages = this.#roundMessages({
+                base,
+                storyState: settings.EmptyText,
+                earlier: attempt,
+                witnessed: settings.EmptyText,
+                nonExplicitRetry,
+              }).messages;
+              if (!this.#fits(attemptMessages, targetBudget)) {
+                break;
+              }
+              packedEarlier = attempt;
             }
-            sent = attempt;
-          }
-          const witnessedText = this.#turnsText(sent);
-          const readFromSeq = sent.length === settings.Count.None ? null : sent[settings.Index.First].seq;
-          const readToSeq = sent.length === settings.Count.None ? null : sent.at(settings.Index.Last).seq;
+            let packedSent = [];
+            for (const turn of chosen.toReversed()) {
+              const attempt = [turn, ...packedSent];
+              const attemptMessages = this.#roundMessages({
+                base,
+                storyState: settings.EmptyText,
+                earlier: packedEarlier,
+                witnessed: this.#turnsText(attempt),
+                nonExplicitRetry,
+              }).messages;
+              if (!this.#fits(attemptMessages, targetBudget)) {
+                break;
+              }
+              packedSent = attempt;
+            }
+            if (chosen.length > settings.Count.None && packedSent.length === settings.Count.None) {
+              const newestTurn = chosen.at(settings.Index.Last);
+              const attemptWitnessedUsedTokens = this.#tokensOf(
+                this.#roundMessages({
+                  base,
+                  storyState: settings.EmptyText,
+                  earlier: packedEarlier,
+                  witnessed: settings.MeasureText,
+                  nonExplicitRetry,
+                }).messages,
+                targetBudget,
+              );
+              throw new Error(messages.newestTurnTooBig({
+                name,
+                seq: newestTurn.seq,
+                turnTokens: targetBudget.estimate(this.#turnsText([newestTurn])),
+                leftTokens: Math.max(settings.Count.None, targetBudget.limitTokens - attemptWitnessedUsedTokens),
+                model: targetModel,
+                contextLength: targetContextLength,
+              }));
+            }
+            const packedWitnessedText = this.#turnsText(packedSent);
+            const packedReadFromSeq = packedSent.length === settings.Count.None
+              ? null
+              : packedSent[settings.Index.First].seq;
+            const packedReadToSeq = packedSent.length === settings.Count.None
+              ? null
+              : packedSent.at(settings.Index.Last).seq;
 
-          const involvedIds = new Set(sent.flatMap((item) => turnsById.get(item.turnId).beats.flatMap(
-            (beat) => [beat.characterId, ...beat.witnessIds],
-          )));
-          const aboutIds = new Set();
-          const unlinkedNames = [];
-          for (const entry of entries.filter((candidate) => candidate.kind === EntryKind.Relationship)) {
-            const linked = entry.aboutCharacterId === null ? CardEntryRules.findLinked(cast, entry.aboutName) : null;
-            const aboutId = linked === null ? entry.aboutCharacterId : linked.id;
-            if (aboutId === null || !memberById.has(aboutId)) {
-              unlinkedNames.push(entry.aboutName);
-            } else {
-              aboutIds.add(aboutId);
+            const involvedIds = new Set(packedSent.flatMap((item) => turnsById.get(item.turnId).beats.flatMap(
+              (beat) => [beat.characterId, ...beat.witnessIds],
+            )));
+            const aboutIds = new Set();
+            const unlinkedNames = [];
+            for (const entry of entries.filter((candidate) => candidate.kind === EntryKind.Relationship)) {
+              const linked = entry.aboutCharacterId === null ? CardEntryRules.findLinked(cast, entry.aboutName) : null;
+              const aboutId = linked === null ? entry.aboutCharacterId : linked.id;
+              if (aboutId === null || !memberById.has(aboutId)) {
+                unlinkedNames.push(entry.aboutName);
+              } else {
+                aboutIds.add(aboutId);
+              }
             }
-          }
-          const presentSubjectIds = members
-            .filter((member) => member.id !== characterId && (involvedIds.has(member.id) || aboutIds.has(member.id)))
-            .map((member) => this.#subjectIdOf(member))
-            .filter((subjectId) => subjectId !== null);
-          const slice = StorySlice.build({
-            state: loaded.state,
-            viewer: { subjectId: this.#subjectIdOf(character), omniscient: false, characterId },
-            scene: null,
-            presentSubjectIds,
-            remoteSubjectIds: [],
-            namedText: [witnessedText, ...earlier.map((item) => item.text), ...unlinkedNames]
-              .join(HistoryWindow.Settings.LineSeparator),
-            playerName,
-            budget: roundBudget,
-            usedTokens: this.#tokensOf(
-              this.#roundMessages({ base, storyState: settings.MeasureText, earlier, witnessed: witnessedText }).messages,
-              roundBudget,
-            ),
-            turnsById,
-          });
+            const presentSubjectIds = members
+              .filter((member) => member.id !== characterId && (involvedIds.has(member.id) || aboutIds.has(member.id)))
+              .map((member) => this.#subjectIdOf(member))
+              .filter((subjectId) => subjectId !== null);
+            const packedSlice = StorySlice.build({
+              state: loaded.state,
+              viewer: { subjectId: this.#subjectIdOf(character), omniscient: false, characterId },
+              scene: null,
+              presentSubjectIds,
+              remoteSubjectIds: [],
+              namedText: [packedWitnessedText, ...packedEarlier.map((item) => item.text), ...unlinkedNames]
+                .join(HistoryWindow.Settings.LineSeparator),
+              playerName,
+              budget: targetBudget,
+              usedTokens: this.#tokensOf(
+                this.#roundMessages({
+                  base,
+                  storyState: settings.MeasureText,
+                  earlier: packedEarlier,
+                  witnessed: packedWitnessedText,
+                  nonExplicitRetry,
+                }).messages,
+                targetBudget,
+              ),
+              turnsById,
+            });
+            const packedRequest = this.#roundMessages({
+              base,
+              storyState: packedSlice.text,
+              earlier: packedEarlier,
+              witnessed: packedWitnessedText,
+              nonExplicitRetry,
+            });
+            return {
+              earlier: packedEarlier,
+              sent: packedSent,
+              readFromSeq: packedReadFromSeq,
+              readToSeq: packedReadToSeq,
+              request: packedRequest,
+            };
+          };
 
-          const request = this.#roundMessages({ base, storyState: slice.text, earlier, witnessed: witnessedText });
-          const result = await this.#client.complete({
-            model: planned.model,
-            messages: [...request.messages],
-            temperature: planned.roundSampling.temperature,
-            minP: planned.roundSampling.minP,
-            frequencyPenalty: planned.roundSampling.frequencyPenalty,
-            presencePenalty: planned.roundSampling.presencePenalty,
-            reasoning: planned.roundSampling.reasoning,
-            maxTokens: planned.replyReserve,
+          const routedRound = await RefusalRouter.run({
+            policy: refusalConfig.refusalPolicy,
+            primaryModel: planned.model,
+            primarySampling: planned.roundSampling,
+            fallbackModel: refusalConfig.logicFallbackModel,
+            fallbackSampling: refusalConfig.logicFallbackSampling,
+            expectXmlTags: true,
             stage: SpendStage.Mind,
-            campaignId,
-            logContext: Object.freeze({
-              runId: round.id,
-              action: ReplyLogAction.BrainRound,
-              characterName: name,
-            }),
             signal,
+            executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
+              const attemptBudget = attemptModel === planned.model
+                ? roundBudget
+                : this.#createBudget(attemptModel, planned.replyReserve);
+              const packed = packRoundForBudget(attemptBudget, nonExplicit, attemptModel);
+              const attemptCompletion = await this.#client.complete({
+                model: attemptModel,
+                messages: [...packed.request.messages],
+                temperature: attemptSampling.temperature,
+                minP: attemptSampling.minP,
+                frequencyPenalty: attemptSampling.frequencyPenalty,
+                presencePenalty: attemptSampling.presencePenalty,
+                reasoning: attemptSampling.reasoning,
+                maxTokens: planned.replyReserve,
+                stage: SpendStage.Mind,
+                campaignId,
+                logContext: Object.freeze({
+                  runId: round.id,
+                  action: action ?? ReplyLogAction.BrainRound,
+                  characterName: name,
+                }),
+                signal,
+              });
+              return {
+                ...attemptCompletion,
+                packed,
+                budget: attemptBudget,
+              };
+            },
           });
+          const result = routedRound.result;
+          const finalModel = routedRound.finalModel;
+          const finalSampling = routedRound.finalSampling;
+          const finalBudget = result.budget;
+          const { earlier, sent, readFromSeq, readToSeq, request } = result.packed;
           unstoredSpendId = result.spendId;
           let effectiveTruncated = result.truncated === true;
           let answer = BrainRoundAnswer.read({
@@ -593,13 +726,13 @@ export class BrainRoundService {
           ) {
             const repairResult = await FormatRepair.run({
               client: this.#client,
-              model: planned.model,
+              model: finalModel,
               systemPrompt: request.messages[settings.Index.First].content,
               originalUserPrompt: request.messages[settings.Count.Unit].content,
               invalidOutput: result.text,
               repairInstructions: row.draft ? settings.DraftRepairLines : settings.RepairLines,
-              budget: roundBudget,
-              sampling: planned.roundSampling,
+              budget: finalBudget,
+              sampling: finalSampling,
               maxTokens: planned.replyReserve,
               stage: SpendStage.Mind,
               campaignId,
@@ -761,45 +894,66 @@ export class BrainRoundService {
   /**
    * @param {string} name
    * @param {ReadonlyArray<{beats: ReadonlyArray<{speakerName: string, text: string}>}>} witnessedTurns
+   * @param {boolean} [nonExplicitRetry]
    * @returns {ReturnType<typeof BrainSummaryRequest.buildMessages>}
+   * @throws {TypeError}
    */
-  #summaryMessages(name, witnessedTurns) {
-    return BrainSummaryRequest.buildMessages({ name, turnsText: this.#turnsText(witnessedTurns) });
+  #summaryMessages(name, witnessedTurns, nonExplicitRetry = false) {
+    return BrainSummaryRequest.buildMessages({ name, turnsText: this.#turnsText(witnessedTurns), nonExplicitRetry });
   }
 
   /**
-   * @param {{planned: {scribeModel: string, replyReserve: number, summarySampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}, campaignId: string, roundId: string, name: string, turns: readonly object[], signal: AbortSignal | null}} options
+   * @param {{planned: {scribeModel: string, replyReserve: number, summarySampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}, refusalConfig: Readonly<{refusalPolicy: string, logicFallbackModel: string | null, logicFallbackSampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}>}>, campaignId: string, roundId: string, name: string, turns: readonly object[], signal: AbortSignal | null}} options
    * @returns {Promise<{lines: readonly string[], spendId: string | null}>}
    * @throws {Error}
    */
-  async #summarise({ planned, campaignId, roundId, name, turns, signal }) {
-    const result = await this.#client.complete({
-      model: planned.scribeModel,
-      messages: [...this.#summaryMessages(name, turns)],
-      temperature: planned.summarySampling.temperature,
-      minP: planned.summarySampling.minP,
-      frequencyPenalty: planned.summarySampling.frequencyPenalty,
-      presencePenalty: planned.summarySampling.presencePenalty,
-      reasoning: planned.summarySampling.reasoning,
-      maxTokens: planned.replyReserve,
+  async #summarise({ planned, refusalConfig, campaignId, roundId, name, turns, signal }) {
+    const routed = await RefusalRouter.run({
+      policy: refusalConfig.refusalPolicy,
+      primaryModel: planned.scribeModel,
+      primarySampling: planned.summarySampling,
+      fallbackModel: refusalConfig.logicFallbackModel,
+      fallbackSampling: refusalConfig.logicFallbackSampling,
+      expectXmlTags: true,
       stage: SpendStage.Scribe,
-      campaignId,
-      logContext: Object.freeze({
-        runId: roundId,
-        action: ReplyLogAction.BrainSummary,
-        characterName: name,
-      }),
       signal,
+      executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
+        const summaryMessages = this.#summaryMessages(name, turns, nonExplicit);
+        if (attemptModel !== planned.scribeModel) {
+          const fallbackBudget = this.#createBudget(attemptModel, planned.replyReserve);
+          if (!this.#fits(summaryMessages, fallbackBudget)) {
+            throw new Error(BrainRoundService.Settings.Messages.olderTurnsFailed(name));
+          }
+        }
+        return await this.#client.complete({
+          model: attemptModel,
+          messages: [...summaryMessages],
+          temperature: attemptSampling.temperature,
+          minP: attemptSampling.minP,
+          frequencyPenalty: attemptSampling.frequencyPenalty,
+          presencePenalty: attemptSampling.presencePenalty,
+          reasoning: attemptSampling.reasoning,
+          maxTokens: planned.replyReserve,
+          stage: SpendStage.Scribe,
+          campaignId,
+          logContext: Object.freeze({
+            runId: roundId,
+            action: action ?? ReplyLogAction.BrainSummary,
+            characterName: name,
+          }),
+          signal,
+        });
+      },
     });
-    return { lines: BrainSummaryRequest.read(result.text), spendId: result.spendId };
+    return { lines: BrainSummaryRequest.read(routed.result.text), spendId: routed.result.spendId };
   }
 
   /**
-   * @param {{base: {campaign: object, character: object, entries: ReadonlyArray<object>, draft: boolean}, storyState: string, earlier: ReadonlyArray<{fromSeq: number, toSeq: number, text: string, revised: boolean}>, witnessed: string}} options
+   * @param {{base: {campaign: object, character: object, entries: ReadonlyArray<object>, draft: boolean}, storyState: string, earlier: ReadonlyArray<{fromSeq: number, toSeq: number, text: string, revised: boolean}>, witnessed: string, nonExplicitRetry?: boolean}} options
    * @returns {ReturnType<typeof BrainRoundRequest.buildMessages>}
-   * @throws {RangeError}
+   * @throws {TypeError | RangeError}
    */
-  #roundMessages({ base, storyState, earlier, witnessed }) {
+  #roundMessages({ base, storyState, earlier, witnessed, nonExplicitRetry = false }) {
     return BrainRoundRequest.buildMessages({
       campaign: base.campaign,
       character: base.character,
@@ -809,6 +963,7 @@ export class BrainRoundService {
       storyState,
       earlier,
       witnessed,
+      nonExplicitRetry,
     });
   }
 

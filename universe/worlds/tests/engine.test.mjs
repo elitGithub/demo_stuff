@@ -13,6 +13,7 @@ import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
 import { ArgumentCheck } from '../src/engine/ArgumentCheck.mjs';
 import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
+import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
@@ -36,8 +37,10 @@ import { TagReader } from '../src/engine/TagReader.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { WitnessFilter } from '../src/engine/WitnessFilter.mjs';
+import { ContentRefusalError } from '../src/openrouter/ContentRefusalError.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { ReplyLog } from '../src/openrouter/ReplyLog.mjs';
+import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { ReplyLogRecordType } from '../src/openrouter/ReplyLogRecordType.mjs';
 import { BookPassService } from '../src/scribe/BookPassService.mjs';
 import { PedantService } from '../src/scribe/PedantService.mjs';
@@ -57,6 +60,7 @@ import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
@@ -66,6 +70,7 @@ import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
+import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
@@ -13565,6 +13570,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       assert.equal(combinedPromptText(characterCall).includes(combatSceneStyleLine), true);
 
       store.updateCampaign(campaign.id, {
+        contentCeiling: ContentCeiling.Explicit,
         sceneState: { ...turnOne.sceneState, pinnedStyle: SceneStyle.Explicit },
       });
       const turnTwo = await engine.runTurn({ campaignId: campaign.id, text: 'Stay close.' });
@@ -14820,7 +14826,9 @@ describe('BrainRoundRequest', () => {
   function systemText(blocks, ruleLines) {
     return [
       ...blocks,
-      [`<${settings.Tag.Rules}>`, ...ruleLines, `</${settings.Tag.Rules}>`].join(settings.LineSeparator),
+      [`<${settings.Tag.Rules}>`, ...ruleLines, ...ContentGuidance.logicLines(), `</${settings.Tag.Rules}>`].join(
+        settings.LineSeparator,
+      ),
     ].join(settings.SectionSeparator);
   }
 
@@ -20477,7 +20485,7 @@ describe('Ensemble Narrator walk-on beat splitting', () => {
     SlaverLine: '"Keep your eyes down, traveler."',
     ClosingNarration: 'Wind whips dust across the stones.',
     CombinedWalkOnNarration: 'Iron chains rattle near the wagon.\n@Slaver: "Keep your eyes down, traveler."\n@: Wind whips dust across the stones.',
-    MidStreamErrorNarration: 'Iron chains rattle near the wagon.\n@Slaver: "Keep your eyes down."',
+    MidStreamErrorNarration: 'Iron chains rattle near the wagon while storm lanterns swing across the wet cobblestones and guards shout orders along the timber stockade wall before the gate.\n@Slaver: "Keep your eyes down."',
     MidStreamSlaverLine: '"Keep your eyes down."',
     MidStreamErrorMessage: 'Upstream connection dropped',
     OutsideTagNarrationRaw: '<narration>   </narration>\n@Slaver: "Keep your eyes down, traveler."',
@@ -25938,6 +25946,827 @@ describe(ENSEMBLE_REMOTE_NPC_SUITE.SuiteName, () => {
       assert.equal(brainRemoteBlocks[suite.Zero].body.includes(suite.LimitRemote), false);
     } finally {
       store.close();
+    }
+  });
+});
+
+const REFUSAL_ROUTING_TASK3_SUITE = Object.freeze({
+  SuiteName: 'Task 3: ContentGuidance, Ensemble refusal routing, ceiling clamp, and Director fallback repair',
+  EmptyText: '',
+  FunctionType: 'function',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  EveningDirective: 'Set the evening mood.',
+  CourtyardDirective: 'Set the courtyard scene with the barkeep.',
+  AnswerFrostGoal: 'Answer Frost.',
+  RoomMoodDirective: 'Set the room mood.',
+  StayCloseDirective: 'Stay close by the fire.',
+  QuietDirective: 'Keep the conversation quiet.',
+  CalmBeatDirective: 'Hold the calm beat.',
+  PrimaryDirectorModel: 'openai/gpt-4.1-mini',
+  PrimaryComposerModel: 'openai/gpt-4.1-mini',
+  PrimaryMainModel: 'openai/gpt-4.1',
+  ProseFallbackModel: 'mistralai/mistral-permissive',
+  LogicFallbackModel: 'deepseek/deepseek-logic-fallback',
+  LargeContext: 128000,
+  SmallFallbackContext: 6200,
+  SmallDirectorFallbackContext: 13000,
+  FallbackSampling: Object.freeze({
+    temperature: 0.55,
+    minP: 0.08,
+    frequencyPenalty: 0.1,
+    presencePenalty: 0.2,
+    reasoning: ReasoningEffort.None,
+  }),
+  LogicFallbackSampling: Object.freeze({
+    temperature: 0.25,
+    minP: null,
+    frequencyPenalty: null,
+    presencePenalty: null,
+    reasoning: ReasoningEffort.None,
+  }),
+  ApiKey: 'sk-test-task3-refusal',
+  FinishStop: 'stop',
+  FinishContentFilter: 'content_filter',
+  StatusOk: 200,
+  JsonContentType: 'application/json',
+  SseContentType: 'text/event-stream',
+  ContentTypeHeader: 'content-type',
+  InlineRefusalText: "I'm sorry, I cannot fulfill this sexually explicit request.",
+  UntaggedBrainRefusal: "I'm sorry, I cannot continue this explicit roleplay scene.",
+  CleanRetryNarration: 'Rain taps steadily against the shuttered window while the embers cool in the grate.',
+  CleanFallbackNarration: 'Lantern light sweeps across the cobblestones.\n@Barkeep: "Last call before the watch locks the gate."',
+  BarkeepName: 'Barkeep',
+  WalkOnPreFilterPrefix:
+    'Storm rain sheets down across the timber courtyard as heavy iron shutters slam in the gusting wind and the watch lanterns swing overhead along the dark granite wall.\n@Barkeep: "Hold the lantern steady before the gust takes it out',
+  CleanLizeThoughts: 'Keep my head clear.',
+  CleanLizeReply: '"We should settle the ledger before dawn," *Lize says quietly.*',
+  MalformedDirectorProse: 'Sure, let us keep Frost and Lize in the tavern with an emotional tone.',
+  ApiRefusalReason: 'Content policy refusal.',
+  PlayerPrompt: 'Frost glances across the hearth and waits.',
+  HistoryFillerPrefix: 'Earlier turn marker ',
+  HistoryFillerRepeat: 'The guild road winds past wet slate roofs and barred timber shutters in the fog. ',
+  HistoryFillerCopies: 70,
+  HistoryTurnCount: 6,
+  InvalidCeiling: 'pg13',
+  InvalidNonExplicit: 'yes',
+  InvalidOptions: 'bad',
+  InvalidBasePrompt: 42,
+  ChunkSize: 16,
+  NarratorRetryWarning: 'Narrator retried in non-explicit mode.',
+  NarratorFallbackWarning: 'Narrator fell back to mistralai/mistral-permissive.',
+  LizeRetryWarning: 'Lize retried in non-explicit mode.',
+  MinPromptTokens: 100,
+  CompletionTokens: 30,
+  CostUsd: 0.001,
+  SpendLinkTempPrefix: 'worlds-refusal-spend-',
+  SpendLinkDbFilename: 'worlds.sqlite',
+  SpendLogQuery: 'SELECT id, stage, turn_id FROM spend_log ORDER BY rowid ASC',
+  CampaignTitle: 'Spend Link Watch',
+  CampaignPremise: 'A quiet harbor inn at dusk.',
+  Location: 'Harbor Inn',
+  TimeLabel: 'Evening',
+  PlayerName: 'Frost',
+  PlayerSlug: 'frost',
+  LizeName: 'Lize',
+  LizeSlug: 'lize',
+});
+
+describe(REFUSAL_ROUTING_TASK3_SUITE.SuiteName, () => {
+  const suite = REFUSAL_ROUTING_TASK3_SUITE;
+
+  /**
+   * @param {ReadonlyArray<object | ((context: {payload: object, callIndex: number}) => Response)>} handlers
+   * @param {{store: SqliteStore, replyLogCalls?: Array<object>}} options
+   * @returns {{client: OpenRouterClient, calls: Array<{payload: object}>}}
+   * @throws {TypeError | RangeError}
+   */
+  function createLoggingScriptedClient(handlers, { store, replyLogCalls = [] }) {
+    const queue = [...handlers];
+    const calls = [];
+    const replyLog = {
+      /**
+       * @param {object} entry
+       * @returns {void}
+       */
+      append(entry) {
+        replyLogCalls.push(entry);
+      },
+    };
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: {
+        delaysMs: [suite.Zero],
+        wait: async () => {},
+      },
+      onSpend: (spendDto) => store.recordSpend(spendDto),
+      replyLog,
+      fetchImpl: async (url, init) => {
+        const payload = JSON.parse(init.body);
+        const callIndex = calls.length;
+        calls.push({ payload });
+        const entry = queue.shift();
+        if (entry === undefined) {
+          throw new Error(`Unexpected OpenRouter call #${callIndex}.`);
+        }
+        if (typeof entry === suite.FunctionType) {
+          return entry({ payload, callIndex });
+        }
+        const computedUsage = {
+          prompt_tokens: Math.max(
+            suite.MinPromptTokens,
+            Math.ceil(JSON.stringify(payload.messages).length / RequestBudget.StartingCharsPerToken),
+          ),
+          completion_tokens: suite.CompletionTokens,
+          cost: suite.CostUsd,
+        };
+        if (entry.type === CLIENT_STREAM_ENTRY) {
+          return new Response(
+            buildSseStream(entry.text, {
+              chunkSize: entry.chunkSize ?? suite.ChunkSize,
+              finishReason: entry.finishReason ?? suite.FinishStop,
+              midStreamError: entry.midStreamError ?? null,
+              usage: computedUsage,
+            }),
+            { status: suite.StatusOk, headers: { [suite.ContentTypeHeader]: suite.SseContentType } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: entry.content === undefined ? (entry.text ?? suite.EmptyText) : entry.content,
+                  ...(entry.refusal !== undefined ? { refusal: entry.refusal } : {}),
+                },
+                finish_reason: entry.finishReason ?? suite.FinishStop,
+              },
+            ],
+            usage: computedUsage,
+          }),
+          { status: suite.StatusOk, headers: { [suite.ContentTypeHeader]: suite.JsonContentType } },
+        );
+      },
+    });
+    return { client, calls };
+  }
+
+  it('validates ContentGuidance options, defaults null/undefined ceilings, and preserves prompt-layout invariants', () => {
+    const defaultProse = ContentGuidance.proseLines(undefined);
+    assert.deepEqual(defaultProse, [
+      ContentGuidance.Settings.ProseFramingLine,
+      ContentGuidance.Settings.ProseCeilingRules[ContentCeiling.Default],
+    ]);
+    const retryProse = ContentGuidance.proseLines(ContentCeiling.FadeToBlack, { nonExplicitRetry: true });
+    assert.deepEqual(retryProse, [
+      ContentGuidance.Settings.ProseFramingLine,
+      ContentGuidance.Settings.ProseCeilingRules[ContentCeiling.FadeToBlack],
+      ContentGuidance.Settings.ProseNonExplicitRetryLine,
+    ]);
+    const retryDirector = ContentGuidance.directorLines(null, { nonExplicitRetry: true });
+    assert.deepEqual(retryDirector, [
+      ContentGuidance.Settings.LogicFramingLine,
+      ContentGuidance.Settings.DirectorCeilingRules[ContentCeiling.Default],
+      ContentGuidance.Settings.LogicNonExplicitRetryLine,
+    ]);
+    assert.deepEqual(ContentGuidance.logicLines(), [ContentGuidance.Settings.LogicFramingLine]);
+    assert.deepEqual(ContentGuidance.logicLines({ nonExplicitRetry: true }), [
+      ContentGuidance.Settings.LogicFramingLine,
+      ContentGuidance.Settings.LogicNonExplicitRetryLine,
+    ]);
+    assert.equal(
+      ContentGuidance.withLogicRetry(ContentGuidance.Settings.LogicFramingLine, false),
+      ContentGuidance.Settings.LogicFramingLine,
+    );
+    assert.equal(
+      ContentGuidance.withLogicRetry(ContentGuidance.Settings.LogicFramingLine, true),
+      `${ContentGuidance.Settings.LogicFramingLine}${ContentGuidance.Settings.LineSeparator}${ContentGuidance.Settings.LogicNonExplicitRetryLine}`,
+    );
+
+    assert.throws(() => ContentGuidance.proseLines(suite.InvalidCeiling), RangeError);
+    assert.throws(() => ContentGuidance.directorLines(suite.InvalidCeiling), RangeError);
+    assert.throws(() => ContentGuidance.proseLines(ContentCeiling.Sensual, suite.InvalidOptions), TypeError);
+    assert.throws(
+      () => ContentGuidance.logicLines({ nonExplicitRetry: suite.InvalidNonExplicit }),
+      TypeError,
+    );
+    assert.throws(() => ContentGuidance.withLogicRetry(suite.InvalidBasePrompt, false), TypeError);
+    assert.throws(
+      () => ContentGuidance.withLogicRetry(ContentGuidance.Settings.LogicFramingLine, suite.InvalidNonExplicit),
+      TypeError,
+    );
+  });
+
+  it('recovers Ensemble Narrator inline refusal via non-explicit retry without flushing refusal text and logs RefusalRetryNonExplicit', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        refusalPolicy: RefusalPolicy.NonExplicitThenFallback,
+        sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
+      });
+
+      const replyLogCalls = [];
+      const { client, calls } = createLoggingScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            responders: [],
+            narratorDirective: suite.EveningDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.InlineRefusalText),
+        buildNarratorStreamEntry(suite.CleanRetryNarration),
+      ], { store, replyLogCalls });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const events = [];
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+        emit: (eventPayload) => {
+          events.push(eventPayload);
+        },
+      });
+
+      assert.equal(calls.length, suite.Three);
+      assert.equal(
+        calls[suite.Two].payload.messages[suite.Zero].content.includes(ContentGuidance.Settings.ProseNonExplicitRetryLine),
+        true,
+      );
+      assert.equal(
+        AuthorityLine.of(calls[suite.Two].payload.messages[suite.Zero].content, RuleStage.Narrator),
+        RuleLines.Settings.AuthorityLine,
+      );
+
+      const streamedText = events
+        .filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta)
+        .map((event) => event.data.delta)
+        .join(suite.EmptyText);
+      assert.equal(streamedText.includes(suite.InlineRefusalText), false);
+      assert.equal(streamedText, suite.CleanRetryNarration);
+      assert.equal(events.some((event) => event.event === TurnEngine.Settings.Event.BeatReset), false);
+      assert.equal(
+        events.some(
+          (event) =>
+            event.event === TurnEngine.Settings.Event.Warning &&
+            event.data.message === suite.NarratorRetryWarning,
+        ),
+        true,
+      );
+      assert.equal(
+        replyLogCalls.some((entry) => entry.action === ReplyLogAction.RefusalRetryNonExplicit),
+        true,
+      );
+      assert.equal(result.assistantTurn.beats.length, suite.One);
+      assert.equal(result.assistantTurn.beats[suite.Zero].text, suite.CleanRetryNarration);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('emits beat_reset on mid-stream content_filter after Ensemble @WalkOn split, resets NarratorBeatSplitter, and falls back to re-budgeted proseFallback', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        refusalPolicy: RefusalPolicy.NonExplicitThenFallback,
+        models: {
+          director: suite.PrimaryDirectorModel,
+          composer: suite.PrimaryComposerModel,
+          main: suite.PrimaryMainModel,
+          proseFallback: suite.ProseFallbackModel,
+        },
+        sampling: {
+          proseFallback: suite.FallbackSampling,
+        },
+        sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
+      });
+
+      const fillerBody = suite.HistoryFillerRepeat.repeat(suite.HistoryFillerCopies);
+      for (let turnIndex = suite.One; turnIndex <= suite.HistoryTurnCount; turnIndex += suite.One) {
+        store.commitTurnPair({
+          campaignId: campaign.id,
+          userTurn: {
+            mode: TurnMode.Normal,
+            rawText: `${suite.HistoryFillerPrefix}${turnIndex}: ${fillerBody}`,
+            witnessIds: [frost.id, lize.id],
+          },
+          userBeat: {
+            speakerType: SpeakerType.Player,
+            characterId: frost.id,
+            speakerName: frost.name,
+            text: `${suite.HistoryFillerPrefix}${turnIndex}: ${fillerBody}`,
+          },
+          assistantTurn: {
+            mode: TurnMode.Normal,
+            rawText: `${suite.HistoryFillerPrefix}${turnIndex}: ${fillerBody}`,
+            witnessIds: [frost.id, lize.id],
+          },
+          assistantBeats: [{
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: `${suite.HistoryFillerPrefix}${turnIndex}: ${fillerBody}`,
+          }],
+          nextSceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
+        });
+      }
+
+      const replyLogCalls = [];
+      const { client, calls } = createLoggingScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            responders: [],
+            narratorDirective: suite.CourtyardDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.WalkOnPreFilterPrefix, { finishReason: suite.FinishContentFilter }),
+        buildNarratorStreamEntry(suite.InlineRefusalText),
+        buildNarratorStreamEntry(suite.CleanFallbackNarration),
+      ], { store, replyLogCalls });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog({
+          [suite.PrimaryDirectorModel]: suite.LargeContext,
+          [suite.PrimaryComposerModel]: suite.LargeContext,
+          [suite.ProseFallbackModel]: suite.SmallFallbackContext,
+        }),
+      });
+
+      const events = [];
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+        emit: (eventPayload) => {
+          events.push(eventPayload);
+        },
+      });
+
+      assert.equal(calls.length, suite.Four);
+      const primaryNarratorCall = calls[suite.One].payload;
+      const fallbackNarratorCall = calls[suite.Three].payload;
+      assert.equal(fallbackNarratorCall.model, suite.ProseFallbackModel);
+      assert.equal(fallbackNarratorCall.temperature, suite.FallbackSampling.temperature);
+      assert.equal(fallbackNarratorCall.messages.length < primaryNarratorCall.messages.length, true);
+
+      const resetEvents = events.filter((event) => event.event === TurnEngine.Settings.Event.BeatReset);
+      assert.equal(resetEvents.length, suite.One);
+      assert.equal(resetEvents[suite.Zero].data.beatIndex, suite.Zero);
+
+      const resetEventPosition = events.indexOf(resetEvents[suite.Zero]);
+      const preResetDeltas = events
+        .slice(suite.Zero, resetEventPosition)
+        .filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta);
+      const postResetDeltas = events
+        .slice(resetEventPosition + suite.One)
+        .filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta);
+      assert.equal(preResetDeltas.some((event) => event.data.beatIndex === suite.One), true);
+      assert.deepEqual(
+        [...new Set(postResetDeltas.map((event) => event.data.beatIndex))],
+        [suite.Zero, suite.One],
+      );
+
+      assert.equal(
+        events.some(
+          (event) =>
+            event.event === TurnEngine.Settings.Event.Warning &&
+            event.data.message === suite.NarratorFallbackWarning,
+        ),
+        true,
+      );
+      assert.equal(
+        replyLogCalls.some((entry) => entry.action === ReplyLogAction.RefusalRetryNonExplicit),
+        true,
+      );
+      assert.equal(
+        replyLogCalls.some((entry) => entry.action === ReplyLogAction.RefusalFallback),
+        true,
+      );
+      assert.equal(result.assistantTurn.beats.length, suite.Two);
+      assert.equal(result.assistantTurn.beats[suite.Zero].speakerType, SpeakerType.Narrator);
+      assert.equal(result.assistantTurn.beats[suite.One].speakerName, suite.BarkeepName);
+      assert.equal(result.assistantTurn.rawText.includes(suite.InlineRefusalText), false);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('recovers untagged CharacterBrain prose refusal via raw, throws ContentRefusalError with zero DB writes on exhaustion, and isolates partial Ensemble refusal', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        refusalPolicy: RefusalPolicy.NonExplicitOnly,
+        sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
+      });
+
+      const recoveryLog = [];
+      const recoveryBatch = createLoggingScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: suite.AnswerFrostGoal }],
+          }),
+        },
+        { type: CLIENT_STREAM_ENTRY, text: suite.UntaggedBrainRefusal },
+        buildBrainStreamEntry({ thoughts: suite.CleanLizeThoughts, reply: suite.CleanLizeReply }),
+      ], { store, replyLogCalls: recoveryLog });
+
+      const recoveryEngine = new TurnEngine({
+        store,
+        client: recoveryBatch.client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+      const recoveryEvents = [];
+      const recovered = await recoveryEngine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+        emit: (eventPayload) => {
+          recoveryEvents.push(eventPayload);
+        },
+      });
+      assert.equal(recovered.assistantTurn.beats.length, suite.One);
+      assert.equal(recovered.assistantTurn.beats[suite.Zero].text, suite.CleanLizeReply);
+      assert.equal(
+        recoveryEvents.some(
+          (event) =>
+            event.event === TurnEngine.Settings.Event.Warning &&
+            event.data.message === suite.LizeRetryWarning,
+        ),
+        true,
+      );
+      assert.equal(
+        recoveryLog.some((entry) => entry.action === ReplyLogAction.RefusalRetryNonExplicit),
+        true,
+      );
+
+      const turnsBeforeExhaust = store.listTurns(campaign.id).items.length;
+      const exhaustBatch = createLoggingScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: suite.AnswerFrostGoal }],
+          }),
+        },
+        { type: CLIENT_STREAM_ENTRY, text: suite.UntaggedBrainRefusal },
+        { type: CLIENT_STREAM_ENTRY, text: suite.UntaggedBrainRefusal },
+      ], { store });
+      const exhaustEngine = new TurnEngine({
+        store,
+        client: exhaustBatch.client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+      await assert.rejects(
+        () => exhaustEngine.runTurn({ campaignId: campaign.id, text: suite.PlayerPrompt }),
+        (caughtError) => ContentRefusalError.is(caughtError),
+      );
+      assert.equal(store.listTurns(campaign.id).items.length, turnsBeforeExhaust);
+
+      const partialBatch = createLoggingScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: suite.AnswerFrostGoal }],
+            narratorDirective: suite.RoomMoodDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.CleanRetryNarration),
+        { type: CLIENT_STREAM_ENTRY, text: suite.UntaggedBrainRefusal },
+        { type: CLIENT_STREAM_ENTRY, text: suite.UntaggedBrainRefusal },
+      ], { store });
+      const partialEngine = new TurnEngine({
+        store,
+        client: partialBatch.client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+      const partialEvents = [];
+      const partialResult = await partialEngine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+        emit: (eventPayload) => {
+          partialEvents.push(eventPayload);
+        },
+      });
+      assert.equal(partialResult.assistantTurn.beats.length, suite.One);
+      assert.equal(partialResult.assistantTurn.beats[suite.Zero].text, suite.CleanRetryNarration);
+      assert.equal(partialResult.assistantTurn.rawText.includes(suite.UntaggedBrainRefusal), false);
+      assert.equal(
+        partialEvents.some(
+          (event) =>
+            event.event === TurnEngine.Settings.Event.Warning &&
+            event.data.stage === SpendStage.Mind &&
+            event.data.message.includes(lize.name),
+        ),
+        true,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('clamps both Director style="explicit" and stale pinnedStyle="explicit" to emotional under fade_to_black and sensual ceilings', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        contentCeiling: ContentCeiling.FadeToBlack,
+        sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id], pinnedStyle: null },
+      });
+
+      const { client, calls } = createLoggingScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            responders: [],
+            style: SceneStyle.Explicit,
+            narratorDirective: suite.StayCloseDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.CleanRetryNarration),
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            responders: [],
+            style: SceneStyle.None,
+            narratorDirective: suite.QuietDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.CleanRetryNarration),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const firstTurn = await engine.runTurn({ campaignId: campaign.id, text: suite.PlayerPrompt });
+      assert.equal(firstTurn.sceneState.style, SceneStyle.Emotional);
+      assert.equal(firstTurn.sceneState.pinnedStyle, null);
+      assert.equal(
+        calls[suite.Zero].payload.messages[suite.Zero].content.includes(
+          ContentGuidance.Settings.DirectorCeilingRules[ContentCeiling.FadeToBlack],
+        ),
+        true,
+      );
+      assert.equal(
+        AuthorityLine.of(calls[suite.Zero].payload.messages[suite.Zero].content, RuleStage.Director),
+        RuleLines.Settings.AuthorityLine,
+      );
+
+      store.updateCampaign(campaign.id, {
+        contentCeiling: ContentCeiling.Sensual,
+        sceneState: { ...firstTurn.sceneState, pinnedStyle: SceneStyle.Explicit },
+      });
+      const secondTurn = await engine.runTurn({ campaignId: campaign.id, text: suite.PlayerPrompt });
+      assert.equal(secondTurn.sceneState.style, SceneStyle.Emotional);
+      assert.equal(secondTurn.sceneState.pinnedStyle, null);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('routes Director refusal through RefusalRouter before FormatRepair and feeds logicFallback + recomputed budget into FormatRepair', async () => {
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        refusalPolicy: RefusalPolicy.NonExplicitThenFallback,
+        models: {
+          director: suite.PrimaryDirectorModel,
+          composer: suite.PrimaryComposerModel,
+          main: suite.PrimaryMainModel,
+          logicFallback: suite.LogicFallbackModel,
+        },
+        sampling: {
+          logicFallback: suite.LogicFallbackSampling,
+        },
+        sceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
+      });
+
+      const fillerBody = suite.HistoryFillerRepeat.repeat(suite.HistoryFillerCopies);
+      for (let turnIndex = suite.One; turnIndex <= suite.HistoryTurnCount; turnIndex += suite.One) {
+        store.commitTurnPair({
+          campaignId: campaign.id,
+          userTurn: {
+            mode: TurnMode.Normal,
+            rawText: `${suite.HistoryFillerPrefix}${turnIndex}: ${fillerBody}`,
+            witnessIds: [frost.id, lize.id],
+          },
+          userBeat: {
+            speakerType: SpeakerType.Player,
+            characterId: frost.id,
+            speakerName: frost.name,
+            text: `${suite.HistoryFillerPrefix}${turnIndex}: ${fillerBody}`,
+          },
+          assistantTurn: {
+            mode: TurnMode.Normal,
+            rawText: `${suite.HistoryFillerPrefix}${turnIndex}: ${fillerBody}`,
+            witnessIds: [frost.id, lize.id],
+          },
+          assistantBeats: [{
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: `${suite.HistoryFillerPrefix}${turnIndex}: ${fillerBody}`,
+          }],
+          nextSceneState: { ...campaign.sceneState, presentIds: [frost.id, lize.id] },
+        });
+      }
+
+      const validRepairedPlan = buildTaggedDirectorPlan({
+        sceneChanged: false,
+        presentSlugs: [frost.slug, lize.slug],
+        pacing: Director.Settings.Pacing.NarratorOnly,
+        responders: [],
+        style: SceneStyle.Emotional,
+        narratorDirective: suite.CalmBeatDirective,
+      });
+
+      const replyLogCalls = [];
+      const { client, calls } = createLoggingScriptedClient([
+        { content: null, refusal: suite.ApiRefusalReason, finishReason: suite.FinishStop },
+        { text: suite.InlineRefusalText, finishReason: suite.FinishContentFilter },
+        { text: suite.MalformedDirectorProse, finishReason: suite.FinishStop },
+        { text: validRepairedPlan, finishReason: suite.FinishStop },
+        buildNarratorStreamEntry(suite.CleanRetryNarration),
+      ], { store, replyLogCalls });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog({
+          [suite.PrimaryDirectorModel]: suite.LargeContext,
+          [suite.PrimaryComposerModel]: suite.LargeContext,
+          [suite.LogicFallbackModel]: suite.SmallDirectorFallbackContext,
+        }),
+      });
+
+      const result = await engine.runTurn({ campaignId: campaign.id, text: suite.PlayerPrompt });
+      assert.equal(calls.length, suite.Four + suite.One);
+      assert.equal(calls[suite.Zero].payload.model, suite.PrimaryDirectorModel);
+      assert.equal(calls[suite.One].payload.model, suite.PrimaryDirectorModel);
+      assert.equal(
+        calls[suite.One].payload.messages[suite.Zero].content.includes(ContentGuidance.Settings.LogicNonExplicitRetryLine),
+        true,
+      );
+      assert.equal(calls[suite.Two].payload.model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Two].payload.temperature, suite.LogicFallbackSampling.temperature);
+      assert.equal(
+        calls[suite.Two].payload.messages[suite.One].content.length <
+          calls[suite.Zero].payload.messages[suite.One].content.length,
+        true,
+      );
+      assert.equal(calls[suite.Three].payload.model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Three].payload.temperature, suite.LogicFallbackSampling.temperature);
+      assert.deepEqual(
+        replyLogCalls.map((entry) => entry.action).slice(suite.One, suite.Four),
+        [
+          ReplyLogAction.RefusalRetryNonExplicit,
+          ReplyLogAction.RefusalFallback,
+          ReplyLogAction.DirectorRepair,
+        ],
+      );
+      assert.equal(result.plan.directorMissed, false);
+      assert.equal(result.assistantTurn.beats[suite.Zero].text, suite.CleanRetryNarration);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('links all billed refusal spend_log rows to assistantTurn.id when an Ensemble CharacterBrain exhausts ContentRefusalError while Narrator succeeds', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.SpendLinkTempPrefix));
+    const dbPath = path.join(tempDir, suite.SpendLinkDbFilename);
+    const store = new SqliteStore(dbPath);
+    let rawDb = null;
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        premise: suite.CampaignPremise,
+        refusalPolicy: RefusalPolicy.NonExplicitOnly,
+        sceneState: {
+          sceneNumber: suite.One,
+          day: suite.One,
+          timeLabel: suite.TimeLabel,
+          location: suite.Location,
+          sceneType: SceneType.Public,
+          presentIds: [],
+          remoteIds: [],
+          offscreenNotes: {},
+        },
+      });
+      const frost = store.createCharacter(campaign.id, {
+        name: suite.PlayerName,
+        slug: suite.PlayerSlug,
+        tier: CharacterTier.Main,
+        isPlayer: true,
+        avatarToken: AvatarToken.Default,
+        card: CharacterCard.empty(),
+      });
+      const lize = store.createCharacter(campaign.id, {
+        name: suite.LizeName,
+        slug: suite.LizeSlug,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Default,
+        card: CharacterCard.empty(),
+      });
+      store.updateSettings({ pedantEnabled: false });
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        models: {
+          director: suite.PrimaryDirectorModel,
+          composer: suite.PrimaryComposerModel,
+          main: suite.PrimaryMainModel,
+        },
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lize.id],
+        },
+      });
+
+      const { client } = createLoggingScriptedClient([
+        {
+          text: buildTaggedDirectorPlan({
+            sceneChanged: false,
+            presentSlugs: [frost.slug, lize.slug],
+            pacing: Director.Settings.Pacing.FocusedOne,
+            responders: [{ slug: lize.slug, beatGoal: suite.AnswerFrostGoal }],
+            narratorDirective: suite.RoomMoodDirective,
+          }),
+        },
+        buildNarratorStreamEntry(suite.CleanRetryNarration),
+        { type: CLIENT_STREAM_ENTRY, text: suite.UntaggedBrainRefusal },
+        { type: CLIENT_STREAM_ENTRY, text: suite.UntaggedBrainRefusal },
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const committed = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+      });
+      assert.equal(committed.assistantTurn.beats.length, suite.One);
+      assert.equal(committed.assistantTurn.beats[suite.Zero].text, suite.CleanRetryNarration);
+
+      store.close();
+      rawDb = new DatabaseSync(dbPath);
+      const spendRows = rawDb.prepare(suite.SpendLogQuery).all();
+      assert.deepEqual(
+        spendRows.map((row) => row.stage),
+        [SpendStage.Director, SpendStage.Composer, SpendStage.Mind, SpendStage.Mind],
+      );
+      for (const spendRow of spendRows) {
+        assert.equal(spendRow.turn_id, committed.assistantTurn.id);
+      }
+    } finally {
+      if (rawDb !== null) {
+        rawDb.close();
+      }
+      store.close();
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });

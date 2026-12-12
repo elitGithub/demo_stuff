@@ -1,10 +1,13 @@
+import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
+import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
 import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { HookStatus } from '../store/enums/HookStatus.mjs';
+import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ScribeAnalyzer } from './ScribeAnalyzer.mjs';
 import { ScribeAnswer } from './ScribeAnswer.mjs';
@@ -115,6 +118,7 @@ export class BookPassService {
     '4. FACTS: Emit ONLY major durable facts or standing relation shifts missed during the scene. Never repeat facts already in LEDGER. Never file quoted dialogue, single-turn reactions, haggling, or fleeting surface beats as trait or condition.',
     '5. TOLD: Emit missed reveals where a character was told or shown a hidden fact during this scene.',
     '6. Every line must cite a message number #n from SCENE TRANSCRIPT and use exact labels from SUBJECTS. Never emit === SCENES or === NIGHTS.',
+    ...ContentGuidance.logicLines(),
   ]).join(BookPassService.Settings.Newline);
 
   #store;
@@ -397,55 +401,109 @@ export class BookPassService {
       : settings.DefaultReplyReserve;
     const maxTokens = Math.min(replyReserve, settings.MaxTokensCap);
     const bookPassSampling = resolved.sampling[bookPassSlot];
-    const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(trimmedModel);
-    const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model: trimmedModel });
-    const budget = RequestBudget.create({ contextLength, replyReserve: maxTokens, charsPerToken });
-    const systemTokens = budget.estimate(BookPassService.Prompt);
-    const mandatoryPrompt = buildUserPrompt([]);
-    if (!budget.fits(systemTokens, mandatoryPrompt)) {
-      const mandatoryTokens = systemTokens + budget.estimate(mandatoryPrompt);
-      throw new RangeError(
-        `Book pass mandatory prompt for scene #${sceneNumber} exceeds ${trimmedModel} context limit (${mandatoryTokens} estimated tokens > ${budget.limitTokens} input budget).`,
-      );
-    }
+    const logicFallbackSlot = CampaignModelSettings.Settings.SlotNames.LogicFallback;
+    const rawLogicFallback = resolved.models[logicFallbackSlot];
+    const logicFallbackModel =
+      typeof rawLogicFallback === types.String && rawLogicFallback.trim().length > settings.Zero
+        ? rawLogicFallback.trim()
+        : null;
+    const logicFallbackSampling = resolved.sampling[logicFallbackSlot]
+      ?? CampaignModelSettings.Settings.DefaultSampling[logicFallbackSlot];
+    const campaign = typeof this.#store.getCampaign === types.Function
+      ? this.#store.getCampaign(campaignId)
+      : null;
+    const refusalPolicy = RefusalPolicy.isValid(campaign?.refusalPolicy)
+      ? campaign.refusalPolicy
+      : RefusalPolicy.Default;
 
-    const keptEntries = [];
-    for (let entryIndex = sceneEntries.length - settings.One; entryIndex >= settings.Zero; entryIndex -= settings.One) {
-      const candidateSlice = [sceneEntries[entryIndex], ...keptEntries];
-      if (budget.fits(systemTokens, buildUserPrompt(candidateSlice))) {
-        keptEntries.unshift(sceneEntries[entryIndex]);
-      } else {
-        break;
+    /**
+     * @param {string} attemptModel
+     * @param {string} attemptSystemPrompt
+     * @returns {{budget: ReturnType<typeof RequestBudget.create>, userPrompt: string}}
+     * @throws {RangeError | Error}
+     */
+    const fitPromptForAttempt = (attemptModel, attemptSystemPrompt) => {
+      const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(attemptModel);
+      const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model: attemptModel });
+      const attemptBudget = RequestBudget.create({ contextLength, replyReserve: maxTokens, charsPerToken });
+      const systemTokens = attemptBudget.estimate(attemptSystemPrompt);
+      const mandatoryPrompt = buildUserPrompt([]);
+      if (!attemptBudget.fits(systemTokens, mandatoryPrompt)) {
+        const mandatoryTokens = systemTokens + attemptBudget.estimate(mandatoryPrompt);
+        throw new RangeError(
+          `Book pass mandatory prompt for scene #${sceneNumber} exceeds ${attemptModel} context limit (${mandatoryTokens} estimated tokens > ${attemptBudget.limitTokens} input budget).`,
+        );
       }
-    }
-    if (sceneEntries.length > settings.Zero && keptEntries.length === settings.Zero) {
-      const latestEntryTokens = systemTokens + budget.estimate(buildUserPrompt([sceneEntries[sceneEntries.length - settings.One]]));
-      throw new RangeError(
-        `Book pass scene #${sceneNumber} transcript exceeds ${trimmedModel} context limit (${latestEntryTokens} estimated tokens > ${budget.limitTokens} input budget).`,
-      );
-    }
-    const userPrompt = buildUserPrompt(keptEntries);
+
+      const keptEntries = [];
+      for (let entryIndex = sceneEntries.length - settings.One; entryIndex >= settings.Zero; entryIndex -= settings.One) {
+        const candidateSlice = [sceneEntries[entryIndex], ...keptEntries];
+        if (attemptBudget.fits(systemTokens, buildUserPrompt(candidateSlice))) {
+          keptEntries.unshift(sceneEntries[entryIndex]);
+        } else {
+          break;
+        }
+      }
+      if (sceneEntries.length > settings.Zero && keptEntries.length === settings.Zero) {
+        const latestEntryTokens =
+          systemTokens + attemptBudget.estimate(buildUserPrompt([sceneEntries[sceneEntries.length - settings.One]]));
+        throw new RangeError(
+          `Book pass scene #${sceneNumber} transcript exceeds ${attemptModel} context limit (${latestEntryTokens} estimated tokens > ${attemptBudget.limitTokens} input budget).`,
+        );
+      }
+      return {
+        budget: attemptBudget,
+        userPrompt: buildUserPrompt(keptEntries),
+      };
+    };
 
     const primaryLogContext = ReplyLog.mergeContext(logContext, ReplyLogAction.BookPass, { overrideAction: true });
     const repairLogContext = ReplyLog.mergeContext(logContext, ReplyLogAction.BookPassRepair, { overrideAction: true });
 
-    const completion = await this.#client.complete({
-      model: trimmedModel,
-      messages: [
-        { role: settings.RoleSystem, content: BookPassService.Prompt },
-        { role: settings.RoleUser, content: userPrompt },
-      ],
-      temperature: bookPassSampling.temperature,
-      minP: bookPassSampling.minP,
-      frequencyPenalty: bookPassSampling.frequencyPenalty,
-      presencePenalty: bookPassSampling.presencePenalty,
-      reasoning: bookPassSampling.reasoning,
-      maxTokens,
+    const routed = await RefusalRouter.run({
+      policy: refusalPolicy,
+      primaryModel: trimmedModel,
+      primarySampling: bookPassSampling,
+      fallbackModel: logicFallbackModel,
+      fallbackSampling: logicFallbackSampling,
+      expectXmlTags: false,
       stage: SpendStage.Scribe,
-      campaignId,
-      logContext: primaryLogContext,
       signal,
+      executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
+        const attemptSystemPrompt = ContentGuidance.withLogicRetry(BookPassService.Prompt, nonExplicit);
+        const fitted = fitPromptForAttempt(attemptModel, attemptSystemPrompt);
+        const attemptLogContext = action !== null
+          ? ReplyLog.mergeContext(primaryLogContext, action, { overrideAction: true })
+          : primaryLogContext;
+        const attemptCompletion = await this.#client.complete({
+          model: attemptModel,
+          messages: [
+            { role: settings.RoleSystem, content: attemptSystemPrompt },
+            { role: settings.RoleUser, content: fitted.userPrompt },
+          ],
+          temperature: attemptSampling.temperature,
+          minP: attemptSampling.minP,
+          frequencyPenalty: attemptSampling.frequencyPenalty,
+          presencePenalty: attemptSampling.presencePenalty,
+          reasoning: attemptSampling.reasoning,
+          maxTokens,
+          stage: SpendStage.Scribe,
+          campaignId,
+          logContext: attemptLogContext,
+          signal,
+        });
+        return {
+          ...attemptCompletion,
+          systemPrompt: attemptSystemPrompt,
+          userPrompt: fitted.userPrompt,
+          budget: fitted.budget,
+        };
+      },
     });
+
+    const completion = routed.result;
+    const finalModel = routed.finalModel;
+    const finalSampling = routed.finalSampling;
 
     let answer = completion;
     let parsed = { rows: new Map(), refused: Object.freeze([]) };
@@ -458,13 +516,13 @@ export class BookPassService {
       ) {
         const repairResult = await FormatRepair.run({
           client: this.#client,
-          model: trimmedModel,
-          systemPrompt: BookPassService.Prompt,
-          originalUserPrompt: userPrompt,
+          model: finalModel,
+          systemPrompt: completion.systemPrompt,
+          originalUserPrompt: completion.userPrompt,
           invalidOutput: completion.text,
           repairInstructions: settings.RepairLines,
-          budget,
-          sampling: bookPassSampling,
+          budget: completion.budget,
+          sampling: finalSampling,
           maxTokens,
           stage: SpendStage.Scribe,
           campaignId,
@@ -494,7 +552,7 @@ export class BookPassService {
 
     if (answer.truncated === true) {
       throw new RangeError(
-        `Book pass answer for scene #${sceneNumber} was cut off at the reply length cap (${maxTokens} tokens) on ${trimmedModel}.`,
+        `Book pass answer for scene #${sceneNumber} was cut off at the reply length cap (${maxTokens} tokens) on ${finalModel}.`,
       );
     }
 

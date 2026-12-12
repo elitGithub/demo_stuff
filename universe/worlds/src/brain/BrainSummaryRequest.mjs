@@ -1,3 +1,4 @@
+import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { TagReader } from '../engine/TagReader.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 
@@ -20,16 +21,21 @@ export const BrainSummaryRequest = Object.freeze({
   }),
 
   /**
-   * @param {{name: string, turnsText: string}} options
+   * @param {{name: string, turnsText: string, nonExplicitRetry?: boolean}} options
    * @returns {readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>]}
+   * @throws {TypeError}
    */
-  buildMessages({ name, turnsText }) {
+  buildMessages({ name, turnsText, nonExplicitRetry = false }) {
     const settings = BrainSummaryRequest.Settings;
     const turnsTag = settings.Tag.Turns;
     return Object.freeze([
       Object.freeze({
         role: settings.RoleSystem,
-        content: settings.instruction(name) + settings.LineSeparator + settings.AnswerRule,
+        content: [
+          settings.instruction(name),
+          ...ContentGuidance.logicLines({ nonExplicitRetry }),
+          settings.AnswerRule,
+        ].join(settings.LineSeparator),
       }),
       Object.freeze({
         role: settings.RoleUser,

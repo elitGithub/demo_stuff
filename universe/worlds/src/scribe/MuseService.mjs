@@ -1,9 +1,11 @@
+import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../engine/SpeakerLabel.mjs';
 import { TagBlock } from '../engine/TagBlock.mjs';
 import { TagReader } from '../engine/TagReader.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
+import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
@@ -13,6 +15,7 @@ import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { HookStatus } from '../store/enums/HookStatus.mjs';
 import { ProsePov } from '../store/enums/ProsePov.mjs';
 import { ProseTense } from '../store/enums/ProseTense.mjs';
+import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
@@ -183,6 +186,7 @@ export class MuseService {
     'Fit the scene, match the campaign tone, contradict nothing in <recent_messages>, and NEVER speak, act, or decide for the player character.',
     'Output strictly one XML tag with no prefix or commentary outside it:',
     '<suggestion>One vivid narrator event (at most 40 words).</suggestion>',
+    ...ContentGuidance.logicLines(),
   ]).join('\n');
 
   static ReplyOptionsPrompt = Object.freeze([
@@ -195,6 +199,7 @@ export class MuseService {
     '<option label="2-4 word cue">Candidate player message</option>',
     '<option label="2-4 word cue">Candidate player message</option>',
     '<option label="2-4 word cue">Candidate player message</option>',
+    ...ContentGuidance.logicLines(),
   ]).join('\n');
 
   #store;
@@ -418,7 +423,7 @@ export class MuseService {
   /**
    * @param {string} campaignId
    * @param {number} maxTokensCap
-   * @returns {Promise<Readonly<{model: string, sampling: object, budget: object, maxTokens: number}>>}
+   * @returns {Promise<Readonly<{model: string, sampling: object, fallbackModel: string | null, fallbackSampling: object, maxTokens: number}>>}
    * @throws {Error}
    */
   async #resolveExecutionConfig(campaignId, maxTokensCap) {
@@ -430,7 +435,8 @@ export class MuseService {
     }
     const storeSettings = this.#store.getSettings();
     const resolved = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings);
-    const museSlot = CampaignModelSettings.Settings.SlotNames.Muse;
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
+    const museSlot = slotNames.Muse;
     const rawModel = this.#modelProvider !== null
       ? await this.#modelProvider({ stage: SpendStage.Muse, campaignId })
       : resolved.models[museSlot];
@@ -439,14 +445,98 @@ export class MuseService {
     }
     const model = rawModel.trim();
     const sampling = resolved.sampling[museSlot];
+    const logicFallbackSlot = slotNames.LogicFallback;
+    const rawFallbackModel = resolved.models[logicFallbackSlot];
+    const fallbackModel =
+      typeof rawFallbackModel === types.String && rawFallbackModel.trim().length > settings.Zero
+        ? rawFallbackModel.trim()
+        : null;
+    const fallbackSampling = resolved.sampling[logicFallbackSlot]
+      ?? CampaignModelSettings.Settings.DefaultSampling[logicFallbackSlot];
     const replyReserve = Number.isInteger(storeSettings.replyReserve) && storeSettings.replyReserve > settings.Zero
       ? storeSettings.replyReserve
       : settings.DefaultReplyReserve;
     const maxTokens = Math.min(replyReserve, maxTokensCap);
-    const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(model);
-    const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model });
-    const budget = RequestBudget.create({ contextLength, replyReserve: maxTokens, charsPerToken });
-    return Object.freeze({ model, sampling, budget, maxTokens });
+    return Object.freeze({ model, sampling, fallbackModel, fallbackSampling, maxTokens });
+  }
+
+  /**
+   * @param {{campaign: object, campaignId: string, execution: Readonly<{model: string, sampling: object, fallbackModel: string | null, fallbackSampling: object, maxTokens: number}>, basePrompt: string, buildUserPrompt: (recentSlice: ReadonlyArray<string>) => string, entries: ReadonlyArray<string>, baseAction: string, signal: AbortSignal | null}} options
+   * @returns {Promise<Readonly<{completion: object, finalModel: string, finalSampling: object, systemPrompt: string, userPrompt: string, budget: ReturnType<typeof RequestBudget.create>}>>}
+   * @throws {Error}
+   */
+  async #completeWithRefusalRouting({
+    campaign,
+    campaignId,
+    execution,
+    basePrompt,
+    buildUserPrompt,
+    entries,
+    baseAction,
+    signal,
+  }) {
+    const settings = MuseService.Settings;
+    const refusalPolicy = RefusalPolicy.isValid(campaign.refusalPolicy)
+      ? campaign.refusalPolicy
+      : RefusalPolicy.Default;
+    const routed = await RefusalRouter.run({
+      policy: refusalPolicy,
+      primaryModel: execution.model,
+      primarySampling: execution.sampling,
+      fallbackModel: execution.fallbackModel,
+      fallbackSampling: execution.fallbackSampling,
+      expectXmlTags: true,
+      stage: SpendStage.Muse,
+      signal,
+      executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
+        const attemptSystemPrompt = ContentGuidance.withLogicRetry(basePrompt, nonExplicit);
+        const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(attemptModel);
+        const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model: attemptModel });
+        const attemptBudget = RequestBudget.create({
+          contextLength,
+          replyReserve: execution.maxTokens,
+          charsPerToken,
+        });
+        const attemptUserPrompt = this.#fitRecentMessages({
+          budget: attemptBudget,
+          systemPrompt: attemptSystemPrompt,
+          buildUserPrompt,
+          entries,
+          model: attemptModel,
+        });
+        const attemptCompletion = await this.#client.complete({
+          model: attemptModel,
+          messages: [
+            { role: settings.RoleSystem, content: attemptSystemPrompt },
+            { role: settings.RoleUser, content: attemptUserPrompt },
+          ],
+          temperature: attemptSampling.temperature,
+          minP: attemptSampling.minP,
+          frequencyPenalty: attemptSampling.frequencyPenalty,
+          presencePenalty: attemptSampling.presencePenalty,
+          reasoning: attemptSampling.reasoning,
+          maxTokens: execution.maxTokens,
+          stage: SpendStage.Muse,
+          campaignId,
+          logContext: Object.freeze({ action: action ?? baseAction }),
+          signal,
+        });
+        return {
+          ...attemptCompletion,
+          systemPrompt: attemptSystemPrompt,
+          userPrompt: attemptUserPrompt,
+          budget: attemptBudget,
+        };
+      },
+    });
+    return Object.freeze({
+      completion: routed.result,
+      finalModel: routed.finalModel,
+      finalSampling: routed.finalSampling,
+      systemPrompt: routed.result.systemPrompt,
+      userPrompt: routed.result.userPrompt,
+      budget: routed.result.budget,
+    });
   }
 
   /**
@@ -801,31 +891,17 @@ export class MuseService {
       ].join(settings.SectionSeparator);
     };
 
-    const userPrompt = this.#fitRecentMessages({
-      budget: execution.budget,
-      systemPrompt: MuseService.SuggestPrompt,
+    const routed = await this.#completeWithRefusalRouting({
+      campaign,
+      campaignId,
+      execution,
+      basePrompt: MuseService.SuggestPrompt,
       buildUserPrompt,
       entries: recentMessageEntries,
-      model: execution.model,
-    });
-
-    const completion = await this.#client.complete({
-      model: execution.model,
-      messages: [
-        { role: settings.RoleSystem, content: MuseService.SuggestPrompt },
-        { role: settings.RoleUser, content: userPrompt },
-      ],
-      temperature: execution.sampling.temperature,
-      minP: execution.sampling.minP,
-      frequencyPenalty: execution.sampling.frequencyPenalty,
-      presencePenalty: execution.sampling.presencePenalty,
-      reasoning: execution.sampling.reasoning,
-      maxTokens: execution.maxTokens,
-      stage: SpendStage.Muse,
-      campaignId,
-      logContext: Object.freeze({ action: ReplyLogAction.MuseSuggest }),
+      baseAction: ReplyLogAction.MuseSuggest,
       signal,
     });
+    const completion = routed.completion;
 
     let body = MuseService.parseSuggestion(completion.text);
     if (
@@ -836,13 +912,13 @@ export class MuseService {
     ) {
       const repairResult = await FormatRepair.run({
         client: this.#client,
-        model: execution.model,
-        systemPrompt: MuseService.SuggestPrompt,
-        originalUserPrompt: userPrompt,
+        model: routed.finalModel,
+        systemPrompt: routed.systemPrompt,
+        originalUserPrompt: routed.userPrompt,
         invalidOutput: completion.text,
         repairInstructions: settings.SuggestRepairLines,
-        budget: execution.budget,
-        sampling: execution.sampling,
+        budget: routed.budget,
+        sampling: routed.finalSampling,
         maxTokens: execution.maxTokens,
         stage: SpendStage.Muse,
         campaignId,
@@ -1074,31 +1150,17 @@ export class MuseService {
       ].join(settings.SectionSeparator);
     };
 
-    const userPrompt = this.#fitRecentMessages({
-      budget: execution.budget,
-      systemPrompt: MuseService.ReplyOptionsPrompt,
+    const routed = await this.#completeWithRefusalRouting({
+      campaign,
+      campaignId,
+      execution,
+      basePrompt: MuseService.ReplyOptionsPrompt,
       buildUserPrompt,
       entries: recentTurnEntries,
-      model: execution.model,
-    });
-
-    const completion = await this.#client.complete({
-      model: execution.model,
-      messages: [
-        { role: settings.RoleSystem, content: MuseService.ReplyOptionsPrompt },
-        { role: settings.RoleUser, content: userPrompt },
-      ],
-      temperature: execution.sampling.temperature,
-      minP: execution.sampling.minP,
-      frequencyPenalty: execution.sampling.frequencyPenalty,
-      presencePenalty: execution.sampling.presencePenalty,
-      reasoning: execution.sampling.reasoning,
-      maxTokens: execution.maxTokens,
-      stage: SpendStage.Muse,
-      campaignId,
-      logContext: Object.freeze({ action: ReplyLogAction.MuseReplyOptions }),
+      baseAction: ReplyLogAction.MuseReplyOptions,
       signal,
     });
+    const completion = routed.completion;
 
     let options = MuseService.parseReplyOptions(completion.text);
     if (
@@ -1109,13 +1171,13 @@ export class MuseService {
     ) {
       const repairResult = await FormatRepair.run({
         client: this.#client,
-        model: execution.model,
-        systemPrompt: MuseService.ReplyOptionsPrompt,
-        originalUserPrompt: userPrompt,
+        model: routed.finalModel,
+        systemPrompt: routed.systemPrompt,
+        originalUserPrompt: routed.userPrompt,
         invalidOutput: completion.text,
         repairInstructions: settings.ReplyOptionsRepairLines,
-        budget: execution.budget,
-        sampling: execution.sampling,
+        budget: routed.budget,
+        sampling: routed.finalSampling,
         maxTokens: execution.maxTokens,
         stage: SpendStage.Muse,
         campaignId,

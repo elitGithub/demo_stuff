@@ -5,6 +5,7 @@ import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignLines } from './CampaignLines.mjs';
 import { Clock } from './Clock.mjs';
+import { ContentGuidance } from './ContentGuidance.mjs';
 import { HistoryMessages } from './HistoryMessages.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
@@ -93,6 +94,7 @@ export class CharacterBrain {
     HasSceneFactsTypeError: 'hasSceneFacts must be a boolean.',
     ContinueSceneTypeError: 'continueScene must be a boolean.',
     IncludePlayerTypeError: 'includePlayer must be a boolean.',
+    NonExplicitRetryTypeError: 'nonExplicitRetry must be a boolean.',
     SceneFactsBindingRule: 'Scene facts are binding; a word\'s usual picture never beats what was written.',
     StageNoteOpen: '[Stage note]',
     StageNoteClose: '[/Stage note]',
@@ -217,7 +219,7 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
+   * @param {{campaign: {id?: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, direction: {reacting: string, beatGoal: string}}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -246,6 +248,7 @@ export class CharacterBrain {
       hasSceneFacts = false,
       continueScene = false,
       includePlayer = false,
+      nonExplicitRetry = false,
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
@@ -261,6 +264,9 @@ export class CharacterBrain {
     }
     if (typeof includePlayer !== settings.BooleanType) {
       throw new TypeError(settings.IncludePlayerTypeError);
+    }
+    if (typeof nonExplicitRetry !== settings.BooleanType) {
+      throw new TypeError(settings.NonExplicitRetryTypeError);
     }
 
     if (!Array.isArray(entries)) {
@@ -366,6 +372,7 @@ export class CharacterBrain {
       `Information boundary: Treat shared world narration, routines, and visible actions in the transcript as canon; however, ${characterName} NEVER hears or reads unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play.`,
       settings.AntiLoopRule,
       settings.PhysicalStateAndPropRule,
+      ...ContentGuidance.proseLines(campaign.contentCeiling, { nonExplicitRetry }),
       trimmedGlossaryText.length > settings.Zero ? settings.CanonRuleWithGlossary : settings.CanonRuleWithoutGlossary,
       ...(lorebookLines.length > settings.Zero ? [settings.LorebookRule] : []),
       ...(hasSceneFacts ? [settings.SceneFactsBindingRule] : []),
@@ -460,8 +467,8 @@ export class CharacterBrain {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
-   * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null}>>}
+   * @param {{campaign: {id: string, premise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: readonly object[], playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, storyState?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], playerNote?: string, direction: {reacting: string, beatGoal: string}, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @returns {Promise<Readonly<{reply: string, thoughts: string, next: string | null, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
   static async reply(options = {}) {
@@ -489,6 +496,7 @@ export class CharacterBrain {
       hasSceneFacts = false,
       continueScene = false,
       includePlayer = false,
+      nonExplicitRetry = false,
       ruleLines = TagBlock.Settings.NoLines,
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
@@ -530,6 +538,7 @@ export class CharacterBrain {
       hasSceneFacts,
       continueScene,
       includePlayer,
+      nonExplicitRetry,
       ruleLines,
       styleRuleLines,
       overruleLines,
@@ -552,7 +561,15 @@ export class CharacterBrain {
       replyLogContext = logContext;
     }
 
-    const { raw, visible: resolvedVisible, truncated, spendId } = await ReplyStream.run({
+    const {
+      raw,
+      visible: resolvedVisible,
+      truncated,
+      spendId,
+      refused,
+      refusal,
+      finishReason,
+    } = await ReplyStream.run({
       model,
       messages,
       temperature,
@@ -691,6 +708,10 @@ export class CharacterBrain {
       next,
       truncated,
       spendId,
+      refused,
+      refusal,
+      finishReason,
+      raw,
     });
   }
 

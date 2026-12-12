@@ -1089,10 +1089,11 @@ describe('RefusalRouter', () => {
         onResetStream: (info) => {
           resetEvents.push(info);
         },
-        executeAttempt: async () => ({
+        executeAttempt: async ({ attemptIndex }) => ({
           text: FIXTURE.EmptyText,
           raw: FIXTURE.PlainRefusalForXmlStage,
           finishReason: FIXTURE.FinishStop,
+          spendId: [FIXTURE.SpendIdOne, FIXTURE.SpendIdTwo, FIXTURE.SpendIdThree][attemptIndex],
           flushed: true,
         }),
       }),
@@ -1102,6 +1103,8 @@ describe('RefusalRouter', () => {
         assert.equal(caughtError.reason, RefusalDetector.Settings.Reason.InlineProseRefusal);
         assert.deepEqual(caughtError.attemptedModels, [FIXTURE.PrimaryModel, FIXTURE.FallbackModel]);
         assert.equal(caughtError.attemptedNonExplicit, true);
+        assert.equal(Object.isFrozen(caughtError.spendIds), true);
+        assert.deepEqual(caughtError.spendIds, [FIXTURE.SpendIdOne, FIXTURE.SpendIdTwo, FIXTURE.SpendIdThree]);
         return true;
       },
     );

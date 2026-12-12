@@ -345,6 +345,7 @@ export class RefusalRouter {
       reason: lastRefusalReason,
       attemptedModels,
       attemptedNonExplicit,
+      spendIds: collectedSpendIds,
     });
   }
 

@@ -1,4 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { ContentRefusalError } from '../openrouter/ContentRefusalError.mjs';
+import { RefusalDetector } from '../openrouter/RefusalDetector.mjs';
+import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
+import { RefusalStreamBuffer } from '../openrouter/RefusalStreamBuffer.mjs';
 import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { ReplyLogTurnStatus } from '../openrouter/ReplyLogTurnStatus.mjs';
@@ -13,7 +17,9 @@ import { CharacterCard } from '../store/CharacterCard.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
+import { ContentCeiling } from '../store/enums/ContentCeiling.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
+import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { RuleStage } from '../store/enums/RuleStage.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
@@ -63,6 +69,7 @@ export class TurnEngine {
     Event: Object.freeze({
       Phase: 'phase',
       BeatDelta: 'beat_delta',
+      BeatReset: 'beat_reset',
       Committed: 'committed',
       Findings: 'findings',
       Warning: 'warning',
@@ -84,6 +91,9 @@ export class TurnEngine {
     NarratorEmptyText: `${SpeakerType.label(SpeakerType.Narrator)}${TurnEngine.#EmptyNarrationSuffix}`,
     FailedInfix: TurnEngine.#FailedInfix,
     EmptyReplySuffix: ' returned an empty reply.',
+    RefusalRetryWarningSuffix: ' retried in non-explicit mode.',
+    RefusalFallbackWarningInfix: ' fell back to ',
+    RefusalWarningPeriod: '.',
     DefaultArrivalDirection: 'Describe the arrival.',
     DefaultSceneDirection: 'Describe the scene.',
     EnsembleQuietRoomNote: 'No walk-on NPCs are present; keep the scene to atmosphere and surroundings unless the player explicitly calls or introduces someone.',
@@ -1191,6 +1201,73 @@ export class TurnEngine {
   }
 
   /**
+   * @param {{models: Record<string, string>, sampling: Record<string, object>}} settings
+   * @param {string} slotName
+   * @returns {Readonly<{model: string | null, sampling: object}>}
+   */
+  static #resolveFallbackSlot(settings, slotName) {
+    const engineSettings = TurnEngine.Settings;
+    const rawModel = settings.models[slotName];
+    const model =
+      typeof rawModel === engineSettings.StringType && rawModel.trim().length > engineSettings.Zero
+        ? rawModel.trim()
+        : null;
+    const sampling = settings.sampling[slotName]
+      ?? CampaignModelSettings.Settings.DefaultSampling[slotName];
+    return Object.freeze({ model, sampling });
+  }
+
+  /**
+   * @param {unknown} attemptError
+   * @param {{discard: () => void, hasFlushed: () => boolean} | null} attemptStreamBuffer
+   * @returns {void}
+   */
+  static #handleStreamAttemptError(attemptError, attemptStreamBuffer) {
+    const engineSettings = TurnEngine.Settings;
+    if (attemptStreamBuffer !== null) {
+      attemptStreamBuffer.discard();
+    }
+    if (
+      attemptError !== null &&
+      typeof attemptError === engineSettings.ObjectType &&
+      attemptError.isContentRefusal === true
+    ) {
+      attemptError.streamFlushed = attemptStreamBuffer !== null && attemptStreamBuffer.hasFlushed();
+    }
+  }
+
+  /**
+   * @param {string} speakerLabel
+   * @param {string} recoveryKind
+   * @param {string} finalModel
+   * @returns {string}
+   */
+  static #formatRefusalRecoveryWarning(speakerLabel, recoveryKind, finalModel) {
+    const engineSettings = TurnEngine.Settings;
+    if (recoveryKind === RefusalRouter.Settings.StepKind.RetryNonExplicit) {
+      return `${speakerLabel}${engineSettings.RefusalRetryWarningSuffix}`;
+    }
+    return `${speakerLabel}${engineSettings.RefusalFallbackWarningInfix}${finalModel}${engineSettings.RefusalWarningPeriod}`;
+  }
+
+  /**
+   * @param {string} model
+   * @param {number} replyReserve
+   * @returns {ReturnType<typeof RequestBudget.create>}
+   * @throws {TypeError | RangeError | Error}
+   */
+  #createModelBudget(model, replyReserve) {
+    return RequestBudget.create({
+      contextLength: this.#modelCatalog.contextLength(model),
+      replyReserve,
+      charsPerToken: RequestBudget.charsPerToken({
+        store: this.#store,
+        model,
+      }),
+    });
+  }
+
+  /**
    * @param {{estimate: (text: string) => number}} budget
    * @param {ReadonlyArray<Readonly<{role: string, content: string}>>} messages
    * @returns {number}
@@ -1926,6 +2003,15 @@ export class TurnEngine {
     if (composerModel.length === 0) {
       throw new Error('Narrator model is not configured.');
     }
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
+    const proseFallback = TurnEngine.#resolveFallbackSlot(settings, slotNames.ProseFallback);
+    const logicFallback = TurnEngine.#resolveFallbackSlot(settings, slotNames.LogicFallback);
+    const refusalPolicy = RefusalPolicy.isValid(campaign.refusalPolicy)
+      ? campaign.refusalPolicy
+      : RefusalPolicy.Default;
+    const contentCeiling = ContentCeiling.isValid(campaign.contentCeiling)
+      ? campaign.contentCeiling
+      : ContentCeiling.Default;
 
     const entriesByCharacterId = profile.usesCharacterBrains
       ? this.#store.loadCurrentCardEntries(
@@ -1988,14 +2074,7 @@ export class TurnEngine {
         ? lastPriorTurn.directorPlan.situation
         : engineSettings.EmptyText;
 
-    const directorBudget = RequestBudget.create({
-      contextLength: this.#modelCatalog.contextLength(directorModel),
-      replyReserve: settings.replyReserve,
-      charsPerToken: RequestBudget.charsPerToken({
-        store: this.#store,
-        model: directorModel,
-      }),
-    });
+    const directorBudget = this.#createModelBudget(directorModel, settings.replyReserve);
 
     const directorRuleLines = RuleLines.core(campaign.rules, RuleStage.Director, { campaignType: profile.type });
     const narratorRuleLines = RuleLines.core(campaign.rules, RuleStage.Narrator, { campaignType: profile.type });
@@ -2033,6 +2112,11 @@ export class TurnEngine {
       frequencyPenalty: settings.sampling.director.frequencyPenalty,
       presencePenalty: settings.sampling.director.presencePenalty,
       reasoning: settings.sampling.director.reasoning,
+      refusalPolicy,
+      fallbackModel: logicFallback.model,
+      fallbackSampling: logicFallback.sampling,
+      modelCatalog: this.#modelCatalog,
+      store: this.#store,
       signal,
       budget: directorBudget,
       replyReserve: settings.replyReserve,
@@ -2269,8 +2353,12 @@ export class TurnEngine {
     };
     const gatedPlan = Object.freeze(gatedPlanPayload);
 
-    const carriedPin = gateResult.sceneChanged ? null : (preState.pinnedStyle ?? null);
-    const effectiveStyle = carriedPin !== null ? carriedPin : plan.style;
+    let carriedPin = gateResult.sceneChanged ? null : (preState.pinnedStyle ?? null);
+    let effectiveStyle = carriedPin !== null ? carriedPin : plan.style;
+    if (contentCeiling !== ContentCeiling.Explicit && effectiveStyle === SceneStyle.Explicit) {
+      effectiveStyle = SceneStyle.Emotional;
+      carriedPin = null;
+    }
     const styleText = effectiveStyle === SceneStyle.None
       ? engineSettings.EmptyText
       : campaign.sceneStyles[effectiveStyle];
@@ -2444,6 +2532,7 @@ export class TurnEngine {
     const witnessIdsList = [...nextParticipantSet];
 
     const failureReasons = [];
+    let lastRefusalError = null;
     const earlierBoxes = [];
     let nextStreamBeatIndex = 0;
 
@@ -2532,15 +2621,6 @@ export class TurnEngine {
       const narratorDirection = directionParts.join(engineSettings.LineSeparator);
       const userTurnText = inSceneUserTurnLines.join(engineSettings.LineSeparator);
 
-      const narratorBudget = RequestBudget.create({
-        contextLength: this.#modelCatalog.contextLength(composerModel),
-        replyReserve: settings.replyReserve,
-        charsPerToken: RequestBudget.charsPerToken({
-          store: this.#store,
-          model: composerModel,
-        }),
-      });
-
       const forcedRelation = campaign.encounterConfig.forcedRelation;
       let playerVoiceText = engineSettings.EmptyText;
       if (isStandaloneContinue && effectiveIncludePlayer && playerChar !== null) {
@@ -2565,7 +2645,7 @@ export class TurnEngine {
         playerVoiceText = voiceLines.join(engineSettings.LineSeparator);
       }
       let ensembleCastNames = engineSettings.EmptyCastNames;
-      let narratorPayload;
+      let buildNarratorPayload;
       if (profile.usesSoloEncounterSlots) {
         const playerSummary = Director.formatPlayerSummary(playerChar);
         const sceneHeaderParts = [];
@@ -2604,14 +2684,152 @@ export class TurnEngine {
           sceneStateLines.push(`${engineSettings.SoloSceneSituationPrefix}${plan.situation}`);
         }
         const sceneStateText = sceneStateLines.join(engineSettings.LineSeparator);
+        const soloHaystackParts = [...inSceneUserTurnLines];
+        if (normalizedOocNudge !== null) {
+          soloHaystackParts.push(normalizedOocNudge);
+        }
+        for (const recentTurn of priorTurns.slice(-engineSettings.SoloGlossaryHistoryTurns)) {
+          if (Array.isArray(recentTurn.beats)) {
+            for (const beat of recentTurn.beats) {
+              if (typeof beat.text === 'string') {
+                const visibleBeatText = PrivateThoughts.forBeat(beat, recentTurn.role).trim();
+                if (visibleBeatText.length > engineSettings.Zero) {
+                  soloHaystackParts.push(visibleBeatText);
+                }
+              }
+            }
+          }
+        }
+        if (nextState.location.trim().length > 0) {
+          soloHaystackParts.push(nextState.location.trim());
+        }
+        if (plan.situation.length > 0) {
+          soloHaystackParts.push(plan.situation);
+        }
+        soloHaystackParts.push(...this.#collectEncounterNpcHaystack(nextEncounterNpcs, true));
+        if (plan.narratorDirective.length > 0) {
+          soloHaystackParts.push(plan.narratorDirective);
+        }
+        if (plan.encounterBrief.length > 0) {
+          soloHaystackParts.push(plan.encounterBrief);
+        }
+        for (const startedHook of startedHooks) {
+          soloHaystackParts.push(startedHook.text);
+        }
+        const soloGlossaryHaystack = soloHaystackParts.join(engineSettings.LineSeparator);
 
         /**
-         * @param {{activeEncountersText: string, remoteEncountersText: string, glossaryText: string}} blockTexts
-         * @returns {readonly Readonly<{role: string, content: string}>[]}
-         * @throws {TypeError | RangeError}
+         * @param {{attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}} attemptParams
+         * @returns {object}
+         * @throws {Error}
          */
-        const buildSoloNarratorMessages = ({ activeEncountersText, remoteEncountersText, glossaryText }) => {
-          return Narrator.buildMessages({
+        buildNarratorPayload = ({ attemptModel, attemptBudget, nonExplicitRetry }) => {
+          /**
+           * @param {{activeEncountersText: string, remoteEncountersText: string, glossaryText: string}} blockTexts
+           * @returns {readonly Readonly<{role: string, content: string}>[]}
+           * @throws {TypeError | RangeError}
+           */
+          const buildSoloNarratorMessages = ({ activeEncountersText, remoteEncountersText, glossaryText }) => {
+            return Narrator.buildMessages({
+              campaign,
+              campaignType: profile.type,
+              playerName,
+              playerSummary,
+              playerVoiceText,
+              sceneStateText,
+              activeEncountersText,
+              remoteEncountersText,
+              glossaryText,
+              historyMessages: Narrator.Settings.EmptyHistoryMessages,
+              thisTurn: userTurnText,
+              styleText,
+              sceneAnchor,
+              clockLine,
+              direction: narratorDirection,
+              forcedRelation,
+              hasSceneFacts,
+              continueScene: isStandaloneContinue,
+              includePlayer: effectiveIncludePlayer,
+              nonExplicitRetry,
+              ruleLines: narratorRuleLines,
+              styleRuleLines: narratorStyleRuleLines,
+              overruleLines,
+            });
+          };
+
+          const soloMandatoryMessages = buildSoloNarratorMessages({
+            activeEncountersText: engineSettings.EmptyText,
+            remoteEncountersText: engineSettings.EmptyText,
+            glossaryText: engineSettings.EmptyText,
+          });
+          const soloMandatoryTokens = TurnEngine.#estimateMessagesTokens(attemptBudget, soloMandatoryMessages);
+          if (attemptBudget.limitTokens !== null && soloMandatoryTokens > attemptBudget.limitTokens) {
+            throw new Error(
+              `Mandatory prompt exceeds context budget for ${SpeakerType.label(SpeakerType.Narrator)} on model ${attemptModel}.`,
+            );
+          }
+
+          const activeUsedTokens =
+            TurnEngine.#estimateMessagesTokens(attemptBudget, soloMandatoryMessages) +
+            attemptBudget.estimate(engineSettings.ParagraphSeparator);
+          const activeEncountersText = EncounterNpcRoster.formatActiveBlock({
+            npcs: nextEncounterNpcs,
+            budget: attemptBudget,
+            usedTokens: activeUsedTokens,
+          }).text;
+
+          const withActiveMessages = activeEncountersText.length > engineSettings.Zero
+            ? buildSoloNarratorMessages({
+                activeEncountersText,
+                remoteEncountersText: engineSettings.EmptyText,
+                glossaryText: engineSettings.EmptyText,
+              })
+            : soloMandatoryMessages;
+          const remoteUsedTokens =
+            TurnEngine.#estimateMessagesTokens(attemptBudget, withActiveMessages) +
+            attemptBudget.estimate(engineSettings.ParagraphSeparator);
+          const remoteEncountersText = EncounterNpcRoster.formatRemoteBlock({
+            npcs: nextEncounterNpcs,
+            budget: attemptBudget,
+            usedTokens: remoteUsedTokens,
+          }).text;
+          const withEncountersMessages = remoteEncountersText.length > engineSettings.Zero
+            ? buildSoloNarratorMessages({
+                activeEncountersText,
+                remoteEncountersText,
+                glossaryText: engineSettings.EmptyText,
+              })
+            : withActiveMessages;
+
+          let soloGlossaryText = engineSettings.EmptyText;
+          if (glossaryEntries.length > 0) {
+            const glossaryUsedTokens =
+              TurnEngine.#estimateMessagesTokens(attemptBudget, withEncountersMessages) +
+              attemptBudget.estimate(engineSettings.ParagraphSeparator);
+            soloGlossaryText = GlossaryMatcher.selectForNarrator({
+              entries: glossaryEntries,
+              haystackText: soloGlossaryHaystack,
+              budget: attemptBudget,
+              usedTokens: glossaryUsedTokens,
+            }).text;
+          }
+
+          const withGlossaryMessages = buildSoloNarratorMessages({
+            activeEncountersText,
+            remoteEncountersText,
+            glossaryText: soloGlossaryText,
+          });
+          const soloHistoryWindow = HistoryWindow.buildMessages({
+            turns: priorTurns,
+            maxTurns: engineSettings.SoloNarratorHistoryMaxTurns,
+            budget: attemptBudget,
+            usedTokens: TurnEngine.#estimateMessagesTokens(attemptBudget, withGlossaryMessages),
+            includeSceneHeaders: profile.crossSceneNarratorHistory,
+            wrapAssistantNarration: false,
+            wrapAllAssistantBeats: true,
+          });
+
+          return {
             campaign,
             campaignType: profile.type,
             playerName,
@@ -2620,8 +2838,8 @@ export class TurnEngine {
             sceneStateText,
             activeEncountersText,
             remoteEncountersText,
-            glossaryText,
-            historyMessages: Narrator.Settings.EmptyHistoryMessages,
+            glossaryText: soloGlossaryText,
+            historyMessages: soloHistoryWindow.messages,
             thisTurn: userTurnText,
             styleText,
             sceneAnchor,
@@ -2631,140 +2849,11 @@ export class TurnEngine {
             hasSceneFacts,
             continueScene: isStandaloneContinue,
             includePlayer: effectiveIncludePlayer,
+            nonExplicitRetry,
             ruleLines: narratorRuleLines,
             styleRuleLines: narratorStyleRuleLines,
             overruleLines,
-          });
-        };
-
-        const soloMandatoryMessages = buildSoloNarratorMessages({
-          activeEncountersText: engineSettings.EmptyText,
-          remoteEncountersText: engineSettings.EmptyText,
-          glossaryText: engineSettings.EmptyText,
-        });
-        const soloMandatoryTokens = TurnEngine.#estimateMessagesTokens(narratorBudget, soloMandatoryMessages);
-        if (narratorBudget.limitTokens !== null && soloMandatoryTokens > narratorBudget.limitTokens) {
-          throw new Error(
-            `Mandatory prompt exceeds context budget for ${SpeakerType.label(SpeakerType.Narrator)} on model ${composerModel}.`,
-          );
-        }
-
-        const activeUsedTokens =
-          TurnEngine.#estimateMessagesTokens(narratorBudget, soloMandatoryMessages) +
-          narratorBudget.estimate(engineSettings.ParagraphSeparator);
-        const activeEncountersText = EncounterNpcRoster.formatActiveBlock({
-          npcs: nextEncounterNpcs,
-          budget: narratorBudget,
-          usedTokens: activeUsedTokens,
-        }).text;
-
-        const withActiveMessages = activeEncountersText.length > engineSettings.Zero
-          ? buildSoloNarratorMessages({
-              activeEncountersText,
-              remoteEncountersText: engineSettings.EmptyText,
-              glossaryText: engineSettings.EmptyText,
-            })
-          : soloMandatoryMessages;
-        const remoteUsedTokens =
-          TurnEngine.#estimateMessagesTokens(narratorBudget, withActiveMessages) +
-          narratorBudget.estimate(engineSettings.ParagraphSeparator);
-        const remoteEncountersText = EncounterNpcRoster.formatRemoteBlock({
-          npcs: nextEncounterNpcs,
-          budget: narratorBudget,
-          usedTokens: remoteUsedTokens,
-        }).text;
-        const withEncountersMessages = remoteEncountersText.length > engineSettings.Zero
-          ? buildSoloNarratorMessages({
-              activeEncountersText,
-              remoteEncountersText,
-              glossaryText: engineSettings.EmptyText,
-            })
-          : withActiveMessages;
-
-        let soloGlossaryText = engineSettings.EmptyText;
-        if (glossaryEntries.length > 0) {
-          const soloHaystackParts = [...inSceneUserTurnLines];
-          if (normalizedOocNudge !== null) {
-            soloHaystackParts.push(normalizedOocNudge);
-          }
-          for (const recentTurn of priorTurns.slice(-engineSettings.SoloGlossaryHistoryTurns)) {
-            if (Array.isArray(recentTurn.beats)) {
-              for (const beat of recentTurn.beats) {
-                if (typeof beat.text === 'string') {
-                  const visibleBeatText = PrivateThoughts.forBeat(beat, recentTurn.role).trim();
-                  if (visibleBeatText.length > engineSettings.Zero) {
-                    soloHaystackParts.push(visibleBeatText);
-                  }
-                }
-              }
-            }
-          }
-          if (nextState.location.trim().length > 0) {
-            soloHaystackParts.push(nextState.location.trim());
-          }
-          if (plan.situation.length > 0) {
-            soloHaystackParts.push(plan.situation);
-          }
-          soloHaystackParts.push(...this.#collectEncounterNpcHaystack(nextEncounterNpcs, true));
-          if (plan.narratorDirective.length > 0) {
-            soloHaystackParts.push(plan.narratorDirective);
-          }
-          if (plan.encounterBrief.length > 0) {
-            soloHaystackParts.push(plan.encounterBrief);
-          }
-          for (const startedHook of startedHooks) {
-            soloHaystackParts.push(startedHook.text);
-          }
-
-          const glossaryUsedTokens =
-            TurnEngine.#estimateMessagesTokens(narratorBudget, withEncountersMessages) +
-            narratorBudget.estimate(engineSettings.ParagraphSeparator);
-          soloGlossaryText = GlossaryMatcher.selectForNarrator({
-            entries: glossaryEntries,
-            haystackText: soloHaystackParts.join(engineSettings.LineSeparator),
-            budget: narratorBudget,
-            usedTokens: glossaryUsedTokens,
-          }).text;
-        }
-
-        const withGlossaryMessages = buildSoloNarratorMessages({
-          activeEncountersText,
-          remoteEncountersText,
-          glossaryText: soloGlossaryText,
-        });
-        const soloHistoryWindow = HistoryWindow.buildMessages({
-          turns: priorTurns,
-          maxTurns: engineSettings.SoloNarratorHistoryMaxTurns,
-          budget: narratorBudget,
-          usedTokens: TurnEngine.#estimateMessagesTokens(narratorBudget, withGlossaryMessages),
-          includeSceneHeaders: profile.crossSceneNarratorHistory,
-          wrapAssistantNarration: false,
-          wrapAllAssistantBeats: true,
-        });
-
-        narratorPayload = {
-          campaign,
-          campaignType: profile.type,
-          playerName,
-          playerSummary,
-          playerVoiceText,
-          sceneStateText,
-          activeEncountersText,
-          remoteEncountersText,
-          glossaryText: soloGlossaryText,
-          historyMessages: soloHistoryWindow.messages,
-          thisTurn: userTurnText,
-          styleText,
-          sceneAnchor,
-          clockLine,
-          direction: narratorDirection,
-          forcedRelation,
-          hasSceneFacts,
-          continueScene: isStandaloneContinue,
-          includePlayer: effectiveIncludePlayer,
-          ruleLines: narratorRuleLines,
-          styleRuleLines: narratorStyleRuleLines,
-          overruleLines,
+          };
         };
       } else {
         const currentSceneTurns = priorTurns.filter((turn) => turn.sceneNumber === nextState.sceneNumber);
@@ -2805,127 +2894,241 @@ export class TurnEngine {
           nextEncounterNpcs ?? engineSettings.EmptyEncounterNpcs,
         );
 
-        const narratorContext = this.#assembleBudgetedContext({
-          roleLabel: SpeakerType.label(SpeakerType.Narrator),
-          model: composerModel,
-          budget: narratorBudget,
-          buildMessages: (activeEncountersText, remoteEncountersText, glossaryText, storyStateText, historyMessages) => {
-            return Narrator.buildMessages({
-              campaign,
-              playerName,
-              playerVoiceText,
-              activeEncountersText,
-              remoteEncountersText,
-              glossaryText,
-              storyState: storyStateText,
-              historyMessages,
-              thisTurn: userTurnText,
-              styleText,
-              sceneAnchor,
-              clockLine,
-              direction: narratorDirection,
-              forcedRelation,
-              hasSceneFacts,
-              continueScene: isStandaloneContinue,
-              includePlayer: effectiveIncludePlayer,
-              ruleLines: narratorRuleLines,
-              styleRuleLines: narratorStyleRuleLines,
-              overruleLines,
-              castNames: ensembleCastNames,
-            });
-          },
-          scribeState,
-          viewer: { subjectId: null, omniscient: true },
-          scene: sliceScene,
-          presentSubjectIds,
-          remoteSubjectIds,
-          namedText: narratorNamedText,
-          playerName,
-          turnsById: null,
-          historyTurns: currentSceneTurns,
-          historyCharacterId: null,
-          historyMaxTurns: engineSettings.NarratorHistoryMaxTurns,
-          awayBeatMode: HistoryWindow.AwayBeatMode.Omit,
-          activeEncounterNpcs: nextEncounterNpcs,
-          includePrivatePersonality: true,
-          glossaryEntries,
-          glossaryHaystack: ensembleGlossaryHaystack,
-          includeGlossarySecrets: true,
-          historyMode: engineSettings.HistoryMode.Messages,
-        });
+        /**
+         * @param {{attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}} attemptParams
+         * @returns {object}
+         * @throws {Error}
+         */
+        buildNarratorPayload = ({ attemptModel, attemptBudget, nonExplicitRetry }) => {
+          const narratorContext = this.#assembleBudgetedContext({
+            roleLabel: SpeakerType.label(SpeakerType.Narrator),
+            model: attemptModel,
+            budget: attemptBudget,
+            buildMessages: (activeEncountersText, remoteEncountersText, glossaryText, storyStateText, historyMessages) => {
+              return Narrator.buildMessages({
+                campaign,
+                playerName,
+                playerVoiceText,
+                activeEncountersText,
+                remoteEncountersText,
+                glossaryText,
+                storyState: storyStateText,
+                historyMessages,
+                thisTurn: userTurnText,
+                styleText,
+                sceneAnchor,
+                clockLine,
+                direction: narratorDirection,
+                forcedRelation,
+                hasSceneFacts,
+                continueScene: isStandaloneContinue,
+                includePlayer: effectiveIncludePlayer,
+                nonExplicitRetry,
+                ruleLines: narratorRuleLines,
+                styleRuleLines: narratorStyleRuleLines,
+                overruleLines,
+                castNames: ensembleCastNames,
+              });
+            },
+            scribeState,
+            viewer: { subjectId: null, omniscient: true },
+            scene: sliceScene,
+            presentSubjectIds,
+            remoteSubjectIds,
+            namedText: narratorNamedText,
+            playerName,
+            turnsById: null,
+            historyTurns: currentSceneTurns,
+            historyCharacterId: null,
+            historyMaxTurns: engineSettings.NarratorHistoryMaxTurns,
+            awayBeatMode: HistoryWindow.AwayBeatMode.Omit,
+            activeEncounterNpcs: nextEncounterNpcs,
+            includePrivatePersonality: true,
+            glossaryEntries,
+            glossaryHaystack: ensembleGlossaryHaystack,
+            includeGlossarySecrets: true,
+            historyMode: engineSettings.HistoryMode.Messages,
+          });
 
-        narratorPayload = {
-          campaign,
-          playerName,
-          playerVoiceText,
-          activeEncountersText: narratorContext.activeEncountersText,
-          remoteEncountersText: narratorContext.remoteEncountersText,
-          glossaryText: narratorContext.glossaryText,
-          storyState: narratorContext.storyState,
-          historyMessages: narratorContext.historyMessages,
-          thisTurn: userTurnText,
-          styleText,
-          sceneAnchor,
-          clockLine,
-          direction: narratorDirection,
-          forcedRelation,
-          hasSceneFacts,
-          continueScene: isStandaloneContinue,
-          includePlayer: effectiveIncludePlayer,
-          ruleLines: narratorRuleLines,
-          styleRuleLines: narratorStyleRuleLines,
-          overruleLines,
-          castNames: ensembleCastNames,
+          return {
+            campaign,
+            playerName,
+            playerVoiceText,
+            activeEncountersText: narratorContext.activeEncountersText,
+            remoteEncountersText: narratorContext.remoteEncountersText,
+            glossaryText: narratorContext.glossaryText,
+            storyState: narratorContext.storyState,
+            historyMessages: narratorContext.historyMessages,
+            thisTurn: userTurnText,
+            styleText,
+            sceneAnchor,
+            clockLine,
+            direction: narratorDirection,
+            forcedRelation,
+            hasSceneFacts,
+            continueScene: isStandaloneContinue,
+            includePlayer: effectiveIncludePlayer,
+            nonExplicitRetry,
+            ruleLines: narratorRuleLines,
+            styleRuleLines: narratorStyleRuleLines,
+            overruleLines,
+            castNames: ensembleCastNames,
+          };
         };
       }
 
+      const primaryNarratorBudget = this.#createModelBudget(composerModel, settings.replyReserve);
+      const primaryNarratorPayload = buildNarratorPayload({
+        attemptModel: composerModel,
+        attemptBudget: primaryNarratorBudget,
+        nonExplicitRetry: false,
+      });
+
       const narratorStreamIndex = nextStreamBeatIndex;
       let narratorEmittedDelta = false;
+      let hasUnresetNarratorOutput = false;
       let narratorResult = null;
-      const beatSplitter = profile.usesCharacterBrains
-        ? new NarratorBeatSplitter({ baseBeatIndex: nextStreamBeatIndex, blockedSpeakers: ensembleCastNames })
-        : null;
+      let winningBeatSplitter = null;
+      let lastAttemptBeatSplitter = null;
       try {
-        narratorResult = await Narrator.narrate({
-          ...narratorPayload,
-          model: composerModel,
-          temperature: settings.sampling.composer.temperature,
-          minP: settings.sampling.composer.minP,
-          frequencyPenalty: settings.sampling.composer.frequencyPenalty,
-          presencePenalty: settings.sampling.composer.presencePenalty,
-          reasoning: settings.sampling.composer.reasoning,
-          replyReserve: settings.replyReserve,
-          client: this.#client,
-          logContext: turnLogContext,
+        const routedNarrator = await RefusalRouter.run({
+          policy: refusalPolicy,
+          primaryModel: composerModel,
+          primarySampling: settings.sampling.composer,
+          fallbackModel: proseFallback.model,
+          fallbackSampling: proseFallback.sampling,
+          expectXmlTags: false,
+          stage: SpendStage.Composer,
           signal,
-          onDelta: emit === null
-            ? null
-            : async (delta) => {
-                if (beatSplitter !== null) {
-                  for (const packet of beatSplitter.push(delta)) {
-                    narratorEmittedDelta = true;
-                    await this.#emitBeatDelta(emit, packet);
-                  }
-                  return;
-                }
-                narratorEmittedDelta = true;
-                await this.#emitBeatDelta(emit, {
-                  beatIndex: narratorStreamIndex,
-                  speakerType: SpeakerType.Narrator,
-                  slug: engineSettings.NarratorSlug,
-                  speakerName: SpeakerType.label(SpeakerType.Narrator),
-                  delta,
+          onResetStream: async () => {
+            hasUnresetNarratorOutput = false;
+            narratorEmittedDelta = false;
+            await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: narratorStreamIndex });
+          },
+          executeAttempt: async ({
+            attemptIndex,
+            model: attemptModel,
+            sampling: attemptSampling,
+            nonExplicit,
+            action: stepAction,
+          }) => {
+            const attemptPayload = attemptIndex === engineSettings.Zero
+              ? primaryNarratorPayload
+              : buildNarratorPayload({
+                  attemptModel,
+                  attemptBudget: this.#createModelBudget(attemptModel, settings.replyReserve),
+                  nonExplicitRetry: nonExplicit,
                 });
-              },
+            const attemptBeatSplitter = profile.usesCharacterBrains
+              ? new NarratorBeatSplitter({ baseBeatIndex: narratorStreamIndex, blockedSpeakers: ensembleCastNames })
+              : null;
+            lastAttemptBeatSplitter = attemptBeatSplitter;
+            const attemptStreamBuffer = emit === null
+              ? null
+              : RefusalStreamBuffer.create({
+                  onDelta: async (delta) => {
+                    hasUnresetNarratorOutput = true;
+                    if (attemptBeatSplitter !== null) {
+                      for (const packet of attemptBeatSplitter.push(delta)) {
+                        narratorEmittedDelta = true;
+                        await this.#emitBeatDelta(emit, packet);
+                      }
+                      return;
+                    }
+                    narratorEmittedDelta = true;
+                    await this.#emitBeatDelta(emit, {
+                      beatIndex: narratorStreamIndex,
+                      speakerType: SpeakerType.Narrator,
+                      slug: engineSettings.NarratorSlug,
+                      speakerName: SpeakerType.label(SpeakerType.Narrator),
+                      delta,
+                    });
+                  },
+                });
+            const attemptLogContext = stepAction !== null
+              ? ReplyLog.mergeContext(turnLogContext, stepAction, { overrideAction: true })
+              : turnLogContext;
+            let rawNarratorResult;
+            try {
+              rawNarratorResult = await Narrator.narrate({
+                ...attemptPayload,
+                model: attemptModel,
+                temperature: attemptSampling.temperature,
+                minP: attemptSampling.minP,
+                frequencyPenalty: attemptSampling.frequencyPenalty,
+                presencePenalty: attemptSampling.presencePenalty,
+                reasoning: attemptSampling.reasoning,
+                replyReserve: settings.replyReserve,
+                client: this.#client,
+                logContext: attemptLogContext,
+                signal,
+                onDelta: attemptStreamBuffer === null
+                  ? null
+                  : async (delta) => {
+                      await attemptStreamBuffer.push(delta);
+                    },
+              });
+            } catch (attemptError) {
+              TurnEngine.#handleStreamAttemptError(attemptError, attemptStreamBuffer);
+              throw attemptError;
+            }
+            const attemptRefused = rawNarratorResult.refused === true || RefusalDetector.detect({
+              text: rawNarratorResult.narration,
+              rawText: rawNarratorResult.raw,
+              refusalText: rawNarratorResult.refusal,
+              finishReason: rawNarratorResult.finishReason,
+              expectXmlTags: false,
+            }).refused;
+            if (attemptRefused && attemptStreamBuffer !== null) {
+              attemptStreamBuffer.discard();
+            }
+            return {
+              ...rawNarratorResult,
+              text: rawNarratorResult.narration,
+              flushed: attemptStreamBuffer !== null && attemptStreamBuffer.hasFlushed(),
+              streamBuffer: attemptStreamBuffer,
+              beatSplitter: attemptBeatSplitter,
+            };
+          },
         });
+        for (const spendId of routedNarrator.spendIds) {
+          collectedSpendIds.add(spendId);
+        }
+        narratorResult = routedNarrator.result;
+        winningBeatSplitter = narratorResult.beatSplitter;
+        if (narratorResult.streamBuffer !== null) {
+          await narratorResult.streamBuffer.flushRemaining();
+        }
+        if (routedNarrator.recovered) {
+          const recoveryWarning = TurnEngine.#formatRefusalRecoveryWarning(
+            engineSettings.NarratorLabel,
+            routedNarrator.recoveryKind,
+            routedNarrator.finalModel,
+          );
+          turnWarnings.push(recoveryWarning);
+          await this.#emitEvent(emit, engineSettings.Event.Warning, {
+            stage: SpendStage.Composer,
+            message: recoveryWarning,
+          });
+        }
       } catch (narratorError) {
         this.#rethrowIfAborted(narratorError, signal);
-        if (beatSplitter !== null) {
+        if (ContentRefusalError.is(narratorError)) {
+          lastRefusalError = narratorError;
+          for (const spendId of narratorError.spendIds) {
+            collectedSpendIds.add(spendId);
+          }
+          if (hasUnresetNarratorOutput) {
+            hasUnresetNarratorOutput = false;
+            narratorEmittedDelta = false;
+            await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: narratorStreamIndex });
+          }
+        } else if (lastAttemptBeatSplitter !== null) {
           if (narratorEmittedDelta) {
-            nextStreamBeatIndex = Math.max(nextStreamBeatIndex, beatSplitter.finish().nextBeatIndex);
+            nextStreamBeatIndex = Math.max(nextStreamBeatIndex, lastAttemptBeatSplitter.finish().nextBeatIndex);
           }
         } else if (narratorEmittedDelta) {
-          nextStreamBeatIndex += 1;
+          nextStreamBeatIndex += engineSettings.One;
         }
         const errorMessage = narratorError instanceof Error ? narratorError.message : String(narratorError);
         const narratorWarning = `${engineSettings.NarratorFailedPrefix}${errorMessage}`;
@@ -2938,11 +3141,8 @@ export class TurnEngine {
       }
 
       if (narratorResult !== null) {
-        if (typeof narratorResult.spendId === 'string' && narratorResult.spendId.length > 0) {
-          collectedSpendIds.add(narratorResult.spendId);
-        }
-        if (beatSplitter !== null) {
-          const splitFinish = beatSplitter.finish();
+        if (winningBeatSplitter !== null) {
+          const splitFinish = winningBeatSplitter.finish();
           if (emit !== null) {
             for (const packet of splitFinish.deltas) {
               await this.#emitBeatDelta(emit, packet);
@@ -3050,15 +3250,6 @@ export class TurnEngine {
         : [];
       const characterNamedText = [...characterThisTurnLines, ...latestWitnessedLines].join(engineSettings.LineSeparator);
 
-      const brainBudget = RequestBudget.create({
-        contextLength: this.#modelCatalog.contextLength(brainModel),
-        replyReserve: settings.replyReserve,
-        charsPerToken: RequestBudget.charsPerToken({
-          store: this.#store,
-          model: brainModel,
-        }),
-      });
-
       const brainDirection = {
         reacting: entry.reacting,
         beatGoal: entry.beatGoal,
@@ -3072,6 +3263,7 @@ export class TurnEngine {
 
       const brainStreamIndex = nextStreamBeatIndex;
       let brainEmittedDelta = false;
+      let hasUnresetBrainOutput = false;
       let brainResult = null;
       try {
         const characterScenario = typeof character.card?.scenario === 'string'
@@ -3085,111 +3277,194 @@ export class TurnEngine {
           characterScenario,
           ...this.#collectEncounterNpcHaystack(nextEncounterNpcs, false),
         ].filter((part) => part.trim().length > 0).join(engineSettings.LineSeparator);
-        const brainContext = this.#assembleBudgetedContext({
-          roleLabel: character.name,
-          model: brainModel,
-          budget: brainBudget,
-          buildMessages: (activeEncountersText, remoteEncountersText, glossaryText, storyStateText, historyMessages) => {
-            return CharacterBrain.buildMessages({
-              campaign,
-              character,
-              card: character.card,
-              entries: entriesByCharacterId.get(character.id),
-              playerName,
-              activeEncountersText,
-              remoteEncountersText,
-              glossaryText,
-              storyState: storyStateText,
-              historyMessages,
-              thisTurn: characterThisTurn,
-              styleText,
-              sceneAnchor,
-              clockLine,
-              hasSceneFacts,
-              continueScene: isStandaloneContinue,
-              includePlayer: effectiveIncludePlayer,
-              ruleLines: characterRuleLines,
-              styleRuleLines: characterStyleRuleLines,
-              overruleLines,
-              playerNote,
-              direction: brainDirection,
-            });
-          },
-          scribeState,
-          viewer: {
-            subjectId: viewerSubjectId,
-            omniscient: false,
-            characterId: character.id,
-          },
-          scene: sliceScene,
-          presentSubjectIds,
-          remoteSubjectIds,
-          namedText: characterNamedText,
-          playerName,
-          turnsById,
-          historyTurns: priorTurns,
-          historyCharacterId: character.id,
-          historyMaxTurns,
-          activeEncounterNpcs: nextEncounterNpcs,
-          includePrivatePersonality: false,
-          glossaryEntries,
-          glossaryHaystack: characterGlossaryHaystack,
-          includeGlossarySecrets: false,
-          historyMode: engineSettings.HistoryMode.Messages,
-        });
         const brainSampling = character.tier === CharacterTier.Recurring
           ? settings.sampling.recurring
           : settings.sampling.main;
-        brainResult = await CharacterBrain.reply({
-          campaign,
-          character,
-          card: character.card,
-          entries: entriesByCharacterId.get(character.id),
-          playerName,
-          activeEncountersText: brainContext.activeEncountersText,
-          remoteEncountersText: brainContext.remoteEncountersText,
-          glossaryText: brainContext.glossaryText,
-          storyState: brainContext.storyState,
-          historyMessages: brainContext.historyMessages,
-          thisTurn: characterThisTurn,
-          styleText,
-          sceneAnchor,
-          clockLine,
-          hasSceneFacts,
-          continueScene: isStandaloneContinue,
-          includePlayer: effectiveIncludePlayer,
-          ruleLines: characterRuleLines,
-          styleRuleLines: characterStyleRuleLines,
-          overruleLines,
-          playerNote,
-          direction: brainDirection,
-          model: brainModel,
-          temperature: brainSampling.temperature,
-          minP: brainSampling.minP,
-          frequencyPenalty: brainSampling.frequencyPenalty,
-          presencePenalty: brainSampling.presencePenalty,
-          reasoning: brainSampling.reasoning,
-          replyReserve: settings.replyReserve,
-          client: this.#client,
-          logContext: Object.freeze({ ...turnLogContext, characterName: character.name }),
+        const baseCharacterLogContext = Object.freeze({ ...turnLogContext, characterName: character.name });
+        const routedBrain = await RefusalRouter.run({
+          policy: refusalPolicy,
+          primaryModel: brainModel,
+          primarySampling: brainSampling,
+          fallbackModel: proseFallback.model,
+          fallbackSampling: proseFallback.sampling,
+          expectXmlTags: true,
+          stage: SpendStage.Mind,
           signal,
-          onDelta: emit === null
-            ? null
-            : async (delta) => {
-                brainEmittedDelta = true;
-                await this.#emitEvent(emit, engineSettings.Event.BeatDelta, {
-                  beatIndex: brainStreamIndex,
-                  speakerType: SpeakerType.Character,
-                  slug: character.slug,
-                  speakerName: character.name,
-                  delta,
+          onResetStream: async () => {
+            hasUnresetBrainOutput = false;
+            brainEmittedDelta = false;
+            await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: brainStreamIndex });
+          },
+          executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action: stepAction }) => {
+            const attemptBudget = this.#createModelBudget(attemptModel, settings.replyReserve);
+            const brainContext = this.#assembleBudgetedContext({
+              roleLabel: character.name,
+              model: attemptModel,
+              budget: attemptBudget,
+              buildMessages: (activeEncountersText, remoteEncountersText, glossaryText, storyStateText, historyMessages) => {
+                return CharacterBrain.buildMessages({
+                  campaign,
+                  character,
+                  card: character.card,
+                  entries: entriesByCharacterId.get(character.id),
+                  playerName,
+                  activeEncountersText,
+                  remoteEncountersText,
+                  glossaryText,
+                  storyState: storyStateText,
+                  historyMessages,
+                  thisTurn: characterThisTurn,
+                  styleText,
+                  sceneAnchor,
+                  clockLine,
+                  hasSceneFacts,
+                  continueScene: isStandaloneContinue,
+                  includePlayer: effectiveIncludePlayer,
+                  nonExplicitRetry: nonExplicit,
+                  ruleLines: characterRuleLines,
+                  styleRuleLines: characterStyleRuleLines,
+                  overruleLines,
+                  playerNote,
+                  direction: brainDirection,
                 });
               },
+              scribeState,
+              viewer: {
+                subjectId: viewerSubjectId,
+                omniscient: false,
+                characterId: character.id,
+              },
+              scene: sliceScene,
+              presentSubjectIds,
+              remoteSubjectIds,
+              namedText: characterNamedText,
+              playerName,
+              turnsById,
+              historyTurns: priorTurns,
+              historyCharacterId: character.id,
+              historyMaxTurns,
+              activeEncounterNpcs: nextEncounterNpcs,
+              includePrivatePersonality: false,
+              glossaryEntries,
+              glossaryHaystack: characterGlossaryHaystack,
+              includeGlossarySecrets: false,
+              historyMode: engineSettings.HistoryMode.Messages,
+            });
+            const attemptStreamBuffer = emit === null
+              ? null
+              : RefusalStreamBuffer.create({
+                  onDelta: async (delta) => {
+                    hasUnresetBrainOutput = true;
+                    brainEmittedDelta = true;
+                    await this.#emitBeatDelta(emit, {
+                      beatIndex: brainStreamIndex,
+                      speakerType: SpeakerType.Character,
+                      slug: character.slug,
+                      speakerName: character.name,
+                      delta,
+                    });
+                  },
+                });
+            const attemptLogContext = stepAction !== null
+              ? ReplyLog.mergeContext(baseCharacterLogContext, stepAction, { overrideAction: true })
+              : baseCharacterLogContext;
+            let rawBrainResult;
+            try {
+              rawBrainResult = await CharacterBrain.reply({
+                campaign,
+                character,
+                card: character.card,
+                entries: entriesByCharacterId.get(character.id),
+                playerName,
+                activeEncountersText: brainContext.activeEncountersText,
+                remoteEncountersText: brainContext.remoteEncountersText,
+                glossaryText: brainContext.glossaryText,
+                storyState: brainContext.storyState,
+                historyMessages: brainContext.historyMessages,
+                thisTurn: characterThisTurn,
+                styleText,
+                sceneAnchor,
+                clockLine,
+                hasSceneFacts,
+                continueScene: isStandaloneContinue,
+                includePlayer: effectiveIncludePlayer,
+                nonExplicitRetry: nonExplicit,
+                ruleLines: characterRuleLines,
+                styleRuleLines: characterStyleRuleLines,
+                overruleLines,
+                playerNote,
+                direction: brainDirection,
+                model: attemptModel,
+                temperature: attemptSampling.temperature,
+                minP: attemptSampling.minP,
+                frequencyPenalty: attemptSampling.frequencyPenalty,
+                presencePenalty: attemptSampling.presencePenalty,
+                reasoning: attemptSampling.reasoning,
+                replyReserve: settings.replyReserve,
+                client: this.#client,
+                logContext: attemptLogContext,
+                signal,
+                onDelta: attemptStreamBuffer === null
+                  ? null
+                  : async (delta) => {
+                      await attemptStreamBuffer.push(delta);
+                    },
+              });
+            } catch (attemptError) {
+              TurnEngine.#handleStreamAttemptError(attemptError, attemptStreamBuffer);
+              throw attemptError;
+            }
+            const attemptRefused = rawBrainResult.refused === true || RefusalDetector.detect({
+              text: rawBrainResult.reply,
+              rawText: rawBrainResult.raw,
+              refusalText: rawBrainResult.refusal,
+              finishReason: rawBrainResult.finishReason,
+              expectXmlTags: true,
+            }).refused;
+            if (attemptRefused && attemptStreamBuffer !== null) {
+              attemptStreamBuffer.discard();
+            }
+            return {
+              ...rawBrainResult,
+              text: rawBrainResult.reply,
+              flushed: attemptStreamBuffer !== null && attemptStreamBuffer.hasFlushed(),
+              streamBuffer: attemptStreamBuffer,
+            };
+          },
         });
+        for (const spendId of routedBrain.spendIds) {
+          collectedSpendIds.add(spendId);
+        }
+        brainResult = routedBrain.result;
+        if (brainResult.streamBuffer !== null) {
+          await brainResult.streamBuffer.flushRemaining();
+        }
+        if (routedBrain.recovered) {
+          const recoveryWarning = TurnEngine.#formatRefusalRecoveryWarning(
+            character.name,
+            routedBrain.recoveryKind,
+            routedBrain.finalModel,
+          );
+          turnWarnings.push(recoveryWarning);
+          await this.#emitEvent(emit, engineSettings.Event.Warning, {
+            stage: SpendStage.Mind,
+            message: recoveryWarning,
+          });
+        }
       } catch (brainError) {
         this.#rethrowIfAborted(brainError, signal);
-        if (brainEmittedDelta) {
-          nextStreamBeatIndex += 1;
+        if (ContentRefusalError.is(brainError)) {
+          lastRefusalError = brainError;
+          for (const spendId of brainError.spendIds) {
+            collectedSpendIds.add(spendId);
+          }
+          if (hasUnresetBrainOutput) {
+            hasUnresetBrainOutput = false;
+            brainEmittedDelta = false;
+            await this.#emitEvent(emit, engineSettings.Event.BeatReset, { beatIndex: brainStreamIndex });
+          }
+        } else if (brainEmittedDelta) {
+          nextStreamBeatIndex += engineSettings.One;
         }
         const errorMessage = brainError instanceof Error ? brainError.message : String(brainError);
         const failedWarning = `${character.name}${engineSettings.FailedInfix}${errorMessage}`;
@@ -3202,9 +3477,6 @@ export class TurnEngine {
         continue;
       }
 
-      if (typeof brainResult.spendId === 'string' && brainResult.spendId.length > 0) {
-        collectedSpendIds.add(brainResult.spendId);
-      }
       if (brainResult.reply.length === 0) {
         if (brainEmittedDelta) {
           nextStreamBeatIndex += 1;
@@ -3306,6 +3578,9 @@ export class TurnEngine {
 
     this.#throwIfAborted(signal);
     if (assistantBeats.length === 0) {
+      if (lastRefusalError !== null) {
+        throw lastRefusalError;
+      }
       throw new Error(
         failureReasons.length > 0
           ? `${engineSettings.ZeroBoxesMessage}${engineSettings.ZeroBoxesSeparator}${failureReasons.join(engineSettings.ReasonSeparator)}`

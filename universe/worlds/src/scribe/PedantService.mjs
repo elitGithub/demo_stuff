@@ -1,5 +1,7 @@
+import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
+import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
 import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
@@ -7,6 +9,7 @@ import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { FindingKind } from '../store/enums/FindingKind.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
+import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { ScribeAnalyzer } from './ScribeAnalyzer.mjs';
@@ -40,6 +43,7 @@ export class PedantService {
     '4. It is not a leak if the speaker was told or shown the fact earlier in the REPLY, or anywhere in the messages since the book was last read.',
     '5. Report only what the REPLY itself shows. Never guess. When in doubt, leave it out.',
     '6. Judge from context whether a name in the REPLY is a misspelling of a known subject. The written spelling must appear verbatim in the REPLY, must NOT already appear as any subject name or alias in SUBJECT ROSTER, and must map to the roster ID of the subject whose name was actually misspelled—never the speaker addressing them. Give the written name and intended roster ID, one pair per line.',
+    ...ContentGuidance.logicLines(),
   ]).join('\n');
 
   static Settings = Object.freeze({
@@ -127,6 +131,13 @@ export class PedantService {
 
   static #Messages = Object.freeze({
     InvalidCampaignId: 'campaignId must be a non-empty string.',
+  });
+
+  static #Defaults = Object.freeze({
+    RoleSystem: 'system',
+    RoleUser: 'user',
+    StringType: 'string',
+    Two: 2,
   });
 
   /**
@@ -588,77 +599,129 @@ export class PedantService {
       return sections.join(analyzerSettings.BlankLine);
     };
 
+    const settings = PedantService.Settings;
+    const defaults = PedantService.#Defaults;
     const storeSettings = this.#store.getSettings();
     const replyReserve = storeSettings.replyReserve;
-    const pedantSampling = CampaignModelSettings.resolveForCampaign(
+    const resolvedSettings = CampaignModelSettings.resolveForCampaign(
       this.#store,
       campaignId,
       storeSettings,
-    ).sampling[pedantSlot];
-    const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(model);
-    const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model });
-    const budget = RequestBudget.create({ contextLength, replyReserve, charsPerToken });
-    const systemTokens = budget.estimate(PedantService.Prompt);
-    const mandatoryPrompt = buildUserPrompt([], []);
-    if (!budget.fits(systemTokens, mandatoryPrompt)) {
-      const mandatoryTokens = systemTokens + budget.estimate(mandatoryPrompt);
-      throw new RangeError(
-        `Pedant mandatory prompt exceeds ${model} context limit (${mandatoryTokens} estimated tokens > ${budget.limitTokens} input budget).`,
-      );
-    }
+    );
+    const pedantSampling = resolvedSettings.sampling[pedantSlot];
+    const logicFallbackSlot = CampaignModelSettings.Settings.SlotNames.LogicFallback;
+    const rawLogicFallback = resolvedSettings.models[logicFallbackSlot];
+    const logicFallbackModel =
+      typeof rawLogicFallback === defaults.StringType && rawLogicFallback.trim().length > settings.Zero
+        ? rawLogicFallback.trim()
+        : null;
+    const logicFallbackSampling = resolvedSettings.sampling[logicFallbackSlot]
+      ?? CampaignModelSettings.Settings.DefaultSampling[logicFallbackSlot];
+    const refusalPolicy = RefusalPolicy.isValid(campaign?.refusalPolicy)
+      ? campaign.refusalPolicy
+      : RefusalPolicy.Default;
 
-    let sinceLow = 0;
-    let sinceHigh = earlierUnread.length;
-    while (sinceLow < sinceHigh) {
-      const sinceMiddle = Math.ceil((sinceLow + sinceHigh) / 2);
-      const candidateSince = earlierUnread.slice(earlierUnread.length - sinceMiddle);
-      const sinceFits = budget.limitTokens === null
-        ? ScribeIntakeAdapter.transcript(candidateSince).length <= PedantService.Settings.FallbackSinceChars
-        : budget.fits(systemTokens, buildUserPrompt([], candidateSince));
-      if (sinceFits) {
-        sinceLow = sinceMiddle;
-      } else {
-        sinceHigh = sinceMiddle - 1;
+    /**
+     * @param {string} attemptModel
+     * @param {string} attemptSystemPrompt
+     * @returns {{budget: ReturnType<typeof RequestBudget.create>, userPrompt: string}}
+     * @throws {RangeError | TypeError | Error}
+     */
+    const fitPromptForAttempt = (attemptModel, attemptSystemPrompt) => {
+      const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(attemptModel);
+      const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model: attemptModel });
+      const attemptBudget = RequestBudget.create({ contextLength, replyReserve, charsPerToken });
+      const systemTokens = attemptBudget.estimate(attemptSystemPrompt);
+      const mandatoryPrompt = buildUserPrompt([], []);
+      if (!attemptBudget.fits(systemTokens, mandatoryPrompt)) {
+        const mandatoryTokens = systemTokens + attemptBudget.estimate(mandatoryPrompt);
+        throw new RangeError(
+          `Pedant mandatory prompt exceeds ${attemptModel} context limit (${mandatoryTokens} estimated tokens > ${attemptBudget.limitTokens} input budget).`,
+        );
       }
-    }
-    const selectedSince = earlierUnread.slice(earlierUnread.length - sinceLow);
 
-    let selectedRecent = [];
-    for (let recentIndex = candidateRecentMessages.length - 1; recentIndex >= 0; recentIndex -= 1) {
-      const candidateRecent = [candidateRecentMessages[recentIndex], ...selectedRecent];
-      const isNewestException = budget.limitTokens === null && selectedRecent.length === 0;
-      const recentFits =
-        (
-          isNewestException ||
-          ScribeIntakeAdapter.transcript(candidateRecent).length <= PedantService.Settings.FallbackRecentChars
-        ) &&
-        budget.fits(systemTokens, buildUserPrompt(candidateRecent, selectedSince));
-      if (!recentFits) {
-        break;
+      let sinceLow = settings.Zero;
+      let sinceHigh = earlierUnread.length;
+      while (sinceLow < sinceHigh) {
+        const sinceMiddle = Math.ceil((sinceLow + sinceHigh) / defaults.Two);
+        const candidateSince = earlierUnread.slice(earlierUnread.length - sinceMiddle);
+        const sinceFits = attemptBudget.limitTokens === null
+          ? ScribeIntakeAdapter.transcript(candidateSince).length <= settings.FallbackSinceChars
+          : attemptBudget.fits(systemTokens, buildUserPrompt([], candidateSince));
+        if (sinceFits) {
+          sinceLow = sinceMiddle;
+        } else {
+          sinceHigh = sinceMiddle - settings.One;
+        }
       }
-      selectedRecent = candidateRecent;
-    }
+      const selectedSince = earlierUnread.slice(earlierUnread.length - sinceLow);
 
-    const userPrompt = buildUserPrompt(selectedRecent, selectedSince);
-    const completion = await this.#client.complete({
-      model,
-      messages: [
-        { role: 'system', content: PedantService.Prompt },
-        { role: 'user', content: userPrompt },
-      ],
-      temperature: pedantSampling.temperature,
-      minP: pedantSampling.minP,
-      frequencyPenalty: pedantSampling.frequencyPenalty,
-      presencePenalty: pedantSampling.presencePenalty,
-      reasoning: pedantSampling.reasoning,
-      maxTokens: replyReserve,
+      let selectedRecent = [];
+      for (let recentIndex = candidateRecentMessages.length - settings.One; recentIndex >= settings.Zero; recentIndex -= settings.One) {
+        const candidateRecent = [candidateRecentMessages[recentIndex], ...selectedRecent];
+        const isNewestException = attemptBudget.limitTokens === null && selectedRecent.length === settings.Zero;
+        const recentFits =
+          (
+            isNewestException ||
+            ScribeIntakeAdapter.transcript(candidateRecent).length <= settings.FallbackRecentChars
+          ) &&
+          attemptBudget.fits(systemTokens, buildUserPrompt(candidateRecent, selectedSince));
+        if (!recentFits) {
+          break;
+        }
+        selectedRecent = candidateRecent;
+      }
+
+      return {
+        budget: attemptBudget,
+        userPrompt: buildUserPrompt(selectedRecent, selectedSince),
+      };
+    };
+
+    const routed = await RefusalRouter.run({
+      policy: refusalPolicy,
+      primaryModel: model,
+      primarySampling: pedantSampling,
+      fallbackModel: logicFallbackModel,
+      fallbackSampling: logicFallbackSampling,
+      expectXmlTags: false,
       stage: SpendStage.Pedant,
-      campaignId,
-      logContext: resolvedLogContext,
       signal,
+      executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
+        const attemptSystemPrompt = ContentGuidance.withLogicRetry(PedantService.Prompt, nonExplicit);
+        const fitted = fitPromptForAttempt(attemptModel, attemptSystemPrompt);
+        const attemptLogContext = action !== null
+          ? ReplyLog.mergeContext(resolvedLogContext, action, { overrideAction: true })
+          : resolvedLogContext;
+        const attemptCompletion = await this.#client.complete({
+          model: attemptModel,
+          messages: [
+            { role: defaults.RoleSystem, content: attemptSystemPrompt },
+            { role: defaults.RoleUser, content: fitted.userPrompt },
+          ],
+          temperature: attemptSampling.temperature,
+          minP: attemptSampling.minP,
+          frequencyPenalty: attemptSampling.frequencyPenalty,
+          presencePenalty: attemptSampling.presencePenalty,
+          reasoning: attemptSampling.reasoning,
+          maxTokens: replyReserve,
+          stage: SpendStage.Pedant,
+          campaignId,
+          logContext: attemptLogContext,
+          signal,
+        });
+        return {
+          ...attemptCompletion,
+          systemPrompt: attemptSystemPrompt,
+          userPrompt: fitted.userPrompt,
+          budget: fitted.budget,
+        };
+      },
     });
 
-    const settings = PedantService.Settings;
+    const completion = routed.result;
+    const finalModel = routed.finalModel;
+    const finalSampling = routed.finalSampling;
     let parsed = PedantService.parseReply(completion.text);
     const totalValidRows = parsed.contradictions.length + parsed.leaks.length + parsed.misspellings.length;
     if (
@@ -670,13 +733,13 @@ export class PedantService {
     ) {
       const repairResult = await FormatRepair.run({
         client: this.#client,
-        model,
-        systemPrompt: PedantService.Prompt,
-        originalUserPrompt: userPrompt,
+        model: finalModel,
+        systemPrompt: completion.systemPrompt,
+        originalUserPrompt: completion.userPrompt,
         invalidOutput: completion.text,
         repairInstructions: settings.RepairLines,
-        budget,
-        sampling: pedantSampling,
+        budget: completion.budget,
+        sampling: finalSampling,
         maxTokens: replyReserve,
         stage: SpendStage.Pedant,
         campaignId,

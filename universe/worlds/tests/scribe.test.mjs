@@ -3,12 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
+import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
 import { FormatRepair } from '../src/openrouter/FormatRepair.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
+import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
+import { BookPassService } from '../src/scribe/BookPassService.mjs';
 import { CardFiling } from '../src/scribe/CardFiling.mjs';
 import { MuseService } from '../src/scribe/MuseService.mjs';
 import { PedantService } from '../src/scribe/PedantService.mjs';
@@ -27,7 +30,9 @@ import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
+import { HookStatus } from '../src/store/enums/HookStatus.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
+import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -11704,6 +11709,445 @@ describe(RP18_TASK1_PEDANT_SLOT_SUITE.SuiteName, () => {
       assert.equal(providerBatch.calls[suite.Zero].model, suite.CustomProviderModel);
     } finally {
       store.close();
+    }
+  });
+});
+
+const LogicStageRefusalSuite = Object.freeze({
+  SuiteName: 'Task 3: Logic stage refusal routing across Scribe, Pedant, Muse, and BookPass',
+  MemoryDb: ':memory:',
+  ApiKey: 'sk-test-logic-refusal',
+  StatusOk: 200,
+  ContentTypeHeader: 'content-type',
+  JsonContentType: 'application/json',
+  FinishStop: 'stop',
+  FinishContentFilter: 'content_filter',
+  EmptyText: '',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  PrimaryScribeModel: 'openai/gpt-4.1-mini',
+  PrimaryPedantModel: 'openai/gpt-4.1-mini',
+  PrimaryMuseModel: 'openai/gpt-4.1-mini',
+  PrimaryBookPassModel: 'openai/gpt-4.1-mini',
+  LogicFallbackModel: 'deepseek/deepseek-logic-fallback',
+  LargeContext: 128000,
+  SmallFallbackContext: 12000,
+  SmallReplyReserve: 400,
+  SmallMuseFallbackContext: 1600,
+  FallbackSampling: Object.freeze({
+    temperature: 0.25,
+    minP: null,
+    frequencyPenalty: null,
+    presencePenalty: null,
+    reasoning: ReasoningEffort.None,
+  }),
+  CampaignTitle: 'Harbor Watch',
+  CampaignPremise: 'A quiet harbor town with shifting merchant loyalties.',
+  PlayerName: 'Frost',
+  PlayerSlug: 'frost',
+  NpcName: 'Lize',
+  NpcSlug: 'lize',
+  Location: 'Harbor Inn',
+  TimeLabel: 'Evening',
+  ApiRefusalReason: 'Content policy refusal.',
+  InlineRefusal: "I'm sorry, I cannot fulfill this explicit request.",
+  MalformedText: 'Here is a narrative summary without any structured blocks or tags.',
+  TurnUserText: 'Frost checks the harbor ledger and notes Lize has emerald eyes.',
+  TurnAssistantText: 'Lize smiles across the counter, her amber eyes catching the lantern light.',
+  ScribeRepairedOutput: '=== FACTS\nLize | eyes | green | #2',
+  TellInstruction: 'Lize carries a brass key.',
+  TellValidOutput: '=== FACTS\nLize | belonging | carries a brass key | #2',
+  PedantRepairedOutput: '=== CONTRADICTIONS\nF1 | Lize | eyes | amber eyes',
+  MuseHookText: 'A courier arrives with a sealed guild charter.',
+  MuseRepairedSuggestion: '<suggestion>A drenched courier pushes through the inn door carrying a sealed guild charter.</suggestion>',
+  MuseExpectedSuggestion: '@: A drenched courier pushes through the inn door carrying a sealed guild charter.',
+  MuseRepairedOptions: [
+    '<option label="Check the seal">"Hand that charter over before the wax runs," *I say.*</option>',
+    '<option label="Stay cautious">*I watch the courier\'s boots and keep my hand near the ledger.*</option>',
+    '<option label="Offer warmth">"Dry off by the fire first, then tell us who sent you."</option>',
+  ].join('\n'),
+  BookPassRepairedOutput: '=== FACTS\nLize | role | harbor quartermaster | #2',
+  Usage: Object.freeze({ prompt_tokens: 100, completion_tokens: 30, cost: 0.001 }),
+});
+
+describe(LogicStageRefusalSuite.SuiteName, () => {
+  const suite = LogicStageRefusalSuite;
+
+  /**
+   * @param {ReadonlyArray<object>} responses
+   * @param {{replyLogCalls?: Array<object>}} [options]
+   * @returns {{client: OpenRouterClient, calls: Array<object>}}
+   * @throws {TypeError | RangeError}
+   */
+  function createLogicRefusalClient(responses, { replyLogCalls = [] } = {}) {
+    const queue = [...responses];
+    const calls = [];
+    const replyLog = {
+      /**
+       * @param {object} entry
+       * @returns {void}
+       */
+      append(entry) {
+        replyLogCalls.push(entry);
+      },
+    };
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: {
+        delaysMs: [suite.Zero],
+        wait: async () => {},
+      },
+      replyLog,
+      fetchImpl: async (url, init) => {
+        const body = JSON.parse(init.body);
+        const callIndex = calls.length;
+        calls.push(body);
+        const entry = queue.shift();
+        if (entry === undefined) {
+          throw new Error(`Unexpected logic client call #${callIndex}.`);
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: entry.content === undefined ? (entry.text ?? suite.EmptyText) : entry.content,
+                  ...(entry.refusal !== undefined ? { refusal: entry.refusal } : {}),
+                },
+                finish_reason: entry.finishReason ?? suite.FinishStop,
+              },
+            ],
+            usage: suite.Usage,
+          }),
+          { status: suite.StatusOk, headers: { [suite.ContentTypeHeader]: suite.JsonContentType } },
+        );
+      },
+    });
+    return { client, calls };
+  }
+
+  /**
+   * @param {string} refusalPolicy
+   * @returns {{store: SqliteStore, campaign: object, frost: object, lize: object, assistantTurn: object}}
+   * @throws {Error}
+   */
+  function createSeededLogicWorld(refusalPolicy) {
+    const store = new SqliteStore(suite.MemoryDb);
+    const campaign = store.createCampaign({
+      title: suite.CampaignTitle,
+      premise: suite.CampaignPremise,
+      refusalPolicy,
+      sceneState: {
+        sceneNumber: suite.One,
+        day: suite.One,
+        timeLabel: suite.TimeLabel,
+        location: suite.Location,
+        sceneType: SceneType.Public,
+        presentIds: [],
+        remoteIds: [],
+        offscreenNotes: {},
+      },
+    });
+    const frost = store.createCharacter(campaign.id, {
+      name: suite.PlayerName,
+      slug: suite.PlayerSlug,
+      tier: CharacterTier.Main,
+      isPlayer: true,
+      avatarToken: AvatarToken.Default,
+      card: CharacterCard.empty(),
+    });
+    const lize = store.createCharacter(campaign.id, {
+      name: suite.NpcName,
+      slug: suite.NpcSlug,
+      tier: CharacterTier.Main,
+      avatarToken: AvatarToken.Default,
+      card: CharacterCard.empty(),
+    });
+    store.updateCampaign(campaign.id, {
+      playerCharacterId: frost.id,
+      models: {
+        scribe: suite.PrimaryScribeModel,
+        pedant: suite.PrimaryPedantModel,
+        muse: suite.PrimaryMuseModel,
+        bookPass: suite.PrimaryBookPassModel,
+        logicFallback: suite.LogicFallbackModel,
+      },
+      sampling: {
+        logicFallback: suite.FallbackSampling,
+      },
+      sceneState: {
+        ...campaign.sceneState,
+        presentIds: [frost.id, lize.id],
+      },
+    });
+    const committed = store.commitTurnPair({
+      campaignId: campaign.id,
+      userTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.TurnUserText,
+        witnessIds: [frost.id, lize.id],
+      },
+      userBeat: {
+        speakerType: SpeakerType.Player,
+        characterId: frost.id,
+        speakerName: frost.name,
+        text: suite.TurnUserText,
+      },
+      assistantTurn: {
+        mode: TurnMode.Normal,
+        rawText: suite.TurnAssistantText,
+        witnessIds: [frost.id, lize.id],
+      },
+      assistantBeats: [{
+        speakerType: SpeakerType.Character,
+        characterId: lize.id,
+        speakerName: lize.name,
+        text: suite.TurnAssistantText,
+      }],
+      nextSceneState: {
+        ...campaign.sceneState,
+        presentIds: [frost.id, lize.id],
+      },
+    });
+    return {
+      store,
+      campaign: store.getCampaign(campaign.id),
+      frost,
+      lize,
+      assistantTurn: committed.assistantTurn,
+    };
+  }
+
+  it('recovers ScribeService updateMemory and tellPreview through RefusalRouter -> logicFallback -> FormatRepair', async () => {
+    const world = createSeededLogicWorld(RefusalPolicy.NonExplicitThenFallback);
+    try {
+      const { store, campaign } = world;
+      const replyLogCalls = [];
+      const { client, calls } = createLogicRefusalClient([
+        { content: null, refusal: suite.ApiRefusalReason, finishReason: suite.FinishStop },
+        { text: suite.InlineRefusal, finishReason: suite.FinishContentFilter },
+        { text: suite.MalformedText, finishReason: suite.FinishStop },
+        { text: suite.ScribeRepairedOutput, finishReason: suite.FinishStop },
+        { text: suite.InlineRefusal, finishReason: suite.FinishStop },
+        { text: suite.TellValidOutput, finishReason: suite.FinishStop },
+      ], { replyLogCalls });
+
+      const catalog = {
+        /**
+         * @param {string} modelId
+         * @returns {number}
+         */
+        contextLength(modelId) {
+          return modelId === suite.LogicFallbackModel ? suite.SmallFallbackContext : suite.LargeContext;
+        },
+      };
+      const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
+      const updated = await scribeService.updateMemory({ campaignId: campaign.id });
+
+      assert.equal(updated.updated, true);
+      assert.equal(calls.length, suite.Four);
+      assert.equal(calls[suite.Zero].model, suite.PrimaryScribeModel);
+      assert.equal(
+        calls[suite.Zero].messages[suite.Zero].content.includes(ContentGuidance.Settings.LogicFramingLine),
+        true,
+      );
+      assert.equal(
+        calls[suite.One].messages[suite.Zero].content.includes(ContentGuidance.Settings.LogicNonExplicitRetryLine),
+        true,
+      );
+      assert.equal(calls[suite.Two].model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Two].temperature, suite.FallbackSampling.temperature);
+      assert.equal(calls[suite.Three].model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Three].temperature, suite.FallbackSampling.temperature);
+      assert.deepEqual(
+        replyLogCalls.map((entry) => entry.action),
+        [
+          ReplyLogAction.ScribeUpdate,
+          ReplyLogAction.RefusalRetryNonExplicit,
+          ReplyLogAction.RefusalFallback,
+          ReplyLogAction.ScribeRepair,
+        ],
+      );
+
+      const preview = await scribeService.tellPreview({
+        campaignId: campaign.id,
+        instruction: suite.TellInstruction,
+      });
+      assert.equal(preview.operations.length, suite.One);
+      assert.equal(calls.length, suite.Four + suite.Two);
+      assert.equal(
+        calls[suite.Four + suite.One].messages[suite.Zero].content.includes(
+          ContentGuidance.Settings.LogicNonExplicitRetryLine,
+        ),
+        true,
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('recovers PedantService checkTurn through RefusalRouter -> logicFallback -> FormatRepair', async () => {
+    const world = createSeededLogicWorld(RefusalPolicy.NonExplicitThenFallback);
+    try {
+      const { store, campaign, assistantTurn } = world;
+      const scribeClient = createLogicRefusalClient([{ text: suite.ScribeRepairedOutput }]).client;
+      const scribeService = new ScribeService({ store, client: scribeClient });
+      await scribeService.updateMemory({ campaignId: campaign.id });
+
+      const replyLogCalls = [];
+      const { client, calls } = createLogicRefusalClient([
+        { content: null, refusal: suite.ApiRefusalReason, finishReason: suite.FinishStop },
+        { text: suite.InlineRefusal, finishReason: suite.FinishContentFilter },
+        { text: suite.MalformedText, finishReason: suite.FinishStop },
+        { text: suite.PedantRepairedOutput, finishReason: suite.FinishStop },
+      ], { replyLogCalls });
+
+      const catalog = {
+        /**
+         * @param {string} modelId
+         * @returns {number}
+         */
+        contextLength(modelId) {
+          return modelId === suite.LogicFallbackModel ? suite.SmallFallbackContext : suite.LargeContext;
+        },
+      };
+      const pedantService = new PedantService({ store, client, scribeService, modelCatalog: catalog });
+      const findings = await pedantService.checkTurn({ campaignId: campaign.id, turn: assistantTurn });
+
+      assert.equal(findings.length, suite.One);
+      assert.equal(findings[suite.Zero].kind, FindingKind.Contradiction);
+      assert.equal(calls.length, suite.Four);
+      assert.equal(calls[suite.Two].model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Three].model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Three].temperature, suite.FallbackSampling.temperature);
+      assert.deepEqual(
+        replyLogCalls.map((entry) => entry.action),
+        [
+          ReplyLogAction.PedantCheck,
+          ReplyLogAction.RefusalRetryNonExplicit,
+          ReplyLogAction.RefusalFallback,
+          ReplyLogAction.PedantRepair,
+        ],
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('recovers MuseService suggestDevelopment and suggestPlayerReplies through RefusalRouter -> logicFallback -> FormatRepair', async () => {
+    const world = createSeededLogicWorld(RefusalPolicy.NonExplicitThenFallback);
+    try {
+      const { store, campaign } = world;
+      store.updateSettings({ replyReserve: suite.SmallReplyReserve });
+      store.createCampaignHook(campaign.id, {
+        text: suite.MuseHookText,
+        status: HookStatus.Active,
+      });
+
+      const replyLogCalls = [];
+      const { client, calls } = createLogicRefusalClient([
+        { content: null, refusal: suite.ApiRefusalReason, finishReason: suite.FinishStop },
+        { text: suite.InlineRefusal, finishReason: suite.FinishContentFilter },
+        { text: suite.MalformedText, finishReason: suite.FinishStop },
+        { text: suite.MuseRepairedSuggestion, finishReason: suite.FinishStop },
+        { content: null, refusal: suite.ApiRefusalReason, finishReason: suite.FinishStop },
+        { text: suite.InlineRefusal, finishReason: suite.FinishContentFilter },
+        { text: suite.MalformedText, finishReason: suite.FinishStop },
+        { text: suite.MuseRepairedOptions, finishReason: suite.FinishStop },
+      ], { replyLogCalls });
+
+      const catalog = {
+        /**
+         * @param {string} modelId
+         * @returns {number}
+         */
+        contextLength(modelId) {
+          return modelId === suite.LogicFallbackModel ? suite.SmallMuseFallbackContext : suite.LargeContext;
+        },
+      };
+      const scribeService = new ScribeService({ store, client });
+      const museService = new MuseService({ store, client, scribeService, modelCatalog: catalog });
+
+      const suggestion = await museService.suggestDevelopment({ campaignId: campaign.id });
+      assert.equal(suggestion.text, suite.MuseExpectedSuggestion);
+      assert.equal(calls[suite.Two].model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Three].model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Three].temperature, suite.FallbackSampling.temperature);
+
+      const replies = await museService.suggestPlayerReplies({ campaignId: campaign.id });
+      assert.equal(replies.options.length, suite.Three);
+      assert.equal(calls[suite.Four + suite.Two].model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Four + suite.Three].model, suite.LogicFallbackModel);
+      assert.deepEqual(
+        replyLogCalls.map((entry) => entry.action),
+        [
+          ReplyLogAction.MuseSuggest,
+          ReplyLogAction.RefusalRetryNonExplicit,
+          ReplyLogAction.RefusalFallback,
+          ReplyLogAction.MuseSuggestRepair,
+          ReplyLogAction.MuseReplyOptions,
+          ReplyLogAction.RefusalRetryNonExplicit,
+          ReplyLogAction.RefusalFallback,
+          ReplyLogAction.MuseReplyOptionsRepair,
+        ],
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it('loads campaign refusalPolicy in BookPassService.runForScene and routes through logicFallback -> FormatRepair', async () => {
+    const world = createSeededLogicWorld(RefusalPolicy.FallbackOnly);
+    try {
+      const { store, campaign } = world;
+      const scribeClient = createLogicRefusalClient([{ text: suite.ScribeRepairedOutput }]).client;
+      const scribeService = new ScribeService({ store, client: scribeClient });
+      await scribeService.updateMemory({ campaignId: campaign.id });
+
+      const replyLogCalls = [];
+      const { client, calls } = createLogicRefusalClient([
+        { content: null, refusal: suite.ApiRefusalReason, finishReason: suite.FinishStop },
+        { text: suite.MalformedText, finishReason: suite.FinishStop },
+        { text: suite.BookPassRepairedOutput, finishReason: suite.FinishStop },
+      ], { replyLogCalls });
+
+      const catalog = {
+        /**
+         * @param {string} modelId
+         * @returns {number}
+         */
+        contextLength(modelId) {
+          return modelId === suite.LogicFallbackModel ? suite.SmallFallbackContext : suite.LargeContext;
+        },
+      };
+      const bookPassService = new BookPassService({ store, client, scribeService, modelCatalog: catalog });
+      const result = await bookPassService.runForScene({
+        campaignId: campaign.id,
+        sceneNumber: suite.One,
+        force: true,
+      });
+
+      assert.equal(result.ran, true);
+      assert.equal(result.operationsAdded, suite.One);
+      assert.equal(calls.length, suite.Three);
+      assert.equal(calls[suite.Zero].model, suite.PrimaryBookPassModel);
+      assert.equal(calls[suite.One].model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.One].temperature, suite.FallbackSampling.temperature);
+      assert.equal(calls[suite.Two].model, suite.LogicFallbackModel);
+      assert.equal(calls[suite.Two].temperature, suite.FallbackSampling.temperature);
+      assert.deepEqual(
+        replyLogCalls.map((entry) => entry.action),
+        [
+          ReplyLogAction.BookPass,
+          ReplyLogAction.RefusalFallback,
+          ReplyLogAction.BookPassRepair,
+        ],
+      );
+    } finally {
+      world.store.close();
     }
   });
 });

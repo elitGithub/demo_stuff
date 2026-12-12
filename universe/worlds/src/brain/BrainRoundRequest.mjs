@@ -1,5 +1,6 @@
 import { CampaignLines } from '../engine/CampaignLines.mjs';
 import { CharacterBrain } from '../engine/CharacterBrain.mjs';
+import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { TagBlock } from '../engine/TagBlock.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
@@ -129,11 +130,11 @@ export class BrainRoundRequest {
   });
 
   /**
-   * @param {{campaign: {premise: string, styleNotes: string}, character: {name: string}, card: import('../store/CharacterCard.mjs').CharacterCard, entries: ReadonlyArray<{id: string, kind: string, aboutName: string | null, text: string, state: string}>, draft: boolean, storyState: string, earlier: ReadonlyArray<{fromSeq: number, toSeq: number, text: string, revised: boolean}>, witnessed: string}} options
+   * @param {{campaign: {premise: string, styleNotes: string}, character: {name: string}, card: import('../store/CharacterCard.mjs').CharacterCard, entries: ReadonlyArray<{id: string, kind: string, aboutName: string | null, text: string, state: string}>, draft: boolean, storyState: string, earlier: ReadonlyArray<{fromSeq: number, toSeq: number, text: string, revised: boolean}>, witnessed: string, nonExplicitRetry?: boolean}} options
    * @returns {Readonly<{messages: readonly [Readonly<{role: string, content: string}>, Readonly<{role: string, content: string}>], aliases: Map<string, string>}>}
-   * @throws {RangeError}
+   * @throws {TypeError | RangeError}
    */
-  static buildMessages({ campaign, character, card, entries, draft, storyState, earlier, witnessed }) {
+  static buildMessages({ campaign, character, card, entries, draft, storyState, earlier, witnessed, nonExplicitRetry = false }) {
     const settings = BrainRoundRequest.Settings;
     const rule = settings.Rule;
     const name = character.name;
@@ -191,6 +192,7 @@ export class BrainRoundRequest {
       ...(lorebookLines.length > 0 ? [rule.ReplaceShape, rule.RetireShape] : []),
       rule.NoneShape,
       ...(draft ? [rule.draft(name, blocks), rule.FieldShape] : []),
+      ...ContentGuidance.logicLines({ nonExplicitRetry }),
     ];
 
     const systemSections = [settings.intro(name)];

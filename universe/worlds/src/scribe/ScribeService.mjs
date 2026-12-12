@@ -1,11 +1,14 @@
+import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
+import { RefusalRouter } from '../openrouter/RefusalRouter.mjs';
 import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../store/AbortError.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
+import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
@@ -37,6 +40,32 @@ export class ScribeService {
   });
 
   static #ExcludedStoryTypes = Object.freeze([ScribeAnswer.Type.Scene]);
+
+  static #Defaults = Object.freeze({
+    Zero: 0,
+    One: 1,
+    RoleSystem: 'system',
+    RoleUser: 'user',
+    StringType: 'string',
+  });
+
+  /**
+   * @param {{models: Record<string, string>, sampling: Record<string, object>}} resolvedSettings
+   * @returns {Readonly<{model: string | null, sampling: object}>}
+   */
+  static #resolveLogicFallback(resolvedSettings) {
+    const defaults = ScribeService.#Defaults;
+    const logicFallbackSlot = CampaignModelSettings.Settings.SlotNames.LogicFallback;
+    const rawLogicFallback = resolvedSettings.models[logicFallbackSlot];
+    const model =
+      typeof rawLogicFallback === defaults.StringType &&
+      rawLogicFallback.trim().length > defaults.Zero
+        ? rawLogicFallback.trim()
+        : null;
+    const sampling = resolvedSettings.sampling[logicFallbackSlot]
+      ?? CampaignModelSettings.Settings.DefaultSampling[logicFallbackSlot];
+    return Object.freeze({ model, sampling });
+  }
 
   static #Messages = Object.freeze({
     RepairBudgetExceeded: 'Scribe returned unparseable output and repair prompt exceeds model context budget.',
@@ -95,7 +124,7 @@ export class ScribeService {
 
   /**
    * @param {string} campaignId
-   * @returns {{log: object, state: object, turns: Array<object>, messages: readonly object[], player: string, lastTurnSeq: number, dirty: boolean, premise: string, secretPremise: string}}
+   * @returns {{log: object, state: object, turns: Array<object>, messages: readonly object[], player: string, lastTurnSeq: number, dirty: boolean, premise: string, secretPremise: string, refusalPolicy: string}}
    * @throws {Error}
    */
   loadState(campaignId) {
@@ -161,6 +190,7 @@ export class ScribeService {
       dirty,
       premise: campaign.premise,
       secretPremise: typeof campaign.secretPremise === 'string' ? campaign.secretPremise : ScribeAnalyzer.Settings.Nothing,
+      refusalPolicy: RefusalPolicy.isValid(campaign.refusalPolicy) ? campaign.refusalPolicy : RefusalPolicy.Default,
     };
   }
 
@@ -803,7 +833,10 @@ export class ScribeService {
     const model = await this.#resolveModel(campaignId);
     const storeSettings = this.#store.getSettings();
     const replyReserve = storeSettings.replyReserve;
-    const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings).sampling.scribe;
+    const resolvedSettings = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings);
+    const scribeSampling = resolvedSettings.sampling[CampaignModelSettings.Settings.SlotNames.Scribe];
+    const logicFallback = ScribeService.#resolveLogicFallback(resolvedSettings);
+    const defaults = ScribeService.#Defaults;
     const settings = ScribeService.Settings;
     const analyzerSettings = ScribeAnalyzer.Settings;
     let remainingMissingSceneTurns = [...missingSceneTurns];
@@ -818,71 +851,120 @@ export class ScribeService {
     while (cursor < unreadTurns.length) {
       AbortError.throwIfAborted(signal, ScribeService.Settings.AbortMessage);
 
-      const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model });
-      const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(model);
-      const budget = RequestBudget.create({ contextLength, replyReserve, charsPerToken });
-      const systemTokens = budget.estimate(ScribeAnalyzer.StoryPrompt);
-
       const batchEnd = Math.min(unreadTurns.length, cursor + batchCeiling);
-      let batchTurns = [];
-      let batchMessages = [];
-      let batchPrompt = '';
-      for (let batchEdge = cursor + 1; batchEdge <= batchEnd; batchEdge += 1) {
-        const candidateTurns = unreadTurns.slice(cursor, batchEdge);
-        const candidateIds = new Set(candidateTurns.map((turn) => turn.id));
-        const candidateMessages = messages.filter((message) => candidateIds.has(message.id));
-        const candidatePrompt = ScribeAnalyzer.input(state, player, candidateMessages, profile, premise, secretPremise);
-        const candidateRepairPrompt = FormatRepair.buildUserPrompt({
-          repairInstructions: settings.RepairLines,
-          invalidOutput: analyzerSettings.Nothing,
-          originalUserPrompt: candidatePrompt,
-        });
-        if (!budget.fits(systemTokens, candidateRepairPrompt)) {
-          if (candidateTurns.length === 1) {
-            const usedTokens = systemTokens + budget.estimate(candidateRepairPrompt);
-            throw new RangeError(
-              `Scribe prompt for turn #${candidateTurns[0].seq} exceeds ${model} context limit (${usedTokens} estimated tokens > ${budget.limitTokens} input budget). Switch to a larger-context Scribe model or lower reply length cap.`,
-            );
-          }
-          break;
-        }
-        batchTurns = candidateTurns;
-        batchMessages = candidateMessages;
-        batchPrompt = candidatePrompt;
-      }
 
-      const completion = await this.#client.complete({
-        model,
-        messages: [
-          { role: 'system', content: ScribeAnalyzer.StoryPrompt },
-          { role: 'user', content: batchPrompt },
-        ],
-        temperature: scribeSampling.temperature,
-        minP: scribeSampling.minP,
-        frequencyPenalty: scribeSampling.frequencyPenalty,
-        presencePenalty: scribeSampling.presencePenalty,
-        reasoning: scribeSampling.reasoning,
-        maxTokens: replyReserve,
+      /**
+       * @param {string} attemptModel
+       * @param {string} attemptSystemPrompt
+       * @returns {{budget: ReturnType<typeof RequestBudget.create>, batchTurns: Array<object>, batchMessages: Array<object>, batchPrompt: string}}
+       * @throws {RangeError | Error}
+       */
+      const buildBatchForAttempt = (attemptModel, attemptSystemPrompt) => {
+        const charsPerToken = RequestBudget.charsPerToken({ store: this.#store, model: attemptModel });
+        const contextLength = this.#modelCatalog === null ? null : this.#modelCatalog.contextLength(attemptModel);
+        const attemptBudget = RequestBudget.create({ contextLength, replyReserve, charsPerToken });
+        const systemTokens = attemptBudget.estimate(attemptSystemPrompt);
+
+        let selectedTurns = [];
+        let selectedMessages = [];
+        let selectedPrompt = analyzerSettings.Nothing;
+        for (let batchEdge = cursor + defaults.One; batchEdge <= batchEnd; batchEdge += defaults.One) {
+          const candidateTurns = unreadTurns.slice(cursor, batchEdge);
+          const candidateIds = new Set(candidateTurns.map((turn) => turn.id));
+          const candidateMessages = messages.filter((message) => candidateIds.has(message.id));
+          const candidatePrompt = ScribeAnalyzer.input(state, player, candidateMessages, profile, premise, secretPremise);
+          const candidateRepairPrompt = FormatRepair.buildUserPrompt({
+            repairInstructions: settings.RepairLines,
+            invalidOutput: analyzerSettings.Nothing,
+            originalUserPrompt: candidatePrompt,
+          });
+          if (!attemptBudget.fits(systemTokens, candidateRepairPrompt)) {
+            if (candidateTurns.length === defaults.One) {
+              const usedTokens = systemTokens + attemptBudget.estimate(candidateRepairPrompt);
+              throw new RangeError(
+                `Scribe prompt for turn #${candidateTurns[defaults.Zero].seq} exceeds ${attemptModel} context limit (${usedTokens} estimated tokens > ${attemptBudget.limitTokens} input budget). Switch to a larger-context Scribe model or lower reply length cap.`,
+              );
+            }
+            break;
+          }
+          selectedTurns = candidateTurns;
+          selectedMessages = candidateMessages;
+          selectedPrompt = candidatePrompt;
+        }
+        return {
+          budget: attemptBudget,
+          batchTurns: selectedTurns,
+          batchMessages: selectedMessages,
+          batchPrompt: selectedPrompt,
+        };
+      };
+
+      const routed = await RefusalRouter.run({
+        policy: loaded.refusalPolicy,
+        primaryModel: model,
+        primarySampling: scribeSampling,
+        fallbackModel: logicFallback.model,
+        fallbackSampling: logicFallback.sampling,
+        expectXmlTags: false,
         stage: SpendStage.Scribe,
-        campaignId,
-        logContext: primaryLogContext,
         signal,
+        executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
+          const attemptSystemPrompt = ContentGuidance.withLogicRetry(ScribeAnalyzer.StoryPrompt, nonExplicit);
+          const batchData = buildBatchForAttempt(attemptModel, attemptSystemPrompt);
+          const attemptLogContext = action !== null
+            ? ReplyLog.mergeContext(primaryLogContext, action, { overrideAction: true })
+            : primaryLogContext;
+          const attemptCompletion = await this.#client.complete({
+            model: attemptModel,
+            messages: [
+              { role: defaults.RoleSystem, content: attemptSystemPrompt },
+              { role: defaults.RoleUser, content: batchData.batchPrompt },
+            ],
+            temperature: attemptSampling.temperature,
+            minP: attemptSampling.minP,
+            frequencyPenalty: attemptSampling.frequencyPenalty,
+            presencePenalty: attemptSampling.presencePenalty,
+            reasoning: attemptSampling.reasoning,
+            maxTokens: replyReserve,
+            stage: SpendStage.Scribe,
+            campaignId,
+            logContext: attemptLogContext,
+            signal,
+          });
+          return {
+            ...attemptCompletion,
+            systemPrompt: attemptSystemPrompt,
+            budget: batchData.budget,
+            batchTurns: batchData.batchTurns,
+            batchMessages: batchData.batchMessages,
+            batchPrompt: batchData.batchPrompt,
+          };
+        },
       });
+
+      const completion = routed.result;
+      const finalModel = routed.finalModel;
+      const finalSampling = routed.finalSampling;
+      const finalBudget = completion.budget;
+      const finalSystemPrompt = completion.systemPrompt;
+      const batchTurns = completion.batchTurns;
+      const batchMessages = completion.batchMessages;
+      const batchPrompt = completion.batchPrompt;
 
       let answer = completion;
       let parsed = null;
       if (completion.truncated !== true) {
         parsed = ScribeAnswer.parseStory(completion.text);
-        if (completion.text.trim().length > 0 && parsed.rows.size === 0 && parsed.refused.length > 0) {
+        if (completion.text.trim().length > defaults.Zero && parsed.rows.size === defaults.Zero && parsed.refused.length > defaults.Zero) {
           const repairResult = await FormatRepair.run({
             client: this.#client,
-            model,
-            systemPrompt: ScribeAnalyzer.StoryPrompt,
+            model: finalModel,
+            systemPrompt: finalSystemPrompt,
             originalUserPrompt: batchPrompt,
             invalidOutput: completion.text,
             repairInstructions: settings.RepairLines,
-            budget,
-            sampling: scribeSampling,
+            budget: finalBudget,
+            sampling: finalSampling,
             maxTokens: replyReserve,
             stage: SpendStage.Scribe,
             campaignId,
@@ -895,7 +977,7 @@ export class ScribeService {
           answer = repairResult.completion;
           if (answer.truncated !== true) {
             parsed = ScribeAnswer.parseStory(answer.text);
-            if (answer.text.trim().length > 0 && parsed.rows.size === 0 && parsed.refused.length > 0) {
+            if (answer.text.trim().length > defaults.Zero && parsed.rows.size === defaults.Zero && parsed.refused.length > defaults.Zero) {
               throw new Error(ScribeService.#Messages.RepairUnparseable);
             }
           }
@@ -903,9 +985,9 @@ export class ScribeService {
       }
 
       if (answer.truncated === true) {
-        if (batchTurns.length === 1) {
+        if (batchTurns.length === defaults.One) {
           throw new RangeError(
-            `Scribe answer for turn #${batchTurns[0].seq} was cut off at the reply length cap (${replyReserve} tokens) on ${model}. Raise the reply length cap.`,
+            `Scribe answer for turn #${batchTurns[defaults.Zero].seq} was cut off at the reply length cap (${replyReserve} tokens) on ${finalModel}. Raise the reply length cap.`,
           );
         }
         batchCeiling = Math.floor(batchTurns.length / 2);
@@ -1008,24 +1090,41 @@ export class ScribeService {
     );
 
     const storeSettings = this.#store.getSettings();
-    const scribeSampling = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings).sampling.scribe;
-    const completion = await this.#client.complete({
-      model,
-      messages: [
-        { role: 'system', content: ScribeAnalyzer.NotesPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-      temperature: scribeSampling.temperature,
-      minP: scribeSampling.minP,
-      frequencyPenalty: scribeSampling.frequencyPenalty,
-      presencePenalty: scribeSampling.presencePenalty,
-      reasoning: scribeSampling.reasoning,
-      maxTokens: storeSettings.replyReserve,
+    const resolvedSettings = CampaignModelSettings.resolveForCampaign(this.#store, campaignId, storeSettings);
+    const scribeSampling = resolvedSettings.sampling[CampaignModelSettings.Settings.SlotNames.Scribe];
+    const logicFallback = ScribeService.#resolveLogicFallback(resolvedSettings);
+    const defaults = ScribeService.#Defaults;
+    const routedTell = await RefusalRouter.run({
+      policy: loaded.refusalPolicy,
+      primaryModel: model,
+      primarySampling: scribeSampling,
+      fallbackModel: logicFallback.model,
+      fallbackSampling: logicFallback.sampling,
+      expectXmlTags: false,
       stage: SpendStage.Scribe,
-      campaignId,
-      logContext: Object.freeze({ action: ReplyLogAction.ScribeTell }),
       signal,
+      executeAttempt: async ({ model: attemptModel, sampling: attemptSampling, nonExplicit, action }) => {
+        const attemptSystemPrompt = ContentGuidance.withLogicRetry(ScribeAnalyzer.NotesPrompt, nonExplicit);
+        return await this.#client.complete({
+          model: attemptModel,
+          messages: [
+            { role: defaults.RoleSystem, content: attemptSystemPrompt },
+            { role: defaults.RoleUser, content: userPrompt },
+          ],
+          temperature: attemptSampling.temperature,
+          minP: attemptSampling.minP,
+          frequencyPenalty: attemptSampling.frequencyPenalty,
+          presencePenalty: attemptSampling.presencePenalty,
+          reasoning: attemptSampling.reasoning,
+          maxTokens: storeSettings.replyReserve,
+          stage: SpendStage.Scribe,
+          campaignId,
+          logContext: Object.freeze({ action: action ?? ReplyLogAction.ScribeTell }),
+          signal,
+        });
+      },
     });
+    const completion = routedTell.result;
 
     const parsed = ScribeAnswer.parse(completion.text);
     const operations = Object.freeze(

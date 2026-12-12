@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CampaignTypeProfile } from '../src/engine/CampaignTypeProfile.mjs';
+import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { EncounterNpcRoster } from '../src/engine/EncounterNpcRoster.mjs';
 import { EncounterRoller } from '../src/engine/EncounterRoller.mjs';
@@ -20,17 +21,21 @@ import { TagBlock } from '../src/engine/TagBlock.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
+import { ContentRefusalError } from '../src/openrouter/ContentRefusalError.mjs';
 import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
 import { ModelAvailabilityService } from '../src/openrouter/ModelAvailabilityService.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
+import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
+import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RuleStage } from '../src/store/enums/RuleStage.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
@@ -6856,6 +6861,369 @@ describe('Task 2: Unified Encounter NPC remote presence (Roster state machine, S
       assert.equal(turnTwoDirectorUser.includes(suite.ActiveOpenTag), false);
       assert.equal(turnTwoDirectorUser.includes(suite.DepartedOpenTag), false);
       assert.equal(turnTwoDirectorUser.includes(suite.GlossaryDef), true);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+});
+
+const SOLO_REFUSAL_TASK3_SUITE = Object.freeze({
+  SuiteName: 'Task 3: Solo Narrator refusal routing, fallback budget, ContentRefusalError, and ceiling clamp',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  EmptyText: '',
+  ApiKey: 'sk-test-solo-task3',
+  StatusOk: 200,
+  ContentTypeHeader: 'content-type',
+  JsonContentType: 'application/json',
+  SseContentType: 'text/event-stream',
+  FinishStop: 'stop',
+  FinishContentFilter: 'content_filter',
+  StreamType: 'stream',
+  SseDoneFrame: 'data: [DONE]\n\n',
+  ChunkSize: 18,
+  PrimaryDirectorModel: 'openai/gpt-4.1-mini',
+  PrimaryComposerModel: 'openai/gpt-4.1-mini',
+  ProseFallbackModel: 'mistralai/mistral-solo-fallback',
+  FallbackSampling: Object.freeze({
+    temperature: 0.65,
+    minP: 0.05,
+    frequencyPenalty: 0.1,
+    presencePenalty: 0.1,
+    reasoning: ReasoningEffort.None,
+  }),
+  LargeContext: 128000,
+  SmallFallbackContext: 6200,
+  InlineRefusal: "I'm sorry, I cannot fulfill this sexually explicit request.",
+  PreFilterProse:
+    'Lantern smoke curls beneath the low timber beams of the quiet harbor tavern as rain lashes the narrow shutters and footsteps echo slowly along the empty stairwell outside.',
+  CleanRetryProse: 'The innkeeper slides a warm mug across the oak bar and nods toward the hearth.',
+  CleanFallbackProse: 'A cold draft slips under the doorframe while the fire crackles low in the grate.',
+  PlayerPrompt: 'I lean against the bar and wait for the storm to pass.',
+  HistoryPrefix: 'Solo prior turn ',
+  HistoryFiller: 'Heavy rain drums over the dockyard roofs while merchant bells ring through the harbor fog. ',
+  HistoryRepeatCount: 70,
+  HistoryTurnCount: 6,
+  DirectorPlanExplicit: [
+    '<scene changed="no">North Gate | day 1 | Morning | public</scene>',
+    '<duration>short</duration>',
+    '<busy>sparse</busy>',
+    '<setting>indoors</setting>',
+    '<situation>Quiet gatehouse during a storm.</situation>',
+    '<input>player</input>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator>The innkeeper tends the bar while rain hits the shutters.</narrator>',
+    '<style>explicit</style>',
+  ].join('\n'),
+  DirectorPlanEmotional: [
+    '<scene changed="no">North Gate | day 1 | Morning | public</scene>',
+    '<duration>short</duration>',
+    '<busy>sparse</busy>',
+    '<setting>indoors</setting>',
+    '<situation>Quiet gatehouse during a storm.</situation>',
+    '<input>player</input>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator>The innkeeper tends the bar while rain hits the shutters.</narrator>',
+    '<style>emotional</style>',
+  ].join('\n'),
+  NarratorRetryWarning: 'Narrator retried in non-explicit mode.',
+  NarratorFallbackWarning: 'Narrator fell back to mistralai/mistral-solo-fallback.',
+  MinPromptTokens: 90,
+  CompletionTokens: 28,
+  CostUsd: 0.0009,
+});
+
+describe(SOLO_REFUSAL_TASK3_SUITE.SuiteName, () => {
+  const suite = SOLO_REFUSAL_TASK3_SUITE;
+
+  /**
+   * @param {ReadonlyArray<object>} handlers
+   * @param {{store: SqliteStore, replyLogCalls?: Array<object>}} options
+   * @returns {{client: OpenRouterClient, calls: Array<{payload: object}>}}
+   * @throws {TypeError | RangeError}
+   */
+  function createSoloRefusalClient(handlers, { store, replyLogCalls = [] }) {
+    const queue = [...handlers];
+    const calls = [];
+    const encoder = new TextEncoder();
+    const replyLog = {
+      /**
+       * @param {object} entry
+       * @returns {void}
+       */
+      append(entry) {
+        replyLogCalls.push(entry);
+      },
+    };
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: {
+        delaysMs: [suite.Zero],
+        wait: async () => {},
+      },
+      onSpend: (spendDto) => store.recordSpend(spendDto),
+      replyLog,
+      fetchImpl: async (url, init) => {
+        const payload = JSON.parse(init.body);
+        const callIndex = calls.length;
+        calls.push({ payload });
+        const entry = queue.shift();
+        if (entry === undefined) {
+          throw new Error(`Unexpected Solo OpenRouter call #${callIndex}.`);
+        }
+        const computedUsage = {
+          prompt_tokens: Math.max(
+            suite.MinPromptTokens,
+            Math.ceil(JSON.stringify(payload.messages).length / RequestBudget.StartingCharsPerToken),
+          ),
+          completion_tokens: suite.CompletionTokens,
+          cost: suite.CostUsd,
+        };
+        if (entry.type === suite.StreamType) {
+          const frames = [];
+          const bodyText = entry.text;
+          for (let offset = suite.Zero; offset < bodyText.length; offset += suite.ChunkSize) {
+            const slice = bodyText.slice(offset, offset + suite.ChunkSize);
+            frames.push(`data: ${JSON.stringify({ choices: [{ delta: { content: slice } }] })}\n\n`);
+          }
+          frames.push(
+            `data: ${JSON.stringify({
+              choices: [{ delta: {}, finish_reason: entry.finishReason ?? suite.FinishStop }],
+              usage: computedUsage,
+            })}\n\n`,
+          );
+          frames.push(suite.SseDoneFrame);
+          const stream = new ReadableStream({
+            /**
+             * @param {ReadableStreamDefaultController} controller
+             * @returns {void}
+             */
+            start(controller) {
+              for (const frame of frames) {
+                controller.enqueue(encoder.encode(frame));
+              }
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: suite.StatusOk,
+            headers: { [suite.ContentTypeHeader]: suite.SseContentType },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: entry.text }, finish_reason: entry.finishReason ?? suite.FinishStop }],
+            usage: computedUsage,
+          }),
+          { status: suite.StatusOk, headers: { [suite.ContentTypeHeader]: suite.JsonContentType } },
+        );
+      },
+    });
+    return { client, calls };
+  }
+
+  it('recovers Solo Narrator refusal via non-explicit retry, falls back to re-budgeted proseFallback on double refusal, and clamps ContentCeiling', async () => {
+    const soloWorld = createSoloWorld({});
+    try {
+      const { store, campaign, player } = soloWorld;
+      store.updateCampaign(campaign.id, {
+        contentCeiling: ContentCeiling.FadeToBlack,
+        refusalPolicy: RefusalPolicy.NonExplicitThenFallback,
+        models: {
+          director: suite.PrimaryDirectorModel,
+          composer: suite.PrimaryComposerModel,
+          proseFallback: suite.ProseFallbackModel,
+        },
+        sampling: {
+          proseFallback: suite.FallbackSampling,
+        },
+        sceneState: { ...campaign.sceneState, pinnedStyle: SceneStyle.Explicit },
+      });
+
+      const retryLog = [];
+      const retryBatch = createSoloRefusalClient([
+        { text: suite.DirectorPlanExplicit },
+        { type: suite.StreamType, text: suite.InlineRefusal },
+        { type: suite.StreamType, text: suite.CleanRetryProse },
+      ], { store, replyLogCalls: retryLog });
+
+      const retryEngine = new TurnEngine({
+        store,
+        client: retryBatch.client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const retryEvents = [];
+      const turnOne = await retryEngine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+        emit: (eventPayload) => {
+          retryEvents.push(eventPayload);
+        },
+      });
+
+      assert.equal(turnOne.sceneState.style, SceneStyle.Emotional);
+      assert.equal(turnOne.sceneState.pinnedStyle, null);
+      assert.equal(turnOne.assistantTurn.beats[suite.Zero].text, suite.CleanRetryProse);
+      assert.equal(
+        retryBatch.calls[suite.Two].payload.messages[suite.Zero].content.includes(
+          ContentGuidance.Settings.ProseNonExplicitRetryLine,
+        ),
+        true,
+      );
+      assert.equal(
+        AuthorityLine.of(retryBatch.calls[suite.Two].payload.messages[suite.Zero].content, RuleStage.Narrator),
+        RuleLines.Settings.AuthorityLine,
+      );
+      const retryStreamText = retryEvents
+        .filter((event) => event.event === TurnEngine.Settings.Event.BeatDelta)
+        .map((event) => event.data.delta)
+        .join(suite.EmptyText);
+      assert.equal(retryStreamText, suite.CleanRetryProse);
+      assert.equal(retryEvents.some((event) => event.event === TurnEngine.Settings.Event.BeatReset), false);
+      assert.equal(
+        retryEvents.some(
+          (event) =>
+            event.event === TurnEngine.Settings.Event.Warning &&
+            event.data.message === suite.NarratorRetryWarning,
+        ),
+        true,
+      );
+      assert.equal(retryLog.some((entry) => entry.action === ReplyLogAction.RefusalRetryNonExplicit), true);
+
+      const fillerBody = suite.HistoryFiller.repeat(suite.HistoryRepeatCount);
+      for (let turnIndex = suite.One; turnIndex <= suite.HistoryTurnCount; turnIndex += suite.One) {
+        store.commitTurnPair({
+          campaignId: campaign.id,
+          userTurn: {
+            mode: TurnMode.Normal,
+            rawText: `${suite.HistoryPrefix}${turnIndex}: ${fillerBody}`,
+            witnessIds: [player.id],
+          },
+          userBeat: {
+            speakerType: SpeakerType.Player,
+            characterId: player.id,
+            speakerName: player.name,
+            text: `${suite.HistoryPrefix}${turnIndex}: ${fillerBody}`,
+          },
+          assistantTurn: {
+            mode: TurnMode.Normal,
+            rawText: `${suite.HistoryPrefix}${turnIndex}: ${fillerBody}`,
+            witnessIds: [player.id],
+          },
+          assistantBeats: [{
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: `${suite.HistoryPrefix}${turnIndex}: ${fillerBody}`,
+          }],
+          nextSceneState: turnOne.sceneState,
+        });
+      }
+
+      const fallbackLog = [];
+      const fallbackBatch = createSoloRefusalClient([
+        { text: suite.DirectorPlanEmotional },
+        { type: suite.StreamType, text: suite.InlineRefusal },
+        { type: suite.StreamType, text: suite.InlineRefusal },
+        { type: suite.StreamType, text: suite.CleanFallbackProse },
+      ], { store, replyLogCalls: fallbackLog });
+
+      const fallbackEngine = new TurnEngine({
+        store,
+        client: fallbackBatch.client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: {
+          /**
+           * @param {string} modelId
+           * @returns {number | null}
+           */
+          contextLength(modelId) {
+            if (modelId === suite.ProseFallbackModel) {
+              return suite.SmallFallbackContext;
+            }
+            return suite.LargeContext;
+          },
+        },
+      });
+
+      const fallbackEvents = [];
+      const turnTwo = await fallbackEngine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerPrompt,
+        emit: (eventPayload) => {
+          fallbackEvents.push(eventPayload);
+        },
+      });
+
+      assert.equal(fallbackBatch.calls.length, suite.Four);
+      assert.equal(fallbackBatch.calls[suite.Three].payload.model, suite.ProseFallbackModel);
+      assert.equal(fallbackBatch.calls[suite.Three].payload.temperature, suite.FallbackSampling.temperature);
+      assert.equal(
+        fallbackBatch.calls[suite.Three].payload.messages.length <
+          fallbackBatch.calls[suite.One].payload.messages.length,
+        true,
+      );
+      assert.equal(turnTwo.assistantTurn.beats[suite.Zero].text, suite.CleanFallbackProse);
+      assert.equal(
+        fallbackEvents.some(
+          (event) =>
+            event.event === TurnEngine.Settings.Event.Warning &&
+            event.data.message === suite.NarratorFallbackWarning,
+        ),
+        true,
+      );
+      assert.equal(fallbackLog.some((entry) => entry.action === ReplyLogAction.RefusalFallback), true);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
+  it('throws ContentRefusalError with zero DB writes and emits beat_reset when Solo Narrator exhausts all attempts after mid-stream flush', async () => {
+    const soloWorld = createSoloWorld({});
+    try {
+      const { store, campaign } = soloWorld;
+      store.updateCampaign(campaign.id, {
+        refusalPolicy: RefusalPolicy.NonExplicitOnly,
+      });
+      const turnsBefore = store.listTurns(campaign.id).items.length;
+
+      const exhaustBatch = createSoloRefusalClient([
+        { text: suite.DirectorPlanEmotional },
+        { type: suite.StreamType, text: suite.PreFilterProse, finishReason: suite.FinishContentFilter },
+        { type: suite.StreamType, text: suite.PreFilterProse, finishReason: suite.FinishContentFilter },
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client: exhaustBatch.client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const events = [];
+      await assert.rejects(
+        () => engine.runTurn({
+          campaignId: campaign.id,
+          text: suite.PlayerPrompt,
+          emit: (eventPayload) => {
+            events.push(eventPayload);
+          },
+        }),
+        (caughtError) => ContentRefusalError.is(caughtError),
+      );
+
+      assert.equal(store.listTurns(campaign.id).items.length, turnsBefore);
+      const resetEvents = events.filter((event) => event.event === TurnEngine.Settings.Event.BeatReset);
+      assert.equal(resetEvents.length, suite.Two);
+      assert.equal(resetEvents[suite.Zero].data.beatIndex, suite.Zero);
+      assert.equal(resetEvents[suite.One].data.beatIndex, suite.Zero);
     } finally {
       soloWorld.store.close();
     }

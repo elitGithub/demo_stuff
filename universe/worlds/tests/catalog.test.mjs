@@ -263,7 +263,7 @@ describe('ModelCatalog.isValidModelId', () => {
 });
 
 describe('ModelCatalog constructor and defaults', () => {
-  it('serves the 9 verified default slots and no static recommended list', () => {
+  it('serves the 11 verified default slots (with blank optional fallback slots) and no static recommended list', () => {
     const catalog = new ModelCatalog();
     assert.deepEqual({ ...catalog.getDefaults() }, {
       director: 'deepseek/deepseek-v4.1-flash-1017',
@@ -275,6 +275,8 @@ describe('ModelCatalog constructor and defaults', () => {
       muse: BrainCatalog.DefaultMuseModel,
       bookPass: BrainCatalog.DefaultBookPassModel,
       brainRound: BrainCatalog.DefaultBrainModel,
+      proseFallback: BrainCatalog.Blank,
+      logicFallback: BrainCatalog.Blank,
     });
     assert.equal(Object.isFrozen(catalog.getDefaults()), true);
     assert.equal(catalog.getRecommended, undefined);
@@ -282,7 +284,10 @@ describe('ModelCatalog constructor and defaults', () => {
       fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'openrouter', 'recommended-models.json'), 'utf8'),
     );
     assert.deepEqual(Object.keys(rawCatalog), ['defaultSlots']);
-    for (const defaultId of Object.values(rawCatalog.defaultSlots)) {
+    for (const [slotKey, defaultId] of Object.entries(rawCatalog.defaultSlots)) {
+      if (CampaignModelSettings.Settings.OptionalSlotSet.has(slotKey) && defaultId === BrainCatalog.Blank) {
+        continue;
+      }
       assert.equal(ModelCatalog.isValidModelId(defaultId), true);
     }
   });
@@ -2202,5 +2207,125 @@ describe(RP18_TASK1_CATALOG_SUITE.SuiteName, () => {
         partialStore.close();
       }
     }
+  });
+});
+
+const OPTIONAL_FALLBACK_CATALOG_SUITE = Object.freeze({
+  SuiteName: 'Refusal Routing Task 1: ModelCatalog and ModelAvailability optional fallback slots',
+  TestCatalogValidation: 'allows blank or valid optional fallback slots in recommended-models.json and rejects non-strings or invalid model IDs',
+  TestAvailabilityChecks: 'skips provider checks for blank optional fallback slots while enforcing validity and availability for populated fallback IDs',
+  CatalogFileName: 'optional-fallback-catalog.json',
+  ValidFallbackModel: 'openrouter/permissive-prose',
+  PaddedValidFallbackModel: '  openrouter/permissive-prose  ',
+  DeadFallbackModel: 'dead/fallback-model',
+  InvalidModelId: 'not a valid model id',
+  NonStringValue: 42,
+  StatusNotFound: 404,
+  Zero: 0,
+  One: 1,
+  EmptyCharacters: Object.freeze([]),
+});
+
+describe(OPTIONAL_FALLBACK_CATALOG_SUITE.SuiteName, () => {
+  it(OPTIONAL_FALLBACK_CATALOG_SUITE.TestCatalogValidation, () => {
+    const suite = OPTIONAL_FALLBACK_CATALOG_SUITE;
+    const tempDir = createTempDir();
+    const rawCatalog = JSON.parse(
+      fs.readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          BrainCatalog.ParentDir,
+          BrainCatalog.SourceDirName,
+          BrainCatalog.CatalogDirName,
+          BrainCatalog.CatalogFileName,
+        ),
+        BrainCatalog.Encoding,
+      ),
+    );
+    const catalogPath = path.join(tempDir, suite.CatalogFileName);
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
+
+    rawCatalog.defaultSlots[slotNames.ProseFallback] = suite.PaddedValidFallbackModel;
+    rawCatalog.defaultSlots[slotNames.LogicFallback] = BrainCatalog.WhitespaceOnly;
+    fs.writeFileSync(catalogPath, JSON.stringify(rawCatalog), BrainCatalog.Encoding);
+    const populatedCatalog = new ModelCatalog({ catalogPath });
+    assert.equal(populatedCatalog.getDefaults()[slotNames.ProseFallback], suite.ValidFallbackModel);
+    assert.equal(populatedCatalog.getDefaults()[slotNames.LogicFallback], BrainCatalog.Blank);
+
+    rawCatalog.defaultSlots[slotNames.ProseFallback] = suite.NonStringValue;
+    fs.writeFileSync(catalogPath, JSON.stringify(rawCatalog), BrainCatalog.Encoding);
+    assert.throws(() => new ModelCatalog({ catalogPath }), RangeError);
+
+    rawCatalog.defaultSlots[slotNames.ProseFallback] = suite.InvalidModelId;
+    fs.writeFileSync(catalogPath, JSON.stringify(rawCatalog), BrainCatalog.Encoding);
+    assert.throws(() => new ModelCatalog({ catalogPath }), RangeError);
+  });
+
+  it(OPTIONAL_FALLBACK_CATALOG_SUITE.TestAvailabilityChecks, async () => {
+    const suite = OPTIONAL_FALLBACK_CATALOG_SUITE;
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
+    let providerCalls = suite.Zero;
+    const fake = createFakeModelCatalog({
+      nowProvider: () => NowMs,
+      modelIds: [suite.ValidFallbackModel],
+      /**
+       * @param {string} modelId
+       * @returns {Response | undefined}
+       */
+      answerProvider: (modelId) => {
+        providerCalls += suite.One;
+        if (modelId === suite.DeadFallbackModel) {
+          return new Response(BrainCatalog.Blank, { status: suite.StatusNotFound });
+        }
+        return undefined;
+      },
+    });
+    const store = {
+      /**
+       * @returns {{models: Record<string, string>}}
+       */
+      getSettings() {
+        return {
+          models: {
+            ...CampaignModelSettings.emptyModels(),
+            [slotNames.ProseFallback]: suite.ValidFallbackModel,
+          },
+        };
+      },
+    };
+    const scribeService = {
+      /**
+       * @returns {ReadonlyArray<object>}
+       */
+      listAllCharacters() {
+        return suite.EmptyCharacters;
+      },
+    };
+    const service = new ModelAvailabilityService({
+      modelCatalog: fake.catalog,
+      store,
+      scribeService,
+    });
+
+    const clearedResult = await service.checkSlotChanges({
+      [slotNames.ProseFallback]: BrainCatalog.Blank,
+      [slotNames.LogicFallback]: BrainCatalog.Blank,
+    });
+    assert.equal(clearedResult.refusals.length, suite.Zero);
+    assert.equal(clearedResult.warnings.length, suite.Zero);
+    assert.equal(providerCalls, suite.Zero);
+
+    const invalidResult = await service.checkSlotChanges({
+      [slotNames.LogicFallback]: suite.InvalidModelId,
+    });
+    assert.equal(invalidResult.refusals.length, suite.One);
+    assert.equal(providerCalls, suite.Zero);
+
+    const deadResult = await service.checkSlotChanges({
+      [slotNames.LogicFallback]: suite.DeadFallbackModel,
+    });
+    assert.equal(deadResult.refusals.length, suite.One);
+    assert.equal(deadResult.refusals[suite.Zero].includes(slotNames.LogicFallback), true);
+    assert.equal(providerCalls, suite.One);
   });
 });

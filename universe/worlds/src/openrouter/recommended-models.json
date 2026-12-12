@@ -8,6 +8,8 @@
     "pedant": "deepseek/deepseek-v4.1-flash-1017",
     "muse": "google/gemini-3.8-flash",
     "bookPass": "google/gemini-3.8-flash",
-    "brainRound": "deepseek/deepseek-v4.1-flash-1017"
+    "brainRound": "deepseek/deepseek-v4.1-flash-1017",
+    "proseFallback": "",
+    "logicFallback": ""
   }
 }

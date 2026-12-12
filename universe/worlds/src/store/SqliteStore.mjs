@@ -19,6 +19,7 @@ import { AvatarToken } from './enums/AvatarToken.mjs';
 import { BusyLevel } from './enums/BusyLevel.mjs';
 import { CampaignType } from './enums/CampaignType.mjs';
 import { CharacterTier } from './enums/CharacterTier.mjs';
+import { ContentCeiling } from './enums/ContentCeiling.mjs';
 import { CoverageReason } from './enums/CoverageReason.mjs';
 import { EncounterNpcPresence } from './enums/EncounterNpcPresence.mjs';
 import { EntryAuthor } from './enums/EntryAuthor.mjs';
@@ -32,6 +33,7 @@ import { ProposalAction } from './enums/ProposalAction.mjs';
 import { ProposalState } from './enums/ProposalState.mjs';
 import { ProsePov } from './enums/ProsePov.mjs';
 import { ProseTense } from './enums/ProseTense.mjs';
+import { RefusalPolicy } from './enums/RefusalPolicy.mjs';
 import { ReplyLength } from './enums/ReplyLength.mjs';
 import { RoundCharacterState } from './enums/RoundCharacterState.mjs';
 import { RoundState } from './enums/RoundState.mjs';
@@ -108,17 +110,23 @@ export class SqliteStore {
       ProsePov: 'prosePov',
       ProseTense: 'proseTense',
       ProseSample: 'proseSample',
+      ContentCeiling: 'contentCeiling',
+      RefusalPolicy: 'refusalPolicy',
     }),
     ProseDefaults: Object.freeze({
       replyLength: ReplyLength.Default,
       prosePov: ProsePov.Default,
       proseTense: ProseTense.Default,
       proseSample: '',
+      contentCeiling: ContentCeiling.Default,
+      refusalPolicy: RefusalPolicy.Default,
     }),
     ProseMessages: Object.freeze({
       ProseSampleString: 'proseSample must be a string.',
       ProseSampleLength: 'proseSample must be at most 2000 characters.',
       ProseSampleChars: 'proseSample must not contain NUL or control characters.',
+      ContentCeilingInvalid: 'contentCeiling must be a valid ContentCeiling.',
+      RefusalPolicyInvalid: 'refusalPolicy must be a valid RefusalPolicy.',
     }),
     GlossaryCursorKeys: Object.freeze(['alwaysActive', 'position', 'id']),
     EncounterNpcCursorKeys: Object.freeze(['presenceRank', 'introducedTurnSeq', 'id']),
@@ -186,6 +194,8 @@ export class SqliteStore {
       'prosePov',
       'proseTense',
       'proseSample',
+      'contentCeiling',
+      'refusalPolicy',
       'encounterConfig',
       'encounterPublicOdds',
       'encounterPrivateOdds',
@@ -266,6 +276,8 @@ export class SqliteStore {
       'prosePov',
       'proseTense',
       'proseSample',
+      'contentCeiling',
+      'refusalPolicy',
       'encounterConfig',
       'encounterPublicOdds',
       'encounterPrivateOdds',
@@ -497,16 +509,17 @@ export class SqliteStore {
     SelectAllCampaignModelsSql: 'SELECT models_json FROM campaigns',
     InsertCampaignSql: `INSERT INTO campaigns (
       id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
-      prose_sample, player_character_id, scene_state_json, encounter_public_odds,
-      encounter_private_odds, scribe_interval, time_roll_odds, campaign_type,
-      encounter_config_json, models_json, sampling_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      prose_sample, content_ceiling, refusal_policy, player_character_id, scene_state_json,
+      encounter_public_odds, encounter_private_odds, scribe_interval, time_roll_odds,
+      campaign_type, encounter_config_json, models_json, sampling_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignSql: `UPDATE campaigns
       SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, reply_length = ?,
-          prose_pov = ?, prose_tense = ?, prose_sample = ?, player_character_id = ?,
-          scene_state_json = ?, encounter_config_json = ?, encounter_public_odds = ?,
-          encounter_private_odds = ?, scribe_interval = ?, time_roll_odds = ?,
-          models_json = ?, sampling_json = ?, updated_at = ?
+          prose_pov = ?, prose_tense = ?, prose_sample = ?, content_ceiling = ?,
+          refusal_policy = ?, player_character_id = ?, scene_state_json = ?,
+          encounter_config_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
+          scribe_interval = ?, time_roll_odds = ?, models_json = ?, sampling_json = ?,
+          updated_at = ?
       WHERE id = ?`,
     SamplingKey: CampaignModelSettings.Settings.SamplingKey,
     SamplingSlots: CampaignModelSettings.Settings.Slots,
@@ -582,7 +595,12 @@ export class SqliteStore {
             SchemaUpgrades.Settings.PresenceColumn,
           )
         ) {
-          SchemaUpgrades.steps[SchemaUpgrades.Latest - SqliteStore.Settings.StepOne].apply(this.#db);
+          const presenceStep = SchemaUpgrades.steps.find(
+            (step) => step.version === SchemaUpgrades.Settings.PresenceStepVersion,
+          );
+          if (presenceStep !== undefined) {
+            presenceStep.apply(this.#db);
+          }
         }
         this.#db.exec(schemaSql);
         if (existedBefore) {
@@ -909,6 +927,8 @@ export class SqliteStore {
       prosePov,
       proseTense,
       proseSample,
+      contentCeiling,
+      refusalPolicy,
     } = this.#validateProseSettings(dto, SqliteStore.Settings.ProseDefaults);
 
     const campaignType = dto.campaignType === undefined ? CampaignType.Ensemble : dto.campaignType;
@@ -977,9 +997,13 @@ export class SqliteStore {
       position: rule.position,
     }));
 
+    const createBaseModels = CampaignModelSettings.normalizeModels(settings.models);
+    for (const optionalSlot of CampaignModelSettings.Settings.OptionalSlotSet) {
+      createBaseModels[optionalSlot] = CampaignModelSettings.Settings.EmptyText;
+    }
     const models = dto.models === undefined
-      ? CampaignModelSettings.normalizeModels(settings.models)
-      : CampaignModelSettings.mergeModelsPatch(settings.models, dto.models).models;
+      ? createBaseModels
+      : CampaignModelSettings.mergeModelsPatch(createBaseModels, dto.models).models;
     const sampling = dto.sampling === undefined
       ? CampaignModelSettings.normalizeSampling(settings.sampling)
       : CampaignModelSettings.mergeSamplingPatch(settings.sampling, dto.sampling).sampling;
@@ -998,6 +1022,8 @@ export class SqliteStore {
         prosePov,
         proseTense,
         proseSample,
+        contentCeiling,
+        refusalPolicy,
         JSON.stringify(sceneState),
         encounterPublicOdds,
         encounterPrivateOdds,
@@ -1041,6 +1067,8 @@ export class SqliteStore {
       SqliteStore.Settings.ProseKeys.ProsePov,
       SqliteStore.Settings.ProseKeys.ProseTense,
       SqliteStore.Settings.ProseKeys.ProseSample,
+      SqliteStore.Settings.ProseKeys.ContentCeiling,
+      SqliteStore.Settings.ProseKeys.RefusalPolicy,
       'playerCharacterId',
       'sceneState',
       'encounterConfig',
@@ -1099,6 +1127,8 @@ export class SqliteStore {
         prosePov,
         proseTense,
         proseSample,
+        contentCeiling,
+        refusalPolicy,
       } = this.#validateProseSettings(patch, existing);
       let playerCharacterId = existing.playerCharacterId;
       if (patch.playerCharacterId !== undefined) {
@@ -1149,9 +1179,18 @@ export class SqliteStore {
         scribeInterval = patch.scribeInterval;
       }
       const timeRollOdds = this.#resolveTimeRollOdds(patch, existing.timeRollOdds);
-      let models = existing.models;
+      let modelsJson = existingRow.models_json;
       if (patch.models !== undefined) {
-        models = CampaignModelSettings.mergeModelsPatch(existing.models, patch.models).models;
+        const storedRawModels = JSON.parse(existingRow.models_json);
+        const patchBaseModels = { ...existing.models };
+        for (const optionalSlot of CampaignModelSettings.Settings.OptionalSlotSet) {
+          patchBaseModels[optionalSlot] =
+            CharacterCard.isPlainObject(storedRawModels) &&
+            typeof storedRawModels[optionalSlot] === SqliteStore.Settings.StringType
+              ? storedRawModels[optionalSlot].trim()
+              : CampaignModelSettings.Settings.EmptyText;
+        }
+        modelsJson = JSON.stringify(CampaignModelSettings.mergeModelsPatch(patchBaseModels, patch.models).models);
       }
       let sampling = existing.sampling;
       if (patch.sampling !== undefined) {
@@ -1168,6 +1207,8 @@ export class SqliteStore {
         prosePov,
         proseTense,
         proseSample,
+        contentCeiling,
+        refusalPolicy,
         playerCharacterId,
         JSON.stringify(sceneState),
         encounterConfigJson,
@@ -1175,7 +1216,7 @@ export class SqliteStore {
         encounterPrivateOdds,
         scribeInterval,
         timeRollOdds,
-        JSON.stringify(models),
+        modelsJson,
         JSON.stringify(sampling),
         now,
         campaignId,
@@ -6850,8 +6891,8 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} input
-   * @param {{replyLength: string, prosePov: string, proseTense: string, proseSample: string}} fallback
-   * @returns {{replyLength: string, prosePov: string, proseTense: string, proseSample: string}}
+   * @param {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string}} fallback
+   * @returns {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string}}
    * @throws {TypeError | RangeError}
    */
   #validateProseSettings(input, fallback) {
@@ -6863,7 +6904,7 @@ export class SqliteStore {
     const proseTense = input.proseTense === undefined ? fallback.proseTense : input.proseTense;
     ProseTense.label(proseTense);
     const proseSample = input.proseSample === undefined ? fallback.proseSample : input.proseSample;
-    if (typeof proseSample !== 'string') {
+    if (typeof proseSample !== settings.StringType) {
       throw new TypeError(settings.ProseMessages.ProseSampleString);
     }
     if (settings.ProseSampleForbiddenPattern.test(proseSample)) {
@@ -6872,11 +6913,21 @@ export class SqliteStore {
     if (Array.from(proseSample).length > settings.MaxProseSampleLength) {
       throw new RangeError(settings.ProseMessages.ProseSampleLength);
     }
+    const contentCeiling = input.contentCeiling === undefined ? fallback.contentCeiling : input.contentCeiling;
+    if (!ContentCeiling.isValid(contentCeiling)) {
+      throw new RangeError(settings.ProseMessages.ContentCeilingInvalid);
+    }
+    const refusalPolicy = input.refusalPolicy === undefined ? fallback.refusalPolicy : input.refusalPolicy;
+    if (!RefusalPolicy.isValid(refusalPolicy)) {
+      throw new RangeError(settings.ProseMessages.RefusalPolicyInvalid);
+    }
     return {
       replyLength,
       prosePov,
       proseTense,
       proseSample,
+      contentCeiling,
+      refusalPolicy,
     };
   }
 
@@ -6897,6 +6948,8 @@ export class SqliteStore {
       prosePov: row.prose_pov,
       proseTense: row.prose_tense,
       proseSample: row.prose_sample,
+      contentCeiling: row.content_ceiling,
+      refusalPolicy: row.refusal_policy,
       playerCharacterId: row.player_character_id,
       sceneState: this.#parseSceneState(row.scene_state_json),
       campaignType: row.campaign_type,

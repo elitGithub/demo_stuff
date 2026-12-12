@@ -163,6 +163,8 @@ export class Router {
       'prosePov',
       'proseTense',
       'proseSample',
+      SqliteStore.Settings.ProseKeys.ContentCeiling,
+      SqliteStore.Settings.ProseKeys.RefusalPolicy,
       'encounterPublicOdds',
       'encounterPrivateOdds',
       'scribeInterval',

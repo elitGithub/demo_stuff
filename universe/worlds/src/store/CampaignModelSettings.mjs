@@ -29,6 +29,8 @@ export class CampaignModelSettings {
     Muse: 'muse',
     BookPass: 'bookPass',
     BrainRound: 'brainRound',
+    ProseFallback: 'proseFallback',
+    LogicFallback: 'logicFallback',
   });
 
   static Settings = Object.freeze({
@@ -45,6 +47,8 @@ export class CampaignModelSettings {
       CampaignModelSettings.#SlotNames.Muse,
       CampaignModelSettings.#SlotNames.BookPass,
       CampaignModelSettings.#SlotNames.BrainRound,
+      CampaignModelSettings.#SlotNames.ProseFallback,
+      CampaignModelSettings.#SlotNames.LogicFallback,
     ]),
     SlotSet: Object.freeze(new Set([
       CampaignModelSettings.#SlotNames.Director,
@@ -56,6 +60,12 @@ export class CampaignModelSettings {
       CampaignModelSettings.#SlotNames.Muse,
       CampaignModelSettings.#SlotNames.BookPass,
       CampaignModelSettings.#SlotNames.BrainRound,
+      CampaignModelSettings.#SlotNames.ProseFallback,
+      CampaignModelSettings.#SlotNames.LogicFallback,
+    ])),
+    OptionalSlotSet: Object.freeze(new Set([
+      CampaignModelSettings.#SlotNames.ProseFallback,
+      CampaignModelSettings.#SlotNames.LogicFallback,
     ])),
     SamplingFields: CampaignModelSettings.#SamplingFields,
     SamplingFieldKeys: Object.freeze([
@@ -156,6 +166,20 @@ export class CampaignModelSettings {
         presencePenalty: null,
         reasoning: ReasoningEffort.Minimal,
       }),
+      [CampaignModelSettings.#SlotNames.ProseFallback]: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      [CampaignModelSettings.#SlotNames.LogicFallback]: Object.freeze({
+        temperature: 0.3,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
     }),
     EmptyText: '',
     Zero: 0,
@@ -230,7 +254,7 @@ export class CampaignModelSettings {
   });
 
   /**
-   * @returns {{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}}
+   * @returns {{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string, proseFallback: string, logicFallback: string}}
    */
   static emptyModels() {
     const emptyText = CampaignModelSettings.Settings.EmptyText;
@@ -245,11 +269,13 @@ export class CampaignModelSettings {
       [slotNames.Muse]: emptyText,
       [slotNames.BookPass]: emptyText,
       [slotNames.BrainRound]: emptyText,
+      [slotNames.ProseFallback]: emptyText,
+      [slotNames.LogicFallback]: emptyText,
     };
   }
 
   /**
-   * @returns {{director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, pedant: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, muse: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, bookPass: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}}
+   * @returns {{director: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, composer: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, main: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, recurring: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, scribe: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, pedant: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, muse: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, bookPass: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, brainRound: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, proseFallback: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}, logicFallback: {temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string}}}
    */
   static defaultSampling() {
     const settings = CampaignModelSettings.Settings;
@@ -278,7 +304,7 @@ export class CampaignModelSettings {
   /**
    * @param {unknown} rawValue
    * @param {Record<string, string> | null} [fallbackModels]
-   * @returns {{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}}
+   * @returns {{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string, proseFallback: string, logicFallback: string}}
    */
   static normalizeModels(rawValue, fallbackModels = null) {
     const settings = CampaignModelSettings.Settings;
@@ -291,7 +317,14 @@ export class CampaignModelSettings {
         normalized[slotKey] = baseModels[slotKey];
       }
       if (CharacterCard.isPlainObject(rawValue) && typeof rawValue[slotKey] === settings.TypeNames.String) {
-        normalized[slotKey] = rawValue[slotKey];
+        const candidate = rawValue[slotKey];
+        const inheritsOptionalFallback =
+          baseModels !== null &&
+          settings.OptionalSlotSet.has(slotKey) &&
+          candidate.trim().length === settings.Zero;
+        if (!inheritsOptionalFallback) {
+          normalized[slotKey] = candidate;
+        }
       }
     }
     return normalized;
@@ -438,7 +471,7 @@ export class CampaignModelSettings {
       : null;
     return {
       models: campaign !== null && campaign !== undefined && campaign.models !== undefined
-        ? campaign.models
+        ? CampaignModelSettings.normalizeModels(campaign.models, baseSettings.models)
         : baseSettings.models,
       sampling: campaign !== null && campaign !== undefined && campaign.sampling !== undefined
         ? campaign.sampling

@@ -18,6 +18,28 @@ export class ModelCatalog {
     NextCharOffset: 1,
     Zero: 0,
     StringType: 'string',
+    /**
+     * @param {string} slotKey
+     * @returns {string}
+     */
+    requiredSlotMessage(slotKey) {
+      return `defaultSlots.${slotKey} must be a non-empty string.`;
+    },
+    /**
+     * @param {string} slotKey
+     * @returns {string}
+     */
+    optionalSlotTypeMessage(slotKey) {
+      return `defaultSlots.${slotKey} must be a string.`;
+    },
+    /**
+     * @param {string} slotKey
+     * @param {string} modelId
+     * @returns {string}
+     */
+    invalidSlotModelMessage(slotKey, modelId) {
+      return `defaultSlots.${slotKey} is not a valid OpenRouter model ID: ${modelId}`;
+    },
   });
 
   static #DefaultSlots = CampaignModelSettings.Settings.Slots;
@@ -135,12 +157,26 @@ export class ModelCatalog {
     }
 
     const defaultSlots = {};
+    const optionalSlots = CampaignModelSettings.Settings.OptionalSlotSet;
+    const settings = ModelCatalog.Settings;
     for (const slotKey of ModelCatalog.#DefaultSlots) {
       const slotValue = parsedCatalog.defaultSlots[slotKey];
-      if (typeof slotValue !== 'string' || slotValue.trim().length === 0) {
-        throw new RangeError(`defaultSlots.${slotKey} must be a non-empty string.`);
+      const isOptional = optionalSlots.has(slotKey);
+      if (typeof slotValue !== settings.StringType) {
+        throw new RangeError(
+          isOptional
+            ? settings.optionalSlotTypeMessage(slotKey)
+            : settings.requiredSlotMessage(slotKey),
+        );
       }
-      defaultSlots[slotKey] = slotValue.trim();
+      const trimmedValue = slotValue.trim();
+      if (!isOptional && trimmedValue.length === settings.Zero) {
+        throw new RangeError(settings.requiredSlotMessage(slotKey));
+      }
+      if (isOptional && trimmedValue.length > settings.Zero && !ModelCatalog.isValidModelId(trimmedValue)) {
+        throw new RangeError(settings.invalidSlotModelMessage(slotKey, trimmedValue));
+      }
+      defaultSlots[slotKey] = trimmedValue;
     }
 
     this.#defaultSlots = Object.freeze(defaultSlots);
@@ -311,7 +347,7 @@ export class ModelCatalog {
   }
 
   /**
-   * @returns {Readonly<{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}>}
+   * @returns {Readonly<{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string, proseFallback: string, logicFallback: string}>}
    */
   getDefaults() {
     return this.#defaultSlots;
@@ -319,7 +355,7 @@ export class ModelCatalog {
 
   /**
    * @param {{refresh?: boolean, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<Readonly<{defaults: Readonly<{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}>, openrouter: ReadonlyArray<object>, fetchedAt: string | null, stale: boolean, warning: string | null}>>}
+   * @returns {Promise<Readonly<{defaults: Readonly<{director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string, proseFallback: string, logicFallback: string}>, openrouter: ReadonlyArray<object>, fetchedAt: string | null, stale: boolean, warning: string | null}>>}
    * @throws {TypeError | Error}
    */
   async listModels({ refresh = false, signal = null } = {}) {

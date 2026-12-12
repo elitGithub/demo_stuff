@@ -8,7 +8,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 12;
+  static Latest = 13;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -103,6 +103,11 @@ export class SchemaUpgrades {
     SelectTableExistsSql: "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?",
     CharactersTable: 'characters',
     EmptyText: '',
+    PresenceStepVersion: 12,
+    ContentCeilingColumn: 'content_ceiling',
+    RefusalPolicyColumn: 'refusal_policy',
+    AddContentCeilingSql: "ALTER TABLE campaigns ADD COLUMN content_ceiling TEXT NOT NULL DEFAULT 'sensual' CHECK (content_ceiling IN ('fade_to_black', 'sensual', 'explicit'))",
+    AddRefusalPolicySql: "ALTER TABLE campaigns ADD COLUMN refusal_policy TEXT NOT NULL DEFAULT 'non_explicit_then_fallback' CHECK (refusal_policy IN ('non_explicit_then_fallback', 'fallback_then_non_explicit', 'non_explicit_only', 'fallback_only'))",
   });
 
   static steps = Object.freeze([
@@ -511,6 +516,55 @@ export class SchemaUpgrades {
         db.exec(settings.CreateEncounterNpcPresenceIndexSql);
       },
     }),
+    Object.freeze({
+      version: 13,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.ContentCeilingColumn)) {
+          db.exec(settings.AddContentCeilingSql);
+        }
+        if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.RefusalPolicyColumn)) {
+          db.exec(settings.AddRefusalPolicySql);
+        }
+
+        const modelsSettingRow = db.prepare(settings.SelectSettingSql).get(settings.ModelsKey);
+        if (modelsSettingRow !== undefined && typeof modelsSettingRow.value_json === settings.StringType) {
+          let parsedGlobalModels = null;
+          try {
+            parsedGlobalModels = JSON.parse(modelsSettingRow.value_json);
+          } catch {
+            parsedGlobalModels = null;
+          }
+          const globalOutcome = SchemaUpgrades.#backfillOptionalFallbackSlots(parsedGlobalModels);
+          if (globalOutcome.changed) {
+            db.prepare(settings.UpdateSettingSql).run(JSON.stringify(globalOutcome.models), settings.ModelsKey);
+          }
+        }
+
+        const updateCampaignStmt = db.prepare(settings.UpdateCampaignModelsSql);
+        for (const campaignRow of db.prepare(settings.SelectCampaignModelsSql).all()) {
+          if (typeof campaignRow.models_json !== settings.StringType) {
+            continue;
+          }
+          let parsedCampaignModels = null;
+          try {
+            parsedCampaignModels = JSON.parse(campaignRow.models_json);
+          } catch {
+            continue;
+          }
+          const campaignOutcome = SchemaUpgrades.#backfillOptionalFallbackSlots(parsedCampaignModels);
+          if (campaignOutcome.changed) {
+            updateCampaignStmt.run(JSON.stringify(campaignOutcome.models), campaignRow.id);
+          }
+        }
+      },
+    }),
   ]);
 
   /**
@@ -531,13 +585,44 @@ export class SchemaUpgrades {
       throw new Error(settings.InvalidRecommendedCatalogMessage);
     }
     const recommendedSlots = parsedCatalog.defaultSlots;
+    const optionalSlots = CampaignModelSettings.Settings.OptionalSlotSet;
     for (const slotKey of CampaignModelSettings.Settings.Slots) {
       const defaultModel = recommendedSlots[slotKey];
-      if (typeof defaultModel !== settings.StringType || defaultModel.trim().length === settings.Zero) {
+      if (typeof defaultModel !== settings.StringType) {
+        throw new Error(settings.InvalidRecommendedCatalogMessage);
+      }
+      const trimmedModel = defaultModel.trim();
+      if (!optionalSlots.has(slotKey) && trimmedModel.length === settings.Zero) {
+        throw new Error(settings.InvalidRecommendedCatalogMessage);
+      }
+      if (optionalSlots.has(slotKey) && trimmedModel.length > settings.Zero && !ModelCatalog.isValidModelId(trimmedModel)) {
         throw new Error(settings.InvalidRecommendedCatalogMessage);
       }
     }
     return recommendedSlots;
+  }
+
+  /**
+   * @param {unknown} parsedModels
+   * @returns {{changed: boolean, models: unknown}}
+   */
+  static #backfillOptionalFallbackSlots(parsedModels) {
+    const settings = SchemaUpgrades.Settings;
+    if (!SchemaUpgrades.#isPlainObject(parsedModels)) {
+      return { changed: false, models: parsedModels };
+    }
+    if (Object.keys(parsedModels).length === settings.Zero) {
+      return { changed: false, models: parsedModels };
+    }
+    const nextModels = { ...parsedModels };
+    let changed = false;
+    for (const slotKey of CampaignModelSettings.Settings.OptionalSlotSet) {
+      if (!Object.hasOwn(nextModels, slotKey)) {
+        nextModels[slotKey] = settings.EmptyText;
+        changed = true;
+      }
+    }
+    return { changed, models: nextModels };
   }
 
   /**

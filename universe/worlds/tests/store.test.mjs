@@ -13,6 +13,7 @@ import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { CoverageReason } from '../src/store/enums/CoverageReason.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
@@ -25,6 +26,7 @@ import { ProposalState } from '../src/store/enums/ProposalState.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
+import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
@@ -54,7 +56,19 @@ const BrainSettings = Object.freeze({
   DbName: 'old-settings.sqlite',
   ModelsKey: 'models',
   Blank: '',
-  SlotKeys: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe', 'pedant', 'muse', 'bookPass', 'brainRound']),
+  SlotKeys: Object.freeze([
+    'director',
+    'composer',
+    'main',
+    'recurring',
+    'scribe',
+    'pedant',
+    'muse',
+    'bookPass',
+    'brainRound',
+    'proseFallback',
+    'logicFallback',
+  ]),
   MemoryDb: ':memory:',
   InsertSettingSql: 'INSERT INTO settings (key, value_json) VALUES (?, ?)',
   UnknownKey: 'unknownKey',
@@ -270,6 +284,8 @@ describe('SqliteStore settings and campaigns', () => {
         pedant: BrainSettings.Blank,
         muse: BrainSettings.Blank,
         bookPass: BrainSettings.Blank,
+        proseFallback: BrainSettings.Blank,
+        logicFallback: BrainSettings.Blank,
       };
       assert.deepEqual(before.models, { ...BrainSettings.OldModels, ...blankNewSlots, brainRound: BrainSettings.Blank });
       assert.equal(before.brainRoundTurns, BrainSettings.DefaultTurns);
@@ -1938,8 +1954,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 12,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+      LatestVersion: 13,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -8653,6 +8669,20 @@ const SAMPLING_STORE_SUITE = Object.freeze({
       presencePenalty: null,
       reasoning: ReasoningEffort.Minimal,
     }),
+    proseFallback: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    logicFallback: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
   }),
   SamplingKey: 'sampling',
   UpdatedComposerTemp: 0.85,
@@ -8794,6 +8824,8 @@ const CAMPAIGN_MODEL_SETTINGS_SUITE = Object.freeze({
     muse: 'global/muse-1',
     bookPass: 'global/book-pass-1',
     brainRound: 'global/brain-1',
+    proseFallback: '',
+    logicFallback: '',
   }),
   InitialGlobalSampling: Object.freeze({
     director: Object.freeze({
@@ -8855,6 +8887,20 @@ const CAMPAIGN_MODEL_SETTINGS_SUITE = Object.freeze({
     brainRound: Object.freeze({
       temperature: 0.25,
       minP: 0.02,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    proseFallback: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: ReasoningEffort.Minimal,
+    }),
+    logicFallback: Object.freeze({
+      temperature: 0.3,
+      minP: null,
       frequencyPenalty: null,
       presencePenalty: null,
       reasoning: ReasoningEffort.Minimal,
@@ -9192,7 +9238,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 12,
+  ExpectedLatest: 13,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9315,7 +9361,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 12,
+  ExpectedLatest: 13,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9768,7 +9814,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 12,
+  ExpectedLatest: 13,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -9795,6 +9841,8 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   MuseSlot: 'muse',
   BookPassSlot: 'bookPass',
   BrainRoundSlot: 'brainRound',
+  ProseFallbackSlot: 'proseFallback',
+  LogicFallbackSlot: 'logicFallback',
 });
 
 describe(V9_RETIRED_MODEL_UPGRADE_SUITE.SuiteName, () => {
@@ -9863,6 +9911,8 @@ describe(V9_RETIRED_MODEL_UPGRADE_SUITE.SuiteName, () => {
           [suite.MuseSlot]: defaultSlots[suite.MuseSlot],
           [suite.BookPassSlot]: defaultSlots[suite.BookPassSlot],
           [suite.BrainRoundSlot]: suite.EmptyString,
+          [suite.ProseFallbackSlot]: suite.EmptyString,
+          [suite.LogicFallbackSlot]: suite.EmptyString,
         });
         assert.deepEqual(upgraded.getCampaign(customCampaignId).models, {
           [suite.DirectorSlot]: defaultSlots[suite.DirectorSlot],
@@ -9874,6 +9924,8 @@ describe(V9_RETIRED_MODEL_UPGRADE_SUITE.SuiteName, () => {
           [suite.MuseSlot]: defaultSlots[suite.MuseSlot],
           [suite.BookPassSlot]: defaultSlots[suite.BookPassSlot],
           [suite.BrainRoundSlot]: suite.EmptyString,
+          [suite.ProseFallbackSlot]: suite.EmptyString,
+          [suite.LogicFallbackSlot]: suite.EmptyString,
         });
       } finally {
         upgraded.close();
@@ -9975,6 +10027,8 @@ describe(V9_RETIRED_MODEL_UPGRADE_SUITE.SuiteName, () => {
           [suite.PedantSlot]: defaultSlots[suite.PedantSlot],
           [suite.MuseSlot]: defaultSlots[suite.MuseSlot],
           [suite.BookPassSlot]: defaultSlots[suite.BookPassSlot],
+          [suite.ProseFallbackSlot]: suite.EmptyString,
+          [suite.LogicFallbackSlot]: suite.EmptyString,
         });
       } finally {
         verifyMissingDb.close();
@@ -11045,7 +11099,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 12,
+  ExpectedLatest: 13,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -11355,6 +11409,338 @@ describe(ENCOUNTER_NPC_PRESENCE_STORE_SUITE.SuiteName, () => {
       assert.equal(movedDeparted.presence, EncounterNpcPresence.Departed);
       assert.equal(movedDeparted.active, false);
       assert.equal(movedDeparted.leftTurnSeq, suite.Zero);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
+  SuiteName: 'Refusal Routing Task 1: ContentCeiling, RefusalPolicy, Schema v13, and optional fallback inherit/clear semantics',
+  TestEnums: 'freezes ContentCeiling and RefusalPolicy, validates labels/fromName/isValid, and throws RangeError/TypeError on invalid inputs',
+  TestMigrationV12ToV13: 'upgrades v12 database to v13 adding content_ceiling/refusal_policy and backfilling optional fallback slots without bumping local_change_seq',
+  TestInheritAndClear: 'inherits later-configured global fallback models, isolates explicit campaign overrides, preserves inheritance across unrelated edits, and clears global/campaign fallbacks cleanly',
+  TestCampaignCrudAndWizard: 'persists and validates contentCeiling and refusalPolicy across create, update, and wizard without bumping local_change_seq on invalid values',
+  MemoryDb: ':memory:',
+  TempPrefix: 'worlds-store-refusal-v13-',
+  DbName: 'v12-upgrade.sqlite',
+  DropV13ColumnsSql: `
+    ALTER TABLE campaigns DROP COLUMN content_ceiling;
+    ALTER TABLE campaigns DROP COLUMN refusal_policy;
+  `,
+  SetVersionTwelveSql: 'PRAGMA user_version = 12',
+  UpsertSettingSql: 'INSERT INTO settings (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json',
+  SelectSettingSql: 'SELECT value_json FROM settings WHERE key = ?',
+  UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
+  SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
+  TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
+  ContentCeilingColumn: 'content_ceiling',
+  RefusalPolicyColumn: 'refusal_policy',
+  ExpectedLatest: 13,
+  EmptyModelsJson: '{}',
+  EmptyText: '',
+  WhitespaceText: '   ',
+  GlobalDirector: 'openrouter/dir-v1',
+  CampaignDirectorOverride: 'openrouter/dir-override',
+  GlobalProseFallbackA: 'openrouter/prose-fb-a',
+  GlobalProseFallbackB: 'openrouter/prose-fb-b',
+  GlobalLogicFallbackA: 'openrouter/logic-fb-a',
+  CampaignProseFallback: 'openrouter/camp-prose-fb',
+  CampaignLogicFallback: 'openrouter/camp-logic-fb',
+  TitleDefault: 'V12 Legacy Realm',
+  TitleEmptyModels: 'V12 Inherit All Realm',
+  TitlePrePopulated: 'V12 Existing Fallback Realm',
+  TitleInherit: 'Fallback Inherit Realm',
+  TitleRenamed: 'Fallback Inherit Realm Renamed',
+  TitleExplicitCreate: 'Explicit Ceiling Realm',
+  TitleWizard: 'Wizard Ceiling Realm',
+  ExpectedContentCeilingLabels: Object.freeze({
+    [ContentCeiling.FadeToBlack]: 'Fade to black',
+    [ContentCeiling.Sensual]: 'Sensual (non-graphic)',
+    [ContentCeiling.Explicit]: 'Explicit (player-led)',
+  }),
+  ExpectedRefusalPolicyLabels: Object.freeze({
+    [RefusalPolicy.NonExplicitThenFallback]: 'Non-explicit retry, then fallback',
+    [RefusalPolicy.FallbackThenNonExplicit]: 'Fallback model, then non-explicit',
+    [RefusalPolicy.NonExplicitOnly]: 'Non-explicit retry only',
+    [RefusalPolicy.FallbackOnly]: 'Fallback model only',
+  }),
+  InvalidEnumValues: Object.freeze(['unknown_value', 'toString', '__proto__', '', null, 42, false]),
+  UnknownLabelName: 'Not A Real Label',
+  NonStringLabelInput: 123,
+  ExpectedSlotCount: 11,
+});
+
+describe(REFUSAL_ROUTING_TASK1_STORE_SUITE.SuiteName, () => {
+  it(REFUSAL_ROUTING_TASK1_STORE_SUITE.TestEnums, () => {
+    const suite = REFUSAL_ROUTING_TASK1_STORE_SUITE;
+    assert.equal(Object.isFrozen(ContentCeiling), true);
+    assert.equal(Object.isFrozen(ContentCeiling.AllValues), true);
+    assert.equal(ContentCeiling.Default, ContentCeiling.Sensual);
+    for (const ceilingValue of ContentCeiling.AllValues) {
+      const expectedLabel = suite.ExpectedContentCeilingLabels[ceilingValue];
+      assert.equal(ContentCeiling.isValid(ceilingValue), true);
+      assert.equal(ContentCeiling.label(ceilingValue), expectedLabel);
+      assert.equal(ContentCeiling.fromName(expectedLabel), ceilingValue);
+      assert.equal(ContentCeiling.fromName(expectedLabel.toUpperCase()), ceilingValue);
+    }
+    assert.equal(ContentCeiling.fromName(suite.UnknownLabelName), null);
+    assert.throws(() => ContentCeiling.fromName(suite.NonStringLabelInput), TypeError);
+    for (const invalidValue of suite.InvalidEnumValues) {
+      assert.equal(ContentCeiling.isValid(invalidValue), false);
+      assert.throws(() => ContentCeiling.label(invalidValue), RangeError);
+    }
+
+    assert.equal(Object.isFrozen(RefusalPolicy), true);
+    assert.equal(Object.isFrozen(RefusalPolicy.AllValues), true);
+    assert.equal(RefusalPolicy.Default, RefusalPolicy.NonExplicitThenFallback);
+    for (const policyValue of RefusalPolicy.AllValues) {
+      const expectedLabel = suite.ExpectedRefusalPolicyLabels[policyValue];
+      assert.equal(RefusalPolicy.isValid(policyValue), true);
+      assert.equal(RefusalPolicy.label(policyValue), expectedLabel);
+      assert.equal(RefusalPolicy.fromName(expectedLabel), policyValue);
+      assert.equal(RefusalPolicy.fromName(expectedLabel.toUpperCase()), policyValue);
+    }
+    assert.equal(RefusalPolicy.fromName(suite.UnknownLabelName), null);
+    assert.throws(() => RefusalPolicy.fromName(suite.NonStringLabelInput), TypeError);
+    for (const invalidValue of suite.InvalidEnumValues) {
+      assert.equal(RefusalPolicy.isValid(invalidValue), false);
+      assert.throws(() => RefusalPolicy.label(invalidValue), RangeError);
+    }
+
+    assert.equal(CampaignModelSettings.Settings.Slots.length, suite.ExpectedSlotCount);
+    assert.equal(
+      CampaignModelSettings.Settings.OptionalSlotSet.has(CampaignModelSettings.Settings.SlotNames.ProseFallback),
+      true,
+    );
+    assert.equal(
+      CampaignModelSettings.Settings.OptionalSlotSet.has(CampaignModelSettings.Settings.SlotNames.LogicFallback),
+      true,
+    );
+    assert.deepEqual(
+      CampaignModelSettings.Settings.DefaultSampling[CampaignModelSettings.Settings.SlotNames.ProseFallback],
+      CampaignModelSettings.Settings.DefaultSampling[CampaignModelSettings.Settings.SlotNames.Composer],
+    );
+    assert.deepEqual(
+      CampaignModelSettings.Settings.DefaultSampling[CampaignModelSettings.Settings.SlotNames.LogicFallback],
+      CampaignModelSettings.Settings.DefaultSampling[CampaignModelSettings.Settings.SlotNames.Director],
+    );
+  });
+
+  it(REFUSAL_ROUTING_TASK1_STORE_SUITE.TestMigrationV12ToV13, () => {
+    const suite = REFUSAL_ROUTING_TASK1_STORE_SUITE;
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+
+    const seedStore = new SqliteStore(dbPath);
+    let legacyCampaignId;
+    let emptyModelsCampaignId;
+    let prePopulatedCampaignId;
+    let seqBefore;
+    try {
+      legacyCampaignId = seedStore.createCampaign({ title: suite.TitleDefault }).id;
+      emptyModelsCampaignId = seedStore.createCampaign({ title: suite.TitleEmptyModels }).id;
+      prePopulatedCampaignId = seedStore.createCampaign({ title: suite.TitlePrePopulated }).id;
+      seqBefore = seedStore.getLocalChangeSeq();
+    } finally {
+      seedStore.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(suite.DropV13ColumnsSql);
+      rawDb.prepare(suite.UpsertSettingSql).run(
+        CampaignModelSettings.Settings.ModelsKey,
+        JSON.stringify({ [slotNames.Director]: suite.GlobalDirector }),
+      );
+      rawDb.prepare(suite.UpdateCampaignModelsSql).run(
+        JSON.stringify({ [slotNames.Director]: suite.GlobalDirector }),
+        legacyCampaignId,
+      );
+      rawDb.prepare(suite.UpdateCampaignModelsSql).run(suite.EmptyModelsJson, emptyModelsCampaignId);
+      rawDb.prepare(suite.UpdateCampaignModelsSql).run(
+        JSON.stringify({
+          [slotNames.Director]: suite.GlobalDirector,
+          [slotNames.ProseFallback]: suite.CampaignProseFallback,
+        }),
+        prePopulatedCampaignId,
+      );
+      rawDb.exec(suite.SetVersionTwelveSql);
+    } finally {
+      rawDb.close();
+    }
+
+    const upgraded = new SqliteStore(dbPath);
+    try {
+      assert.equal(readUserVersion(dbPath), suite.ExpectedLatest);
+      assert.equal(upgraded.getLocalChangeSeq(), seqBefore);
+
+      const legacyCampaign = upgraded.getCampaign(legacyCampaignId);
+      assert.equal(legacyCampaign.contentCeiling, ContentCeiling.Default);
+      assert.equal(legacyCampaign.refusalPolicy, RefusalPolicy.Default);
+      assert.equal(legacyCampaign.models[slotNames.ProseFallback], suite.EmptyText);
+      assert.equal(legacyCampaign.models[slotNames.LogicFallback], suite.EmptyText);
+
+      const prePopulatedCampaign = upgraded.getCampaign(prePopulatedCampaignId);
+      assert.equal(prePopulatedCampaign.models[slotNames.ProseFallback], suite.CampaignProseFallback);
+      assert.equal(prePopulatedCampaign.models[slotNames.LogicFallback], suite.EmptyText);
+    } finally {
+      upgraded.close();
+    }
+
+    const verifyDb = new DatabaseSync(dbPath);
+    try {
+      const campaignColumns = verifyDb.prepare(suite.TableInfoCampaignsSql).all().map((column) => column.name);
+      assert.equal(campaignColumns.includes(suite.ContentCeilingColumn), true);
+      assert.equal(campaignColumns.includes(suite.RefusalPolicyColumn), true);
+
+      const globalModelsRow = verifyDb.prepare(suite.SelectSettingSql).get(CampaignModelSettings.Settings.ModelsKey);
+      const parsedGlobal = JSON.parse(globalModelsRow.value_json);
+      assert.equal(Object.hasOwn(parsedGlobal, slotNames.ProseFallback), true);
+      assert.equal(Object.hasOwn(parsedGlobal, slotNames.LogicFallback), true);
+      assert.equal(parsedGlobal[slotNames.ProseFallback], suite.EmptyText);
+      assert.equal(parsedGlobal[slotNames.LogicFallback], suite.EmptyText);
+
+      const legacyModelsRow = verifyDb.prepare(suite.SelectCampaignModelsSql).get(legacyCampaignId);
+      const parsedLegacy = JSON.parse(legacyModelsRow.models_json);
+      assert.equal(parsedLegacy[slotNames.ProseFallback], suite.EmptyText);
+      assert.equal(parsedLegacy[slotNames.LogicFallback], suite.EmptyText);
+
+      const emptyModelsRow = verifyDb.prepare(suite.SelectCampaignModelsSql).get(emptyModelsCampaignId);
+      assert.equal(emptyModelsRow.models_json, suite.EmptyModelsJson);
+    } finally {
+      verifyDb.close();
+    }
+  });
+
+  it(REFUSAL_ROUTING_TASK1_STORE_SUITE.TestInheritAndClear, () => {
+    const suite = REFUSAL_ROUTING_TASK1_STORE_SUITE;
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      store.updateSettings({ models: { [slotNames.Director]: suite.GlobalDirector } });
+      const campaign = store.createCampaign({ title: suite.TitleInherit });
+      assert.equal(campaign.models[slotNames.ProseFallback], suite.EmptyText);
+      assert.equal(campaign.models[slotNames.LogicFallback], suite.EmptyText);
+
+      store.updateSettings({
+        models: {
+          [slotNames.ProseFallback]: suite.GlobalProseFallbackA,
+          [slotNames.LogicFallback]: suite.GlobalLogicFallbackA,
+        },
+      });
+      const afterGlobalSet = store.getCampaign(campaign.id);
+      assert.equal(afterGlobalSet.models[slotNames.ProseFallback], suite.GlobalProseFallbackA);
+      assert.equal(afterGlobalSet.models[slotNames.LogicFallback], suite.GlobalLogicFallbackA);
+      const resolvedAfterGlobalSet = CampaignModelSettings.resolveForCampaign(store, campaign.id);
+      assert.equal(resolvedAfterGlobalSet.models[slotNames.ProseFallback], suite.GlobalProseFallbackA);
+      assert.equal(resolvedAfterGlobalSet.models[slotNames.LogicFallback], suite.GlobalLogicFallbackA);
+
+      store.updateCampaign(campaign.id, { title: suite.TitleRenamed });
+      store.updateCampaign(campaign.id, { models: { [slotNames.Director]: suite.CampaignDirectorOverride } });
+      store.updateSettings({ models: { [slotNames.ProseFallback]: suite.GlobalProseFallbackB } });
+      const afterUnrelatedEdits = store.getCampaign(campaign.id);
+      assert.equal(afterUnrelatedEdits.models[slotNames.Director], suite.CampaignDirectorOverride);
+      assert.equal(afterUnrelatedEdits.models[slotNames.ProseFallback], suite.GlobalProseFallbackB);
+
+      const overridden = store.updateCampaign(campaign.id, {
+        models: {
+          [slotNames.ProseFallback]: suite.CampaignProseFallback,
+          [slotNames.LogicFallback]: suite.CampaignLogicFallback,
+        },
+      });
+      assert.equal(overridden.models[slotNames.ProseFallback], suite.CampaignProseFallback);
+      assert.equal(overridden.models[slotNames.LogicFallback], suite.CampaignLogicFallback);
+
+      const revertedToInherit = store.updateCampaign(campaign.id, {
+        models: {
+          [slotNames.ProseFallback]: suite.WhitespaceText,
+          [slotNames.LogicFallback]: suite.EmptyText,
+        },
+      });
+      assert.equal(revertedToInherit.models[slotNames.ProseFallback], suite.GlobalProseFallbackB);
+      assert.equal(revertedToInherit.models[slotNames.LogicFallback], suite.GlobalLogicFallbackA);
+
+      const clearedGlobal = store.updateSettings({
+        models: {
+          [slotNames.ProseFallback]: suite.EmptyText,
+          [slotNames.LogicFallback]: suite.EmptyText,
+        },
+      });
+      assert.equal(clearedGlobal.models[slotNames.ProseFallback], suite.EmptyText);
+      assert.equal(clearedGlobal.models[slotNames.LogicFallback], suite.EmptyText);
+      const campaignAfterGlobalClear = store.getCampaign(campaign.id);
+      assert.equal(campaignAfterGlobalClear.models[slotNames.ProseFallback], suite.EmptyText);
+      assert.equal(campaignAfterGlobalClear.models[slotNames.LogicFallback], suite.EmptyText);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(REFUSAL_ROUTING_TASK1_STORE_SUITE.TestCampaignCrudAndWizard, () => {
+    const suite = REFUSAL_ROUTING_TASK1_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const defaultCampaign = store.createCampaign({ title: suite.TitleDefault });
+      assert.equal(defaultCampaign.contentCeiling, ContentCeiling.Sensual);
+      assert.equal(defaultCampaign.refusalPolicy, RefusalPolicy.NonExplicitThenFallback);
+
+      const explicitCampaign = store.createCampaign({
+        title: suite.TitleExplicitCreate,
+        contentCeiling: ContentCeiling.Explicit,
+        refusalPolicy: RefusalPolicy.FallbackThenNonExplicit,
+      });
+      assert.equal(explicitCampaign.contentCeiling, ContentCeiling.Explicit);
+      assert.equal(explicitCampaign.refusalPolicy, RefusalPolicy.FallbackThenNonExplicit);
+
+      const patchedCampaign = store.updateCampaign(explicitCampaign.id, {
+        contentCeiling: ContentCeiling.FadeToBlack,
+        refusalPolicy: RefusalPolicy.FallbackOnly,
+      });
+      assert.equal(patchedCampaign.contentCeiling, ContentCeiling.FadeToBlack);
+      assert.equal(patchedCampaign.refusalPolicy, RefusalPolicy.FallbackOnly);
+
+      const wizardResult = store.createCampaignFromWizard({
+        title: suite.TitleWizard,
+        contentCeiling: ContentCeiling.Explicit,
+        refusalPolicy: RefusalPolicy.NonExplicitOnly,
+      });
+      assert.equal(wizardResult.campaign.contentCeiling, ContentCeiling.Explicit);
+      assert.equal(wizardResult.campaign.refusalPolicy, RefusalPolicy.NonExplicitOnly);
+
+      const seqBeforeErrors = store.getLocalChangeSeq();
+      for (const invalidValue of suite.InvalidEnumValues) {
+        assert.throws(
+          () => store.createCampaign({ title: suite.TitleDefault, contentCeiling: invalidValue }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.createCampaign({ title: suite.TitleDefault, refusalPolicy: invalidValue }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.updateCampaign(explicitCampaign.id, { contentCeiling: invalidValue }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.updateCampaign(explicitCampaign.id, { refusalPolicy: invalidValue }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.createCampaignFromWizard({ title: suite.TitleWizard, contentCeiling: invalidValue }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.createCampaignFromWizard({ title: suite.TitleWizard, refusalPolicy: invalidValue }),
+          RangeError,
+        );
+      }
+      assert.equal(store.getLocalChangeSeq(), seqBeforeErrors);
+      const reloaded = store.getCampaign(explicitCampaign.id);
+      assert.equal(reloaded.contentCeiling, ContentCeiling.FadeToBlack);
+      assert.equal(reloaded.refusalPolicy, RefusalPolicy.FallbackOnly);
     } finally {
       store.close();
     }

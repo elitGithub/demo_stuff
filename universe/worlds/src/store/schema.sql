@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
   prose_pov TEXT NOT NULL DEFAULT 'third_person',
   prose_tense TEXT NOT NULL DEFAULT 'past',
   prose_sample TEXT NOT NULL DEFAULT '',
+  content_ceiling TEXT NOT NULL DEFAULT 'sensual' CHECK (content_ceiling IN ('fade_to_black', 'sensual', 'explicit')),
+  refusal_policy TEXT NOT NULL DEFAULT 'non_explicit_then_fallback' CHECK (refusal_policy IN ('non_explicit_then_fallback', 'fallback_then_non_explicit', 'non_explicit_only', 'fallback_only')),
   player_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
   scene_state_json TEXT NOT NULL,
   encounter_public_odds INTEGER NOT NULL DEFAULT 8 CHECK (encounter_public_odds >= 0),

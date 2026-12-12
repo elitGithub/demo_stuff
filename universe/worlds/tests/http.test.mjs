@@ -34,10 +34,12 @@ import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { WorldsServer } from '../src/server.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
+import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
@@ -49,6 +51,7 @@ import { ProposalState } from '../src/store/enums/ProposalState.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
+import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
@@ -10097,6 +10100,20 @@ describe('Per-slot sampling HTTP settings API', () => {
         presencePenalty: null,
         reasoning: ReasoningEffort.Minimal,
       }),
+      proseFallback: Object.freeze({
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: ReasoningEffort.Minimal,
+      }),
+      logicFallback: Object.freeze({
+        temperature: 0.3,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: ReasoningEffort.Minimal,
+      }),
     }),
     PartialPatch: Object.freeze({
       sampling: Object.freeze({
@@ -15749,6 +15766,299 @@ describe(REMOTE_PRESENCE_HTTP_SUITE.SuiteName, () => {
         body: JSON.stringify({ presence: EncounterNpcPresence.Remote, active: true }),
       });
       assert.equal(patchConflictRes.status, suite.StatusBadRequest);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+const REFUSAL_ROUTING_TASK1_HTTP_SUITE = Object.freeze({
+  SuiteName: 'Refusal Routing Task 1: HTTP contentCeiling, refusalPolicy, and optional fallback slot inheritance',
+  TestEndpoints: 'persists and validates contentCeiling/refusalPolicy across POST/PATCH/wizard and handles blank/populated/inherited optional fallback slots via PUT /api/settings and PATCH /api/campaigns/:id',
+  ApiKey: 'sk-refusal-task1-http',
+  LivePrimaryModel: 'openrouter/primary-served',
+  LiveProseFallbackGlobal: 'openrouter/prose-fb-global',
+  LiveProseFallbackCampaign: 'openrouter/prose-fb-campaign',
+  LiveLogicFallbackGlobal: 'openrouter/logic-fb-global',
+  DeadFallbackModel: 'dead/unserved-fallback',
+  InvalidModelId: 'invalid model id',
+  FakeProviderName: 'FakeProvider',
+  CampaignsPath: '/api/campaigns',
+  FromWizardPath: '/api/campaigns/from-wizard',
+  SettingsPath: '/api/settings',
+  Slash: '/',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPut: 'PUT',
+  MethodPatch: 'PATCH',
+  HeaderOrigin: 'Origin',
+  HeaderCsrf: 'X-Worlds-CSRF',
+  HeaderContentType: 'Content-Type',
+  ContentTypeJson: 'application/json',
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusBadRequest: 400,
+  StatusNotFound: 404,
+  EmptyText: '',
+  TitleDefault: 'Default Refusal Campaign',
+  TitleCustom: 'Custom Refusal Campaign',
+  TitleWizard: 'Wizard Refusal Campaign',
+  InvalidEnumValues: Object.freeze(['invalid_mode', '', null, 99]),
+});
+
+describe(REFUSAL_ROUTING_TASK1_HTTP_SUITE.SuiteName, () => {
+  it(REFUSAL_ROUTING_TASK1_HTTP_SUITE.TestEndpoints, async () => {
+    const suite = REFUSAL_ROUTING_TASK1_HTTP_SUITE;
+    const slotNames = CampaignModelSettings.Settings.SlotNames;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const servedIds = [
+      suite.LivePrimaryModel,
+      suite.LiveProseFallbackGlobal,
+      suite.LiveProseFallbackCampaign,
+      suite.LiveLogicFallbackGlobal,
+    ];
+    const catalogRecord = createFakeModelCatalog({
+      modelIds: servedIds,
+      /**
+       * @param {string} modelId
+       * @returns {Response}
+       */
+      answerProvider: (modelId) => {
+        if (modelId === suite.DeadFallbackModel) {
+          return new Response(suite.EmptyText, { status: suite.StatusNotFound });
+        }
+        return new Response(JSON.stringify({ data: { endpoints: [{ name: suite.FakeProviderName }] } }), {
+          status: suite.StatusOk,
+          headers: { [suite.HeaderContentType]: suite.ContentTypeJson },
+        });
+      },
+    });
+    await catalogRecord.catalog.listModels();
+
+    const { client } = createScriptedOpenRouterClient([], { store });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: catalogRecord.catalog,
+    });
+    const started = await server.start();
+
+    try {
+      const headers = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderCsrf]: started.csrfToken,
+        [suite.HeaderContentType]: suite.ContentTypeJson,
+      };
+      const settingsUrl = `${started.url}${suite.SettingsPath}`;
+      const campaignsUrl = `${started.url}${suite.CampaignsPath}`;
+      const wizardUrl = `${started.url}${suite.FromWizardPath}`;
+
+      const initSettingsRes = await fetch(settingsUrl, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({
+          models: {
+            [slotNames.Director]: suite.LivePrimaryModel,
+            [slotNames.Composer]: suite.LivePrimaryModel,
+            [slotNames.Main]: suite.LivePrimaryModel,
+            [slotNames.Recurring]: suite.LivePrimaryModel,
+            [slotNames.Scribe]: suite.LivePrimaryModel,
+            [slotNames.Pedant]: suite.LivePrimaryModel,
+            [slotNames.Muse]: suite.LivePrimaryModel,
+            [slotNames.BookPass]: suite.LivePrimaryModel,
+            [slotNames.BrainRound]: suite.LivePrimaryModel,
+            [slotNames.ProseFallback]: suite.EmptyText,
+            [slotNames.LogicFallback]: suite.EmptyText,
+          },
+        }),
+      });
+      assert.equal(initSettingsRes.status, suite.StatusOk);
+      const initSettingsJson = await initSettingsRes.json();
+      assert.equal(initSettingsJson.models[slotNames.ProseFallback], suite.EmptyText);
+      assert.equal(initSettingsJson.models[slotNames.LogicFallback], suite.EmptyText);
+
+      const defaultCreateRes = await fetch(campaignsUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ title: suite.TitleDefault }),
+      });
+      assert.equal(defaultCreateRes.status, suite.StatusCreated);
+      const defaultCampaign = await defaultCreateRes.json();
+      assert.equal(defaultCampaign.contentCeiling, ContentCeiling.Sensual);
+      assert.equal(defaultCampaign.refusalPolicy, RefusalPolicy.NonExplicitThenFallback);
+      assert.equal(defaultCampaign.models[slotNames.ProseFallback], suite.EmptyText);
+
+      const availabilityService = new ModelAvailabilityService({
+        modelCatalog: catalogRecord.catalog,
+        store,
+        scribeService: {
+          /**
+           * @returns {Array<object>}
+           */
+          listAllCharacters() {
+            return [];
+          },
+        },
+      });
+      assert.equal(availabilityService.blockingMessage(defaultCampaign.id), null);
+
+      const setGlobalFallbackRes = await fetch(settingsUrl, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({
+          models: {
+            [slotNames.ProseFallback]: suite.LiveProseFallbackGlobal,
+            [slotNames.LogicFallback]: suite.LiveLogicFallbackGlobal,
+          },
+        }),
+      });
+      assert.equal(setGlobalFallbackRes.status, suite.StatusOk);
+
+      const campaignListRes = await fetch(campaignsUrl, { method: suite.MethodGet, headers });
+      assert.equal(campaignListRes.status, suite.StatusOk);
+      const listedDefault = (await campaignListRes.json()).items.find((item) => item.id === defaultCampaign.id);
+      assert.equal(listedDefault.models[slotNames.ProseFallback], suite.LiveProseFallbackGlobal);
+      assert.equal(listedDefault.models[slotNames.LogicFallback], suite.LiveLogicFallbackGlobal);
+
+      const campaignItemUrl = `${campaignsUrl}${suite.Slash}${defaultCampaign.id}`;
+      const overrideFallbackRes = await fetch(campaignItemUrl, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({
+          contentCeiling: ContentCeiling.Explicit,
+          refusalPolicy: RefusalPolicy.FallbackThenNonExplicit,
+          models: { [slotNames.ProseFallback]: suite.LiveProseFallbackCampaign },
+        }),
+      });
+      assert.equal(overrideFallbackRes.status, suite.StatusOk);
+      const overriddenCampaign = await overrideFallbackRes.json();
+      assert.equal(overriddenCampaign.contentCeiling, ContentCeiling.Explicit);
+      assert.equal(overriddenCampaign.refusalPolicy, RefusalPolicy.FallbackThenNonExplicit);
+      assert.equal(overriddenCampaign.models[slotNames.ProseFallback], suite.LiveProseFallbackCampaign);
+
+      const clearCampaignFallbackRes = await fetch(campaignItemUrl, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({
+          models: { [slotNames.ProseFallback]: suite.EmptyText },
+        }),
+      });
+      assert.equal(clearCampaignFallbackRes.status, suite.StatusOk);
+      const clearedCampaign = await clearCampaignFallbackRes.json();
+      assert.equal(clearedCampaign.models[slotNames.ProseFallback], suite.LiveProseFallbackGlobal);
+
+      const clearGlobalFallbackRes = await fetch(settingsUrl, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({
+          models: {
+            [slotNames.ProseFallback]: suite.EmptyText,
+            [slotNames.LogicFallback]: suite.EmptyText,
+          },
+        }),
+      });
+      assert.equal(clearGlobalFallbackRes.status, suite.StatusOk);
+      const clearedGlobalSettings = await clearGlobalFallbackRes.json();
+      assert.equal(clearedGlobalSettings.models[slotNames.ProseFallback], suite.EmptyText);
+      assert.equal(clearedGlobalSettings.models[slotNames.LogicFallback], suite.EmptyText);
+      assert.equal(store.getCampaign(defaultCampaign.id).models[slotNames.ProseFallback], suite.EmptyText);
+
+      const badFallbackSettingsRes = await fetch(settingsUrl, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({ models: { [slotNames.ProseFallback]: suite.InvalidModelId } }),
+      });
+      assert.equal(badFallbackSettingsRes.status, suite.StatusBadRequest);
+
+      const deadFallbackSettingsRes = await fetch(settingsUrl, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({ models: { [slotNames.LogicFallback]: suite.DeadFallbackModel } }),
+      });
+      assert.equal(deadFallbackSettingsRes.status, suite.StatusBadRequest);
+
+      const customCreateRes = await fetch(campaignsUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.TitleCustom,
+          contentCeiling: ContentCeiling.FadeToBlack,
+          refusalPolicy: RefusalPolicy.NonExplicitOnly,
+          models: { [slotNames.ProseFallback]: suite.EmptyText },
+        }),
+      });
+      assert.equal(customCreateRes.status, suite.StatusCreated);
+      const customCampaign = await customCreateRes.json();
+      assert.equal(customCampaign.contentCeiling, ContentCeiling.FadeToBlack);
+      assert.equal(customCampaign.refusalPolicy, RefusalPolicy.NonExplicitOnly);
+
+      const wizardRes = await fetch(wizardUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.TitleWizard,
+          contentCeiling: ContentCeiling.Explicit,
+          refusalPolicy: RefusalPolicy.FallbackOnly,
+          models: { [slotNames.LogicFallback]: suite.EmptyText },
+        }),
+      });
+      assert.equal(wizardRes.status, suite.StatusCreated);
+      const wizardJson = await wizardRes.json();
+      assert.equal(wizardJson.campaign.contentCeiling, ContentCeiling.Explicit);
+      assert.equal(wizardJson.campaign.refusalPolicy, RefusalPolicy.FallbackOnly);
+
+      for (const badValue of suite.InvalidEnumValues) {
+        const badCreateCeiling = await fetch(campaignsUrl, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ title: suite.TitleCustom, contentCeiling: badValue }),
+        });
+        assert.equal(badCreateCeiling.status, suite.StatusBadRequest);
+
+        const badCreatePolicy = await fetch(campaignsUrl, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ title: suite.TitleCustom, refusalPolicy: badValue }),
+        });
+        assert.equal(badCreatePolicy.status, suite.StatusBadRequest);
+
+        const badPatchCeiling = await fetch(campaignItemUrl, {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({ contentCeiling: badValue }),
+        });
+        assert.equal(badPatchCeiling.status, suite.StatusBadRequest);
+
+        const badPatchPolicy = await fetch(campaignItemUrl, {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({ refusalPolicy: badValue }),
+        });
+        assert.equal(badPatchPolicy.status, suite.StatusBadRequest);
+
+        const badWizardCeiling = await fetch(wizardUrl, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ title: suite.TitleWizard, contentCeiling: badValue }),
+        });
+        assert.equal(badWizardCeiling.status, suite.StatusBadRequest);
+
+        const badWizardPolicy = await fetch(wizardUrl, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ title: suite.TitleWizard, refusalPolicy: badValue }),
+        });
+        assert.equal(badWizardPolicy.status, suite.StatusBadRequest);
+      }
+
+      const persistedAfterErrors = store.getCampaign(defaultCampaign.id);
+      assert.equal(persistedAfterErrors.contentCeiling, ContentCeiling.Explicit);
+      assert.equal(persistedAfterErrors.refusalPolicy, RefusalPolicy.FallbackThenNonExplicit);
     } finally {
       await server.stop();
       store.close();

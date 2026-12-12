@@ -1,3 +1,4 @@
+import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnRole } from '../store/enums/TurnRole.mjs';
@@ -85,7 +86,7 @@ export class PlayerMessageReader {
   }
 
   /**
-   * @param {{text: string, player?: {id: string, name: string, aliases?: ReadonlyArray<string>} | null, cast?: ReadonlyArray<{id: string, name: string, aliases?: ReadonlyArray<string>, archived?: boolean}>, presentIds?: ReadonlyArray<string>, remoteIds?: ReadonlyArray<string>, activeEncounterNpcs?: ReadonlyArray<{handle?: string, name?: string, active?: boolean}>, mode?: string}} [options]
+   * @param {{text: string, player?: {id: string, name: string, aliases?: ReadonlyArray<string>} | null, cast?: ReadonlyArray<{id: string, name: string, aliases?: ReadonlyArray<string>, archived?: boolean}>, presentIds?: ReadonlyArray<string>, remoteIds?: ReadonlyArray<string>, activeEncounterNpcs?: ReadonlyArray<{handle?: string, name?: string, active?: boolean, presence?: string}>, mode?: string}} [options]
    * @returns {Readonly<{mode: string, beats: ReadonlyArray<Readonly<{kind: string, speakerType: string, characterId: string | null, speakerName: string, text: string, explicit: boolean}>>}>}
    * @throws {TypeError | RangeError}
    */
@@ -139,7 +140,10 @@ export class PlayerMessageReader {
       if (!PlayerMessageReader.#isPlainObject(npc)) {
         throw new TypeError(settings.NpcEntryError);
       }
-      if (npc.active === false) {
+      const isDeparted = EncounterNpcPresence.isValid(npc.presence)
+        ? npc.presence === EncounterNpcPresence.Departed
+        : npc.active === false;
+      if (isDeparted) {
         continue;
       }
       const npcName = typeof npc.name === 'string' ? npc.name.trim() : settings.EmptyText;

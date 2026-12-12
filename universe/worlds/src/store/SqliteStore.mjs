@@ -20,6 +20,7 @@ import { BusyLevel } from './enums/BusyLevel.mjs';
 import { CampaignType } from './enums/CampaignType.mjs';
 import { CharacterTier } from './enums/CharacterTier.mjs';
 import { CoverageReason } from './enums/CoverageReason.mjs';
+import { EncounterNpcPresence } from './enums/EncounterNpcPresence.mjs';
 import { EntryAuthor } from './enums/EntryAuthor.mjs';
 import { EntryKind } from './enums/EntryKind.mjs';
 import { EntryState } from './enums/EntryState.mjs';
@@ -120,7 +121,9 @@ export class SqliteStore {
       ProseSampleChars: 'proseSample must not contain NUL or control characters.',
     }),
     GlossaryCursorKeys: Object.freeze(['alwaysActive', 'position', 'id']),
-    EncounterNpcCursorKeys: Object.freeze(['active', 'introducedTurnSeq', 'id']),
+    EncounterNpcCursorKeys: Object.freeze(['presenceRank', 'introducedTurnSeq', 'id']),
+    EncounterNpcPresenceRankPattern: /^[012]$/,
+    EncounterNpcPresenceRankSql: "CASE presence WHEN 'active' THEN 2 WHEN 'remote' THEN 1 ELSE 0 END",
     UserTurnUpdateKeys: Object.freeze(['sceneNumber', 'witnessIds', 'beatUpdates']),
     BeatWitnessUpdateKeys: Object.freeze(['beatId', 'witnessIds']),
     UserTurnUpdateMessages: Object.freeze({
@@ -155,6 +158,8 @@ export class SqliteStore {
       'manner',
       'wants',
       'limit',
+      'active',
+      'presence',
     ]),
     NpcUpdateKeys: Object.freeze([
       'name',
@@ -169,6 +174,7 @@ export class SqliteStore {
       'wants',
       'limit',
       'active',
+      'presence',
     ]),
     WizardAllowedKeys: Object.freeze([
       'campaignType',
@@ -227,6 +233,7 @@ export class SqliteStore {
       'wants',
       'limit',
       'active',
+      'presence',
     ]),
     WizardPlayerKeys: Object.freeze([
       'slug',
@@ -290,6 +297,11 @@ export class SqliteStore {
       OpeningTurnsLimit: 'openingTurns must contain at most 50 entries.',
       OpeningNpcsLimit: 'openingEncounterNpcs must contain at most 30 entries.',
       NpcActiveTypeError: 'encounter NPC active must be a boolean.',
+      NpcPresenceInvalid: 'encounter NPC presence must be active, remote, or departed.',
+      NpcPresenceActiveConflict: 'encounter NPC active conflicts with presence.',
+      NpcFilterActiveType: 'active must be null or a boolean.',
+      NpcFilterPresenceInvalid: 'presence must be null or a valid EncounterNpcPresence.',
+      NpcFilterMutualExclusion: 'Cannot filter encounter NPCs by both active and presence.',
     }),
     RegenerableKindPair: 'pair',
     RegenerableKindStandaloneEncounter: 'standalone_encounter',
@@ -558,10 +570,20 @@ export class SqliteStore {
       this.#db.exec('PRAGMA foreign_keys = ON;');
       const schemaPath = new URL('./schema.sql', import.meta.url);
       const schemaSql = fs.readFileSync(schemaPath, 'utf8');
-      const existedBefore = this.#db.prepare(
-        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'characters'",
-      ).get() !== undefined;
+      const existedBefore = SchemaUpgrades.hasTable(this.#db, SchemaUpgrades.Settings.CharactersTable);
       this.#runTransaction(() => {
+        if (
+          existedBefore &&
+          storedVersion < SchemaUpgrades.Latest &&
+          SchemaUpgrades.hasTable(this.#db, SchemaUpgrades.Settings.EncounterNpcsTable) &&
+          !SchemaUpgrades.hasColumn(
+            this.#db,
+            SchemaUpgrades.Settings.EncounterNpcsTable,
+            SchemaUpgrades.Settings.PresenceColumn,
+          )
+        ) {
+          SchemaUpgrades.steps[SchemaUpgrades.Latest - SqliteStore.Settings.StepOne].apply(this.#db);
+        }
         this.#db.exec(schemaSql);
         if (existedBefore) {
           for (const step of SchemaUpgrades.steps) {
@@ -5529,74 +5551,88 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @param {{active?: boolean | null, limit?: number, after?: string | null}} [options]
+   * @param {{active?: boolean | null, presence?: string | null, limit?: number, after?: string | null}} [options]
    * @returns {{items: Array<object>, total: number, nextCursor: string | null}}
    * @throws {TypeError | RangeError}
    */
-  listEncounterNpcs(campaignId, { active = null, limit = 25, after = null } = {}) {
+  listEncounterNpcs(campaignId, { active = null, presence = null, limit = 25, after = null } = {}) {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     const settings = SqliteStore.Settings;
-    if (active !== null && typeof active !== 'boolean') {
-      throw new TypeError('active must be null or a boolean.');
+    if (active !== null && typeof active !== settings.BooleanType) {
+      throw new TypeError(settings.SoloMessages.NpcFilterActiveType);
+    }
+    if (presence !== null && !EncounterNpcPresence.isValid(presence)) {
+      throw new RangeError(settings.SoloMessages.NpcFilterPresenceInvalid);
+    }
+    if (active !== null && presence !== null) {
+      throw new RangeError(settings.SoloMessages.NpcFilterMutualExclusion);
     }
     const validLimit = this.#validateLimit(limit);
-    const activeClause = active === null ? '' : ' AND active = ?';
-    const filterParams = active === null ? [campaignId] : [campaignId, active ? 1 : 0];
+    let effectivePresence = presence;
+    if (effectivePresence === null && active !== null) {
+      effectivePresence = active ? EncounterNpcPresence.Active : EncounterNpcPresence.Departed;
+    }
+    const presenceClause = effectivePresence === null ? settings.EmptyText : ' AND presence = ?';
+    const filterParams = effectivePresence === null ? [campaignId] : [campaignId, effectivePresence];
+    const rankExpr = settings.EncounterNpcPresenceRankSql;
 
     const totalRow = this.#db.prepare(
-      `SELECT COUNT(*) AS total FROM encounter_npcs WHERE campaign_id = ?${activeClause}`,
+      `SELECT COUNT(*) AS total FROM encounter_npcs WHERE campaign_id = ?${presenceClause}`,
     ).get(...filterParams);
 
     let rows;
     if (after !== null) {
       const cursor = this.#decodeCursor(after, settings.EncounterNpcCursorKeys);
       if (
-        !settings.BinaryFlagPattern.test(cursor.active) ||
+        !settings.EncounterNpcPresenceRankPattern.test(cursor.presenceRank) ||
         !settings.DigitsPattern.test(cursor.introducedTurnSeq) ||
-        cursor.id.length === 0
+        cursor.id.length === settings.ZeroValue
       ) {
         throw new RangeError(settings.EntryMessages.BadCursor);
       }
-      const cursorActive = Number(cursor.active);
-      if (active !== null && cursorActive !== (active ? 1 : 0)) {
+      const cursorPresenceRank = Number(cursor.presenceRank);
+      if (
+        effectivePresence !== null &&
+        cursorPresenceRank !== EncounterNpcPresence.OrderRank[effectivePresence]
+      ) {
         throw new RangeError(settings.EntryMessages.BadCursor);
       }
       const cursorTurnSeq = Number(cursor.introducedTurnSeq);
       rows = this.#db.prepare(
         `SELECT * FROM encounter_npcs
-         WHERE campaign_id = ?${activeClause}
+         WHERE campaign_id = ?${presenceClause}
            AND (
-             active < ?
-             OR (active = ? AND introduced_turn_seq > ?)
-             OR (active = ? AND introduced_turn_seq = ? AND id > ?)
+             (${rankExpr}) < ?
+             OR ((${rankExpr}) = ? AND introduced_turn_seq > ?)
+             OR ((${rankExpr}) = ? AND introduced_turn_seq = ? AND id > ?)
            )
-         ORDER BY active DESC, introduced_turn_seq ASC, id ASC
+         ORDER BY (${rankExpr}) DESC, introduced_turn_seq ASC, id ASC
          LIMIT ?`,
       ).all(
         ...filterParams,
-        cursorActive,
-        cursorActive,
+        cursorPresenceRank,
+        cursorPresenceRank,
         cursorTurnSeq,
-        cursorActive,
+        cursorPresenceRank,
         cursorTurnSeq,
         cursor.id,
-        validLimit + 1,
+        validLimit + settings.StepOne,
       );
     } else {
       rows = this.#db.prepare(
         `SELECT * FROM encounter_npcs
-         WHERE campaign_id = ?${activeClause}
-         ORDER BY active DESC, introduced_turn_seq ASC, id ASC
+         WHERE campaign_id = ?${presenceClause}
+         ORDER BY (${rankExpr}) DESC, introduced_turn_seq ASC, id ASC
          LIMIT ?`,
-      ).all(...filterParams, validLimit + 1);
+      ).all(...filterParams, validLimit + settings.StepOne);
     }
 
     const hasMore = rows.length > validLimit;
-    const pageRows = hasMore ? rows.slice(0, validLimit) : rows;
-    const lastRow = pageRows[pageRows.length - 1];
+    const pageRows = hasMore ? rows.slice(settings.ZeroValue, validLimit) : rows;
+    const lastRow = pageRows[pageRows.length - settings.StepOne];
     const nextCursor = hasMore
       ? this.#encodeCursor({
-          active: String(lastRow.active),
+          presenceRank: String(EncounterNpcPresence.OrderRank[lastRow.presence]),
           introducedTurnSeq: String(lastRow.introduced_turn_seq),
           id: lastRow.id,
         })
@@ -5615,10 +5651,11 @@ export class SqliteStore {
    */
   listAllEncounterNpcs(campaignId) {
     this.#validateNonEmptyString(campaignId, 'campaignId');
+    const rankExpr = SqliteStore.Settings.EncounterNpcPresenceRankSql;
     const rows = this.#db.prepare(
       `SELECT * FROM encounter_npcs
        WHERE campaign_id = ?
-       ORDER BY active DESC, introduced_turn_seq ASC, id ASC`,
+       ORDER BY (${rankExpr}) DESC, introduced_turn_seq ASC, id ASC`,
     ).all(campaignId);
     return rows.map((row) => this.#mapEncounterNpc(row));
   }
@@ -5748,20 +5785,25 @@ export class SqliteStore {
         throw new RangeError(settings.SoloMessages.NpcIdentityRequired);
       }
 
-      let active = existing.active;
+      const presence = this.#resolveNpcPresenceInput({
+        presence: patch.presence,
+        active: patch.active,
+        defaultPresence: existing.presence,
+      });
+      const activeFlag = presence === EncounterNpcPresence.Active
+        ? settings.NpcActiveFlag
+        : settings.NpcInactiveFlag;
       let leftTurnSeq = existing.leftTurnSeq;
-      if (patch.active !== undefined) {
-        if (typeof patch.active !== 'boolean') {
-          throw new TypeError('active must be a boolean.');
-        }
-        active = patch.active;
-        if (active) {
+      if (patch.presence !== undefined || patch.active !== undefined) {
+        if (presence === EncounterNpcPresence.Departed) {
+          if (existing.presence !== EncounterNpcPresence.Departed || leftTurnSeq === null) {
+            const maxTurnRow = this.#db.prepare(
+              'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
+            ).get(campaignId);
+            leftTurnSeq = Number(maxTurnRow.max_seq);
+          }
+        } else {
           leftTurnSeq = null;
-        } else if (existing.active || leftTurnSeq === null) {
-          const maxTurnRow = this.#db.prepare(
-            'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
-          ).get(campaignId);
-          leftTurnSeq = Number(maxTurnRow.max_seq);
         }
       }
 
@@ -5770,7 +5812,7 @@ export class SqliteStore {
         `UPDATE encounter_npcs
          SET name = ?, species = ?, gender = ?, age = ?, appearance = ?,
              role = ?, demeanor = ?, status = ?, manner = ?, wants = ?, npc_limit = ?,
-             active = ?, left_turn_seq = ?, updated_at = ?
+             active = ?, presence = ?, left_turn_seq = ?, updated_at = ?
          WHERE campaign_id = ? AND id = ?`,
       ).run(
         name,
@@ -5784,7 +5826,8 @@ export class SqliteStore {
         manner,
         wants,
         limit,
-        active ? 1 : 0,
+        activeFlag,
+        presence,
         leftTurnSeq,
         now,
         campaignId,
@@ -7681,8 +7724,36 @@ export class SqliteStore {
   }
 
   /**
+   * @param {{presence: unknown, active: unknown, defaultPresence: string | null}} input
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  #resolveNpcPresenceInput({ presence, active, defaultPresence }) {
+    const settings = SqliteStore.Settings;
+    if (active !== undefined && typeof active !== settings.BooleanType) {
+      throw new TypeError(settings.SoloMessages.NpcActiveTypeError);
+    }
+    if (presence !== undefined) {
+      if (!EncounterNpcPresence.isValid(presence)) {
+        throw new RangeError(settings.SoloMessages.NpcPresenceInvalid);
+      }
+      if (active !== undefined && active !== (presence === EncounterNpcPresence.Active)) {
+        throw new RangeError(settings.SoloMessages.NpcPresenceActiveConflict);
+      }
+      return presence;
+    }
+    if (active !== undefined) {
+      return active ? EncounterNpcPresence.Active : EncounterNpcPresence.Departed;
+    }
+    if (defaultPresence === null) {
+      throw new TypeError(settings.SoloMessages.NpcActiveTypeError);
+    }
+    return defaultPresence;
+  }
+
+  /**
    * @param {Record<string, unknown>} dto
-   * @returns {{baseHandle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, active: boolean}}
+   * @returns {{baseHandle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, presence: string, active: boolean}}
    * @throws {TypeError | RangeError}
    */
   #normalizeNpcCreateDto(dto) {
@@ -7723,10 +7794,12 @@ export class SqliteStore {
       ? ''
       : this.#validateNpcText(dto.limit, 'limit', settings.MaxNpcAppearanceLength);
 
-    if (dto.active !== undefined && typeof dto.active !== settings.BooleanType) {
-      throw new TypeError(settings.SoloMessages.NpcActiveTypeError);
-    }
-    const active = dto.active !== false;
+    const presence = this.#resolveNpcPresenceInput({
+      presence: dto.presence,
+      active: dto.active,
+      defaultPresence: EncounterNpcPresence.Active,
+    });
+    const active = presence === EncounterNpcPresence.Active;
 
     if (name.length === 0 && species.length === 0 && appearance.length === 0) {
       throw new RangeError(settings.SoloMessages.NpcIdentityRequired);
@@ -7754,6 +7827,7 @@ export class SqliteStore {
       manner,
       wants,
       limit,
+      presence,
       active,
     };
   }
@@ -7784,17 +7858,21 @@ export class SqliteStore {
   }
 
   /**
-   * @param {{id: string, campaignId: string, handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, active: boolean, introducedScene: number, introducedTurnSeq: number, now: string}} npcFields
+   * @param {{id: string, campaignId: string, handle: string, name: string, species: string, gender: string, age: string, appearance: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string, presence: string, active: boolean, introducedScene: number, introducedTurnSeq: number, now: string}} npcFields
    * @returns {void}
    */
   #insertEncounterNpcRow(npcFields) {
     const settings = SqliteStore.Settings;
+    const isActive = npcFields.presence === EncounterNpcPresence.Active;
+    const leftTurnSeq = npcFields.presence === EncounterNpcPresence.Departed
+      ? npcFields.introducedTurnSeq
+      : null;
     this.#db.prepare(
       `INSERT INTO encounter_npcs (
         id, campaign_id, handle, name, species, gender, age, appearance,
-        role, demeanor, status, manner, wants, npc_limit, active,
+        role, demeanor, status, manner, wants, npc_limit, active, presence,
         introduced_scene, introduced_turn_seq, left_turn_seq, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       npcFields.id,
       npcFields.campaignId,
@@ -7810,9 +7888,11 @@ export class SqliteStore {
       npcFields.manner,
       npcFields.wants,
       npcFields.limit,
-      npcFields.active === false ? settings.NpcInactiveFlag : settings.NpcActiveFlag,
+      isActive ? settings.NpcActiveFlag : settings.NpcInactiveFlag,
+      npcFields.presence,
       npcFields.introducedScene,
       npcFields.introducedTurnSeq,
+      leftTurnSeq,
       npcFields.now,
       npcFields.now,
     );
@@ -7862,7 +7942,8 @@ export class SqliteStore {
       manner: row.manner,
       wants: row.wants,
       limit: row.npc_limit,
-      active: row.active === 1,
+      presence: row.presence,
+      active: row.presence === EncounterNpcPresence.Active,
       introducedScene: Number(row.introduced_scene),
       introducedTurnSeq: Number(row.introduced_turn_seq),
       leftTurnSeq: row.left_turn_seq === null ? null : Number(row.left_turn_seq),
@@ -7937,9 +8018,11 @@ export class SqliteStore {
         ? ''
         : this.#validateNpcText(rawNpc.limit, `${fieldName}.limit`, settings.MaxNpcAppearanceLength);
 
-      if (typeof rawNpc.active !== 'boolean') {
-        throw new TypeError(`${fieldName}.active must be a boolean.`);
-      }
+      const presence = this.#resolveNpcPresenceInput({
+        presence: rawNpc.presence,
+        active: rawNpc.active,
+        defaultPresence: null,
+      });
       if (!Number.isInteger(rawNpc.introducedScene) || rawNpc.introducedScene < 1) {
         throw new RangeError(`${fieldName}.introducedScene must be a positive integer.`);
       }
@@ -7965,7 +8048,8 @@ export class SqliteStore {
         manner,
         wants,
         limit,
-        active: rawNpc.active,
+        presence,
+        active: presence === EncounterNpcPresence.Active,
         introducedScene: rawNpc.introducedScene,
         introducedTurnSeq: rawNpc.introducedTurnSeq,
         leftTurnSeq,
@@ -7982,13 +8066,14 @@ export class SqliteStore {
    * @returns {void}
    */
   #replaceEncounterNpcsInTx(campaignId, validatedRows) {
+    const settings = SqliteStore.Settings;
     this.#db.prepare('DELETE FROM encounter_npcs WHERE campaign_id = ?').run(campaignId);
     const insertStmt = this.#db.prepare(
       `INSERT INTO encounter_npcs (
         id, campaign_id, handle, name, species, gender, age, appearance,
-        role, demeanor, status, manner, wants, npc_limit, active,
+        role, demeanor, status, manner, wants, npc_limit, active, presence,
         introduced_scene, introduced_turn_seq, left_turn_seq, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const npcRow of validatedRows) {
       insertStmt.run(
@@ -8006,7 +8091,8 @@ export class SqliteStore {
         npcRow.manner,
         npcRow.wants,
         npcRow.limit,
-        npcRow.active ? 1 : 0,
+        npcRow.presence === EncounterNpcPresence.Active ? settings.NpcActiveFlag : settings.NpcInactiveFlag,
+        npcRow.presence,
         npcRow.introducedScene,
         npcRow.introducedTurnSeq,
         npcRow.leftTurnSeq,

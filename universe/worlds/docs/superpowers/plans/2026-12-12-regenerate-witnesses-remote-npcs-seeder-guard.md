@@ -3,7 +3,7 @@
 Date: 2026-12-12
 Spec: `docs/superpowers/specs/2026-12-12-regenerate-witnesses-remote-npcs-seeder-guard-design.md`
 Scope: `universe/worlds`
-Status: Approved by operator (2026-12-12) — Task 1 complete (awaiting commit); Tasks 2–3 pending
+Status: Approved by operator (2026-12-12) — Tasks 1–2 complete (Task 2 awaiting commit); Task 3 pending
 
 ## Code-Law & Verification Checklist (Applies to Every Task)
 

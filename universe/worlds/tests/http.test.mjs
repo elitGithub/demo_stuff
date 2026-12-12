@@ -38,6 +38,7 @@ import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
@@ -15535,6 +15536,219 @@ describe(BOOK_PASS_HTTP_SUITE.SuiteTitle, () => {
       });
       assert.equal(calls.length, suite.Two);
       assert.equal(store.getScribeBook(ensemble.id).lastBookPassScene, suite.One);
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+const REMOTE_PRESENCE_HTTP_SUITE = Object.freeze({
+  SuiteName: 'Task 2: HTTP API for encounter NPC presence filters, mutations, preview, and generator context',
+  TestName: 'handles GET presence/active filters, 400 guards, POST/PATCH presence, /turns/preview @RemoteNpc, and /generator/encounter-npcs remote context',
+  ApiKey: 'test-remote-http-key',
+  LiveModel: 'vendor/remote-http-model',
+  FakeProviderName: 'FakeProvider',
+  CampaignTitle: 'Relay Station',
+  HeaderOrigin: 'origin',
+  HeaderCsrf: 'x-worlds-csrf',
+  HeaderContentType: 'content-type',
+  ContentTypeJson: 'application/json',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  CampaignsPrefix: '/api/campaigns/',
+  EncounterNpcsSuffix: '/encounter-npcs',
+  PreviewSuffix: '/turns/preview',
+  GeneratorNpcsSuffix: '/generator/encounter-npcs',
+  QueryPresenceRemote: '?presence=remote',
+  QueryActiveTrue: '?active=true',
+  QueryActiveFalse: '?active=false',
+  QueryInvalidPresence: '?presence=offworld',
+  QueryConflicting: '?active=true&presence=active',
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusBadRequest: 400,
+  HandleActive: 'sentry-active',
+  NameActive: 'Bram',
+  HandleRemote: 'radio-sera',
+  NameRemote: 'Sera',
+  HandleDeparted: 'scout-orin',
+  NameDeparted: 'Orin',
+  SpeciesHuman: 'Human',
+  PreviewText: '@Sera: Confirm signal strength.',
+  GeneratorPrompt: 'Generate a harbor courier arriving at the dock.',
+  GeneratorReplyXml: '<npc_add handle="courier-new" name="Kael" species="Human" gender="Male" age="20s" role="Courier" demeanor="Alert" status="Arriving" manner="scans exits" wants="deliver the pouch" limit="never opens sealed letters">Grey cloak.</npc_add>',
+  LineSeparator: '\n',
+  Zero: 0,
+  One: 1,
+});
+
+describe(REMOTE_PRESENCE_HTTP_SUITE.SuiteName, () => {
+  it(REMOTE_PRESENCE_HTTP_SUITE.TestName, async () => {
+    const suite = REMOTE_PRESENCE_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const catalogRecord = createFakeModelCatalog({
+      modelIds: [suite.LiveModel],
+      /**
+       * @returns {Response}
+       */
+      answerProvider: () => {
+        return new Response(JSON.stringify({ data: { endpoints: [{ name: suite.FakeProviderName }] } }), {
+          status: suite.StatusOk,
+          headers: { [suite.HeaderContentType]: suite.ContentTypeJson },
+        });
+      },
+    });
+    await catalogRecord.catalog.listModels();
+
+    const { client, calls } = createScriptedOpenRouterClient([{ text: suite.GeneratorReplyXml }], { store });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: catalogRecord.catalog,
+    });
+    const started = await server.start();
+
+    try {
+      const headers = {
+        [suite.HeaderOrigin]: started.url,
+        [suite.HeaderCsrf]: started.csrfToken,
+        [suite.HeaderContentType]: suite.ContentTypeJson,
+      };
+      store.updateSettings({
+        models: {
+          director: suite.LiveModel,
+          composer: suite.LiveModel,
+          main: suite.LiveModel,
+          recurring: suite.LiveModel,
+          scribe: suite.LiveModel,
+          pedant: suite.LiveModel,
+          muse: suite.LiveModel,
+          bookPass: suite.LiveModel,
+          brainRound: suite.LiveModel,
+        },
+      });
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        campaignType: CampaignType.Solo,
+      });
+      const npcsBaseUrl = `${started.url}${suite.CampaignsPrefix}${campaign.id}${suite.EncounterNpcsSuffix}`;
+
+      const createActiveRes = await fetch(npcsBaseUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          handle: suite.HandleActive,
+          name: suite.NameActive,
+          species: suite.SpeciesHuman,
+          presence: EncounterNpcPresence.Active,
+        }),
+      });
+      assert.equal(createActiveRes.status, suite.StatusCreated);
+      const createdActive = await createActiveRes.json();
+      assert.equal(createdActive.presence, EncounterNpcPresence.Active);
+      assert.equal(createdActive.active, true);
+
+      const createRemoteRes = await fetch(npcsBaseUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          handle: suite.HandleRemote,
+          name: suite.NameRemote,
+          species: suite.SpeciesHuman,
+          presence: EncounterNpcPresence.Remote,
+        }),
+      });
+      assert.equal(createRemoteRes.status, suite.StatusCreated);
+      const createdRemote = await createRemoteRes.json();
+      assert.equal(createdRemote.presence, EncounterNpcPresence.Remote);
+      assert.equal(createdRemote.active, false);
+
+      const createDepartedRes = await fetch(npcsBaseUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          handle: suite.HandleDeparted,
+          name: suite.NameDeparted,
+          species: suite.SpeciesHuman,
+          presence: EncounterNpcPresence.Departed,
+        }),
+      });
+      assert.equal(createDepartedRes.status, suite.StatusCreated);
+
+      const remoteListRes = await fetch(`${npcsBaseUrl}${suite.QueryPresenceRemote}`, { method: suite.MethodGet, headers });
+      assert.equal(remoteListRes.status, suite.StatusOk);
+      const remoteList = await remoteListRes.json();
+      assert.equal(remoteList.total, suite.One);
+      assert.equal(remoteList.items[suite.Zero].handle, suite.HandleRemote);
+
+      const activeListRes = await fetch(`${npcsBaseUrl}${suite.QueryActiveTrue}`, { method: suite.MethodGet, headers });
+      assert.equal(activeListRes.status, suite.StatusOk);
+      const activeList = await activeListRes.json();
+      assert.equal(activeList.total, suite.One);
+      assert.equal(activeList.items[suite.Zero].handle, suite.HandleActive);
+
+      const pastListRes = await fetch(`${npcsBaseUrl}${suite.QueryActiveFalse}`, { method: suite.MethodGet, headers });
+      assert.equal(pastListRes.status, suite.StatusOk);
+      const pastList = await pastListRes.json();
+      assert.equal(pastList.total, suite.One);
+      assert.equal(pastList.items[suite.Zero].handle, suite.HandleDeparted);
+
+      const badPresenceRes = await fetch(`${npcsBaseUrl}${suite.QueryInvalidPresence}`, { method: suite.MethodGet, headers });
+      assert.equal(badPresenceRes.status, suite.StatusBadRequest);
+
+      const conflictRes = await fetch(`${npcsBaseUrl}${suite.QueryConflicting}`, { method: suite.MethodGet, headers });
+      assert.equal(conflictRes.status, suite.StatusBadRequest);
+
+      const previewRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${campaign.id}${suite.PreviewSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ text: suite.PreviewText }),
+        },
+      );
+      assert.equal(previewRes.status, suite.StatusOk);
+      const previewJson = await previewRes.json();
+      assert.equal(previewJson.beats[suite.Zero].kind, PlayerBeatKind.Character);
+      assert.equal(previewJson.beats[suite.Zero].speakerName, suite.NameRemote);
+
+      const genRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${campaign.id}${suite.GeneratorNpcsSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ customPrompt: suite.GeneratorPrompt }),
+        },
+      );
+      assert.equal(genRes.status, suite.StatusOk);
+      const genPromptText = calls[suite.Zero].payload.messages
+        .map((message) => message.content)
+        .join(suite.LineSeparator);
+      assert.equal(genPromptText.includes(suite.HandleRemote), true);
+      assert.equal(genPromptText.includes(suite.HandleDeparted), false);
+
+      const patchToActiveRes = await fetch(`${npcsBaseUrl}/${createdRemote.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ presence: EncounterNpcPresence.Active }),
+      });
+      assert.equal(patchToActiveRes.status, suite.StatusOk);
+      const patchedActive = await patchToActiveRes.json();
+      assert.equal(patchedActive.presence, EncounterNpcPresence.Active);
+      assert.equal(patchedActive.active, true);
+
+      const patchConflictRes = await fetch(`${npcsBaseUrl}/${createdRemote.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ presence: EncounterNpcPresence.Remote, active: true }),
+      });
+      assert.equal(patchConflictRes.status, suite.StatusBadRequest);
     } finally {
       await server.stop();
       store.close();

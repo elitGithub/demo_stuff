@@ -27,6 +27,7 @@ import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
@@ -6057,7 +6058,7 @@ describe('Wave 4 Task 3: Solo Narrator prose controls, proseSample, RequestBudge
 describe('Solo Director physical-presence rules and configurable history window', () => {
   const SOLO_HYGIENE_SUITE = Object.freeze({
     NpcAddPhysicalFragment: '<npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely',
-    NpcReturnPhysicalFragment: '<npc_return handle="..."/> is ONLY for bringing a listed handle from <departed_encounters> physically back into the current location—never for phone calls, texts, group chats, or off-screen mentions.',
+    NpcReturnPhysicalFragment: '<npc_return handle="..."/> is ONLY for bringing a listed handle from <departed_encounters> or <remote_encounters> physically back into the current location—never for phone calls, texts, group chats, or off-screen mentions.',
     NoGuessDepartedFragment: 'NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat',
     RuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
     PlaceNativeRuleFragment: 'When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place',
@@ -6528,6 +6529,333 @@ describe(SOLO_CONTINUE_SUITE.SuiteTitle, () => {
       assert.equal(deletedFirst.deletedUserTurnId, null);
       assert.equal(deletedFirst.deletedAssistantTurnId, firstTurn.assistantTurn.id);
       assert.equal(soloWorld.store.listTurns(soloWorld.campaign.id).total, suite.Zero);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+});
+
+describe('Task 2: Unified Encounter NPC remote presence (Roster state machine, Solo Director/Narrator/TurnEngine)', () => {
+  const SOLO_REMOTE_SUITE = Object.freeze({
+    HandleCaller: 'dispatcher-sera',
+    NameCaller: 'Sera',
+    SpeciesHuman: 'Human',
+    AppearanceCaller: 'Headset over clipped dark hair.',
+    RoleDispatcher: 'Relay dispatcher',
+    StatusOnLine: 'Crackling over radio',
+    MannerCaller: 'Clips every sentence to two beats',
+    WantsCaller: 'Confirm the convoy checkpoint code',
+    LimitCaller: 'Never broadcasts route maps in clear',
+    HandleInRoom: 'guard-tovin',
+    NameInRoom: 'Tovin',
+    AppearanceInRoom: 'Battered steel cuirass.',
+    RoleGuard: 'Gate guard',
+    DemeanorAlert: 'Alert',
+    StatusAtDoor: 'Leaning by the gate',
+    MannerGuard: 'Checks latches twice',
+    WantsGuard: 'Keep strangers outside',
+    LimitGuard: 'Never leaves the post unguarded',
+    HandleDeparted: 'courier-orin',
+    NameDeparted: 'Orin',
+    AppearanceDeparted: 'Waxed oilskin satchel.',
+    RoleCourier: 'Courier',
+    DemeanorCautious: 'Cautious',
+    StatusCalling: 'Calling from the dock',
+    MannerCourier: 'Speaks in hushed bursts',
+    WantsCourier: 'Deliver the cipher tonight',
+    LimitCourier: 'Never names his employer',
+    AlteredWants: 'Abandon the cipher completely',
+    StatusUpdated: 'Holding on channel three',
+    StatusReturned: 'Stepped through the doorway',
+    TimeMorning: 'Morning',
+    SituationRemote: 'Sera checks in over the desk radio.',
+    NarratorDirectiveRemote: 'Sera presses for the checkpoint code over static.',
+    NarrationRemote: 'Static snapped on the desk radio before Sera spoke through the speaker.',
+    NarratorDirectiveFollowup: 'Sera answers Frost over the handset.',
+    NarrationFollowup: 'Sera tapped the handset twice from the relay room.',
+    PlayerCallText: 'I switch on the desk radio.',
+    PlayerReplyRemoteText: '@Sera: Holding at North Gate.',
+    PlayerUnrelatedText: 'I look out the rain-streaked window.',
+    GlossaryTerm: 'Checkpoint Code',
+    GlossaryDef: 'Three tapped clicks followed by a river name.',
+    NowIso: '2026-12-12T10:00:00.000Z',
+    LaterIso: '2026-12-12T10:05:00.000Z',
+    SceneOne: 1,
+    SceneTwo: 2,
+    TurnOne: 1,
+    TurnTwo: 2,
+    TurnThree: 3,
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    RemoteOpenTag: '<remote_encounters>',
+    ActiveOpenTag: '<active_encounters>',
+    DepartedOpenTag: '<departed_encounters>',
+    RemoteStagePrefix: 'Encounter NPCs on remote contact: ',
+    ArrivedStagePrefix: 'Encounter NPCs arriving: ',
+    InvalidNpcAddTag: '<npc_add handle="bad-flag" name="Vex" presence="departed" species="Human">Tall coat.</npc_add>',
+    ValidNpcAddRemoteTag: '<npc_add handle="dispatcher-sera" name="Sera" presence="remote" species="Human" gender="Female" age="30s" role="Relay dispatcher" demeanor="Brisk" status="Crackling over radio" manner="Clips every sentence to two beats" wants="Confirm the convoy checkpoint code" limit="Never broadcasts route maps in clear">Headset over clipped dark hair.</npc_add>',
+    SelfClosingNpcRemoteTag: '<npc_remote handle="courier-orin" status="Calling from the dock"/>',
+    PairedNpcRemoteTag: '<npc_remote name="Tovin" demeanor="Alert">Stepped out with a handset</npc_remote>',
+    EmptyNpcRemoteTag: '<npc_remote/>',
+    PairedStatusTovin: 'Stepped out with a handset',
+    BadFlagHandle: 'bad-flag',
+    IdInRoom: 'npc-in-room',
+    IdDeparted: 'npc-departed',
+    EmptyText: '',
+  });
+
+  it('parses npc_add presence="remote", defaults invalid presence to active, and parses self-closing and paired npc_remote tags', async () => {
+    const suite = SOLO_REMOTE_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      const directorReply = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${suite.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${suite.SituationRemote}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${suite.NarratorDirectiveRemote}</narrator>`,
+        suite.ValidNpcAddRemoteTag,
+        suite.InvalidNpcAddTag,
+        suite.SelfClosingNpcRemoteTag,
+        suite.PairedNpcRemoteTag,
+        suite.EmptyNpcRemoteTag,
+      ].join(Fixture.LineSeparator);
+      const { client } = createScriptedOpenRouterClient([{ text: directorReply }], soloWorld.store);
+      const result = await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: soloWorld.campaign,
+        player: soloWorld.player,
+        client,
+      }));
+      assert.equal(result.plan.npcAdds.length, suite.Two);
+      assert.equal(result.plan.npcAdds[suite.Zero].handle, suite.HandleCaller);
+      assert.equal(result.plan.npcAdds[suite.Zero].presence, EncounterNpcPresence.Remote);
+      assert.equal(result.plan.npcAdds[suite.One].handle, suite.BadFlagHandle);
+      assert.equal(result.plan.npcAdds[suite.One].presence, EncounterNpcPresence.Active);
+
+      assert.equal(result.plan.npcRemotes.length, suite.Two);
+      assert.equal(result.plan.npcRemotes[suite.Zero].handle, suite.HandleDeparted);
+      assert.equal(result.plan.npcRemotes[suite.Zero].status, suite.StatusCalling);
+      assert.equal(result.plan.npcRemotes[suite.One].name, suite.NameInRoom);
+      assert.equal(result.plan.npcRemotes[suite.One].status, suite.PairedStatusTovin);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
+  it('runs EncounterNpcRoster.applyPlan across remote creation, transitions, sceneChanged stay preservation, Part H gate, and same-turn remote+leave cancellation', () => {
+    const suite = SOLO_REMOTE_SUITE;
+    const preInRoom = {
+      id: suite.IdInRoom,
+      handle: suite.HandleInRoom,
+      name: suite.NameInRoom,
+      species: suite.SpeciesHuman,
+      gender: suite.EmptyText,
+      age: suite.EmptyText,
+      appearance: suite.AppearanceInRoom,
+      role: suite.RoleGuard,
+      demeanor: suite.DemeanorAlert,
+      status: suite.StatusAtDoor,
+      manner: suite.MannerGuard,
+      wants: suite.WantsGuard,
+      limit: suite.LimitGuard,
+      presence: EncounterNpcPresence.Active,
+      active: true,
+      introducedScene: suite.SceneOne,
+      introducedTurnSeq: suite.TurnOne,
+      leftTurnSeq: null,
+      createdAt: suite.NowIso,
+      updatedAt: suite.NowIso,
+    };
+    const preDeparted = {
+      id: suite.IdDeparted,
+      handle: suite.HandleDeparted,
+      name: suite.NameDeparted,
+      species: suite.SpeciesHuman,
+      gender: suite.EmptyText,
+      age: suite.EmptyText,
+      appearance: suite.AppearanceDeparted,
+      role: suite.RoleCourier,
+      demeanor: suite.DemeanorCautious,
+      status: suite.EmptyText,
+      manner: suite.MannerCourier,
+      wants: suite.WantsCourier,
+      limit: suite.LimitCourier,
+      presence: EncounterNpcPresence.Departed,
+      active: false,
+      introducedScene: suite.SceneOne,
+      introducedTurnSeq: suite.TurnOne,
+      leftTurnSeq: suite.TurnOne,
+      createdAt: suite.NowIso,
+      updatedAt: suite.NowIso,
+    };
+
+    const stepOne = EncounterNpcRoster.applyPlan({
+      preNpcs: [preInRoom, preDeparted],
+      plan: {
+        sceneChanged: false,
+        npcRemotes: [
+          {
+            handle: suite.HandleDeparted,
+            status: suite.StatusCalling,
+            wants: suite.AlteredWants,
+          },
+          { handle: suite.HandleInRoom, status: suite.StatusUpdated },
+        ],
+        npcAdds: [
+          {
+            handle: suite.HandleCaller,
+            name: suite.NameCaller,
+            presence: EncounterNpcPresence.Remote,
+            species: suite.SpeciesHuman,
+            appearance: suite.AppearanceCaller,
+            role: suite.RoleDispatcher,
+            status: suite.StatusOnLine,
+            manner: suite.MannerCaller,
+            wants: suite.WantsCaller,
+            limit: suite.LimitCaller,
+          },
+        ],
+      },
+      sceneNumber: suite.SceneOne,
+      turnSeq: suite.TurnTwo,
+      playerText: suite.PlayerUnrelatedText,
+      nowIso: suite.LaterIso,
+    });
+
+    assert.equal(stepOne.arrivedNpcs.length, suite.Zero);
+    assert.equal(stepOne.remoteConnectedNpcs.length, suite.Three);
+    assert.equal(stepOne.rejectedChanges.length, suite.One);
+    assert.equal(stepOne.rejectedChanges[suite.Zero].handle, suite.HandleDeparted);
+    const byHandleOne = new Map(stepOne.nextNpcs.map((npc) => [npc.handle, npc]));
+    assert.equal(byHandleOne.get(suite.HandleDeparted).presence, EncounterNpcPresence.Remote);
+    assert.equal(byHandleOne.get(suite.HandleDeparted).active, false);
+    assert.equal(byHandleOne.get(suite.HandleDeparted).leftTurnSeq, null);
+    assert.equal(byHandleOne.get(suite.HandleDeparted).wants, suite.WantsCourier);
+    assert.equal(byHandleOne.get(suite.HandleInRoom).presence, EncounterNpcPresence.Remote);
+    assert.equal(byHandleOne.get(suite.HandleCaller).presence, EncounterNpcPresence.Remote);
+    assert.equal(byHandleOne.get(suite.HandleCaller).active, false);
+
+    const stepTwo = EncounterNpcRoster.applyPlan({
+      preNpcs: stepOne.nextNpcs,
+      plan: {
+        sceneChanged: true,
+        npcStayHandles: [suite.HandleCaller],
+        npcReturns: [{ handle: suite.HandleInRoom, status: suite.StatusReturned }],
+      },
+      sceneNumber: suite.SceneTwo,
+      turnSeq: suite.TurnThree,
+      nowIso: suite.LaterIso,
+    });
+    const byHandleTwo = new Map(stepTwo.nextNpcs.map((npc) => [npc.handle, npc]));
+    assert.equal(byHandleTwo.get(suite.HandleCaller).presence, EncounterNpcPresence.Remote);
+    assert.equal(byHandleTwo.get(suite.HandleCaller).active, false);
+    assert.equal(byHandleTwo.get(suite.HandleDeparted).presence, EncounterNpcPresence.Departed);
+    assert.equal(byHandleTwo.get(suite.HandleDeparted).leftTurnSeq, suite.TurnThree);
+    assert.equal(byHandleTwo.get(suite.HandleInRoom).presence, EncounterNpcPresence.Active);
+    assert.equal(byHandleTwo.get(suite.HandleInRoom).active, true);
+    assert.equal(stepTwo.arrivedNpcs.length, suite.One);
+    assert.equal(stepTwo.arrivedNpcs[suite.Zero].handle, suite.HandleInRoom);
+
+    const sameTurnCancel = EncounterNpcRoster.applyPlan({
+      preNpcs: stepTwo.nextNpcs,
+      plan: {
+        sceneChanged: false,
+        npcRemotes: [{ handle: suite.HandleDeparted, status: suite.StatusCalling }],
+        npcLeaves: [{ handle: suite.HandleDeparted }],
+        npcAdds: [{ handle: suite.HandleCaller, name: suite.NameCaller, status: suite.StatusReturned }],
+      },
+      sceneNumber: suite.SceneTwo,
+      turnSeq: suite.TurnThree,
+      nowIso: suite.LaterIso,
+    });
+    assert.equal(sameTurnCancel.remoteConnectedNpcs.length, suite.Zero);
+    assert.equal(sameTurnCancel.leftNpcs.length, suite.One);
+    assert.equal(sameTurnCancel.leftNpcs[suite.Zero].handle, suite.HandleDeparted);
+    const byHandleThree = new Map(sameTurnCancel.nextNpcs.map((npc) => [npc.handle, npc]));
+    assert.equal(byHandleThree.get(suite.HandleCaller).presence, EncounterNpcPresence.Active);
+    assert.equal(byHandleThree.get(suite.HandleCaller).appearance, suite.AppearanceCaller);
+    assert.equal(sameTurnCancel.arrivedNpcs.length, suite.One);
+    assert.equal(sameTurnCancel.arrivedNpcs[suite.Zero].handle, suite.HandleCaller);
+  });
+
+  it('wires remote_encounters across Solo Director, Narrator, glossary haystack, stage notes, and @RemoteNpc resolution', async () => {
+    const suite = SOLO_REMOTE_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      soloWorld.store.createGlossaryEntry(soloWorld.campaign.id, {
+        term: suite.GlossaryTerm,
+        definition: suite.GlossaryDef,
+        alwaysActive: false,
+      });
+
+      const turnOneDirector = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${suite.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${suite.SituationRemote}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${suite.NarratorDirectiveRemote}</narrator>`,
+        suite.ValidNpcAddRemoteTag,
+      ].join(Fixture.LineSeparator);
+      const turnTwoDirector = [
+        `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${suite.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${suite.SituationRemote}</situation>`,
+        Fixture.InputPlayerTag,
+        Fixture.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${suite.NarratorDirectiveFollowup}</narrator>`,
+      ].join(Fixture.LineSeparator);
+
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: turnOneDirector },
+        buildNarrationStream(suite.NarrationRemote),
+        { text: turnTwoDirector },
+        buildNarrationStream(suite.NarrationFollowup),
+      ], soloWorld.store);
+
+      const engine = new TurnEngine({
+        store: soloWorld.store,
+        client,
+        scribeService: new ScribeService({ store: soloWorld.store, client }),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const firstResult = await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: suite.PlayerCallText,
+      });
+      assert.equal(firstResult.encounterNpcs.length, suite.One);
+      assert.equal(firstResult.encounterNpcs[suite.Zero].presence, EncounterNpcPresence.Remote);
+      assert.equal(firstResult.encounterNpcs[suite.Zero].active, false);
+
+      const turnOneNarratorSystem = calls[suite.One].payload.messages[suite.Zero].content;
+      const turnOneNarratorUser = calls[suite.One].payload.messages[calls[suite.One].payload.messages.length - suite.One].content;
+      const narratorRemoteBlocks = TagReader.read(turnOneNarratorSystem, Narrator.Settings.Tag.RemoteEncounters);
+      const narratorActiveBlocks = TagReader.read(turnOneNarratorSystem, Narrator.Settings.Tag.ActiveEncounters);
+      assert.equal(narratorRemoteBlocks.length, suite.One);
+      assert.equal(narratorActiveBlocks.length, suite.Zero);
+      assert.equal(narratorRemoteBlocks[suite.Zero].body.includes(suite.WantsCaller), true);
+      assert.equal(narratorRemoteBlocks[suite.Zero].body.includes(suite.LimitCaller), true);
+      assert.equal(turnOneNarratorSystem.includes(Narrator.Settings.RemoteEncountersRule), true);
+      assert.equal(turnOneNarratorSystem.includes(suite.GlossaryDef), true);
+      assert.equal(turnOneNarratorUser.includes(suite.RemoteStagePrefix), true);
+      assert.equal(turnOneNarratorUser.includes(suite.ArrivedStagePrefix), false);
+
+      const secondResult = await engine.runTurn({
+        campaignId: soloWorld.campaign.id,
+        text: suite.PlayerReplyRemoteText,
+      });
+      assert.equal(secondResult.userTurn.beats[suite.Zero].speakerName, suite.NameCaller);
+      assert.equal(secondResult.userTurn.beats[suite.Zero].speakerType, SpeakerType.Character);
+
+      const turnTwoDirectorUser = calls[suite.Two].payload.messages[suite.One].content;
+      assert.equal(turnTwoDirectorUser.includes(suite.RemoteOpenTag), true);
+      assert.equal(turnTwoDirectorUser.includes(suite.ActiveOpenTag), false);
+      assert.equal(turnTwoDirectorUser.includes(suite.DepartedOpenTag), false);
+      assert.equal(turnTwoDirectorUser.includes(suite.GlossaryDef), true);
     } finally {
       soloWorld.store.close();
     }

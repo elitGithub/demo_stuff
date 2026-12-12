@@ -8,7 +8,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 11;
+  static Latest = 12;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -96,6 +96,12 @@ export class SchemaUpgrades {
     BrainRoundCharactersTable: 'brain_round_characters',
     RepairSpendIdColumn: 'repair_spend_id',
     AddRepairSpendIdSql: 'ALTER TABLE brain_round_characters ADD COLUMN repair_spend_id TEXT REFERENCES spend_log(id) ON DELETE SET NULL',
+    PresenceColumn: 'presence',
+    AddPresenceSql: "ALTER TABLE encounter_npcs ADD COLUMN presence TEXT NOT NULL DEFAULT 'active' CHECK (presence IN ('active', 'remote', 'departed'))",
+    BackfillPresenceSql: "UPDATE encounter_npcs SET presence = CASE WHEN active = 1 THEN 'active' ELSE 'departed' END",
+    CreateEncounterNpcPresenceIndexSql: 'CREATE INDEX IF NOT EXISTS idx_encounter_npcs_campaign_presence ON encounter_npcs (campaign_id, presence, introduced_turn_seq, id)',
+    SelectTableExistsSql: "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?",
+    CharactersTable: 'characters',
     EmptyText: '',
   });
 
@@ -488,6 +494,23 @@ export class SchemaUpgrades {
         }
       },
     }),
+    Object.freeze({
+      version: 12,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasColumn(db, settings.EncounterNpcsTable, settings.PresenceColumn)) {
+          db.exec(settings.AddPresenceSql);
+          db.exec(settings.BackfillPresenceSql);
+        }
+        db.exec(settings.CreateEncounterNpcPresenceIndexSql);
+      },
+    }),
   ]);
 
   /**
@@ -604,6 +627,16 @@ export class SchemaUpgrades {
       }
     }
     return { changed, models: nextModels };
+  }
+
+  /**
+   * @param {import('node:sqlite').DatabaseSync} db
+   * @param {string} tableName
+   * @returns {boolean}
+   * @throws {Error}
+   */
+  static hasTable(db, tableName) {
+    return db.prepare(SchemaUpgrades.Settings.SelectTableExistsSql).get(tableName) !== undefined;
   }
 
   /**

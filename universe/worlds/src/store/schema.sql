@@ -275,6 +275,7 @@ CREATE TABLE IF NOT EXISTS encounter_npcs (
   wants TEXT NOT NULL DEFAULT '',
   npc_limit TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  presence TEXT NOT NULL DEFAULT 'active' CHECK (presence IN ('active', 'remote', 'departed')),
   introduced_scene INTEGER NOT NULL DEFAULT 1 CHECK (introduced_scene >= 1),
   introduced_turn_seq INTEGER NOT NULL DEFAULT 0 CHECK (introduced_turn_seq >= 0),
   left_turn_seq INTEGER CHECK (left_turn_seq IS NULL OR left_turn_seq >= 0),
@@ -285,6 +286,9 @@ CREATE TABLE IF NOT EXISTS encounter_npcs (
 
 CREATE INDEX IF NOT EXISTS idx_encounter_npcs_campaign_active
   ON encounter_npcs (campaign_id, active DESC, introduced_turn_seq ASC, id ASC);
+
+CREATE INDEX IF NOT EXISTS idx_encounter_npcs_campaign_presence
+  ON encounter_npcs (campaign_id, presence, introduced_turn_seq, id);
 
 CREATE TABLE IF NOT EXISTS campaign_hooks (
   id TEXT PRIMARY KEY,

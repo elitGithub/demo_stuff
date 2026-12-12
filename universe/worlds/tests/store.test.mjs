@@ -14,6 +14,7 @@ import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { CoverageReason } from '../src/store/enums/CoverageReason.mjs';
+import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
@@ -1937,8 +1938,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 11,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+      LatestVersion: 12,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -9191,7 +9192,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 11,
+  ExpectedLatest: 12,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9314,7 +9315,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 11,
+  ExpectedLatest: 12,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9767,7 +9768,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 11,
+  ExpectedLatest: 12,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -11025,6 +11026,335 @@ describe(REGEN_USER_TURN_STORE_SUITE.SuiteName, () => {
       assert.equal(store.getBrainReadSeq(ada.id), suite.Two);
       assert.equal(store.getBrainReadSeq(viola.id), suite.Two);
       assert.equal(store.getBrainReadSeq(otherChar.id), suite.Five);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
+  SuiteName: 'Task 2: EncounterNpcPresence enum, schema v12 migration, legacy rollback, and presence pagination',
+  TestEnumName: 'validates EncounterNpcPresence enum values, labels, ranks, and fromName lookups',
+  TestUpgradeName: 'upgrades v11 database to v12 backfilling presence without bumping local_change_seq and restores pre-v12 encounter_npcs_before_json snapshots',
+  TestCrudPaginationName: 'supports presence CRUD, rejects conflicting active/presence pairs, and paginates deterministically across active, remote, and departed',
+  TempPrefix: 'worlds-store-v12-presence-',
+  DbName: 'v11-presence.sqlite',
+  DropPresenceIndexSql: 'DROP INDEX IF EXISTS idx_encounter_npcs_campaign_presence',
+  DropPresenceColumnSql: 'ALTER TABLE encounter_npcs DROP COLUMN presence',
+  SetVersionElevenSql: 'PRAGMA user_version = 11',
+  UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
+  ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
+  MemoryDb: ':memory:',
+  ExpectedLatest: 12,
+  LabelActive: 'In scene',
+  LabelRemote: 'Remote',
+  LabelDeparted: 'Departed',
+  RankActive: 2,
+  RankRemote: 1,
+  RankDeparted: 0,
+  InvalidPresenceValues: Object.freeze(['away', 'present', null, 42]),
+  CampaignTitle: 'Signal Tower',
+  LocationTower: 'Signal Tower',
+  TimeEvening: 'Evening',
+  HandleActiveOne: 'active-one',
+  NameActiveOne: 'Maren',
+  HandleActiveTwo: 'active-two',
+  NameActiveTwo: 'Tovin',
+  HandleRemoteOne: 'remote-one',
+  NameRemoteOne: 'Sera',
+  HandleRemoteTwo: 'remote-two',
+  NameRemoteTwo: 'Kael',
+  HandleDepartedOne: 'departed-one',
+  NameDepartedOne: 'Orin',
+  HandleDepartedTwo: 'departed-two',
+  NameDepartedTwo: 'Bram',
+  SpeciesHuman: 'Human',
+  UserTurnText: 'Check the dispatch log.',
+  ReplyTurnText: 'Static hums across the relay.',
+  PlayerName: 'Frost',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Six: 6,
+});
+
+describe(ENCOUNTER_NPC_PRESENCE_STORE_SUITE.SuiteName, () => {
+  it(ENCOUNTER_NPC_PRESENCE_STORE_SUITE.TestEnumName, () => {
+    const suite = ENCOUNTER_NPC_PRESENCE_STORE_SUITE;
+    assert.equal(Object.isFrozen(EncounterNpcPresence), true);
+    assert.equal(Object.isFrozen(EncounterNpcPresence.AllValues), true);
+    assert.equal(Object.isFrozen(EncounterNpcPresence.OrderRank), true);
+    assert.equal(EncounterNpcPresence.label(EncounterNpcPresence.Active), suite.LabelActive);
+    assert.equal(EncounterNpcPresence.label(EncounterNpcPresence.Remote), suite.LabelRemote);
+    assert.equal(EncounterNpcPresence.label(EncounterNpcPresence.Departed), suite.LabelDeparted);
+    assert.equal(EncounterNpcPresence.OrderRank[EncounterNpcPresence.Active], suite.RankActive);
+    assert.equal(EncounterNpcPresence.OrderRank[EncounterNpcPresence.Remote], suite.RankRemote);
+    assert.equal(EncounterNpcPresence.OrderRank[EncounterNpcPresence.Departed], suite.RankDeparted);
+    assert.equal(EncounterNpcPresence.fromName(suite.LabelActive), EncounterNpcPresence.Active);
+    assert.equal(EncounterNpcPresence.fromName(suite.LabelRemote), EncounterNpcPresence.Remote);
+    assert.equal(EncounterNpcPresence.fromName(suite.LabelDeparted), EncounterNpcPresence.Departed);
+    for (const validValue of EncounterNpcPresence.AllValues) {
+      assert.equal(EncounterNpcPresence.isValid(validValue), true);
+    }
+    for (const badValue of suite.InvalidPresenceValues) {
+      assert.equal(EncounterNpcPresence.isValid(badValue), false);
+      assert.throws(() => EncounterNpcPresence.label(badValue), RangeError);
+    }
+  });
+
+  it(ENCOUNTER_NPC_PRESENCE_STORE_SUITE.TestUpgradeName, () => {
+    const suite = ENCOUNTER_NPC_PRESENCE_STORE_SUITE;
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    const seedStore = new SqliteStore(dbPath);
+    let campaignId;
+    let activeNpcId;
+    let departedNpcId;
+    let userTurnId;
+    let seqBefore;
+    let legacyBeforeSnapshot;
+    try {
+      const campaign = seedStore.createCampaign({ title: suite.CampaignTitle });
+      campaignId = campaign.id;
+      const activeNpc = seedStore.createEncounterNpc(campaignId, {
+        handle: suite.HandleActiveOne,
+        name: suite.NameActiveOne,
+        species: suite.SpeciesHuman,
+      });
+      const departedNpc = seedStore.createEncounterNpc(campaignId, {
+        handle: suite.HandleDepartedOne,
+        name: suite.NameDepartedOne,
+        species: suite.SpeciesHuman,
+        active: false,
+      });
+      activeNpcId = activeNpc.id;
+      departedNpcId = departedNpc.id;
+      legacyBeforeSnapshot = [activeNpc, departedNpc].map((npc) => {
+        const legacyCopy = { ...npc };
+        delete legacyCopy.presence;
+        return legacyCopy;
+      });
+      const nextSceneState = {
+        sceneNumber: suite.One,
+        day: suite.One,
+        timeLabel: suite.TimeEvening,
+        location: suite.LocationTower,
+        sceneType: SceneType.Private,
+        presentIds: [],
+        remoteIds: [],
+        offscreenNotes: {},
+        activeWalkOns: [],
+      };
+      const pair = seedStore.commitTurnPair({
+        campaignId,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserTurnText, sceneNumber: suite.One, witnessIds: [] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: null, speakerName: suite.PlayerName, text: suite.UserTurnText, witnessIds: [] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.ReplyTurnText, sceneNumber: suite.One, witnessIds: [] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, speakerName: SqliteStore.Settings.NarratorSpeakerName, text: suite.ReplyTurnText, witnessIds: [] }],
+        nextSceneState,
+        encounterNpcsBefore: [activeNpc, departedNpc],
+        nextEncounterNpcs: [
+          { ...activeNpc, presence: EncounterNpcPresence.Remote, active: false },
+          departedNpc,
+        ],
+      });
+      userTurnId = pair.userTurn.id;
+      seedStore.updateEncounterNpc(campaignId, activeNpcId, { active: true });
+      seqBefore = seedStore.getLocalChangeSeq();
+    } finally {
+      seedStore.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.prepare(suite.UpdateLegacySnapshotSql).run(JSON.stringify(legacyBeforeSnapshot), userTurnId);
+      rawDb.exec(suite.DropPresenceIndexSql);
+      rawDb.exec(suite.DropPresenceColumnSql);
+      rawDb.exec(suite.SetVersionElevenSql);
+    } finally {
+      rawDb.close();
+    }
+
+    const upgraded = new SqliteStore(dbPath);
+    try {
+      assert.equal(readUserVersion(dbPath), suite.ExpectedLatest);
+      assert.equal(upgraded.getLocalChangeSeq(), seqBefore);
+      const backfilledActive = upgraded.getEncounterNpc(campaignId, activeNpcId);
+      const backfilledDeparted = upgraded.getEncounterNpc(campaignId, departedNpcId);
+      assert.equal(backfilledActive.presence, EncounterNpcPresence.Active);
+      assert.equal(backfilledActive.active, true);
+      assert.equal(backfilledDeparted.presence, EncounterNpcPresence.Departed);
+      assert.equal(backfilledDeparted.active, false);
+
+      upgraded.updateEncounterNpc(campaignId, activeNpcId, { presence: EncounterNpcPresence.Remote });
+      const deleted = upgraded.deleteLastTurnPair(campaignId);
+      assert.equal(deleted.restoredEncounterNpcs.length, suite.Two);
+      const restoredById = new Map(deleted.restoredEncounterNpcs.map((npc) => [npc.id, npc]));
+      assert.equal(restoredById.get(activeNpcId).presence, EncounterNpcPresence.Active);
+      assert.equal(restoredById.get(activeNpcId).active, true);
+      assert.equal(restoredById.get(departedNpcId).presence, EncounterNpcPresence.Departed);
+      assert.equal(restoredById.get(departedNpcId).active, false);
+    } finally {
+      upgraded.close();
+    }
+
+    const verifyDb = new DatabaseSync(dbPath);
+    try {
+      const indexRow = verifyDb.prepare(suite.ReadIndexSql).get();
+      assert.ok(indexRow !== undefined);
+    } finally {
+      verifyDb.close();
+    }
+  });
+
+  it(ENCOUNTER_NPC_PRESENCE_STORE_SUITE.TestCrudPaginationName, () => {
+    const suite = ENCOUNTER_NPC_PRESENCE_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitle });
+      const activeOne = store.createEncounterNpc(campaign.id, {
+        handle: suite.HandleActiveOne,
+        name: suite.NameActiveOne,
+        presence: EncounterNpcPresence.Active,
+      });
+      const activeTwo = store.createEncounterNpc(campaign.id, {
+        handle: suite.HandleActiveTwo,
+        name: suite.NameActiveTwo,
+      });
+      const remoteOne = store.createEncounterNpc(campaign.id, {
+        handle: suite.HandleRemoteOne,
+        name: suite.NameRemoteOne,
+        presence: EncounterNpcPresence.Remote,
+      });
+      const remoteTwo = store.createEncounterNpc(campaign.id, {
+        handle: suite.HandleRemoteTwo,
+        name: suite.NameRemoteTwo,
+        presence: EncounterNpcPresence.Remote,
+        active: false,
+      });
+      const departedOne = store.createEncounterNpc(campaign.id, {
+        handle: suite.HandleDepartedOne,
+        name: suite.NameDepartedOne,
+        presence: EncounterNpcPresence.Departed,
+      });
+      const departedTwo = store.createEncounterNpc(campaign.id, {
+        handle: suite.HandleDepartedTwo,
+        name: suite.NameDepartedTwo,
+        active: false,
+      });
+
+      assert.equal(activeOne.active, true);
+      assert.equal(activeOne.leftTurnSeq, null);
+      assert.equal(remoteOne.presence, EncounterNpcPresence.Remote);
+      assert.equal(remoteOne.active, false);
+      assert.equal(remoteOne.leftTurnSeq, null);
+      assert.equal(remoteTwo.presence, EncounterNpcPresence.Remote);
+      assert.equal(departedOne.presence, EncounterNpcPresence.Departed);
+      assert.equal(departedOne.active, false);
+      assert.equal(departedOne.leftTurnSeq, suite.Zero);
+      assert.equal(departedTwo.presence, EncounterNpcPresence.Departed);
+      assert.equal(departedTwo.leftTurnSeq, suite.Zero);
+
+      assert.throws(
+        () => store.createEncounterNpc(campaign.id, {
+          name: suite.NameRemoteOne,
+          presence: EncounterNpcPresence.Remote,
+          active: true,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.createEncounterNpc(campaign.id, {
+          name: suite.NameActiveOne,
+          presence: EncounterNpcPresence.Active,
+          active: false,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateEncounterNpc(campaign.id, activeTwo.id, {
+          presence: EncounterNpcPresence.Departed,
+          active: true,
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.listEncounterNpcs(campaign.id, {
+          active: true,
+          presence: EncounterNpcPresence.Active,
+        }),
+        RangeError,
+      );
+
+      const allOrdered = store.listAllEncounterNpcs(campaign.id);
+      assert.equal(allOrdered.length, suite.Six);
+      assert.deepEqual(
+        allOrdered.map((npc) => npc.presence),
+        [
+          EncounterNpcPresence.Active,
+          EncounterNpcPresence.Active,
+          EncounterNpcPresence.Remote,
+          EncounterNpcPresence.Remote,
+          EncounterNpcPresence.Departed,
+          EncounterNpcPresence.Departed,
+        ],
+      );
+
+      const paginatedHandles = [];
+      let cursor = null;
+      for (let pageStep = suite.Zero; pageStep < suite.Three; pageStep += suite.One) {
+        const page = store.listEncounterNpcs(campaign.id, { limit: suite.Two, after: cursor });
+        assert.equal(page.total, suite.Six);
+        assert.equal(page.items.length, suite.Two);
+        paginatedHandles.push(...page.items.map((npc) => npc.handle));
+        cursor = page.nextCursor;
+      }
+      assert.equal(cursor, null);
+      assert.deepEqual(paginatedHandles, allOrdered.map((npc) => npc.handle));
+
+      const remotePageOne = store.listEncounterNpcs(campaign.id, {
+        presence: EncounterNpcPresence.Remote,
+        limit: suite.One,
+      });
+      assert.equal(remotePageOne.total, suite.Two);
+      assert.equal(remotePageOne.items.length, suite.One);
+      assert.ok(remotePageOne.nextCursor !== null);
+      const remotePageTwo = store.listEncounterNpcs(campaign.id, {
+        presence: EncounterNpcPresence.Remote,
+        limit: suite.One,
+        after: remotePageOne.nextCursor,
+      });
+      assert.equal(remotePageTwo.items.length, suite.One);
+      assert.equal(remotePageTwo.nextCursor, null);
+      assert.throws(
+        () => store.listEncounterNpcs(campaign.id, {
+          presence: EncounterNpcPresence.Active,
+          after: remotePageOne.nextCursor,
+        }),
+        RangeError,
+      );
+
+      const legacyActive = store.listEncounterNpcs(campaign.id, { active: true });
+      const legacyPast = store.listEncounterNpcs(campaign.id, { active: false });
+      assert.equal(legacyActive.total, suite.Two);
+      assert.equal(legacyPast.total, suite.Two);
+      assert.equal(legacyPast.items.every((npc) => npc.presence === EncounterNpcPresence.Departed), true);
+
+      const movedRemote = store.updateEncounterNpc(campaign.id, departedOne.id, {
+        presence: EncounterNpcPresence.Remote,
+      });
+      assert.equal(movedRemote.presence, EncounterNpcPresence.Remote);
+      assert.equal(movedRemote.active, false);
+      assert.equal(movedRemote.leftTurnSeq, null);
+
+      const movedDeparted = store.updateEncounterNpc(campaign.id, remoteOne.id, {
+        presence: EncounterNpcPresence.Departed,
+      });
+      assert.equal(movedDeparted.presence, EncounterNpcPresence.Departed);
+      assert.equal(movedDeparted.active, false);
+      assert.equal(movedDeparted.leftTurnSeq, suite.Zero);
     } finally {
       store.close();
     }

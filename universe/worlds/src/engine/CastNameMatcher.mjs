@@ -1,3 +1,5 @@
+import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
+
 export class CastNameMatcher {
   static Settings = Object.freeze({
     Zero: 0,
@@ -135,7 +137,7 @@ export class CastNameMatcher {
 
   /**
    * @param {ReadonlyArray<{name?: unknown, aliases?: unknown, archived?: boolean, isPlayer?: boolean}>} characters
-   * @param {ReadonlyArray<{name?: unknown, handle?: unknown, active?: boolean}>} [activeEncounterNpcs]
+   * @param {ReadonlyArray<{name?: unknown, handle?: unknown, active?: boolean, presence?: string}>} [activeEncounterNpcs]
    * @returns {ReadonlyArray<string>}
    * @throws {TypeError}
    */
@@ -150,7 +152,13 @@ export class CastNameMatcher {
 
     const activeWalkOnNames = new Set();
     for (const npc of activeEncounterNpcs) {
-      if (npc === null || typeof npc !== 'object' || npc.active !== true) {
+      if (npc === null || typeof npc !== 'object') {
+        continue;
+      }
+      const isNonDeparted = EncounterNpcPresence.isValid(npc.presence)
+        ? npc.presence !== EncounterNpcPresence.Departed
+        : npc.active === true;
+      if (!isNonDeparted) {
         continue;
       }
       for (const rawField of [npc.name, npc.handle]) {

@@ -57,6 +57,7 @@ import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
@@ -25791,6 +25792,150 @@ describe(REGEN_USER_WITNESSES_SUITE.SuiteTitle, () => {
       assert.equal(Object.hasOwn(scribeService.loadState(campaign.id).log.read, firstTurn.userTurn.id), true);
 
       await engine.awaitBookkeeping(campaign.id);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const ENSEMBLE_REMOTE_NPC_SUITE = Object.freeze({
+  SuiteName: 'Task 2: Ensemble remote encounter NPCs (observable-only CharacterBrain, QuietRoom guard, cast-alias guard, SceneGate)',
+  TestName: 'renders remote_encounters in Ensemble Narrator and observable-only CharacterBrain, preserves EnsembleQuietRoomNote, blocks cast-alias hijack on npc_remote, and keeps SceneGate encounterArrived false',
+  PrivateRoomLocation: 'Private Study',
+  TimeEvening: 'Evening',
+  HandleRemote: 'broker-milo',
+  NameRemote: 'Milo',
+  SpeciesHuman: 'Human',
+  AppearanceRemote: 'Tint-glass spectacles and charcoal collar.',
+  RoleBroker: 'Information broker',
+  DemeanorSmooth: 'Smooth',
+  StatusLine: 'Speaking through the brass intercom',
+  MannerRemote: 'Taps his ring against the receiver',
+  WantsRemote: 'Secretly sell the ledger to a rival house',
+  LimitRemote: 'Never reveals his safe house address',
+  SituationStudy: 'The brass intercom crackles inside the locked study.',
+  NarratorDirective: 'Milo presses for a quick answer over the intercom.',
+  NarrationText: 'Static hissed from the wall speaker as Milo cleared his throat.',
+  LizeThoughts: 'Milo sounds impatient on the line.',
+  LizeReply: 'Lize folded her arms beside the desk. "Do not trust a word he says."',
+  PlayerTurnText: '@Milo: State your price.',
+  RemoteStagePrefix: 'Encounter NPCs on remote contact: ',
+  BusyRejectionKind: 'busy',
+  SceneChangedNo: 'no',
+  InputPlayerTag: '<input>player</input>',
+  RemoteEmptyTag: '<remote></remote>',
+  EncounterNoTag: '<encounter accepted="no"></encounter>',
+  DirectionGoal: 'React to Milo over the intercom.',
+  HijackStatus: 'Hijack attempt',
+  NewCallerHandle: 'new-caller',
+  NewCallerName: 'Voss',
+  NewCallerRole: 'Watchman',
+  NewCallerStatus: 'On backup channel',
+  NewCallerAppearance: 'Weathered cap.',
+  LineSeparator: '\n',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+});
+
+describe(ENSEMBLE_REMOTE_NPC_SUITE.SuiteName, () => {
+  it(ENSEMBLE_REMOTE_NPC_SUITE.TestName, async () => {
+    const suite = ENSEMBLE_REMOTE_NPC_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          location: suite.PrivateRoomLocation,
+          sceneType: SceneType.Private,
+          busyLevel: BusyLevel.Empty,
+          presentIds: [frost.id, lize.id],
+          remoteIds: [],
+        },
+      });
+      const seededRemote = store.createEncounterNpc(campaign.id, {
+        handle: suite.HandleRemote,
+        name: suite.NameRemote,
+        species: suite.SpeciesHuman,
+        appearance: suite.AppearanceRemote,
+        role: suite.RoleBroker,
+        demeanor: suite.DemeanorSmooth,
+        status: suite.StatusLine,
+        manner: suite.MannerRemote,
+        wants: suite.WantsRemote,
+        limit: suite.LimitRemote,
+        presence: EncounterNpcPresence.Remote,
+      });
+      assert.equal(seededRemote.presence, EncounterNpcPresence.Remote);
+      assert.equal(seededRemote.active, false);
+
+      const directorXml = [
+        `<scene changed="${suite.SceneChangedNo}">${suite.PrivateRoomLocation} | day ${suite.One} | ${suite.TimeEvening} | ${SceneType.Private}</scene>`,
+        `<busy>${BusyLevel.Packed}</busy>`,
+        `<situation>${suite.SituationStudy}</situation>`,
+        suite.InputPlayerTag,
+        `<present>${frost.slug}, ${lize.slug}</present>`,
+        suite.RemoteEmptyTag,
+        suite.EncounterNoTag,
+        `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
+        `<narrator>${suite.NarratorDirective}</narrator>`,
+        `<direction to="${lize.slug}" reacting="${Director.Settings.ReactingPlayer}">${suite.DirectionGoal}</direction>`,
+        `<style>${SceneStyle.Tension}</style>`,
+        `<npc_remote handle="${lize.slug}" status="${suite.HijackStatus}"/>`,
+        `<npc_add handle="${suite.NewCallerHandle}" name="${suite.NewCallerName}" presence="${EncounterNpcPresence.Remote}" species="${suite.SpeciesHuman}" role="${suite.NewCallerRole}" status="${suite.NewCallerStatus}">${suite.NewCallerAppearance}</npc_add>`,
+      ].join(suite.LineSeparator);
+
+      const { client, calls } = createScriptedClient([
+        { text: directorXml },
+        buildNarratorStreamEntry(suite.NarrationText),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.PlayerTurnText,
+      });
+
+      assert.equal(result.userTurn.beats[suite.Zero].speakerName, suite.NameRemote);
+      assert.equal(result.userTurn.beats[suite.Zero].speakerType, SpeakerType.Character);
+      assert.equal(result.assistantTurn.directorPlan.npcRemotes.length, suite.Zero);
+      assert.equal(result.sceneState.busyLevel, BusyLevel.Empty);
+      assert.equal(
+        result.assistantTurn.directorPlan.gateRejections.some((entry) => entry.kind === suite.BusyRejectionKind),
+        true,
+      );
+
+      const narratorCall = calls[calls.length - suite.Two];
+      const brainCall = calls[calls.length - suite.One];
+      const narratorSystem = narratorCall.payload.messages[suite.Zero].content;
+      const narratorUser = narratorCall.payload.messages[narratorCall.payload.messages.length - suite.One].content;
+      const brainSystem = brainCall.payload.messages[suite.Zero].content;
+
+      const narratorRemoteBlocks = TagReader.read(narratorSystem, Narrator.Settings.Tag.RemoteEncounters);
+      const narratorActiveBlocks = TagReader.read(narratorSystem, Narrator.Settings.Tag.ActiveEncounters);
+      assert.equal(narratorRemoteBlocks.length, suite.One);
+      assert.equal(narratorActiveBlocks.length, suite.Zero);
+      assert.equal(narratorRemoteBlocks[suite.Zero].body.includes(suite.WantsRemote), true);
+      assert.equal(narratorRemoteBlocks[suite.Zero].body.includes(suite.LimitRemote), true);
+      assert.equal(narratorSystem.includes(Narrator.Settings.RemoteEncountersRule), true);
+      assert.equal(narratorUser.includes(suite.RemoteStagePrefix), true);
+      assert.equal(narratorUser.includes(TurnEngine.Settings.EnsembleQuietRoomNote), true);
+
+      const brainRemoteBlocks = TagReader.read(brainSystem, CharacterBrain.Settings.Tag.RemoteEncounters);
+      const brainActiveBlocks = TagReader.read(brainSystem, CharacterBrain.Settings.Tag.ActiveEncounters);
+      assert.equal(brainRemoteBlocks.length, suite.One);
+      assert.equal(brainActiveBlocks.length, suite.Zero);
+      assert.equal(brainRemoteBlocks[suite.Zero].body.includes(suite.AppearanceRemote), true);
+      assert.equal(brainRemoteBlocks[suite.Zero].body.includes(suite.MannerRemote), true);
+      assert.equal(brainRemoteBlocks[suite.Zero].body.includes(suite.WantsRemote), false);
+      assert.equal(brainRemoteBlocks[suite.Zero].body.includes(suite.LimitRemote), false);
     } finally {
       store.close();
     }

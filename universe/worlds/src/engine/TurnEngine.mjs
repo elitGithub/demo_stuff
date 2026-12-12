@@ -13,6 +13,7 @@ import { CharacterCard } from '../store/CharacterCard.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
+import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { RuleStage } from '../store/enums/RuleStage.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
@@ -116,6 +117,7 @@ export class TurnEngine {
     PadChar: '0',
     SoloSceneSituationPrefix: 'Situation: ',
     SoloArrivedPrefix: 'Encounter NPCs arriving: ',
+    SoloRemotePrefix: 'Encounter NPCs on remote contact: ',
     SoloLeftPrefix: 'Encounter NPCs leaving: ',
     GateLogScope: 'scene.gate',
     DirectorGateReplanWarnPrefix: 'Director gate re-plan failed: ',
@@ -1213,6 +1215,20 @@ export class TurnEngine {
   }
 
   /**
+   * @param {unknown} npc
+   * @returns {boolean}
+   */
+  static #isNonDepartedNpc(npc) {
+    if (npc === null || typeof npc !== TurnEngine.Settings.ObjectType) {
+      return false;
+    }
+    if (EncounterNpcPresence.isValid(npc.presence)) {
+      return npc.presence !== EncounterNpcPresence.Departed;
+    }
+    return npc.active === true;
+  }
+
+  /**
    * @param {ReadonlyArray<object>} npcs
    * @param {boolean} includePrivatePersonality
    * @returns {Array<string>}
@@ -1220,7 +1236,7 @@ export class TurnEngine {
   #collectEncounterNpcHaystack(npcs, includePrivatePersonality) {
     const parts = [];
     for (const npc of npcs) {
-      if (npc === null || typeof npc !== 'object' || npc.active !== true) {
+      if (!TurnEngine.#isNonDepartedNpc(npc)) {
         continue;
       }
       const fields = [
@@ -1243,8 +1259,8 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (activeEncountersText: string, glossaryText: string, storyState: string, history: string | ReadonlyArray<Readonly<{role: string, content: string}>>) => ReadonlyArray<Readonly<{role: string, content: string}>>, scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, awayBeatMode?: string, activeEncounterNpcs?: ReadonlyArray<object>, includePrivatePersonality?: boolean, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string, includeGlossarySecrets?: boolean, historyMode?: string}} contextOptions
-   * @returns {{activeEncountersText: string, glossaryText: string, storyState: string, history?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>}}
+   * @param {{roleLabel: string, model: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, buildMessages: (activeEncountersText: string, remoteEncountersText: string, glossaryText: string, storyState: string, history: string | ReadonlyArray<Readonly<{role: string, content: string}>>) => ReadonlyArray<Readonly<{role: string, content: string}>>, scribeState: object, viewer: {subjectId: string | null, omniscient: boolean, characterId?: string | null}, scene: {location: string, day: number, timeLabel: string, sceneType: string, situation: string}, presentSubjectIds: readonly string[], remoteSubjectIds: readonly string[], namedText: string, playerName: string | null, turnsById: ReadonlyMap<string, object> | null, historyTurns: ReadonlyArray<object>, historyCharacterId: string | null, historyMaxTurns: number, awayBeatMode?: string, activeEncounterNpcs?: ReadonlyArray<object>, includePrivatePersonality?: boolean, glossaryEntries?: ReadonlyArray<object>, glossaryHaystack?: string, includeGlossarySecrets?: boolean, historyMode?: string}} contextOptions
+   * @returns {{activeEncountersText: string, remoteEncountersText: string, glossaryText: string, storyState: string, history?: string, historyMessages?: ReadonlyArray<Readonly<{role: string, content: string}>>}}
    * @throws {Error}
    */
   #assembleBudgetedContext({
@@ -1277,6 +1293,7 @@ export class TurnEngine {
       engineSettings.EmptyText,
       engineSettings.EmptyText,
       engineSettings.EmptyText,
+      engineSettings.EmptyText,
       emptyHistory,
     );
     const mandatoryTokens = TurnEngine.#estimateMessagesTokens(budget, mandatoryMessages);
@@ -1298,13 +1315,42 @@ export class TurnEngine {
     }
 
     const withActiveMessages = activeEncountersText.length > engineSettings.Zero
-      ? buildMessages(activeEncountersText, engineSettings.EmptyText, engineSettings.EmptyText, emptyHistory)
+      ? buildMessages(
+          activeEncountersText,
+          engineSettings.EmptyText,
+          engineSettings.EmptyText,
+          engineSettings.EmptyText,
+          emptyHistory,
+        )
       : mandatoryMessages;
+
+    let remoteEncountersText = engineSettings.EmptyText;
+    if (activeEncounterNpcs.length > engineSettings.Zero) {
+      const remoteUsedTokens =
+        TurnEngine.#estimateMessagesTokens(budget, withActiveMessages) +
+        budget.estimate(engineSettings.ParagraphSeparator);
+      remoteEncountersText = EncounterNpcRoster.formatRemoteBlock({
+        npcs: activeEncounterNpcs,
+        budget,
+        usedTokens: remoteUsedTokens,
+        includePrivatePersonality,
+      }).text;
+    }
+
+    const withEncountersMessages = remoteEncountersText.length > engineSettings.Zero
+      ? buildMessages(
+          activeEncountersText,
+          remoteEncountersText,
+          engineSettings.EmptyText,
+          engineSettings.EmptyText,
+          emptyHistory,
+        )
+      : withActiveMessages;
 
     let glossaryText = engineSettings.EmptyText;
     if (glossaryEntries.length > 0) {
       const glossaryUsedTokens =
-        TurnEngine.#estimateMessagesTokens(budget, withActiveMessages) +
+        TurnEngine.#estimateMessagesTokens(budget, withEncountersMessages) +
         budget.estimate(engineSettings.ParagraphSeparator);
       const glossaryOptions = {
         entries: glossaryEntries,
@@ -1319,8 +1365,14 @@ export class TurnEngine {
     }
 
     const withGlossaryMessages = glossaryText.length > 0
-      ? buildMessages(activeEncountersText, glossaryText, engineSettings.EmptyText, emptyHistory)
-      : withActiveMessages;
+      ? buildMessages(
+          activeEncountersText,
+          remoteEncountersText,
+          glossaryText,
+          engineSettings.EmptyText,
+          emptyHistory,
+        )
+      : withEncountersMessages;
     const sliceUsedTokens =
       TurnEngine.#estimateMessagesTokens(budget, withGlossaryMessages) +
       budget.estimate(engineSettings.ParagraphSeparator);
@@ -1337,7 +1389,13 @@ export class TurnEngine {
       turnsById,
     });
 
-    const withSliceMessages = buildMessages(activeEncountersText, glossaryText, storySlice.text, emptyHistory);
+    const withSliceMessages = buildMessages(
+      activeEncountersText,
+      remoteEncountersText,
+      glossaryText,
+      storySlice.text,
+      emptyHistory,
+    );
     if (historyMode === engineSettings.HistoryMode.Messages) {
       const historyUsedTokens = TurnEngine.#estimateMessagesTokens(budget, withSliceMessages);
       const historyMessagesWindow = historyCharacterId !== null
@@ -1361,6 +1419,7 @@ export class TurnEngine {
           });
       return {
         activeEncountersText,
+        remoteEncountersText,
         glossaryText,
         storyState: storySlice.text,
         historyMessages: historyMessagesWindow.messages,
@@ -1382,6 +1441,7 @@ export class TurnEngine {
 
     return {
       activeEncountersText,
+      remoteEncountersText,
       glossaryText,
       storyState: storySlice.text,
       history: historyWindow.text,
@@ -1423,7 +1483,7 @@ export class TurnEngine {
 
   /**
    * @param {{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, initialMode: string, campaign: object, profile: Readonly<{usesCharacterBrains: boolean}>, nonArchivedChars: ReadonlyArray<object>, playerChar: object | null, preState: object, effectivePreState: object, preParticipantSet: ReadonlySet<string>, preHooks: ReadonlyArray<object>, existingUserTurn: object | null, isStandalone: boolean, parsedBeats: ReadonlyArray<object> | null, regenBeatEntries: ReadonlyArray<{beat: object, isAway: boolean}> | null, playerHeader: object | null, headerSceneChanged: boolean, targetTurnSeq: number}} options
-   * @returns {Readonly<{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, plan: object, nextParticipantSet: Set<string>, resolvedBeats: ReadonlyArray<object> | null, attemptMode: string, filteredNpcAdds: ReadonlyArray<object>, nextHooks: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, hookRejectedChanges: ReadonlyArray<object>, encounterArrived: boolean, autoAdvanceClock: boolean, visiblePlayerText: string, gateResult: object, clockWasRejected: boolean, locationWasRejected: boolean, hasClockOrLocationRejection: boolean, isPairedUnrequestedRelocation: boolean}>}
+   * @returns {Readonly<{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, plan: object, nextParticipantSet: Set<string>, resolvedBeats: ReadonlyArray<object> | null, attemptMode: string, filteredNpcAdds: ReadonlyArray<object>, filteredNpcRemotes: ReadonlyArray<object>, nextHooks: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, hookRejectedChanges: ReadonlyArray<object>, encounterArrived: boolean, autoAdvanceClock: boolean, visiblePlayerText: string, gateResult: object, clockWasRejected: boolean, locationWasRejected: boolean, hasClockOrLocationRejection: boolean, isPairedUnrequestedRelocation: boolean}>}
    * @throws {TypeError | RangeError}
    */
   #evaluateDirectorAttempt({
@@ -1480,7 +1540,12 @@ export class TurnEngine {
     }
 
     let filteredNpcAdds = plan.npcAdds;
-    if (profile.usesCharacterBrains && !plan.directorMissed && plan.npcAdds.length > engineSettings.Zero) {
+    let filteredNpcRemotes = plan.npcRemotes;
+    if (
+      profile.usesCharacterBrains &&
+      !plan.directorMissed &&
+      (plan.npcAdds.length > engineSettings.Zero || plan.npcRemotes.length > engineSettings.Zero)
+    ) {
       const castCollisionKeys = new Set();
       for (const character of nonArchivedChars) {
         const candidateKeys = [
@@ -1502,24 +1567,28 @@ export class TurnEngine {
           }
         }
       }
-      filteredNpcAdds = Object.freeze(
-        plan.npcAdds.filter((addEntry) => {
-          for (const rawField of [addEntry.name, addEntry.handle]) {
-            const trimmedField = rawField.trim().toLowerCase();
-            if (trimmedField.length === engineSettings.Zero) {
-              continue;
-            }
-            if (castCollisionKeys.has(trimmedField)) {
-              return false;
-            }
-            const slug = TurnEngine.#asciiSlug(trimmedField);
-            if (slug.length > engineSettings.Zero && castCollisionKeys.has(slug)) {
-              return false;
-            }
+      /**
+       * @param {{name: string, handle: string}} entry
+       * @returns {boolean}
+       */
+      const doesNotCollideWithCast = (entry) => {
+        for (const rawField of [entry.name, entry.handle]) {
+          const trimmedField = rawField.trim().toLowerCase();
+          if (trimmedField.length === engineSettings.Zero) {
+            continue;
           }
-          return true;
-        }),
-      );
+          if (castCollisionKeys.has(trimmedField)) {
+            return false;
+          }
+          const slug = TurnEngine.#asciiSlug(trimmedField);
+          if (slug.length > engineSettings.Zero && castCollisionKeys.has(slug)) {
+            return false;
+          }
+        }
+        return true;
+      };
+      filteredNpcAdds = Object.freeze(plan.npcAdds.filter(doesNotCollideWithCast));
+      filteredNpcRemotes = Object.freeze(plan.npcRemotes.filter(doesNotCollideWithCast));
     }
 
     let nextHooks = preHooks;
@@ -1539,10 +1608,13 @@ export class TurnEngine {
     const arrivingCastCount = [...nextParticipantSet].filter((characterId) => {
       return !preParticipantSet.has(characterId) && characterId !== campaign.playerCharacterId;
     }).length;
+    const physicalNpcAdds = filteredNpcAdds.filter((addEntry) => {
+      return addEntry.presence !== EncounterNpcPresence.Remote;
+    });
     const encounterArrived =
       plan.encounterAccepted ||
       (!plan.directorMissed &&
-        (filteredNpcAdds.length > engineSettings.Zero || plan.npcReturns.length > engineSettings.Zero)) ||
+        (physicalNpcAdds.length > engineSettings.Zero || plan.npcReturns.length > engineSettings.Zero)) ||
       (profile.usesCharacterBrains && arrivingCastCount > engineSettings.Zero) ||
       startedHooks.length > engineSettings.Zero;
     const autoAdvanceClock = campaign.autoAdvanceClock ?? (campaign.timeRollOdds > engineSettings.Zero);
@@ -1592,6 +1664,7 @@ export class TurnEngine {
       resolvedBeats,
       attemptMode,
       filteredNpcAdds,
+      filteredNpcRemotes,
       nextHooks,
       startedHooks,
       hookRejectedChanges,
@@ -1684,7 +1757,7 @@ export class TurnEngine {
       directorTurnInput = engineSettings.EmptyText;
     } else {
       const activeEncounterNpcs = profile.usesEncounterNpcs
-        ? preEncounterNpcs.filter((npc) => npc.active === true)
+        ? preEncounterNpcs.filter((npc) => TurnEngine.#isNonDepartedNpc(npc))
         : engineSettings.EmptyEncounterNpcs;
       const readResult = PlayerMessageReader.read({
         text: rawText,
@@ -2100,6 +2173,7 @@ export class TurnEngine {
       nextParticipantSet,
       resolvedBeats,
       filteredNpcAdds,
+      filteredNpcRemotes,
       nextHooks,
       startedHooks,
       hookRejectedChanges,
@@ -2140,6 +2214,7 @@ export class TurnEngine {
 
     let nextEncounterNpcs = null;
     let arrivedEncounterNpcs = engineSettings.EmptyEncounterNpcs;
+    let remoteConnectedEncounterNpcs = engineSettings.EmptyEncounterNpcs;
     let leftEncounterNpcs = engineSettings.EmptyEncounterNpcs;
     let npcRejectedChanges = engineSettings.EmptyNpcRejections;
     if (profile.usesEncounterNpcs) {
@@ -2150,6 +2225,7 @@ export class TurnEngine {
           ...plan,
           sceneChanged: gateResult.sceneChanged,
           npcAdds: filteredNpcAdds,
+          npcRemotes: filteredNpcRemotes,
         };
         const rosterResult = EncounterNpcRoster.applyPlan({
           preNpcs: preEncounterNpcs,
@@ -2160,6 +2236,7 @@ export class TurnEngine {
         });
         nextEncounterNpcs = rosterResult.nextNpcs;
         arrivedEncounterNpcs = rosterResult.arrivedNpcs;
+        remoteConnectedEncounterNpcs = rosterResult.remoteConnectedNpcs;
         leftEncounterNpcs = rosterResult.leftNpcs;
         npcRejectedChanges = rosterResult.rejectedChanges;
       }
@@ -2186,6 +2263,7 @@ export class TurnEngine {
       location: gateResult.nextLocation,
       sceneType: effectiveSceneType,
       npcAdds: filteredNpcAdds,
+      npcRemotes: filteredNpcRemotes,
       gateRejections: allRejectedChanges,
       ...(isStandaloneContinue ? { continueScene: true, includePlayer: effectiveIncludePlayer } : {}),
     };
@@ -2374,6 +2452,7 @@ export class TurnEngine {
       plan.narratorDirective.length > 0 ||
       arrivingNonPlayerSet.size > 0 ||
       arrivedEncounterNpcs.length > engineSettings.Zero ||
+      remoteConnectedEncounterNpcs.length > engineSettings.Zero ||
       leftEncounterNpcs.length > engineSettings.Zero ||
       plan.pacing === Director.Settings.Pacing.NarratorOnly ||
       (isStandaloneContinue && (effectiveIncludePlayer || plan.responders.length === engineSettings.Zero));
@@ -2419,6 +2498,12 @@ export class TurnEngine {
           });
           directionParts.push(`${engineSettings.SoloArrivedPrefix}${arrivedLabels.join(engineSettings.CommaSpace)}`);
         }
+        if (remoteConnectedEncounterNpcs.length > 0) {
+          const remoteLabels = remoteConnectedEncounterNpcs.map((npc) => {
+            return npc.name.length > 0 ? `${npc.name} (${npc.handle})` : npc.handle;
+          });
+          directionParts.push(`${engineSettings.SoloRemotePrefix}${remoteLabels.join(engineSettings.CommaSpace)}`);
+        }
         if (leftEncounterNpcs.length > 0) {
           const leftLabels = leftEncounterNpcs.map((npc) => {
             return npc.name.length > 0 ? `${npc.name} (${npc.handle})` : npc.handle;
@@ -2427,7 +2512,11 @@ export class TurnEngine {
         }
       }
       if (!profile.usesSoloEncounterSlots) {
-        const activeNpcCount = nextEncounterNpcs.filter((npc) => npc.active === true).length;
+        const activeNpcCount = nextEncounterNpcs.filter((npc) => {
+          return EncounterNpcPresence.isValid(npc.presence)
+            ? npc.presence === EncounterNpcPresence.Active
+            : npc.active === true;
+        }).length;
         if (
           activeNpcCount === engineSettings.Zero &&
           arrivedEncounterNpcs.length === engineSettings.Zero &&
@@ -2516,28 +2605,42 @@ export class TurnEngine {
         }
         const sceneStateText = sceneStateLines.join(engineSettings.LineSeparator);
 
-        const soloMandatoryMessages = Narrator.buildMessages({
-          campaign,
-          campaignType: profile.type,
-          playerName,
-          playerSummary,
-          playerVoiceText,
-          sceneStateText,
+        /**
+         * @param {{activeEncountersText: string, remoteEncountersText: string, glossaryText: string}} blockTexts
+         * @returns {readonly Readonly<{role: string, content: string}>[]}
+         * @throws {TypeError | RangeError}
+         */
+        const buildSoloNarratorMessages = ({ activeEncountersText, remoteEncountersText, glossaryText }) => {
+          return Narrator.buildMessages({
+            campaign,
+            campaignType: profile.type,
+            playerName,
+            playerSummary,
+            playerVoiceText,
+            sceneStateText,
+            activeEncountersText,
+            remoteEncountersText,
+            glossaryText,
+            historyMessages: Narrator.Settings.EmptyHistoryMessages,
+            thisTurn: userTurnText,
+            styleText,
+            sceneAnchor,
+            clockLine,
+            direction: narratorDirection,
+            forcedRelation,
+            hasSceneFacts,
+            continueScene: isStandaloneContinue,
+            includePlayer: effectiveIncludePlayer,
+            ruleLines: narratorRuleLines,
+            styleRuleLines: narratorStyleRuleLines,
+            overruleLines,
+          });
+        };
+
+        const soloMandatoryMessages = buildSoloNarratorMessages({
           activeEncountersText: engineSettings.EmptyText,
+          remoteEncountersText: engineSettings.EmptyText,
           glossaryText: engineSettings.EmptyText,
-          historyMessages: Narrator.Settings.EmptyHistoryMessages,
-          thisTurn: userTurnText,
-          styleText,
-          sceneAnchor,
-          clockLine,
-          direction: narratorDirection,
-          forcedRelation,
-          hasSceneFacts,
-          continueScene: isStandaloneContinue,
-          includePlayer: effectiveIncludePlayer,
-          ruleLines: narratorRuleLines,
-          styleRuleLines: narratorStyleRuleLines,
-          overruleLines,
         });
         const soloMandatoryTokens = TurnEngine.#estimateMessagesTokens(narratorBudget, soloMandatoryMessages);
         if (narratorBudget.limitTokens !== null && soloMandatoryTokens > narratorBudget.limitTokens) {
@@ -2554,6 +2657,29 @@ export class TurnEngine {
           budget: narratorBudget,
           usedTokens: activeUsedTokens,
         }).text;
+
+        const withActiveMessages = activeEncountersText.length > engineSettings.Zero
+          ? buildSoloNarratorMessages({
+              activeEncountersText,
+              remoteEncountersText: engineSettings.EmptyText,
+              glossaryText: engineSettings.EmptyText,
+            })
+          : soloMandatoryMessages;
+        const remoteUsedTokens =
+          TurnEngine.#estimateMessagesTokens(narratorBudget, withActiveMessages) +
+          narratorBudget.estimate(engineSettings.ParagraphSeparator);
+        const remoteEncountersText = EncounterNpcRoster.formatRemoteBlock({
+          npcs: nextEncounterNpcs,
+          budget: narratorBudget,
+          usedTokens: remoteUsedTokens,
+        }).text;
+        const withEncountersMessages = remoteEncountersText.length > engineSettings.Zero
+          ? buildSoloNarratorMessages({
+              activeEncountersText,
+              remoteEncountersText,
+              glossaryText: engineSettings.EmptyText,
+            })
+          : withActiveMessages;
 
         let soloGlossaryText = engineSettings.EmptyText;
         if (glossaryEntries.length > 0) {
@@ -2590,33 +2716,8 @@ export class TurnEngine {
             soloHaystackParts.push(startedHook.text);
           }
 
-          const withActiveMessages = activeEncountersText.length > 0
-            ? Narrator.buildMessages({
-                campaign,
-                campaignType: profile.type,
-                playerName,
-                playerSummary,
-                playerVoiceText,
-                sceneStateText,
-                activeEncountersText,
-                glossaryText: engineSettings.EmptyText,
-                historyMessages: Narrator.Settings.EmptyHistoryMessages,
-                thisTurn: userTurnText,
-                styleText,
-                sceneAnchor,
-                clockLine,
-                direction: narratorDirection,
-                forcedRelation,
-                hasSceneFacts,
-                continueScene: isStandaloneContinue,
-                includePlayer: effectiveIncludePlayer,
-                ruleLines: narratorRuleLines,
-                styleRuleLines: narratorStyleRuleLines,
-                overruleLines,
-              })
-            : soloMandatoryMessages;
           const glossaryUsedTokens =
-            TurnEngine.#estimateMessagesTokens(narratorBudget, withActiveMessages) +
+            TurnEngine.#estimateMessagesTokens(narratorBudget, withEncountersMessages) +
             narratorBudget.estimate(engineSettings.ParagraphSeparator);
           soloGlossaryText = GlossaryMatcher.selectForNarrator({
             entries: glossaryEntries,
@@ -2626,28 +2727,10 @@ export class TurnEngine {
           }).text;
         }
 
-        const withGlossaryMessages = Narrator.buildMessages({
-          campaign,
-          campaignType: profile.type,
-          playerName,
-          playerSummary,
-          playerVoiceText,
-          sceneStateText,
+        const withGlossaryMessages = buildSoloNarratorMessages({
           activeEncountersText,
+          remoteEncountersText,
           glossaryText: soloGlossaryText,
-          historyMessages: Narrator.Settings.EmptyHistoryMessages,
-          thisTurn: userTurnText,
-          styleText,
-          sceneAnchor,
-          clockLine,
-          direction: narratorDirection,
-          forcedRelation,
-          hasSceneFacts,
-          continueScene: isStandaloneContinue,
-          includePlayer: effectiveIncludePlayer,
-          ruleLines: narratorRuleLines,
-          styleRuleLines: narratorStyleRuleLines,
-          overruleLines,
         });
         const soloHistoryWindow = HistoryWindow.buildMessages({
           turns: priorTurns,
@@ -2667,6 +2750,7 @@ export class TurnEngine {
           playerVoiceText,
           sceneStateText,
           activeEncountersText,
+          remoteEncountersText,
           glossaryText: soloGlossaryText,
           historyMessages: soloHistoryWindow.messages,
           thisTurn: userTurnText,
@@ -2725,12 +2809,13 @@ export class TurnEngine {
           roleLabel: SpeakerType.label(SpeakerType.Narrator),
           model: composerModel,
           budget: narratorBudget,
-          buildMessages: (activeEncountersText, glossaryText, storyStateText, historyMessages) => {
+          buildMessages: (activeEncountersText, remoteEncountersText, glossaryText, storyStateText, historyMessages) => {
             return Narrator.buildMessages({
               campaign,
               playerName,
               playerVoiceText,
               activeEncountersText,
+              remoteEncountersText,
               glossaryText,
               storyState: storyStateText,
               historyMessages,
@@ -2774,6 +2859,7 @@ export class TurnEngine {
           playerName,
           playerVoiceText,
           activeEncountersText: narratorContext.activeEncountersText,
+          remoteEncountersText: narratorContext.remoteEncountersText,
           glossaryText: narratorContext.glossaryText,
           storyState: narratorContext.storyState,
           historyMessages: narratorContext.historyMessages,
@@ -3003,7 +3089,7 @@ export class TurnEngine {
           roleLabel: character.name,
           model: brainModel,
           budget: brainBudget,
-          buildMessages: (activeEncountersText, glossaryText, storyStateText, historyMessages) => {
+          buildMessages: (activeEncountersText, remoteEncountersText, glossaryText, storyStateText, historyMessages) => {
             return CharacterBrain.buildMessages({
               campaign,
               character,
@@ -3011,6 +3097,7 @@ export class TurnEngine {
               entries: entriesByCharacterId.get(character.id),
               playerName,
               activeEncountersText,
+              remoteEncountersText,
               glossaryText,
               storyState: storyStateText,
               historyMessages,
@@ -3060,6 +3147,7 @@ export class TurnEngine {
           entries: entriesByCharacterId.get(character.id),
           playerName,
           activeEncountersText: brainContext.activeEncountersText,
+          remoteEncountersText: brainContext.remoteEncountersText,
           glossaryText: brainContext.glossaryText,
           storyState: brainContext.storyState,
           historyMessages: brainContext.historyMessages,

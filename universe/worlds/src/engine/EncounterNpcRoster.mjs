@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { SceneGate } from './SceneGate.mjs';
@@ -28,6 +29,8 @@ export class EncounterNpcRoster {
     SemicolonSeparator: '; ',
     ActiveOpenTag: '<active_encounters>',
     ActiveCloseTag: '</active_encounters>',
+    RemoteOpenTag: '<remote_encounters>',
+    RemoteCloseTag: '</remote_encounters>',
     DepartedOpenTag: '<departed_encounters>',
     DepartedCloseTag: '</departed_encounters>',
     BulletHandlePrefix: '- [handle: ',
@@ -265,18 +268,29 @@ export class EncounterNpcRoster {
   }
 
   /**
+   * @param {object} npc
+   * @returns {string}
+   */
+  static #presenceOf(npc) {
+    if (EncounterNpcPresence.isValid(npc.presence)) {
+      return npc.presence;
+    }
+    return npc.active === true ? EncounterNpcPresence.Active : EncounterNpcPresence.Departed;
+  }
+
+  /**
    * @param {Array<object>} workingNpcs
    * @param {unknown} rawHandle
    * @param {unknown} rawName
    * @returns {object | null}
    * @throws {TypeError}
    */
-  static #findActiveNpc(workingNpcs, rawHandle, rawName) {
+  static #findNonDepartedNpc(workingNpcs, rawHandle, rawName) {
     const lookupHandle = EncounterNpcRoster.#slugify(rawHandle);
     if (lookupHandle.length > 0) {
       const handleMatch = workingNpcs.find((npc) => npc.handle === lookupHandle);
       if (handleMatch !== undefined) {
-        return handleMatch.active === true ? handleMatch : null;
+        return handleMatch.presence !== EncounterNpcPresence.Departed ? handleMatch : null;
       }
     }
 
@@ -284,10 +298,13 @@ export class EncounterNpcRoster {
     if (cleanName.length === 0) {
       return null;
     }
-    const activeMatches = workingNpcs.filter((npc) => {
-      return npc.active === true && EncounterNpcRoster.#namesMatch(npc.name, cleanName);
+    const nonDepartedMatches = workingNpcs.filter((npc) => {
+      return (
+        npc.presence !== EncounterNpcPresence.Departed &&
+        EncounterNpcRoster.#namesMatch(npc.name, cleanName)
+      );
     });
-    return activeMatches.length === 1 ? activeMatches[0] : null;
+    return nonDepartedMatches.length === 1 ? nonDepartedMatches[0] : null;
   }
 
   /**
@@ -365,8 +382,8 @@ export class EncounterNpcRoster {
   }
 
   /**
-   * @param {{preNpcs: ReadonlyArray<object>, plan: {sceneChanged?: boolean, npcStayHandles?: ReadonlyArray<string>, npcReturns?: ReadonlyArray<string | object>, npcAdds?: ReadonlyArray<object>, npcUpdates?: ReadonlyArray<object>, npcLeaves?: ReadonlyArray<string | object>}, sceneNumber: number, turnSeq: number, playerText?: string, nowIso?: string}} [options]
-   * @returns {Readonly<{nextNpcs: ReadonlyArray<Readonly<object>>, arrivedNpcs: ReadonlyArray<Readonly<object>>, leftNpcs: ReadonlyArray<Readonly<object>>, rejectedChanges: ReadonlyArray<Readonly<object>>}>}
+   * @param {{preNpcs: ReadonlyArray<object>, plan: {sceneChanged?: boolean, npcStayHandles?: ReadonlyArray<string>, npcReturns?: ReadonlyArray<string | object>, npcRemotes?: ReadonlyArray<string | object>, npcAdds?: ReadonlyArray<object>, npcUpdates?: ReadonlyArray<object>, npcLeaves?: ReadonlyArray<string | object>}, sceneNumber: number, turnSeq: number, playerText?: string, nowIso?: string}} [options]
+   * @returns {Readonly<{nextNpcs: ReadonlyArray<Readonly<object>>, arrivedNpcs: ReadonlyArray<Readonly<object>>, remoteConnectedNpcs: ReadonlyArray<Readonly<object>>, leftNpcs: ReadonlyArray<Readonly<object>>, rejectedChanges: ReadonlyArray<Readonly<object>>}>}
    * @throws {TypeError | RangeError}
    */
   static applyPlan(options = {}) {
@@ -408,6 +425,7 @@ export class EncounterNpcRoster {
     }
     const npcStayHandles = plan.npcStayHandles === undefined ? [] : plan.npcStayHandles;
     const npcReturns = plan.npcReturns === undefined ? [] : plan.npcReturns;
+    const npcRemotes = plan.npcRemotes === undefined ? [] : plan.npcRemotes;
     const npcAdds = plan.npcAdds === undefined ? [] : plan.npcAdds;
     const npcUpdates = plan.npcUpdates === undefined ? [] : plan.npcUpdates;
     const npcLeaves = plan.npcLeaves === undefined ? [] : plan.npcLeaves;
@@ -416,6 +434,9 @@ export class EncounterNpcRoster {
     }
     if (!Array.isArray(npcReturns)) {
       throw new TypeError('plan.npcReturns must be an array.');
+    }
+    if (!Array.isArray(npcRemotes)) {
+      throw new TypeError('plan.npcRemotes must be an array.');
     }
     if (!Array.isArray(npcAdds)) {
       throw new TypeError('plan.npcAdds must be an array.');
@@ -434,6 +455,7 @@ export class EncounterNpcRoster {
       if (!EncounterNpcRoster.#isPlainObject(rawNpc)) {
         throw new TypeError('Each entry in preNpcs must be a plain object.');
       }
+      const normalizedPresence = EncounterNpcRoster.#presenceOf(rawNpc);
       const clonedNpc = {
         id: rawNpc.id,
         handle: rawNpc.handle,
@@ -448,7 +470,8 @@ export class EncounterNpcRoster {
         manner: typeof rawNpc.manner === 'string' ? rawNpc.manner : settings.EmptyText,
         wants: typeof rawNpc.wants === 'string' ? rawNpc.wants : settings.EmptyText,
         limit: typeof rawNpc.limit === 'string' ? rawNpc.limit : settings.EmptyText,
-        active: rawNpc.active,
+        presence: normalizedPresence,
+        active: normalizedPresence === EncounterNpcPresence.Active,
         introducedScene: rawNpc.introducedScene,
         introducedTurnSeq: rawNpc.introducedTurnSeq,
         leftTurnSeq: rawNpc.leftTurnSeq,
@@ -464,6 +487,7 @@ export class EncounterNpcRoster {
 
     const createdThisTurnIds = new Set();
     const arrivedIds = new Set();
+    const remoteConnectedIds = new Set();
     const leftIds = new Set();
 
     if (sceneChanged) {
@@ -475,7 +499,8 @@ export class EncounterNpcRoster {
         }
       }
       for (const npc of workingNpcs) {
-        if (npc.active === true && !stayHandleSet.has(npc.handle)) {
+        if (npc.presence !== EncounterNpcPresence.Departed && !stayHandleSet.has(npc.handle)) {
+          npc.presence = EncounterNpcPresence.Departed;
           npc.active = false;
           npc.leftTurnSeq = turnSeq;
           npc.updatedAt = nowIso;
@@ -497,29 +522,117 @@ export class EncounterNpcRoster {
       if (lookupHandle.length === 0) {
         continue;
       }
-      const targetNpc = workingNpcs.find((npc) => npc.handle === lookupHandle && npc.active === false);
+      const targetNpc = workingNpcs.find((npc) => {
+        return npc.handle === lookupHandle && npc.presence !== EncounterNpcPresence.Active;
+      });
       if (targetNpc === undefined) {
         continue;
       }
+      targetNpc.presence = EncounterNpcPresence.Active;
       targetNpc.active = true;
       targetNpc.leftTurnSeq = null;
       const cleanRole = EncounterNpcRoster.#sanitizeText(returnEntry.role, settings.MaxFieldLength);
       const cleanDemeanor = EncounterNpcRoster.#sanitizeText(returnEntry.demeanor, settings.MaxFieldLength);
       const cleanStatus = EncounterNpcRoster.#sanitizeText(returnEntry.status, settings.MaxStatusLength);
+      const cleanManner = EncounterNpcRoster.#sanitizeText(returnEntry.manner, settings.MaxPersonalityLength);
+      const cleanWants = EncounterNpcRoster.#sanitizeText(returnEntry.wants, settings.MaxPersonalityLength);
+      const cleanLimit = EncounterNpcRoster.#sanitizeText(returnEntry.limit, settings.MaxPersonalityLength);
       EncounterNpcRoster.#updateMutableFields(
         targetNpc,
         { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
         nowIso,
         { forceTimestamp: true },
       );
+      EncounterNpcRoster.#applyPersonalityFields(
+        targetNpc,
+        { manner: cleanManner, wants: cleanWants, limit: cleanLimit },
+        playerText,
+        rejectedChanges,
+        nowIso,
+      );
       arrivedIds.add(targetNpc.id);
       leftIds.delete(targetNpc.id);
+      remoteConnectedIds.delete(targetNpc.id);
+    }
+
+    for (const rawRemote of npcRemotes) {
+      let remoteEntry;
+      if (typeof rawRemote === 'string') {
+        remoteEntry = { handle: rawRemote };
+      } else if (EncounterNpcRoster.#isPlainObject(rawRemote)) {
+        remoteEntry = rawRemote;
+      } else {
+        throw new TypeError('Each entry in plan.npcRemotes must be a string or plain object.');
+      }
+      const lookupHandle = EncounterNpcRoster.#slugify(remoteEntry.handle);
+      const cleanName = EncounterNpcRoster.#sanitizeText(remoteEntry.name, settings.MaxNameLength);
+      let targetNpc;
+      if (lookupHandle.length > 0) {
+        targetNpc = workingNpcs.find((npc) => npc.handle === lookupHandle);
+      } else if (cleanName.length > 0) {
+        const nameMatches = workingNpcs.filter((npc) => {
+          return EncounterNpcRoster.#namesMatch(npc.name, cleanName);
+        });
+        if (nameMatches.length === 1) {
+          targetNpc = nameMatches[0];
+        }
+      }
+      if (targetNpc === undefined) {
+        continue;
+      }
+      const cleanRole = EncounterNpcRoster.#sanitizeText(remoteEntry.role, settings.MaxFieldLength);
+      const cleanDemeanor = EncounterNpcRoster.#sanitizeText(remoteEntry.demeanor, settings.MaxFieldLength);
+      const cleanStatus = EncounterNpcRoster.#sanitizeText(remoteEntry.status, settings.MaxStatusLength);
+      const cleanManner = EncounterNpcRoster.#sanitizeText(remoteEntry.manner, settings.MaxPersonalityLength);
+      const cleanWants = EncounterNpcRoster.#sanitizeText(remoteEntry.wants, settings.MaxPersonalityLength);
+      const cleanLimit = EncounterNpcRoster.#sanitizeText(remoteEntry.limit, settings.MaxPersonalityLength);
+      const incomingPersonality = { manner: cleanManner, wants: cleanWants, limit: cleanLimit };
+
+      if (targetNpc.presence === EncounterNpcPresence.Remote) {
+        EncounterNpcRoster.#updateMutableFields(
+          targetNpc,
+          { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+          nowIso,
+        );
+        EncounterNpcRoster.#applyPersonalityFields(
+          targetNpc,
+          incomingPersonality,
+          playerText,
+          rejectedChanges,
+          nowIso,
+        );
+        continue;
+      }
+
+      targetNpc.presence = EncounterNpcPresence.Remote;
+      targetNpc.active = false;
+      targetNpc.leftTurnSeq = null;
+      EncounterNpcRoster.#updateMutableFields(
+        targetNpc,
+        { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+        nowIso,
+        { forceTimestamp: true },
+      );
+      EncounterNpcRoster.#applyPersonalityFields(
+        targetNpc,
+        incomingPersonality,
+        playerText,
+        rejectedChanges,
+        nowIso,
+      );
+      remoteConnectedIds.add(targetNpc.id);
+      leftIds.delete(targetNpc.id);
+      arrivedIds.delete(targetNpc.id);
     }
 
     for (const rawAdd of npcAdds) {
       if (!EncounterNpcRoster.#isPlainObject(rawAdd)) {
         throw new TypeError('Each entry in plan.npcAdds must be a plain object.');
       }
+      const targetPresence = rawAdd.presence === EncounterNpcPresence.Remote
+        ? EncounterNpcPresence.Remote
+        : EncounterNpcPresence.Active;
+      const targetIsActive = targetPresence === EncounterNpcPresence.Active;
       const cleanName = EncounterNpcRoster.#sanitizeText(rawAdd.name, settings.MaxNameLength);
       const cleanSpecies = EncounterNpcRoster.#sanitizeText(rawAdd.species, settings.MaxFieldLength);
       const cleanGender = EncounterNpcRoster.#sanitizeText(rawAdd.gender, settings.MaxFieldLength);
@@ -537,20 +650,54 @@ export class EncounterNpcRoster {
       const explicitHandleSlug = EncounterNpcRoster.#slugify(rawAdd.handle);
       const baseHandle = EncounterNpcRoster.normalizeHandle(rawAdd.handle, fallbackSeed);
 
-      const existingActive = explicitHandleSlug.length > 0
+      let matchedNonDeparted = explicitHandleSlug.length > 0
         ? workingNpcs.find((npc) => {
-            return npc.handle === baseHandle && npc.active === true && !createdThisTurnIds.has(npc.id);
+            return (
+              npc.handle === baseHandle &&
+              npc.presence !== EncounterNpcPresence.Departed &&
+              !createdThisTurnIds.has(npc.id)
+            );
           })
         : undefined;
+      let matchedByHandle = matchedNonDeparted !== undefined;
 
-      if (existingActive !== undefined) {
+      if (matchedNonDeparted === undefined && cleanName.length > 0) {
+        const nonDepartedNameMatches = workingNpcs.filter((npc) => {
+          return (
+            npc.presence !== EncounterNpcPresence.Departed &&
+            EncounterNpcRoster.#namesMatch(npc.name, cleanName)
+          );
+        });
+        if (nonDepartedNameMatches.length === 1) {
+          matchedNonDeparted = nonDepartedNameMatches[0];
+        }
+      }
+
+      if (matchedNonDeparted !== undefined) {
+        const presenceChanged = matchedNonDeparted.presence !== targetPresence;
+        if (presenceChanged) {
+          matchedNonDeparted.presence = targetPresence;
+          matchedNonDeparted.active = targetIsActive;
+          matchedNonDeparted.leftTurnSeq = null;
+          if (targetIsActive) {
+            arrivedIds.add(matchedNonDeparted.id);
+            remoteConnectedIds.delete(matchedNonDeparted.id);
+          } else {
+            remoteConnectedIds.add(matchedNonDeparted.id);
+            arrivedIds.delete(matchedNonDeparted.id);
+          }
+          leftIds.delete(matchedNonDeparted.id);
+        }
         EncounterNpcRoster.#updateMutableFields(
-          existingActive,
-          { name: cleanName, role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
+          matchedNonDeparted,
+          matchedByHandle
+            ? { name: cleanName, role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus }
+            : { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
           nowIso,
+          { forceTimestamp: presenceChanged },
         );
         EncounterNpcRoster.#applyPersonalityFields(
-          existingActive,
+          matchedNonDeparted,
           incomingPersonality,
           playerText,
           rejectedChanges,
@@ -559,31 +706,10 @@ export class EncounterNpcRoster {
         continue;
       }
 
-      if (cleanName.length > 0) {
-        const activeNameMatches = workingNpcs.filter((npc) => {
-          return npc.active === true && EncounterNpcRoster.#namesMatch(npc.name, cleanName);
-        });
-        if (activeNameMatches.length === 1) {
-          EncounterNpcRoster.#updateMutableFields(
-            activeNameMatches[0],
-            { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
-            nowIso,
-          );
-          EncounterNpcRoster.#applyPersonalityFields(
-            activeNameMatches[0],
-            incomingPersonality,
-            playerText,
-            rejectedChanges,
-            nowIso,
-          );
-          continue;
-        }
-      }
-
       let departedMatch = explicitHandleSlug.length > 0 && cleanName.length > 0
         ? workingNpcs.find((npc) => {
             return (
-              npc.active === false &&
+              npc.presence === EncounterNpcPresence.Departed &&
               !createdThisTurnIds.has(npc.id) &&
               npc.handle === baseHandle &&
               EncounterNpcRoster.#namesMatch(npc.name, cleanName, { allowPrefix: true })
@@ -594,7 +720,7 @@ export class EncounterNpcRoster {
       if (departedMatch === undefined && cleanName.length > 0) {
         const departedNameMatches = workingNpcs.filter((npc) => {
           return (
-            npc.active === false &&
+            npc.presence === EncounterNpcPresence.Departed &&
             !createdThisTurnIds.has(npc.id) &&
             EncounterNpcRoster.#namesMatch(npc.name, cleanName)
           );
@@ -605,7 +731,8 @@ export class EncounterNpcRoster {
       }
 
       if (departedMatch !== undefined) {
-        departedMatch.active = true;
+        departedMatch.presence = targetPresence;
+        departedMatch.active = targetIsActive;
         departedMatch.leftTurnSeq = null;
         EncounterNpcRoster.#updateMutableFields(
           departedMatch,
@@ -620,7 +747,13 @@ export class EncounterNpcRoster {
           rejectedChanges,
           nowIso,
         );
-        arrivedIds.add(departedMatch.id);
+        if (targetIsActive) {
+          arrivedIds.add(departedMatch.id);
+          remoteConnectedIds.delete(departedMatch.id);
+        } else {
+          remoteConnectedIds.add(departedMatch.id);
+          arrivedIds.delete(departedMatch.id);
+        }
         leftIds.delete(departedMatch.id);
         continue;
       }
@@ -643,21 +776,26 @@ export class EncounterNpcRoster {
         manner: cleanManner,
         wants: cleanWants,
         limit: cleanLimit,
-        active: true,
+        presence: targetPresence,
+        active: targetIsActive,
         introducedScene: sceneNumber,
         introducedTurnSeq: turnSeq,
         leftTurnSeq: null,
         createdAt: nowIso,
         updatedAt: nowIso,
       });
-      arrivedIds.add(createdId);
+      if (targetIsActive) {
+        arrivedIds.add(createdId);
+      } else {
+        remoteConnectedIds.add(createdId);
+      }
     }
 
     for (const rawUpdate of npcUpdates) {
       if (!EncounterNpcRoster.#isPlainObject(rawUpdate)) {
         throw new TypeError('Each entry in plan.npcUpdates must be a plain object.');
       }
-      const targetNpc = EncounterNpcRoster.#findActiveNpc(workingNpcs, rawUpdate.handle, rawUpdate.name);
+      const targetNpc = EncounterNpcRoster.#findNonDepartedNpc(workingNpcs, rawUpdate.handle, rawUpdate.name);
       if (targetNpc === null) {
         continue;
       }
@@ -694,43 +832,47 @@ export class EncounterNpcRoster {
       } else {
         throw new TypeError('Each entry in plan.npcLeaves must be a string or plain object.');
       }
-      const targetNpc = EncounterNpcRoster.#findActiveNpc(workingNpcs, leaveHandle, leaveName);
+      const targetNpc = EncounterNpcRoster.#findNonDepartedNpc(workingNpcs, leaveHandle, leaveName);
       if (targetNpc === null) {
         continue;
       }
+      targetNpc.presence = EncounterNpcPresence.Departed;
       targetNpc.active = false;
       targetNpc.leftTurnSeq = turnSeq;
       targetNpc.updatedAt = nowIso;
       leftIds.add(targetNpc.id);
+      arrivedIds.delete(targetNpc.id);
+      remoteConnectedIds.delete(targetNpc.id);
     }
 
     const nextNpcs = Object.freeze(workingNpcs.map((npc) => Object.freeze({ ...npc })));
     const arrivedNpcs = Object.freeze(nextNpcs.filter((npc) => arrivedIds.has(npc.id)));
+    const remoteConnectedNpcs = Object.freeze(nextNpcs.filter((npc) => remoteConnectedIds.has(npc.id)));
     const leftNpcs = Object.freeze(nextNpcs.filter((npc) => leftIds.has(npc.id)));
 
     return Object.freeze({
       nextNpcs,
       arrivedNpcs,
+      remoteConnectedNpcs,
       leftNpcs,
       rejectedChanges: Object.freeze(rejectedChanges),
     });
   }
 
   /**
-   * @param {{npcs: ReadonlyArray<object>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includePrivatePersonality?: boolean}} [options]
+   * @param {{npcs: ReadonlyArray<object>, targetPresence: string, openTag: string, closeTag: string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens: number, includePrivatePersonality: boolean}} options
    * @returns {Readonly<{text: string, tokens: number, count: number, includedHandles: ReadonlyArray<string>}>}
    * @throws {TypeError | RangeError}
    */
-  static formatActiveBlock(options = {}) {
-    if (!EncounterNpcRoster.#isPlainObject(options)) {
-      throw new TypeError('formatActiveBlock options must be a plain object.');
-    }
-    const {
-      npcs,
-      budget,
-      usedTokens = 0,
-      includePrivatePersonality = true,
-    } = options;
+  static #formatPresenceBlock({
+    npcs,
+    targetPresence,
+    openTag,
+    closeTag,
+    budget,
+    usedTokens,
+    includePrivatePersonality,
+  }) {
     if (!Array.isArray(npcs)) {
       throw new TypeError('npcs must be an array.');
     }
@@ -740,14 +882,14 @@ export class EncounterNpcRoster {
     RequestBudget.validateUsage(budget, usedTokens);
 
     const settings = EncounterNpcRoster.Settings;
-    const activeEntries = [];
+    const matchedEntries = [];
     for (let index = 0; index < npcs.length; index += 1) {
       const npc = npcs[index];
       if (!EncounterNpcRoster.#isPlainObject(npc)) {
         throw new TypeError('Each NPC entry must be a plain object.');
       }
       const handle = EncounterNpcRoster.#validateNpcHandle(npc);
-      if (npc.active !== true) {
+      if (EncounterNpcRoster.#presenceOf(npc) !== targetPresence) {
         continue;
       }
       const displayName = typeof npc.name === 'string' && npc.name.trim().length > 0
@@ -783,7 +925,7 @@ export class EncounterNpcRoster {
           segments.push(`${settings.LimitPrefix}${npc.limit.trim()}`);
         }
       }
-      activeEntries.push({
+      matchedEntries.push({
         handle,
         introducedTurnSeq: Number.isInteger(npc.introducedTurnSeq) ? npc.introducedTurnSeq : 0,
         inputIndex: index,
@@ -791,7 +933,7 @@ export class EncounterNpcRoster {
       });
     }
 
-    if (activeEntries.length === 0) {
+    if (matchedEntries.length === 0) {
       return Object.freeze({
         text: settings.EmptyText,
         tokens: 0,
@@ -800,13 +942,13 @@ export class EncounterNpcRoster {
       });
     }
 
-    activeEntries.sort((leftEntry, rightEntry) => {
+    matchedEntries.sort((leftEntry, rightEntry) => {
       if (leftEntry.introducedTurnSeq !== rightEntry.introducedTurnSeq) {
         return leftEntry.introducedTurnSeq - rightEntry.introducedTurnSeq;
       }
       return leftEntry.inputIndex - rightEntry.inputIndex;
     });
-    const indexedEntries = activeEntries.map((entry, orderIndex) => ({
+    const indexedEntries = matchedEntries.map((entry, orderIndex) => ({
       ...entry,
       orderIndex,
     }));
@@ -818,9 +960,9 @@ export class EncounterNpcRoster {
         (leftEntry, rightEntry) => leftEntry.orderIndex - rightEntry.orderIndex,
       );
       const wrappedBlock = [
-        settings.ActiveOpenTag,
+        openTag,
         ...orderedCandidate.map((entry) => entry.line),
-        settings.ActiveCloseTag,
+        closeTag,
       ].join(settings.LineSeparator);
       if (budget.fits(usedTokens, wrappedBlock)) {
         acceptedEntries.push(candidateEntry);
@@ -838,9 +980,9 @@ export class EncounterNpcRoster {
 
     acceptedEntries.sort((leftEntry, rightEntry) => leftEntry.orderIndex - rightEntry.orderIndex);
     const text = [
-      settings.ActiveOpenTag,
+      openTag,
       ...acceptedEntries.map((entry) => entry.line),
-      settings.ActiveCloseTag,
+      closeTag,
     ].join(settings.LineSeparator);
 
     return Object.freeze({
@@ -848,6 +990,60 @@ export class EncounterNpcRoster {
       tokens: budget.estimate(text),
       count: acceptedEntries.length,
       includedHandles: Object.freeze(acceptedEntries.map((entry) => entry.handle)),
+    });
+  }
+
+  /**
+   * @param {{npcs: ReadonlyArray<object>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includePrivatePersonality?: boolean}} [options]
+   * @returns {Readonly<{text: string, tokens: number, count: number, includedHandles: ReadonlyArray<string>}>}
+   * @throws {TypeError | RangeError}
+   */
+  static formatActiveBlock(options = {}) {
+    if (!EncounterNpcRoster.#isPlainObject(options)) {
+      throw new TypeError('formatActiveBlock options must be a plain object.');
+    }
+    const {
+      npcs,
+      budget,
+      usedTokens = 0,
+      includePrivatePersonality = true,
+    } = options;
+    const settings = EncounterNpcRoster.Settings;
+    return EncounterNpcRoster.#formatPresenceBlock({
+      npcs,
+      targetPresence: EncounterNpcPresence.Active,
+      openTag: settings.ActiveOpenTag,
+      closeTag: settings.ActiveCloseTag,
+      budget,
+      usedTokens,
+      includePrivatePersonality,
+    });
+  }
+
+  /**
+   * @param {{npcs: ReadonlyArray<object>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, includePrivatePersonality?: boolean}} [options]
+   * @returns {Readonly<{text: string, tokens: number, count: number, includedHandles: ReadonlyArray<string>}>}
+   * @throws {TypeError | RangeError}
+   */
+  static formatRemoteBlock(options = {}) {
+    if (!EncounterNpcRoster.#isPlainObject(options)) {
+      throw new TypeError('formatRemoteBlock options must be a plain object.');
+    }
+    const {
+      npcs,
+      budget,
+      usedTokens = 0,
+      includePrivatePersonality = true,
+    } = options;
+    const settings = EncounterNpcRoster.Settings;
+    return EncounterNpcRoster.#formatPresenceBlock({
+      npcs,
+      targetPresence: EncounterNpcPresence.Remote,
+      openTag: settings.RemoteOpenTag,
+      closeTag: settings.RemoteCloseTag,
+      budget,
+      usedTokens,
+      includePrivatePersonality,
     });
   }
 
@@ -883,7 +1079,7 @@ export class EncounterNpcRoster {
         throw new TypeError('Each NPC entry must be a plain object.');
       }
       const handle = EncounterNpcRoster.#validateNpcHandle(npc);
-      if (npc.active !== false) {
+      if (EncounterNpcRoster.#presenceOf(npc) !== EncounterNpcPresence.Departed) {
         continue;
       }
       const introducedTurnSeq = Number.isInteger(npc.introducedTurnSeq) ? npc.introducedTurnSeq : 0;

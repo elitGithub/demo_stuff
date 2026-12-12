@@ -18,6 +18,7 @@ import { RuleDefaults } from '../store/RuleDefaults.mjs';
 import { RuleGroups } from '../store/RuleGroups.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
+import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { EntryState } from '../store/enums/EntryState.mjs';
 import { FindingStatus } from '../store/enums/FindingStatus.mjs';
@@ -131,6 +132,7 @@ export class Router {
       Query: 'q',
       Category: 'category',
       Active: 'active',
+      Presence: 'presence',
     }),
     Field: Object.freeze({
       CampaignType: 'campaignType',
@@ -184,6 +186,8 @@ export class Router {
       MethodNotAllowed: 'Method not allowed.',
       NotAvailableForSolo: 'Not available for solo campaigns.',
       InvalidActiveParam: 'active must be 1, 0, true, or false.',
+      InvalidPresenceParam: 'presence must be active, remote, or departed.',
+      ConflictingNpcPresenceParams: 'Cannot filter encounter NPCs by both active and presence.',
       WizardCastNotArray: 'cast must be an array.',
       WizardPlayerNotObject: 'player must be null or a plain object.',
       WizardCastItemNotObject: 'cast entries must be plain objects.',
@@ -2979,12 +2983,29 @@ export class Router {
                 );
               }
             }
+            let presence = null;
+            if (searchParams.has(Router.#Solo.Param.Presence)) {
+              const rawPresence = searchParams.get(Router.#Solo.Param.Presence);
+              if (!EncounterNpcPresence.isValid(rawPresence)) {
+                throw this.#createHttpError(
+                  Router.#Solo.Status.BadRequest,
+                  Router.#Solo.Messages.InvalidPresenceParam,
+                );
+              }
+              presence = rawPresence;
+            }
+            if (active !== null && presence !== null) {
+              throw this.#createHttpError(
+                Router.#Solo.Status.BadRequest,
+                Router.#Solo.Messages.ConflictingNpcPresenceParams,
+              );
+            }
             const limit = this.#parseIntParam(searchParams.get(Router.#Entry.LimitRule.name), Router.#Entry.LimitRule);
             const after = this.#parseCursorParam(searchParams);
             this.#sendJson(
               response,
               Router.#Solo.Status.Ok,
-              this.#store.listEncounterNpcs(campaignId, { active, limit, after }),
+              this.#store.listEncounterNpcs(campaignId, { active, presence, limit, after }),
             );
             return;
           }
@@ -3078,7 +3099,7 @@ export class Router {
                   const { cast } = this.#loadCampaignGeneratorContext(campaign);
                   const activeNpcs = this.#store
                     .listAllEncounterNpcs(campaignId)
-                    .filter((npc) => npc.active === true);
+                    .filter((npc) => npc.presence !== EncounterNpcPresence.Departed);
                   const glossary = this.#store.listAllGlossaryEntries(campaignId);
                   return this.#campaignGeneratorService.generateEncounterNpcs({
                     campaign,
@@ -3265,7 +3286,9 @@ export class Router {
       ? (characters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null)
       : null;
     const activeEncounterNpcs = CampaignTypeProfile.for(campaign.campaignType).usesEncounterNpcs
-      ? this.#store.listAllEncounterNpcs(campaign.id).filter((npc) => npc.active === true)
+      ? this.#store
+          .listAllEncounterNpcs(campaign.id)
+          .filter((npc) => npc.presence !== EncounterNpcPresence.Departed)
       : [];
     return PlayerMessageReader.read({
       text,

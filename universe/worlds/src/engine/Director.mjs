@@ -5,6 +5,7 @@ import { AbortError } from '../store/AbortError.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
+import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
@@ -41,6 +42,7 @@ export class Director {
     Direction: 'direction',
     Style: 'style',
     NpcAdd: 'npc_add',
+    NpcRemote: 'npc_remote',
     NpcUpdate: 'npc_update',
     NpcLeave: 'npc_leave',
     NpcStay: 'npc_stay',
@@ -62,6 +64,7 @@ export class Director {
     Reacting: 'reacting',
     Handle: 'handle',
     Name: 'name',
+    Presence: 'presence',
     Species: 'species',
     Gender: 'gender',
     Age: 'age',
@@ -107,6 +110,7 @@ export class Director {
       Director.#TagNames.Direction,
       Director.#TagNames.Style,
       Director.#TagNames.NpcAdd,
+      Director.#TagNames.NpcRemote,
       Director.#TagNames.NpcUpdate,
       Director.#TagNames.NpcLeave,
       Director.#TagNames.NpcStay,
@@ -129,6 +133,7 @@ export class Director {
       Director.#TagNames.Narrator,
       Director.#TagNames.Style,
       Director.#TagNames.NpcAdd,
+      Director.#TagNames.NpcRemote,
       Director.#TagNames.NpcUpdate,
       Director.#TagNames.NpcLeave,
       Director.#TagNames.NpcStay,
@@ -173,7 +178,8 @@ export class Director {
       '<fact_drop key="{short-key}"/>',
     ]),
     NpcFormatLines: Object.freeze([
-      '<npc_add handle="{slug}" name="{optional}" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}" manner="{behavioural manner}" wants="{scene goal}" limit="{line not crossed}">{appearance}</npc_add>',
+      '<npc_add handle="{slug}" name="{optional}" presence="active|remote" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}" manner="{behavioural manner}" wants="{scene goal}" limit="{line not crossed}">{appearance}</npc_add>',
+      '<npc_remote handle="{slug}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
       '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
       '<npc_leave handle="{slug}"/>',
       '<npc_stay handle="{slug}"/>',
@@ -185,12 +191,12 @@ export class Director {
     ]),
     SoloRepairLines: Object.freeze([
       'Your previous response did not contain the required XML tags.',
-      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <encounter>, <pacing>, <narrator>, <style>, and any applicable <npc_*>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
+      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <encounter>, <pacing>, <narrator>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_stay>, <npc_return>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
       'Do not include prose explanations outside the tags.',
     ]),
     EnsembleRepairLines: Object.freeze([
       'Your previous response did not contain the required XML tags.',
-      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <present>, <remote>, <offscreen>, <encounter>, <pacing>, <narrator>, <direction>, <style>, and any applicable <npc_*>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
+      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <present>, <remote>, <offscreen>, <encounter>, <pacing>, <narrator>, <direction>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_stay>, <npc_return>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
       'Do not include prose explanations outside the tags.',
     ]),
     CampaignHooksRule: 'Campaign hooks (unused & active): Bring an unused hook from <unused_hooks> into the scene via <hook_start id="H1"/> when the story needs conflict or a hook fits where the scene is, leaving the player free to answer. For active hooks in <active_hooks>, NEVER nag, repeat, or force an ignored hook onto the player—if the player walks away or ignores it, either let one natural off-screen consequence surface later when that faction or place becomes relevant, or close it cleanly with <hook_resolve id="H1">brief consequence</hook_resolve>.',
@@ -199,9 +205,9 @@ export class Director {
     GateCorrectionTag: 'gate_correction',
     GateCorrectionTypeError: 'gateCorrection must be null or a string.',
     EmptyEncounterInputCue: '[Forced encounter trigger — no player message; introduce the rolled encounter naturally into the current scene]',
-    BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active NPCs in <active_encounters> with blank manner, wants, or limit, fill them via <npc_update>.',
+    BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active or remote NPCs in <active_encounters> or <remote_encounters> with blank manner, wants, or limit, fill them via <npc_update>.',
     SceneAwareStanceRule: 'Scene-checked encounter stance: When no forcedRelation is set, treat encounterRoll.stance as a scene-checked baseline, not a rigid mandate—weigh current location, scene visibility (public/private), busy level, and story context. In safe or controlled spaces (such as the player\'s own room in their castle, a friendly home, or a guarded ally hub), downgrade an enemy or hostile roll to a neutral, curious, or friendly arrival unless active story threats (ongoing siege, active bounty/assassin plot, enemy territory) make hostility plausible.',
-    EnsembleWalkOnIntentRule: 'Walk-on macro intent: When active walk-ons exist in <active_encounters>, note what those walk-ons want or press toward this turn in <narrator> while keeping named cast reactions strictly in <direction> tags.',
+    EnsembleWalkOnIntentRule: 'Walk-on macro intent: When active or remote walk-ons exist in <active_encounters> or <remote_encounters>, note what those walk-ons want or press toward this turn in <narrator> while keeping named cast reactions strictly in <direction> tags.',
     EncounterTableKey: 'encounterTable',
     UnsetLabel: '(unset)',
     CurrentSceneStateHeader: 'CURRENT SCENE STATE (preState):\n',
@@ -477,6 +483,18 @@ export class Director {
     });
     if (activeBlock.text.length > Director.Settings.Zero) {
       targetSections.push(activeBlock.text);
+    }
+
+    const remoteUsedTokens =
+      budget.estimate(systemPrompt) +
+      budget.estimate(`${getUserText()}${separator}`);
+    const remoteBlock = EncounterNpcRoster.formatRemoteBlock({
+      npcs,
+      budget,
+      usedTokens: remoteUsedTokens,
+    });
+    if (remoteBlock.text.length > Director.Settings.Zero) {
+      targetSections.push(remoteBlock.text);
     }
 
     const departedUsedTokens =
@@ -802,7 +820,13 @@ export class Director {
     }
     if (usesEncounterNpcs) {
       for (const npc of encounterNpcs) {
-        if (npc !== null && typeof npc === 'object' && npc.active === true) {
+        const isNonDeparted =
+          npc !== null &&
+          typeof npc === 'object' &&
+          (EncounterNpcPresence.isValid(npc.presence)
+            ? npc.presence !== EncounterNpcPresence.Departed
+            : npc.active === true);
+        if (isNonDeparted) {
           for (const npcField of [
             npc.name,
             npc.species,
@@ -861,8 +885,8 @@ export class Director {
       const forcedRelation = normalizedEncounterConfig.forcedRelation;
       const soloStrictRules = [
         '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
-        '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, and ageBracket, using group stance as a scene-checked baseline (or forcedRelation when set). When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered, and likewise when the player turns to someone—only as many as the current busyLevel fits. Otherwise, do not invent unprompted external arrivals. <npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely (phone calls, texts, group chats, letters, radio) or merely mentioned in conversation.',
-        '3. Locked trait immutability: for any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or filling an unnamed NPC\'s name once), <npc_leave handle="..."/> when an active NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body. <npc_return handle="..."/> is ONLY for bringing a listed handle from <departed_encounters> physically back into the current location—never for phone calls, texts, group chats, or off-screen mentions. NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat; when the player addresses an existing group or chat without naming everyone, leave membership to the Narrator and keep <narrator> free of guessed participant lists.',
+        '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, and ageBracket, using group stance as a scene-checked baseline (or forcedRelation when set). When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered, and likewise when the player turns to someone—only as many as the current busyLevel fits. Otherwise, do not invent unprompted external arrivals. <npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely (phone calls, texts, group chats, letters, radio) or merely mentioned in conversation; for a new non-cast NPC actively communicating remotely (never merely mentioned), emit <npc_add presence="remote" ...>.',
+        '3. Locked trait immutability: for any existing handle in <active_encounters> or <remote_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or filling an unnamed NPC\'s name once), <npc_remote handle="..."/> to move an existing listed handle from <active_encounters> or <departed_encounters> into remote contact without placing them physically in the room, <npc_leave handle="..."/> when an active or remote NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player or a remote NPC stays connected across the scene change (preserving their current presence), and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters> or <remote_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body. <npc_return handle="..."/> is ONLY for bringing a listed handle from <departed_encounters> or <remote_encounters> physically back into the current location—never for phone calls, texts, group chats, or off-screen mentions. NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat; when the player addresses an existing group or chat without naming everyone, leave membership to the Narrator and keep <narrator> free of guessed participant lists.',
         '4. World lore canon: treat every entry in <glossary> as binding world canon. You may also draw from any entry listed in Available world lore entries; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
         '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
         `6. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
@@ -1102,7 +1126,7 @@ export class Director {
         '6. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
         '7. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
         '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
-        '9. Walk-on NPCs & locked trait immutability: <npc_add> is ONLY for non-cast walk-ons and strangers physically present in or entering the current location—NEVER emit <npc_add> for named cast members listed in CAST ROSTER (they use <present>/<remote>), and never for people communicating remotely or merely mentioned. For any existing active handle in <active_encounters>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or naming an unnamed NPC once), <npc_leave handle="..."/> when an active walk-on departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active walk-on travels with the group, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters> physically into the current location.',
+        '9. Walk-on NPCs & locked trait immutability: <npc_add> (without presence="remote") is ONLY for non-cast walk-ons and strangers physically present in or entering the current location; <npc_add presence="remote" ...> is ONLY for a new non-cast NPC actively communicating remotely (never merely mentioned); <npc_remote handle="..."/> moves an existing non-cast handle from <active_encounters> or <departed_encounters> into remote contact without placing them physically in the room. NEVER emit <npc_add> for named cast members listed in CAST ROSTER (nor <npc_add presence="remote"> or <npc_remote>—named cast use <present>/<remote>). For any existing handle in <active_encounters> or <remote_encounters>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or naming an unnamed NPC once), <npc_leave handle="..."/> when an active or remote walk-on departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active walk-on travels with the group or a remote walk-on stays connected across the scene change (preserving their current presence), and <npc_return handle="..."/> ONLY to bring a listed handle from <departed_encounters> or <remote_encounters> physically into the current location.',
         `10. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
         `11. ${settings.TimeRule}`,
       ];
@@ -1405,6 +1429,7 @@ export class Director {
     let style = SceneStyle.None;
     let offscreenTags = [];
     const npcAdds = [];
+    const npcRemotes = [];
     const npcUpdates = [];
     const npcLeaves = [];
     const npcStayHandles = [];
@@ -1691,6 +1716,10 @@ export class Director {
         for (const addTag of tagMap.get(settings.Tag.NpcAdd)) {
           const handle = Director.#readAttr(addTag.attributes, settings.Attr.Handle);
           const name = Director.#readAttr(addTag.attributes, settings.Attr.Name);
+          const rawPresence = Director.#readAttr(addTag.attributes, settings.Attr.Presence).toLowerCase();
+          const presence = rawPresence === EncounterNpcPresence.Remote
+            ? EncounterNpcPresence.Remote
+            : EncounterNpcPresence.Active;
           const species = Director.#readAttr(addTag.attributes, settings.Attr.Species);
           const gender = Director.#readAttr(addTag.attributes, settings.Attr.Gender);
           const age = Director.#readAttr(addTag.attributes, settings.Attr.Age);
@@ -1724,10 +1753,44 @@ export class Director {
             Object.freeze({
               handle,
               name,
+              presence,
               species,
               gender,
               age,
               appearance,
+              role,
+              demeanor,
+              status,
+              manner,
+              wants,
+              limit,
+            }),
+          );
+        }
+
+        for (const remoteTag of tagMap.get(settings.Tag.NpcRemote)) {
+          const attrHandle = Director.#readAttr(remoteTag.attributes, settings.Attr.Handle);
+          const name = Director.#readAttr(remoteTag.attributes, settings.Attr.Name);
+          const bodyText = remoteTag.body.trim();
+          const handle = attrHandle.length > 0
+            ? attrHandle
+            : (name.length === 0 ? bodyText : settings.EmptyText);
+          if (handle.length === 0 && name.length === 0) {
+            continue;
+          }
+          const role = Director.#readAttr(remoteTag.attributes, settings.Attr.Role);
+          const demeanor = Director.#readAttr(remoteTag.attributes, settings.Attr.Demeanor);
+          const attrStatus = Director.#readAttr(remoteTag.attributes, settings.Attr.Status);
+          const status = attrStatus.length > 0
+            ? attrStatus
+            : (attrHandle.length > 0 || name.length > 0 ? bodyText : settings.EmptyText);
+          const manner = Director.#readAttr(remoteTag.attributes, settings.Attr.Manner);
+          const wants = Director.#readAttr(remoteTag.attributes, settings.Attr.Wants);
+          const limit = Director.#readAttr(remoteTag.attributes, settings.Attr.Limit);
+          npcRemotes.push(
+            Object.freeze({
+              handle,
+              name,
               role,
               demeanor,
               status,
@@ -2043,6 +2106,7 @@ export class Director {
       factDrops: Object.freeze(factDrops),
       style,
       npcAdds: Object.freeze(npcAdds),
+      npcRemotes: Object.freeze(npcRemotes),
       npcUpdates: Object.freeze(npcUpdates),
       npcLeaves: Object.freeze(npcLeaves),
       npcStayHandles: Object.freeze(npcStayHandles),

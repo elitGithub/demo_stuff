@@ -9,6 +9,7 @@ import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
+import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
@@ -21,7 +22,7 @@ const tempDirs = [];
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
-  ExpectedSchemaLatest: 11,
+  ExpectedSchemaLatest: 12,
   TempPrefix: 'worlds-solo-store-test-',
   V1DbName: 'v1-legacy.sqlite',
   Timestamp: '2026-11-30T10:00:00.000Z',
@@ -842,6 +843,7 @@ describe('Encounter NPC CRUD, handle disambiguation, and turn rollback', () => {
       };
       const modifiedInitial = {
         ...preSnapshot[0],
+        presence: EncounterNpcPresence.Departed,
         active: false,
         leftTurnSeq: 2,
         updatedAt: Fixture.LaterTimestamp,

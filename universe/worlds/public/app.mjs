@@ -138,6 +138,11 @@ export class WorldsApp {
   static #BrainCount = Object.freeze({ Pending: 'pending', NeedsReview: 'needsReview', Step: 1 });
   static #GlossaryPageSize = 25;
   static #EncountersPageSize = 25;
+  static #NpcPresence = Object.freeze({
+    Active: 'active',
+    Remote: 'remote',
+    Departed: 'departed',
+  });
   static #TurnMode = Object.freeze({ Normal: 'normal', Encounter: 'encounter' });
   static #SpeakerType = Object.freeze({
     Narrator: 'narrator',
@@ -1377,36 +1382,48 @@ export class WorldsApp {
           await this.#loadEncounterNpcs(campaignId);
         },
         /**
-         * @param {{active: boolean, after: string | null}} options
+         * @param {{presence?: string | null, active?: boolean | null, after?: string | null}} [options]
          * @returns {Promise<void>}
          */
-        onLoadMoreEncounterNpcs: async ({ active, after }) => {
+        onLoadMoreEncounterNpcs: async ({ presence = null, active = null, after = null } = {}) => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
             return;
           }
+          let resolvedPresence = presence;
+          if (typeof resolvedPresence !== WorldsApp.#ValueType.String || resolvedPresence.length === WorldsApp.#Zero) {
+            resolvedPresence = active === true
+              ? WorldsApp.#NpcPresence.Active
+              : WorldsApp.#NpcPresence.Departed;
+          }
           const encSeq = this.#encountersLoadSeq;
           try {
             const page = await this.#api.listEncounterNpcs(campaignId, {
-              active,
+              presence: resolvedPresence,
               limit: WorldsApp.#EncountersPageSize,
               after,
             });
             if (this.#activeCampaignId !== campaignId || encSeq !== this.#encountersLoadSeq) {
               return;
             }
-            if (active) {
+            if (resolvedPresence === WorldsApp.#NpcPresence.Active) {
               this.#inspectorDrawer.setEncounterNpcsPages({ activePage: page, appendActive: true });
-              if (Array.isArray(page.items) && page.items.length > WorldsApp.#Zero) {
-                const existingIds = new Set(this.#activeEncounterNpcs.map((npc) => npc.id));
-                const newItems = page.items.filter((npc) => !existingIds.has(npc.id));
-                if (newItems.length > WorldsApp.#Zero) {
-                  this.#activeEncounterNpcs = [...this.#activeEncounterNpcs, ...newItems];
-                  this.#syncComposerSuggestions();
-                }
-              }
+            } else if (resolvedPresence === WorldsApp.#NpcPresence.Remote) {
+              this.#inspectorDrawer.setEncounterNpcsPages({ remotePage: page, appendRemote: true });
             } else {
               this.#inspectorDrawer.setEncounterNpcsPages({ pastPage: page, appendPast: true });
+            }
+            if (
+              (resolvedPresence === WorldsApp.#NpcPresence.Active || resolvedPresence === WorldsApp.#NpcPresence.Remote) &&
+              Array.isArray(page.items) &&
+              page.items.length > WorldsApp.#Zero
+            ) {
+              const existingIds = new Set(this.#activeEncounterNpcs.map((npc) => npc.id));
+              const newItems = page.items.filter((npc) => !existingIds.has(npc.id));
+              if (newItems.length > WorldsApp.#Zero) {
+                this.#activeEncounterNpcs = [...this.#activeEncounterNpcs, ...newItems];
+                this.#syncComposerSuggestions();
+              }
             }
           } catch (loadError) {
             if (this.#activeCampaignId === campaignId && encSeq === this.#encountersLoadSeq) {
@@ -2800,7 +2817,7 @@ export class WorldsApp {
    * @returns {Promise<void>}
    */
   async #loadEncounterNpcs(campaignId, { loadSeq = null } = {}) {
-    this.#encountersLoadSeq += 1;
+    this.#encountersLoadSeq += WorldsApp.#One;
     const encSeq = this.#encountersLoadSeq;
     /**
      * @returns {boolean}
@@ -2812,34 +2829,63 @@ export class WorldsApp {
         (loadSeq !== null && loadSeq !== this.#campaignLoadSeq)
       );
     };
-    this.#inspectorDrawer.setEncountersLoading({ active: true, past: true });
+    this.#inspectorDrawer.setEncountersLoading({ active: true, remote: true, past: true });
     try {
-      const [activePage, pastPage] = await Promise.all([
-        this.#api.listEncounterNpcs(campaignId, { active: true, limit: WorldsApp.#EncountersPageSize }),
-        this.#api.listEncounterNpcs(campaignId, { active: false, limit: WorldsApp.#EncountersPageSize }),
+      const [activePage, remotePage, pastPage] = await Promise.all([
+        this.#api.listEncounterNpcs(campaignId, {
+          presence: WorldsApp.#NpcPresence.Active,
+          limit: WorldsApp.#EncountersPageSize,
+        }),
+        this.#api.listEncounterNpcs(campaignId, {
+          presence: WorldsApp.#NpcPresence.Remote,
+          limit: WorldsApp.#EncountersPageSize,
+        }),
+        this.#api.listEncounterNpcs(campaignId, {
+          presence: WorldsApp.#NpcPresence.Departed,
+          limit: WorldsApp.#EncountersPageSize,
+        }),
       ]);
       if (isStaleEncounterLoad()) {
         return;
       }
-      this.#inspectorDrawer.setEncounterNpcsPages({ activePage, pastPage });
-      const allActiveNpcs = Array.isArray(activePage.items) ? [...activePage.items] : [];
-      let nextActiveCursor = activePage.nextCursor ?? null;
-      while (nextActiveCursor !== null) {
-        const extraPage = await this.#api.listEncounterNpcs(campaignId, {
-          active: true,
-          limit: WorldsApp.#EncountersPageSize,
-          after: nextActiveCursor,
-        });
-        if (isStaleEncounterLoad()) {
-          return;
+      this.#inspectorDrawer.setEncounterNpcsPages({ activePage, remotePage, pastPage });
+      const allLiveNpcs = [];
+      const seenLiveIds = new Set();
+      const liveBuckets = [
+        [WorldsApp.#NpcPresence.Active, activePage],
+        [WorldsApp.#NpcPresence.Remote, remotePage],
+      ];
+      for (const [presence, initialPage] of liveBuckets) {
+        const initialItems = Array.isArray(initialPage.items) ? initialPage.items : [];
+        for (const npc of initialItems) {
+          if (npc !== null && typeof npc === 'object' && !seenLiveIds.has(npc.id)) {
+            seenLiveIds.add(npc.id);
+            allLiveNpcs.push(npc);
+          }
         }
-        if (Array.isArray(extraPage.items)) {
-          allActiveNpcs.push(...extraPage.items);
+        let nextCursor = initialPage.nextCursor ?? null;
+        while (nextCursor !== null) {
+          const extraPage = await this.#api.listEncounterNpcs(campaignId, {
+            presence,
+            limit: WorldsApp.#EncountersPageSize,
+            after: nextCursor,
+          });
+          if (isStaleEncounterLoad()) {
+            return;
+          }
+          if (Array.isArray(extraPage.items)) {
+            for (const npc of extraPage.items) {
+              if (npc !== null && typeof npc === 'object' && !seenLiveIds.has(npc.id)) {
+                seenLiveIds.add(npc.id);
+                allLiveNpcs.push(npc);
+              }
+            }
+          }
+          nextCursor = extraPage.nextCursor ?? null;
         }
-        nextActiveCursor = extraPage.nextCursor ?? null;
       }
-      this.#activeEncounterNpcs = allActiveNpcs;
-      this.#inspectorDrawer.setLiveActiveEncounterNpcs(allActiveNpcs);
+      this.#activeEncounterNpcs = allLiveNpcs;
+      this.#inspectorDrawer.setLiveActiveEncounterNpcs(allLiveNpcs);
       this.#syncComposerSuggestions();
     } catch (loadError) {
       if (!isStaleEncounterLoad()) {
@@ -2964,7 +3010,14 @@ export class WorldsApp {
     }
 
     for (const npc of this.#activeEncounterNpcs) {
-      if (npc === null || typeof npc !== 'object' || npc.active !== true) {
+      if (npc === null || typeof npc !== 'object') {
+        continue;
+      }
+      const isLiveNpc =
+        npc.presence === WorldsApp.#NpcPresence.Active ||
+        npc.presence === WorldsApp.#NpcPresence.Remote ||
+        (npc.presence === undefined && npc.active === true);
+      if (!isLiveNpc) {
         continue;
       }
       const npcName = typeof npc.name === 'string' ? npc.name.trim() : WorldsApp.#EmptyText;

@@ -2,6 +2,12 @@ import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 
 export class EncountersTab {
+  static Presence = Object.freeze({
+    Active: 'active',
+    Remote: 'remote',
+    Departed: 'departed',
+  });
+
   static #Empty = '';
   static #SoloCampaignType = 'solo';
   static #Separator = ' | ';
@@ -146,12 +152,17 @@ export class EncountersTab {
     EditNpcFormPrefix: 'encounter-npc-edit-form-',
     EditNpcPrefix: 'encounter-npc-edit-field-',
     ActiveCardPrefix: 'encounter-npc-card-',
+    RemoteCardPrefix: 'encounter-npc-remote-card-',
     PastCardPrefix: 'encounter-npc-past-card-',
     EditNpcBtnPrefix: 'encounter-npc-edit-',
+    MoveRemoteNpcBtnPrefix: 'encounter-npc-remote-',
+    EnterSceneNpcBtnPrefix: 'encounter-npc-enter-',
+    ConnectRemoteNpcBtnPrefix: 'encounter-npc-connect-remote-',
     LeaveNpcBtnPrefix: 'encounter-npc-leave-',
     ReenterNpcBtnPrefix: 'encounter-npc-reenter-',
     DeleteNpcBtnPrefix: 'encounter-npc-delete-',
     ActiveLoadMore: 'encounters-active-more',
+    RemoteLoadMore: 'encounters-remote-more',
     PastDetails: 'encounters-past-details',
     PastLoadMore: 'encounters-past-more',
   });
@@ -274,6 +285,8 @@ export class EncountersTab {
     NpcIdentityHint: 'At least one of Name, Species, or Appearance is required.',
     LoadingNpcs: 'Loading encounter NPCs...',
     EmptyActiveNpcs: 'No active encounter NPCs in this scene.',
+    RemoteTitle: 'Remote Encounter NPCs',
+    EmptyRemoteNpcs: 'No remote encounter NPCs connected.',
     PastTitle: 'Past / Left NPCs',
     EmptyPastNpcs: 'No past encounter NPCs.',
     UnnamedNpc: '(Unnamed NPC)',
@@ -287,6 +300,9 @@ export class EncountersTab {
     WantsPrefix: 'Wants: ',
     LimitPrefix: 'Limit: ',
     Edit: 'Edit',
+    MoveToRemote: 'Move to Remote',
+    EnterScene: 'Enter Scene',
+    ConnectRemote: 'Connect Remote',
     MarkLeft: 'Mark Left',
     ReenterScene: 'Re-enter Scene',
     Updating: 'Updating...',
@@ -295,6 +311,7 @@ export class EncountersTab {
     Loading: 'Loading...',
     HandleLabel: 'Handle (optional)',
     HandlePlaceholder: 'auto-generated if blank',
+    PresenceLabel: 'Presence',
     NameLabel: 'Name',
     SpeciesLabel: 'Species',
     GenderLabel: 'Gender',
@@ -349,16 +366,26 @@ export class EncountersTab {
 
   static #DomTag = Object.freeze({
     Div: 'div',
+    Section: 'section',
+    HeadingThree: 'h3',
     Label: 'label',
     Input: 'input',
+    Select: 'select',
+    Option: 'option',
     Span: 'span',
     Paragraph: 'p',
     Checkbox: 'checkbox',
     Hyphen: '-',
   });
 
+  static #PresenceOptions = Object.freeze([
+    Object.freeze({ value: EncountersTab.Presence.Active, label: 'In scene' }),
+    Object.freeze({ value: EncountersTab.Presence.Remote, label: 'Remote' }),
+  ]);
+
   static #FieldKey = Object.freeze({
     Handle: 'handle',
+    Presence: 'presence',
     Name: 'name',
     Species: 'species',
     Gender: 'gender',
@@ -437,10 +464,12 @@ export class EncountersTab {
   #configError = EncountersTab.#Empty;
   #configSuccess = EncountersTab.#Empty;
   #activeNpcs = { ...EncountersTab.#EmptyPage };
+  #remoteNpcs = { ...EncountersTab.#EmptyPage };
   #pastNpcs = { ...EncountersTab.#EmptyPage };
   #pastExpanded = false;
   #npcsError = EncountersTab.#Empty;
   #busyNpcId = null;
+  #busyTargetPresence = null;
   #addOpen = false;
   #addDraft = EncountersTab.#emptyNpcDraft(true);
   #addSaving = false;
@@ -592,6 +621,40 @@ export class EncountersTab {
   }
 
   /**
+   * @param {object} npc
+   * @returns {string}
+   */
+  static presenceOf(npc) {
+    if (
+      npc.presence === EncountersTab.Presence.Active ||
+      npc.presence === EncountersTab.Presence.Remote ||
+      npc.presence === EncountersTab.Presence.Departed
+    ) {
+      return npc.presence;
+    }
+    return npc.active === true ? EncountersTab.Presence.Active : EncountersTab.Presence.Departed;
+  }
+
+  /**
+   * @param {{items: Array<object>}} currentPage
+   * @param {{items: Array<object>, total: number, nextCursor: string | null}} incomingPage
+   * @param {boolean} append
+   * @returns {{items: Array<object>, total: number, nextCursor: string | null, loaded: boolean, loading: boolean, loadingMore: boolean}}
+   */
+  static #mergeNpcPage(currentPage, incomingPage, append) {
+    const incoming = Array.isArray(incomingPage.items) ? incomingPage.items : [];
+    const items = append ? [...currentPage.items, ...incoming] : [...incoming];
+    return {
+      items,
+      total: Number.isInteger(incomingPage.total) ? incomingPage.total : items.length,
+      nextCursor: incomingPage.nextCursor,
+      loaded: true,
+      loading: false,
+      loadingMore: false,
+    };
+  }
+
+  /**
    * @param {boolean} includeHandle
    * @returns {Record<string, string>}
    */
@@ -611,6 +674,7 @@ export class EncountersTab {
     };
     if (includeHandle) {
       draft.handle = EncountersTab.#Empty;
+      draft.presence = EncountersTab.Presence.Active;
     }
     return draft;
   }
@@ -654,10 +718,12 @@ export class EncountersTab {
       this.#configError = EncountersTab.#Empty;
       this.#configSuccess = EncountersTab.#Empty;
       this.#activeNpcs = { ...EncountersTab.#EmptyPage };
+      this.#remoteNpcs = { ...EncountersTab.#EmptyPage };
       this.#pastNpcs = { ...EncountersTab.#EmptyPage };
       this.#pastExpanded = false;
       this.#npcsError = EncountersTab.#Empty;
       this.#busyNpcId = null;
+      this.#busyTargetPresence = null;
       this.#addOpen = false;
       this.#addDraft = EncountersTab.#emptyNpcDraft(true);
       this.#addSaving = false;
@@ -688,36 +754,30 @@ export class EncountersTab {
   }
 
   /**
-   * @param {{activePage?: {items: Array<object>, total: number, nextCursor: string | null} | null, pastPage?: {items: Array<object>, total: number, nextCursor: string | null} | null, appendActive?: boolean, appendPast?: boolean}} [options]
+   * @param {{activePage?: {items: Array<object>, total: number, nextCursor: string | null} | null, remotePage?: {items: Array<object>, total: number, nextCursor: string | null} | null, pastPage?: {items: Array<object>, total: number, nextCursor: string | null} | null, appendActive?: boolean, appendRemote?: boolean, appendPast?: boolean}} [options]
    * @returns {void}
    */
-  setNpcsPages({ activePage = null, pastPage = null, appendActive = false, appendPast = false } = {}) {
+  setNpcsPages({
+    activePage = null,
+    remotePage = null,
+    pastPage = null,
+    appendActive = false,
+    appendRemote = false,
+    appendPast = false,
+  } = {}) {
     if (activePage !== null) {
-      const incoming = Array.isArray(activePage.items) ? activePage.items : [];
-      const items = appendActive ? [...this.#activeNpcs.items, ...incoming] : [...incoming];
-      this.#activeNpcs = {
-        items,
-        total: Number.isInteger(activePage.total) ? activePage.total : items.length,
-        nextCursor: activePage.nextCursor,
-        loaded: true,
-        loading: false,
-        loadingMore: false,
-      };
+      this.#activeNpcs = EncountersTab.#mergeNpcPage(this.#activeNpcs, activePage, appendActive);
+    }
+    if (remotePage !== null) {
+      this.#remoteNpcs = EncountersTab.#mergeNpcPage(this.#remoteNpcs, remotePage, appendRemote);
     }
     if (pastPage !== null) {
-      const incoming = Array.isArray(pastPage.items) ? pastPage.items : [];
-      const items = appendPast ? [...this.#pastNpcs.items, ...incoming] : [...incoming];
-      this.#pastNpcs = {
-        items,
-        total: Number.isInteger(pastPage.total) ? pastPage.total : items.length,
-        nextCursor: pastPage.nextCursor,
-        loaded: true,
-        loading: false,
-        loadingMore: false,
-      };
+      this.#pastNpcs = EncountersTab.#mergeNpcPage(this.#pastNpcs, pastPage, appendPast);
     }
     this.#npcsError = EncountersTab.#Empty;
-    const stillVisible = this.#activeNpcs.items.some((npc) => npc.id === this.#editingNpcId);
+    const stillVisible =
+      this.#activeNpcs.items.some((npc) => npc.id === this.#editingNpcId) ||
+      this.#remoteNpcs.items.some((npc) => npc.id === this.#editingNpcId);
     if (this.#editingNpcId !== null && !stillVisible) {
       this.#editingNpcId = null;
       this.#editError = EncountersTab.#Empty;
@@ -733,26 +793,44 @@ export class EncountersTab {
     if (!Array.isArray(npcs)) {
       return;
     }
-    const activeItems = npcs.filter((npc) => npc.active === true);
-    const pastItems = npcs.filter((npc) => npc.active === false);
+    const activeItems = [];
+    const remoteItems = [];
+    const pastItems = [];
+    for (const npc of npcs) {
+      if (npc === null || typeof npc !== 'object') {
+        continue;
+      }
+      const npcPresence = EncountersTab.presenceOf(npc);
+      if (npcPresence === EncountersTab.Presence.Active) {
+        activeItems.push(npc);
+      } else if (npcPresence === EncountersTab.Presence.Remote) {
+        remoteItems.push(npc);
+      } else {
+        pastItems.push(npc);
+      }
+    }
     this.setNpcsPages({
       activePage: { items: activeItems, total: activeItems.length, nextCursor: null },
+      remotePage: { items: remoteItems, total: remoteItems.length, nextCursor: null },
       pastPage: { items: pastItems, total: pastItems.length, nextCursor: null },
     });
   }
 
   /**
-   * @param {{active?: boolean | null, past?: boolean | null}} [options]
+   * @param {{active?: boolean | null, remote?: boolean | null, past?: boolean | null}} [options]
    * @returns {void}
    */
-  setLoading({ active = null, past = null } = {}) {
+  setLoading({ active = null, remote = null, past = null } = {}) {
     if (typeof active === 'boolean') {
       this.#activeNpcs = { ...this.#activeNpcs, loading: active };
+    }
+    if (typeof remote === 'boolean') {
+      this.#remoteNpcs = { ...this.#remoteNpcs, loading: remote };
     }
     if (typeof past === 'boolean') {
       this.#pastNpcs = { ...this.#pastNpcs, loading: past };
     }
-    if (active === true || past === true) {
+    if (active === true || remote === true || past === true) {
       this.#npcsError = EncountersTab.#Empty;
     }
     this.#requestRender();
@@ -764,6 +842,7 @@ export class EncountersTab {
    */
   setError(message) {
     this.#activeNpcs = { ...this.#activeNpcs, loading: false, loadingMore: false };
+    this.#remoteNpcs = { ...this.#remoteNpcs, loading: false, loadingMore: false };
     this.#pastNpcs = { ...this.#pastNpcs, loading: false, loadingMore: false };
     this.#npcsError = typeof message === 'string' ? message : String(message ?? EncountersTab.#Empty);
     this.#requestRender();
@@ -1767,6 +1846,7 @@ export class EncountersTab {
           formClass: EncountersTab.#Css.FormBox,
           fieldPrefix: EncountersTab.#Ids.AddNpcPrefix,
           includeHandle: true,
+          includePresence: true,
           draft: this.#addDraft,
           busy: this.#addSaving,
           error: this.#addError,
@@ -1780,7 +1860,7 @@ export class EncountersTab {
             if (this.#addSaving) {
               return;
             }
-            const validated = this.#validateNpcDraft(this.#addDraft, { includeHandle: true });
+            const validated = this.#validateNpcDraft(this.#addDraft, { includeHandle: true, includePresence: true });
             if (validated.error !== null) {
               this.#addError = validated.error;
               this.#requestRender(`${EncountersTab.#Ids.AddNpcPrefix}${EncountersTab.#FieldKey.Name}`);
@@ -1821,121 +1901,10 @@ export class EncountersTab {
     } else if (this.#activeNpcs.items.length === 0) {
       activeSection.append(this.#buildAlert(EncountersTab.#Text.EmptyActiveNpcs, EncountersTab.#Css.AlertInfo, false));
     } else {
-      const activeList = this.#documentRef.createElement('div');
+      const activeList = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
       activeList.className = EncountersTab.#Css.List;
       for (const npc of this.#activeNpcs.items) {
-        const card = this.#documentRef.createElement('div');
-        card.id = `${EncountersTab.#Ids.ActiveCardPrefix}${npc.id}`;
-        card.className = EncountersTab.#Css.Card;
-
-        if (this.#editingNpcId === npc.id) {
-          card.append(
-            this.#buildNpcForm({
-              formId: `${EncountersTab.#Ids.EditNpcFormPrefix}${npc.id}`,
-              formClass: EncountersTab.#Css.InlineEditor,
-              fieldPrefix: `${EncountersTab.#Ids.EditNpcPrefix}${npc.id}-`,
-              includeHandle: false,
-              draft: this.#editDraft,
-              busy: this.#editSaving,
-              error: this.#editError,
-              onCancel: () => {
-                this.#editingNpcId = null;
-                this.#editError = EncountersTab.#Empty;
-                this.#requestRender(`${EncountersTab.#Ids.EditNpcBtnPrefix}${npc.id}`);
-              },
-              onSubmit: async () => {
-                if (this.#editSaving) {
-                  return;
-                }
-                const validated = this.#validateNpcDraft(this.#editDraft, { includeHandle: false });
-                if (validated.error !== null) {
-                  this.#editError = validated.error;
-                  this.#requestRender(`${EncountersTab.#Ids.EditNpcPrefix}${npc.id}-${EncountersTab.#FieldKey.Name}`);
-                  return;
-                }
-                const version = this.#campaignVersion;
-                this.#editSaving = true;
-                this.#editError = EncountersTab.#Empty;
-                this.#requestRender(`${EncountersTab.#Ids.EditNpcPrefix}${npc.id}-${EncountersTab.#FieldKey.Name}`);
-                let returnFocusId = EncountersTab.#Empty;
-                try {
-                  await this.#callbacks[EncountersTab.#Callback.UpdateNpc](npc.id, validated.payload);
-                  if (version !== this.#campaignVersion) {
-                    return;
-                  }
-                  this.#editingNpcId = null;
-                  returnFocusId = `${EncountersTab.#Ids.EditNpcBtnPrefix}${npc.id}`;
-                } catch (updateError) {
-                  if (version !== this.#campaignVersion) {
-                    return;
-                  }
-                  this.#editError = ErrorText.of(updateError);
-                  returnFocusId = `${EncountersTab.#Ids.EditNpcPrefix}${npc.id}-${EncountersTab.#FieldKey.Name}`;
-                } finally {
-                  if (version === this.#campaignVersion) {
-                    this.#editSaving = false;
-                    this.#requestRender(returnFocusId);
-                  }
-                }
-              },
-            }),
-          );
-        } else {
-          this.#populateNpcCardContent(card, npc);
-          const isRowBusy = this.#busyNpcId === npc.id;
-          const actions = this.#documentRef.createElement('div');
-          actions.className = EncountersTab.#Css.Actions;
-          actions.append(
-            this.#buildButton(EncountersTab.#Text.Edit, {
-              id: `${EncountersTab.#Ids.EditNpcBtnPrefix}${npc.id}`,
-              variant: EncountersTab.#Variant.Secondary,
-              compact: true,
-              disabled: this.#busyNpcId !== null || this.#editSaving,
-              onClick: () => {
-                this.#editingNpcId = npc.id;
-                this.#editDraft = {
-                  name: npc.name,
-                  species: npc.species,
-                  gender: npc.gender,
-                  age: npc.age,
-                  appearance: npc.appearance,
-                  role: typeof npc.role === 'string' ? npc.role : EncountersTab.#Empty,
-                  demeanor: typeof npc.demeanor === 'string' ? npc.demeanor : EncountersTab.#Empty,
-                  status: typeof npc.status === 'string' ? npc.status : EncountersTab.#Empty,
-                  manner: typeof npc.manner === 'string' ? npc.manner : EncountersTab.#Empty,
-                  wants: typeof npc.wants === 'string' ? npc.wants : EncountersTab.#Empty,
-                  limit: typeof npc.limit === 'string' ? npc.limit : EncountersTab.#Empty,
-                };
-                this.#editError = EncountersTab.#Empty;
-                this.#addOpen = false;
-                this.#requestRender(`${EncountersTab.#Ids.EditNpcPrefix}${npc.id}-${EncountersTab.#FieldKey.Name}`);
-              },
-            }),
-            this.#buildButton(EncountersTab.#Text.MarkLeft, {
-              id: `${EncountersTab.#Ids.LeaveNpcBtnPrefix}${npc.id}`,
-              variant: EncountersTab.#Variant.Secondary,
-              compact: true,
-              busy: isRowBusy,
-              busyLabel: EncountersTab.#Text.Updating,
-              disabled: this.#busyNpcId !== null && !isRowBusy,
-              onClick: async () => {
-                await this.#toggleNpcActive(npc, false, EncountersTab.#Ids.AddNpcToggle);
-              },
-            }),
-            this.#buildButton(EncountersTab.#Text.Delete, {
-              id: `${EncountersTab.#Ids.DeleteNpcBtnPrefix}${npc.id}`,
-              variant: EncountersTab.#Variant.Danger,
-              compact: true,
-              disabled: this.#busyNpcId !== null,
-              onClick: () => {
-                this.#callbacks[EncountersTab.#Callback.RequestDeleteNpc](npc);
-              },
-            }),
-          );
-          card.append(actions);
-        }
-
-        activeList.append(card);
+        activeList.append(this.#buildEditableNpcCard(npc, { isRemote: false }));
       }
       activeSection.append(activeList);
     }
@@ -1945,11 +1914,48 @@ export class EncountersTab {
         this.#buildNpcPager({
           page: this.#activeNpcs,
           buttonId: EncountersTab.#Ids.ActiveLoadMore,
-          activeFlag: true,
+          presence: EncountersTab.Presence.Active,
         }),
       );
     }
     wrapper.append(activeSection);
+
+    const remoteSection = this.#documentRef.createElement(EncountersTab.#DomTag.Section);
+    remoteSection.className = EncountersTab.#Css.Section;
+
+    const remoteHeader = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
+    remoteHeader.className = EncountersTab.#Css.Header;
+    const remoteTitle = this.#documentRef.createElement(EncountersTab.#DomTag.HeadingThree);
+    remoteTitle.className = EncountersTab.#Css.Title;
+    remoteTitle.textContent = this.#remoteNpcs.loaded
+      ? EncountersTab.#Format.countedTitle(EncountersTab.#Text.RemoteTitle, this.#remoteNpcs.total)
+      : EncountersTab.#Text.RemoteTitle;
+    remoteHeader.append(remoteTitle);
+    remoteSection.append(remoteHeader);
+
+    if (!this.#remoteNpcs.loaded && this.#remoteNpcs.loading) {
+      remoteSection.append(this.#buildMeta(EncountersTab.#Text.LoadingNpcs));
+    } else if (this.#remoteNpcs.items.length === 0) {
+      remoteSection.append(this.#buildAlert(EncountersTab.#Text.EmptyRemoteNpcs, EncountersTab.#Css.AlertInfo, false));
+    } else {
+      const remoteList = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
+      remoteList.className = EncountersTab.#Css.List;
+      for (const npc of this.#remoteNpcs.items) {
+        remoteList.append(this.#buildEditableNpcCard(npc, { isRemote: true }));
+      }
+      remoteSection.append(remoteList);
+    }
+
+    if (this.#remoteNpcs.loaded) {
+      remoteSection.append(
+        this.#buildNpcPager({
+          page: this.#remoteNpcs,
+          buttonId: EncountersTab.#Ids.RemoteLoadMore,
+          presence: EncountersTab.Presence.Remote,
+        }),
+      );
+    }
+    wrapper.append(remoteSection);
 
     const pastDetails = this.#documentRef.createElement('details');
     pastDetails.id = EncountersTab.#Ids.PastDetails;
@@ -1964,7 +1970,7 @@ export class EncountersTab {
     pastSummary.textContent = EncountersTab.#Format.countedTitle(EncountersTab.#Text.PastTitle, this.#pastNpcs.total);
     pastDetails.append(pastSummary);
 
-    const pastBody = this.#documentRef.createElement('div');
+    const pastBody = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
     pastBody.className = EncountersTab.#Css.DetailsBody;
 
     if (!this.#pastNpcs.loaded && this.#pastNpcs.loading) {
@@ -1972,27 +1978,41 @@ export class EncountersTab {
     } else if (this.#pastNpcs.items.length === 0) {
       pastBody.append(this.#buildAlert(EncountersTab.#Text.EmptyPastNpcs, EncountersTab.#Css.AlertInfo, false));
     } else {
-      const pastList = this.#documentRef.createElement('div');
+      const pastList = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
       pastList.className = EncountersTab.#Css.List;
       for (const npc of this.#pastNpcs.items) {
-        const card = this.#documentRef.createElement('div');
+        const card = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
         card.id = `${EncountersTab.#Ids.PastCardPrefix}${npc.id}`;
         card.className = EncountersTab.#Css.Card;
         this.#populateNpcCardContent(card, npc);
 
-        const isRowBusy = this.#busyNpcId === npc.id;
-        const actions = this.#documentRef.createElement('div');
+        const isReenterBusy =
+          this.#busyNpcId === npc.id && this.#busyTargetPresence === EncountersTab.Presence.Active;
+        const isConnectRemoteBusy =
+          this.#busyNpcId === npc.id && this.#busyTargetPresence === EncountersTab.Presence.Remote;
+        const actions = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
         actions.className = EncountersTab.#Css.Actions;
         actions.append(
           this.#buildButton(EncountersTab.#Text.ReenterScene, {
             id: `${EncountersTab.#Ids.ReenterNpcBtnPrefix}${npc.id}`,
             variant: EncountersTab.#Variant.Primary,
             compact: true,
-            busy: isRowBusy,
+            busy: isReenterBusy,
             busyLabel: EncountersTab.#Text.Updating,
-            disabled: this.#busyNpcId !== null && !isRowBusy,
+            disabled: this.#busyNpcId !== null && !isReenterBusy,
             onClick: async () => {
-              await this.#toggleNpcActive(npc, true, EncountersTab.#Ids.PastDetails);
+              await this.#updateNpcPresence(npc, EncountersTab.Presence.Active, EncountersTab.#Ids.PastDetails);
+            },
+          }),
+          this.#buildButton(EncountersTab.#Text.ConnectRemote, {
+            id: `${EncountersTab.#Ids.ConnectRemoteNpcBtnPrefix}${npc.id}`,
+            variant: EncountersTab.#Variant.Secondary,
+            compact: true,
+            busy: isConnectRemoteBusy,
+            busyLabel: EncountersTab.#Text.Updating,
+            disabled: this.#busyNpcId !== null && !isConnectRemoteBusy,
+            onClick: async () => {
+              await this.#updateNpcPresence(npc, EncountersTab.Presence.Remote, EncountersTab.#Ids.PastDetails);
             },
           }),
           this.#buildButton(EncountersTab.#Text.Delete, {
@@ -2016,7 +2036,7 @@ export class EncountersTab {
         this.#buildNpcPager({
           page: this.#pastNpcs,
           buttonId: EncountersTab.#Ids.PastLoadMore,
-          activeFlag: false,
+          presence: EncountersTab.Presence.Departed,
         }),
       );
     }
@@ -2028,33 +2048,195 @@ export class EncountersTab {
 
   /**
    * @param {object} npc
-   * @param {boolean} nextActive
+   * @param {{isRemote: boolean}} options
+   * @returns {HTMLElement}
+   */
+  #buildEditableNpcCard(npc, { isRemote }) {
+    const card = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
+    const cardPrefix = isRemote ? EncountersTab.#Ids.RemoteCardPrefix : EncountersTab.#Ids.ActiveCardPrefix;
+    card.id = `${cardPrefix}${npc.id}`;
+    card.className = EncountersTab.#Css.Card;
+
+    if (this.#editingNpcId === npc.id) {
+      card.append(
+        this.#buildNpcForm({
+          formId: `${EncountersTab.#Ids.EditNpcFormPrefix}${npc.id}`,
+          formClass: EncountersTab.#Css.InlineEditor,
+          fieldPrefix: `${EncountersTab.#Ids.EditNpcPrefix}${npc.id}${EncountersTab.#DomTag.Hyphen}`,
+          includeHandle: false,
+          draft: this.#editDraft,
+          busy: this.#editSaving,
+          error: this.#editError,
+          onCancel: () => {
+            this.#editingNpcId = null;
+            this.#editError = EncountersTab.#Empty;
+            this.#requestRender(`${EncountersTab.#Ids.EditNpcBtnPrefix}${npc.id}`);
+          },
+          onSubmit: async () => {
+            if (this.#editSaving) {
+              return;
+            }
+            const validated = this.#validateNpcDraft(this.#editDraft, { includeHandle: false });
+            if (validated.error !== null) {
+              this.#editError = validated.error;
+              this.#requestRender(
+                `${EncountersTab.#Ids.EditNpcPrefix}${npc.id}${EncountersTab.#DomTag.Hyphen}${EncountersTab.#FieldKey.Name}`,
+              );
+              return;
+            }
+            const version = this.#campaignVersion;
+            this.#editSaving = true;
+            this.#editError = EncountersTab.#Empty;
+            this.#requestRender(
+              `${EncountersTab.#Ids.EditNpcPrefix}${npc.id}${EncountersTab.#DomTag.Hyphen}${EncountersTab.#FieldKey.Name}`,
+            );
+            let returnFocusId = EncountersTab.#Empty;
+            try {
+              await this.#callbacks[EncountersTab.#Callback.UpdateNpc](npc.id, validated.payload);
+              if (version !== this.#campaignVersion) {
+                return;
+              }
+              this.#editingNpcId = null;
+              returnFocusId = `${EncountersTab.#Ids.EditNpcBtnPrefix}${npc.id}`;
+            } catch (updateError) {
+              if (version !== this.#campaignVersion) {
+                return;
+              }
+              this.#editError = ErrorText.of(updateError);
+              returnFocusId = `${EncountersTab.#Ids.EditNpcPrefix}${npc.id}${EncountersTab.#DomTag.Hyphen}${EncountersTab.#FieldKey.Name}`;
+            } finally {
+              if (version === this.#campaignVersion) {
+                this.#editSaving = false;
+                this.#requestRender(returnFocusId);
+              }
+            }
+          },
+        }),
+      );
+      return card;
+    }
+
+    this.#populateNpcCardContent(card, npc);
+    const switchTargetPresence = isRemote ? EncountersTab.Presence.Active : EncountersTab.Presence.Remote;
+    const switchLabel = isRemote ? EncountersTab.#Text.EnterScene : EncountersTab.#Text.MoveToRemote;
+    const switchBtnPrefix = isRemote
+      ? EncountersTab.#Ids.EnterSceneNpcBtnPrefix
+      : EncountersTab.#Ids.MoveRemoteNpcBtnPrefix;
+    const isSwitchBusy = this.#busyNpcId === npc.id && this.#busyTargetPresence === switchTargetPresence;
+    const isLeaveBusy = this.#busyNpcId === npc.id && this.#busyTargetPresence === EncountersTab.Presence.Departed;
+
+    const actions = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
+    actions.className = EncountersTab.#Css.Actions;
+    actions.append(
+      this.#buildButton(EncountersTab.#Text.Edit, {
+        id: `${EncountersTab.#Ids.EditNpcBtnPrefix}${npc.id}`,
+        variant: EncountersTab.#Variant.Secondary,
+        compact: true,
+        disabled: this.#busyNpcId !== null || this.#editSaving,
+        onClick: () => {
+          this.#editingNpcId = npc.id;
+          this.#editDraft = {
+            name: npc.name,
+            species: npc.species,
+            gender: npc.gender,
+            age: npc.age,
+            appearance: npc.appearance,
+            role: typeof npc.role === 'string' ? npc.role : EncountersTab.#Empty,
+            demeanor: typeof npc.demeanor === 'string' ? npc.demeanor : EncountersTab.#Empty,
+            status: typeof npc.status === 'string' ? npc.status : EncountersTab.#Empty,
+            manner: typeof npc.manner === 'string' ? npc.manner : EncountersTab.#Empty,
+            wants: typeof npc.wants === 'string' ? npc.wants : EncountersTab.#Empty,
+            limit: typeof npc.limit === 'string' ? npc.limit : EncountersTab.#Empty,
+          };
+          this.#editError = EncountersTab.#Empty;
+          this.#addOpen = false;
+          this.#requestRender(
+            `${EncountersTab.#Ids.EditNpcPrefix}${npc.id}${EncountersTab.#DomTag.Hyphen}${EncountersTab.#FieldKey.Name}`,
+          );
+        },
+      }),
+      this.#buildButton(switchLabel, {
+        id: `${switchBtnPrefix}${npc.id}`,
+        variant: EncountersTab.#Variant.Secondary,
+        compact: true,
+        busy: isSwitchBusy,
+        busyLabel: EncountersTab.#Text.Updating,
+        disabled: this.#busyNpcId !== null && !isSwitchBusy,
+        onClick: async () => {
+          await this.#updateNpcPresence(npc, switchTargetPresence, EncountersTab.#Ids.AddNpcToggle);
+        },
+      }),
+      this.#buildButton(EncountersTab.#Text.MarkLeft, {
+        id: `${EncountersTab.#Ids.LeaveNpcBtnPrefix}${npc.id}`,
+        variant: EncountersTab.#Variant.Secondary,
+        compact: true,
+        busy: isLeaveBusy,
+        busyLabel: EncountersTab.#Text.Updating,
+        disabled: this.#busyNpcId !== null && !isLeaveBusy,
+        onClick: async () => {
+          await this.#updateNpcPresence(npc, EncountersTab.Presence.Departed, EncountersTab.#Ids.AddNpcToggle);
+        },
+      }),
+      this.#buildButton(EncountersTab.#Text.Delete, {
+        id: `${EncountersTab.#Ids.DeleteNpcBtnPrefix}${npc.id}`,
+        variant: EncountersTab.#Variant.Danger,
+        compact: true,
+        disabled: this.#busyNpcId !== null,
+        onClick: () => {
+          this.#callbacks[EncountersTab.#Callback.RequestDeleteNpc](npc);
+        },
+      }),
+    );
+    card.append(actions);
+    return card;
+  }
+
+  /**
+   * @param {object} npc
+   * @param {string} nextPresence
    * @param {string} returnFocusId
    * @returns {Promise<void>}
    */
-  async #toggleNpcActive(npc, nextActive, returnFocusId) {
+  async #updateNpcPresence(npc, nextPresence, returnFocusId) {
     if (this.#busyNpcId !== null) {
       return;
     }
     const version = this.#campaignVersion;
     this.#busyNpcId = npc.id;
+    this.#busyTargetPresence = nextPresence;
     this.#npcsError = EncountersTab.#Empty;
     this.#requestRender();
     try {
-      await this.#callbacks[EncountersTab.#Callback.UpdateNpc](npc.id, { active: nextActive });
+      await this.#callbacks[EncountersTab.#Callback.UpdateNpc](npc.id, { presence: nextPresence });
       if (version !== this.#campaignVersion) {
         return;
       }
-    } catch (toggleError) {
+    } catch (updateError) {
       if (version !== this.#campaignVersion) {
         return;
       }
-      this.#npcsError = ErrorText.of(toggleError);
+      this.#npcsError = ErrorText.of(updateError);
     } finally {
       if (version === this.#campaignVersion) {
         this.#busyNpcId = null;
+        this.#busyTargetPresence = null;
         this.#requestRender(returnFocusId);
       }
+    }
+  }
+
+  /**
+   * @param {string} presence
+   * @param {boolean} loadingMore
+   * @returns {void}
+   */
+  #setBucketLoadingMore(presence, loadingMore) {
+    if (presence === EncountersTab.Presence.Active) {
+      this.#activeNpcs = { ...this.#activeNpcs, loadingMore };
+    } else if (presence === EncountersTab.Presence.Remote) {
+      this.#remoteNpcs = { ...this.#remoteNpcs, loadingMore };
+    } else {
+      this.#pastNpcs = { ...this.#pastNpcs, loadingMore };
     }
   }
 
@@ -2133,10 +2315,21 @@ export class EncountersTab {
   }
 
   /**
-   * @param {{formId: string, formClass: string, fieldPrefix: string, includeHandle: boolean, draft: Record<string, string>, busy: boolean, error: string, onCancel: () => void, onSubmit: () => Promise<void>}} options
+   * @param {{formId: string, formClass: string, fieldPrefix: string, includeHandle: boolean, includePresence?: boolean, draft: Record<string, string>, busy: boolean, error: string, onCancel: () => void, onSubmit: () => Promise<void>}} options
    * @returns {HTMLFormElement}
    */
-  #buildNpcForm({ formId, formClass, fieldPrefix, includeHandle, draft, busy, error, onCancel, onSubmit }) {
+  #buildNpcForm({
+    formId,
+    formClass,
+    fieldPrefix,
+    includeHandle,
+    includePresence = false,
+    draft,
+    busy,
+    error,
+    onCancel,
+    onSubmit,
+  }) {
     const form = this.#documentRef.createElement('form');
     form.id = formId;
     form.className = formClass;
@@ -2150,6 +2343,7 @@ export class EncountersTab {
     this.#appendNpcDraftFields(form, {
       fieldPrefix,
       includeHandle,
+      includePresence,
       draft,
       busy,
     });
@@ -2185,11 +2379,11 @@ export class EncountersTab {
   }
 
   /**
-   * @param {{page: {items: Array<object>, total: number, nextCursor: string | null, loadingMore: boolean}, buttonId: string, activeFlag: boolean}} options
+   * @param {{page: {items: Array<object>, total: number, nextCursor: string | null, loadingMore: boolean}, buttonId: string, presence: string}} options
    * @returns {HTMLElement}
    */
-  #buildNpcPager({ page, buttonId, activeFlag }) {
-    const pager = this.#documentRef.createElement('div');
+  #buildNpcPager({ page, buttonId, presence }) {
+    const pager = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
     pager.className = EncountersTab.#Css.Pager;
     pager.append(this.#buildMeta(EncountersTab.#Format.showing(page.items.length, page.total)));
     if (page.nextCursor !== null) {
@@ -2205,16 +2399,12 @@ export class EncountersTab {
               return;
             }
             const version = this.#campaignVersion;
-            if (activeFlag) {
-              this.#activeNpcs = { ...this.#activeNpcs, loadingMore: true };
-            } else {
-              this.#pastNpcs = { ...this.#pastNpcs, loadingMore: true };
-            }
+            this.#setBucketLoadingMore(presence, true);
             this.#npcsError = EncountersTab.#Empty;
             this.#requestRender(buttonId);
             try {
               await this.#callbacks[EncountersTab.#Callback.LoadMoreNpcs]({
-                active: activeFlag,
+                presence,
                 after: page.nextCursor,
               });
               if (version !== this.#campaignVersion) {
@@ -2224,11 +2414,7 @@ export class EncountersTab {
               if (version !== this.#campaignVersion) {
                 return;
               }
-              if (activeFlag) {
-                this.#activeNpcs = { ...this.#activeNpcs, loadingMore: false };
-              } else {
-                this.#pastNpcs = { ...this.#pastNpcs, loadingMore: false };
-              }
+              this.#setBucketLoadingMore(presence, false);
               this.#npcsError = ErrorText.of(loadError);
               this.#requestRender();
             }
@@ -2241,10 +2427,10 @@ export class EncountersTab {
 
   /**
    * @param {Record<string, string>} draft
-   * @param {{includeHandle: boolean}} options
+   * @param {{includeHandle: boolean, includePresence?: boolean}} options
    * @returns {{payload: Record<string, string> | null, error: string | null}}
    */
-  #validateNpcDraft(draft, { includeHandle }) {
+  #validateNpcDraft(draft, { includeHandle, includePresence = false }) {
     const fieldLimits = includeHandle
       ? [...EncountersTab.#NpcFieldLimits, EncountersTab.#NpcHandleLimitEntry]
       : EncountersTab.#NpcFieldLimits;
@@ -2265,6 +2451,12 @@ export class EncountersTab {
       } else {
         payload[key] = trimmed;
       }
+    }
+    if (includePresence) {
+      payload.presence =
+        draft.presence === EncountersTab.Presence.Remote
+          ? EncountersTab.Presence.Remote
+          : EncountersTab.Presence.Active;
     }
     if (payload.name.length === 0 && payload.species.length === 0 && payload.appearance.length === 0) {
       return { payload: null, error: EncountersTab.#Errors.NpcIdentityRequired };
@@ -2288,11 +2480,11 @@ export class EncountersTab {
 
   /**
    * @param {HTMLElement} container
-   * @param {{fieldPrefix: string, includeHandle: boolean, draft: Record<string, string>, busy: boolean}} options
+   * @param {{fieldPrefix: string, includeHandle: boolean, includePresence?: boolean, draft: Record<string, string>, busy: boolean}} options
    * @returns {void}
    */
-  #appendNpcDraftFields(container, { fieldPrefix, includeHandle, draft, busy }) {
-    const fieldsGrid = this.#documentRef.createElement('div');
+  #appendNpcDraftFields(container, { fieldPrefix, includeHandle, includePresence = false, draft, busy }) {
+    const fieldsGrid = this.#documentRef.createElement(EncountersTab.#DomTag.Div);
     fieldsGrid.className = EncountersTab.#Css.GridTwo;
 
     fieldsGrid.append(
@@ -2326,6 +2518,27 @@ export class EncountersTab {
           }),
         ),
       );
+    }
+
+    if (includePresence) {
+      const presenceSelect = this.#documentRef.createElement(EncountersTab.#DomTag.Select);
+      presenceSelect.id = `${fieldPrefix}${EncountersTab.#FieldKey.Presence}`;
+      presenceSelect.className = EncountersTab.#Css.FieldControl;
+      presenceSelect.disabled = busy;
+      for (const optionDef of EncountersTab.#PresenceOptions) {
+        const optionEl = this.#documentRef.createElement(EncountersTab.#DomTag.Option);
+        optionEl.value = optionDef.value;
+        optionEl.textContent = optionDef.label;
+        presenceSelect.append(optionEl);
+      }
+      presenceSelect.value =
+        draft.presence === EncountersTab.Presence.Remote
+          ? EncountersTab.Presence.Remote
+          : EncountersTab.Presence.Active;
+      presenceSelect.addEventListener(EncountersTab.#Event.Change, () => {
+        draft.presence = presenceSelect.value;
+      });
+      fieldsGrid.append(this.#buildField(EncountersTab.#Text.PresenceLabel, presenceSelect));
     }
 
     for (const [key, label] of EncountersTab.#OptionalNpcFormFields) {

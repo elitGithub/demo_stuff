@@ -56,6 +56,7 @@ export class WorldsApi {
     Segment: 'encounter-npcs',
     DefaultLimit: 25,
     ActiveParam: 'active',
+    PresenceParam: 'presence',
     ActiveTrueValue: '1',
     ActiveFalseValue: '0',
     LimitParam: 'limit',
@@ -1319,18 +1320,20 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{active?: boolean | null, limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
+   * @param {{active?: boolean | null, presence?: string | null, limit?: number, after?: string | null, signal?: AbortSignal | null}} [options]
    * @returns {Promise<{items: Array<object>, total: number, nextCursor: string | null}>}
    * @throws {Error}
    */
   async listEncounterNpcs(
     campaignId,
-    { active = null, limit = WorldsApi.EncounterNpcs.DefaultLimit, after = null, signal = null } = {},
+    { active = null, presence = null, limit = WorldsApi.EncounterNpcs.DefaultLimit, after = null, signal = null } = {},
   ) {
     const params = new URLSearchParams({
       [WorldsApi.EncounterNpcs.LimitParam]: String(limit),
     });
-    if (typeof active === 'boolean') {
+    if (typeof presence === 'string' && presence.length > 0) {
+      params.set(WorldsApi.EncounterNpcs.PresenceParam, presence);
+    } else if (typeof active === 'boolean') {
       params.set(
         WorldsApi.EncounterNpcs.ActiveParam,
         active ? WorldsApi.EncounterNpcs.ActiveTrueValue : WorldsApi.EncounterNpcs.ActiveFalseValue,

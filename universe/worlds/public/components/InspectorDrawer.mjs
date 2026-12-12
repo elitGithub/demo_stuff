@@ -470,6 +470,7 @@ export class InspectorDrawer {
   static #SceneManageEncountersBtnId = 'scene-manage-encounters-btn';
   static #ScenePresenceIdPrefix = 'scene-presence-';
   static #ActiveEncounterNpcsTitle = 'Active Encounter NPCs';
+  static #RemoteBadgeSuffix = ' (Remote)';
   static #ManageInEncountersLabel = 'Manage in Encounters';
   static #NoActiveEncounterNpcsMessage = 'No active encounter NPCs in this scene.';
   static #MaxCastQueryLength = 100;
@@ -539,7 +540,8 @@ export class InspectorDrawer {
   #sceneError = '';
   #sceneCast = [];
   #sceneCastOrder = [];
-  #liveEncounterNpcs = [];
+  #liveActiveEncounterNpcs = [];
+  #liveRemoteEncounterNpcs = [];
   #castLoadState = InspectorDrawer.#CastLoadState.Ready;
   #sceneCastFilter = '';
   #castRequestSeq = 0;
@@ -863,7 +865,8 @@ export class InspectorDrawer {
       this.#presenceBusyId = null;
       this.#sceneCast = [];
       this.#sceneCastOrder = [];
-      this.#liveEncounterNpcs = [];
+      this.#liveActiveEncounterNpcs = [];
+      this.#liveRemoteEncounterNpcs = [];
       this.#castLoadState = nextId === null
         ? InspectorDrawer.#CastLoadState.Ready
         : InspectorDrawer.#CastLoadState.Loading;
@@ -1117,20 +1120,49 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {{activePage?: {items: Array<object>, total: number, nextCursor: string | null} | null, pastPage?: {items: Array<object>, total: number, nextCursor: string | null} | null, appendActive?: boolean, appendPast?: boolean}} [options]
+   * @param {Array<object>} currentItems
+   * @param {Array<object>} incomingItems
+   * @param {boolean} append
+   * @returns {Array<object>}
+   */
+  static #mergeLiveNpcBucket(currentItems, incomingItems, append) {
+    if (!append) {
+      return incomingItems;
+    }
+    const existingIds = new Set(currentItems.map((npc) => npc.id));
+    const appended = incomingItems.filter((npc) => !existingIds.has(npc.id));
+    return [...currentItems, ...appended];
+  }
+
+  /**
+   * @param {{activePage?: {items: Array<object>, total: number, nextCursor: string | null} | null, remotePage?: {items: Array<object>, total: number, nextCursor: string | null} | null, pastPage?: {items: Array<object>, total: number, nextCursor: string | null} | null, appendActive?: boolean, appendRemote?: boolean, appendPast?: boolean}} [options]
    * @returns {void}
    */
-  setEncounterNpcsPages(options) {
-    if (options !== null && typeof options === 'object' && options.activePage !== undefined && options.activePage !== null) {
-      const incomingActive = Array.isArray(options.activePage.items)
-        ? options.activePage.items.filter((npc) => npc !== null && typeof npc === 'object' && npc.active === true)
-        : [];
-      if (options.appendActive === true) {
-        const existingIds = new Set(this.#liveEncounterNpcs.map((npc) => npc.id));
-        const appended = incomingActive.filter((npc) => !existingIds.has(npc.id));
-        this.#liveEncounterNpcs = [...this.#liveEncounterNpcs, ...appended];
-      } else {
-        this.#liveEncounterNpcs = incomingActive;
+  setEncounterNpcsPages(options = {}) {
+    if (options !== null && typeof options === 'object') {
+      if (options.activePage !== undefined && options.activePage !== null) {
+        const incomingActive = Array.isArray(options.activePage.items)
+          ? options.activePage.items.filter(
+              (npc) => npc !== null && typeof npc === 'object' && EncountersTab.presenceOf(npc) === EncountersTab.Presence.Active,
+            )
+          : [];
+        this.#liveActiveEncounterNpcs = InspectorDrawer.#mergeLiveNpcBucket(
+          this.#liveActiveEncounterNpcs,
+          incomingActive,
+          options.appendActive === true,
+        );
+      }
+      if (options.remotePage !== undefined && options.remotePage !== null) {
+        const incomingRemote = Array.isArray(options.remotePage.items)
+          ? options.remotePage.items.filter(
+              (npc) => npc !== null && typeof npc === 'object' && EncountersTab.presenceOf(npc) === EncountersTab.Presence.Remote,
+            )
+          : [];
+        this.#liveRemoteEncounterNpcs = InspectorDrawer.#mergeLiveNpcBucket(
+          this.#liveRemoteEncounterNpcs,
+          incomingRemote,
+          options.appendRemote === true,
+        );
       }
     }
     this.#encountersTab.setNpcsPages(options);
@@ -1140,7 +1172,7 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {{active?: boolean | null, past?: boolean | null}} [options]
+   * @param {{active?: boolean | null, remote?: boolean | null, past?: boolean | null}} [options]
    * @returns {void}
    */
   setEncountersLoading(options) {
@@ -1163,7 +1195,21 @@ export class InspectorDrawer {
     if (!Array.isArray(npcs)) {
       return;
     }
-    this.#liveEncounterNpcs = npcs.filter((npc) => npc !== null && typeof npc === 'object' && npc.active === true);
+    const activeItems = [];
+    const remoteItems = [];
+    for (const npc of npcs) {
+      if (npc === null || typeof npc !== 'object') {
+        continue;
+      }
+      const npcPresence = EncountersTab.presenceOf(npc);
+      if (npcPresence === EncountersTab.Presence.Active) {
+        activeItems.push(npc);
+      } else if (npcPresence === EncountersTab.Presence.Remote) {
+        remoteItems.push(npc);
+      }
+    }
+    this.#liveActiveEncounterNpcs = activeItems;
+    this.#liveRemoteEncounterNpcs = remoteItems;
     if (this.#activeTab === InspectorDrawer.#SceneTabId) {
       this.#renderKeepingFocus();
     }
@@ -2092,9 +2138,10 @@ export class InspectorDrawer {
         encounterNpcsSection.className = 'inspector-section';
         const encounterNpcsHead = this.#documentRef.createElement('div');
         encounterNpcsHead.className = 'section-header';
+        const totalLiveEncounterNpcs = this.#liveActiveEncounterNpcs.length + this.#liveRemoteEncounterNpcs.length;
         const encounterNpcsTitle = this.#documentRef.createElement('h3');
         encounterNpcsTitle.className = 'section-title';
-        encounterNpcsTitle.textContent = `${InspectorDrawer.#ActiveEncounterNpcsTitle} (${this.#liveEncounterNpcs.length})`;
+        encounterNpcsTitle.textContent = `${InspectorDrawer.#ActiveEncounterNpcsTitle} (${totalLiveEncounterNpcs})`;
         const manageEncountersBtn = this.#buildButton(InspectorDrawer.#ManageInEncountersLabel, {
           id: InspectorDrawer.#SceneManageEncountersBtnId,
           variant: 'secondary',
@@ -2106,15 +2153,21 @@ export class InspectorDrawer {
         encounterNpcsHead.append(encounterNpcsTitle, manageEncountersBtn);
         encounterNpcsSection.append(encounterNpcsHead);
 
-        if (this.#liveEncounterNpcs.length > 0) {
+        const liveEncounterGroups = [
+          [this.#liveActiveEncounterNpcs, InspectorDrawer.#EmptyText],
+          [this.#liveRemoteEncounterNpcs, InspectorDrawer.#RemoteBadgeSuffix],
+        ];
+        if (totalLiveEncounterNpcs > InspectorDrawer.#SettingsNumbers.Zero) {
           const chipList = this.#documentRef.createElement('div');
           chipList.className = 'pill-group';
-          for (const npc of this.#liveEncounterNpcs) {
-            const npcName = typeof npc.name === 'string' ? npc.name.trim() : InspectorDrawer.#EmptyText;
-            const npcHandle = typeof npc.handle === 'string' ? npc.handle.trim() : InspectorDrawer.#EmptyText;
-            const chipLabel = npcName.length > 0 ? npcName : npcHandle;
-            if (chipLabel.length > 0) {
-              chipList.append(this.#buildBadge(chipLabel));
+          for (const [npcList, badgeSuffix] of liveEncounterGroups) {
+            for (const npc of npcList) {
+              const npcName = typeof npc.name === 'string' ? npc.name.trim() : InspectorDrawer.#EmptyText;
+              const npcHandle = typeof npc.handle === 'string' ? npc.handle.trim() : InspectorDrawer.#EmptyText;
+              const chipLabel = npcName.length > InspectorDrawer.#SettingsNumbers.Zero ? npcName : npcHandle;
+              if (chipLabel.length > InspectorDrawer.#SettingsNumbers.Zero) {
+                chipList.append(this.#buildBadge(`${chipLabel}${badgeSuffix}`));
+              }
             }
           }
           encounterNpcsSection.append(chipList);

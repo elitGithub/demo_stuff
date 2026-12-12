@@ -17943,6 +17943,7 @@ const SoloUiSuite = Object.freeze({
   }),
   QueryParam: Object.freeze({
     Active: 'active',
+    Presence: 'presence',
     Query: 'q',
     After: 'after',
     ActiveTrue: '1',
@@ -18799,10 +18800,17 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
             return { status: SoloUiSuite.Status.Ok, body: buildPage([]) };
           }
           if (record.method === SoloUiSuite.Method.Get) {
+            const presenceParam = record.search.get(SoloUiSuite.QueryParam.Presence);
             const activeParam = record.search.get(SoloUiSuite.QueryParam.Active);
             const afterParam = record.search.get(SoloUiSuite.QueryParam.After);
-            const wantActive = activeParam === SoloUiSuite.QueryParam.ActiveTrue;
-            const filtered = npcRecords.filter((npc) => npc.active === wantActive);
+            const targetPresence =
+              typeof presenceParam === 'string' && presenceParam.length > SoloUiSuite.Sample.Zero
+                ? presenceParam
+                : (activeParam === SoloUiSuite.QueryParam.ActiveTrue
+                    ? EncountersTab.Presence.Active
+                    : EncountersTab.Presence.Departed);
+            const wantActive = targetPresence === EncountersTab.Presence.Active;
+            const filtered = npcRecords.filter((npc) => EncountersTab.presenceOf(npc) === targetPresence);
             if (
               wantActive &&
               filtered.length === SoloUiSuite.Sample.Two &&
@@ -18827,6 +18835,10 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
             return { status: SoloUiSuite.Status.Ok, body: buildPage(filtered) };
           }
           if (record.method === SoloUiSuite.Method.Post) {
+            const createdPresence =
+              typeof record.body.presence === 'string' && record.body.presence.length > SoloUiSuite.Sample.Zero
+                ? record.body.presence
+                : EncountersTab.Presence.Active;
             const createdNpc = {
               id: `${SoloUiSuite.Sample.NpcIdPrefix}${npcRecords.length + SoloUiSuite.Sample.One}`,
               handle: typeof record.body.handle === 'string' ? record.body.handle : SoloUiSuite.Sample.NpcDefaultHandle,
@@ -18838,7 +18850,8 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
               role: typeof record.body.role === 'string' ? record.body.role : SoloUiSuite.Empty,
               demeanor: typeof record.body.demeanor === 'string' ? record.body.demeanor : SoloUiSuite.Empty,
               status: typeof record.body.status === 'string' ? record.body.status : SoloUiSuite.Empty,
-              active: true,
+              presence: createdPresence,
+              active: createdPresence === EncountersTab.Presence.Active,
             };
             npcRecords = [...npcRecords, createdNpc];
             return { status: SoloUiSuite.Status.Created, body: createdNpc };
@@ -18854,7 +18867,18 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
               if (npc.id !== npcId) {
                 return npc;
               }
-              updatedNpc = { ...npc, ...record.body };
+              const nextPresence =
+                typeof record.body.presence === 'string'
+                  ? record.body.presence
+                  : (typeof record.body.active === 'boolean'
+                      ? (record.body.active ? EncountersTab.Presence.Active : EncountersTab.Presence.Departed)
+                      : EncountersTab.presenceOf(npc));
+              updatedNpc = {
+                ...npc,
+                ...record.body,
+                presence: nextPresence,
+                active: nextPresence === EncountersTab.Presence.Active,
+              };
               return updatedNpc;
             });
             return { status: SoloUiSuite.Status.Ok, body: updatedNpc };
@@ -21337,7 +21361,10 @@ describe('CampaignBuilderModal 5-Step Wizard & WorldsApp Wiring', () => {
             return { status: BuilderUiSuite.Status.Ok, body: { items: [] } };
           }
           if (record.path === `${BuilderUiSuite.Route.Campaigns}/${BuilderUiSuite.Fixture.SoloCampaignId}/encounter-npcs`) {
-            const wantActive = record.search.get(BuilderUiSuite.Fixture.ActiveParam) !== BuilderUiSuite.Fixture.InactiveQueryValue;
+            const presenceParam = record.search.get(WorldsApi.EncounterNpcs.PresenceParam);
+            const wantActive = presenceParam !== null
+              ? presenceParam === EncountersTab.Presence.Active
+              : record.search.get(BuilderUiSuite.Fixture.ActiveParam) !== BuilderUiSuite.Fixture.InactiveQueryValue;
             return {
               status: BuilderUiSuite.Status.Ok,
               body: buildPage(wantActive ? [{ id: BuilderUiSuite.Fixture.OpenNpcId, active: true, ...BuilderUiSuite.Fixture.OpeningNpcGenerated }] : []),
@@ -28673,7 +28700,10 @@ describe(Stage4UiSuite.SuiteName, () => {
           };
         }
         if (record.path === `${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.SoloId}${suite.Text.Slash}${suite.Text.EncounterNpcsSegment}`) {
-          const wantActive = record.search.get(SoloUiSuite.QueryParam.Active) === SoloUiSuite.QueryParam.ActiveTrue;
+          const presenceParam = record.search.get(SoloUiSuite.QueryParam.Presence);
+          const wantActive = presenceParam !== null
+            ? presenceParam === EncountersTab.Presence.Active
+            : record.search.get(SoloUiSuite.QueryParam.Active) === SoloUiSuite.QueryParam.ActiveTrue;
           return { status: suite.Numbers.Ok, body: buildPage(wantActive ? [soloNpc] : []) };
         }
         if (
@@ -28985,7 +29015,10 @@ describe(Stage4UiSuite.SuiteName, () => {
           record.method === suite.Text.MethodGet &&
           record.path === `${suite.Text.PathCampaigns}${suite.Text.Slash}${suite.Text.EnsembleId}${suite.Text.Slash}${suite.Text.EncounterNpcsSegment}`
         ) {
-          const wantActive = record.search.get(suite.Text.ActiveParam) === suite.Text.ActiveTrueValue;
+          const presenceParam = record.search.get(WorldsApi.EncounterNpcs.PresenceParam);
+          const wantActive = presenceParam !== null
+            ? presenceParam === EncountersTab.Presence.Active
+            : record.search.get(suite.Text.ActiveParam) === suite.Text.ActiveTrueValue;
           if (!wantActive) {
             return { status: suite.Numbers.Ok, body: buildPage([]) };
           }
@@ -31411,5 +31444,514 @@ describe('RP #18 Task 5 UI (9 slots, bookPassInterval, Go on..., Suggest a reply
     await drawerEl.querySelector(suite.Selector.GlossaryMuseSuggestBtn).dispatchEvent(suite.Event.Click);
     await waitForUiSyncCondition(() => drawerEl.textContent.includes(suite.SoloSuggestions.First.text));
     assert.deepEqual(museRequests[museRequests.length - suite.One].excludeThreadIds, []);
+  });
+});
+
+const RemoteEncounterUiSuite = Object.freeze({
+  BaseUrl: 'http://worlds.example',
+  CsrfToken: 'remote-ui-csrf-token',
+  CampaignId: 'camp-remote-ui-1',
+  CampaignTitle: 'Harbor Signal',
+  MethodGet: 'GET',
+  StatusOk: 200,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Six: 6,
+  TabScene: 'scene',
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+  Tag: Object.freeze({
+    Div: 'div',
+  }),
+  Route: Object.freeze({
+    Campaigns: '/api/campaigns',
+    Prefix: '/api/campaigns/camp-remote-ui-1/',
+    EncounterNpcs: '/api/campaigns/camp-remote-ui-1/encounter-npcs',
+  }),
+  Query: Object.freeze({
+    After: 'after',
+    ActiveTrue: '1',
+    ActiveFalse: '0',
+    CursorActiveTwo: 'cur-active-2',
+    CursorRemoteTwo: 'cur-remote-2',
+    CursorPastTwo: 'cur-past-2',
+  }),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ComposerInput: '#composer-text-input',
+    SuggestionChip: '.composer-suggestion-chip',
+    TagPill: '.tag-pill',
+    EncountersTabBtn: '#drawer-tab-encounters',
+    ActiveMore: '#encounters-active-more',
+    RemoteMore: '#encounters-remote-more',
+    PastMore: '#encounters-past-more',
+    AddNpcToggle: '#encounters-add-npc-toggle',
+    AddNpcForm: '#encounters-add-npc-form',
+    AddNpcName: '#encounters-add-npc-name',
+    AddNpcPresence: '#encounters-add-npc-presence',
+    ActiveCardPrefix: '#encounter-npc-card-',
+    RemoteCardPrefix: '#encounter-npc-remote-card-',
+    PastCardPrefix: '#encounter-npc-past-card-',
+    EditBtnPrefix: '#encounter-npc-edit-',
+    EditFormPrefix: '#encounter-npc-edit-form-',
+    EditFieldPrefix: '#encounter-npc-edit-field-',
+    MoveRemoteBtnPrefix: '#encounter-npc-remote-',
+    EnterSceneBtnPrefix: '#encounter-npc-enter-',
+    ConnectRemoteBtnPrefix: '#encounter-npc-connect-remote-',
+    LeaveBtnPrefix: '#encounter-npc-leave-',
+    ReenterBtnPrefix: '#encounter-npc-reenter-',
+    RoleSuffix: '-role',
+  }),
+  Text: Object.freeze({
+    AtTrigger: '@',
+    ActiveHeaderTwo: 'Active Encounter NPCs (2)',
+    RemoteHeaderTwo: 'Remote Encounter NPCs (2)',
+    PastHeaderTwo: 'Past / Left NPCs (2)',
+    SceneHeaderThree: 'Active Encounter NPCs (3)',
+    SceneHeaderFour: 'Active Encounter NPCs (4)',
+    EmptyRemote: 'No remote encounter NPCs connected.',
+    Updating: 'Updating...',
+    EditedRole: 'Harbor dispatcher',
+    AddedDefaultName: 'Talia',
+    AddedRemoteName: 'Kestrel',
+    RemoteBadgeSuffix: ' (Remote)',
+    AtPrefix: '@',
+  }),
+  Npc: Object.freeze({
+    ActiveOne: Object.freeze({
+      id: 'npc-act-1',
+      handle: 'dockhand-1',
+      name: 'Bram',
+      species: 'Human',
+      gender: 'Male',
+      age: '30s',
+      appearance: 'Tar-stained coat',
+      role: 'Dockhand',
+      demeanor: 'Brisk',
+      status: 'Coiling rope',
+      presence: EncountersTab.Presence.Active,
+      active: true,
+    }),
+    ActiveTwo: Object.freeze({
+      id: 'npc-act-2',
+      handle: 'clerk-2',
+      name: 'Nadia',
+      species: 'Human',
+      gender: 'Female',
+      age: '40s',
+      appearance: 'Brass spectacles',
+      role: 'Manifest clerk',
+      demeanor: 'Dry',
+      status: 'Checking ledgers',
+      presence: EncountersTab.Presence.Active,
+      active: true,
+    }),
+    RemoteOne: Object.freeze({
+      id: 'npc-rem-1',
+      handle: 'radio-op-1',
+      name: 'Vera',
+      species: 'Human',
+      gender: 'Female',
+      age: '20s',
+      appearance: 'Voice over static',
+      role: 'Signal operator',
+      demeanor: 'Alert',
+      status: 'On harbor channel 4',
+      presence: EncountersTab.Presence.Remote,
+      active: false,
+    }),
+    RemoteTwo: Object.freeze({
+      id: 'npc-rem-2',
+      handle: 'pilot-2',
+      name: 'Orson',
+      species: 'Human',
+      gender: 'Male',
+      age: '50s',
+      appearance: 'Raspy radio voice',
+      role: 'Tug pilot',
+      demeanor: 'Blunt',
+      status: 'Waiting outside the breakwater',
+      presence: EncountersTab.Presence.Remote,
+      active: false,
+    }),
+    PastOne: Object.freeze({
+      id: 'npc-past-1',
+      handle: 'courier-1',
+      name: 'Milo',
+      species: 'Human',
+      gender: 'Male',
+      age: '20s',
+      appearance: 'Muddy boots',
+      role: 'Courier',
+      demeanor: 'Hurried',
+      status: 'Left down the pier',
+      presence: EncountersTab.Presence.Departed,
+      active: false,
+    }),
+    LegacyActive: Object.freeze({
+      id: 'npc-leg-act',
+      handle: 'legacy-act',
+      name: 'Fen',
+      species: 'Human',
+      gender: 'Nonbinary',
+      age: '30s',
+      appearance: 'Wool cap',
+      active: true,
+    }),
+    LegacyPast: Object.freeze({
+      id: 'npc-leg-past',
+      handle: 'legacy-past',
+      name: 'Rolf',
+      species: 'Human',
+      gender: 'Male',
+      age: '40s',
+      appearance: 'Lantern hook',
+      active: false,
+    }),
+  }),
+});
+
+describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, InspectorDrawer, WorldsApp)', () => {
+  it('WorldsApi.listEncounterNpcs sends presence query param without active and keeps legacy active param', async () => {
+    const suite = RemoteEncounterUiSuite;
+    const requestedUrls = [];
+    const api = new WorldsApi({
+      baseUrl: suite.BaseUrl,
+      csrfToken: suite.CsrfToken,
+      fetchImpl: async (urlText) => {
+        requestedUrls.push(new URL(urlText));
+        return jsonResponse(suite.StatusOk, buildPage([]));
+      },
+    });
+
+    await api.listEncounterNpcs(suite.CampaignId, {
+      presence: EncountersTab.Presence.Remote,
+      active: true,
+      after: suite.Query.CursorRemoteTwo,
+    });
+    await api.listEncounterNpcs(suite.CampaignId, { active: true });
+    await api.listEncounterNpcs(suite.CampaignId, { active: false });
+
+    assert.equal(requestedUrls.length, suite.Three);
+    assert.equal(
+      requestedUrls[suite.Zero].searchParams.get(WorldsApi.EncounterNpcs.PresenceParam),
+      EncountersTab.Presence.Remote,
+    );
+    assert.equal(requestedUrls[suite.Zero].searchParams.get(WorldsApi.EncounterNpcs.ActiveParam), null);
+    assert.equal(requestedUrls[suite.Zero].searchParams.get(suite.Query.After), suite.Query.CursorRemoteTwo);
+
+    assert.equal(requestedUrls[suite.One].searchParams.get(WorldsApi.EncounterNpcs.PresenceParam), null);
+    assert.equal(requestedUrls[suite.One].searchParams.get(WorldsApi.EncounterNpcs.ActiveParam), suite.Query.ActiveTrue);
+
+    assert.equal(requestedUrls[suite.Two].searchParams.get(WorldsApi.EncounterNpcs.PresenceParam), null);
+    assert.equal(requestedUrls[suite.Two].searchParams.get(WorldsApi.EncounterNpcs.ActiveParam), suite.Query.ActiveFalse);
+  });
+
+  it('EncountersTab renders Active/Remote/Past sections, Load More pagers, all presence transitions, inline-editing Remote across refreshes, Add NPC presence selector, and applyLiveNpcs partitioning', async () => {
+    const suite = RemoteEncounterUiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(suite.Tag.Div);
+    const loadMoreCalls = [];
+    const createCalls = [];
+    const updateCalls = [];
+    let pendingUpdateGate = null;
+
+    const tab = new EncountersTab({
+      documentRef,
+      callbacks: {
+        onSaveEncounterConfig: async () => {},
+        onLoadMoreEncounterNpcs: async (options) => {
+          loadMoreCalls.push(options);
+        },
+        onCreateEncounterNpc: async (payload) => {
+          createCalls.push(payload);
+        },
+        onUpdateEncounterNpc: async (npcId, patch) => {
+          updateCalls.push({ npcId, patch });
+          if (pendingUpdateGate !== null) {
+            const gateToAwait = pendingUpdateGate;
+            pendingUpdateGate = null;
+            await gateToAwait.promise;
+          }
+        },
+        onRequestDeleteEncounterNpc: () => {},
+      },
+      requestRender: () => {
+        host.replaceChildren(tab.build());
+      },
+    });
+
+    const soloCampaign = buildSoloTestCampaign(suite.CampaignId, SoloUiSuite.CampaignType.Solo, {
+      title: suite.CampaignTitle,
+    });
+    tab.setCampaign(soloCampaign);
+    tab.setNpcsPages({
+      activePage: { items: [], total: suite.Zero, nextCursor: null },
+      remotePage: { items: [], total: suite.Zero, nextCursor: null },
+      pastPage: { items: [], total: suite.Zero, nextCursor: null },
+    });
+    assert.equal(host.textContent.includes(suite.Text.EmptyRemote), true);
+
+    tab.setNpcsPages({
+      activePage: { items: [suite.Npc.ActiveOne], total: suite.Two, nextCursor: suite.Query.CursorActiveTwo },
+      remotePage: { items: [suite.Npc.RemoteOne], total: suite.Two, nextCursor: suite.Query.CursorRemoteTwo },
+      pastPage: { items: [suite.Npc.PastOne], total: suite.Two, nextCursor: suite.Query.CursorPastTwo },
+    });
+
+    assert.equal(host.textContent.includes(suite.Text.ActiveHeaderTwo), true);
+    assert.equal(host.textContent.includes(suite.Text.RemoteHeaderTwo), true);
+    assert.equal(host.textContent.includes(suite.Text.PastHeaderTwo), true);
+    assert.notEqual(host.querySelector(`${suite.Selector.ActiveCardPrefix}${suite.Npc.ActiveOne.id}`), null);
+    assert.notEqual(host.querySelector(`${suite.Selector.RemoteCardPrefix}${suite.Npc.RemoteOne.id}`), null);
+    assert.notEqual(host.querySelector(`${suite.Selector.PastCardPrefix}${suite.Npc.PastOne.id}`), null);
+
+    await host.querySelector(suite.Selector.ActiveMore).dispatchEvent(suite.Event.Click);
+    await host.querySelector(suite.Selector.RemoteMore).dispatchEvent(suite.Event.Click);
+    await host.querySelector(suite.Selector.PastMore).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(loadMoreCalls, [
+      { presence: EncountersTab.Presence.Active, after: suite.Query.CursorActiveTwo },
+      { presence: EncountersTab.Presence.Remote, after: suite.Query.CursorRemoteTwo },
+      { presence: EncountersTab.Presence.Departed, after: suite.Query.CursorPastTwo },
+    ]);
+
+    tab.setNpcsPages({
+      activePage: { items: [suite.Npc.ActiveOne], total: suite.One, nextCursor: null },
+      remotePage: { items: [suite.Npc.RemoteOne], total: suite.One, nextCursor: null },
+      pastPage: { items: [suite.Npc.PastOne], total: suite.One, nextCursor: null },
+    });
+
+    const busyGate = createDeferred();
+    pendingUpdateGate = busyGate;
+    const moveRemotePromise = host
+      .querySelector(`${suite.Selector.MoveRemoteBtnPrefix}${suite.Npc.ActiveOne.id}`)
+      .dispatchEvent(suite.Event.Click);
+    assert.equal(
+      host.querySelector(`${suite.Selector.MoveRemoteBtnPrefix}${suite.Npc.ActiveOne.id}`).textContent,
+      suite.Text.Updating,
+    );
+    assert.equal(host.querySelector(`${suite.Selector.LeaveBtnPrefix}${suite.Npc.ActiveOne.id}`).disabled, true);
+    busyGate.resolve();
+    await moveRemotePromise;
+
+    await host.querySelector(`${suite.Selector.LeaveBtnPrefix}${suite.Npc.ActiveOne.id}`).dispatchEvent(suite.Event.Click);
+    await host.querySelector(`${suite.Selector.EnterSceneBtnPrefix}${suite.Npc.RemoteOne.id}`).dispatchEvent(suite.Event.Click);
+    await host.querySelector(`${suite.Selector.LeaveBtnPrefix}${suite.Npc.RemoteOne.id}`).dispatchEvent(suite.Event.Click);
+    await host.querySelector(`${suite.Selector.ReenterBtnPrefix}${suite.Npc.PastOne.id}`).dispatchEvent(suite.Event.Click);
+    await host.querySelector(`${suite.Selector.ConnectRemoteBtnPrefix}${suite.Npc.PastOne.id}`).dispatchEvent(suite.Event.Click);
+
+    assert.deepEqual(updateCalls.slice(suite.Zero, suite.Six), [
+      { npcId: suite.Npc.ActiveOne.id, patch: { presence: EncountersTab.Presence.Remote } },
+      { npcId: suite.Npc.ActiveOne.id, patch: { presence: EncountersTab.Presence.Departed } },
+      { npcId: suite.Npc.RemoteOne.id, patch: { presence: EncountersTab.Presence.Active } },
+      { npcId: suite.Npc.RemoteOne.id, patch: { presence: EncountersTab.Presence.Departed } },
+      { npcId: suite.Npc.PastOne.id, patch: { presence: EncountersTab.Presence.Active } },
+      { npcId: suite.Npc.PastOne.id, patch: { presence: EncountersTab.Presence.Remote } },
+    ]);
+
+    await host.querySelector(`${suite.Selector.EditBtnPrefix}${suite.Npc.RemoteOne.id}`).dispatchEvent(suite.Event.Click);
+    const remoteRoleInput = host.querySelector(
+      `${suite.Selector.EditFieldPrefix}${suite.Npc.RemoteOne.id}${suite.Selector.RoleSuffix}`,
+    );
+    assert.notEqual(remoteRoleInput, null);
+    remoteRoleInput.value = suite.Text.EditedRole;
+    await remoteRoleInput.dispatchEvent(suite.Event.Input);
+
+    tab.setNpcsPages({
+      activePage: { items: [suite.Npc.ActiveOne], total: suite.One, nextCursor: null },
+      remotePage: { items: [suite.Npc.RemoteOne, suite.Npc.RemoteTwo], total: suite.Two, nextCursor: null },
+    });
+    assert.notEqual(host.querySelector(`${suite.Selector.EditFormPrefix}${suite.Npc.RemoteOne.id}`), null);
+    assert.equal(
+      host.querySelector(`${suite.Selector.EditFieldPrefix}${suite.Npc.RemoteOne.id}${suite.Selector.RoleSuffix}`).value,
+      suite.Text.EditedRole,
+    );
+
+    await host.querySelector(`${suite.Selector.EditFormPrefix}${suite.Npc.RemoteOne.id}`).dispatchEvent(suite.Event.Submit);
+    assert.equal(host.querySelector(`${suite.Selector.EditFormPrefix}${suite.Npc.RemoteOne.id}`), null);
+    assert.equal(updateCalls[suite.Six].npcId, suite.Npc.RemoteOne.id);
+    assert.equal(updateCalls[suite.Six].patch.role, suite.Text.EditedRole);
+
+    await host.querySelector(suite.Selector.AddNpcToggle).dispatchEvent(suite.Event.Click);
+    const presenceSelect = host.querySelector(suite.Selector.AddNpcPresence);
+    assert.notEqual(presenceSelect, null);
+    assert.equal(presenceSelect.value, EncountersTab.Presence.Active);
+    host.querySelector(suite.Selector.AddNpcName).value = suite.Text.AddedDefaultName;
+    await host.querySelector(suite.Selector.AddNpcName).dispatchEvent(suite.Event.Input);
+    await host.querySelector(suite.Selector.AddNpcForm).dispatchEvent(suite.Event.Submit);
+
+    await host.querySelector(suite.Selector.AddNpcToggle).dispatchEvent(suite.Event.Click);
+    host.querySelector(suite.Selector.AddNpcName).value = suite.Text.AddedRemoteName;
+    await host.querySelector(suite.Selector.AddNpcName).dispatchEvent(suite.Event.Input);
+    const remotePresenceSelect = host.querySelector(suite.Selector.AddNpcPresence);
+    remotePresenceSelect.value = EncountersTab.Presence.Remote;
+    await remotePresenceSelect.dispatchEvent(suite.Event.Change);
+    await host.querySelector(suite.Selector.AddNpcForm).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(createCalls.length, suite.Two);
+    assert.equal(createCalls[suite.Zero].name, suite.Text.AddedDefaultName);
+    assert.equal(createCalls[suite.Zero].presence, EncountersTab.Presence.Active);
+    assert.equal(createCalls[suite.One].name, suite.Text.AddedRemoteName);
+    assert.equal(createCalls[suite.One].presence, EncountersTab.Presence.Remote);
+
+    tab.applyLiveNpcs([suite.Npc.ActiveOne, suite.Npc.RemoteOne, suite.Npc.PastOne, suite.Npc.LegacyActive, suite.Npc.LegacyPast]);
+    assert.notEqual(host.querySelector(`${suite.Selector.ActiveCardPrefix}${suite.Npc.ActiveOne.id}`), null);
+    assert.notEqual(host.querySelector(`${suite.Selector.ActiveCardPrefix}${suite.Npc.LegacyActive.id}`), null);
+    assert.notEqual(host.querySelector(`${suite.Selector.RemoteCardPrefix}${suite.Npc.RemoteOne.id}`), null);
+    assert.notEqual(host.querySelector(`${suite.Selector.PastCardPrefix}${suite.Npc.PastOne.id}`), null);
+    assert.notEqual(host.querySelector(`${suite.Selector.PastCardPrefix}${suite.Npc.LegacyPast.id}`), null);
+  });
+
+  it('InspectorDrawer Scene tab renders Active + Remote counts and badges without cross-wiping on single-bucket pagination', () => {
+    const suite = RemoteEncounterUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async () => {},
+        onSaveEncounterConfig: async () => {},
+        onCreateEncounterNpc: async () => {},
+        onUpdateEncounterNpc: async () => {},
+        onLoadMoreEncounterNpcs: async () => {},
+        onRequestDeleteEncounterNpc: () => {},
+      },
+    });
+
+    drawer.setCampaign(
+      buildSoloTestCampaign(suite.CampaignId, SoloUiSuite.CampaignType.Ensemble, { title: suite.CampaignTitle }),
+    );
+    drawer.setTab(suite.TabScene);
+
+    drawer.setEncounterNpcsPages({
+      activePage: { items: [suite.Npc.ActiveOne], total: suite.Two, nextCursor: suite.Query.CursorActiveTwo },
+      remotePage: { items: [suite.Npc.RemoteOne], total: suite.Two, nextCursor: suite.Query.CursorRemoteTwo },
+      pastPage: { items: [suite.Npc.PastOne], total: suite.One, nextCursor: null },
+    });
+
+    assert.equal(drawerEl.textContent.includes(suite.Text.ActiveHeaderTwo), true);
+    const initialBadges = drawerEl.querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
+    assert.deepEqual(initialBadges, [
+      suite.Npc.ActiveOne.name,
+      `${suite.Npc.RemoteOne.name}${suite.Text.RemoteBadgeSuffix}`,
+    ]);
+
+    drawer.setEncounterNpcsPages({
+      activePage: { items: [suite.Npc.ActiveTwo], total: suite.Two, nextCursor: null },
+      appendActive: true,
+    });
+    assert.equal(drawerEl.textContent.includes(suite.Text.SceneHeaderThree), true);
+    const afterActiveAppendBadges = drawerEl.querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
+    assert.deepEqual(afterActiveAppendBadges, [
+      suite.Npc.ActiveOne.name,
+      suite.Npc.ActiveTwo.name,
+      `${suite.Npc.RemoteOne.name}${suite.Text.RemoteBadgeSuffix}`,
+    ]);
+
+    drawer.setEncounterNpcsPages({
+      remotePage: { items: [suite.Npc.RemoteTwo], total: suite.Two, nextCursor: null },
+      appendRemote: true,
+    });
+    assert.equal(drawerEl.textContent.includes(suite.Text.SceneHeaderFour), true);
+    const afterRemoteAppendBadges = drawerEl.querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
+    assert.deepEqual(afterRemoteAppendBadges, [
+      suite.Npc.ActiveOne.name,
+      suite.Npc.ActiveTwo.name,
+      `${suite.Npc.RemoteOne.name}${suite.Text.RemoteBadgeSuffix}`,
+      `${suite.Npc.RemoteTwo.name}${suite.Text.RemoteBadgeSuffix}`,
+    ]);
+  });
+
+  it('WorldsApp drains active and remote NPC pages, suggests remote NPCs on @, tags remote Scene badges, and paginates remote NPCs', async () => {
+    const suite = RemoteEncounterUiSuite;
+    const ensembleCampaign = buildSoloTestCampaign(suite.CampaignId, SoloUiSuite.CampaignType.Ensemble, {
+      title: suite.CampaignTitle,
+    });
+    const encounterQueries = [];
+
+    const harness = createBrowserHarness({
+      routeOverride: (record) => {
+        if (record.method === suite.MethodGet && record.path === suite.Route.Campaigns) {
+          return { status: suite.StatusOk, body: buildPage([ensembleCampaign]) };
+        }
+        if (record.method === suite.MethodGet && record.path === suite.Route.EncounterNpcs) {
+          const presenceParam = record.search.get(WorldsApi.EncounterNpcs.PresenceParam);
+          const afterParam = record.search.get(suite.Query.After);
+          encounterQueries.push({ presence: presenceParam, after: afterParam });
+          if (presenceParam === EncountersTab.Presence.Active) {
+            if (afterParam === suite.Query.CursorActiveTwo) {
+              return { status: suite.StatusOk, body: { items: [suite.Npc.ActiveTwo], total: suite.Two, nextCursor: null } };
+            }
+            return {
+              status: suite.StatusOk,
+              body: { items: [suite.Npc.ActiveOne], total: suite.Two, nextCursor: suite.Query.CursorActiveTwo },
+            };
+          }
+          if (presenceParam === EncountersTab.Presence.Remote) {
+            if (afterParam === suite.Query.CursorRemoteTwo) {
+              return { status: suite.StatusOk, body: { items: [suite.Npc.RemoteTwo], total: suite.Two, nextCursor: null } };
+            }
+            return {
+              status: suite.StatusOk,
+              body: { items: [suite.Npc.RemoteOne], total: suite.Two, nextCursor: suite.Query.CursorRemoteTwo },
+            };
+          }
+          return { status: suite.StatusOk, body: buildPage([suite.Npc.PastOne]) };
+        }
+        if (record.method === suite.MethodGet && record.path.startsWith(suite.Route.Prefix)) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    await waitUntil(() => drawerEl.textContent.includes(suite.Text.SceneHeaderFour));
+
+    const sceneBadges = drawerEl.querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
+    assert.deepEqual(sceneBadges, [
+      suite.Npc.ActiveOne.name,
+      suite.Npc.ActiveTwo.name,
+      `${suite.Npc.RemoteOne.name}${suite.Text.RemoteBadgeSuffix}`,
+      `${suite.Npc.RemoteTwo.name}${suite.Text.RemoteBadgeSuffix}`,
+    ]);
+
+    const composerInput = harness.shell.querySelector(suite.Selector.ComposerInput);
+    await setComposerInputValue(composerInput, suite.Text.AtTrigger, { caretOffset: suite.One });
+    const suggestionLabels = harness.shell
+      .querySelectorAll(suite.Selector.SuggestionChip)
+      .map((chip) => chip.textContent);
+    assert.equal(suggestionLabels.includes(`${suite.Text.AtPrefix}${suite.Npc.ActiveOne.name}`), true);
+    assert.equal(suggestionLabels.includes(`${suite.Text.AtPrefix}${suite.Npc.ActiveTwo.name}`), true);
+    assert.equal(suggestionLabels.includes(`${suite.Text.AtPrefix}${suite.Npc.RemoteOne.name}`), true);
+    assert.equal(suggestionLabels.includes(`${suite.Text.AtPrefix}${suite.Npc.RemoteTwo.name}`), true);
+    assert.equal(suggestionLabels.includes(`${suite.Text.AtPrefix}${suite.Npc.PastOne.name}`), false);
+
+    await drawerEl.querySelector(suite.Selector.EncountersTabBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => drawerEl.querySelector(suite.Selector.RemoteMore) !== null);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.RemoteCardPrefix}${suite.Npc.RemoteTwo.id}`), null);
+
+    await drawerEl.querySelector(suite.Selector.RemoteMore).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => drawerEl.querySelector(`${suite.Selector.RemoteCardPrefix}${suite.Npc.RemoteTwo.id}`) !== null);
+    assert.notEqual(drawerEl.querySelector(`${suite.Selector.ActiveCardPrefix}${suite.Npc.ActiveOne.id}`), null);
+    assert.equal(
+      encounterQueries.some(
+        (entry) => entry.presence === EncountersTab.Presence.Remote && entry.after === suite.Query.CursorRemoteTwo,
+      ),
+      true,
+    );
+    assert.deepEqual(harness.unexpected, []);
   });
 });

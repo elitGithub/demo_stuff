@@ -123,7 +123,7 @@ export class InspectorDrawer {
       minP: null,
       frequencyPenalty: null,
       presencePenalty: null,
-      reasoning: InspectorDrawer.#ReasoningValues.Minimal,
+      reasoning: InspectorDrawer.#ReasoningValues.None,
     }),
     muse: Object.freeze({
       temperature: 0.7,

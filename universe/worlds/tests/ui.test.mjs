@@ -1062,7 +1062,7 @@ function buildBrowserSettings() {
         minP: null,
         frequencyPenalty: null,
         presencePenalty: null,
-        reasoning: 'minimal',
+        reasoning: 'none',
       },
       muse: {
         temperature: 0.7,
@@ -30558,7 +30558,7 @@ const Rp18UiSuite = Object.freeze({
     'logicFallback',
   ]),
   SlotSamplingChecks: Object.freeze([
-    Object.freeze({ key: 'pedant', temp: '0.2', minP: '', freq: '', pres: '', reasoning: 'minimal' }),
+    Object.freeze({ key: 'pedant', temp: '0.2', minP: '', freq: '', pres: '', reasoning: 'none' }),
     Object.freeze({ key: 'muse', temp: '0.7', minP: '0.06', freq: '0.15', pres: '0.15', reasoning: 'minimal' }),
     Object.freeze({ key: 'bookPass', temp: '0.2', minP: '', freq: '', pres: '', reasoning: 'low' }),
     Object.freeze({ key: 'proseFallback', temp: '0.7', minP: '0.06', freq: '0.15', pres: '0.15', reasoning: 'minimal' }),
@@ -30827,6 +30827,12 @@ describe('RP #18 Task 5 UI (9 slots, bookPassInterval, Go on..., Suggest a reply
     assert.equal(
       drawerEl.querySelector(suite.Selector.BookPassIntervalInput).value,
       String(suite.BookPassMin),
+    );
+
+    drawer.setSettings({ ...settings, sampling: null });
+    assert.equal(
+      drawerEl.querySelector(`${suite.Selector.ReasoningPrefix}${suite.SlotSamplingChecks[suite.Zero].key}`).value,
+      suite.SlotSamplingChecks[suite.Zero].reasoning,
     );
   });
 

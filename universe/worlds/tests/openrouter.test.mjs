@@ -9,6 +9,7 @@ import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { ReplyLogRecordType } from '../src/openrouter/ReplyLogRecordType.mjs';
 import { ReplyStatus } from '../src/openrouter/ReplyStatus.mjs';
 import { RetryPolicy } from '../src/openrouter/RetryPolicy.mjs';
+import { AbortError } from '../src/store/AbortError.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
@@ -3811,5 +3812,317 @@ describe('OpenRouterClient reasoning max_tokens headroom and truncation error', 
       }),
       (error) => error.retryable === false && error.message === suite.MissingContentMessage,
     );
+  });
+});
+
+const REASONING_EXHAUSTION_RETRY_SUITE = Object.freeze({
+  ApiKey: 'sk-or-exhaustion-retry-test',
+  Model: 'deepseek/deepseek-v4.1-flash-1017',
+  Messages: Object.freeze([{ role: 'user', content: 'Audit continuity' }]),
+  RetryReplyText: 'Continuity clean.',
+  BaseMaxTokens: 1000,
+  MinimalTotalMaxTokens: 3500,
+  ExpectedExhaustedMessage: 'OpenRouter reasoning exhausted max_tokens (3500) before emitting visible text.',
+  MissingContentMessage: 'OpenRouter response is missing choices[0].message.content string.',
+  NullContentLengthBody: JSON.stringify({
+    choices: [{ message: { content: null }, finish_reason: 'length' }],
+    usage: { prompt_tokens: 120, completion_tokens: 3500, cost: 0.0036 },
+  }),
+  EmptyContentLengthBody: JSON.stringify({
+    choices: [{ message: { content: '   ' }, finish_reason: 'length' }],
+    usage: { prompt_tokens: 140, completion_tokens: 3500, cost: 0.0042 },
+  }),
+  RetryEmptyLengthBody: JSON.stringify({
+    choices: [{ message: { content: '' }, finish_reason: 'length' }],
+    usage: { prompt_tokens: 140, completion_tokens: 1000, cost: 0.0012 },
+  }),
+  NullContentNoUsageLengthBody: JSON.stringify({
+    choices: [{ message: { content: null }, finish_reason: 'length' }],
+  }),
+  RetrySuccessBody: JSON.stringify({
+    choices: [{ message: { content: 'Continuity clean.' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 120, completion_tokens: 45, cost: 0.0005 },
+  }),
+  MandatoryBody: JSON.stringify({
+    error: {
+      message: 'Reasoning is mandatory for this endpoint and cannot be disabled.',
+      code: 400,
+    },
+  }),
+  ExhaustedUsageOne: Object.freeze({ promptTokens: 120, completionTokens: 3500, costUsd: 0.0036 }),
+  ExhaustedUsageTwo: Object.freeze({ promptTokens: 140, completionTokens: 3500, costUsd: 0.0042 }),
+  SpendIds: Object.freeze(['spend-exhausted-1', 'spend-retry-2']),
+  FinishReasonLength: 'length',
+  StatusBadRequest: 400,
+  StatusOk: 200,
+  JsonHeaders: Object.freeze({ 'Content-Type': 'application/json' }),
+  ZeroCalls: 0,
+  OneCall: 1,
+  TwoCalls: 2,
+  FirstIndex: 0,
+  SecondIndex: 1,
+  NoRetries: Object.freeze([]),
+  TempPrefix: 'worlds-exhaustion-retry-log-',
+});
+
+describe('OpenRouterClient reasoning exhaustion 1-shot retry and spend logging', () => {
+  it('logs single ReplyLog usage, records exhausted spend, and retries once with reasoning none and base max_tokens for null and empty content', async () => {
+    const suite = REASONING_EXHAUSTION_RETRY_SUITE;
+    for (const testCase of [
+      { body: suite.NullContentLengthBody, expectedUsage: suite.ExhaustedUsageOne },
+      { body: suite.EmptyContentLengthBody, expectedUsage: suite.ExhaustedUsageTwo },
+    ]) {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+      try {
+        const replyLog = new ReplyLog({ logDir: tempDir });
+        const capturedPayloads = [];
+        const recordedSpends = [];
+        let fetchCount = suite.ZeroCalls;
+
+        const client = new OpenRouterClient({
+          apiKeyProvider: () => suite.ApiKey,
+          replyLog,
+          retryOptions: { delaysMs: suite.NoRetries },
+          onSpend: async (spendDto) => {
+            const spendId = suite.SpendIds[recordedSpends.length];
+            recordedSpends.push(spendDto);
+            return { id: spendId };
+          },
+          fetchImpl: async (url, init) => {
+            fetchCount += suite.OneCall;
+            capturedPayloads.push(JSON.parse(init.body));
+            if (fetchCount === suite.OneCall) {
+              return new Response(testCase.body, {
+                status: suite.StatusOk,
+                headers: suite.JsonHeaders,
+              });
+            }
+            return new Response(suite.RetrySuccessBody, {
+              status: suite.StatusOk,
+              headers: suite.JsonHeaders,
+            });
+          },
+        });
+
+        const result = await client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Pedant,
+          reasoning: ReasoningEffort.Minimal,
+          maxTokens: suite.BaseMaxTokens,
+        });
+
+        assert.equal(result.text, suite.RetryReplyText);
+        assert.equal(result.spendId, suite.SpendIds[suite.SecondIndex]);
+        assert.equal(fetchCount, suite.TwoCalls);
+        assert.deepEqual(capturedPayloads[suite.FirstIndex].reasoning, {
+          effort: ReasoningEffort.Minimal,
+          exclude: true,
+        });
+        assert.equal(capturedPayloads[suite.FirstIndex].max_tokens, suite.MinimalTotalMaxTokens);
+        assert.deepEqual(capturedPayloads[suite.SecondIndex].reasoning, {
+          effort: ReasoningEffort.None,
+          exclude: true,
+        });
+        assert.equal(capturedPayloads[suite.SecondIndex].max_tokens, suite.BaseMaxTokens);
+
+        assert.equal(recordedSpends.length, suite.TwoCalls);
+        assert.equal(recordedSpends[suite.FirstIndex].promptTokens, testCase.expectedUsage.promptTokens);
+        assert.equal(recordedSpends[suite.FirstIndex].completionTokens, testCase.expectedUsage.completionTokens);
+        assert.equal(recordedSpends[suite.FirstIndex].costUsd, testCase.expectedUsage.costUsd);
+
+        const logRecords = readJsonlRecords(tempDir, ReplyLog.Settings.GeneralFileName);
+        assert.equal(logRecords.length, suite.TwoCalls);
+        assert.equal(logRecords[suite.FirstIndex].status, ReplyStatus.http(suite.StatusOk));
+        assert.equal(logRecords[suite.FirstIndex].finishReason, suite.FinishReasonLength);
+        assert.equal(logRecords[suite.FirstIndex].errorMessage, suite.ExpectedExhaustedMessage);
+        assert.deepEqual(logRecords[suite.FirstIndex].usage, testCase.expectedUsage);
+        assert.equal(logRecords[suite.SecondIndex].status, ReplyStatus.Ok);
+        assert.equal(logRecords[suite.SecondIndex].sampling.reasoning, ReasoningEffort.None);
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('stops after 2 calls without looping on mandatory-reasoning models in both directions and attaches spendId', async () => {
+    const suite = REASONING_EXHAUSTION_RETRY_SUITE;
+    for (const testCase of [
+      {
+        initialReasoning: ReasoningEffort.Minimal,
+        firstResponse: () => new Response(suite.NullContentLengthBody, {
+          status: suite.StatusOk,
+          headers: suite.JsonHeaders,
+        }),
+        secondResponse: () => new Response(suite.MandatoryBody, {
+          status: suite.StatusBadRequest,
+          headers: suite.JsonHeaders,
+        }),
+        expectedEfforts: [ReasoningEffort.Minimal, ReasoningEffort.None],
+      },
+      {
+        initialReasoning: ReasoningEffort.None,
+        firstResponse: () => new Response(suite.MandatoryBody, {
+          status: suite.StatusBadRequest,
+          headers: suite.JsonHeaders,
+        }),
+        secondResponse: () => new Response(suite.NullContentLengthBody, {
+          status: suite.StatusOk,
+          headers: suite.JsonHeaders,
+        }),
+        expectedEfforts: [ReasoningEffort.None, ReasoningEffort.Minimal],
+      },
+    ]) {
+      const capturedPayloads = [];
+      let spendCalls = suite.ZeroCalls;
+      let fetchCount = suite.ZeroCalls;
+
+      const client = new OpenRouterClient({
+        apiKeyProvider: () => suite.ApiKey,
+        retryOptions: { delaysMs: suite.NoRetries },
+        onSpend: async () => {
+          spendCalls += suite.OneCall;
+          return { id: suite.SpendIds[suite.FirstIndex] };
+        },
+        fetchImpl: async (url, init) => {
+          fetchCount += suite.OneCall;
+          capturedPayloads.push(JSON.parse(init.body));
+          if (fetchCount === suite.OneCall) {
+            return testCase.firstResponse();
+          }
+          return testCase.secondResponse();
+        },
+      });
+
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Pedant,
+          reasoning: testCase.initialReasoning,
+          maxTokens: suite.BaseMaxTokens,
+        }),
+        (error) => (
+          error.retryable === false &&
+          error.reasoningExhausted === true &&
+          error.spendId === suite.SpendIds[suite.FirstIndex] &&
+          error.message === suite.ExpectedExhaustedMessage
+        ),
+      );
+
+      assert.equal(fetchCount, suite.TwoCalls);
+      assert.equal(spendCalls, suite.OneCall);
+      assert.deepEqual(
+        capturedPayloads.map((payload) => payload.reasoning.effort),
+        testCase.expectedEfforts,
+      );
+    }
+  });
+
+  it('rejects with the original reasoning-exhausted error when the none retry returns empty content or null content with length', async () => {
+    const suite = REASONING_EXHAUSTION_RETRY_SUITE;
+    for (const retryBody of [suite.RetryEmptyLengthBody, suite.NullContentNoUsageLengthBody]) {
+      let fetchCount = suite.ZeroCalls;
+      const client = new OpenRouterClient({
+        apiKeyProvider: () => suite.ApiKey,
+        retryOptions: { delaysMs: suite.NoRetries },
+        fetchImpl: async () => {
+          fetchCount += suite.OneCall;
+          if (fetchCount === suite.OneCall) {
+            return new Response(suite.NullContentLengthBody, {
+              status: suite.StatusOk,
+              headers: suite.JsonHeaders,
+            });
+          }
+          return new Response(retryBody, {
+            status: suite.StatusOk,
+            headers: suite.JsonHeaders,
+          });
+        },
+      });
+
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Pedant,
+          reasoning: ReasoningEffort.Minimal,
+          maxTokens: suite.BaseMaxTokens,
+        }),
+        (error) => error.retryable === false && error.message === suite.ExpectedExhaustedMessage,
+      );
+      assert.equal(fetchCount, suite.TwoCalls);
+    }
+  });
+
+  it('propagates AbortError during the none retry without masking it', async () => {
+    const suite = REASONING_EXHAUSTION_RETRY_SUITE;
+    const abortController = new AbortController();
+    let fetchCount = suite.ZeroCalls;
+
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => {
+        fetchCount += suite.OneCall;
+        if (fetchCount === suite.OneCall) {
+          return new Response(suite.NullContentLengthBody, {
+            status: suite.StatusOk,
+            headers: suite.JsonHeaders,
+          });
+        }
+        abortController.abort();
+        throw new AbortError(AbortError.Settings.RequestMessage);
+      },
+    });
+
+    await assert.rejects(
+      () => client.complete({
+        model: suite.Model,
+        messages: suite.Messages,
+        stage: SpendStage.Pedant,
+        reasoning: ReasoningEffort.Minimal,
+        maxTokens: suite.BaseMaxTokens,
+        signal: abortController.signal,
+      }),
+      (error) => AbortError.is(error),
+    );
+    assert.equal(fetchCount, suite.TwoCalls);
+  });
+
+  it('makes 1 call and throws MissingContentMessage when reasoning is none or default with NullContentLengthBody', async () => {
+    const suite = REASONING_EXHAUSTION_RETRY_SUITE;
+    for (const reasoning of [ReasoningEffort.None, ReasoningEffort.Default]) {
+      let fetchCount = suite.ZeroCalls;
+      let spendCalls = suite.ZeroCalls;
+      const client = new OpenRouterClient({
+        apiKeyProvider: () => suite.ApiKey,
+        retryOptions: { delaysMs: suite.NoRetries },
+        onSpend: async () => {
+          spendCalls += suite.OneCall;
+          return { id: suite.SpendIds[suite.FirstIndex] };
+        },
+        fetchImpl: async () => {
+          fetchCount += suite.OneCall;
+          return new Response(suite.NullContentNoUsageLengthBody, {
+            status: suite.StatusOk,
+            headers: suite.JsonHeaders,
+          });
+        },
+      });
+
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: suite.Messages,
+          stage: SpendStage.Pedant,
+          reasoning,
+          maxTokens: suite.BaseMaxTokens,
+        }),
+        (error) => error.retryable === false && error.message === suite.MissingContentMessage,
+      );
+      assert.equal(fetchCount, suite.OneCall);
+      assert.equal(spendCalls, suite.ZeroCalls);
+    }
   });
 });

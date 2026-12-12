@@ -173,6 +173,21 @@ export class OpenRouterClient {
    * @throws {Error}
    */
   async complete(requestOptions = {}) {
+    return await this.#completeInternal(requestOptions);
+  }
+
+  /**
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{allowMandatoryFallback?: boolean, allowReasoningExhaustedRetry?: boolean}} [retryControl]
+   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
+   * @throws {Error}
+   */
+  async #completeInternal(requestOptions, retryControl = {}) {
+    const {
+      allowMandatoryFallback = true,
+      allowReasoningExhaustedRetry = true,
+    } = retryControl;
+    const clientSettings = OpenRouterClient.Settings;
     const prepared = await this.#prepareRequest(requestOptions, false);
     const serializedBody = JSON.stringify(prepared.payload);
 
@@ -244,7 +259,6 @@ export class OpenRouterClient {
           throw this.#createHttpError(response.status, bodyText, prepared.signal, prepared.apiKey);
         }
 
-        const clientSettings = OpenRouterClient.Settings;
         const rawContent = firstChoice?.message?.content;
         let refusalText =
           typeof firstChoice?.message?.refusal === clientSettings.StringType &&
@@ -294,23 +308,42 @@ export class OpenRouterClient {
             : null;
         const refused = RefusalDetector.isApiRefusal({ finishReason, refusalText });
 
+        if (
+          !refused &&
+          finishReason === clientSettings.FinishReasonLength &&
+          prepared.payload.reasoning !== undefined &&
+          prepared.payload.reasoning.effort !== ReasoningEffort.None &&
+          (
+            typeof messageContent !== clientSettings.StringType ||
+            messageContent.trim().length === clientSettings.Zero
+          )
+        ) {
+          const hasUsage = parsedBody.usage !== undefined && parsedBody.usage !== null;
+          const exhaustedUsage = hasUsage ? this.#extractUsage(parsedBody.usage) : null;
+          const maxTokensLabel = prepared.payload.max_tokens ?? clientSettings.UnknownMaxTokensLabel;
+          const reasoningExhaustedError = new Error(
+            `${clientSettings.ReasoningExhaustedPrefix}${maxTokensLabel}${clientSettings.ReasoningExhaustedSuffix}`,
+          );
+          reasoningExhaustedError.retryable = false;
+          reasoningExhaustedError.reasoningExhausted = true;
+          reasoningExhaustedError.exhaustedUsage = exhaustedUsage;
+          this.#logReply(prepared, {
+            status: ReplyStatus.http(response.status),
+            finishReason,
+            attempt,
+            durationMs: Math.max(clientSettings.Zero, Date.now() - attemptStartedAt),
+            usage: exhaustedUsage,
+            text: bodyText,
+            errorMessage: reasoningExhaustedError.message,
+          });
+          throw reasoningExhaustedError;
+        }
+
         if (typeof messageContent !== clientSettings.StringType) {
           if (refused) {
             messageContent = clientSettings.EmptyText;
           } else {
             this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
-            if (
-              finishReason === clientSettings.FinishReasonLength &&
-              prepared.payload.reasoning !== undefined &&
-              prepared.payload.reasoning.effort !== ReasoningEffort.None
-            ) {
-              const maxTokensLabel = prepared.payload.max_tokens ?? clientSettings.UnknownMaxTokensLabel;
-              const reasoningExhaustedError = new Error(
-                `${clientSettings.ReasoningExhaustedPrefix}${maxTokensLabel}${clientSettings.ReasoningExhaustedSuffix}`,
-              );
-              reasoningExhaustedError.retryable = false;
-              throw reasoningExhaustedError;
-            }
             const missingContentError = new Error(clientSettings.MissingContentMessage);
             missingContentError.retryable = false;
             throw missingContentError;
@@ -343,9 +376,66 @@ export class OpenRouterClient {
         },
       );
     } catch (error) {
-      if (this.#shouldFallbackMandatoryReasoning(prepared, error)) {
+      if (
+        error !== null &&
+        typeof error === clientSettings.ObjectType &&
+        error.reasoningExhausted === true &&
+        error.exhaustedUsage !== null &&
+        error.exhaustedUsage !== undefined
+      ) {
+        const exhaustedSpendId = await this.#recordSpend({
+          campaignId: prepared.campaignId,
+          stage: prepared.stage,
+          model: prepared.model,
+          promptChars: prepared.promptChars,
+          usage: error.exhaustedUsage,
+        });
+        error.spendId = exhaustedSpendId;
+      }
+      if (allowMandatoryFallback && this.#shouldFallbackMandatoryReasoning(prepared, error)) {
         AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
-        return await this.complete({ ...requestOptions, reasoning: ReasoningEffort.Minimal });
+        return await this.#completeInternal(
+          { ...requestOptions, reasoning: ReasoningEffort.Minimal },
+          { allowMandatoryFallback: false, allowReasoningExhaustedRetry: false },
+        );
+      }
+      if (
+        allowReasoningExhaustedRetry &&
+        error !== null &&
+        typeof error === clientSettings.ObjectType &&
+        error.reasoningExhausted === true
+      ) {
+        AbortError.throwIfAborted(prepared.signal, AbortError.Settings.RequestMessage);
+        let retryResult;
+        try {
+          retryResult = await this.#completeInternal(
+            { ...requestOptions, reasoning: ReasoningEffort.None },
+            { allowMandatoryFallback: false, allowReasoningExhaustedRetry: false },
+          );
+        } catch (retryError) {
+          if (AbortError.is(retryError) || prepared.signal?.aborted === true) {
+            throw retryError;
+          }
+          if (
+            this.#isMandatoryReasoningError(retryError) ||
+            (
+              retryError !== null &&
+              typeof retryError === clientSettings.ObjectType &&
+              retryError.message === clientSettings.MissingContentMessage
+            )
+          ) {
+            throw error;
+          }
+          throw retryError;
+        }
+        if (
+          !retryResult.refused &&
+          retryResult.truncated &&
+          retryResult.text.trim().length === clientSettings.Zero
+        ) {
+          throw error;
+        }
+        return retryResult;
       }
       throw error;
     }
@@ -815,17 +905,12 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{payload: {reasoning?: {effort: string, exclude: boolean}}}} prepared
    * @param {unknown} error
    * @returns {boolean}
    */
-  #shouldFallbackMandatoryReasoning(prepared, error) {
+  #isMandatoryReasoningError(error) {
     const clientSettings = OpenRouterClient.Settings;
-    if (
-      prepared.payload.reasoning?.effort !== ReasoningEffort.None ||
-      error === null ||
-      typeof error !== clientSettings.ObjectType
-    ) {
+    if (error === null || typeof error !== clientSettings.ObjectType) {
       return false;
     }
     if (
@@ -853,6 +938,18 @@ export class OpenRouterClient {
       return true;
     }
     return false;
+  }
+
+  /**
+   * @param {{payload: {reasoning?: {effort: string, exclude: boolean}}}} prepared
+   * @param {unknown} error
+   * @returns {boolean}
+   */
+  #shouldFallbackMandatoryReasoning(prepared, error) {
+    return (
+      prepared.payload.reasoning?.effort === ReasoningEffort.None &&
+      this.#isMandatoryReasoningError(error)
+    );
   }
 
   /**
@@ -1419,6 +1516,12 @@ export class OpenRouterClient {
     }
     if (error.isContentRefusal === true) {
       replacement.isContentRefusal = true;
+    }
+    if (error.reasoningExhausted === true) {
+      replacement.reasoningExhausted = true;
+    }
+    if (error.spendId !== undefined) {
+      replacement.spendId = error.spendId;
     }
     if (error.status !== undefined) {
       replacement.status = error.status;

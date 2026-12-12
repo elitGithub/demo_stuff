@@ -143,7 +143,7 @@ export class CampaignModelSettings {
         minP: null,
         frequencyPenalty: null,
         presencePenalty: null,
-        reasoning: ReasoningEffort.Minimal,
+        reasoning: ReasoningEffort.None,
       }),
       [CampaignModelSettings.#SlotNames.Muse]: Object.freeze({
         temperature: 0.7,

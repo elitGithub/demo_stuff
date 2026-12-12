@@ -7695,7 +7695,7 @@ describe('Pedant context capping', () => {
       assert.equal(order.includes(-1), false);
       assert.equal(
         calls[0].max_tokens,
-        BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+        BudgetSuite.ReplyReserve,
       );
     } finally {
       store.close();
@@ -7745,7 +7745,7 @@ describe('Pedant context capping', () => {
     );
     assert.equal(
       run.calls[0].max_tokens,
-      BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+      BudgetSuite.ReplyReserve,
     );
   });
 
@@ -7773,7 +7773,7 @@ describe('Pedant context capping', () => {
       assert.equal(content.includes(BudgetSuite.Heading.Recent), false);
       assert.equal(
         calls[0].max_tokens,
-        BudgetSuite.ReplyReserve + OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal],
+        BudgetSuite.ReplyReserve,
       );
     } finally {
       store.close();
@@ -7974,6 +7974,16 @@ describe('Scribe fix round: cut-off shapes, state between batches, constants and
     for (const cutOffText of [BudgetSuite.Garbage, BudgetSuite.Empty]) {
       const { store, campaign, rowan, mara, vesper, corin } = createBudgetCampaign();
       try {
+        if (cutOffText === BudgetSuite.Empty) {
+          store.updateCampaign(campaign.id, {
+            sampling: {
+              scribe: {
+                ...campaign.sampling.scribe,
+                reasoning: ReasoningEffort.None,
+              },
+            },
+          });
+        }
         seedSubjects({ store, campaign, characters: [rowan, mara, vesper, corin] });
         importTurnRun({ store, campaign, rowan, mara, firstNumber: 1, count: 2, bodyCharsFor: uniformBody(BudgetSuite.SmallBodyChars) });
         const { client, calls } = createFakeClient([
@@ -11466,8 +11476,8 @@ describe(SCRIBE_TASK1_HYGIENE_SUITE.SuiteName, () => {
     const suite = SCRIBE_TASK1_HYGIENE_SUITE;
     const minimalHeadroom = OpenRouterClient.Settings.ReasoningMaxTokensHeadroom[ReasoningEffort.Minimal];
     for (const [reserveValue, expectedScribeTokens, expectedPedantTokens] of [
-      [suite.HighReserve, suite.HighReserve + minimalHeadroom, suite.HighReserve + minimalHeadroom],
-      [suite.LowReserve, suite.LowReserve + minimalHeadroom, suite.LowReserve + minimalHeadroom],
+      [suite.HighReserve, suite.HighReserve + minimalHeadroom, suite.HighReserve],
+      [suite.LowReserve, suite.LowReserve + minimalHeadroom, suite.LowReserve],
     ]) {
       const { store, campaign, rowan, mara } = createBudgetCampaign({ replyReserve: reserveValue });
       try {

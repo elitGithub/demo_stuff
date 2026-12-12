@@ -8646,7 +8646,7 @@ const SAMPLING_STORE_SUITE = Object.freeze({
       minP: null,
       frequencyPenalty: null,
       presencePenalty: null,
-      reasoning: ReasoningEffort.Minimal,
+      reasoning: ReasoningEffort.None,
     }),
     muse: Object.freeze({
       temperature: 0.7,

@@ -1,6 +1,7 @@
 import { AbortError } from '../store/AbortError.mjs';
 import { ReasoningEffort } from '../store/enums/ReasoningEffort.mjs';
 import { SpendStage } from '../store/enums/SpendStage.mjs';
+import { RefusalDetector } from './RefusalDetector.mjs';
 import { ReplyLogAction } from './ReplyLogAction.mjs';
 import { ReplyStatus } from './ReplyStatus.mjs';
 import { RetryPolicy } from './RetryPolicy.mjs';
@@ -8,6 +9,9 @@ import { RetryPolicy } from './RetryPolicy.mjs';
 export class OpenRouterClient {
   static Settings = Object.freeze({
     Zero: 0,
+    One: 1,
+    DecimalRadix: 10,
+    EmptyText: '',
     MinPMin: 0,
     MinPMax: 1,
     PenaltyMin: -2,
@@ -16,6 +20,13 @@ export class OpenRouterClient {
     HttpOk: 200,
     MandatoryReasoningPattern: /reasoning\s+is\s+mandatory/i,
     HttpBadRequestReasonPattern: /^HTTP 400(?::|$)/i,
+    EmbeddedHttpStatusPattern: /^HTTP (\d{3})(?::|$)/i,
+    EmbeddedJsonStatusCodePattern: /"code"\s*:\s*"?(\d{3})"?(?=[,\s}])/,
+    NonModerationEmbeddedStatuses: Object.freeze([401, 402, 404, 429]),
+    PartTypeRefusal: 'refusal',
+    PartTypeText: 'text',
+    PartTypeOutputText: 'output_text',
+    MissingContentMessage: 'OpenRouter response is missing choices[0].message.content string.',
     ReasoningMaxTokensHeadroom: Object.freeze({
       [ReasoningEffort.Minimal]: 2500,
       [ReasoningEffort.Low]: 4000,
@@ -157,8 +168,8 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
-   * @returns {Promise<Readonly<{text: string, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
+   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
   async complete(requestOptions = {}) {
@@ -233,62 +244,77 @@ export class OpenRouterClient {
           throw this.#createHttpError(response.status, bodyText, prepared.signal, prepared.apiKey);
         }
 
+        const clientSettings = OpenRouterClient.Settings;
         const rawContent = firstChoice?.message?.content;
-        const refusalText = typeof firstChoice?.message?.refusal === 'string'
-          ? firstChoice.message.refusal
-          : null;
+        let refusalText =
+          typeof firstChoice?.message?.refusal === clientSettings.StringType &&
+          firstChoice.message.refusal.trim().length > clientSettings.Zero
+            ? firstChoice.message.refusal
+            : null;
         let messageContent = null;
-        if (typeof rawContent === 'string') {
-          messageContent = rawContent.length === 0 && refusalText !== null && refusalText.length > 0
-            ? refusalText
-            : rawContent;
+        if (typeof rawContent === clientSettings.StringType) {
+          messageContent = rawContent;
         } else if (Array.isArray(rawContent)) {
-          const joinedParts = rawContent.map((part) => {
-            if (typeof part === 'string') {
-              return part;
-            }
-            if (part !== null && typeof part === 'object' && part.type === 'refusal' && typeof part.refusal === 'string') {
-              return part.refusal;
-            }
-            if (
+          const textParts = [];
+          const refusalParts = [];
+          for (const part of rawContent) {
+            if (typeof part === clientSettings.StringType) {
+              textParts.push(part);
+            } else if (
               part !== null &&
-              typeof part === 'object' &&
-              typeof part.text === 'string' &&
-              (!part.type || part.type === 'text' || part.type === 'output_text')
+              typeof part === clientSettings.ObjectType &&
+              part.type === clientSettings.PartTypeRefusal &&
+              typeof part.refusal === clientSettings.StringType
             ) {
-              return part.text;
+              refusalParts.push(part.refusal);
+            } else if (
+              part !== null &&
+              typeof part === clientSettings.ObjectType &&
+              typeof part.text === clientSettings.StringType &&
+              (
+                !part.type ||
+                part.type === clientSettings.PartTypeText ||
+                part.type === clientSettings.PartTypeOutputText
+              )
+            ) {
+              textParts.push(part.text);
             }
-            return '';
-          }).join('');
-          messageContent = joinedParts.length === 0 && refusalText !== null && refusalText.length > 0
-            ? refusalText
-            : joinedParts;
-        } else if (refusalText !== null) {
-          messageContent = refusalText;
+          }
+          messageContent = textParts.join(clientSettings.EmptyText);
+          const joinedRefusalParts = refusalParts.join(clientSettings.EmptyText);
+          if (refusalText === null && joinedRefusalParts.trim().length > clientSettings.Zero) {
+            refusalText = joinedRefusalParts;
+          }
         }
 
-        const finishReason = typeof firstChoice?.finish_reason === 'string' && firstChoice.finish_reason.length > 0
-          ? firstChoice.finish_reason
-          : null;
+        const finishReason =
+          typeof firstChoice?.finish_reason === clientSettings.StringType &&
+          firstChoice.finish_reason.length > clientSettings.Zero
+            ? firstChoice.finish_reason
+            : null;
+        const refused = RefusalDetector.isApiRefusal({ finishReason, refusalText });
 
-        if (typeof messageContent !== 'string') {
-          this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
-          if (
-            finishReason === OpenRouterClient.Settings.FinishReasonLength &&
-            prepared.payload.reasoning !== undefined &&
-            prepared.payload.reasoning.effort !== ReasoningEffort.None
-          ) {
-            const clientSettings = OpenRouterClient.Settings;
-            const maxTokensLabel = prepared.payload.max_tokens ?? clientSettings.UnknownMaxTokensLabel;
-            const reasoningExhaustedError = new Error(
-              `${clientSettings.ReasoningExhaustedPrefix}${maxTokensLabel}${clientSettings.ReasoningExhaustedSuffix}`,
-            );
-            reasoningExhaustedError.retryable = false;
-            throw reasoningExhaustedError;
+        if (typeof messageContent !== clientSettings.StringType) {
+          if (refused) {
+            messageContent = clientSettings.EmptyText;
+          } else {
+            this.#logBody(prepared, response.status, bodyText, attempt, attemptStartedAt);
+            if (
+              finishReason === clientSettings.FinishReasonLength &&
+              prepared.payload.reasoning !== undefined &&
+              prepared.payload.reasoning.effort !== ReasoningEffort.None
+            ) {
+              const maxTokensLabel = prepared.payload.max_tokens ?? clientSettings.UnknownMaxTokensLabel;
+              const reasoningExhaustedError = new Error(
+                `${clientSettings.ReasoningExhaustedPrefix}${maxTokensLabel}${clientSettings.ReasoningExhaustedSuffix}`,
+              );
+              reasoningExhaustedError.retryable = false;
+              throw reasoningExhaustedError;
+            }
+            const missingContentError = new Error(clientSettings.MissingContentMessage);
+            missingContentError.retryable = false;
+            throw missingContentError;
           }
-          const missingContentError = new Error('OpenRouter response is missing choices[0].message.content string.');
-          missingContentError.retryable = false;
-          throw missingContentError;
         }
 
         const usage = this.#extractUsage(parsedBody.usage);
@@ -296,13 +322,15 @@ export class OpenRouterClient {
           status: ReplyStatus.Ok,
           finishReason,
           attempt,
-          durationMs: Math.max(OpenRouterClient.Settings.Zero, Date.now() - attemptStartedAt),
+          durationMs: Math.max(clientSettings.Zero, Date.now() - attemptStartedAt),
           usage: parsedBody.usage !== undefined && parsedBody.usage !== null ? usage : null,
           text: messageContent,
         });
 
         return {
           text: messageContent,
+          refusal: refusalText,
+          refused,
           finishReason,
           usage,
         };
@@ -332,16 +360,18 @@ export class OpenRouterClient {
 
     return Object.freeze({
       text: completionResult.text,
+      refusal: completionResult.refusal,
+      refused: completionResult.refused,
       finishReason: completionResult.finishReason,
       usage: Object.freeze(completionResult.usage),
-      truncated: completionResult.finishReason === 'length',
+      truncated: completionResult.finishReason === OpenRouterClient.Settings.FinishReasonLength,
       spendId,
     });
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
-   * @returns {Promise<Readonly<{text: string, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
+   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
+   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
   async stream(requestOptions = {}) {
@@ -406,12 +436,14 @@ export class OpenRouterClient {
         const reader = response.body.getReader();
         const decoder = new TextDecoder('utf-8', { fatal: false });
         const maxNonSseBufferChars = 65536;
-        let lineBuffer = '';
+        const clientSettings = OpenRouterClient.Settings;
+        let lineBuffer = clientSettings.EmptyText;
         let skipNextNewline = false;
         let eventDataLines = [];
         let sawSseFrame = false;
-        let bufferedNonSseText = '';
-        let accumulatedText = '';
+        let bufferedNonSseText = clientSettings.EmptyText;
+        let accumulatedText = clientSettings.EmptyText;
+        let accumulatedRefusal = clientSettings.EmptyText;
         let finishReason = null;
         let usage = {
           promptTokens: 0,
@@ -545,6 +577,12 @@ export class OpenRouterClient {
                   midStreamError.retryable = false;
                   midStreamError.midStreamError = true;
                   midStreamError.bytesEmitted = bytesEmitted;
+                  if (
+                    RefusalDetector.isHttpModerationError(null, rawMessage) ||
+                    RefusalDetector.isHttpModerationError(null, payloadText)
+                  ) {
+                    midStreamError.isContentRefusal = true;
+                  }
                   throw midStreamError;
                 }
 
@@ -554,8 +592,12 @@ export class OpenRouterClient {
                 }
 
                 if (choice !== null) {
-                  if (typeof choice.finish_reason === 'string' && choice.finish_reason.length > 0) {
+                  if (typeof choice.finish_reason === clientSettings.StringType && choice.finish_reason.length > clientSettings.Zero) {
                     finishReason = choice.finish_reason;
+                  }
+                  const deltaRefusal = choice.delta?.refusal;
+                  if (typeof deltaRefusal === clientSettings.StringType && deltaRefusal.length > clientSettings.Zero) {
+                    accumulatedRefusal += deltaRefusal;
                   }
                   const delta = choice.delta?.content;
                   if (typeof delta === 'string' && delta.length > 0) {
@@ -672,8 +714,13 @@ export class OpenRouterClient {
             text: accumulatedText,
           });
 
+          const refusal = accumulatedRefusal.length > clientSettings.Zero ? accumulatedRefusal : null;
+          const refused = RefusalDetector.isApiRefusal({ finishReason, refusalText: refusal });
+
           return {
             text: accumulatedText,
+            refusal,
+            refused,
             finishReason,
             usage,
           };
@@ -723,6 +770,9 @@ export class OpenRouterClient {
             const wrappedError = new Error(this.#redactSecret(String(sanitizedError), prepared.apiKey));
             wrappedError.retryable = false;
             wrappedError.bytesEmitted = bytesEmitted;
+            if (sanitizedError?.isContentRefusal === true) {
+              wrappedError.isContentRefusal = true;
+            }
             throw wrappedError;
           }
           throw sanitizedError;
@@ -755,9 +805,11 @@ export class OpenRouterClient {
 
     return Object.freeze({
       text: streamResult.text,
+      refusal: streamResult.refusal,
+      refused: streamResult.refused,
       finishReason: streamResult.finishReason,
       usage: Object.freeze(streamResult.usage),
-      truncated: streamResult.finishReason === 'length',
+      truncated: streamResult.finishReason === OpenRouterClient.Settings.FinishReasonLength,
       spendId,
     });
   }
@@ -1162,15 +1214,34 @@ export class OpenRouterClient {
    * @returns {Error}
    */
   #createHttpError(status, bodyText, signal, apiKey) {
+    const clientSettings = OpenRouterClient.Settings;
     const classification = RetryPolicy.classifyFailure({
       status,
       bodyText,
       aborted: Boolean(signal?.aborted),
-      bytesEmitted: 0,
+      bytesEmitted: clientSettings.Zero,
     });
+    let moderationStatus = status;
+    if (status === clientSettings.HttpOk) {
+      let embeddedStatusMatch = clientSettings.EmbeddedHttpStatusPattern.exec(classification.reason);
+      if (embeddedStatusMatch === null) {
+        embeddedStatusMatch = clientSettings.EmbeddedJsonStatusCodePattern.exec(bodyText);
+      }
+      const embeddedCode = embeddedStatusMatch !== null
+        ? Number.parseInt(embeddedStatusMatch[clientSettings.One], clientSettings.DecimalRadix)
+        : null;
+      moderationStatus =
+        embeddedCode !== null && clientSettings.NonModerationEmbeddedStatuses.includes(embeddedCode)
+          ? embeddedCode
+          : null;
+    }
+    const isModerationRefusal = RefusalDetector.isHttpModerationError(moderationStatus, bodyText);
     const safeReason = this.#redactSecret(classification.reason, apiKey);
     const failure = new Error(safeReason);
-    failure.retryable = classification.retryable;
+    failure.retryable = isModerationRefusal ? false : classification.retryable;
+    if (isModerationRefusal) {
+      failure.isContentRefusal = true;
+    }
     failure.reason = safeReason;
     failure.status = status;
     failure.bodyText = this.#redactSecret(bodyText, apiKey);
@@ -1345,6 +1416,9 @@ export class OpenRouterClient {
     }
     if (error.midStreamError === true) {
       replacement.midStreamError = true;
+    }
+    if (error.isContentRefusal === true) {
+      replacement.isContentRefusal = true;
     }
     if (error.status !== undefined) {
       replacement.status = error.status;

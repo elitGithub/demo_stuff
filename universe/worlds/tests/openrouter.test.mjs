@@ -1278,7 +1278,15 @@ describe('OpenRouterClient and RetryPolicy adversarial regressions', () => {
       messages: [{ role: 'user', content: 'Test refusal' }],
       stage: SpendStage.Mind,
     });
-    assert.equal(refusalResult.text, 'Cannot comply');
+    const expectedRefusal = Object.freeze({
+      EmptyText: '',
+      RefusalText: 'Cannot comply',
+      FinishReason: 'stop',
+    });
+    assert.equal(refusalResult.text, expectedRefusal.EmptyText);
+    assert.equal(refusalResult.refused, true);
+    assert.equal(refusalResult.refusal, expectedRefusal.RefusalText);
+    assert.equal(refusalResult.finishReason, expectedRefusal.FinishReason);
   });
 
   it('redacts API key from fetch, response.text, reader.read, DOMException, and retry notify reasons', async () => {

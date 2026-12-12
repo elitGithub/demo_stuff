@@ -22,6 +22,7 @@ export class ReplyStream {
     DoubleQuote: ReplyStreamSplitter.Settings.DoubleQuote,
     SingleQuote: ReplyStreamSplitter.Settings.SingleQuote,
     EmptyText: ReplyStreamSplitter.Settings.EmptyText,
+    StringType: 'string',
     Zero: 0,
     One: 1,
     NotFound: -1,
@@ -284,8 +285,8 @@ export class ReplyStream {
   }
 
   /**
-   * @param {{model: string, messages: readonly object[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null}>}, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, stage: string, campaignId: string, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, splitterOptions?: {visibleTag: string, hiddenTags?: readonly string[]} | null, stripWrapperTag?: string | null}} options
-   * @returns {Promise<Readonly<{raw: string, visible: string, truncated: boolean, spendId: string | null}>>}
+   * @param {{model: string, messages: readonly object[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, stage: string, campaignId: string, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, splitterOptions?: {visibleTag: string, hiddenTags?: readonly string[]} | null, stripWrapperTag?: string | null}} options
+   * @returns {Promise<Readonly<{raw: string, visible: string, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null}>>}
    * @throws {TypeError | RangeError | AbortError}
    */
   static async run({
@@ -419,7 +420,10 @@ export class ReplyStream {
       raw,
       visible,
       truncated: Boolean(streamResult.truncated),
-      spendId: typeof streamResult.spendId === 'string' && streamResult.spendId.length > settings.Zero ? streamResult.spendId : null,
+      spendId: typeof streamResult.spendId === settings.StringType && streamResult.spendId.length > settings.Zero ? streamResult.spendId : null,
+      refused: Boolean(streamResult.refused),
+      refusal: typeof streamResult.refusal === settings.StringType && streamResult.refusal.length > settings.Zero ? streamResult.refusal : null,
+      finishReason: typeof streamResult.finishReason === settings.StringType && streamResult.finishReason.length > settings.Zero ? streamResult.finishReason : null,
     });
   }
 

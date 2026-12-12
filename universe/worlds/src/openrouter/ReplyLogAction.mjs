@@ -26,6 +26,8 @@ export const ReplyLogAction = Object.freeze({
   GenerateOpening: 'generate_opening',
   GenerateEncounterNpcs: 'generate_encounter_npcs',
   ZetaImport: 'zeta_import',
+  RefusalRetryNonExplicit: 'refusal_retry_non_explicit',
+  RefusalFallback: 'refusal_fallback',
   AllValues: Object.freeze([
     'play',
     'regenerate',
@@ -54,6 +56,8 @@ export const ReplyLogAction = Object.freeze({
     'generate_opening',
     'generate_encounter_npcs',
     'zeta_import',
+    'refusal_retry_non_explicit',
+    'refusal_fallback',
   ]),
 
   /**
@@ -143,6 +147,12 @@ export const ReplyLogAction = Object.freeze({
       }
       case ReplyLogAction.ZetaImport: {
         return 'Zeta Import';
+      }
+      case ReplyLogAction.RefusalRetryNonExplicit: {
+        return 'Refusal Retry Non-Explicit';
+      }
+      case ReplyLogAction.RefusalFallback: {
+        return 'Refusal Fallback';
       }
       default: {
         throw new RangeError(`Unknown ReplyLogAction: ${String(value)}`);

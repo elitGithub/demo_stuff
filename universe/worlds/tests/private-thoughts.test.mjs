@@ -569,6 +569,7 @@ describe('Solo TurnEngine epistemic boundary & zero-leakage', () => {
     try {
       const handlers = [
         { text: Fixture.SoloDirectorPlanWithMidnight },
+        { text: Fixture.SoloDirectorPlanSteady },
         { type: Fixture.StreamEntryType, text: Fixture.SoloNarrationReply },
         { text: Fixture.SoloDirectorPlanSteady },
         { type: Fixture.StreamEntryType, text: Fixture.SoloNarrationReply },

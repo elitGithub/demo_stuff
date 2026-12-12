@@ -884,7 +884,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
                 content: buildTaggedDirectorReply({
                   location: 'Harbor Inn',
                   day: 1,
-                  timeLabel: 'Evening',
+                  timeLabel: 'Morning',
                   sceneType: SceneType.Private,
                   presentSlugs: ['frost', 'lize'],
                   offscreenNotes: { collette: 'in the library' },
@@ -916,7 +916,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
         text: buildTaggedDirectorReply({
           location: 'Harbor Inn',
           day: 1,
-          timeLabel: 'Evening',
+          timeLabel: 'Morning',
           sceneType: SceneType.Private,
           presentSlugs: ['frost', 'lize'],
           offscreenNotes: { collette: 'in the library' },
@@ -1450,7 +1450,7 @@ describe('Full REST & SSE lifecycle, concurrency, Scribe sync, and client discon
         text: buildTaggedDirectorReply({
           location: 'Study',
           day: 1,
-          timeLabel: 'Night',
+          timeLabel: 'Morning',
           sceneType: SceneType.Private,
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
@@ -1757,7 +1757,7 @@ describe('Task 6 adversarial review regressions', () => {
         text: buildTaggedDirectorReply({
           location: 'Vault',
           day: 1,
-          timeLabel: 'Noon',
+          timeLabel: 'Morning',
           sceneType: SceneType.Public,
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
@@ -4585,7 +4585,7 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
         text: buildTaggedDirectorReply({
           location: 'Oak Study',
           day: 1,
-          timeLabel: 'Evening',
+          timeLabel: 'Morning',
           sceneType: SceneType.Private,
           presentSlugs: ['frost', 'lize', 'collette'],
           pacing: Director.Settings.Pacing.GroupBanter,
@@ -4612,7 +4612,7 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
           sceneChanged: true,
           location: 'Harbor Pier',
           day: 1,
-          timeLabel: 'Night',
+          timeLabel: 'Morning',
           sceneType: SceneType.Public,
           presentSlugs: ['frost', 'lize'],
           pacing: Director.Settings.Pacing.FocusedOne,
@@ -4757,7 +4757,7 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
         text: buildTaggedDirectorReply({
           location: 'Oak Study',
           day: 1,
-          timeLabel: 'Evening',
+          timeLabel: 'Morning',
           sceneType: SceneType.Private,
           presentSlugs: ['frost', 'lize', 'collette'],
           pacing: Director.Settings.Pacing.GroupBanter,
@@ -12246,7 +12246,7 @@ const ASYNC_BOOKKEEPING_HTTP_SUITE = Object.freeze({
   ExtraName: 'Vesper',
   Location: 'Harbor Pier',
   UpdatedLocation: 'Customs House',
-  TimeLabel: 'Evening',
+  TimeLabel: 'Morning',
   UserTurnText: 'Check the customs seal.',
   NarratorLineOne: 'Salt spray coats the customs seal.',
   NarratorLineTwo: 'The harbor bell tolls once.',
@@ -14681,7 +14681,7 @@ const RP18_TASK3_HTTP_SUITE = Object.freeze({
     '<option label="Ask quietly">"Did the watch clear that ship?" *I ask low.*</option>',
   ].join('\n'),
   DirectorContinueReply: [
-    '<scene changed="no">Harbor | day 1 | Evening | public</scene>',
+    '<scene changed="no">Harbor | day 1 | Morning | public</scene>',
     '<situation>Lanterns sway over the pier.</situation>',
     '<input>narrator</input>',
     '<encounter accepted="no"></encounter>',

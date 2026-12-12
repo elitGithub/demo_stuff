@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ReplyLog } from '../openrouter/ReplyLog.mjs';
 import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { ReplyLogTurnStatus } from '../openrouter/ReplyLogTurnStatus.mjs';
 import { ScribeIntakeAdapter } from '../scribe/ScribeIntakeAdapter.mjs';
@@ -117,6 +118,18 @@ export class TurnEngine {
     SoloArrivedPrefix: 'Encounter NPCs arriving: ',
     SoloLeftPrefix: 'Encounter NPCs leaving: ',
     GateLogScope: 'scene.gate',
+    DirectorGateReplanWarnPrefix: 'Director gate re-plan failed: ',
+    GateCorrectionPrefix: 'Your previous plan had a rejected ',
+    GateCorrectionReasonSeparator: '/',
+    GateCorrectionJoinSeparator: ', ',
+    GateCorrectionClockPrefix: ' change. Stay locked on Day ',
+    GateCorrectionLocationPrefix: ' at ',
+    GateCorrectionStayNoScene: '. Emit <scene changed="no"> keeping that exact day, time of day, and location',
+    GateCorrectionKeepLockedScene: '. Keep that exact day, time of day, and location in <scene>',
+    GateCorrectionRewriteSuffix: ', and rewrite <scene>, <situation>, <narrator>, and <direction> to fit that scene without skipping time or relocating.',
+    BindingSceneAnchorPrefix: 'Binding scene anchor: stay on Day ',
+    BindingSceneAnchorLocationInfix: ' at ',
+    BindingSceneAnchorSuffix: '; do NOT skip time or relocate.',
     FactsField: 'facts',
     DayField: 'day',
     TimeLabelField: 'timeLabel',
@@ -1375,6 +1388,191 @@ export class TurnEngine {
   }
 
   /**
+   * @param {{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, initialMode: string, campaign: object, profile: Readonly<{usesCharacterBrains: boolean}>, nonArchivedChars: ReadonlyArray<object>, playerChar: object | null, preState: object, effectivePreState: object, preParticipantSet: ReadonlySet<string>, preHooks: ReadonlyArray<object>, existingUserTurn: object | null, isStandalone: boolean, parsedBeats: ReadonlyArray<object> | null, regenBeatEntries: ReadonlyArray<{beat: object, isAway: boolean}> | null, playerHeader: object | null, headerSceneChanged: boolean, targetTurnSeq: number}} options
+   * @returns {Readonly<{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, plan: object, nextParticipantSet: Set<string>, resolvedBeats: ReadonlyArray<object> | null, attemptMode: string, filteredNpcAdds: ReadonlyArray<object>, nextHooks: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, hookRejectedChanges: ReadonlyArray<object>, encounterArrived: boolean, autoAdvanceClock: boolean, visiblePlayerText: string, gateResult: object, clockWasRejected: boolean, locationWasRejected: boolean, hasClockOrLocationRejection: boolean, isPairedUnrequestedRelocation: boolean}>}
+   * @throws {TypeError | RangeError}
+   */
+  #evaluateDirectorAttempt({
+    planResult,
+    initialMode,
+    campaign,
+    profile,
+    nonArchivedChars,
+    playerChar,
+    preState,
+    effectivePreState,
+    preParticipantSet,
+    preHooks,
+    existingUserTurn,
+    isStandalone,
+    parsedBeats,
+    regenBeatEntries,
+    playerHeader,
+    headerSceneChanged,
+    targetTurnSeq,
+  }) {
+    const engineSettings = TurnEngine.Settings;
+    const { plan } = planResult;
+    const nextParticipantSet = new Set([...planResult.nextState.presentIds, ...planResult.nextState.remoteIds]);
+    const convertUnmarkedToNarrator =
+      initialMode === TurnMode.Narrator ||
+      playerChar === null ||
+      (plan.userInputKind === Director.Settings.InputKind.NarratorDirection && !nextParticipantSet.has(playerChar.id));
+
+    const resolvedBeats = existingUserTurn === null && !isStandalone
+      ? parsedBeats.map((beat) => {
+          if (!beat.explicit && beat.kind === PlayerBeatKind.Player && convertUnmarkedToNarrator) {
+            return Object.freeze({
+              kind: PlayerBeatKind.Narration,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: engineSettings.NarratorLabel,
+              text: beat.text,
+              explicit: false,
+            });
+          }
+          return beat;
+        })
+      : null;
+
+    let attemptMode = initialMode;
+    if (
+      existingUserTurn === null &&
+      !isStandalone &&
+      attemptMode !== TurnMode.Encounter &&
+      resolvedBeats.every((beat) => beat.speakerType === SpeakerType.Narrator)
+    ) {
+      attemptMode = TurnMode.Narrator;
+    }
+
+    let filteredNpcAdds = plan.npcAdds;
+    if (profile.usesCharacterBrains && !plan.directorMissed && plan.npcAdds.length > engineSettings.Zero) {
+      const castCollisionKeys = new Set();
+      for (const character of nonArchivedChars) {
+        const candidateKeys = [
+          character.name,
+          character.slug,
+          ...(Array.isArray(character.aliases) ? character.aliases : []),
+        ];
+        for (const candidateKey of candidateKeys) {
+          if (typeof candidateKey !== engineSettings.StringType) {
+            continue;
+          }
+          const trimmedKey = candidateKey.trim().toLowerCase();
+          if (trimmedKey.length > engineSettings.Zero) {
+            castCollisionKeys.add(trimmedKey);
+            const slug = TurnEngine.#asciiSlug(trimmedKey);
+            if (slug.length > engineSettings.Zero) {
+              castCollisionKeys.add(slug);
+            }
+          }
+        }
+      }
+      filteredNpcAdds = Object.freeze(
+        plan.npcAdds.filter((addEntry) => {
+          for (const rawField of [addEntry.name, addEntry.handle]) {
+            const trimmedField = rawField.trim().toLowerCase();
+            if (trimmedField.length === engineSettings.Zero) {
+              continue;
+            }
+            if (castCollisionKeys.has(trimmedField)) {
+              return false;
+            }
+            const slug = TurnEngine.#asciiSlug(trimmedField);
+            if (slug.length > engineSettings.Zero && castCollisionKeys.has(slug)) {
+              return false;
+            }
+          }
+          return true;
+        }),
+      );
+    }
+
+    let nextHooks = preHooks;
+    let startedHooks = engineSettings.EmptyHooks;
+    let hookRejectedChanges = engineSettings.EmptyHookRejections;
+    if (!plan.directorMissed) {
+      const hookResult = CampaignHookRoster.applyPlan({
+        preHooks,
+        plan,
+        turnSeq: targetTurnSeq,
+      });
+      nextHooks = hookResult.nextHooks;
+      startedHooks = hookResult.startedHooks;
+      hookRejectedChanges = hookResult.rejectedChanges;
+    }
+
+    const arrivingCastCount = [...nextParticipantSet].filter((characterId) => {
+      return !preParticipantSet.has(characterId) && characterId !== campaign.playerCharacterId;
+    }).length;
+    const encounterArrived =
+      plan.encounterAccepted ||
+      (!plan.directorMissed &&
+        (filteredNpcAdds.length > engineSettings.Zero || plan.npcReturns.length > engineSettings.Zero)) ||
+      (profile.usesCharacterBrains && arrivingCastCount > engineSettings.Zero) ||
+      startedHooks.length > engineSettings.Zero;
+    const autoAdvanceClock = campaign.autoAdvanceClock ?? (campaign.timeRollOdds > engineSettings.Zero);
+    let visiblePlayerText = engineSettings.EmptyText;
+    if (!isStandalone) {
+      visiblePlayerText = existingUserTurn === null
+        ? resolvedBeats
+            .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
+            .map((beat) => PrivateThoughts.forBeat(beat, TurnRole.User))
+            .join(engineSettings.LineSeparator)
+        : regenBeatEntries
+            .filter(({ isAway }) => !isAway)
+            .map(({ beat }) => PrivateThoughts.forBeat(beat, TurnRole.User))
+            .join(engineSettings.LineSeparator);
+    }
+    const gateResult = SceneGate.evaluate({
+      preState,
+      effectivePreState,
+      playerText: visiblePlayerText,
+      mode: attemptMode,
+      playerHeader,
+      headerSceneChanged,
+      encounterArrived,
+      autoAdvanceClock,
+      plan,
+    });
+    const clockWasRejected = gateResult.rejectedChanges.some(
+      (entry) => entry.kind === SceneGate.Settings.RejectionKind.Clock,
+    );
+    const locationWasRejected = gateResult.rejectedChanges.some(
+      (entry) => entry.kind === SceneGate.Settings.RejectionKind.Location,
+    );
+    const hasClockOrLocationRejection = clockWasRejected || locationWasRejected;
+    const locationDiffersFromPreState =
+      plan.location.trim().toLowerCase() !== effectivePreState.location.trim().toLowerCase();
+    const isPairedUnrequestedRelocation =
+      clockWasRejected &&
+      (plan.sceneChanged || locationDiffersFromPreState) &&
+      !headerSceneChanged &&
+      (playerHeader === null || playerHeader.location === null) &&
+      !SceneGate.Settings.TravelCuePattern.test(visiblePlayerText);
+
+    return Object.freeze({
+      planResult,
+      plan,
+      nextParticipantSet,
+      resolvedBeats,
+      attemptMode,
+      filteredNpcAdds,
+      nextHooks,
+      startedHooks,
+      hookRejectedChanges,
+      encounterArrived,
+      autoAdvanceClock,
+      visiblePlayerText,
+      gateResult,
+      clockWasRejected,
+      locationWasRejected,
+      hasClockOrLocationRejection,
+      isPairedUnrequestedRelocation,
+    });
+  }
+
+  /**
    * @param {{campaign: object, profile: Readonly<{type: string, alwaysRunNarrator: boolean, usesCharacterBrains: boolean, runsScribe: boolean, runsPedant: boolean, crossSceneNarratorHistory: boolean, usesEncounterNpcs: boolean, usesSoloEncounterSlots: boolean, enforcePlayerCompliance: boolean, requiredModelSlots: ReadonlyArray<string>}>, settings: object, allCharacters: Array<object>, priorTurns: Array<object>, preState: object, preEncounterNpcs?: ReadonlyArray<object>, preHooks?: ReadonlyArray<object>, scribeState: object | null, rawText?: string, existingUserTurn?: object | null, existingStandaloneTurn?: object | null, inspectorEditedFields?: Readonly<{clock: boolean, dayOfWeek: boolean, location: boolean}> | null, mode: string, oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean, signal: AbortSignal | null, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, beforeCommit?: (() => void) | null}} pipelineInput
    * @returns {Promise<Readonly<{userTurn: object | null, assistantTurn: object, sceneState: object, plan: object, truncated: boolean, hooks: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>}>>}
    * @throws {Error}
@@ -1698,13 +1896,14 @@ export class TurnEngine {
     const overruleLines = PlayerOverrules.lines(scribeState);
 
     const collectedSpendIds = new Set();
-    const planResult = await Director.planTurn({
+    const initialMode = effectiveMode;
+    const baseDirectorOptions = {
       campaign,
       characters: allCharacters,
       preState: effectivePreState,
       recentTurns: priorTurns,
       turnInput: directorTurnInput,
-      mode: effectiveMode,
+      mode: initialMode,
       continueScene: isStandaloneContinue,
       includePlayer: effectiveIncludePlayer,
       playerHeader,
@@ -1727,142 +1926,180 @@ export class TurnEngine {
       frequencyPenalty: settings.sampling.director.frequencyPenalty,
       presencePenalty: settings.sampling.director.presencePenalty,
       reasoning: settings.sampling.director.reasoning,
-      logContext: turnLogContext,
       signal,
       budget: directorBudget,
       replyReserve: settings.replyReserve,
       soloHistoryMaxTurns: settings.soloDirectorHistoryTurns,
+    };
+
+    const attemptZeroResult = await Director.planTurn({
+      ...baseDirectorOptions,
+      logContext: turnLogContext,
     });
-    for (const spendId of planResult.spendIds) {
-      if (typeof spendId === 'string' && spendId.length > 0) {
+    for (const spendId of attemptZeroResult.spendIds) {
+      if (typeof spendId === engineSettings.StringType && spendId.length > engineSettings.Zero) {
         collectedSpendIds.add(spendId);
       }
     }
-
-    const { plan } = planResult;
     this.#throwIfAborted(signal);
 
-    const nextParticipantSet = new Set([...planResult.nextState.presentIds, ...planResult.nextState.remoteIds]);
-    const convertUnmarkedToNarrator =
-      effectiveMode === TurnMode.Narrator ||
-      playerChar === null ||
-      (plan.userInputKind === Director.Settings.InputKind.NarratorDirection && !nextParticipantSet.has(playerChar.id));
-
-    const resolvedBeats = existingUserTurn === null && !isStandalone
-      ? parsedBeats.map((beat) => {
-          if (!beat.explicit && beat.kind === PlayerBeatKind.Player && convertUnmarkedToNarrator) {
-            return Object.freeze({
-              kind: PlayerBeatKind.Narration,
-              speakerType: SpeakerType.Narrator,
-              characterId: null,
-              speakerName: engineSettings.NarratorLabel,
-              text: beat.text,
-              explicit: false,
-            });
-          }
-          return beat;
-        })
-      : null;
-
-    if (
-      existingUserTurn === null &&
-      !isStandalone &&
-      effectiveMode !== TurnMode.Encounter &&
-      resolvedBeats.every((beat) => beat.speakerType === SpeakerType.Narrator)
-    ) {
-      effectiveMode = TurnMode.Narrator;
-    }
-
-    let filteredNpcAdds = plan.npcAdds;
-    if (profile.usesCharacterBrains && !plan.directorMissed && plan.npcAdds.length > engineSettings.Zero) {
-      const castCollisionKeys = new Set();
-      for (const character of nonArchivedChars) {
-        const candidateKeys = [
-          character.name,
-          character.slug,
-          ...(Array.isArray(character.aliases) ? character.aliases : []),
-        ];
-        for (const candidateKey of candidateKeys) {
-          if (typeof candidateKey !== 'string') {
-            continue;
-          }
-          const trimmedKey = candidateKey.trim().toLowerCase();
-          if (trimmedKey.length > engineSettings.Zero) {
-            castCollisionKeys.add(trimmedKey);
-            const slug = TurnEngine.#asciiSlug(trimmedKey);
-            if (slug.length > engineSettings.Zero) {
-              castCollisionKeys.add(slug);
-            }
-          }
-        }
-      }
-      filteredNpcAdds = Object.freeze(
-        plan.npcAdds.filter((addEntry) => {
-          for (const rawField of [addEntry.name, addEntry.handle]) {
-            const trimmedField = rawField.trim().toLowerCase();
-            if (trimmedField.length === engineSettings.Zero) {
-              continue;
-            }
-            if (castCollisionKeys.has(trimmedField)) {
-              return false;
-            }
-            const slug = TurnEngine.#asciiSlug(trimmedField);
-            if (slug.length > engineSettings.Zero && castCollisionKeys.has(slug)) {
-              return false;
-            }
-          }
-          return true;
-        }),
-      );
-    }
-
-    let nextHooks = preHooks;
-    let startedHooks = engineSettings.EmptyHooks;
-    let hookRejectedChanges = engineSettings.EmptyHookRejections;
-    if (!plan.directorMissed) {
-      const hookResult = CampaignHookRoster.applyPlan({
-        preHooks,
-        plan,
-        turnSeq: targetTurnSeq,
-      });
-      nextHooks = hookResult.nextHooks;
-      startedHooks = hookResult.startedHooks;
-      hookRejectedChanges = hookResult.rejectedChanges;
-    }
-
-    const arrivingCastCount = [...nextParticipantSet].filter((characterId) => {
-      return !preParticipantSet.has(characterId) && characterId !== campaign.playerCharacterId;
-    }).length;
-    const encounterArrived =
-      plan.encounterAccepted ||
-      (!plan.directorMissed &&
-        (filteredNpcAdds.length > engineSettings.Zero || plan.npcReturns.length > engineSettings.Zero)) ||
-      (profile.usesCharacterBrains && arrivingCastCount > engineSettings.Zero) ||
-      startedHooks.length > engineSettings.Zero;
-    const autoAdvanceClock = campaign.autoAdvanceClock ?? (campaign.timeRollOdds > engineSettings.Zero);
-    let visiblePlayerText = engineSettings.EmptyText;
-    if (!isStandalone) {
-      visiblePlayerText = existingUserTurn === null
-        ? resolvedBeats
-            .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
-            .map((beat) => PrivateThoughts.forBeat(beat, TurnRole.User))
-            .join(engineSettings.LineSeparator)
-        : regenBeatEntries
-            .filter(({ isAway }) => !isAway)
-            .map(({ beat }) => PrivateThoughts.forBeat(beat, TurnRole.User))
-            .join(engineSettings.LineSeparator);
-    }
-    const gateResult = SceneGate.evaluate({
+    const attemptZero = this.#evaluateDirectorAttempt({
+      planResult: attemptZeroResult,
+      initialMode,
+      campaign,
+      profile,
+      nonArchivedChars,
+      playerChar,
       preState,
       effectivePreState,
-      playerText: visiblePlayerText,
-      mode: effectiveMode,
+      preParticipantSet,
+      preHooks,
+      existingUserTurn,
+      isStandalone,
+      parsedBeats,
+      regenBeatEntries,
       playerHeader,
       headerSceneChanged,
-      encounterArrived,
-      autoAdvanceClock,
-      plan,
+      targetTurnSeq,
     });
+
+    let adoptedAttempt = attemptZero;
+    let needsFallbackAnchor = false;
+    if (
+      !attemptZero.plan.directorMissed &&
+      attemptZero.hasClockOrLocationRejection &&
+      (signal === null || !signal.aborted)
+    ) {
+      const rejectionSummary = attemptZero.gateResult.rejectedChanges
+        .filter(
+          (entry) =>
+            entry.kind === SceneGate.Settings.RejectionKind.Clock ||
+            entry.kind === SceneGate.Settings.RejectionKind.Location,
+        )
+        .map((entry) => `${entry.kind}${engineSettings.GateCorrectionReasonSeparator}${entry.reason}`)
+        .join(engineSettings.GateCorrectionJoinSeparator);
+      const preClock = Clock.of(
+        effectivePreState.day,
+        effectivePreState.timeLabel,
+        effectivePreState.slotMinutes ?? engineSettings.Zero,
+      );
+      const hasStoryStepCapped = attemptZero.gateResult.rejectedChanges.some(
+        (entry) =>
+          entry.kind === SceneGate.Settings.RejectionKind.Clock &&
+          entry.reason === SceneGate.Settings.RejectionReason.StoryStepCapped,
+      );
+      const targetClock =
+        playerHeader === null && !attemptZero.isPairedUnrequestedRelocation && hasStoryStepCapped
+          ? Clock.advance(preClock, engineSettings.One)
+          : preClock;
+      const targetTimeLabel = Clock.timeLabel(targetClock);
+      const targetLocation =
+        attemptZero.locationWasRejected || attemptZero.isPairedUnrequestedRelocation
+          ? effectivePreState.location
+          : attemptZero.gateResult.nextLocation;
+      const keepSameScene =
+        targetLocation.trim().toLowerCase() === effectivePreState.location.trim().toLowerCase() &&
+        !headerSceneChanged;
+      const sceneTagInstruction = keepSameScene
+        ? engineSettings.GateCorrectionStayNoScene
+        : engineSettings.GateCorrectionKeepLockedScene;
+      const gateCorrection = `${engineSettings.GateCorrectionPrefix}${rejectionSummary}${engineSettings.GateCorrectionClockPrefix}${targetClock.day}${engineSettings.CommaSpace}${targetTimeLabel}${engineSettings.GateCorrectionLocationPrefix}${targetLocation}${sceneTagInstruction}${engineSettings.GateCorrectionRewriteSuffix}`;
+
+      try {
+        const replanResult = await Director.planTurn({
+          ...baseDirectorOptions,
+          gateCorrection,
+          logContext: ReplyLog.mergeContext(turnLogContext, ReplyLogAction.DirectorGateReplan, {
+            overrideAction: true,
+          }),
+        });
+        for (const spendId of replanResult.spendIds) {
+          if (typeof spendId === engineSettings.StringType && spendId.length > engineSettings.Zero) {
+            collectedSpendIds.add(spendId);
+          }
+        }
+        this.#throwIfAborted(signal);
+        if (replanResult.plan.directorMissed) {
+          needsFallbackAnchor = true;
+        } else {
+          const attemptOne = this.#evaluateDirectorAttempt({
+            planResult: replanResult,
+            initialMode,
+            campaign,
+            profile,
+            nonArchivedChars,
+            playerChar,
+            preState,
+            effectivePreState,
+            preParticipantSet,
+            preHooks,
+            existingUserTurn,
+            isStandalone,
+            parsedBeats,
+            regenBeatEntries,
+            playerHeader,
+            headerSceneChanged,
+            targetTurnSeq,
+          });
+          adoptedAttempt = attemptOne;
+          if (attemptOne.hasClockOrLocationRejection) {
+            needsFallbackAnchor = true;
+          }
+        }
+      } catch (replanError) {
+        this.#rethrowIfAborted(replanError, signal);
+        const replanErrorMessage = replanError instanceof Error ? replanError.message : String(replanError);
+        const replanWarning = `${engineSettings.DirectorGateReplanWarnPrefix}${replanErrorMessage}`;
+        turnWarnings.push(replanWarning);
+        this.#serverLog?.warn(engineSettings.GateLogScope, {
+          campaignId: campaign.id,
+          turnSeq: targetTurnSeq,
+          message: replanWarning,
+        });
+        needsFallbackAnchor = true;
+      }
+    }
+
+    const {
+      planResult,
+      plan,
+      nextParticipantSet,
+      resolvedBeats,
+      filteredNpcAdds,
+      nextHooks,
+      startedHooks,
+      hookRejectedChanges,
+      visiblePlayerText,
+    } = adoptedAttempt;
+    effectiveMode = adoptedAttempt.attemptMode;
+
+    const clampPairedRelocation = needsFallbackAnchor && adoptedAttempt.isPairedUnrequestedRelocation;
+    let gateResult = adoptedAttempt.gateResult;
+    if (clampPairedRelocation) {
+      const clampedGate = SceneGate.evaluate({
+        preState,
+        effectivePreState,
+        playerText: visiblePlayerText,
+        mode: effectiveMode,
+        playerHeader,
+        headerSceneChanged,
+        encounterArrived: adoptedAttempt.encounterArrived,
+        autoAdvanceClock: adoptedAttempt.autoAdvanceClock,
+        plan: {
+          ...plan,
+          sceneChanged: false,
+          location: effectivePreState.location,
+        },
+      });
+      gateResult = Object.freeze({
+        ...clampedGate,
+        sceneChanged: false,
+        nextLocation: effectivePreState.location,
+      });
+    }
+    const effectiveSceneType = clampPairedRelocation
+      ? effectivePreState.sceneType
+      : planResult.nextState.sceneType;
     const nextSceneNumber = gateResult.sceneChanged
       ? preState.sceneNumber + engineSettings.One
       : preState.sceneNumber;
@@ -1894,8 +2131,11 @@ export class TurnEngine {
       }
     }
 
+    const combinedGateRejections = adoptedAttempt === attemptZero
+      ? gateResult.rejectedChanges
+      : [...attemptZero.gateResult.rejectedChanges, ...gateResult.rejectedChanges];
     const allRejectedChanges = Object.freeze([
-      ...gateResult.rejectedChanges,
+      ...combinedGateRejections,
       ...npcRejectedChanges,
       ...hookRejectedChanges,
     ]);
@@ -1910,6 +2150,7 @@ export class TurnEngine {
       ...plan,
       sceneChanged: gateResult.sceneChanged,
       location: gateResult.nextLocation,
+      sceneType: effectiveSceneType,
       npcAdds: filteredNpcAdds,
       gateRejections: allRejectedChanges,
       ...(isStandaloneContinue ? { continueScene: true, includePlayer: effectiveIncludePlayer } : {}),
@@ -1932,6 +2173,7 @@ export class TurnEngine {
       slotMinutes: gateResult.nextClock.slotMinutes,
       dayOfWeek: gateResult.nextDayOfWeek,
       location: gateResult.nextLocation,
+      sceneType: effectiveSceneType,
       busyLevel: gateResult.nextBusyLevel,
       setting: gateResult.nextSetting,
       facts: gateResult.nextFacts,
@@ -2049,7 +2291,10 @@ export class TurnEngine {
     if (nextState.setting !== null && nextState.setting !== undefined) {
       sceneAnchorParts.push(`${engineSettings.SceneAnchorSettingPrefix}${SceneSetting.label(nextState.setting)}`);
     }
-    const sceneAnchor = `${engineSettings.SceneAnchorPrefix}${sceneAnchorParts.join(engineSettings.SoloScenePipeSeparator)}`;
+    const baseSceneAnchor = `${engineSettings.SceneAnchorPrefix}${sceneAnchorParts.join(engineSettings.SoloScenePipeSeparator)}`;
+    const sceneAnchor = needsFallbackAnchor
+      ? `${baseSceneAnchor}${engineSettings.LineSeparator}${engineSettings.BindingSceneAnchorPrefix}${nextState.day}${engineSettings.CommaSpace}${nextState.timeLabel}${engineSettings.BindingSceneAnchorLocationInfix}${nextState.location}${engineSettings.BindingSceneAnchorSuffix}`
+      : baseSceneAnchor;
     const sliceScene = {
       location: nextState.location,
       day: nextState.day,

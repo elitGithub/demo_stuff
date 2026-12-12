@@ -2661,7 +2661,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
           choices: [{
             message: {
               content: [
-                '<scene changed="no">Harbor Pier | day 1 | Dusk | public</scene>',
+                '<scene changed="no">Harbor Pier | day 1 | Morning | public</scene>',
                 '<situation>Frost meets Lize at Harbor Pier.</situation>',
                 '<input>player</input>',
                 '<present>frost, lize</present>',
@@ -5116,7 +5116,7 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
       assert.equal(chatContainer.querySelectorAll('.beat-thoughts-toggle').length, 0);
 
       const directorXml = [
-        '<scene changed="no">West Jetty | day 1 | Dusk | public</scene>',
+        '<scene changed="no">West Jetty | day 1 | Morning | public</scene>',
         '<situation>Lize and Yumi check the crates near Frost.</situation>',
         '<input>player</input>',
         '<present>frost, lize, yumi</present>',
@@ -21725,7 +21725,7 @@ const AtLinesUiSuite = Object.freeze({
     ].join(AtLinesNewline),
     LizeReplyText: 'Careful near the edge.',
     DirectorResponse: [
-      '<scene changed="no">Harbor Pier | day 1 | Dusk | public</scene>',
+      '<scene changed="no">Harbor Pier | day 1 | Morning | public</scene>',
       '<situation>Frost meets Lize at Harbor Pier.</situation>',
       '<input>player</input>',
       '<present>frost, lize</present>',

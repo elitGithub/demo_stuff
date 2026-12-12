@@ -812,9 +812,22 @@ describe('TurnEngine Stage 3 end-to-end: PlayerSceneHeader, authoritative Scene 
         `<narrator>${Fixture.DirectorDirective}</narrator>`,
       ]);
 
+      const directorAlleyReplanReply = joinLines([
+        `<scene changed="no">${Fixture.LocationAlley} | day 1 | Night | public</scene>`,
+        `<duration>${TurnDuration.Moment}</duration>`,
+        `<busy>${BusyLevel.Packed}</busy>`,
+        `<setting>${SceneSetting.Outdoors}</setting>`,
+        `<fact key="${Fixture.FactKeyFire}">${Fixture.FactTextLit}</fact>`,
+        `<situation>${Fixture.DirectorSituation}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.DirectorDirective}</narrator>`,
+      ]);
       const { client, calls } = createScriptedClient(
         [
           { text: directorOverwriteReply },
+          { text: directorAlleyReplanReply },
           { text: Fixture.NarrationReply },
           { text: directorTuesdayReply },
           { text: Fixture.NarrationReply },
@@ -852,8 +865,8 @@ describe('TurnEngine Stage 3 end-to-end: PlayerSceneHeader, authoritative Scene 
       assert.equal(captureLog.entries.length, Fixture.One);
       assert.equal(captureLog.entries[Fixture.Zero].scope, Fixture.GateLogScope);
 
-      const firstNarratorUser = calls[Fixture.One].payload.messages[Fixture.One].content;
-      const firstNarratorSystem = calls[Fixture.One].payload.messages[Fixture.Zero].content;
+      const firstNarratorUser = calls[Fixture.Two].payload.messages[Fixture.One].content;
+      const firstNarratorSystem = calls[Fixture.Two].payload.messages[Fixture.Zero].content;
       assert.equal(firstNarratorUser.includes(Fixture.GateRejectionsField), false);
       assert.equal(firstNarratorSystem.includes(Fixture.GateRejectionsField), false);
       assert.equal(firstNarratorSystem.includes(Fixture.BindingRuleLine), true);
@@ -1386,10 +1399,20 @@ describe('TurnEngine Stage 3 end-to-end: PlayerSceneHeader, authoritative Scene 
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.DirectorDirective}</narrator>`,
       ]);
+      const directorEstateDawnSteady = joinLines([
+        `<scene changed="no">${Fixture.LocationEstate} | day 1 | Dawn | private</scene>`,
+        `<duration>${TurnDuration.Moment}</duration>`,
+        `<situation>${Fixture.DirectorSituation}</situation>`,
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${Fixture.DirectorDirective}</narrator>`,
+      ]);
       const { client: dawnClient } = createScriptedClient([
         { text: directorGreyhollowMorning },
         { text: Fixture.NarrationReply },
         { text: directorEstateMorningNoTime },
+        { text: directorEstateDawnSteady },
         { text: Fixture.NarrationReply },
       ]);
       const dawnEngine = new TurnEngine({
@@ -1631,7 +1654,7 @@ describe('TurnEngine Stage 3 end-to-end: PlayerSceneHeader, authoritative Scene 
         `<narrator>${Fixture.DirectorDirective}</narrator>`,
       ]);
       const directorHeaderTurn = joinLines([
-        `<scene changed="yes">${Fixture.LocationGreyhollow} | day 1 | Morning | public</scene>`,
+        `<scene changed="yes">${Fixture.LocationGreyhollow} | day 2 | Morning | public</scene>`,
         `<duration>${TurnDuration.Moment}</duration>`,
         `<situation>${Fixture.DirectorSituation}</situation>`,
         '<input>player</input>',
@@ -1640,7 +1663,7 @@ describe('TurnEngine Stage 3 end-to-end: PlayerSceneHeader, authoritative Scene 
         `<narrator>${Fixture.DirectorDirective}</narrator>`,
       ]);
       const directorRegenKeepEvening = joinLines([
-        `<scene changed="no">${Fixture.LocationGreyhollow} | day 1 | Evening | public</scene>`,
+        `<scene changed="no">${Fixture.LocationGreyhollow} | day 2 | Evening | public</scene>`,
         `<duration>${TurnDuration.Moment}</duration>`,
         `<situation>${Fixture.DirectorSituation}</situation>`,
         '<input>player</input>',

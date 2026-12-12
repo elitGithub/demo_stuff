@@ -105,7 +105,7 @@ const REPLY_LOG_SUITE = Object.freeze({
   LongReplyPayload: 'A'.repeat(180),
   ExpectedRecordTypeValues: Object.freeze(['call', 'turn']),
   ExpectedTurnStatusValues: Object.freeze(['committed', 'failed', 'aborted']),
-  ExpectedActionCount: 26,
+  ExpectedActionCount: 27,
 });
 
 /**

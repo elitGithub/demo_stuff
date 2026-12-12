@@ -348,6 +348,7 @@ const Fixture = Object.freeze({
   StatusCatchingUp: 'Catching his breath on the road',
   DemeanorGuarded: 'Guarded',
   TimeDawn: 'Dawn',
+  StoryTimeOvernightTag: '<time cause="story">next morning after camping overnight</time>',
   PlayerSectionMarker: 'PLAYER CHARACTER:',
   PlayerTagOpen: '<player>',
   SceneStateTagOpen: '<scene_state>',
@@ -2912,6 +2913,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
 
       const turnTwoDirector = [
         `<scene changed="${Fixture.SceneChangedYes}">${Fixture.LocationForestRoad} | day 2 | ${Fixture.TimeDawn} | ${SceneType.Public}</scene>`,
+        Fixture.StoryTimeOvernightTag,
         `<situation>${Fixture.SituationForestRoad}</situation>`,
         Fixture.InputPlayerTag,
         Fixture.EncounterNoTag,
@@ -5296,13 +5298,17 @@ describe('Solo Director clock report', () => {
 
   /**
    * @param {ReadonlyArray<string>} timeLines
-   * @param {{playerText?: string, sceneLine?: string}} [options]
+   * @param {{playerText?: string, sceneLine?: string, replanSceneLine?: string | null}} [options]
    * @returns {Promise<{result: object, calls: Array<object>}>}
    * @throws {Error}
    */
   async function runSoloClockTurn(
     timeLines,
-    { playerText = SOLO_CLOCK_SUITE.PlayerWaitUntilNoon, sceneLine = SOLO_CLOCK_SUITE.NoonScene } = {},
+    {
+      playerText = SOLO_CLOCK_SUITE.PlayerWaitUntilNoon,
+      sceneLine = SOLO_CLOCK_SUITE.NoonScene,
+      replanSceneLine = null,
+    } = {},
   ) {
     const suite = SOLO_CLOCK_SUITE;
     const soloWorld = createSoloWorld();
@@ -5316,8 +5322,22 @@ describe('Solo Director clock report', () => {
         suite.NarratorLine,
         ...timeLines,
       ].join(Fixture.LineSeparator);
+      const queuedEntries = [{ text: directorReply }];
+      if (replanSceneLine !== null) {
+        queuedEntries.push({
+          text: [
+            replanSceneLine,
+            suite.SituationLine,
+            Fixture.InputPlayerTag,
+            Fixture.EncounterNoTag,
+            suite.PacingLine,
+            suite.NarratorLine,
+          ].join(Fixture.LineSeparator),
+        });
+      }
+      queuedEntries.push(buildNarrationStream(Fixture.NarrationFour));
       const { client, calls } = createScriptedOpenRouterClient(
-        [{ text: directorReply }, buildNarrationStream(Fixture.NarrationFour)],
+        queuedEntries,
         soloWorld.store,
       );
       const engine = new TurnEngine({
@@ -5385,8 +5405,9 @@ describe('Solo Director clock report', () => {
 
     const { result: blockedResult, calls: blockedCalls } = await runSoloClockTurn(suite.NoTimeTag, {
       playerText: suite.PlayerSteadyBeat,
+      replanSceneLine: suite.MorningScene,
     });
-    const [, blockedNarratorCall] = blockedCalls;
+    const [, , blockedNarratorCall] = blockedCalls;
     assert.equal(blockedResult.sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Morning));
     assert.equal(ClockPromptText.hasNoBlock(blockedNarratorCall.payload.messages), true);
   });
@@ -6337,7 +6358,7 @@ const SOLO_CONTINUE_SUITE = Object.freeze({
     '<style>none</style>',
   ].join('\n'),
   DirectorContinueTwo: [
-    '<scene changed="yes">South Pier | day 1 | Afternoon | public</scene>',
+    '<scene changed="yes">South Pier | day 1 | Morning | public</scene>',
     '<duration>medium</duration>',
     '<busy>busy</busy>',
     '<setting>outdoors</setting>',

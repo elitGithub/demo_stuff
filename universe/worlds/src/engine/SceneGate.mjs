@@ -277,8 +277,9 @@ export class SceneGate {
         effectivePreState.timeLabel,
         effectivePreState.slotMinutes ?? settings.Zero,
       );
-      if (plan.clockReport !== null && plan.clockReport !== undefined) {
-        if (plan.clockReport.day !== nextClock.day || plan.clockReport.timeOfDay !== nextClock.timeOfDay) {
+      const reportedHeaderClock = plan.clockReport ?? plan.sceneClock ?? null;
+      if (reportedHeaderClock !== null) {
+        if (reportedHeaderClock.day !== nextClock.day || reportedHeaderClock.timeOfDay !== nextClock.timeOfDay) {
           rejectedChanges.push(
             Object.freeze({
               kind: settings.RejectionKind.Clock,

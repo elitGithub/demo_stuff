@@ -194,6 +194,10 @@ export class Director {
       'Do not include prose explanations outside the tags.',
     ]),
     CampaignHooksRule: 'Campaign hooks (unused & active): Bring an unused hook from <unused_hooks> into the scene via <hook_start id="H1"/> when the story needs conflict or a hook fits where the scene is, leaving the player free to answer. For active hooks in <active_hooks>, NEVER nag, repeat, or force an ignored hook onto the player—if the player walks away or ignores it, either let one natural off-screen consequence surface later when that faction or place becomes relevant, or close it cleanly with <hook_resolve id="H1">brief consequence</hook_resolve>.',
+    DoorwaySceneRule: 'Scene transitions & bridge beats (Doorway rule): Transition cleanly to a new location or time when the player explicitly moves, travels, sleeps, writes @: narration, sets a *[Day/Time]* header, or gives an OOC nudge. When the player only agrees in dialogue or has ambiguous intent (such as "Ok, let\'s try Bram" or "Lead the way"), do NOT teleport or jump time yet—play the departure/bridge beat in the current scene (standing up, gathering gear, heading for the door) so the player can either take another beat here or move on next turn. When the player stays in place (such as sitting back or drinking), stay in the current location and time; never invent an overnight jump or relocate the player.',
+    AntiLoopRule: 'Anti-loop & player pushback: Review recent turns before directing any character or walk-on. Never re-assign an argument, lecture, warning, or topic that already played out—especially when the player pushed back, brushed it off, or redirected the conversation. Pivot to a concrete reaction, concession, quiet beat, or fresh development instead of repeating the same speech.',
+    GateCorrectionTag: 'gate_correction',
+    GateCorrectionTypeError: 'gateCorrection must be null or a string.',
     EmptyEncounterInputCue: '[Forced encounter trigger — no player message; introduce the rolled encounter naturally into the current scene]',
     BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active NPCs in <active_encounters> with blank manner, wants, or limit, fill them via <npc_update>.',
     SceneAwareStanceRule: 'Scene-checked encounter stance: When no forcedRelation is set, treat encounterRoll.stance as a scene-checked baseline, not a rigid mandate—weigh current location, scene visibility (public/private), busy level, and story context. In safe or controlled spaces (such as the player\'s own room in their castle, a friendly home, or a guarded ally hub), downgrade an enemy or hostile roll to a neutral, curious, or friendly arrival unless active story threats (ongoing siege, active bounty/assassin plot, enemy territory) make hostility plausible.',
@@ -512,7 +516,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null}} [options]
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -533,6 +537,7 @@ export class Director {
       includePlayer = false,
       playerHeader = null,
       oocNudge = null,
+      gateCorrection = null,
       encounterRoll,
       openThreadTitles = [],
       glossaryEntries = [],
@@ -613,6 +618,10 @@ export class Director {
     if (oocNudge !== null && typeof oocNudge !== 'string') {
       throw new TypeError('oocNudge must be null or a string.');
     }
+    if (gateCorrection !== null && typeof gateCorrection !== settings.StringType) {
+      throw new TypeError(settings.GateCorrectionTypeError);
+    }
+    const trimmedGateCorrection = gateCorrection === null ? settings.EmptyText : gateCorrection.trim();
     if (encounterRoll === null || typeof encounterRoll !== 'object' || Array.isArray(encounterRoll)) {
       throw new TypeError('encounterRoll must be a plain object.');
     }
@@ -881,6 +890,8 @@ export class Director {
         settings.EpistemicWrongExample,
         settings.EpistemicRightExample,
         settings.CampaignHooksRule,
+        settings.DoorwaySceneRule,
+        settings.AntiLoopRule,
         ...campaignRuleBlock,
         '',
         'Scene styles for <style>:',
@@ -939,6 +950,9 @@ export class Director {
         soloFixedAfter.push(`${settings.PlayerSceneHeaderPrefix}${playerHeader.rawHeader.trim()}`);
       }
       soloFixedAfter.push(`CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`);
+      if (trimmedGateCorrection.length > settings.Zero) {
+        soloFixedAfter.push(...TagBlock.wrapTextIfAny(settings.GateCorrectionTag, trimmedGateCorrection));
+      }
 
       const mandatoryUserText = [
         ...soloFixedBefore,
@@ -1126,6 +1140,8 @@ export class Director {
           settings.EnsembleEpistemicWrongExample,
           settings.EnsembleEpistemicRightExample,
           settings.CampaignHooksRule,
+          settings.DoorwaySceneRule,
+          settings.AntiLoopRule,
           ...campaignRuleBlock,
           '',
           'Scene styles for <style>:',
@@ -1182,6 +1198,9 @@ export class Director {
         fixedAfterHistory.push(`${settings.PlayerSceneHeaderPrefix}${playerHeader.rawHeader.trim()}`);
       }
       fixedAfterHistory.push(`CURRENT TURN INPUT:\n${inputLines.join(settings.LineSeparator)}`);
+      if (trimmedGateCorrection.length > settings.Zero) {
+        fixedAfterHistory.push(...TagBlock.wrapTextIfAny(settings.GateCorrectionTag, trimmedGateCorrection));
+      }
 
       const beforeHistorySections = [...fixedBeforeHistory];
 
@@ -1478,6 +1497,8 @@ export class Director {
         const candidateSceneClock = Clock.of(reportedDay, TimeOfDay.label(reportedTime), Clock.Settings.DefaultSlotMinutes);
         if (Clock.compare(candidateSceneClock, preClock) > Clock.Settings.EqualComparison) {
           reportedClock = candidateSceneClock;
+        }
+        if (candidateSceneClock.day !== preClock.day || candidateSceneClock.timeOfDay !== preClock.timeOfDay) {
           sceneClock = Object.freeze({
             day: candidateSceneClock.day,
             timeOfDay: candidateSceneClock.timeOfDay,

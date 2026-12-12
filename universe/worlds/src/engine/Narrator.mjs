@@ -75,6 +75,7 @@ export class Narrator {
     SoloSecretRule: 'Secret boundaries: Treat <secret_premise> and private <player> details as GM-only knowledge—NPCs and walk-ons NEVER know, suspect, or reference them unless explicitly revealed in play.',
     EnsembleSecretRule: 'Secret boundaries: Treat <secret_premise> as GM-only knowledge—walk-ons and non-cast NPCs NEVER know, suspect, or reference anything in <secret_premise> unless explicitly revealed in play.',
     EpistemicRule: 'Information boundary: Treat shared world narration, established routines, and visible actions inside *asterisks* as canon relevant NPCs know or see; however, NPCs and walk-ons NEVER hear or read unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play.',
+    PhysicalStateAndPropRule: 'Physical state & prop ownership: Ground sensory texture in the environment and established canon—never invent unestablished physical conditions, injuries, blood, stains, bindings, or carried items on the player or named cast members. Keep every prop and held object anchored strictly to the specific character holding or using it; never drift or copy one character\'s prop onto another.',
     BooleanType: 'boolean',
     HasSceneFactsTypeError: 'hasSceneFacts must be a boolean.',
     ContinueSceneTypeError: 'continueScene must be a boolean.',
@@ -283,7 +284,7 @@ export class Narrator {
       rulesLines.push(settings.SceneFactsBindingRule);
     }
     if (isSolo) {
-      rulesLines.push(settings.EpistemicRule);
+      rulesLines.push(settings.EpistemicRule, settings.PhysicalStateAndPropRule);
       if (!(continueScene && includePlayer)) {
         rulesLines.push(
           `WRONG: As ${playerShort} stepped inside, ${playerShort}'s eyes scanned the booth. "Must be closing soon," ${playerShort} mused.`,
@@ -297,6 +298,7 @@ export class Narrator {
     } else {
       rulesLines.push(
         settings.EpistemicRule,
+        settings.PhysicalStateAndPropRule,
         settings.EnsembleSecretRule,
         '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
       );

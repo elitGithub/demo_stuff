@@ -1021,7 +1021,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         text: buildTaggedDirectorPlan({
           sceneChanged: true,
           location: 'Watchtower Gate',
-          timeLabel: 'Midnight',
+          timeLabel: 'Night',
           sceneType: SceneType.Public,
           presentSlugs: ['mirra'],
           remoteSlugs: ['kira'],
@@ -1392,7 +1392,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
         text: buildTaggedDirectorPlan({
           sceneChanged: true,
           location: 'Courtyard',
-          timeLabel: 'Night',
+          timeLabel: 'Evening',
           sceneType: SceneType.Public,
           presentSlugs: ['frost', 'lize'],
           walkOnsEnter: ['Night Watchman'],
@@ -2344,7 +2344,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
     CutAwayFrostLine: 'I keep watch from the ridge.',
     CutAwayLizeLine: 'Where is he?',
     CutAwayLocation: 'Courtyard',
-    CutAwayTime: 'Night',
+    CutAwayTime: 'Evening',
     CutAwayOffscreenFrost: 'Away on patrol',
     CutAwayDirective: 'Lize waits in the yard.',
     CutAwayThoughtsOne: 'Cold out.',
@@ -7868,10 +7868,11 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
 describe('Director clock report through TurnEngine', () => {
   /**
    * @param {ReadonlyArray<string>} extraLines
+   * @param {{replanTimeLabel?: string | null}} [options]
    * @returns {Promise<{result: object, campaignState: object}>}
    * @throws {Error}
    */
-  async function runClockTurn(extraLines) {
+  async function runClockTurn(extraLines, { replanTimeLabel = null } = {}) {
     const fixture = createWorldFixture();
     const { store, campaign } = fixture;
     try {
@@ -7884,10 +7885,19 @@ describe('Director clock report through TurnEngine', () => {
         }),
         ...extraLines,
       ].join(DIRECTOR_CLOCK_SUITE.LineBreak);
-      const { client } = createScriptedClient([
-        { text: directorText },
-        buildNarratorStreamEntry(DIRECTOR_CLOCK_SUITE.Narration),
-      ], { store });
+      const queuedEntries = [{ text: directorText }];
+      if (replanTimeLabel !== null) {
+        queuedEntries.push({
+          text: buildTaggedDirectorPlan({
+            timeLabel: replanTimeLabel,
+            presentSlugs: DIRECTOR_CLOCK_SUITE.PresentSlugs,
+            pacing: Director.Settings.Pacing.NarratorOnly,
+            narratorDirective: DIRECTOR_CLOCK_SUITE.Directive,
+          }),
+        });
+      }
+      queuedEntries.push(buildNarratorStreamEntry(DIRECTOR_CLOCK_SUITE.Narration));
+      const { client } = createScriptedClient(queuedEntries, { store });
       const engine = new TurnEngine({
         store,
         client,
@@ -7925,9 +7935,11 @@ describe('Director clock report through TurnEngine', () => {
 
   it('keeps the clock when the Director moves it without a time tag', async () => {
     const suite = DIRECTOR_CLOCK_SUITE;
-    const { result, campaignState } = await runClockTurn(suite.NoExtraLines);
-    assert.equal(result.plan.clockReport, null);
     const evening = TimeOfDay.label(TimeOfDay.Evening);
+    const { result, campaignState } = await runClockTurn(suite.NoExtraLines, {
+      replanTimeLabel: evening,
+    });
+    assert.equal(result.plan.clockReport, null);
     assert.equal(result.sceneState.timeLabel, evening);
     assert.equal(campaignState.timeLabel, evening);
     assert.equal(result.assistantTurn.sceneStateAfter.timeLabel, evening);
@@ -20797,6 +20809,7 @@ describe('Ensemble Narrator walk-on beat splitting', () => {
       const { client } = createScriptedClient([
         {
           text: buildTaggedDirectorPlan({
+            timeLabel: suite.SoloTimeLabel,
             presentSlugs: [suite.SoloPlayerSlug],
             remoteSlugs: [],
             pacing: Director.Settings.Pacing.NarratorOnly,
@@ -20973,7 +20986,7 @@ const PER_CAMPAIGN_ENGINE_SUITE = Object.freeze({
     '<style>none</style>',
   ].join('\n'),
   DirectorReplyB: [
-    '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
+    '<scene changed="no">Oak Bedroom | day 1 | Morning | private</scene>',
     '<situation>Quiet watch.</situation>',
     '<input>player</input>',
     '<present>frost-b, lize-b</present>',

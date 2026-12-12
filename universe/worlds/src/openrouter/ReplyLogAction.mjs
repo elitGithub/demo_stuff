@@ -2,6 +2,7 @@ export const ReplyLogAction = Object.freeze({
   Play: 'play',
   Regenerate: 'regenerate',
   DirectorRepair: 'director_repair',
+  DirectorGateReplan: 'director_gate_replan',
   ScribeUpdate: 'scribe_update',
   ScribeRepair: 'scribe_repair',
   ScribeTell: 'scribe_tell',
@@ -29,6 +30,7 @@ export const ReplyLogAction = Object.freeze({
     'play',
     'regenerate',
     'director_repair',
+    'director_gate_replan',
     'scribe_update',
     'scribe_repair',
     'scribe_tell',
@@ -69,6 +71,9 @@ export const ReplyLogAction = Object.freeze({
       }
       case ReplyLogAction.DirectorRepair: {
         return 'Director Repair';
+      }
+      case ReplyLogAction.DirectorGateReplan: {
+        return 'Director Gate Replan';
       }
       case ReplyLogAction.ScribeUpdate: {
         return 'Scribe Update';

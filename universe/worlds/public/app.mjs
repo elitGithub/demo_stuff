@@ -117,6 +117,7 @@ export class WorldsApp {
   static #SseEvent = Object.freeze({
     Phase: 'phase',
     BeatDelta: 'beat_delta',
+    BeatReset: 'beat_reset',
     Committed: 'committed',
     Findings: 'findings',
     MemoryUpdated: 'memory_updated',
@@ -3122,6 +3123,10 @@ export class WorldsApp {
           }
           case WorldsApp.#SseEvent.BeatDelta: {
             this.#chatView.appendStreamDelta(data);
+            break;
+          }
+          case WorldsApp.#SseEvent.BeatReset: {
+            this.#chatView.resetStreamFromBeat(data?.beatIndex);
             break;
           }
           case WorldsApp.#SseEvent.Committed: {

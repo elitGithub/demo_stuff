@@ -400,6 +400,30 @@ export class ChatView {
   }
 
   /**
+   * @param {number} beatIndex
+   * @returns {void}
+   */
+  resetStreamFromBeat(beatIndex) {
+    if (
+      !this.#hasCampaign ||
+      this.#streamingState === null ||
+      !Number.isInteger(beatIndex) ||
+      beatIndex < ChatView.#Zero
+    ) {
+      return;
+    }
+    const nextBeats = [];
+    for (const beatEntry of this.#streamingState.beats) {
+      if (beatEntry !== undefined && beatEntry.beatIndex < beatIndex) {
+        nextBeats[beatEntry.beatIndex] = beatEntry;
+      }
+    }
+    this.#streamingState.beats = nextBeats;
+    this.render();
+    this.#scrollToBottom();
+  }
+
+  /**
    * @returns {boolean}
    */
   isLastTurnStandalone() {

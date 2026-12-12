@@ -113,6 +113,8 @@ const UiConstants = Object.freeze({
       'Muse model',
       'Book pass model',
       'Brain round model',
+      'Prose Fallback (optional)',
+      'Logic Fallback (optional)',
     ]),
     TurnsLabel: 'Turns a brain round reads in full',
     TurnsError: 'Turns a brain round reads in full must be an integer of at least 10.',
@@ -138,6 +140,8 @@ const UiConstants = Object.freeze({
     PedantSlot: 'pedant',
     MuseSlot: 'muse',
     BookPassSlot: 'bookPass',
+    ProseFallbackSlot: 'proseFallback',
+    LogicFallbackSlot: 'logicFallback',
     OldSlots: Object.freeze(['director', 'composer', 'main', 'recurring', 'scribe']),
   }),
   SettingsText: Object.freeze({
@@ -989,6 +993,8 @@ function buildCatalog(count, { fetchedAt = '2026-11-25T12:00:00.000Z', stale = f
       muse: 'vendor/model-000',
       bookPass: 'vendor/model-000',
       brainRound: 'vendor/model-000',
+      proseFallback: '',
+      logicFallback: '',
     },
     openrouter,
     fetchedAt,
@@ -1012,6 +1018,8 @@ function buildBrowserSettings() {
       muse: 'vendor/model-002',
       bookPass: 'vendor/model-002',
       brainRound: 'vendor/model-006',
+      proseFallback: '',
+      logicFallback: '',
     },
     sampling: {
       director: {
@@ -1071,6 +1079,20 @@ function buildBrowserSettings() {
         reasoning: 'low',
       },
       brainRound: {
+        temperature: 0.3,
+        minP: null,
+        frequencyPenalty: null,
+        presencePenalty: null,
+        reasoning: 'minimal',
+      },
+      proseFallback: {
+        temperature: 0.7,
+        minP: 0.06,
+        frequencyPenalty: 0.15,
+        presencePenalty: 0.15,
+        reasoning: 'minimal',
+      },
+      logicFallback: {
         temperature: 0.3,
         minP: null,
         frequencyPenalty: null,
@@ -3114,6 +3136,8 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
       [brainUi.MuseSlot]: brainUi.Blank,
       [brainUi.BookPassSlot]: brainUi.Blank,
       [brainUi.BrainSlot]: brainUi.Blank,
+      [brainUi.ProseFallbackSlot]: brainUi.Blank,
+      [brainUi.LogicFallbackSlot]: brainUi.Blank,
     });
     fiveFilledStore.close();
 
@@ -3129,9 +3153,15 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
 
     store.updateSettings({
       models: Object.fromEntries(
-        [...brainUi.OldSlots, brainUi.PedantSlot, brainUi.MuseSlot, brainUi.BookPassSlot, brainUi.BrainSlot].map(
-          (slotKey) => [slotKey, brainUi.Blank],
-        ),
+        [
+          ...brainUi.OldSlots,
+          brainUi.PedantSlot,
+          brainUi.MuseSlot,
+          brainUi.BookPassSlot,
+          brainUi.BrainSlot,
+          brainUi.ProseFallbackSlot,
+          brainUi.LogicFallbackSlot,
+        ].map((slotKey) => [slotKey, brainUi.Blank]),
       ),
     });
 
@@ -30524,11 +30554,15 @@ const Rp18UiSuite = Object.freeze({
     'muse',
     'bookPass',
     'brainRound',
+    'proseFallback',
+    'logicFallback',
   ]),
   SlotSamplingChecks: Object.freeze([
     Object.freeze({ key: 'pedant', temp: '0.2', minP: '', freq: '', pres: '', reasoning: 'minimal' }),
     Object.freeze({ key: 'muse', temp: '0.7', minP: '0.06', freq: '0.15', pres: '0.15', reasoning: 'minimal' }),
     Object.freeze({ key: 'bookPass', temp: '0.2', minP: '', freq: '', pres: '', reasoning: 'low' }),
+    Object.freeze({ key: 'proseFallback', temp: '0.7', minP: '0.06', freq: '0.15', pres: '0.15', reasoning: 'minimal' }),
+    Object.freeze({ key: 'logicFallback', temp: '0.3', minP: '', freq: '', pres: '', reasoning: 'minimal' }),
   ]),
   BadBookPassIntervals: Object.freeze(['-1', '51', '1.5', '']),
   GoodBookPassIntervals: Object.freeze(['0', '50']),
@@ -31953,5 +31987,772 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
       true,
     );
     assert.deepEqual(harness.unexpected, []);
+  });
+});
+
+const RefusalRoutingUiSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  NegativeOne: -1,
+  NonIntegerIndex: 1.5,
+  StatusOk: 200,
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  Empty: '',
+  UnknownValue: 'invalid_option',
+  SettingsTab: 'settings',
+  Event: Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+  CampaignType: Object.freeze({
+    Solo: 'solo',
+    Ensemble: 'ensemble',
+  }),
+  ContentCeiling: Object.freeze({
+    FadeToBlack: 'fade_to_black',
+    Sensual: 'sensual',
+    Explicit: 'explicit',
+  }),
+  ContentCeilingLabels: Object.freeze([
+    'Fade to black',
+    'Sensual (non-graphic)',
+    'Explicit (player-led)',
+  ]),
+  RefusalPolicy: Object.freeze({
+    NonExplicitThenFallback: 'non_explicit_then_fallback',
+    FallbackThenNonExplicit: 'fallback_then_non_explicit',
+    NonExplicitOnly: 'non_explicit_only',
+    FallbackOnly: 'fallback_only',
+  }),
+  RefusalPolicyLabels: Object.freeze([
+    'Non-explicit retry, then fallback',
+    'Fallback model, then non-explicit',
+    'Non-explicit retry only',
+    'Fallback model only',
+  ]),
+  Selector: Object.freeze({
+    ChatView: '#chat-view',
+    ComposerBar: '#composer-bar',
+    ComposerInput: '#composer-text-input',
+    InlineAlert: '.inline-alert',
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    ModalRoot: '#modal-root',
+    Form: 'form',
+    Button: 'button',
+    Option: 'option',
+    TurnStreaming: '.turn-streaming',
+    BeatText: '.beat-text',
+    CampaignTitleInput: '#campaign-title-input',
+    CampaignReplyLength: '#campaign-reply-length-select',
+    CampaignContentCeiling: '#campaign-content-ceiling-select',
+    CampaignRefusalPolicy: '#campaign-refusal-policy-select',
+    BuilderReplyLength: '#builder-scenario-reply-length',
+    BuilderContentCeiling: '#builder-scenario-content-ceiling',
+    BuilderRefusalPolicy: '#builder-scenario-refusal-policy',
+    ModelProseFallback: '#settings-model-proseFallback',
+    ModelLogicFallback: '#settings-model-logicFallback',
+    PickerProseFallback: '#settings-model-picker-proseFallback',
+    PickerLogicFallback: '#settings-model-picker-logicFallback',
+    TempProseFallback: '#settings-temp-proseFallback',
+    MinPProseFallback: '#settings-minp-proseFallback',
+    FreqProseFallback: '#settings-freqpen-proseFallback',
+    PresProseFallback: '#settings-prespen-proseFallback',
+    ReasoningProseFallback: '#settings-reasoning-proseFallback',
+    TempLogicFallback: '#settings-temp-logicFallback',
+    MinPLogicFallback: '#settings-minp-logicFallback',
+    FreqLogicFallback: '#settings-freqpen-logicFallback',
+    PresLogicFallback: '#settings-prespen-logicFallback',
+    ReasoningLogicFallback: '#settings-reasoning-logicFallback',
+    UseDefaultsBtn: '#settings-apply-defaults',
+    GlobalEditorBtn: '#settings-global-defaults-editor',
+  }),
+  Class: Object.freeze({
+    Danger: 'is-danger',
+    Warning: 'is-warning',
+  }),
+  Sse: Object.freeze({
+    BeatDelta: 'beat_delta',
+    BeatReset: 'beat_reset',
+    Warning: 'warning',
+    Committed: 'committed',
+    Done: 'done',
+    Error: 'error',
+  }),
+  Speaker: Object.freeze({
+    NarratorType: 'narrator',
+    NarratorSlug: 'narrator',
+    NarratorName: 'Narrator',
+    CharacterType: 'character',
+    MirraSlug: 'mirra',
+    MirraName: 'Mirra',
+    WalkOnSlug: 'guard',
+    WalkOnName: 'Guard',
+  }),
+  Text: Object.freeze({
+    CampaignId: 'camp-refusal-1',
+    CampaignTitle: 'Harbor Refusal Test',
+    UpdatedTitle: 'Updated Refusal Title',
+    BuilderTitle: 'Builder Refusal World',
+    BuilderPremise: 'An intrigue set in a lantern-lit port.',
+    UserInput: 'We step past the velvet curtain.',
+    StaleBeatZero: 'Partial opening before filter...',
+    StaleBeatOne: 'Walk-on partial text before retry...',
+    StaleBeatTwo: 'Third beat that must vanish.',
+    CleanBeatZero: 'The lantern hums as the curtain settles behind them.',
+    CleanBeatOne: 'Mirra exhales and sets her glass down.',
+    WarningStage: 'narrator',
+    WarningMessage: 'Narrator retried in non-explicit mode.',
+    RefusalAbortMessage: 'All refusal recovery attempts were declined by the upstream provider.',
+    PrefillBanner: 'Suggested unrestricted defaults are prefilled below',
+    OptionalGlobalPlaceholder: 'None (optional)',
+    OptionalCampaignPlaceholder: 'None (inherit global)',
+    ProseFallbackModel: 'vendor/model-001',
+    LogicFallbackModel: 'vendor/model-002',
+    CampaignOverrideModel: 'vendor/model-000',
+    ProseTemp: '0.7',
+    ProseMinP: '0.06',
+    ProsePenalty: '0.15',
+    LogicTemp: '0.3',
+    ReasoningMinimal: 'minimal',
+    TurnUserId: 'turn-u-1',
+    TurnAssistantId: 'turn-a-1',
+    BeatOneId: 'beat-a-1',
+    BeatTwoId: 'beat-a-2',
+    UserRole: 'user',
+    AssistantRole: 'assistant',
+    NormalMode: 'normal',
+    SendLabel: 'Send',
+  }),
+  Routes: Object.freeze({
+    Campaigns: '/api/campaigns',
+    TurnsPost: '/api/campaigns/camp-refusal-1/turns',
+    CampaignPrefix: '/api/campaigns/camp-refusal-1/',
+  }),
+});
+
+describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
+  it('ChatView.resetStreamFromBeat clears multi-beat streamed text from beatIndex onward while preserving earlier beats', () => {
+    const suite = RefusalRoutingUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const chatContainer = shell.querySelector(suite.Selector.ChatView);
+    const chatView = new ChatView({
+      container: chatContainer,
+      documentRef,
+      onLoadEarlier: async () => {},
+      onRegenerate: async () => {},
+      onSaveEdit: async () => {},
+      onRequestDelete: () => {},
+    });
+
+    chatView.setCampaignActive(true);
+    chatView.setCampaignType(suite.CampaignType.Ensemble);
+    chatView.resetStreamFromBeat(suite.Zero);
+    assert.equal(chatContainer.querySelectorAll(suite.Selector.TurnStreaming).length, suite.Zero);
+
+    chatView.startStreaming({ userText: suite.Text.UserInput });
+    chatView.appendStreamDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Speaker.NarratorType,
+      slug: suite.Speaker.NarratorSlug,
+      speakerName: suite.Speaker.NarratorName,
+      delta: suite.Text.StaleBeatZero,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: suite.One,
+      speakerType: suite.Speaker.CharacterType,
+      slug: suite.Speaker.WalkOnSlug,
+      speakerName: suite.Speaker.WalkOnName,
+      delta: suite.Text.StaleBeatOne,
+    });
+    assert.equal(chatContainer.textContent.includes(suite.Text.StaleBeatZero), true);
+    assert.equal(chatContainer.textContent.includes(suite.Text.StaleBeatOne), true);
+
+    chatView.resetStreamFromBeat(suite.NegativeOne);
+    chatView.resetStreamFromBeat(suite.NonIntegerIndex);
+    chatView.resetStreamFromBeat(null);
+    assert.equal(chatContainer.textContent.includes(suite.Text.StaleBeatOne), true);
+
+    chatView.resetStreamFromBeat(suite.Zero);
+    assert.equal(chatContainer.textContent.includes(suite.Text.StaleBeatZero), false);
+    assert.equal(chatContainer.textContent.includes(suite.Text.StaleBeatOne), false);
+
+    chatView.appendStreamDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Speaker.NarratorType,
+      slug: suite.Speaker.NarratorSlug,
+      speakerName: suite.Speaker.NarratorName,
+      delta: suite.Text.CleanBeatZero,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: suite.One,
+      speakerType: suite.Speaker.CharacterType,
+      slug: suite.Speaker.MirraSlug,
+      speakerName: suite.Speaker.MirraName,
+      delta: suite.Text.StaleBeatOne,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: suite.Two,
+      speakerType: suite.Speaker.CharacterType,
+      slug: suite.Speaker.WalkOnSlug,
+      speakerName: suite.Speaker.WalkOnName,
+      delta: suite.Text.StaleBeatTwo,
+    });
+
+    chatView.resetStreamFromBeat(suite.One);
+    assert.equal(chatContainer.textContent.includes(suite.Text.CleanBeatZero), true);
+    assert.equal(chatContainer.textContent.includes(suite.Text.StaleBeatOne), false);
+    assert.equal(chatContainer.textContent.includes(suite.Text.StaleBeatTwo), false);
+
+    chatView.appendStreamDelta({
+      beatIndex: suite.One,
+      speakerType: suite.Speaker.CharacterType,
+      slug: suite.Speaker.MirraSlug,
+      speakerName: suite.Speaker.MirraName,
+      delta: suite.Text.CleanBeatOne,
+    });
+    const beatTexts = chatContainer.querySelectorAll(suite.Selector.BeatText).map((node) => node.textContent);
+    assert.equal(beatTexts.includes(suite.Text.CleanBeatZero), true);
+    assert.equal(beatTexts.includes(suite.Text.CleanBeatOne), true);
+    assert.equal(beatTexts.includes(suite.Text.StaleBeatOne), false);
+
+    chatView.clearStreaming();
+    chatView.setCampaignType(suite.CampaignType.Solo);
+    chatView.startStreaming({ userText: suite.Text.UserInput });
+    chatView.appendStreamDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Speaker.NarratorType,
+      slug: suite.Speaker.NarratorSlug,
+      speakerName: suite.Speaker.NarratorName,
+      delta: suite.Text.StaleBeatZero,
+    });
+    chatView.resetStreamFromBeat(suite.Zero);
+    assert.equal(chatContainer.textContent.includes(suite.Text.StaleBeatZero), false);
+    chatView.appendStreamDelta({
+      beatIndex: suite.Zero,
+      speakerType: suite.Speaker.NarratorType,
+      slug: suite.Speaker.NarratorSlug,
+      speakerName: suite.Speaker.NarratorName,
+      delta: suite.Text.CleanBeatZero,
+    });
+    assert.equal(chatContainer.textContent.includes(suite.Text.CleanBeatZero), true);
+  });
+
+  it('WorldsApp handles SSE beat_reset (full and partial) mid-stream and clears streaming box with alert on refusal error abort', async () => {
+    const suite = RefusalRoutingUiSuite;
+    const campaign = buildSoloTestCampaign(suite.Text.CampaignId, suite.CampaignType.Ensemble, {
+      title: suite.Text.CampaignTitle,
+    });
+    let turnAttempt = suite.Zero;
+    let streamController = null;
+    const encoder = new TextEncoder();
+
+    /**
+     * @param {string} eventName
+     * @param {object} payload
+     * @returns {void}
+     */
+    const pushSse = (eventName, payload) => {
+      streamController.enqueue(encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`));
+    };
+
+    const harness = createBrowserHarness({
+      routeOverride: (record) => {
+        if (record.method === suite.MethodGet && record.path === suite.Routes.Campaigns) {
+          return { status: suite.StatusOk, body: buildPage([campaign]) };
+        }
+        if (record.method === suite.MethodGet && record.path.startsWith(suite.Routes.CampaignPrefix)) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        if (record.method === suite.MethodPost && record.path === suite.Routes.TurnsPost) {
+          turnAttempt += suite.One;
+          const controlledStream = new ReadableStream({
+            start(controller) {
+              streamController = controller;
+            },
+          });
+          return new Response(controlledStream, {
+            status: suite.StatusOk,
+            headers: { [UiConstants.HttpHeader.ContentType]: UiConstants.ContentType.Sse },
+          });
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+    const chatViewEl = harness.shell.querySelector(suite.Selector.ChatView);
+    const composerBar = harness.shell.querySelector(suite.Selector.ComposerBar);
+    const composerInput = composerBar.querySelector(suite.Selector.ComposerInput);
+    const sendButton = composerBar
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Text.SendLabel);
+    const alertBox = composerBar.querySelector(suite.Selector.InlineAlert);
+
+    composerInput.value = suite.Text.UserInput;
+    await composerInput.dispatchEvent(suite.Event.Input);
+    await sendButton.dispatchEvent(suite.Event.Click);
+    await waitUntil(() => turnAttempt === suite.One && streamController !== null);
+
+    pushSse(suite.Sse.BeatDelta, {
+      beatIndex: suite.Zero,
+      speakerType: suite.Speaker.NarratorType,
+      slug: suite.Speaker.NarratorSlug,
+      speakerName: suite.Speaker.NarratorName,
+      delta: suite.Text.StaleBeatZero,
+    });
+    pushSse(suite.Sse.BeatDelta, {
+      beatIndex: suite.One,
+      speakerType: suite.Speaker.CharacterType,
+      slug: suite.Speaker.WalkOnSlug,
+      speakerName: suite.Speaker.WalkOnName,
+      delta: suite.Text.StaleBeatOne,
+    });
+    await waitUntil(() => chatViewEl.textContent.includes(suite.Text.StaleBeatOne));
+    assert.equal(chatViewEl.textContent.includes(suite.Text.StaleBeatZero), true);
+
+    pushSse(suite.Sse.BeatReset, { beatIndex: suite.Zero });
+    await waitUntil(() => !chatViewEl.textContent.includes(suite.Text.StaleBeatZero));
+    assert.equal(chatViewEl.textContent.includes(suite.Text.StaleBeatOne), false);
+
+    pushSse(suite.Sse.Warning, { stage: suite.Text.WarningStage, message: suite.Text.WarningMessage });
+    pushSse(suite.Sse.BeatDelta, {
+      beatIndex: suite.Zero,
+      speakerType: suite.Speaker.NarratorType,
+      slug: suite.Speaker.NarratorSlug,
+      speakerName: suite.Speaker.NarratorName,
+      delta: suite.Text.CleanBeatZero,
+    });
+    pushSse(suite.Sse.BeatDelta, {
+      beatIndex: suite.One,
+      speakerType: suite.Speaker.CharacterType,
+      slug: suite.Speaker.MirraSlug,
+      speakerName: suite.Speaker.MirraName,
+      delta: suite.Text.StaleBeatOne,
+    });
+    await waitUntil(() => chatViewEl.textContent.includes(suite.Text.StaleBeatOne));
+
+    pushSse(suite.Sse.BeatReset, { beatIndex: suite.One });
+    await waitUntil(() => !chatViewEl.textContent.includes(suite.Text.StaleBeatOne));
+    assert.equal(chatViewEl.textContent.includes(suite.Text.CleanBeatZero), true);
+
+    pushSse(suite.Sse.BeatDelta, {
+      beatIndex: suite.One,
+      speakerType: suite.Speaker.CharacterType,
+      slug: suite.Speaker.MirraSlug,
+      speakerName: suite.Speaker.MirraName,
+      delta: suite.Text.CleanBeatOne,
+    });
+    await waitUntil(() => chatViewEl.textContent.includes(suite.Text.CleanBeatOne));
+
+    pushSse(suite.Sse.Committed, {
+      userTurn: {
+        id: suite.Text.TurnUserId,
+        seq: suite.One,
+        role: suite.Text.UserRole,
+        mode: suite.Text.NormalMode,
+        sceneNumber: suite.One,
+        rawText: suite.Text.UserInput,
+        beats: [
+          {
+            id: suite.Text.BeatOneId,
+            speakerType: suite.Speaker.NarratorType,
+            characterId: null,
+            speakerName: suite.Speaker.NarratorName,
+            text: suite.Text.UserInput,
+          },
+        ],
+      },
+      assistantTurn: {
+        id: suite.Text.TurnAssistantId,
+        seq: suite.Two,
+        role: suite.Text.AssistantRole,
+        mode: suite.Text.NormalMode,
+        sceneNumber: suite.One,
+        rawText: suite.Text.CleanBeatZero,
+        beats: [
+          {
+            id: suite.Text.BeatOneId,
+            speakerType: suite.Speaker.NarratorType,
+            characterId: null,
+            speakerName: suite.Speaker.NarratorName,
+            text: suite.Text.CleanBeatZero,
+          },
+          {
+            id: suite.Text.BeatTwoId,
+            speakerType: suite.Speaker.CharacterType,
+            characterId: null,
+            speakerName: suite.Speaker.MirraName,
+            text: suite.Text.CleanBeatOne,
+          },
+        ],
+      },
+      sceneState: campaign.sceneState,
+    });
+    pushSse(suite.Sse.Done, { sceneState: campaign.sceneState });
+    streamController.close();
+    await waitUntil(() => sendButton.textContent === suite.Text.SendLabel && !sendButton.disabled);
+
+    assert.equal(chatViewEl.textContent.includes(suite.Text.CleanBeatZero), true);
+    assert.equal(chatViewEl.textContent.includes(suite.Text.CleanBeatOne), true);
+    assert.equal(chatViewEl.textContent.includes(suite.Text.StaleBeatZero), false);
+    assert.equal(chatViewEl.textContent.includes(suite.Text.StaleBeatOne), false);
+    assert.equal(alertBox.textContent.includes(suite.Text.WarningMessage), true);
+    assert.equal(alertBox.className.includes(suite.Class.Warning), true);
+
+    streamController = null;
+    composerInput.value = suite.Text.UserInput;
+    await composerInput.dispatchEvent(suite.Event.Input);
+    await sendButton.dispatchEvent(suite.Event.Click);
+    await waitUntil(() => turnAttempt === suite.Two && streamController !== null);
+
+    pushSse(suite.Sse.BeatDelta, {
+      beatIndex: suite.Zero,
+      speakerType: suite.Speaker.NarratorType,
+      slug: suite.Speaker.NarratorSlug,
+      speakerName: suite.Speaker.NarratorName,
+      delta: suite.Text.StaleBeatZero,
+    });
+    await waitUntil(() => chatViewEl.textContent.includes(suite.Text.StaleBeatZero));
+
+    pushSse(suite.Sse.Error, { message: suite.Text.RefusalAbortMessage });
+    streamController.close();
+    await waitUntil(() => alertBox.textContent.includes(suite.Text.RefusalAbortMessage));
+    await waitUntil(() => sendButton.textContent === suite.Text.SendLabel && !sendButton.disabled);
+
+    assert.equal(chatViewEl.querySelectorAll(suite.Selector.TurnStreaming).length, suite.Zero);
+    assert.equal(chatViewEl.textContent.includes(suite.Text.StaleBeatZero), false);
+    assert.equal(alertBox.className.includes(suite.Class.Danger), true);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('CampaignModal (create & edit) and CampaignBuilderModal (Step 1, draft, reset, wizard submit) default, render, and submit contentCeiling and refusalPolicy', async () => {
+    const suite = RefusalRoutingUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const savedCampaigns = [];
+
+    const campaignModal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      onSave: async (payload, existingCampaign) => {
+        savedCampaigns.push({ payload, existingCampaign });
+      },
+      onRequestDelete: () => {},
+    });
+
+    const loadProtocol = async () => ({ groups: [], sceneStyles: { ...SceneStyle.Defaults } });
+
+    campaignModal.open({ campaign: null, settings: null, characters: [], loadProtocol });
+    const ceilingSelect = modalRoot.querySelector(suite.Selector.CampaignContentCeiling);
+    const policySelect = modalRoot.querySelector(suite.Selector.CampaignRefusalPolicy);
+    const replyLengthSelect = modalRoot.querySelector(suite.Selector.CampaignReplyLength);
+
+    assert.notEqual(ceilingSelect, null);
+    assert.notEqual(policySelect, null);
+    assert.equal(ceilingSelect.parentNode.parentNode, replyLengthSelect.parentNode.parentNode);
+    assert.equal(policySelect.parentNode.parentNode, replyLengthSelect.parentNode.parentNode);
+    assert.deepEqual(
+      ceilingSelect.querySelectorAll(suite.Selector.Option).map((optionEl) => optionEl.textContent),
+      suite.ContentCeilingLabels,
+    );
+    assert.deepEqual(
+      policySelect.querySelectorAll(suite.Selector.Option).map((optionEl) => optionEl.textContent),
+      suite.RefusalPolicyLabels,
+    );
+    assert.equal(ceilingSelect.value, suite.ContentCeiling.Sensual);
+    assert.equal(policySelect.value, suite.RefusalPolicy.NonExplicitThenFallback);
+
+    modalRoot.querySelector(suite.Selector.CampaignTitleInput).value = suite.Text.CampaignTitle;
+    await modalRoot.querySelector(suite.Selector.CampaignTitleInput).dispatchEvent(suite.Event.Input);
+    ceilingSelect.value = suite.ContentCeiling.Explicit;
+    await ceilingSelect.dispatchEvent(suite.Event.Change);
+    policySelect.value = suite.RefusalPolicy.FallbackThenNonExplicit;
+    await policySelect.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedCampaigns.length, suite.One);
+    assert.equal(savedCampaigns[suite.Zero].payload.contentCeiling, suite.ContentCeiling.Explicit);
+    assert.equal(savedCampaigns[suite.Zero].payload.refusalPolicy, suite.RefusalPolicy.FallbackThenNonExplicit);
+
+    const legacyCampaign = buildSoloTestCampaign(suite.Text.CampaignId, suite.CampaignType.Solo, {
+      contentCeiling: suite.UnknownValue,
+      refusalPolicy: suite.UnknownValue,
+    });
+    campaignModal.open({ campaign: legacyCampaign, settings: null, characters: [], loadProtocol });
+    assert.equal(modalRoot.querySelector(suite.Selector.CampaignContentCeiling).value, suite.ContentCeiling.Sensual);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.CampaignRefusalPolicy).value,
+      suite.RefusalPolicy.NonExplicitThenFallback,
+    );
+
+    const hydratedCampaign = buildSoloTestCampaign(suite.Text.CampaignId, suite.CampaignType.Solo, {
+      title: suite.Text.UpdatedTitle,
+      contentCeiling: suite.ContentCeiling.FadeToBlack,
+      refusalPolicy: suite.RefusalPolicy.NonExplicitOnly,
+    });
+    campaignModal.open({ campaign: hydratedCampaign, settings: null, characters: [], loadProtocol });
+    const editCeiling = modalRoot.querySelector(suite.Selector.CampaignContentCeiling);
+    const editPolicy = modalRoot.querySelector(suite.Selector.CampaignRefusalPolicy);
+    assert.equal(editCeiling.value, suite.ContentCeiling.FadeToBlack);
+    assert.equal(editPolicy.value, suite.RefusalPolicy.NonExplicitOnly);
+
+    editCeiling.value = suite.ContentCeiling.Explicit;
+    await editCeiling.dispatchEvent(suite.Event.Change);
+    editPolicy.value = suite.RefusalPolicy.FallbackOnly;
+    await editPolicy.dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedCampaigns.length, suite.Two);
+    assert.equal(savedCampaigns[suite.One].payload.contentCeiling, suite.ContentCeiling.Explicit);
+    assert.equal(savedCampaigns[suite.One].payload.refusalPolicy, suite.RefusalPolicy.FallbackOnly);
+
+    const mem = createMemoryStorage();
+    const { callbacks, calls } = createBuilderCallbacks();
+    const builderModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: mem.storage,
+      callbacks,
+    });
+    builderModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+
+    const builderCeiling = modalRoot.querySelector(suite.Selector.BuilderContentCeiling);
+    const builderPolicy = modalRoot.querySelector(suite.Selector.BuilderRefusalPolicy);
+    const builderReplyLength = modalRoot.querySelector(suite.Selector.BuilderReplyLength);
+    assert.notEqual(builderCeiling, null);
+    assert.notEqual(builderPolicy, null);
+    assert.equal(builderCeiling.parentNode.parentNode, builderReplyLength.parentNode.parentNode);
+    assert.equal(builderPolicy.parentNode.parentNode, builderReplyLength.parentNode.parentNode);
+    assert.equal(builderCeiling.value, suite.ContentCeiling.Sensual);
+    assert.equal(builderPolicy.value, suite.RefusalPolicy.NonExplicitThenFallback);
+
+    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).value = suite.Text.BuilderTitle;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioTitleInput).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).value = suite.Text.BuilderPremise;
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ScenarioPremiseInput).dispatchEvent(suite.Event.Input);
+    builderCeiling.value = suite.ContentCeiling.FadeToBlack;
+    await builderCeiling.dispatchEvent(suite.Event.Change);
+    builderPolicy.value = suite.RefusalPolicy.FallbackOnly;
+    await builderPolicy.dispatchEvent(suite.Event.Change);
+
+    const savedDraft = JSON.parse(mem.store.get(BuilderUiSuite.DraftStorageKey));
+    assert.equal(savedDraft.scenario.contentCeiling, suite.ContentCeiling.FadeToBlack);
+    assert.equal(savedDraft.scenario.refusalPolicy, suite.RefusalPolicy.FallbackOnly);
+    builderModal.close();
+
+    const resumedModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: mem.storage,
+      callbacks,
+    });
+    resumedModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderContentCeiling).value, suite.ContentCeiling.FadeToBlack);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderRefusalPolicy).value, suite.RefusalPolicy.FallbackOnly);
+
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step1NextBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step2SkipBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CastSkipBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.Step4NextBtn).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(suite.Event.Click);
+
+    assert.equal(calls.createCampaignFromWizard.length, suite.One);
+    assert.equal(calls.createCampaignFromWizard[suite.Zero].contentCeiling, suite.ContentCeiling.FadeToBlack);
+    assert.equal(calls.createCampaignFromWizard[suite.Zero].refusalPolicy, suite.RefusalPolicy.FallbackOnly);
+
+    const invalidDraftMem = createMemoryStorage({
+      initialDraft: {
+        step: suite.One,
+        highestStep: suite.One,
+        campaignType: BuilderUiSuite.CampaignType.Solo,
+        scenario: {
+          title: suite.Text.BuilderTitle,
+          premise: suite.Text.BuilderPremise,
+          contentCeiling: suite.UnknownValue,
+          refusalPolicy: suite.UnknownValue,
+          hooks: [],
+        },
+      },
+    });
+    const fallbackModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: invalidDraftMem.storage,
+      callbacks,
+    });
+    fallbackModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+    await modalRoot.querySelector(BuilderUiSuite.Selector.ResumeDraftBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderContentCeiling).value, suite.ContentCeiling.Sensual);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.BuilderRefusalPolicy).value,
+      suite.RefusalPolicy.NonExplicitThenFallback,
+    );
+    fallbackModal.close();
+
+    const resetMem = createMemoryStorage({
+      initialDraft: {
+        step: suite.One,
+        highestStep: suite.One,
+        campaignType: BuilderUiSuite.CampaignType.Solo,
+        scenario: {
+          title: suite.Text.BuilderTitle,
+          premise: suite.Text.BuilderPremise,
+          contentCeiling: suite.ContentCeiling.Explicit,
+          refusalPolicy: suite.RefusalPolicy.NonExplicitOnly,
+          hooks: [],
+        },
+      },
+    });
+    const resetModal = new CampaignBuilderModal({
+      modalRoot,
+      documentRef,
+      storage: resetMem.storage,
+      callbacks,
+    });
+    resetModal.open({ defaultCampaignType: BuilderUiSuite.CampaignType.Solo });
+    await modalRoot.querySelector(BuilderUiSuite.Selector.StartNewBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.BuilderContentCeiling).value, suite.ContentCeiling.Sensual);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.BuilderRefusalPolicy).value,
+      suite.RefusalPolicy.NonExplicitThenFallback,
+    );
+    resetModal.close();
+  });
+
+  it('InspectorDrawer renders optional Prose/Logic Fallback slots, suppresses prefill banner when only optional slots are blank, allows blank & explicit saves, and handles campaign Use defaults cleanly', async () => {
+    const suite = RefusalRoutingUiSuite;
+    const savedGlobalPatches = [];
+    const savedCampaignPatches = [];
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async (patch) => {
+          savedGlobalPatches.push(patch);
+        },
+        onSaveCampaignModels: async (campaignId, patch) => {
+          savedCampaignPatches.push({ campaignId, patch });
+        },
+        onRefreshModels: async () => {},
+      },
+    });
+
+    const settings = buildBrowserSettings();
+    const catalog = buildCatalog(suite.Three);
+    drawer.setSettings(settings);
+    drawer.setModelCatalog(catalog);
+    drawer.setTab(suite.SettingsTab);
+
+    assert.equal(drawerEl.textContent.includes(suite.Text.PrefillBanner), false);
+    const proseInput = drawerEl.querySelector(suite.Selector.ModelProseFallback);
+    const logicInput = drawerEl.querySelector(suite.Selector.ModelLogicFallback);
+    const prosePicker = drawerEl.querySelector(suite.Selector.PickerProseFallback);
+    const logicPicker = drawerEl.querySelector(suite.Selector.PickerLogicFallback);
+    assert.equal(proseInput.value, suite.Empty);
+    assert.equal(logicInput.value, suite.Empty);
+    assert.equal(proseInput.placeholder, suite.Text.OptionalGlobalPlaceholder);
+    assert.equal(logicInput.placeholder, suite.Text.OptionalGlobalPlaceholder);
+    assert.equal(
+      prosePicker.querySelectorAll(suite.Selector.Option)[suite.Zero].textContent,
+      suite.Text.OptionalGlobalPlaceholder,
+    );
+    assert.equal(
+      logicPicker.querySelectorAll(suite.Selector.Option)[suite.Zero].textContent,
+      suite.Text.OptionalGlobalPlaceholder,
+    );
+
+    assert.equal(drawerEl.querySelector(suite.Selector.TempProseFallback).value, suite.Text.ProseTemp);
+    assert.equal(drawerEl.querySelector(suite.Selector.MinPProseFallback).value, suite.Text.ProseMinP);
+    assert.equal(drawerEl.querySelector(suite.Selector.FreqProseFallback).value, suite.Text.ProsePenalty);
+    assert.equal(drawerEl.querySelector(suite.Selector.PresProseFallback).value, suite.Text.ProsePenalty);
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningProseFallback).value, suite.Text.ReasoningMinimal);
+    assert.equal(drawerEl.querySelector(suite.Selector.TempLogicFallback).value, suite.Text.LogicTemp);
+    assert.equal(drawerEl.querySelector(suite.Selector.MinPLogicFallback).value, suite.Empty);
+    assert.equal(drawerEl.querySelector(suite.Selector.FreqLogicFallback).value, suite.Empty);
+    assert.equal(drawerEl.querySelector(suite.Selector.PresLogicFallback).value, suite.Empty);
+    assert.equal(drawerEl.querySelector(suite.Selector.ReasoningLogicFallback).value, suite.Text.ReasoningMinimal);
+
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedGlobalPatches.length, suite.One);
+    assert.equal(savedGlobalPatches[suite.Zero].models.proseFallback, suite.Empty);
+    assert.equal(savedGlobalPatches[suite.Zero].models.logicFallback, suite.Empty);
+
+    drawerEl.querySelector(suite.Selector.PickerProseFallback).value = suite.Text.ProseFallbackModel;
+    await drawerEl.querySelector(suite.Selector.PickerProseFallback).dispatchEvent(suite.Event.Change);
+    drawerEl.querySelector(suite.Selector.PickerLogicFallback).value = suite.Text.LogicFallbackModel;
+    await drawerEl.querySelector(suite.Selector.PickerLogicFallback).dispatchEvent(suite.Event.Change);
+    assert.equal(drawerEl.querySelector(suite.Selector.ModelProseFallback).value, suite.Text.ProseFallbackModel);
+    assert.equal(drawerEl.querySelector(suite.Selector.ModelLogicFallback).value, suite.Text.LogicFallbackModel);
+
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedGlobalPatches.length, suite.Two);
+    assert.equal(savedGlobalPatches[suite.One].models.proseFallback, suite.Text.ProseFallbackModel);
+    assert.equal(savedGlobalPatches[suite.One].models.logicFallback, suite.Text.LogicFallbackModel);
+
+    drawerEl.querySelector(suite.Selector.PickerProseFallback).value = suite.Empty;
+    await drawerEl.querySelector(suite.Selector.PickerProseFallback).dispatchEvent(suite.Event.Change);
+    assert.equal(drawerEl.querySelector(suite.Selector.ModelProseFallback).value, suite.Empty);
+
+    const campaignWithOverride = buildSoloTestCampaign(suite.Text.CampaignId, suite.CampaignType.Solo, {
+      models: {
+        ...settings.models,
+        proseFallback: suite.Text.CampaignOverrideModel,
+        logicFallback: suite.Text.LogicFallbackModel,
+      },
+    });
+    drawer.setCampaign(campaignWithOverride);
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.ModelProseFallback).placeholder,
+      suite.Text.OptionalCampaignPlaceholder,
+    );
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.PickerProseFallback).querySelectorAll(suite.Selector.Option)[suite.Zero].textContent,
+      suite.Text.OptionalCampaignPlaceholder,
+    );
+    assert.equal(drawerEl.querySelector(suite.Selector.ModelProseFallback).value, suite.Text.CampaignOverrideModel);
+
+    await drawerEl.querySelector(suite.Selector.UseDefaultsBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.ModelProseFallback).value, suite.Empty);
+    assert.equal(drawerEl.querySelector(suite.Selector.ModelLogicFallback).value, suite.Empty);
+
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedCampaignPatches.length, suite.One);
+    assert.equal(savedCampaignPatches[suite.Zero].patch.models.proseFallback, suite.Empty);
+    assert.equal(savedCampaignPatches[suite.Zero].patch.models.logicFallback, suite.Empty);
+
+    drawerEl.querySelector(suite.Selector.PickerProseFallback).value = suite.Text.ProseFallbackModel;
+    await drawerEl.querySelector(suite.Selector.PickerProseFallback).dispatchEvent(suite.Event.Change);
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedCampaignPatches.length, suite.Two);
+    assert.equal(savedCampaignPatches[suite.One].patch.models.proseFallback, suite.Text.ProseFallbackModel);
+
+    await drawerEl.querySelector(suite.Selector.GlobalEditorBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.ModelProseFallback).placeholder,
+      suite.Text.OptionalGlobalPlaceholder,
+    );
+    drawerEl.querySelector(suite.Selector.PickerProseFallback).value = suite.Text.ProseFallbackModel;
+    await drawerEl.querySelector(suite.Selector.PickerProseFallback).dispatchEvent(suite.Event.Change);
+    await drawerEl.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedGlobalPatches.length, suite.Five);
+    assert.equal(savedGlobalPatches[suite.Four].models.proseFallback, suite.Text.ProseFallbackModel);
+    assert.equal(savedGlobalPatches[suite.Four].models.logicFallback, suite.Empty);
   });
 });

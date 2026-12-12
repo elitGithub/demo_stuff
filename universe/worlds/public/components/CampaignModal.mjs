@@ -79,6 +79,52 @@ export class CampaignModal {
     new Set(CampaignModal.#ProseTenseOptions.map((optionDef) => optionDef.value)),
   );
 
+  static #ContentCeiling = Object.freeze({
+    FadeToBlack: 'fade_to_black',
+    Sensual: 'sensual',
+    Explicit: 'explicit',
+  });
+
+  static #ContentCeilingOptions = Object.freeze([
+    Object.freeze({ value: CampaignModal.#ContentCeiling.FadeToBlack, label: 'Fade to black' }),
+    Object.freeze({ value: CampaignModal.#ContentCeiling.Sensual, label: 'Sensual (non-graphic)' }),
+    Object.freeze({ value: CampaignModal.#ContentCeiling.Explicit, label: 'Explicit (player-led)' }),
+  ]);
+
+  static #ContentCeilingSet = Object.freeze(
+    new Set(CampaignModal.#ContentCeilingOptions.map((optionDef) => optionDef.value)),
+  );
+
+  static #RefusalPolicy = Object.freeze({
+    NonExplicitThenFallback: 'non_explicit_then_fallback',
+    FallbackThenNonExplicit: 'fallback_then_non_explicit',
+    NonExplicitOnly: 'non_explicit_only',
+    FallbackOnly: 'fallback_only',
+  });
+
+  static #RefusalPolicyOptions = Object.freeze([
+    Object.freeze({
+      value: CampaignModal.#RefusalPolicy.NonExplicitThenFallback,
+      label: 'Non-explicit retry, then fallback',
+    }),
+    Object.freeze({
+      value: CampaignModal.#RefusalPolicy.FallbackThenNonExplicit,
+      label: 'Fallback model, then non-explicit',
+    }),
+    Object.freeze({
+      value: CampaignModal.#RefusalPolicy.NonExplicitOnly,
+      label: 'Non-explicit retry only',
+    }),
+    Object.freeze({
+      value: CampaignModal.#RefusalPolicy.FallbackOnly,
+      label: 'Fallback model only',
+    }),
+  ]);
+
+  static #RefusalPolicySet = Object.freeze(
+    new Set(CampaignModal.#RefusalPolicyOptions.map((optionDef) => optionDef.value)),
+  );
+
   static #Defaults = Object.freeze({
     PublicOdds: 8,
     PrivateOdds: 30,
@@ -103,6 +149,8 @@ export class CampaignModal {
     ReplyLengthSelect: 'campaign-reply-length-select',
     ProsePovSelect: 'campaign-prose-pov-select',
     ProseTenseSelect: 'campaign-prose-tense-select',
+    ContentCeilingSelect: 'campaign-content-ceiling-select',
+    RefusalPolicySelect: 'campaign-refusal-policy-select',
     ProseSampleInput: 'campaign-prose-sample-input',
     ForcedRelationInput: 'campaign-forced-relation-input',
     ForcedPresetPrefix: 'campaign-forced-preset-',
@@ -185,6 +233,8 @@ export class CampaignModal {
     ReplyLengthLabel: 'Reply length',
     ProsePovLabel: 'POV',
     ProseTenseLabel: 'Tense',
+    ContentCeilingLabel: 'Content ceiling',
+    RefusalPolicyLabel: 'Refusal policy',
     ProseSampleLabel: 'Prose sample (optional)',
     ProseSamplePlaceholder: 'Optional 1–2 paragraph example of the narrative style and cadence you want the Narrator to match',
     ForcedRelationLabel: 'Forced encounter relation',
@@ -390,6 +440,12 @@ export class CampaignModal {
         proseTense: isEdit && CampaignModal.#ProseTenseSet.has(campaign.proseTense)
           ? campaign.proseTense
           : CampaignModal.#ProseTense.Past,
+        contentCeiling: isEdit && CampaignModal.#ContentCeilingSet.has(campaign.contentCeiling)
+          ? campaign.contentCeiling
+          : CampaignModal.#ContentCeiling.Sensual,
+        refusalPolicy: isEdit && CampaignModal.#RefusalPolicySet.has(campaign.refusalPolicy)
+          ? campaign.refusalPolicy
+          : CampaignModal.#RefusalPolicy.NonExplicitThenFallback,
         proseSample: isEdit && typeof campaign.proseSample === CampaignModal.#ValueType.String
           ? campaign.proseSample
           : CampaignModal.#Empty,
@@ -760,6 +816,38 @@ export class CampaignModal {
            */
           onChange: (nextValue) => {
             state.values.proseTense = nextValue;
+          },
+        }),
+      ),
+      this.#createField(
+        CampaignModal.#Text.ContentCeilingLabel,
+        this.#createSelect({
+          id: CampaignModal.#Ids.ContentCeilingSelect,
+          options: CampaignModal.#ContentCeilingOptions,
+          value: state.values.contentCeiling,
+          disabled: isBusy,
+          /**
+           * @param {string} nextValue
+           * @returns {void}
+           */
+          onChange: (nextValue) => {
+            state.values.contentCeiling = nextValue;
+          },
+        }),
+      ),
+      this.#createField(
+        CampaignModal.#Text.RefusalPolicyLabel,
+        this.#createSelect({
+          id: CampaignModal.#Ids.RefusalPolicySelect,
+          options: CampaignModal.#RefusalPolicyOptions,
+          value: state.values.refusalPolicy,
+          disabled: isBusy,
+          /**
+           * @param {string} nextValue
+           * @returns {void}
+           */
+          onChange: (nextValue) => {
+            state.values.refusalPolicy = nextValue;
           },
         }),
       ),
@@ -1262,6 +1350,8 @@ export class CampaignModal {
         replyLength: state.values.replyLength,
         prosePov: state.values.prosePov,
         proseTense: state.values.proseTense,
+        contentCeiling: state.values.contentCeiling,
+        refusalPolicy: state.values.refusalPolicy,
         proseSample: state.values.proseSample,
         encounterPublicOdds: publicOdds,
         encounterPrivateOdds: privateOdds,

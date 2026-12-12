@@ -4677,7 +4677,10 @@ describe('Scene style pin, sequential SSE lifecycle, warning continuation, and d
     await fetch(`${context.started.url}/api/campaigns/${context.campaign.id}`, {
       method: 'PATCH',
       headers: context.headers,
-      body: JSON.stringify({ sceneState: { pinnedStyle: SceneStyle.Explicit } }),
+      body: JSON.stringify({
+        contentCeiling: ContentCeiling.Explicit,
+        sceneState: { pinnedStyle: SceneStyle.Explicit },
+      }),
     });
 
     const firstTurnRes = await fetch(`${context.started.url}/api/campaigns/${context.campaign.id}/turns`, {

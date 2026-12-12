@@ -80,6 +80,52 @@ export class CampaignBuilderModal {
     new Set(CampaignBuilderModal.#ProseTenseOptions.map((optionDef) => optionDef.value)),
   );
 
+  static #ContentCeiling = Object.freeze({
+    FadeToBlack: 'fade_to_black',
+    Sensual: 'sensual',
+    Explicit: 'explicit',
+  });
+
+  static #ContentCeilingOptions = Object.freeze([
+    Object.freeze({ value: CampaignBuilderModal.#ContentCeiling.FadeToBlack, label: 'Fade to black' }),
+    Object.freeze({ value: CampaignBuilderModal.#ContentCeiling.Sensual, label: 'Sensual (non-graphic)' }),
+    Object.freeze({ value: CampaignBuilderModal.#ContentCeiling.Explicit, label: 'Explicit (player-led)' }),
+  ]);
+
+  static #ContentCeilingSet = Object.freeze(
+    new Set(CampaignBuilderModal.#ContentCeilingOptions.map((optionDef) => optionDef.value)),
+  );
+
+  static #RefusalPolicy = Object.freeze({
+    NonExplicitThenFallback: 'non_explicit_then_fallback',
+    FallbackThenNonExplicit: 'fallback_then_non_explicit',
+    NonExplicitOnly: 'non_explicit_only',
+    FallbackOnly: 'fallback_only',
+  });
+
+  static #RefusalPolicyOptions = Object.freeze([
+    Object.freeze({
+      value: CampaignBuilderModal.#RefusalPolicy.NonExplicitThenFallback,
+      label: 'Non-explicit retry, then fallback',
+    }),
+    Object.freeze({
+      value: CampaignBuilderModal.#RefusalPolicy.FallbackThenNonExplicit,
+      label: 'Fallback model, then non-explicit',
+    }),
+    Object.freeze({
+      value: CampaignBuilderModal.#RefusalPolicy.NonExplicitOnly,
+      label: 'Non-explicit retry only',
+    }),
+    Object.freeze({
+      value: CampaignBuilderModal.#RefusalPolicy.FallbackOnly,
+      label: 'Fallback model only',
+    }),
+  ]);
+
+  static #RefusalPolicySet = Object.freeze(
+    new Set(CampaignBuilderModal.#RefusalPolicyOptions.map((optionDef) => optionDef.value)),
+  );
+
   static #Step = Object.freeze({
     Scenario: 1,
     Player: 2,
@@ -416,6 +462,8 @@ export class CampaignBuilderModal {
     ScenarioReplyLengthSelect: 'builder-scenario-reply-length',
     ScenarioProsePovSelect: 'builder-scenario-prose-pov',
     ScenarioProseTenseSelect: 'builder-scenario-prose-tense',
+    ScenarioContentCeilingSelect: 'builder-scenario-content-ceiling',
+    ScenarioRefusalPolicySelect: 'builder-scenario-refusal-policy',
     ScenarioProseSampleInput: 'builder-scenario-prose-sample',
     HookInputPrefix: 'builder-hook-input-',
     HookRemovePrefix: 'builder-hook-remove-',
@@ -634,6 +682,8 @@ export class CampaignBuilderModal {
     ReplyLengthLabel: 'Reply length',
     ProsePovLabel: 'POV',
     ProseTenseLabel: 'Tense',
+    ContentCeilingLabel: 'Content ceiling',
+    RefusalPolicyLabel: 'Refusal policy',
     ProseSampleLabel: 'Prose sample (optional)',
     ProseSamplePlaceholder: 'Optional 1–2 paragraph example of the narrative style and cadence you want the Narrator to match',
     HooksLabel: 'Story hooks',
@@ -985,6 +1035,8 @@ export class CampaignBuilderModal {
         replyLength: CampaignBuilderModal.#ReplyLength.Detailed,
         prosePov: CampaignBuilderModal.#ProsePov.ThirdPerson,
         proseTense: CampaignBuilderModal.#ProseTense.Past,
+        contentCeiling: CampaignBuilderModal.#ContentCeiling.Sensual,
+        refusalPolicy: CampaignBuilderModal.#RefusalPolicy.NonExplicitThenFallback,
         proseSample: CampaignBuilderModal.#Empty,
         hooks: [],
         generated: false,
@@ -2370,6 +2422,12 @@ export class CampaignBuilderModal {
                 proseTense: CampaignBuilderModal.#ProseTenseSet.has(draft.scenario.proseTense)
                   ? draft.scenario.proseTense
                   : CampaignBuilderModal.#ProseTense.Past,
+                contentCeiling: CampaignBuilderModal.#ContentCeilingSet.has(draft.scenario.contentCeiling)
+                  ? draft.scenario.contentCeiling
+                  : CampaignBuilderModal.#ContentCeiling.Sensual,
+                refusalPolicy: CampaignBuilderModal.#RefusalPolicySet.has(draft.scenario.refusalPolicy)
+                  ? draft.scenario.refusalPolicy
+                  : CampaignBuilderModal.#RefusalPolicy.NonExplicitThenFallback,
                 proseSample: typeof draft.scenario.proseSample === 'string'
                   ? draft.scenario.proseSample
                   : CampaignBuilderModal.#Empty,
@@ -2804,6 +2862,40 @@ export class CampaignBuilderModal {
              */
             onChange: (nextValue) => {
               state.scenario.proseTense = nextValue;
+              this.#saveDraft();
+            },
+          }),
+        ),
+        this.#createField(
+          CampaignBuilderModal.#Text.ContentCeilingLabel,
+          this.#createSelect({
+            id: CampaignBuilderModal.#Ids.ScenarioContentCeilingSelect,
+            value: state.scenario.contentCeiling,
+            options: CampaignBuilderModal.#ContentCeilingOptions,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.scenario.contentCeiling = nextValue;
+              this.#saveDraft();
+            },
+          }),
+        ),
+        this.#createField(
+          CampaignBuilderModal.#Text.RefusalPolicyLabel,
+          this.#createSelect({
+            id: CampaignBuilderModal.#Ids.ScenarioRefusalPolicySelect,
+            value: state.scenario.refusalPolicy,
+            options: CampaignBuilderModal.#RefusalPolicyOptions,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.scenario.refusalPolicy = nextValue;
               this.#saveDraft();
             },
           }),
@@ -5055,6 +5147,8 @@ export class CampaignBuilderModal {
                 replyLength: state.scenario.replyLength,
                 prosePov: state.scenario.prosePov,
                 proseTense: state.scenario.proseTense,
+                contentCeiling: state.scenario.contentCeiling,
+                refusalPolicy: state.scenario.refusalPolicy,
                 proseSample: state.scenario.proseSample,
                 encounterConfig: configCheck.config,
                 encounterPublicOdds: state.publicOdds,

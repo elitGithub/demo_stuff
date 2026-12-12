@@ -56,6 +56,8 @@ export class InspectorDrawer {
     { key: 'muse', label: 'Muse model' },
     { key: 'bookPass', label: 'Book pass model' },
     { key: 'brainRound', label: 'Brain round model' },
+    Object.freeze({ key: 'proseFallback', label: 'Prose Fallback (optional)', optional: true }),
+    Object.freeze({ key: 'logicFallback', label: 'Logic Fallback (optional)', optional: true }),
   ]);
 
   static #ReasoningValues = Object.freeze({
@@ -138,6 +140,20 @@ export class InspectorDrawer {
       reasoning: InspectorDrawer.#ReasoningValues.Low,
     }),
     brainRound: Object.freeze({
+      temperature: 0.3,
+      minP: null,
+      frequencyPenalty: null,
+      presencePenalty: null,
+      reasoning: InspectorDrawer.#ReasoningValues.Minimal,
+    }),
+    proseFallback: Object.freeze({
+      temperature: 0.7,
+      minP: 0.06,
+      frequencyPenalty: 0.15,
+      presencePenalty: 0.15,
+      reasoning: InspectorDrawer.#ReasoningValues.Minimal,
+    }),
+    logicFallback: Object.freeze({
       temperature: 0.3,
       minP: null,
       frequencyPenalty: null,
@@ -427,6 +443,8 @@ export class InspectorDrawer {
     ModelInputIdPrefix: 'settings-model-',
     ModelPickerIdPrefix: 'settings-model-picker-',
     ModelPlaceholder: 'provider/model-name',
+    OptionalGlobalPlaceholder: 'None (optional)',
+    OptionalCampaignPlaceholder: 'None (inherit global)',
     QuickPickSuffix: ' quick pick',
     FormClass: 'inspector-section',
     TitleClass: 'section-title',
@@ -3408,6 +3426,7 @@ export class InspectorDrawer {
             targetModels: globalDraft.models,
             targetSampling: globalDraft.sampling,
             busy,
+            isCampaignMode: false,
           });
           this.#appendSettingsAlerts(settingsForm);
 
@@ -3492,15 +3511,22 @@ export class InspectorDrawer {
               const serverModels = this.#settingsData.serverSettings?.models;
               const catalogDefaults = catalog?.defaults;
               for (const slot of InspectorDrawer.#ModelSlots) {
-                const globalSlot = serverModels !== null && typeof serverModels === 'object' && typeof serverModels[slot.key] === 'string'
-                  ? serverModels[slot.key].trim()
+                const rawServerSlot = serverModels !== null && typeof serverModels === 'object' && typeof serverModels[slot.key] === 'string'
+                  ? serverModels[slot.key]
+                  : null;
+                const globalSlot = rawServerSlot !== null
+                  ? rawServerSlot.trim()
                   : InspectorDrawer.#EmptyText;
                 const catalogSlot = catalogDefaults !== null && typeof catalogDefaults === 'object' && typeof catalogDefaults[slot.key] === 'string'
                   ? catalogDefaults[slot.key]
                   : InspectorDrawer.#EmptyText;
-                draft.models[slot.key] = globalSlot.length > InspectorDrawer.#SettingsNumbers.Zero
-                  ? serverModels[slot.key]
-                  : catalogSlot;
+                if (slot.optional === true) {
+                  draft.models[slot.key] = rawServerSlot !== null ? rawServerSlot : catalogSlot;
+                } else {
+                  draft.models[slot.key] = globalSlot.length > InspectorDrawer.#SettingsNumbers.Zero
+                    ? rawServerSlot
+                    : catalogSlot;
+                }
               }
               draft.sampling = InspectorDrawer.#buildSamplingDraft(this.#settingsData.serverSettings?.sampling);
               this.#settingsData.success = InspectorDrawer.#EmptyText;
@@ -3556,6 +3582,7 @@ export class InspectorDrawer {
           targetModels: draft.models,
           targetSampling: draft.sampling,
           busy,
+          isCampaignMode: hasCampaign,
         });
 
         const oddsGrid = this.#documentRef.createElement('div');
@@ -4370,10 +4397,10 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {{targetForm: HTMLElement, catalogBar: HTMLElement, targetModels: Record<string, string>, targetSampling: Record<string, {temperature: string, minP: string, frequencyPenalty: string, presencePenalty: string, reasoning: string}>, busy: boolean}} options
+   * @param {{targetForm: HTMLElement, catalogBar: HTMLElement, targetModels: Record<string, string>, targetSampling: Record<string, {temperature: string, minP: string, frequencyPenalty: string, presencePenalty: string, reasoning: string}>, busy: boolean, isCampaignMode?: boolean}} options
    * @returns {void}
    */
-  #renderModelAndSamplingFields({ targetForm, catalogBar, targetModels, targetSampling, busy }) {
+  #renderModelAndSamplingFields({ targetForm, catalogBar, targetModels, targetSampling, busy, isCampaignMode = false }) {
     const catalog = this.#settingsData.modelCatalog;
     const filterInput = this.#documentRef.createElement(InspectorDrawer.#SettingsText.InputTag);
     filterInput.id = InspectorDrawer.#SettingsText.ModelFilterId;
@@ -4401,7 +4428,12 @@ export class InspectorDrawer {
     targetForm.append(catalogBar);
 
     const slotPickers = [];
+    const optionalPlaceholder = isCampaignMode
+      ? InspectorDrawer.#SettingsText.OptionalCampaignPlaceholder
+      : InspectorDrawer.#SettingsText.OptionalGlobalPlaceholder;
     for (const slot of InspectorDrawer.#ModelSlots) {
+      const isOptionalSlot = slot.optional === true;
+      const emptyOptionText = isOptionalSlot ? optionalPlaceholder : ModelCatalogView.SelectPlaceholder;
       const slotGroup = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
       slotGroup.className = InspectorDrawer.#SettingsText.SlotGroupClass;
 
@@ -4409,7 +4441,7 @@ export class InspectorDrawer {
       slotInput.id = `${InspectorDrawer.#SettingsText.ModelInputIdPrefix}${slot.key}`;
       slotInput.type = InspectorDrawer.#SettingsText.TextType;
       slotInput.className = InspectorDrawer.#SettingsText.ControlClass;
-      slotInput.placeholder = InspectorDrawer.#SettingsText.ModelPlaceholder;
+      slotInput.placeholder = isOptionalSlot ? optionalPlaceholder : InspectorDrawer.#SettingsText.ModelPlaceholder;
       slotInput.value = targetModels[slot.key];
       slotInput.disabled = busy;
 
@@ -4421,15 +4453,19 @@ export class InspectorDrawer {
         `${slot.label}${InspectorDrawer.#SettingsText.QuickPickSuffix}`,
       );
       slotSelect.disabled = busy;
-      this.#populateModelSelect(slotSelect, targetModels[slot.key], this.#settingsData.modelFilter);
+      this.#populateModelSelect(slotSelect, targetModels[slot.key], this.#settingsData.modelFilter, {
+        emptyOptionText,
+      });
 
       slotInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
         targetModels[slot.key] = slotInput.value;
-        this.#populateModelSelect(slotSelect, targetModels[slot.key], this.#settingsData.modelFilter);
+        this.#populateModelSelect(slotSelect, targetModels[slot.key], this.#settingsData.modelFilter, {
+          emptyOptionText,
+        });
       });
 
       slotSelect.addEventListener(InspectorDrawer.#SettingsText.ChangeEvent, () => {
-        if (slotSelect.value.length > InspectorDrawer.#SettingsNumbers.Zero) {
+        if (slotSelect.value.length > InspectorDrawer.#SettingsNumbers.Zero || isOptionalSlot) {
           targetModels[slot.key] = slotSelect.value;
           slotInput.value = slotSelect.value;
         }
@@ -4476,7 +4512,7 @@ export class InspectorDrawer {
 
       slotGroup.append(this.#buildField(slot.label, slotInput), slotSelect, samplingGrid);
       targetForm.append(slotGroup);
-      slotPickers.push({ slotKey: slot.key, selectElement: slotSelect });
+      slotPickers.push({ slotKey: slot.key, selectElement: slotSelect, emptyOptionText });
     }
 
     filterInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
@@ -4486,6 +4522,7 @@ export class InspectorDrawer {
           picker.selectElement,
           targetModels[picker.slotKey],
           this.#settingsData.modelFilter,
+          { emptyOptionText: picker.emptyOptionText },
         );
       }
     });
@@ -4563,19 +4600,29 @@ export class InspectorDrawer {
     }
     let filledAny = false;
     for (const slot of InspectorDrawer.#ModelSlots) {
-      const serverValue = typeof serverModels[slot.key] === 'string' ? serverModels[slot.key].trim() : '';
+      if (slot.optional === true) {
+        continue;
+      }
+      const serverValue = typeof serverModels[slot.key] === 'string' ? serverModels[slot.key].trim() : InspectorDrawer.#EmptyText;
       const currentDraft = typeof this.#settingsData.draft.models[slot.key] === 'string'
         ? this.#settingsData.draft.models[slot.key].trim()
-        : '';
-      const defaultValue = typeof defaults[slot.key] === 'string' ? defaults[slot.key].trim() : '';
-      if (serverValue.length === 0 && currentDraft.length === 0 && defaultValue.length > 0) {
+        : InspectorDrawer.#EmptyText;
+      const defaultValue = typeof defaults[slot.key] === 'string' ? defaults[slot.key].trim() : InspectorDrawer.#EmptyText;
+      if (
+        serverValue.length === InspectorDrawer.#SettingsNumbers.Zero &&
+        currentDraft.length === InspectorDrawer.#SettingsNumbers.Zero &&
+        defaultValue.length > InspectorDrawer.#SettingsNumbers.Zero
+      ) {
         this.#settingsData.draft.models[slot.key] = defaultValue;
         filledAny = true;
       }
     }
     const stillMissingInServer = InspectorDrawer.#ModelSlots.some((slot) => {
-      const serverValue = typeof serverModels[slot.key] === 'string' ? serverModels[slot.key].trim() : '';
-      return serverValue.length === 0;
+      if (slot.optional === true) {
+        return false;
+      }
+      const serverValue = typeof serverModels[slot.key] === 'string' ? serverModels[slot.key].trim() : InspectorDrawer.#EmptyText;
+      return serverValue.length === InspectorDrawer.#SettingsNumbers.Zero;
     });
     this.#settingsData.prefilledDefaults = filledAny || stillMissingInServer;
   }
@@ -4584,16 +4631,17 @@ export class InspectorDrawer {
    * @param {HTMLSelectElement} selectElement
    * @param {string} currentValue
    * @param {string} filterQuery
+   * @param {{emptyOptionText?: string}} [options]
    * @returns {void}
    */
-  #populateModelSelect(selectElement, currentValue, filterQuery) {
+  #populateModelSelect(selectElement, currentValue, filterQuery, { emptyOptionText = ModelCatalogView.SelectPlaceholder } = {}) {
     ModelCatalogView.populateSelect({
       documentRef: this.#documentRef,
       selectElement,
       catalog: this.#settingsData.modelCatalog,
       currentValue,
       filterQuery,
-      emptyOptionText: ModelCatalogView.SelectPlaceholder,
+      emptyOptionText,
       hiddenOptionText: ModelCatalogView.SelectPlaceholder,
     });
   }

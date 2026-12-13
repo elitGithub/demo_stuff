@@ -1,10 +1,17 @@
 import { BeatTextFormatter } from './BeatTextFormatter.mjs';
 import { ErrorText } from './ErrorText.mjs';
+import { SceneChangeSummary } from './SceneChangeSummary.mjs';
 
 export class ChatView {
   static #NarratorType = 'narrator';
   static #PlayerType = 'player';
   static #CharacterType = 'character';
+  static #RoleKind = Object.freeze({
+    Narrator: 'narrator',
+    Player: 'player',
+    Npc: 'npc',
+    WalkOn: 'walkon',
+  });
   static #BeatKindNarration = 'narration';
   static #BeatKindPlayer = 'player';
   static #NormalMode = 'normal';
@@ -22,18 +29,59 @@ export class ChatView {
   static #PendingEncounterHeader = 'Pending turn · Encounter';
   static #OocPrefix = 'OOC: ';
   static #OocPillClass = 'turn-ooc-pill';
-  static #TurnHeaderClass = 'turn-header';
+  static #TurnHeaderClass = 'turn-header turn-meta-bar';
   static #TurnCardClass = 'turn-card';
   static #BeatCardClass = 'beat-card';
   static #BeatCardContinuationClass = 'beat-card-continuation';
+  static #BeatCardPlayerClass = 'beat-card-player';
+  static #BeatCardNpcClass = 'beat-card-npc';
+  static #BeatCardWalkOnClass = 'beat-card-walkon';
+  static #BeatCardNarratorClass = 'beat-card-narrator';
+  static #AccentPrefix = 'accent-';
   static #TurnRoleUserClass = 'turn-role-user';
   static #TurnRoleAssistantClass = 'turn-role-assistant';
   static #TurnStreamingClass = 'turn-streaming';
   static #TurnMetaClass = 'turn-meta';
-  static #TurnActionsClass = 'turn-actions';
+  static #TurnActionsClass = 'turn-actions turn-meta-bar';
   static #BeatListClass = 'beat-list';
-  static #StreamingUserCardClass = 'turn-card turn-role-user turn-streaming';
-  static #StreamingAssistantCardClass = 'turn-card turn-role-assistant turn-streaming';
+  static #BeatRowClass = 'beat-row';
+  static #BeatRowPlayerClass = 'beat-row beat-row-player';
+  static #BeatRowNpcClass = 'beat-row beat-row-npc';
+  static #BeatRowWalkOnClass = 'beat-row beat-row-walkon';
+  static #BeatRowNarratorClass = 'beat-row beat-row-narrator';
+  static #BeatAvatarBtnClass = 'beat-avatar-btn';
+  static #BeatAvatarFrameClass = 'beat-avatar-frame';
+  static #BeatBodyClass = 'beat-body';
+  static #BeatSpeakerClass = 'beat-speaker';
+  static #BeatSpeakerBtnClass = 'beat-speaker beat-speaker-btn';
+  static #BeatSpeakerSrOnlyClass = 'beat-speaker sr-only';
+  static #BeatSpeakerLineClass = 'beat-speaker-line';
+  static #WalkOnPillClass = 'walkon-pill';
+  static #WalkOnPillText = 'Walk-on';
+  static #BeatTextClass = 'beat-text';
+  static #AvatarBadgeClass = 'avatar-badge';
+  static #AvatarBadgeNpcClass = 'avatar-badge avatar-badge-npc';
+  static #AvatarImgPlayerClass = 'avatar-img avatar-img-player';
+  static #AvatarImgNpcPrefix = 'avatar-img avatar-img-npc avatar-ring-';
+  static #AvatarClassPrefix = 'avatar-';
+  static #AvatarPlayerToken = 'player';
+  static #AvatarSlateToken = 'slate';
+  static #AvatarNarratorToken = 'narrator';
+  static #DefaultSpeakerName = 'Speaker';
+  static #DefaultInitials = 'SP';
+  static #OpenSheetPrefix = 'Open ';
+  static #OpenSheetSuffix = ' character sheet';
+  static #SceneDividerClass = 'scene-divider';
+  static #SceneChangePillClass = 'scene-change-pill';
+  static #SceneChangeSeparator = ' · ';
+  static #SeparatorRole = 'separator';
+  static #StatusRole = 'status';
+  static #AriaLabelAttr = 'aria-label';
+  static #AriaHiddenAttr = 'aria-hidden';
+  static #TrueText = 'true';
+  static #WhitespacePattern = /\s+/;
+  static #StreamingUserCardClass = 'turn-card turn-role-user beat-card-player turn-streaming';
+  static #StreamingAssistantCardClass = 'turn-card turn-role-assistant beat-card-narrator turn-streaming';
   static #TagPillClass = 'tag-pill';
   static #TagPillWarningClass = 'tag-pill is-warning';
   static #InlineEditorClass = 'inline-editor';
@@ -81,6 +129,7 @@ export class ChatView {
     Change: 'change',
     Input: 'input',
     Submit: 'submit',
+    Error: 'error',
   });
   static #Tag = Object.freeze({
     Article: 'article',
@@ -92,6 +141,7 @@ export class ChatView {
     Option: 'option',
     Textarea: 'textarea',
     Button: 'button',
+    Img: 'img',
   });
   static #ThoughtsToggleClass = 'beat-thoughts-toggle';
   static #ThoughtsPanelClass = 'beat-thoughts';
@@ -110,6 +160,8 @@ export class ChatView {
   #onRegenerate;
   #onSaveEdit;
   #onRequestDelete;
+  #avatarUrlBuilder;
+  #onOpenCharacterSheet;
 
   #hasCampaign = false;
   #campaignType = ChatView.#CampaignType.Ensemble;
@@ -119,11 +171,14 @@ export class ChatView {
   #loadingEarlier = false;
   #charactersById = new Map();
   #charactersBySlug = new Map();
+  #currentSceneState = null;
+  #liveEncounterNpcs = null;
   #expandedThoughts = new Set();
 
   #streamingState = null;
   #streamingBeatElements = new Map();
   #streamingListElement = null;
+  #streamingPlaceholderCard = null;
   #streamingPlaceholderList = null;
 
   #editingTurnId = null;
@@ -135,7 +190,7 @@ export class ChatView {
   #actionBusy = false;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void}} options
+   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -149,6 +204,8 @@ export class ChatView {
       onRegenerate,
       onSaveEdit,
       onRequestDelete,
+      avatarUrlBuilder = null,
+      onOpenCharacterSheet = null,
     } = options;
     if (container === null || typeof container !== 'object') {
       throw new TypeError('container element is required.');
@@ -161,12 +218,20 @@ export class ChatView {
     ) {
       throw new TypeError('ChatView callbacks are required.');
     }
+    if (
+      (avatarUrlBuilder !== null && typeof avatarUrlBuilder !== 'function') ||
+      (onOpenCharacterSheet !== null && typeof onOpenCharacterSheet !== 'function')
+    ) {
+      throw new TypeError('ChatView optional callbacks must be functions or null.');
+    }
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onLoadEarlier = onLoadEarlier;
     this.#onRegenerate = onRegenerate;
     this.#onSaveEdit = onSaveEdit;
     this.#onRequestDelete = onRequestDelete;
+    this.#avatarUrlBuilder = avatarUrlBuilder;
+    this.#onOpenCharacterSheet = onOpenCharacterSheet;
   }
 
   /**
@@ -204,14 +269,35 @@ export class ChatView {
       this.#turns = [];
       this.#totalTurns = ChatView.#Zero;
       this.#nextCursor = null;
+      this.#currentSceneState = null;
+      this.#liveEncounterNpcs = null;
       this.#streamingState = null;
       this.#streamingBeatElements = new Map();
       this.#streamingListElement = null;
+      this.#streamingPlaceholderCard = null;
       this.#streamingPlaceholderList = null;
       this.#clearEditState();
       this.#expandedThoughts.clear();
     }
     this.render();
+  }
+
+  /**
+   * @param {{sceneState?: object | null, encounterNpcs?: Array<object> | null}} [context]
+   * @returns {void}
+   */
+  setSceneContext(context = {}) {
+    const safeContext = context !== null && typeof context === 'object' ? context : {};
+    const nextSceneState = safeContext.sceneState ?? null;
+    const nextEncounterNpcs = Array.isArray(safeContext.encounterNpcs) ? safeContext.encounterNpcs : null;
+    if (nextSceneState === this.#currentSceneState && nextEncounterNpcs === this.#liveEncounterNpcs) {
+      return;
+    }
+    this.#currentSceneState = nextSceneState;
+    this.#liveEncounterNpcs = nextEncounterNpcs;
+    if (this.#hasCampaign && this.#turns.length > ChatView.#Zero && this.#streamingState === null) {
+      this.render();
+    }
   }
 
   /**
@@ -315,6 +401,7 @@ export class ChatView {
     this.#clearEditState();
     this.#streamingBeatElements = new Map();
     this.#streamingListElement = null;
+    this.#streamingPlaceholderCard = null;
     this.#streamingPlaceholderList = null;
     this.#streamingState = {
       regenerating: Boolean(regenerating),
@@ -355,6 +442,21 @@ export class ChatView {
 
       if (this.#campaignType === ChatView.#CampaignType.Ensemble) {
         if (this.#streamingPlaceholderList !== null && this.#documentRef !== null) {
+          if (this.#streamingPlaceholderCard !== null) {
+            const speakerInfo = this.#classifySpeakerRole({
+              speakerType: beatEntry.speakerType,
+              characterId: null,
+              slug: beatEntry.slug,
+            });
+            const cardClasses = [
+              ChatView.#TurnCardClass,
+              ChatView.#BeatCardClass,
+              ChatView.#TurnRoleAssistantClass,
+            ];
+            this.#applySpeakerCardClasses(cardClasses, speakerInfo);
+            cardClasses.push(ChatView.#TurnStreamingClass);
+            this.#streamingPlaceholderCard.className = cardClasses.join(ChatView.#Space);
+          }
           const rendered = this.#createBeatRow({
             speakerType: beatEntry.speakerType,
             characterId: null,
@@ -364,6 +466,7 @@ export class ChatView {
           });
           this.#streamingBeatElements.set(beatIndex, rendered.textElement);
           this.#streamingPlaceholderList.append(rendered.rowElement);
+          this.#streamingPlaceholderCard = null;
           this.#streamingPlaceholderList = null;
         } else if (this.#documentRef !== null) {
           const continuationCard = this.#createStreamingAssistantCard(beatEntry, {
@@ -486,6 +589,7 @@ export class ChatView {
     this.#streamingState = null;
     this.#streamingBeatElements = new Map();
     this.#streamingListElement = null;
+    this.#streamingPlaceholderCard = null;
     this.#streamingPlaceholderList = null;
 
     const committedTurns = userTurn === null || userTurn === undefined
@@ -513,6 +617,7 @@ export class ChatView {
     this.#streamingState = null;
     this.#streamingBeatElements = new Map();
     this.#streamingListElement = null;
+    this.#streamingPlaceholderCard = null;
     this.#streamingPlaceholderList = null;
     this.render();
   }
@@ -558,6 +663,7 @@ export class ChatView {
 
     this.#streamingBeatElements = new Map();
     this.#streamingListElement = null;
+    this.#streamingPlaceholderCard = null;
     this.#streamingPlaceholderList = null;
 
     const nodes = [];
@@ -636,8 +742,25 @@ export class ChatView {
       isPairTail || ChatView.#isStandaloneAssistantTail(lastVisibleTurn, previousVisibleTurn);
 
     const isEnsemble = this.#campaignType === ChatView.#CampaignType.Ensemble;
+    const annotations = SceneChangeSummary.buildTimelineAnnotations(visibleTurns, {
+      currentSceneState: this.#currentSceneState,
+      liveEncounterNpcs: this.#liveEncounterNpcs,
+      charactersById: this.#charactersById,
+    });
 
     for (const turn of visibleTurns) {
+      const annotation = annotations.get(String(turn.id)) ?? null;
+      if (annotation !== null && annotation.sceneDivider !== null) {
+        const divider = this.#documentRef.createElement(ChatView.#Tag.Div);
+        divider.className = ChatView.#SceneDividerClass;
+        divider.setAttribute(ChatView.#RoleAttr, ChatView.#SeparatorRole);
+        divider.setAttribute(ChatView.#AriaLabelAttr, annotation.sceneDivider);
+        const dividerLabel = this.#documentRef.createElement(ChatView.#Tag.Span);
+        dividerLabel.textContent = annotation.sceneDivider;
+        divider.append(dividerLabel);
+        nodes.push(divider);
+      }
+
       const roleClass = turn.role === ChatView.#UserRole
         ? ChatView.#TurnRoleUserClass
         : ChatView.#TurnRoleAssistantClass;
@@ -669,6 +792,12 @@ export class ChatView {
             cardClasses.push(ChatView.#BeatCardContinuationClass);
           }
           cardClasses.push(roleClass);
+          const speakerInfo = this.#classifySpeakerRole({
+            speakerType: beat.speakerType,
+            characterId: beat.characterId ?? null,
+            slug: null,
+          });
+          this.#applySpeakerCardClasses(cardClasses, speakerInfo);
           beatCard.className = cardClasses.join(ChatView.#Space);
           beatCard.setAttribute(ChatView.#DataTurnIdAttr, String(turn.id));
           beatCard.setAttribute(ChatView.#DataBeatIdAttr, beat.id ?? ChatView.#EmptyText);
@@ -717,7 +846,10 @@ export class ChatView {
         }
       } else {
         const turnCard = this.#documentRef.createElement(ChatView.#Tag.Article);
-        turnCard.className = `${ChatView.#TurnCardClass}${ChatView.#Space}${roleClass}`;
+        const soloRoleClass = turn.role === ChatView.#UserRole
+          ? ChatView.#BeatCardPlayerClass
+          : ChatView.#BeatCardNarratorClass;
+        turnCard.className = [ChatView.#TurnCardClass, roleClass, soloRoleClass].join(ChatView.#Space);
         turnCard.setAttribute(ChatView.#DataTurnIdAttr, String(turn.id));
 
         const header = this.#documentRef.createElement(ChatView.#Tag.Div);
@@ -759,6 +891,14 @@ export class ChatView {
 
         nodes.push(turnCard);
       }
+
+      if (annotation !== null && annotation.changeItems.length > ChatView.#Zero) {
+        const changePill = this.#documentRef.createElement(ChatView.#Tag.Div);
+        changePill.className = ChatView.#SceneChangePillClass;
+        changePill.setAttribute(ChatView.#RoleAttr, ChatView.#StatusRole);
+        changePill.textContent = annotation.changeItems.join(ChatView.#SceneChangeSeparator);
+        nodes.push(changePill);
+      }
     }
 
     if (this.#streamingState !== null) {
@@ -774,6 +914,7 @@ export class ChatView {
 
       if (!skipOptimisticUserCard) {
         const previewRows = [];
+        const previewSpeakers = [];
         if (Array.isArray(streamState.previewBeats) && streamState.previewBeats.length > ChatView.#Zero) {
           for (const beat of streamState.previewBeats) {
             const speakerType = beat.kind === ChatView.#BeatKindNarration
@@ -781,6 +922,12 @@ export class ChatView {
               : beat.kind === ChatView.#BeatKindPlayer
                 ? ChatView.#PlayerType
                 : ChatView.#CharacterType;
+            const speakerInfo = this.#classifySpeakerRole({
+              speakerType,
+              characterId: beat.characterId ?? null,
+              slug: null,
+            });
+            previewSpeakers.push(speakerInfo);
             const renderedBeat = this.#createBeatRow({
               speakerType,
               characterId: beat.characterId ?? null,
@@ -795,6 +942,12 @@ export class ChatView {
           const fallbackText = streamState.userText.trim().length > ChatView.#Zero
             ? streamState.userText
             : ChatView.#EmptyText;
+          const userSpeakerInfo = this.#classifySpeakerRole({
+            speakerType: streamState.userSpeakerType,
+            characterId: streamState.userCharacterId,
+            slug: null,
+          });
+          previewSpeakers.push(userSpeakerInfo);
           const userRendered = this.#createBeatRow({
             speakerType: streamState.userSpeakerType,
             characterId: streamState.userCharacterId,
@@ -813,7 +966,9 @@ export class ChatView {
             if (rowIndex > ChatView.#Zero) {
               cardClasses.push(ChatView.#BeatCardContinuationClass);
             }
-            cardClasses.push(ChatView.#TurnRoleUserClass, ChatView.#TurnStreamingClass);
+            cardClasses.push(ChatView.#TurnRoleUserClass);
+            this.#applySpeakerCardClasses(cardClasses, previewSpeakers[rowIndex]);
+            cardClasses.push(ChatView.#TurnStreamingClass);
             previewCard.className = cardClasses.join(ChatView.#Space);
 
             if (rowIndex === ChatView.#Zero) {
@@ -866,6 +1021,7 @@ export class ChatView {
             ChatView.#TurnCardClass,
             ChatView.#BeatCardClass,
             ChatView.#TurnRoleAssistantClass,
+            ChatView.#BeatCardNarratorClass,
             ChatView.#TurnStreamingClass,
           ].join(ChatView.#Space);
           placeholderCard.append(this.#createStreamingHeader(assistantHeaderText));
@@ -878,6 +1034,7 @@ export class ChatView {
 
           const placeholderList = this.#documentRef.createElement(ChatView.#Tag.Div);
           placeholderList.className = ChatView.#BeatListClass;
+          this.#streamingPlaceholderCard = placeholderCard;
           this.#streamingPlaceholderList = placeholderList;
           placeholderCard.append(placeholderList);
           nodes.push(placeholderCard);
@@ -933,6 +1090,71 @@ export class ChatView {
   }
 
   /**
+   * @param {{speakerType: string, characterId: string | null, slug: string | null}} speakerData
+   * @returns {{roleKind: string, matchedChar: object | null, token: string, isWalkOn: boolean}}
+   */
+  #classifySpeakerRole({ speakerType, characterId, slug }) {
+    if (speakerType === ChatView.#NarratorType) {
+      return {
+        roleKind: ChatView.#RoleKind.Narrator,
+        matchedChar: null,
+        token: ChatView.#AvatarNarratorToken,
+        isWalkOn: false,
+      };
+    }
+    let matchedChar = null;
+    if (typeof characterId === 'string' && this.#charactersById.has(characterId)) {
+      matchedChar = this.#charactersById.get(characterId);
+    } else if (typeof slug === 'string' && this.#charactersBySlug.has(slug.trim().toLowerCase())) {
+      matchedChar = this.#charactersBySlug.get(slug.trim().toLowerCase());
+    }
+    if (speakerType === ChatView.#PlayerType) {
+      return {
+        roleKind: ChatView.#RoleKind.Player,
+        matchedChar,
+        token: ChatView.#AvatarPlayerToken,
+        isWalkOn: false,
+      };
+    }
+    const hasExplicitCharacterId = typeof characterId === 'string' && characterId.trim().length > ChatView.#Zero;
+    const isWalkOn = !hasExplicitCharacterId && matchedChar === null;
+    if (isWalkOn) {
+      return {
+        roleKind: ChatView.#RoleKind.WalkOn,
+        matchedChar: null,
+        token: ChatView.#AvatarSlateToken,
+        isWalkOn: true,
+      };
+    }
+    const token = matchedChar !== null && ChatView.#ValidTokens.has(matchedChar.avatarToken)
+      ? matchedChar.avatarToken
+      : ChatView.#AvatarSlateToken;
+    return {
+      roleKind: ChatView.#RoleKind.Npc,
+      matchedChar,
+      token,
+      isWalkOn: false,
+    };
+  }
+
+  /**
+   * @param {Array<string>} cardClasses
+   * @param {{roleKind: string, token: string}} speakerInfo
+   * @returns {void}
+   */
+  #applySpeakerCardClasses(cardClasses, speakerInfo) {
+    if (speakerInfo.roleKind === ChatView.#RoleKind.Player) {
+      cardClasses.push(ChatView.#BeatCardPlayerClass);
+    } else if (speakerInfo.roleKind === ChatView.#RoleKind.Npc) {
+      cardClasses.push(ChatView.#BeatCardNpcClass, `${ChatView.#AccentPrefix}${speakerInfo.token}`);
+    } else if (speakerInfo.roleKind === ChatView.#RoleKind.WalkOn) {
+      cardClasses.push(ChatView.#BeatCardWalkOnClass);
+    } else {
+      cardClasses.push(ChatView.#BeatCardNarratorClass);
+    }
+  }
+
+  /**
    * @param {{speakerType: string, characterId: string | null, slug: string | null, speakerName: string, text: string, beatId?: string | null, thoughtsText?: string, plainText?: boolean, formatThoughts?: boolean}} beatData
    * @returns {{rowElement: HTMLElement, textElement: HTMLElement}}
    */
@@ -947,79 +1169,154 @@ export class ChatView {
     plainText = false,
     formatThoughts = false,
   }) {
-    const rowElement = this.#documentRef.createElement('div');
-    rowElement.className = 'beat-row';
-
-    let tokenClass = 'avatar-slate';
-    let initials = '';
-
-    if (speakerType === 'narrator') {
-      tokenClass = 'avatar-narrator';
-      initials = 'NR';
+    const speakerInfo = this.#classifySpeakerRole({ speakerType, characterId, slug });
+    const rowElement = this.#documentRef.createElement(ChatView.#Tag.Div);
+    if (speakerInfo.roleKind === ChatView.#RoleKind.Narrator) {
+      rowElement.className = ChatView.#BeatRowNarratorClass;
+    } else if (speakerInfo.roleKind === ChatView.#RoleKind.Player) {
+      rowElement.className = ChatView.#BeatRowPlayerClass;
+    } else if (speakerInfo.roleKind === ChatView.#RoleKind.Npc) {
+      rowElement.className = ChatView.#BeatRowNpcClass;
+    } else if (speakerInfo.roleKind === ChatView.#RoleKind.WalkOn) {
+      rowElement.className = ChatView.#BeatRowWalkOnClass;
     } else {
-      let matchedChar = null;
-      if (typeof characterId === 'string' && this.#charactersById.has(characterId)) {
-        matchedChar = this.#charactersById.get(characterId);
-      } else if (typeof slug === 'string' && this.#charactersBySlug.has(slug.trim().toLowerCase())) {
-        matchedChar = this.#charactersBySlug.get(slug.trim().toLowerCase());
-      }
-      if (matchedChar !== null) {
-        tokenClass = ChatView.#ValidTokens.has(matchedChar.avatarToken)
-          ? `avatar-${matchedChar.avatarToken}`
-          : matchedChar.isPlayer
-            ? 'avatar-player'
-            : 'avatar-slate';
-        initials = typeof matchedChar.avatarInitials === 'string' && matchedChar.avatarInitials.trim().length > 0
-          ? matchedChar.avatarInitials.trim()
-          : '';
-      } else if (speakerType === 'player') {
-        tokenClass = 'avatar-player';
-      }
+      rowElement.className = ChatView.#BeatRowClass;
     }
 
-    if (initials.length === 0) {
-      const safeName = typeof speakerName === 'string' && speakerName.trim().length > 0 ? speakerName.trim() : 'Speaker';
-      const parts = safeName.split(/\s+/);
-      initials = parts.length >= 2
-        ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-        : parts[0].slice(0, 2).toUpperCase();
-    }
+    const safeSpeakerName = typeof speakerName === 'string' && speakerName.length > ChatView.#Zero
+      ? speakerName
+      : ChatView.#DefaultSpeakerName;
 
-    const avatarElement = this.#documentRef.createElement('span');
-    avatarElement.className = `avatar-badge ${tokenClass}`;
-    avatarElement.setAttribute('aria-hidden', 'true');
-    avatarElement.textContent = initials;
+    const bodyElement = this.#documentRef.createElement(ChatView.#Tag.Div);
+    bodyElement.className = ChatView.#BeatBodyClass;
 
-    const bodyElement = this.#documentRef.createElement('div');
-    bodyElement.className = 'beat-body';
-
-    const speakerElement = this.#documentRef.createElement('div');
-    speakerElement.className = 'beat-speaker';
-    speakerElement.textContent = typeof speakerName === 'string' ? speakerName : 'Speaker';
-
-    const textElement = this.#documentRef.createElement('div');
-    textElement.className = 'beat-text';
-    const rawText = typeof text === 'string' ? text : '';
+    const textElement = this.#documentRef.createElement(ChatView.#Tag.Div);
+    textElement.className = ChatView.#BeatTextClass;
+    const rawText = typeof text === 'string' ? text : ChatView.#EmptyText;
     if (plainText) {
       textElement.textContent = rawText;
     } else {
       BeatTextFormatter.renderInto(textElement, rawText, this.#documentRef, { formatThoughts });
     }
 
-    bodyElement.append(speakerElement, textElement);
-    if (beatId !== null && thoughtsText.length > 0) {
+    if (speakerInfo.roleKind === ChatView.#RoleKind.Narrator) {
+      const srSpeaker = this.#documentRef.createElement(ChatView.#Tag.Span);
+      srSpeaker.className = ChatView.#BeatSpeakerSrOnlyClass;
+      srSpeaker.textContent = safeSpeakerName;
+      bodyElement.append(srSpeaker, textElement);
+      rowElement.append(bodyElement);
+      return { rowElement, textElement };
+    }
+
+    let initials = speakerInfo.matchedChar !== null &&
+      typeof speakerInfo.matchedChar.avatarInitials === 'string' &&
+      speakerInfo.matchedChar.avatarInitials.trim().length > ChatView.#Zero
+      ? speakerInfo.matchedChar.avatarInitials.trim()
+      : ChatView.#EmptyText;
+    if (initials.length === ChatView.#Zero) {
+      const trimmedSpeaker = safeSpeakerName.trim();
+      const parts = trimmedSpeaker.split(ChatView.#WhitespacePattern);
+      initials = parts.length >= ChatView.#Two
+        ? `${parts[ChatView.#Zero][ChatView.#Zero]}${parts[ChatView.#One][ChatView.#Zero]}`.toUpperCase()
+        : parts[ChatView.#Zero].slice(ChatView.#Zero, ChatView.#Two).toUpperCase() || ChatView.#DefaultInitials;
+    }
+
+    const isClickableProfile =
+      (speakerInfo.roleKind === ChatView.#RoleKind.Player || speakerInfo.roleKind === ChatView.#RoleKind.Npc) &&
+      speakerInfo.matchedChar !== null &&
+      typeof speakerInfo.matchedChar.id === 'string' &&
+      this.#onOpenCharacterSheet !== null;
+
+    let avatarContainer;
+    if (isClickableProfile) {
+      avatarContainer = this.#documentRef.createElement(ChatView.#Tag.Button);
+      avatarContainer.type = ChatView.#ButtonType;
+      avatarContainer.className = ChatView.#BeatAvatarBtnClass;
+      avatarContainer.setAttribute(
+        ChatView.#AriaLabelAttr,
+        `${ChatView.#OpenSheetPrefix}${safeSpeakerName}${ChatView.#OpenSheetSuffix}`,
+      );
+      avatarContainer.addEventListener(ChatView.#Event.Click, () => {
+        this.#onOpenCharacterSheet(speakerInfo.matchedChar.id, avatarContainer);
+      });
+    } else {
+      avatarContainer = this.#documentRef.createElement(ChatView.#Tag.Span);
+      avatarContainer.className = ChatView.#BeatAvatarFrameClass;
+      avatarContainer.setAttribute(ChatView.#AriaHiddenAttr, ChatView.#TrueText);
+    }
+
+    const fallbackBadge = this.#documentRef.createElement(ChatView.#Tag.Span);
+    const badgeBase = speakerInfo.roleKind === ChatView.#RoleKind.Npc
+      ? ChatView.#AvatarBadgeNpcClass
+      : ChatView.#AvatarBadgeClass;
+    fallbackBadge.className = `${badgeBase}${ChatView.#Space}${ChatView.#AvatarClassPrefix}${speakerInfo.token}`;
+    fallbackBadge.setAttribute(ChatView.#AriaHiddenAttr, ChatView.#TrueText);
+    fallbackBadge.textContent = initials;
+
+    const avatarUrl =
+      (speakerInfo.roleKind === ChatView.#RoleKind.Player || speakerInfo.roleKind === ChatView.#RoleKind.Npc) &&
+      speakerInfo.matchedChar !== null &&
+      speakerInfo.matchedChar.hasAvatar === true &&
+      this.#avatarUrlBuilder !== null
+        ? this.#avatarUrlBuilder(speakerInfo.matchedChar.id, speakerInfo.matchedChar.avatarUpdatedAt ?? null)
+        : ChatView.#EmptyText;
+
+    if (typeof avatarUrl === 'string' && avatarUrl.length > ChatView.#Zero) {
+      const avatarImg = this.#documentRef.createElement(ChatView.#Tag.Img);
+      avatarImg.className = speakerInfo.roleKind === ChatView.#RoleKind.Npc
+        ? `${ChatView.#AvatarImgNpcPrefix}${speakerInfo.token}`
+        : ChatView.#AvatarImgPlayerClass;
+      avatarImg.src = avatarUrl;
+      avatarImg.alt = ChatView.#EmptyText;
+      avatarImg.setAttribute(ChatView.#AriaHiddenAttr, ChatView.#TrueText);
+      avatarImg.addEventListener(ChatView.#Event.Error, () => {
+        avatarContainer.replaceChildren(fallbackBadge);
+      });
+      avatarContainer.append(avatarImg);
+    } else {
+      avatarContainer.append(fallbackBadge);
+    }
+
+    let speakerElement;
+    if (isClickableProfile) {
+      speakerElement = this.#documentRef.createElement(ChatView.#Tag.Button);
+      speakerElement.type = ChatView.#ButtonType;
+      speakerElement.className = ChatView.#BeatSpeakerBtnClass;
+      speakerElement.textContent = safeSpeakerName;
+      speakerElement.addEventListener(ChatView.#Event.Click, () => {
+        this.#onOpenCharacterSheet(speakerInfo.matchedChar.id, speakerElement);
+      });
+    } else {
+      speakerElement = this.#documentRef.createElement(ChatView.#Tag.Div);
+      speakerElement.className = ChatView.#BeatSpeakerClass;
+      speakerElement.textContent = safeSpeakerName;
+    }
+
+    if (speakerInfo.isWalkOn) {
+      const speakerLine = this.#documentRef.createElement(ChatView.#Tag.Div);
+      speakerLine.className = ChatView.#BeatSpeakerLineClass;
+      const walkOnPill = this.#documentRef.createElement(ChatView.#Tag.Span);
+      walkOnPill.className = ChatView.#WalkOnPillClass;
+      walkOnPill.textContent = ChatView.#WalkOnPillText;
+      speakerLine.append(speakerElement, walkOnPill);
+      bodyElement.append(speakerLine, textElement);
+    } else {
+      bodyElement.append(speakerElement, textElement);
+    }
+
+    if (beatId !== null && thoughtsText.length > ChatView.#Zero) {
       const toggleId = `${ChatView.#ThoughtsToggleIdPrefix}${beatId}`;
       const panelId = `${ChatView.#ThoughtsPanelIdPrefix}${beatId}`;
       const isExpanded = this.#expandedThoughts.has(beatId);
 
-      const toggleButton = this.#documentRef.createElement('button');
+      const toggleButton = this.#documentRef.createElement(ChatView.#Tag.Button);
       toggleButton.id = toggleId;
-      toggleButton.type = 'button';
+      toggleButton.type = ChatView.#ButtonType;
       toggleButton.className = ChatView.#ThoughtsToggleClass;
       toggleButton.setAttribute('aria-expanded', String(isExpanded));
       toggleButton.setAttribute('aria-controls', panelId);
       toggleButton.textContent = ChatView.#ThoughtsButtonText;
-      toggleButton.addEventListener('click', () => {
+      toggleButton.addEventListener(ChatView.#Event.Click, () => {
         if (this.#expandedThoughts.has(beatId)) {
           this.#expandedThoughts.delete(beatId);
         } else {
@@ -1036,14 +1333,14 @@ export class ChatView {
       bodyElement.append(toggleButton);
 
       if (isExpanded) {
-        const thoughtsPanel = this.#documentRef.createElement('div');
+        const thoughtsPanel = this.#documentRef.createElement(ChatView.#Tag.Div);
         thoughtsPanel.id = panelId;
         thoughtsPanel.className = ChatView.#ThoughtsPanelClass;
         thoughtsPanel.textContent = thoughtsText;
         bodyElement.append(thoughtsPanel);
       }
     }
-    rowElement.append(avatarElement, bodyElement);
+    rowElement.append(avatarContainer, bodyElement);
     return { rowElement, textElement };
   }
 
@@ -1372,7 +1669,14 @@ export class ChatView {
     if (isContinuation) {
       cardClasses.push(ChatView.#BeatCardContinuationClass);
     }
-    cardClasses.push(ChatView.#TurnRoleAssistantClass, ChatView.#TurnStreamingClass);
+    cardClasses.push(ChatView.#TurnRoleAssistantClass);
+    const speakerInfo = this.#classifySpeakerRole({
+      speakerType: beatEntry.speakerType,
+      characterId: null,
+      slug: beatEntry.slug,
+    });
+    this.#applySpeakerCardClasses(cardClasses, speakerInfo);
+    cardClasses.push(ChatView.#TurnStreamingClass);
     card.className = cardClasses.join(ChatView.#Space);
 
     if (headerText !== null) {

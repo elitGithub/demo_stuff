@@ -17,6 +17,7 @@ import { EncountersTab } from '../public/components/EncountersTab.mjs';
 import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
 import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { LorebookSection } from '../public/components/LorebookSection.mjs';
+import { SceneRibbon } from '../public/components/SceneRibbon.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { Security } from '../src/http/Security.mjs';
@@ -854,7 +855,7 @@ function createFakeDomEnvironment() {
       ['button', 'new-campaign-btn'],
       ['button', 'campaign-builder-btn'],
       ['button', 'edit-campaign-btn'],
-      ['button', 'scene-pill'],
+      ['section', 'scene-ribbon'],
       ['span', 'spend-badge'],
       ['span', 'sync-badge'],
       ['button', 'sync-save-btn'],
@@ -1522,6 +1523,8 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/InspectorDrawer.mjs',
       'components/LorebookSection.mjs',
       'components/ModelCatalogView.mjs',
+      'components/SceneChangeSummary.mjs',
+      'components/SceneRibbon.mjs',
       'components/SceneStyleOptions.mjs',
       'components/TimeOfDayOptions.mjs',
       ...BundledFontFiles,
@@ -1618,6 +1621,15 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.builder-mode-bar',
       '.builder-summary-desktop',
       '.builder-summary-mobile',
+      '.scene-ribbon',
+      '.scene-divider',
+      '.scene-change-pill',
+      '.beat-card-player',
+      '.beat-card-npc',
+      '.beat-card-walkon',
+      '.beat-card-narrator',
+      '.walkon-pill',
+      '.turn-meta-bar',
       '.builder-turn-card',
       '.builder-cast-card',
       '.builder-field-row',
@@ -2801,6 +2813,8 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/components/FocusKeeper.mjs', 'application/javascript; charset=utf-8'],
       ['/components/GlossaryTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ModelCatalogView.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/SceneChangeSummary.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/SceneRibbon.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneStyleOptions.mjs', 'application/javascript; charset=utf-8'],
       ['/components/TimeOfDayOptions.mjs', 'application/javascript; charset=utf-8'],
     ];
@@ -2877,7 +2891,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
 
     const selectEl = shell.querySelector('#campaign-select');
     assert.equal(selectEl.value, createdCampaign.id);
-    assert.ok(shell.querySelector('#scene-pill').textContent.includes('Harbor Pier'));
+    assert.ok(shell.querySelector('#scene-ribbon').textContent.includes('Harbor Pier'));
     assert.equal(shell.querySelector('#spend-badge').textContent, '$0.00');
     assert.equal(shell.querySelector('#sync-badge').textContent, 'Local only');
     assert.ok(shell.querySelector('#inspector-drawer').textContent.includes('Frost'));
@@ -3320,7 +3334,7 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     await harness.app.init();
 
     assert.equal(shell.querySelector('#campaign-select').value, 'camp-1');
-    assert.ok(shell.querySelector('#scene-pill').textContent.includes('Harbor Pier'));
+    assert.ok(shell.querySelector('#scene-ribbon').textContent.includes('Harbor Pier'));
     assert.equal(harness.requests.filter((request) => request.url === '/api/models').length, 1);
 
     const drawerEl = shell.querySelector('#inspector-drawer');
@@ -6181,7 +6195,8 @@ const PolishConstants = Object.freeze({
     FindingsBadge: '#findings-badge',
     GlobalBanner: '#global-status-banner',
     Drawer: '#inspector-drawer',
-    ScenePill: '#scene-pill',
+    SceneRibbon: '#scene-ribbon',
+    SceneRibbonEdit: '#scene-ribbon-edit-btn',
     CharacterName: 'char-name-input',
     ModalRoot: '#modal-root',
     ChatView: '#chat-view',
@@ -8093,11 +8108,11 @@ const LoadRefreshCases = Object.freeze([
     },
   },
   {
-    name: 'the top-bar Scene pill',
+    name: 'the Scene ribbon Edit button',
     prepTab: PolishConstants.Tab.Cast,
     expectedNames: [PolishConstants.Text.BetaName, PolishConstants.Text.Betty],
     trigger: async (harness) => {
-      await harness.shell.querySelector(PolishConstants.Id.ScenePill).dispatchEvent(PolishConstants.Event.Click);
+      await harness.shell.querySelector(PolishConstants.Id.SceneRibbonEdit).dispatchEvent(PolishConstants.Event.Click);
       await settleApp();
     },
   },
@@ -8714,7 +8729,7 @@ describe('Cast tab during a campaign load (fake network)', () => {
     const slowSelect = harness.app.selectCampaign(PolishConstants.CampaignId.Second);
     await waitUntil(() => state.reached);
     state.holdCast = true;
-    void harness.shell.querySelector(PolishConstants.Id.ScenePill).dispatchEvent(PolishConstants.Event.Click);
+    void harness.shell.querySelector(PolishConstants.Id.SceneRibbonEdit).dispatchEvent(PolishConstants.Event.Click);
     await waitUntil(() => state.castHeld);
     state.findingsDown = true;
     gate.resolve();
@@ -32760,5 +32775,629 @@ describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
     assert.equal(savedGlobalPatches.length, suite.Five);
     assert.equal(savedGlobalPatches[suite.Four].models.proseFallback, suite.Text.ProseFallbackModel);
     assert.equal(savedGlobalPatches[suite.Four].models.logicFallback, suite.Empty);
+  });
+});
+
+const TaskTwoReadingUiSuite = Object.freeze({
+  Selector: Object.freeze({
+    ChatView: '#chat-view',
+    SceneRibbon: '#scene-ribbon',
+    SceneRibbonEdit: '#scene-ribbon-edit-btn',
+    TurnCard: '.turn-card',
+    BeatCardPlayer: '.beat-card-player',
+    BeatCardNpc: '.beat-card-npc',
+    BeatCardWalkOn: '.beat-card-walkon',
+    BeatCardNarrator: '.beat-card-narrator',
+    BeatRowPlayer: '.beat-row-player',
+    BeatRowNarrator: '.beat-row-narrator',
+    BeatSpeaker: '.beat-speaker',
+    BeatSpeakerBtn: '.beat-speaker-btn',
+    BeatAvatarBtn: '.beat-avatar-btn',
+    WalkOnPill: '.walkon-pill',
+    AvatarBadge: '.avatar-badge',
+    SceneDivider: '.scene-divider',
+    SceneChangePill: '.scene-change-pill',
+    TurnMetaBar: '.turn-meta-bar',
+    TurnStreaming: '.turn-streaming',
+    MemberChip: '.scene-ribbon-member-chip',
+    Img: 'img',
+    Button: 'button',
+    InspectorDrawer: '#inspector-drawer',
+    ModalRoot: '#modal-root',
+  }),
+  Class: Object.freeze({
+    IsHidden: 'is-hidden',
+    AccentRose: 'accent-rose',
+    BeatCardNpc: 'beat-card-npc',
+    BeatCardWalkOn: 'beat-card-walkon',
+    BeatCardNarrator: 'beat-card-narrator',
+    TurnRoleAssistant: 'turn-role-assistant',
+    SrOnly: 'sr-only',
+  }),
+  Attr: Object.freeze({
+    Role: 'role',
+    AriaHidden: 'aria-hidden',
+    SeparatorRole: 'separator',
+    StatusRole: 'status',
+    TrueValue: 'true',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Error: 'error',
+  }),
+  CampaignType: Object.freeze({
+    Solo: 'solo',
+    Ensemble: 'ensemble',
+  }),
+  Id: Object.freeze({
+    CampOne: 'camp-1',
+    Player: 'char-player',
+    Lyra: 'char-lyra',
+    Kael: 'char-kael',
+    TurnOne: 'turn-1',
+    TurnTwo: 'turn-2',
+    TurnThree: 'turn-3',
+    TurnFour: 'turn-4',
+    BeatOne: 'beat-1',
+    BeatTwo: 'beat-2',
+    BeatThree: 'beat-3',
+    BeatFour: 'beat-4',
+    WalkOnGuard: 'npc-guard',
+    WalkOnSpy: 'npc-spy',
+  }),
+  Name: Object.freeze({
+    Player: 'Aerin',
+    YouFallback: 'You',
+    Lyra: 'Lyra',
+    Kael: 'Kael',
+    Narrator: 'Narrator',
+    Guard: 'Gate Guard',
+    Spy: 'Rooftop Spy',
+  }),
+  Token: Object.freeze({
+    Rose: 'rose',
+    Sage: 'sage',
+  }),
+  Text: Object.freeze({
+    LocationLoft: 'Broken Ward — Loft',
+    LocationPier: 'Harbor Pier',
+    TimeEvening: 'Evening',
+    TimeNight: 'Night',
+    Weekday: 'Tuesday',
+    UpdatedAt: '2026-12-13T10:00:00.000Z',
+    PlayerAction: 'I check the lock.',
+    NarratorProse: 'Rain patters against the leaded glass.',
+    NpcLine: '"Keep your voice down."',
+    WalkOnLine: '"Halt right there!"',
+    AvatarPrefix: '/api/campaigns/camp-1/characters/',
+    AvatarSuffix: '/avatar',
+    WalkOnPill: 'Walk-on',
+    SceneOneDividerPrefix: 'Scene 1 · Broken Ward — Loft',
+    SceneTwoDividerPrefix: 'Scene 2 · Harbor Pier',
+    LyraArrived: 'Lyra arrived',
+    EditScene: 'Edit scene',
+    Here: 'Here',
+    Remote: 'Remote',
+    Public: 'Public',
+    Private: 'Private',
+    Sparse: 'Sparse',
+    Indoors: 'Indoors',
+    LyraSlug: 'lyra',
+    GuardSlug: 'dock-guard',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+  }),
+});
+
+describe('Playtest Reading UI Task 2 (ChatView speaker grammar, dividers, change pills, and SceneRibbon)', () => {
+  it('renders Zeta-purple Player, Cast NPC with avatar/onerror fallback, Walk-on pill, borderless Narrator, scene dividers, and mid-scene change pills', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const chatContainer = shell.querySelector(TaskTwoReadingUiSuite.Selector.ChatView);
+    const openedProfiles = [];
+
+    const chatView = new ChatView({
+      container: chatContainer,
+      documentRef,
+      avatarUrlBuilder: (characterId, updatedAt) => `${TaskTwoReadingUiSuite.Text.AvatarPrefix}${characterId}${TaskTwoReadingUiSuite.Text.AvatarSuffix}?v=${updatedAt}`,
+      onOpenCharacterSheet: (characterId) => {
+        openedProfiles.push(characterId);
+      },
+      onLoadEarlier: async () => {},
+      onRegenerate: async () => {},
+      onSaveEdit: async () => {},
+      onRequestDelete: () => {},
+    });
+
+    const playerChar = {
+      id: TaskTwoReadingUiSuite.Id.Player,
+      name: TaskTwoReadingUiSuite.Name.Player,
+      slug: 'aerin',
+      isPlayer: true,
+      avatarToken: TaskTwoReadingUiSuite.Token.Sage,
+      avatarInitials: 'AE',
+      hasAvatar: true,
+      avatarUpdatedAt: TaskTwoReadingUiSuite.Text.UpdatedAt,
+      archived: false,
+    };
+    const lyraChar = {
+      id: TaskTwoReadingUiSuite.Id.Lyra,
+      name: TaskTwoReadingUiSuite.Name.Lyra,
+      slug: TaskTwoReadingUiSuite.Text.LyraSlug,
+      isPlayer: false,
+      avatarToken: TaskTwoReadingUiSuite.Token.Rose,
+      avatarInitials: 'LY',
+      hasAvatar: true,
+      avatarUpdatedAt: TaskTwoReadingUiSuite.Text.UpdatedAt,
+      archived: false,
+    };
+
+    const sceneOneBefore = {
+      sceneNumber: TaskTwoReadingUiSuite.Text.One,
+      day: TaskTwoReadingUiSuite.Text.One,
+      timeLabel: TaskTwoReadingUiSuite.Text.TimeEvening,
+      location: TaskTwoReadingUiSuite.Text.LocationLoft,
+      sceneType: 'private',
+      busyLevel: 'sparse',
+      setting: 'indoors',
+      presentIds: [playerChar.id],
+      remoteIds: [],
+    };
+    const sceneOneAfter = {
+      ...sceneOneBefore,
+      presentIds: [playerChar.id, lyraChar.id],
+    };
+    const sceneTwoAfter = {
+      sceneNumber: TaskTwoReadingUiSuite.Text.Two,
+      day: TaskTwoReadingUiSuite.Text.One,
+      timeLabel: TaskTwoReadingUiSuite.Text.TimeNight,
+      location: TaskTwoReadingUiSuite.Text.LocationPier,
+      sceneType: 'public',
+      busyLevel: 'busy',
+      setting: 'outdoors',
+      presentIds: [playerChar.id, lyraChar.id],
+      remoteIds: [],
+    };
+
+    chatView.setCampaignActive(true);
+    chatView.setCharacters([playerChar, lyraChar]);
+    chatView.setSceneContext({ sceneState: sceneTwoAfter, encounterNpcs: [] });
+    chatView.setTurnsPage({
+      total: TaskTwoReadingUiSuite.Text.Three,
+      nextCursor: null,
+      items: [
+        {
+          id: TaskTwoReadingUiSuite.Id.TurnOne,
+          seq: TaskTwoReadingUiSuite.Text.One,
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          sceneNumber: TaskTwoReadingUiSuite.Text.One,
+          sceneStateBefore: sceneOneBefore,
+          sceneStateAfter: sceneOneBefore,
+          rawText: TaskTwoReadingUiSuite.Text.PlayerAction,
+          beats: [
+            {
+              id: TaskTwoReadingUiSuite.Id.BeatOne,
+              speakerType: SpeakerType.Player,
+              characterId: playerChar.id,
+              speakerName: playerChar.name,
+              text: TaskTwoReadingUiSuite.Text.PlayerAction,
+            },
+          ],
+        },
+        {
+          id: TaskTwoReadingUiSuite.Id.TurnTwo,
+          seq: TaskTwoReadingUiSuite.Text.Two,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          sceneNumber: TaskTwoReadingUiSuite.Text.One,
+          sceneStateBefore: sceneOneBefore,
+          sceneStateAfter: sceneOneAfter,
+          rawText: TaskTwoReadingUiSuite.Text.NpcLine,
+          beats: [
+            {
+              id: TaskTwoReadingUiSuite.Id.BeatTwo,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: TaskTwoReadingUiSuite.Name.Narrator,
+              text: TaskTwoReadingUiSuite.Text.NarratorProse,
+            },
+            {
+              id: TaskTwoReadingUiSuite.Id.BeatThree,
+              speakerType: SpeakerType.Character,
+              characterId: lyraChar.id,
+              speakerName: lyraChar.name,
+              text: TaskTwoReadingUiSuite.Text.NpcLine,
+            },
+            {
+              id: TaskTwoReadingUiSuite.Id.BeatFour,
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: TaskTwoReadingUiSuite.Name.Guard,
+              text: TaskTwoReadingUiSuite.Text.WalkOnLine,
+            },
+          ],
+        },
+        {
+          id: TaskTwoReadingUiSuite.Id.TurnThree,
+          seq: TaskTwoReadingUiSuite.Text.Three,
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          sceneNumber: TaskTwoReadingUiSuite.Text.Two,
+          sceneStateBefore: sceneOneAfter,
+          sceneStateAfter: sceneTwoAfter,
+          rawText: TaskTwoReadingUiSuite.Text.PlayerAction,
+          beats: [
+            {
+              id: null,
+              speakerType: SpeakerType.Player,
+              characterId: null,
+              speakerName: TaskTwoReadingUiSuite.Name.YouFallback,
+              text: TaskTwoReadingUiSuite.Text.PlayerAction,
+            },
+          ],
+        },
+      ],
+    });
+
+    const dividers = chatContainer.querySelectorAll(TaskTwoReadingUiSuite.Selector.SceneDivider);
+    assert.equal(dividers.length, TaskTwoReadingUiSuite.Text.Two);
+    assert.equal(
+      dividers[TaskTwoReadingUiSuite.Text.Zero].getAttribute(TaskTwoReadingUiSuite.Attr.Role),
+      TaskTwoReadingUiSuite.Attr.SeparatorRole,
+    );
+    assert.ok(
+      dividers[TaskTwoReadingUiSuite.Text.Zero].textContent.includes(TaskTwoReadingUiSuite.Text.SceneOneDividerPrefix),
+    );
+    assert.ok(
+      dividers[TaskTwoReadingUiSuite.Text.One].textContent.includes(TaskTwoReadingUiSuite.Text.SceneTwoDividerPrefix),
+    );
+
+    const changePills = chatContainer.querySelectorAll(TaskTwoReadingUiSuite.Selector.SceneChangePill);
+    assert.equal(changePills.length, TaskTwoReadingUiSuite.Text.One);
+    assert.equal(
+      changePills[TaskTwoReadingUiSuite.Text.Zero].getAttribute(TaskTwoReadingUiSuite.Attr.Role),
+      TaskTwoReadingUiSuite.Attr.StatusRole,
+    );
+    assert.ok(changePills[TaskTwoReadingUiSuite.Text.Zero].textContent.includes(TaskTwoReadingUiSuite.Text.LyraArrived));
+
+    const playerCards = chatContainer.querySelectorAll(TaskTwoReadingUiSuite.Selector.BeatCardPlayer);
+    assert.equal(playerCards.length, TaskTwoReadingUiSuite.Text.Two);
+    assert.notEqual(
+      playerCards[TaskTwoReadingUiSuite.Text.Zero].querySelector(TaskTwoReadingUiSuite.Selector.BeatRowPlayer),
+      null,
+    );
+    assert.notEqual(
+      playerCards[TaskTwoReadingUiSuite.Text.Zero].querySelector(TaskTwoReadingUiSuite.Selector.TurnMetaBar),
+      null,
+    );
+    assert.equal(
+      playerCards[TaskTwoReadingUiSuite.Text.One].querySelector(TaskTwoReadingUiSuite.Selector.BeatSpeakerBtn),
+      null,
+    );
+    assert.equal(
+      playerCards[TaskTwoReadingUiSuite.Text.One].querySelector(TaskTwoReadingUiSuite.Selector.BeatSpeaker).textContent,
+      TaskTwoReadingUiSuite.Name.YouFallback,
+    );
+
+    const narratorCard = chatContainer.querySelector(TaskTwoReadingUiSuite.Selector.BeatCardNarrator);
+    assert.notEqual(narratorCard, null);
+    assert.notEqual(narratorCard.querySelector(TaskTwoReadingUiSuite.Selector.BeatRowNarrator), null);
+    assert.equal(narratorCard.querySelector(TaskTwoReadingUiSuite.Selector.AvatarBadge), null);
+    assert.equal(narratorCard.querySelector(TaskTwoReadingUiSuite.Selector.Img), null);
+    const narratorSpeaker = narratorCard.querySelector(TaskTwoReadingUiSuite.Selector.BeatSpeaker);
+    assert.equal(narratorSpeaker.textContent, TaskTwoReadingUiSuite.Name.Narrator);
+    assert.equal(narratorSpeaker.classList.contains(TaskTwoReadingUiSuite.Class.SrOnly), true);
+
+    const npcCard = chatContainer.querySelector(TaskTwoReadingUiSuite.Selector.BeatCardNpc);
+    assert.notEqual(npcCard, null);
+    assert.equal(npcCard.classList.contains(TaskTwoReadingUiSuite.Class.AccentRose), true);
+    const npcImg = npcCard.querySelector(TaskTwoReadingUiSuite.Selector.Img);
+    assert.notEqual(npcImg, null);
+    assert.equal(npcImg.getAttribute(TaskTwoReadingUiSuite.Attr.AriaHidden), TaskTwoReadingUiSuite.Attr.TrueValue);
+    assert.ok(npcImg.src.includes(lyraChar.id));
+
+    await npcCard.querySelector(TaskTwoReadingUiSuite.Selector.BeatAvatarBtn).dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    await npcCard.querySelector(TaskTwoReadingUiSuite.Selector.BeatSpeakerBtn).dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    await playerCards[TaskTwoReadingUiSuite.Text.Zero]
+      .querySelector(TaskTwoReadingUiSuite.Selector.BeatSpeakerBtn)
+      .dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    assert.deepEqual(openedProfiles, [lyraChar.id, lyraChar.id, playerChar.id]);
+
+    await npcImg.dispatchEvent(TaskTwoReadingUiSuite.Event.Error);
+    assert.equal(npcCard.querySelector(TaskTwoReadingUiSuite.Selector.Img), null);
+    assert.equal(npcCard.querySelector(TaskTwoReadingUiSuite.Selector.AvatarBadge).textContent, 'LY');
+
+    const walkOnCard = chatContainer.querySelector(TaskTwoReadingUiSuite.Selector.BeatCardWalkOn);
+    assert.notEqual(walkOnCard, null);
+    assert.equal(
+      walkOnCard.querySelector(TaskTwoReadingUiSuite.Selector.WalkOnPill).textContent,
+      TaskTwoReadingUiSuite.Text.WalkOnPill,
+    );
+
+    chatView.setCampaignType(TaskTwoReadingUiSuite.CampaignType.Solo);
+    chatView.setTurnsPage({
+      total: TaskTwoReadingUiSuite.Text.Two,
+      nextCursor: null,
+      items: [
+        {
+          id: TaskTwoReadingUiSuite.Id.TurnOne,
+          seq: TaskTwoReadingUiSuite.Text.One,
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          sceneNumber: TaskTwoReadingUiSuite.Text.One,
+          rawText: TaskTwoReadingUiSuite.Text.PlayerAction,
+          beats: [
+            {
+              id: TaskTwoReadingUiSuite.Id.BeatOne,
+              speakerType: SpeakerType.Player,
+              characterId: null,
+              speakerName: TaskTwoReadingUiSuite.Name.YouFallback,
+              text: TaskTwoReadingUiSuite.Text.PlayerAction,
+            },
+          ],
+        },
+        {
+          id: TaskTwoReadingUiSuite.Id.TurnTwo,
+          seq: TaskTwoReadingUiSuite.Text.Two,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Narrator,
+          sceneNumber: TaskTwoReadingUiSuite.Text.One,
+          rawText: TaskTwoReadingUiSuite.Text.NarratorProse,
+          beats: [
+            {
+              id: TaskTwoReadingUiSuite.Id.BeatTwo,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: TaskTwoReadingUiSuite.Name.Narrator,
+              text: TaskTwoReadingUiSuite.Text.NarratorProse,
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(chatContainer.querySelectorAll(TaskTwoReadingUiSuite.Selector.BeatCardPlayer).length, TaskTwoReadingUiSuite.Text.One);
+    assert.equal(chatContainer.querySelectorAll(TaskTwoReadingUiSuite.Selector.BeatCardNarrator).length, TaskTwoReadingUiSuite.Text.One);
+
+    chatView.setCampaignType(TaskTwoReadingUiSuite.CampaignType.Ensemble);
+    chatView.startStreaming({
+      userSpeakerType: SpeakerType.Player,
+      userSpeakerName: TaskTwoReadingUiSuite.Name.Player,
+      userText: TaskTwoReadingUiSuite.Text.PlayerAction,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: TaskTwoReadingUiSuite.Text.Zero,
+      speakerType: SpeakerType.Character,
+      slug: TaskTwoReadingUiSuite.Text.LyraSlug,
+      speakerName: TaskTwoReadingUiSuite.Name.Lyra,
+      delta: TaskTwoReadingUiSuite.Text.NpcLine,
+    });
+    const npcStreamingCard = chatContainer
+      .querySelectorAll(TaskTwoReadingUiSuite.Selector.TurnStreaming)
+      .find((card) => card.classList.contains(TaskTwoReadingUiSuite.Class.TurnRoleAssistant));
+    assert.notEqual(npcStreamingCard, undefined);
+    assert.equal(npcStreamingCard.classList.contains(TaskTwoReadingUiSuite.Class.BeatCardNpc), true);
+    assert.equal(npcStreamingCard.classList.contains(TaskTwoReadingUiSuite.Class.AccentRose), true);
+    assert.equal(npcStreamingCard.classList.contains(TaskTwoReadingUiSuite.Class.BeatCardNarrator), false);
+    chatView.clearStreaming();
+
+    chatView.startStreaming({
+      userSpeakerType: SpeakerType.Player,
+      userSpeakerName: TaskTwoReadingUiSuite.Name.Player,
+      userText: TaskTwoReadingUiSuite.Text.PlayerAction,
+    });
+    chatView.appendStreamDelta({
+      beatIndex: TaskTwoReadingUiSuite.Text.Zero,
+      speakerType: SpeakerType.Character,
+      slug: TaskTwoReadingUiSuite.Text.GuardSlug,
+      speakerName: TaskTwoReadingUiSuite.Name.Guard,
+      delta: TaskTwoReadingUiSuite.Text.WalkOnLine,
+    });
+    const walkOnStreamingCard = chatContainer
+      .querySelectorAll(TaskTwoReadingUiSuite.Selector.TurnStreaming)
+      .find((card) => card.classList.contains(TaskTwoReadingUiSuite.Class.TurnRoleAssistant));
+    assert.notEqual(walkOnStreamingCard, undefined);
+    assert.equal(walkOnStreamingCard.classList.contains(TaskTwoReadingUiSuite.Class.BeatCardWalkOn), true);
+    assert.equal(walkOnStreamingCard.classList.contains(TaskTwoReadingUiSuite.Class.BeatCardNarrator), false);
+    chatView.clearStreaming();
+  });
+
+  it('renders SceneRibbon live presence, hides Remote when empty, falls back on img error, and triggers Edit/Sheet/WalkOn callbacks', async () => {
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const ribbonEl = shell.querySelector(TaskTwoReadingUiSuite.Selector.SceneRibbon);
+    let editCount = TaskTwoReadingUiSuite.Text.Zero;
+    let walkOnCount = TaskTwoReadingUiSuite.Text.Zero;
+    const sheetClicks = [];
+
+    const ribbon = new SceneRibbon({
+      container: ribbonEl,
+      documentRef,
+      avatarUrlBuilder: (characterId, updatedAt) => `${TaskTwoReadingUiSuite.Text.AvatarPrefix}${characterId}${TaskTwoReadingUiSuite.Text.AvatarSuffix}?v=${updatedAt}`,
+      onEditScene: () => {
+        editCount += TaskTwoReadingUiSuite.Text.One;
+      },
+      onOpenCharacterSheet: (characterId) => {
+        sheetClicks.push(characterId);
+      },
+      onOpenWalkOns: () => {
+        walkOnCount += TaskTwoReadingUiSuite.Text.One;
+      },
+    });
+
+    ribbon.setState({ campaign: null, characters: [], encounterNpcs: [] });
+    assert.equal(ribbonEl.classList.contains(TaskTwoReadingUiSuite.Class.IsHidden), true);
+
+    const lyra = {
+      id: TaskTwoReadingUiSuite.Id.Lyra,
+      name: TaskTwoReadingUiSuite.Name.Lyra,
+      avatarToken: TaskTwoReadingUiSuite.Token.Rose,
+      avatarInitials: 'LY',
+      hasAvatar: true,
+      avatarUpdatedAt: TaskTwoReadingUiSuite.Text.UpdatedAt,
+      archived: false,
+    };
+    const kael = {
+      id: TaskTwoReadingUiSuite.Id.Kael,
+      name: TaskTwoReadingUiSuite.Name.Kael,
+      avatarToken: TaskTwoReadingUiSuite.Token.Sage,
+      avatarInitials: 'KA',
+      hasAvatar: false,
+      avatarUpdatedAt: null,
+      archived: false,
+    };
+
+    const baseCampaign = {
+      id: TaskTwoReadingUiSuite.Id.CampOne,
+      sceneState: {
+        sceneNumber: TaskTwoReadingUiSuite.Text.One,
+        day: TaskTwoReadingUiSuite.Text.Two,
+        timeLabel: TaskTwoReadingUiSuite.Text.TimeEvening,
+        dayOfWeek: TaskTwoReadingUiSuite.Text.Weekday,
+        location: TaskTwoReadingUiSuite.Text.LocationLoft,
+        sceneType: 'private',
+        busyLevel: 'sparse',
+        setting: 'indoors',
+        presentIds: [lyra.id],
+        remoteIds: [],
+      },
+    };
+
+    ribbon.setState({
+      campaign: baseCampaign,
+      characters: [lyra, kael],
+      encounterNpcs: [
+        { id: TaskTwoReadingUiSuite.Id.WalkOnGuard, name: TaskTwoReadingUiSuite.Name.Guard, presence: 'active' },
+      ],
+    });
+
+    assert.equal(ribbonEl.classList.contains(TaskTwoReadingUiSuite.Class.IsHidden), false);
+    assert.ok(ribbonEl.textContent.includes(TaskTwoReadingUiSuite.Text.LocationLoft));
+    assert.ok(ribbonEl.textContent.includes(TaskTwoReadingUiSuite.Text.Weekday));
+    assert.ok(ribbonEl.textContent.includes(TaskTwoReadingUiSuite.Text.Private));
+    assert.ok(ribbonEl.textContent.includes(TaskTwoReadingUiSuite.Text.Sparse));
+    assert.ok(ribbonEl.textContent.includes(TaskTwoReadingUiSuite.Text.Indoors));
+    assert.equal(ribbonEl.textContent.includes(TaskTwoReadingUiSuite.Text.Remote), false);
+
+    const ribbonImg = ribbonEl.querySelector(TaskTwoReadingUiSuite.Selector.Img);
+    assert.notEqual(ribbonImg, null);
+    await ribbonImg.dispatchEvent(TaskTwoReadingUiSuite.Event.Error);
+    assert.equal(ribbonEl.querySelector(TaskTwoReadingUiSuite.Selector.Img), null);
+    assert.ok(ribbonEl.textContent.includes('LY'));
+
+    ribbon.setState({
+      campaign: {
+        ...baseCampaign,
+        sceneState: {
+          ...baseCampaign.sceneState,
+          remoteIds: [kael.id],
+        },
+      },
+      characters: [lyra, kael],
+      encounterNpcs: [
+        { id: TaskTwoReadingUiSuite.Id.WalkOnGuard, name: TaskTwoReadingUiSuite.Name.Guard, presence: 'active' },
+        { id: TaskTwoReadingUiSuite.Id.WalkOnSpy, name: TaskTwoReadingUiSuite.Name.Spy, presence: 'remote' },
+      ],
+    });
+    assert.equal(ribbonEl.textContent.includes(TaskTwoReadingUiSuite.Text.Remote), true);
+
+    await ribbonEl.querySelector(TaskTwoReadingUiSuite.Selector.SceneRibbonEdit).dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    assert.equal(editCount, TaskTwoReadingUiSuite.Text.One);
+
+    const chips = ribbonEl.querySelectorAll(TaskTwoReadingUiSuite.Selector.MemberChip);
+    for (const chip of chips) {
+      await chip.dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    }
+    assert.deepEqual(sheetClicks, [lyra.id, kael.id]);
+    assert.equal(walkOnCount, TaskTwoReadingUiSuite.Text.Two);
+  });
+
+  it('wires SceneRibbon and ChatView character clicks through WorldsApp to CharacterModal', async () => {
+    const lyraChar = {
+      ...buildCharacter({
+        id: 'char-2',
+        name: TaskTwoReadingUiSuite.Name.Lyra,
+        slug: TaskTwoReadingUiSuite.Text.LyraSlug,
+      }),
+      campaignId: TaskTwoReadingUiSuite.Id.CampOne,
+      tier: CharacterTier.Main,
+      avatarToken: TaskTwoReadingUiSuite.Token.Rose,
+      avatarInitials: 'LY',
+      hasAvatar: false,
+      avatarUpdatedAt: null,
+      avatarPrompt: '',
+    };
+    const harness = createBrowserHarness({
+      castItems: [lyraChar],
+      characterGetHandler: () => ({ status: 200, body: lyraChar }),
+      routeOverride: (request) => {
+        if (request.method === 'GET' && request.path === '/api/campaigns') {
+          return {
+            status: 200,
+            body: buildPage([
+              {
+                ...BrowserCampaign,
+                sceneState: {
+                  ...BrowserCampaign.sceneState,
+                  presentIds: [lyraChar.id],
+                },
+              },
+            ]),
+          };
+        }
+        return null;
+      },
+      turnsByCampaign: {
+        [TaskTwoReadingUiSuite.Id.CampOne]: [
+          {
+            id: TaskTwoReadingUiSuite.Id.TurnOne,
+            seq: TaskTwoReadingUiSuite.Text.One,
+            role: TurnRole.Assistant,
+            mode: TurnMode.Normal,
+            sceneNumber: TaskTwoReadingUiSuite.Text.One,
+            rawText: TaskTwoReadingUiSuite.Text.NpcLine,
+            beats: [
+              {
+                id: TaskTwoReadingUiSuite.Id.BeatOne,
+                speakerType: SpeakerType.Character,
+                characterId: lyraChar.id,
+                speakerName: lyraChar.name,
+                text: TaskTwoReadingUiSuite.Text.NpcLine,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const { shell } = harness;
+    await harness.app.init();
+
+    const ribbon = shell.querySelector(TaskTwoReadingUiSuite.Selector.SceneRibbon);
+    assert.equal(ribbon.classList.contains(TaskTwoReadingUiSuite.Class.IsHidden), false);
+
+    await ribbon.querySelector(TaskTwoReadingUiSuite.Selector.MemberChip).dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    const modalRoot = shell.querySelector(TaskTwoReadingUiSuite.Selector.ModalRoot);
+    await waitUntil(() => modalRoot.querySelector('#char-name-input')?.value === lyraChar.name);
+    assert.ok(modalRoot.textContent.includes('Edit Character'));
+
+    await findButton(modalRoot, 'Cancel').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    assert.equal(modalRoot.children.length, TaskTwoReadingUiSuite.Text.Zero);
+
+    await shell
+      .querySelector(TaskTwoReadingUiSuite.Selector.ChatView)
+      .querySelector(TaskTwoReadingUiSuite.Selector.BeatSpeakerBtn)
+      .dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector('#char-name-input')?.value === lyraChar.name);
+    assert.ok(modalRoot.textContent.includes('Edit Character'));
+
+    await findButton(modalRoot, 'Cancel').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    await ribbon.querySelector(TaskTwoReadingUiSuite.Selector.SceneRibbonEdit).dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    assert.equal(
+      shell.querySelector(TaskTwoReadingUiSuite.Selector.InspectorDrawer).classList.contains('is-open'),
+      true,
+    );
+    assert.deepEqual(harness.unexpected, []);
   });
 });

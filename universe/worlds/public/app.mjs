@@ -7,6 +7,7 @@ import { ComposerBar } from './components/ComposerBar.mjs';
 import { ConfirmModal } from './components/ConfirmModal.mjs';
 import { ErrorText } from './components/ErrorText.mjs';
 import { InspectorDrawer } from './components/InspectorDrawer.mjs';
+import { SceneRibbon } from './components/SceneRibbon.mjs';
 
 export class WorldsApp {
   static BrainRefreshDebounceMs = 500;
@@ -129,6 +130,7 @@ export class WorldsApp {
   static #BrainTabId = 'brain';
   static #GlossaryTabId = 'glossary';
   static #EncountersTabId = 'encounters';
+  static #SceneTabId = 'scene';
   static #CampaignType = Object.freeze({
     Solo: 'solo',
     Ensemble: 'ensemble',
@@ -220,7 +222,6 @@ export class WorldsApp {
   #newCampaignBtn;
   #campaignBuilderBtn;
   #editCampaignBtn;
-  #scenePill;
   #spendBadge;
   #syncBadge;
   #syncSaveBtn;
@@ -233,6 +234,7 @@ export class WorldsApp {
   #approvalBannerReviewBtn;
 
   #chatView;
+  #sceneRibbon;
   #composerBar;
   #inspectorDrawer;
   #campaignModal;
@@ -325,7 +327,6 @@ export class WorldsApp {
     this.#newCampaignBtn = this.#rootElement.querySelector('#new-campaign-btn');
     this.#campaignBuilderBtn = this.#rootElement.querySelector('#campaign-builder-btn');
     this.#editCampaignBtn = this.#rootElement.querySelector('#edit-campaign-btn');
-    this.#scenePill = this.#rootElement.querySelector('#scene-pill');
     this.#spendBadge = this.#rootElement.querySelector('#spend-badge');
     this.#syncBadge = this.#rootElement.querySelector('#sync-badge');
     this.#syncSaveBtn = this.#rootElement.querySelector('#sync-save-btn');
@@ -337,11 +338,43 @@ export class WorldsApp {
     this.#approvalBannerText = this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.TextSelector);
     this.#approvalBannerReviewBtn = this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.ReviewSelector);
 
+    const sceneRibbonContainer = this.#rootElement.querySelector('#scene-ribbon');
     const chatContainer = this.#rootElement.querySelector('#chat-view');
     const composerContainer = this.#rootElement.querySelector('#composer-bar');
     const drawerElement = this.#rootElement.querySelector('#inspector-drawer');
     const backdropElement = this.#rootElement.querySelector('#drawer-backdrop');
     const modalRoot = this.#rootElement.querySelector('#modal-root');
+
+    /**
+     * @param {string} characterId
+     * @param {string | null} updatedAt
+     * @returns {string}
+     */
+    const avatarUrlBuilder = (characterId, updatedAt) => {
+      if (this.#activeCampaignId === null || typeof characterId !== WorldsApp.#ValueType.String) {
+        return WorldsApp.#EmptyText;
+      }
+      return this.#api.characterAvatarUrl(this.#activeCampaignId, characterId, updatedAt);
+    };
+
+    this.#sceneRibbon = sceneRibbonContainer !== null
+      ? new SceneRibbon({
+          container: sceneRibbonContainer,
+          documentRef: this.#documentRef,
+          avatarUrlBuilder,
+          onEditScene: () => {
+            this.#inspectorDrawer.setTab(WorldsApp.#SceneTabId);
+            this.#inspectorDrawer.setOpen(true);
+          },
+          onOpenCharacterSheet: (characterId) => {
+            void this.#openCharacterProfile(characterId);
+          },
+          onOpenWalkOns: () => {
+            this.#inspectorDrawer.setTab(WorldsApp.#EncountersTabId);
+            this.#inspectorDrawer.setOpen(true);
+          },
+        })
+      : null;
 
     this.#confirmModal = new ConfirmModal({
       modalRoot,
@@ -498,6 +531,10 @@ export class WorldsApp {
     this.#chatView = new ChatView({
       container: chatContainer,
       documentRef: this.#documentRef,
+      avatarUrlBuilder,
+      onOpenCharacterSheet: (characterId) => {
+        void this.#openCharacterProfile(characterId);
+      },
       onLoadEarlier: async () => {
         const campaignId = this.#activeCampaignId;
         if (campaignId === null) {
@@ -1423,6 +1460,7 @@ export class WorldsApp {
               const newItems = page.items.filter((npc) => !existingIds.has(npc.id));
               if (newItems.length > WorldsApp.#Zero) {
                 this.#activeEncounterNpcs = [...this.#activeEncounterNpcs, ...newItems];
+                this.#renderSceneRibbon();
                 this.#syncComposerSuggestions();
               }
             }
@@ -1568,11 +1606,6 @@ export class WorldsApp {
           loadDefaultProtocol: () => this.#api.getProtocolDefaults(),
         });
       }
-    });
-
-    this.#scenePill.addEventListener('click', () => {
-      this.#inspectorDrawer.setTab('scene');
-      this.#inspectorDrawer.setOpen(true);
     });
 
     this.#approvalBannerReviewBtn.addEventListener('click', () => {
@@ -1831,6 +1864,7 @@ export class WorldsApp {
           includeArchived: this.#castIncludeArchived,
           query: this.#castQuery,
         });
+        this.#renderSceneRibbon();
         this.#syncComposerSuggestions();
       }
       this.#chatView.setTurnsPage(turnsPage);
@@ -2105,18 +2139,7 @@ export class WorldsApp {
     this.#campaignBuilderBtn.disabled = isTurnRunning;
     this.#editCampaignBtn.disabled = isTurnRunning || activeCampaign === null;
 
-    if (activeCampaign !== null && activeCampaign.sceneState) {
-      const scene = activeCampaign.sceneState;
-      const locationText = typeof scene.location === 'string' && scene.location.trim().length > 0
-        ? scene.location.trim()
-        : 'Unspecified location';
-      const visibilityLabel = scene.sceneType === 'private' ? 'Private' : 'Public';
-      this.#scenePill.className = 'scene-pill';
-      this.#scenePill.textContent = `${locationText} · Day ${scene.day} · ${visibilityLabel}`;
-    } else {
-      this.#scenePill.className = 'scene-pill is-hidden';
-      this.#scenePill.textContent = '';
-    }
+    this.#renderSceneRibbon();
 
     const totalUsd = Number(this.#health?.dailySpend?.totalUsd ?? 0);
     const unpricedCount = Number(this.#health?.dailySpend?.unpricedCount ?? 0);
@@ -2368,6 +2391,7 @@ export class WorldsApp {
     this.#chatView.setCharacters(allActiveCast);
     this.#inspectorDrawer.setSceneCast(allActiveCast.filter((character) => !character.archived));
     this.#inspectorDrawer.setCastPage(page, { includeArchived, query });
+    this.#renderSceneRibbon();
     this.#syncComposerSuggestions();
   }
 
@@ -2595,11 +2619,56 @@ export class WorldsApp {
     if (Array.isArray(encounterNpcs)) {
       this.#activeEncounterNpcs = encounterNpcs;
       this.#inspectorDrawer.applyLiveEncounterNpcs(encounterNpcs);
+      this.#renderSceneRibbon();
       this.#syncComposerSuggestions();
     }
     if (Array.isArray(hooks)) {
       this.#activeHooks = hooks;
       this.#inspectorDrawer.applyLiveHooks(hooks);
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #renderSceneRibbon() {
+    const activeCampaign = this.#getActiveCampaign();
+    if (this.#sceneRibbon !== null) {
+      this.#sceneRibbon.setState({
+        campaign: activeCampaign,
+        characters: this.#activeCharacters,
+        encounterNpcs: this.#activeEncounterNpcs,
+      });
+    }
+    this.#chatView.setSceneContext({
+      sceneState: activeCampaign?.sceneState ?? null,
+      encounterNpcs: this.#activeEncounterNpcs,
+    });
+  }
+
+  /**
+   * @param {string} characterId
+   * @returns {Promise<void>}
+   */
+  async #openCharacterProfile(characterId) {
+    const campaignId = this.#activeCampaignId;
+    if (
+      campaignId === null ||
+      typeof characterId !== WorldsApp.#ValueType.String ||
+      characterId.length === WorldsApp.#Zero
+    ) {
+      return;
+    }
+    try {
+      const fullCharacter = await this.#api.getCharacter(campaignId, characterId);
+      if (this.#activeCampaignId !== campaignId) {
+        return;
+      }
+      this.#openCharacterModal(fullCharacter, campaignId);
+    } catch (loadError) {
+      if (this.#activeCampaignId === campaignId) {
+        this.#setGlobalBanner(ErrorText.of(loadError), WorldsApp.#BannerLevel.Danger);
+      }
     }
   }
 
@@ -2887,6 +2956,7 @@ export class WorldsApp {
       }
       this.#activeEncounterNpcs = allLiveNpcs;
       this.#inspectorDrawer.setLiveActiveEncounterNpcs(allLiveNpcs);
+      this.#renderSceneRibbon();
       this.#syncComposerSuggestions();
     } catch (loadError) {
       if (!isStaleEncounterLoad()) {

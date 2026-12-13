@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-13 (Unified In-Memory SceneRoster, Explicit-Delta Director Presence & Scene Participant UI brainstormed & builder-reviewed spec drafted [pending approval]; UI & Workspace Overhaul Phase 1: Playtest Reading UI, Image Avatars & Live HUD complete [Tasks 1–4]; Pedant Scoping, Output Cap & Non-Reasoning Scratchpad brainstormed, builder-reviewed spec & plan drafted; OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default `none` complete [`ee693a1`]; Multi-Model Refusal & Explicit-Content Routing complete [`440b279`])
+Last updated: 2026-12-13 (Unified In-Memory SceneRoster, Explicit-Delta Director Presence & Scene Participant UI: Task 1 complete [Tasks 2–3 remaining]; UI & Workspace Overhaul Phase 1: Playtest Reading UI, Image Avatars & Live HUD complete [Tasks 1–4]; Pedant Scoping, Output Cap & Non-Reasoning Scratchpad brainstormed, builder-reviewed spec & plan drafted; OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default `none` complete [`ee693a1`]; Multi-Model Refusal & Explicit-Content Routing complete [`440b279`])
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -50,8 +50,8 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ### Unified In-Memory SceneRoster, Explicit-Delta Director Presence & Scene Participant UI
 
-- **Spec:** `docs/superpowers/specs/2026-12-13-unified-scene-roster-design.md` (builder-reviewed draft, pending operator approval)
-- **Status:** Brainstormed and builder-reviewed on 2026-12-13 (all 4 forks locked by operator: 1A unified in-memory `SceneRoster` over `characters` + `encounter_npcs` with zero `sceneChanged` auto-wipe and `<npc_stay>` deleted; 2B uniform explicit-delta Director protocol dropping `<present>`/`<remote>`/`<npc_stay>` and forwarding walk-on `<direction>` beats to Ensemble Narrator; 3A deterministic resolution + reuse `SceneGate` 1-shot `DirectorGateReplan` on roster mismatches; 4A unified Cast + Walk-on participants & inline `+ Add NPC` in Edit scene + full Walk-on presence controls and paginated departed Walk-ons in Here Now).
+- **Spec / Plan:** `docs/superpowers/specs/2026-12-13-unified-scene-roster-design.md` (approved 2026-12-13), `docs/superpowers/plans/2026-12-13-unified-scene-roster.md` (approved 2026-12-13; Task 1 complete, Tasks 2–3 remaining)
+- **Status:** In progress — Task 1 (`SceneRoster` domain engine, `EncounterNpcRoster` shared helpers & `npcReturns` name fallback, `tests/scene-roster.test.mjs`) complete and adversarially reviewed on 2026-12-13; Tasks 2–3 queued next. (All 4 forks locked by operator: 1A unified in-memory `SceneRoster` over `characters` + `encounter_npcs` with zero `sceneChanged` auto-wipe and `<npc_stay>` deleted; 2B uniform explicit-delta Director protocol dropping `<present>`/`<remote>`/`<npc_stay>` and forwarding walk-on `<direction>` beats to Ensemble Narrator; 3A deterministic resolution + reuse `SceneGate` 1-shot `DirectorGateReplan` on roster mismatches; 4A unified Cast + Walk-on participants & inline `+ Add NPC` in Edit scene + full Walk-on presence controls and paginated departed Walk-ons in Here Now).
 
 ---
 

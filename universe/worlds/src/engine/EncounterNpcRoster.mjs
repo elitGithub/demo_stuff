@@ -49,6 +49,16 @@ export class EncounterNpcRoster {
     PersonalityFields: Object.freeze(['manner', 'wants', 'limit']),
     ParenOpen: ' (',
     ParenClose: ')',
+    ResolutionStatus: Object.freeze({
+      Matched: 'matched',
+      Ambiguous: 'ambiguous',
+      Unknown: 'unknown',
+    }),
+    PresenceFilter: Object.freeze({
+      NonDeparted: 'non_departed',
+      NonActive: 'non_active',
+      Departed: 'departed',
+    }),
   });
 
   /**
@@ -68,7 +78,7 @@ export class EncounterNpcRoster {
    * @returns {string}
    * @throws {TypeError}
    */
-  static #slugify(rawValue) {
+  static slugify(rawValue) {
     if (rawValue === null || rawValue === undefined) {
       return EncounterNpcRoster.Settings.EmptyText;
     }
@@ -90,7 +100,7 @@ export class EncounterNpcRoster {
    * @returns {string}
    * @throws {TypeError}
    */
-  static #sanitizeText(rawValue, maxLength) {
+  static sanitizeText(rawValue, maxLength) {
     const settings = EncounterNpcRoster.Settings;
     if (rawValue === null || rawValue === undefined) {
       return settings.EmptyText;
@@ -115,7 +125,7 @@ export class EncounterNpcRoster {
    * @param {{allowPrefix?: boolean}} [options]
    * @returns {boolean}
    */
-  static #namesMatch(existingName, candidateName, { allowPrefix = false } = {}) {
+  static namesMatch(existingName, candidateName, { allowPrefix = false } = {}) {
     if (typeof existingName !== 'string' || typeof candidateName !== 'string') {
       return false;
     }
@@ -135,58 +145,221 @@ export class EncounterNpcRoster {
   }
 
   /**
-   * @param {object} targetNpc
-   * @param {{name?: string, role?: string, demeanor?: string, status?: string}} fields
-   * @param {string} nowIso
-   * @param {{forceTimestamp?: boolean}} [options]
-   * @returns {void}
+   * @param {object} npc
+   * @returns {string}
    */
-  static #updateMutableFields(targetNpc, fields, nowIso, { forceTimestamp = false } = {}) {
-    const emptyText = EncounterNpcRoster.Settings.EmptyText;
-    const {
-      name = emptyText,
-      role = emptyText,
-      demeanor = emptyText,
-      status = emptyText,
-    } = fields;
-    let changed = false;
-    const existingNameEmpty = typeof targetNpc.name !== 'string' || targetNpc.name.length === 0;
-    if (existingNameEmpty && name.length > 0) {
-      targetNpc.name = name;
-      changed = true;
+  static presenceOf(npc) {
+    if (EncounterNpcPresence.isValid(npc.presence)) {
+      return npc.presence;
     }
-    if (role.length > 0 && targetNpc.role !== role) {
-      targetNpc.role = role;
-      changed = true;
+    return npc.active === true ? EncounterNpcPresence.Active : EncounterNpcPresence.Departed;
+  }
+
+  /**
+   * @param {object} npc
+   * @param {{includePrivatePersonality?: boolean}} [options]
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static formatNpcDetailLine(npc, { includePrivatePersonality = true } = {}) {
+    if (!EncounterNpcRoster.#isPlainObject(npc)) {
+      throw new TypeError('Each NPC entry must be a plain object.');
     }
-    if (demeanor.length > 0 && targetNpc.demeanor !== demeanor) {
-      targetNpc.demeanor = demeanor;
-      changed = true;
+    if (typeof includePrivatePersonality !== 'boolean') {
+      throw new TypeError('includePrivatePersonality must be a boolean.');
     }
-    if (status.length > 0 && targetNpc.status !== status) {
-      targetNpc.status = status;
-      changed = true;
+    const settings = EncounterNpcRoster.Settings;
+    const displayName = typeof npc.name === 'string' && npc.name.trim().length > 0
+      ? npc.name.trim()
+      : settings.UnnamedLabel;
+    const segments = [displayName];
+    const lockedTraits = [npc.species, npc.gender, npc.age]
+      .filter((trait) => typeof trait === 'string' && trait.trim().length > 0)
+      .map((trait) => trait.trim());
+    if (lockedTraits.length > 0) {
+      segments.push(`${settings.LockedPrefix}${lockedTraits.join(settings.CommaSeparator)}`);
     }
-    if (forceTimestamp || changed) {
-      targetNpc.updatedAt = nowIso;
+    if (typeof npc.appearance === 'string' && npc.appearance.trim().length > 0) {
+      segments.push(`${settings.AppearancePrefix}${npc.appearance.trim()}`);
     }
+    if (typeof npc.role === 'string' && npc.role.trim().length > 0) {
+      segments.push(`${settings.RolePrefix}${npc.role.trim()}`);
+    }
+    if (typeof npc.demeanor === 'string' && npc.demeanor.trim().length > 0) {
+      segments.push(`${settings.DemeanorPrefix}${npc.demeanor.trim()}`);
+    }
+    if (typeof npc.status === 'string' && npc.status.trim().length > 0) {
+      segments.push(`${settings.StatusPrefix}${npc.status.trim()}`);
+    }
+    if (typeof npc.manner === 'string' && npc.manner.trim().length > 0) {
+      segments.push(`${settings.MannerPrefix}${npc.manner.trim()}`);
+    }
+    if (includePrivatePersonality) {
+      if (typeof npc.wants === 'string' && npc.wants.trim().length > 0) {
+        segments.push(`${settings.WantsPrefix}${npc.wants.trim()}`);
+      }
+      if (typeof npc.limit === 'string' && npc.limit.trim().length > 0) {
+        segments.push(`${settings.LimitPrefix}${npc.limit.trim()}`);
+      }
+    }
+    return segments.join(settings.PipeSeparator);
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} workingNpcs
+   * @param {unknown} rawHandle
+   * @param {unknown} [rawName]
+   * @param {{presenceFilter?: string | null, preferNonDeparted?: boolean}} [options]
+   * @returns {Readonly<{status: 'matched', npc: object} | {status: 'ambiguous', candidates: ReadonlyArray<object>} | {status: 'unknown'}>}
+   * @throws {TypeError | RangeError}
+   */
+  static findByHandleOrName(
+    workingNpcs,
+    rawHandle,
+    rawName = EncounterNpcRoster.Settings.EmptyText,
+    { presenceFilter = null, preferNonDeparted = false } = {},
+  ) {
+    if (!Array.isArray(workingNpcs)) {
+      throw new TypeError('workingNpcs must be an array.');
+    }
+    if (typeof preferNonDeparted !== 'boolean') {
+      throw new TypeError('preferNonDeparted must be a boolean.');
+    }
+    const settings = EncounterNpcRoster.Settings;
+    const validFilters = Object.values(settings.PresenceFilter);
+    if (presenceFilter !== null && (typeof presenceFilter !== 'string' || !validFilters.includes(presenceFilter))) {
+      throw new RangeError(`Invalid presenceFilter: ${String(presenceFilter)}`);
+    }
+
+    /**
+     * @param {object} npc
+     * @returns {boolean}
+     */
+    const matchesFilter = (npc) => {
+      if (presenceFilter === null) {
+        return true;
+      }
+      const npcPresence = EncounterNpcRoster.presenceOf(npc);
+      if (presenceFilter === settings.PresenceFilter.NonDeparted) {
+        return npcPresence !== EncounterNpcPresence.Departed;
+      }
+      if (presenceFilter === settings.PresenceFilter.NonActive) {
+        return npcPresence !== EncounterNpcPresence.Active;
+      }
+      return npcPresence === EncounterNpcPresence.Departed;
+    };
+
+    const lookupHandle = EncounterNpcRoster.slugify(rawHandle);
+    if (lookupHandle.length > 0) {
+      const handleMatch = workingNpcs.find((npc) => npc.handle === lookupHandle);
+      if (handleMatch !== undefined) {
+        if (matchesFilter(handleMatch)) {
+          return Object.freeze({ status: settings.ResolutionStatus.Matched, npc: handleMatch });
+        }
+        return Object.freeze({ status: settings.ResolutionStatus.Unknown });
+      }
+    }
+
+    const cleanName = EncounterNpcRoster.sanitizeText(rawName, settings.MaxNameLength);
+    const cleanHandle = EncounterNpcRoster.sanitizeText(rawHandle, settings.MaxNameLength);
+    const candidateTexts = [];
+    if (cleanName.length > 0) {
+      candidateTexts.push(cleanName);
+    }
+    if (cleanHandle.length > 0 && cleanHandle.toLowerCase() !== cleanName.toLowerCase()) {
+      candidateTexts.push(cleanHandle);
+    }
+
+    for (const candidateText of candidateTexts) {
+      const filteredMatches = workingNpcs.filter((npc) => {
+        return matchesFilter(npc) && EncounterNpcRoster.namesMatch(npc.name, candidateText);
+      });
+      if (preferNonDeparted && filteredMatches.length > settings.One) {
+        const nonDepartedMatches = filteredMatches.filter((npc) => {
+          return EncounterNpcRoster.presenceOf(npc) !== EncounterNpcPresence.Departed;
+        });
+        if (nonDepartedMatches.length === settings.One) {
+          return Object.freeze({ status: settings.ResolutionStatus.Matched, npc: nonDepartedMatches[0] });
+        }
+      }
+      if (filteredMatches.length === settings.One) {
+        return Object.freeze({ status: settings.ResolutionStatus.Matched, npc: filteredMatches[0] });
+      }
+      if (filteredMatches.length > settings.One) {
+        return Object.freeze({
+          status: settings.ResolutionStatus.Ambiguous,
+          candidates: Object.freeze([...filteredMatches]),
+        });
+      }
+    }
+    return Object.freeze({ status: settings.ResolutionStatus.Unknown });
   }
 
   /**
    * @param {object} targetNpc
-   * @param {{manner?: string, wants?: string, limit?: string}} incoming
-   * @param {string} playerText
-   * @param {Array<object>} rejectedChanges
-   * @param {string} nowIso
+   * @param {{name?: unknown, role?: unknown, demeanor?: unknown, status?: unknown, manner?: unknown, wants?: unknown, limit?: unknown}} fields
+   * @param {{playerText?: string, rejectedChanges?: Array<object>, nowIso: string, forceTimestamp?: boolean}} [options]
    * @returns {void}
-   * @throws {TypeError}
+   * @throws {TypeError | RangeError}
    */
-  static #applyPersonalityFields(targetNpc, incoming, playerText, rejectedChanges, nowIso) {
+  static applyMutableAndPersonality(
+    targetNpc,
+    fields,
+    { playerText = EncounterNpcRoster.Settings.EmptyText, rejectedChanges = [], nowIso, forceTimestamp = false } = {},
+  ) {
+    if (!EncounterNpcRoster.#isPlainObject(targetNpc)) {
+      throw new TypeError('targetNpc must be a plain object.');
+    }
+    if (!EncounterNpcRoster.#isPlainObject(fields)) {
+      throw new TypeError('fields must be a plain object.');
+    }
+    if (typeof playerText !== 'string') {
+      throw new TypeError('playerText must be a string.');
+    }
+    if (!Array.isArray(rejectedChanges)) {
+      throw new TypeError('rejectedChanges must be an array.');
+    }
+    if (typeof nowIso !== 'string' || nowIso.trim().length === 0) {
+      throw new RangeError('nowIso must be a non-empty string.');
+    }
+    if (typeof forceTimestamp !== 'boolean') {
+      throw new TypeError('forceTimestamp must be a boolean.');
+    }
+
     const settings = EncounterNpcRoster.Settings;
-    let changed = false;
+    const cleanName = EncounterNpcRoster.sanitizeText(fields.name, settings.MaxNameLength);
+    const cleanRole = EncounterNpcRoster.sanitizeText(fields.role, settings.MaxFieldLength);
+    const cleanDemeanor = EncounterNpcRoster.sanitizeText(fields.demeanor, settings.MaxFieldLength);
+    const cleanStatus = EncounterNpcRoster.sanitizeText(fields.status, settings.MaxStatusLength);
+    const incomingPersonality = {
+      manner: EncounterNpcRoster.sanitizeText(fields.manner, settings.MaxPersonalityLength),
+      wants: EncounterNpcRoster.sanitizeText(fields.wants, settings.MaxPersonalityLength),
+      limit: EncounterNpcRoster.sanitizeText(fields.limit, settings.MaxPersonalityLength),
+    };
+
+    let mutableChanged = false;
+    const existingNameEmpty = typeof targetNpc.name !== 'string' || targetNpc.name.length === 0;
+    if (existingNameEmpty && cleanName.length > 0) {
+      targetNpc.name = cleanName;
+      mutableChanged = true;
+    }
+    if (cleanRole.length > 0 && targetNpc.role !== cleanRole) {
+      targetNpc.role = cleanRole;
+      mutableChanged = true;
+    }
+    if (cleanDemeanor.length > 0 && targetNpc.demeanor !== cleanDemeanor) {
+      targetNpc.demeanor = cleanDemeanor;
+      mutableChanged = true;
+    }
+    if (cleanStatus.length > 0 && targetNpc.status !== cleanStatus) {
+      targetNpc.status = cleanStatus;
+      mutableChanged = true;
+    }
+
+    let personalityChanged = false;
     let playerMatched = null;
     for (const field of settings.PersonalityFields) {
-      const nextValue = incoming[field];
+      const nextValue = incomingPersonality[field];
       if (typeof nextValue !== 'string' || nextValue.length === 0) {
         continue;
       }
@@ -196,7 +369,7 @@ export class EncounterNpcRoster {
       }
       if (existingValue.length === 0) {
         targetNpc[field] = nextValue;
-        changed = true;
+        personalityChanged = true;
         continue;
       }
       if (playerMatched === null) {
@@ -250,7 +423,7 @@ export class EncounterNpcRoster {
       }
       if (playerMatched) {
         targetNpc[field] = nextValue;
-        changed = true;
+        personalityChanged = true;
       } else {
         rejectedChanges.push(
           Object.freeze({
@@ -262,49 +435,235 @@ export class EncounterNpcRoster {
         );
       }
     }
-    if (changed) {
+
+    if (forceTimestamp || mutableChanged || personalityChanged) {
       targetNpc.updatedAt = nowIso;
     }
   }
 
   /**
-   * @param {object} npc
-   * @returns {string}
+   * @param {{workingNpcs: Array<object>, allTakenHandles: Set<string>, createdThisTurnIds: Set<string>, rawAdd: object, sceneNumber: number, turnSeq: number, playerText?: string, rejectedChanges?: Array<object>, nowIso: string, arrivedIds: Set<string>, remoteConnectedIds: Set<string>, leftIds: Set<string>}} [options]
+   * @returns {object}
+   * @throws {TypeError | RangeError}
    */
-  static #presenceOf(npc) {
-    if (EncounterNpcPresence.isValid(npc.presence)) {
-      return npc.presence;
+  static applyAddEntry(options = {}) {
+    if (!EncounterNpcRoster.#isPlainObject(options)) {
+      throw new TypeError('applyAddEntry options must be a plain object.');
     }
-    return npc.active === true ? EncounterNpcPresence.Active : EncounterNpcPresence.Departed;
-  }
+    const settings = EncounterNpcRoster.Settings;
+    const {
+      workingNpcs,
+      allTakenHandles,
+      createdThisTurnIds,
+      rawAdd,
+      sceneNumber,
+      turnSeq,
+      playerText = settings.EmptyText,
+      rejectedChanges = [],
+      nowIso,
+      arrivedIds,
+      remoteConnectedIds,
+      leftIds,
+    } = options;
 
-  /**
-   * @param {Array<object>} workingNpcs
-   * @param {unknown} rawHandle
-   * @param {unknown} rawName
-   * @returns {object | null}
-   * @throws {TypeError}
-   */
-  static #findNonDepartedNpc(workingNpcs, rawHandle, rawName) {
-    const lookupHandle = EncounterNpcRoster.#slugify(rawHandle);
-    if (lookupHandle.length > 0) {
-      const handleMatch = workingNpcs.find((npc) => npc.handle === lookupHandle);
-      if (handleMatch !== undefined) {
-        return handleMatch.presence !== EncounterNpcPresence.Departed ? handleMatch : null;
+    if (!Array.isArray(workingNpcs)) {
+      throw new TypeError('workingNpcs must be an array.');
+    }
+    if (!(allTakenHandles instanceof Set)) {
+      throw new TypeError('allTakenHandles must be a Set.');
+    }
+    if (!(createdThisTurnIds instanceof Set)) {
+      throw new TypeError('createdThisTurnIds must be a Set.');
+    }
+    if (!EncounterNpcRoster.#isPlainObject(rawAdd)) {
+      throw new TypeError('Each entry in plan.npcAdds must be a plain object.');
+    }
+    if (!Number.isInteger(sceneNumber) || sceneNumber < settings.One) {
+      throw new RangeError(`sceneNumber must be a positive integer: ${String(sceneNumber)}`);
+    }
+    if (!Number.isInteger(turnSeq) || turnSeq < 0) {
+      throw new RangeError(`turnSeq must be a non-negative integer: ${String(turnSeq)}`);
+    }
+    if (typeof playerText !== 'string') {
+      throw new TypeError('playerText must be a string.');
+    }
+    if (!Array.isArray(rejectedChanges)) {
+      throw new TypeError('rejectedChanges must be an array.');
+    }
+    if (typeof nowIso !== 'string' || nowIso.trim().length === 0) {
+      throw new RangeError('nowIso must be a non-empty string.');
+    }
+    if (!(arrivedIds instanceof Set) || !(remoteConnectedIds instanceof Set) || !(leftIds instanceof Set)) {
+      throw new TypeError('arrivedIds, remoteConnectedIds, and leftIds must be Sets.');
+    }
+
+    const targetPresence = rawAdd.presence === EncounterNpcPresence.Remote
+      ? EncounterNpcPresence.Remote
+      : EncounterNpcPresence.Active;
+    const targetIsActive = targetPresence === EncounterNpcPresence.Active;
+    const cleanName = EncounterNpcRoster.sanitizeText(rawAdd.name, settings.MaxNameLength);
+    const cleanSpecies = EncounterNpcRoster.sanitizeText(rawAdd.species, settings.MaxFieldLength);
+    const cleanGender = EncounterNpcRoster.sanitizeText(rawAdd.gender, settings.MaxFieldLength);
+    const cleanAge = EncounterNpcRoster.sanitizeText(rawAdd.age, settings.MaxFieldLength);
+    const cleanAppearance = EncounterNpcRoster.sanitizeText(rawAdd.appearance, settings.MaxAppearanceLength);
+    const cleanRole = EncounterNpcRoster.sanitizeText(rawAdd.role, settings.MaxFieldLength);
+    const cleanDemeanor = EncounterNpcRoster.sanitizeText(rawAdd.demeanor, settings.MaxFieldLength);
+    const cleanStatus = EncounterNpcRoster.sanitizeText(rawAdd.status, settings.MaxStatusLength);
+    const cleanManner = EncounterNpcRoster.sanitizeText(rawAdd.manner, settings.MaxPersonalityLength);
+    const cleanWants = EncounterNpcRoster.sanitizeText(rawAdd.wants, settings.MaxPersonalityLength);
+    const cleanLimit = EncounterNpcRoster.sanitizeText(rawAdd.limit, settings.MaxPersonalityLength);
+
+    const fallbackSeed = cleanName.length > 0 ? cleanName : cleanSpecies;
+    const explicitHandleSlug = EncounterNpcRoster.slugify(rawAdd.handle);
+    const baseHandle = EncounterNpcRoster.normalizeHandle(rawAdd.handle, fallbackSeed);
+
+    let matchedNonDeparted = explicitHandleSlug.length > 0
+      ? workingNpcs.find((npc) => {
+          return (
+            npc.handle === baseHandle &&
+            npc.presence !== EncounterNpcPresence.Departed &&
+            !createdThisTurnIds.has(npc.id)
+          );
+        })
+      : undefined;
+    const matchedByHandle = matchedNonDeparted !== undefined;
+
+    if (matchedNonDeparted === undefined && cleanName.length > 0) {
+      const nonDepartedNameMatches = workingNpcs.filter((npc) => {
+        return (
+          npc.presence !== EncounterNpcPresence.Departed &&
+          EncounterNpcRoster.namesMatch(npc.name, cleanName)
+        );
+      });
+      if (nonDepartedNameMatches.length === settings.One) {
+        matchedNonDeparted = nonDepartedNameMatches[0];
       }
     }
 
-    const cleanName = EncounterNpcRoster.#sanitizeText(rawName, EncounterNpcRoster.Settings.MaxNameLength);
-    if (cleanName.length === 0) {
-      return null;
-    }
-    const nonDepartedMatches = workingNpcs.filter((npc) => {
-      return (
-        npc.presence !== EncounterNpcPresence.Departed &&
-        EncounterNpcRoster.#namesMatch(npc.name, cleanName)
+    if (matchedNonDeparted !== undefined) {
+      const presenceChanged = matchedNonDeparted.presence !== targetPresence;
+      if (presenceChanged) {
+        matchedNonDeparted.presence = targetPresence;
+        matchedNonDeparted.active = targetIsActive;
+        matchedNonDeparted.leftTurnSeq = null;
+        if (targetIsActive) {
+          arrivedIds.add(matchedNonDeparted.id);
+          remoteConnectedIds.delete(matchedNonDeparted.id);
+        } else {
+          remoteConnectedIds.add(matchedNonDeparted.id);
+          arrivedIds.delete(matchedNonDeparted.id);
+        }
+        leftIds.delete(matchedNonDeparted.id);
+      }
+      EncounterNpcRoster.applyMutableAndPersonality(
+        matchedNonDeparted,
+        matchedByHandle
+          ? {
+              name: cleanName,
+              role: cleanRole,
+              demeanor: cleanDemeanor,
+              status: cleanStatus,
+              manner: cleanManner,
+              wants: cleanWants,
+              limit: cleanLimit,
+            }
+          : {
+              role: cleanRole,
+              demeanor: cleanDemeanor,
+              status: cleanStatus,
+              manner: cleanManner,
+              wants: cleanWants,
+              limit: cleanLimit,
+            },
+        { playerText, rejectedChanges, nowIso, forceTimestamp: presenceChanged },
       );
-    });
-    return nonDepartedMatches.length === 1 ? nonDepartedMatches[0] : null;
+      return matchedNonDeparted;
+    }
+
+    let departedMatch = explicitHandleSlug.length > 0 && cleanName.length > 0
+      ? workingNpcs.find((npc) => {
+          return (
+            npc.presence === EncounterNpcPresence.Departed &&
+            !createdThisTurnIds.has(npc.id) &&
+            npc.handle === baseHandle &&
+            EncounterNpcRoster.namesMatch(npc.name, cleanName, { allowPrefix: true })
+          );
+        })
+      : undefined;
+
+    if (departedMatch === undefined && cleanName.length > 0) {
+      const departedNameMatches = workingNpcs.filter((npc) => {
+        return (
+          npc.presence === EncounterNpcPresence.Departed &&
+          !createdThisTurnIds.has(npc.id) &&
+          EncounterNpcRoster.namesMatch(npc.name, cleanName)
+        );
+      });
+      if (departedNameMatches.length === settings.One) {
+        departedMatch = departedNameMatches[0];
+      }
+    }
+
+    if (departedMatch !== undefined) {
+      departedMatch.presence = targetPresence;
+      departedMatch.active = targetIsActive;
+      departedMatch.leftTurnSeq = null;
+      EncounterNpcRoster.applyMutableAndPersonality(
+        departedMatch,
+        {
+          role: cleanRole,
+          demeanor: cleanDemeanor,
+          status: cleanStatus,
+          manner: cleanManner,
+          wants: cleanWants,
+          limit: cleanLimit,
+        },
+        { playerText, rejectedChanges, nowIso, forceTimestamp: true },
+      );
+      if (targetIsActive) {
+        arrivedIds.add(departedMatch.id);
+        remoteConnectedIds.delete(departedMatch.id);
+      } else {
+        remoteConnectedIds.add(departedMatch.id);
+        arrivedIds.delete(departedMatch.id);
+      }
+      leftIds.delete(departedMatch.id);
+      return departedMatch;
+    }
+
+    const uniqueHandle = EncounterNpcRoster.disambiguateHandle(baseHandle, allTakenHandles);
+    allTakenHandles.add(uniqueHandle);
+    const createdId = randomUUID();
+    createdThisTurnIds.add(createdId);
+    const createdNpc = {
+      id: createdId,
+      handle: uniqueHandle,
+      name: cleanName,
+      species: cleanSpecies,
+      gender: cleanGender,
+      age: cleanAge,
+      appearance: cleanAppearance,
+      role: cleanRole,
+      demeanor: cleanDemeanor,
+      status: cleanStatus,
+      manner: cleanManner,
+      wants: cleanWants,
+      limit: cleanLimit,
+      presence: targetPresence,
+      active: targetIsActive,
+      introducedScene: sceneNumber,
+      introducedTurnSeq: turnSeq,
+      leftTurnSeq: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    workingNpcs.push(createdNpc);
+    if (targetIsActive) {
+      arrivedIds.add(createdId);
+    } else {
+      remoteConnectedIds.add(createdId);
+    }
+    return createdNpc;
   }
 
   /**
@@ -330,11 +689,11 @@ export class EncounterNpcRoster {
    * @throws {TypeError}
    */
   static normalizeHandle(rawHandle, fallbackSeed = EncounterNpcRoster.Settings.EmptyText) {
-    const primarySlug = EncounterNpcRoster.#slugify(rawHandle);
+    const primarySlug = EncounterNpcRoster.slugify(rawHandle);
     if (primarySlug.length > 0) {
       return primarySlug;
     }
-    const fallbackSlug = EncounterNpcRoster.#slugify(fallbackSeed);
+    const fallbackSlug = EncounterNpcRoster.slugify(fallbackSeed);
     if (fallbackSlug.length > 0) {
       return fallbackSlug;
     }
@@ -455,7 +814,7 @@ export class EncounterNpcRoster {
       if (!EncounterNpcRoster.#isPlainObject(rawNpc)) {
         throw new TypeError('Each entry in preNpcs must be a plain object.');
       }
-      const normalizedPresence = EncounterNpcRoster.#presenceOf(rawNpc);
+      const normalizedPresence = EncounterNpcRoster.presenceOf(rawNpc);
       const clonedNpc = {
         id: rawNpc.id,
         handle: rawNpc.handle,
@@ -493,7 +852,7 @@ export class EncounterNpcRoster {
     if (sceneChanged) {
       const stayHandleSet = new Set();
       for (const rawStayHandle of npcStayHandles) {
-        const normalizedStay = EncounterNpcRoster.#slugify(rawStayHandle);
+        const normalizedStay = EncounterNpcRoster.slugify(rawStayHandle);
         if (normalizedStay.length > 0) {
           stayHandleSet.add(normalizedStay);
         }
@@ -518,37 +877,30 @@ export class EncounterNpcRoster {
       } else {
         throw new TypeError('Each entry in plan.npcReturns must be a string or plain object.');
       }
-      const lookupHandle = EncounterNpcRoster.#slugify(returnEntry.handle);
-      if (lookupHandle.length === 0) {
+      const matchResult = EncounterNpcRoster.findByHandleOrName(
+        workingNpcs,
+        returnEntry.handle,
+        returnEntry.name ?? settings.EmptyText,
+        { presenceFilter: settings.PresenceFilter.NonActive },
+      );
+      if (matchResult.status !== settings.ResolutionStatus.Matched) {
         continue;
       }
-      const targetNpc = workingNpcs.find((npc) => {
-        return npc.handle === lookupHandle && npc.presence !== EncounterNpcPresence.Active;
-      });
-      if (targetNpc === undefined) {
-        continue;
-      }
+      const targetNpc = matchResult.npc;
       targetNpc.presence = EncounterNpcPresence.Active;
       targetNpc.active = true;
       targetNpc.leftTurnSeq = null;
-      const cleanRole = EncounterNpcRoster.#sanitizeText(returnEntry.role, settings.MaxFieldLength);
-      const cleanDemeanor = EncounterNpcRoster.#sanitizeText(returnEntry.demeanor, settings.MaxFieldLength);
-      const cleanStatus = EncounterNpcRoster.#sanitizeText(returnEntry.status, settings.MaxStatusLength);
-      const cleanManner = EncounterNpcRoster.#sanitizeText(returnEntry.manner, settings.MaxPersonalityLength);
-      const cleanWants = EncounterNpcRoster.#sanitizeText(returnEntry.wants, settings.MaxPersonalityLength);
-      const cleanLimit = EncounterNpcRoster.#sanitizeText(returnEntry.limit, settings.MaxPersonalityLength);
-      EncounterNpcRoster.#updateMutableFields(
+      EncounterNpcRoster.applyMutableAndPersonality(
         targetNpc,
-        { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
-        nowIso,
-        { forceTimestamp: true },
-      );
-      EncounterNpcRoster.#applyPersonalityFields(
-        targetNpc,
-        { manner: cleanManner, wants: cleanWants, limit: cleanLimit },
-        playerText,
-        rejectedChanges,
-        nowIso,
+        {
+          role: returnEntry.role,
+          demeanor: returnEntry.demeanor,
+          status: returnEntry.status,
+          manner: returnEntry.manner,
+          wants: returnEntry.wants,
+          limit: returnEntry.limit,
+        },
+        { playerText, rejectedChanges, nowIso, forceTimestamp: true },
       );
       arrivedIds.add(targetNpc.id);
       leftIds.delete(targetNpc.id);
@@ -564,259 +916,82 @@ export class EncounterNpcRoster {
       } else {
         throw new TypeError('Each entry in plan.npcRemotes must be a string or plain object.');
       }
-      const lookupHandle = EncounterNpcRoster.#slugify(remoteEntry.handle);
-      const cleanName = EncounterNpcRoster.#sanitizeText(remoteEntry.name, settings.MaxNameLength);
-      let targetNpc;
-      if (lookupHandle.length > 0) {
-        targetNpc = workingNpcs.find((npc) => npc.handle === lookupHandle);
-      } else if (cleanName.length > 0) {
-        const nameMatches = workingNpcs.filter((npc) => {
-          return EncounterNpcRoster.#namesMatch(npc.name, cleanName);
-        });
-        if (nameMatches.length === 1) {
-          targetNpc = nameMatches[0];
-        }
-      }
-      if (targetNpc === undefined) {
+      const matchResult = EncounterNpcRoster.findByHandleOrName(
+        workingNpcs,
+        remoteEntry.handle,
+        remoteEntry.name ?? settings.EmptyText,
+      );
+      if (matchResult.status !== settings.ResolutionStatus.Matched) {
         continue;
       }
-      const cleanRole = EncounterNpcRoster.#sanitizeText(remoteEntry.role, settings.MaxFieldLength);
-      const cleanDemeanor = EncounterNpcRoster.#sanitizeText(remoteEntry.demeanor, settings.MaxFieldLength);
-      const cleanStatus = EncounterNpcRoster.#sanitizeText(remoteEntry.status, settings.MaxStatusLength);
-      const cleanManner = EncounterNpcRoster.#sanitizeText(remoteEntry.manner, settings.MaxPersonalityLength);
-      const cleanWants = EncounterNpcRoster.#sanitizeText(remoteEntry.wants, settings.MaxPersonalityLength);
-      const cleanLimit = EncounterNpcRoster.#sanitizeText(remoteEntry.limit, settings.MaxPersonalityLength);
-      const incomingPersonality = { manner: cleanManner, wants: cleanWants, limit: cleanLimit };
-
-      if (targetNpc.presence === EncounterNpcPresence.Remote) {
-        EncounterNpcRoster.#updateMutableFields(
-          targetNpc,
-          { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
-          nowIso,
-        );
-        EncounterNpcRoster.#applyPersonalityFields(
-          targetNpc,
-          incomingPersonality,
-          playerText,
-          rejectedChanges,
-          nowIso,
-        );
-        continue;
+      const targetNpc = matchResult.npc;
+      const alreadyRemote = targetNpc.presence === EncounterNpcPresence.Remote;
+      if (!alreadyRemote) {
+        targetNpc.presence = EncounterNpcPresence.Remote;
+        targetNpc.active = false;
+        targetNpc.leftTurnSeq = null;
       }
-
-      targetNpc.presence = EncounterNpcPresence.Remote;
-      targetNpc.active = false;
-      targetNpc.leftTurnSeq = null;
-      EncounterNpcRoster.#updateMutableFields(
+      EncounterNpcRoster.applyMutableAndPersonality(
         targetNpc,
-        { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
-        nowIso,
-        { forceTimestamp: true },
+        {
+          role: remoteEntry.role,
+          demeanor: remoteEntry.demeanor,
+          status: remoteEntry.status,
+          manner: remoteEntry.manner,
+          wants: remoteEntry.wants,
+          limit: remoteEntry.limit,
+        },
+        { playerText, rejectedChanges, nowIso, forceTimestamp: !alreadyRemote },
       );
-      EncounterNpcRoster.#applyPersonalityFields(
-        targetNpc,
-        incomingPersonality,
-        playerText,
-        rejectedChanges,
-        nowIso,
-      );
-      remoteConnectedIds.add(targetNpc.id);
-      leftIds.delete(targetNpc.id);
-      arrivedIds.delete(targetNpc.id);
+      if (!alreadyRemote) {
+        remoteConnectedIds.add(targetNpc.id);
+        leftIds.delete(targetNpc.id);
+        arrivedIds.delete(targetNpc.id);
+      }
     }
 
     for (const rawAdd of npcAdds) {
-      if (!EncounterNpcRoster.#isPlainObject(rawAdd)) {
-        throw new TypeError('Each entry in plan.npcAdds must be a plain object.');
-      }
-      const targetPresence = rawAdd.presence === EncounterNpcPresence.Remote
-        ? EncounterNpcPresence.Remote
-        : EncounterNpcPresence.Active;
-      const targetIsActive = targetPresence === EncounterNpcPresence.Active;
-      const cleanName = EncounterNpcRoster.#sanitizeText(rawAdd.name, settings.MaxNameLength);
-      const cleanSpecies = EncounterNpcRoster.#sanitizeText(rawAdd.species, settings.MaxFieldLength);
-      const cleanGender = EncounterNpcRoster.#sanitizeText(rawAdd.gender, settings.MaxFieldLength);
-      const cleanAge = EncounterNpcRoster.#sanitizeText(rawAdd.age, settings.MaxFieldLength);
-      const cleanAppearance = EncounterNpcRoster.#sanitizeText(rawAdd.appearance, settings.MaxAppearanceLength);
-      const cleanRole = EncounterNpcRoster.#sanitizeText(rawAdd.role, settings.MaxFieldLength);
-      const cleanDemeanor = EncounterNpcRoster.#sanitizeText(rawAdd.demeanor, settings.MaxFieldLength);
-      const cleanStatus = EncounterNpcRoster.#sanitizeText(rawAdd.status, settings.MaxStatusLength);
-      const cleanManner = EncounterNpcRoster.#sanitizeText(rawAdd.manner, settings.MaxPersonalityLength);
-      const cleanWants = EncounterNpcRoster.#sanitizeText(rawAdd.wants, settings.MaxPersonalityLength);
-      const cleanLimit = EncounterNpcRoster.#sanitizeText(rawAdd.limit, settings.MaxPersonalityLength);
-      const incomingPersonality = { manner: cleanManner, wants: cleanWants, limit: cleanLimit };
-
-      const fallbackSeed = cleanName.length > 0 ? cleanName : cleanSpecies;
-      const explicitHandleSlug = EncounterNpcRoster.#slugify(rawAdd.handle);
-      const baseHandle = EncounterNpcRoster.normalizeHandle(rawAdd.handle, fallbackSeed);
-
-      let matchedNonDeparted = explicitHandleSlug.length > 0
-        ? workingNpcs.find((npc) => {
-            return (
-              npc.handle === baseHandle &&
-              npc.presence !== EncounterNpcPresence.Departed &&
-              !createdThisTurnIds.has(npc.id)
-            );
-          })
-        : undefined;
-      let matchedByHandle = matchedNonDeparted !== undefined;
-
-      if (matchedNonDeparted === undefined && cleanName.length > 0) {
-        const nonDepartedNameMatches = workingNpcs.filter((npc) => {
-          return (
-            npc.presence !== EncounterNpcPresence.Departed &&
-            EncounterNpcRoster.#namesMatch(npc.name, cleanName)
-          );
-        });
-        if (nonDepartedNameMatches.length === 1) {
-          matchedNonDeparted = nonDepartedNameMatches[0];
-        }
-      }
-
-      if (matchedNonDeparted !== undefined) {
-        const presenceChanged = matchedNonDeparted.presence !== targetPresence;
-        if (presenceChanged) {
-          matchedNonDeparted.presence = targetPresence;
-          matchedNonDeparted.active = targetIsActive;
-          matchedNonDeparted.leftTurnSeq = null;
-          if (targetIsActive) {
-            arrivedIds.add(matchedNonDeparted.id);
-            remoteConnectedIds.delete(matchedNonDeparted.id);
-          } else {
-            remoteConnectedIds.add(matchedNonDeparted.id);
-            arrivedIds.delete(matchedNonDeparted.id);
-          }
-          leftIds.delete(matchedNonDeparted.id);
-        }
-        EncounterNpcRoster.#updateMutableFields(
-          matchedNonDeparted,
-          matchedByHandle
-            ? { name: cleanName, role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus }
-            : { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
-          nowIso,
-          { forceTimestamp: presenceChanged },
-        );
-        EncounterNpcRoster.#applyPersonalityFields(
-          matchedNonDeparted,
-          incomingPersonality,
-          playerText,
-          rejectedChanges,
-          nowIso,
-        );
-        continue;
-      }
-
-      let departedMatch = explicitHandleSlug.length > 0 && cleanName.length > 0
-        ? workingNpcs.find((npc) => {
-            return (
-              npc.presence === EncounterNpcPresence.Departed &&
-              !createdThisTurnIds.has(npc.id) &&
-              npc.handle === baseHandle &&
-              EncounterNpcRoster.#namesMatch(npc.name, cleanName, { allowPrefix: true })
-            );
-          })
-        : undefined;
-
-      if (departedMatch === undefined && cleanName.length > 0) {
-        const departedNameMatches = workingNpcs.filter((npc) => {
-          return (
-            npc.presence === EncounterNpcPresence.Departed &&
-            !createdThisTurnIds.has(npc.id) &&
-            EncounterNpcRoster.#namesMatch(npc.name, cleanName)
-          );
-        });
-        if (departedNameMatches.length === 1) {
-          departedMatch = departedNameMatches[0];
-        }
-      }
-
-      if (departedMatch !== undefined) {
-        departedMatch.presence = targetPresence;
-        departedMatch.active = targetIsActive;
-        departedMatch.leftTurnSeq = null;
-        EncounterNpcRoster.#updateMutableFields(
-          departedMatch,
-          { role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
-          nowIso,
-          { forceTimestamp: true },
-        );
-        EncounterNpcRoster.#applyPersonalityFields(
-          departedMatch,
-          incomingPersonality,
-          playerText,
-          rejectedChanges,
-          nowIso,
-        );
-        if (targetIsActive) {
-          arrivedIds.add(departedMatch.id);
-          remoteConnectedIds.delete(departedMatch.id);
-        } else {
-          remoteConnectedIds.add(departedMatch.id);
-          arrivedIds.delete(departedMatch.id);
-        }
-        leftIds.delete(departedMatch.id);
-        continue;
-      }
-
-      const uniqueHandle = EncounterNpcRoster.disambiguateHandle(baseHandle, allTakenHandles);
-      allTakenHandles.add(uniqueHandle);
-      const createdId = randomUUID();
-      createdThisTurnIds.add(createdId);
-      workingNpcs.push({
-        id: createdId,
-        handle: uniqueHandle,
-        name: cleanName,
-        species: cleanSpecies,
-        gender: cleanGender,
-        age: cleanAge,
-        appearance: cleanAppearance,
-        role: cleanRole,
-        demeanor: cleanDemeanor,
-        status: cleanStatus,
-        manner: cleanManner,
-        wants: cleanWants,
-        limit: cleanLimit,
-        presence: targetPresence,
-        active: targetIsActive,
-        introducedScene: sceneNumber,
-        introducedTurnSeq: turnSeq,
-        leftTurnSeq: null,
-        createdAt: nowIso,
-        updatedAt: nowIso,
+      EncounterNpcRoster.applyAddEntry({
+        workingNpcs,
+        allTakenHandles,
+        createdThisTurnIds,
+        rawAdd,
+        sceneNumber,
+        turnSeq,
+        playerText,
+        rejectedChanges,
+        nowIso,
+        arrivedIds,
+        remoteConnectedIds,
+        leftIds,
       });
-      if (targetIsActive) {
-        arrivedIds.add(createdId);
-      } else {
-        remoteConnectedIds.add(createdId);
-      }
     }
 
     for (const rawUpdate of npcUpdates) {
       if (!EncounterNpcRoster.#isPlainObject(rawUpdate)) {
         throw new TypeError('Each entry in plan.npcUpdates must be a plain object.');
       }
-      const targetNpc = EncounterNpcRoster.#findNonDepartedNpc(workingNpcs, rawUpdate.handle, rawUpdate.name);
-      if (targetNpc === null) {
+      const matchResult = EncounterNpcRoster.findByHandleOrName(
+        workingNpcs,
+        rawUpdate.handle,
+        rawUpdate.name ?? settings.EmptyText,
+        { presenceFilter: settings.PresenceFilter.NonDeparted },
+      );
+      if (matchResult.status !== settings.ResolutionStatus.Matched) {
         continue;
       }
-      const cleanName = EncounterNpcRoster.#sanitizeText(rawUpdate.name, settings.MaxNameLength);
-      const cleanRole = EncounterNpcRoster.#sanitizeText(rawUpdate.role, settings.MaxFieldLength);
-      const cleanDemeanor = EncounterNpcRoster.#sanitizeText(rawUpdate.demeanor, settings.MaxFieldLength);
-      const cleanStatus = EncounterNpcRoster.#sanitizeText(rawUpdate.status, settings.MaxStatusLength);
-      const cleanManner = EncounterNpcRoster.#sanitizeText(rawUpdate.manner, settings.MaxPersonalityLength);
-      const cleanWants = EncounterNpcRoster.#sanitizeText(rawUpdate.wants, settings.MaxPersonalityLength);
-      const cleanLimit = EncounterNpcRoster.#sanitizeText(rawUpdate.limit, settings.MaxPersonalityLength);
-      EncounterNpcRoster.#updateMutableFields(
-        targetNpc,
-        { name: cleanName, role: cleanRole, demeanor: cleanDemeanor, status: cleanStatus },
-        nowIso,
-      );
-      EncounterNpcRoster.#applyPersonalityFields(
-        targetNpc,
-        { manner: cleanManner, wants: cleanWants, limit: cleanLimit },
-        playerText,
-        rejectedChanges,
-        nowIso,
+      EncounterNpcRoster.applyMutableAndPersonality(
+        matchResult.npc,
+        {
+          name: rawUpdate.name,
+          role: rawUpdate.role,
+          demeanor: rawUpdate.demeanor,
+          status: rawUpdate.status,
+          manner: rawUpdate.manner,
+          wants: rawUpdate.wants,
+          limit: rawUpdate.limit,
+        },
+        { playerText, rejectedChanges, nowIso },
       );
     }
 
@@ -832,10 +1007,16 @@ export class EncounterNpcRoster {
       } else {
         throw new TypeError('Each entry in plan.npcLeaves must be a string or plain object.');
       }
-      const targetNpc = EncounterNpcRoster.#findNonDepartedNpc(workingNpcs, leaveHandle, leaveName);
-      if (targetNpc === null) {
+      const matchResult = EncounterNpcRoster.findByHandleOrName(
+        workingNpcs,
+        leaveHandle,
+        leaveName ?? settings.EmptyText,
+        { presenceFilter: settings.PresenceFilter.NonDeparted },
+      );
+      if (matchResult.status !== settings.ResolutionStatus.Matched) {
         continue;
       }
+      const targetNpc = matchResult.npc;
       targetNpc.presence = EncounterNpcPresence.Departed;
       targetNpc.active = false;
       targetNpc.leftTurnSeq = turnSeq;
@@ -889,47 +1070,15 @@ export class EncounterNpcRoster {
         throw new TypeError('Each NPC entry must be a plain object.');
       }
       const handle = EncounterNpcRoster.#validateNpcHandle(npc);
-      if (EncounterNpcRoster.#presenceOf(npc) !== targetPresence) {
+      if (EncounterNpcRoster.presenceOf(npc) !== targetPresence) {
         continue;
       }
-      const displayName = typeof npc.name === 'string' && npc.name.trim().length > 0
-        ? npc.name.trim()
-        : settings.UnnamedLabel;
-      const segments = [`${settings.BulletHandlePrefix}${handle}${settings.HandleCloseBracket}${displayName}`];
-      const lockedTraits = [npc.species, npc.gender, npc.age]
-        .filter((trait) => typeof trait === 'string' && trait.trim().length > 0)
-        .map((trait) => trait.trim());
-      if (lockedTraits.length > 0) {
-        segments.push(`${settings.LockedPrefix}${lockedTraits.join(settings.CommaSeparator)}`);
-      }
-      if (typeof npc.appearance === 'string' && npc.appearance.trim().length > 0) {
-        segments.push(`${settings.AppearancePrefix}${npc.appearance.trim()}`);
-      }
-      if (typeof npc.role === 'string' && npc.role.trim().length > 0) {
-        segments.push(`${settings.RolePrefix}${npc.role.trim()}`);
-      }
-      if (typeof npc.demeanor === 'string' && npc.demeanor.trim().length > 0) {
-        segments.push(`${settings.DemeanorPrefix}${npc.demeanor.trim()}`);
-      }
-      if (typeof npc.status === 'string' && npc.status.trim().length > 0) {
-        segments.push(`${settings.StatusPrefix}${npc.status.trim()}`);
-      }
-      if (typeof npc.manner === 'string' && npc.manner.trim().length > 0) {
-        segments.push(`${settings.MannerPrefix}${npc.manner.trim()}`);
-      }
-      if (includePrivatePersonality) {
-        if (typeof npc.wants === 'string' && npc.wants.trim().length > 0) {
-          segments.push(`${settings.WantsPrefix}${npc.wants.trim()}`);
-        }
-        if (typeof npc.limit === 'string' && npc.limit.trim().length > 0) {
-          segments.push(`${settings.LimitPrefix}${npc.limit.trim()}`);
-        }
-      }
+      const detailLine = EncounterNpcRoster.formatNpcDetailLine(npc, { includePrivatePersonality });
       matchedEntries.push({
         handle,
         introducedTurnSeq: Number.isInteger(npc.introducedTurnSeq) ? npc.introducedTurnSeq : 0,
         inputIndex: index,
-        line: segments.join(settings.PipeSeparator),
+        line: `${settings.BulletHandlePrefix}${handle}${settings.HandleCloseBracket}${detailLine}`,
       });
     }
 
@@ -1079,7 +1228,7 @@ export class EncounterNpcRoster {
         throw new TypeError('Each NPC entry must be a plain object.');
       }
       const handle = EncounterNpcRoster.#validateNpcHandle(npc);
-      if (EncounterNpcRoster.#presenceOf(npc) !== EncounterNpcPresence.Departed) {
+      if (EncounterNpcRoster.presenceOf(npc) !== EncounterNpcPresence.Departed) {
         continue;
       }
       const introducedTurnSeq = Number.isInteger(npc.introducedTurnSeq) ? npc.introducedTurnSeq : 0;

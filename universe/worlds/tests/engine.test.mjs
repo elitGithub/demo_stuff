@@ -12,6 +12,7 @@ import { BrainStretches } from '../src/brain/BrainStretches.mjs';
 import { BrainSummaryRequest } from '../src/brain/BrainSummaryRequest.mjs';
 import { ArgumentCheck } from '../src/engine/ArgumentCheck.mjs';
 import { CampaignLines } from '../src/engine/CampaignLines.mjs';
+import { CastNameMatcher } from '../src/engine/CastNameMatcher.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { Director } from '../src/engine/Director.mjs';
@@ -4543,7 +4544,7 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     RuleFourteenPrefix: '14. Forced encounter disposition:',
     EnsembleRuleFourPlaceNative: '<npc_add> for walk-on people who naturally belong to the current place',
     EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
-    EnsembleNarratorAmbience: '1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here',
+    EnsembleNarratorAmbience: '1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"',
     EnsembleNarratorNoQuotes: 'NEVER write quoted dialogue ("...") or finished prose',
     DirectorReply: [
       '<scene changed="no">Slaver Hall | day 1 | Morning | public</scene>',
@@ -19442,7 +19443,7 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   EnsembleOutputRule: '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
   ForcedLineFrost: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward Frost unless the player explicitly overrides it: Wary.',
   SoloCueFrost: 'Yes, and: build directly on Frost\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Frost.',
-  EnsembleCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and any walk-on beats in the scene, leaving named cast replies and Frost\'s next move open.',
+  EnsembleCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose total (room texture plus any walk-on beats in the scene), leaving named cast replies and Frost\'s next move open.',
   BoundaryPrefix: 'Player agency:',
   WrongPrefix: 'WRONG:',
   OldCameraFragment: 'External-camera boundary',
@@ -19937,7 +19938,10 @@ describe('Solo book prose & Ensemble cast isolation', () => {
   const ISOLATION_BLANK_ARRAY = Object.freeze(['   ']);
   const ISOLATION_NOT_ARRAY = 'Lize';
   const ISOLATION_NON_STRING_ARRAY = Object.freeze(['Lize', 42]);
+  const ISOLATION_NULL_VALUE = null;
   const ISOLATION_SOLO_OPTIONS_STRING = 'solo';
+  const ISOLATION_DUPLICATE_CAST_NAMES = Object.freeze(['Faye Summerspire', 'faye summerspire', 'Lize', '  lize  ']);
+  const ISOLATION_CANONICAL_STAGE_CAST = Object.freeze(['Faye Summerspire', 'faye summerspire', 'Lize']);
   const ISOLATION_SUITE = Object.freeze({
     CampaignId: 'isolation-campaign',
     Premise: 'A stormy crossroads inn.',
@@ -19958,18 +19962,35 @@ describe('Solo book prose & Ensemble cast isolation', () => {
     BadOptionsCases: Object.freeze([null, ISOLATION_EMPTY_ARRAY, ISOLATION_SOLO_OPTIONS_STRING]),
     EmptyCastNameCases: Object.freeze([ISOLATION_EMPTY_ARRAY, ISOLATION_BLANK_ARRAY]),
     InvalidCastNameCases: Object.freeze([ISOLATION_NOT_ARRAY, ISOLATION_NON_STRING_ARRAY]),
+    InvalidStageCastNameCases: Object.freeze([ISOLATION_NULL_VALUE, ISOLATION_NOT_ARRAY, ISOLATION_NON_STRING_ARRAY]),
     PlayerIdOverrides: Object.freeze([undefined, null]),
     EmptyCastNames: ISOLATION_EMPTY_ARRAY,
     MixedCastNames: Object.freeze(['Lize', '  Collette  ', '   ']),
+    DuplicateCastNames: ISOLATION_DUPLICATE_CAST_NAMES,
+    CanonicalStageCast: ISOLATION_CANONICAL_STAGE_CAST,
     NonStringCastNames: ISOLATION_NON_STRING_ARRAY,
     GenericCastBoundary: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
-    ScopedCastBoundary: '2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (Lize, Collette)—they have their own turns right after yours. Never use @Name: for them.',
-    ExpectedTurnCastBoundary: '2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (Lize, Lady Lize, Viola)—they have their own turns right after yours. Never use @Name: for them.',
+    ScopedCastBoundary: '2. Cast boundary: Never write dialogue, answers, choices, actions, or private thoughts for named cast members (Lize, Collette)—they have their own turns right after yours. Never use @Name: for them, and never voice or answer for them anonymously (such as "the woman" or "the stranger") or inside @: narration.',
+    ExpectedTurnCastBoundary: '2. Cast boundary: Never write dialogue, answers, choices, actions, or private thoughts for named cast members (Lize, Lady Lize, Viola)—they have their own turns right after yours. Never use @Name: for them, and never voice or answer for them anonymously (such as "the woman" or "the stranger") or inside @: narration.',
+    DuplicateCastBoundary: '2. Cast boundary: Never write dialogue, answers, choices, actions, or private thoughts for named cast members (Faye Summerspire, faye summerspire, Lize, lize)—they have their own turns right after yours. Never use @Name: for them, and never voice or answer for them anonymously (such as "the woman" or "the stranger") or inside @: narration.',
+    ExpectedStageCastLine: `${Narrator.Settings.StageCastPrefix}Faye Summerspire, Lize`,
+    ExpectedTurnStageCastLine: `${Narrator.Settings.StageCastPrefix}Lize, Viola`,
+    ExpectedEnsembleNormalCueDefault: 'Yes, and: build on the player character\'s latest move with 2–3 full paragraphs of third-person past prose total (room texture plus any walk-on beats in the scene), leaving named cast replies and the player character\'s next move open.',
+    ExpectedEnsembleContinueCueDefault: 'Continue the scene naturally from the previous beat with 2–3 full paragraphs of third-person past prose total (room texture plus any walk-on beats in the scene). Do not speak, act, or decide for the player character; leave named cast replies and the player character\'s next move open.',
+    ExpectedEnsembleIncludePlayerCueDefault: 'Continue the scene naturally from the previous beat with 2–3 full paragraphs of third-person past prose total (room texture plus any walk-on beats in the scene). Weave in a brief, natural in-character reaction or short response (1–2 sentences) from the player character grounded in their voice, leaving named cast replies and the player character\'s next move open.',
+    ExpectedProseGuidanceTargets: Object.freeze({
+      [ReplyLength.Compact]: Object.freeze({ rule: '1–2 short paragraphs', stage: '1–2 short paragraphs' }),
+      [ReplyLength.Standard]: Object.freeze({ rule: '1–2 full paragraphs', stage: '1–2 full paragraphs' }),
+      [ReplyLength.Detailed]: Object.freeze({ rule: '2–3 full, lively paragraphs', stage: '2–3 full paragraphs' }),
+      [ReplyLength.Novelistic]: Object.freeze({ rule: '3–5 rich paragraphs', stage: '3–5 rich paragraphs' }),
+    }),
     FrostBoundaryToken: 'named cast members (Frost',
     EnsembleCastBoundaryPrefix: '2. Cast boundary:',
     PlayerTurnText: 'Frost glances around the room.',
     DirectorDirective: 'Settle the room before anyone speaks.',
     NarrationText: 'The hearth pops softly.',
+    BlockedAliasStreamText: 'Rain falls.\n@Lady Lize: "Hold on."',
+    RainFallsText: 'Rain falls.',
     LizeThoughts: 'Keep watch.',
     LizeReply: '"Rain is picking up," *Lize says.*',
     StreamedCastNarration: 'The lantern swings.',
@@ -19977,10 +19998,16 @@ describe('Solo book prose & Ensemble cast isolation', () => {
     SystemIndex: 0,
     DirectorIndex: 0,
     ComposerIndex: 1,
+    FirstIndex: 0,
     CallCountOne: 1,
+    CallCountTwo: 2,
     CallCountThree: 3,
     ZeroCount: 0,
+    OneCount: 1,
+    TwoCount: 2,
     BudgetHeadroomTokens: 1,
+    RoomyHeadroomTokens: 1000,
+    ExpectedBudgetStoryState: 'Location: Oak Bedroom | Time: Day 1, Evening | private\nSituation: Scene in progress.',
     OverflowMessagePattern: /Mandatory prompt exceeds context budget for Narrator/,
     LongCastSuffix: ' of the Northern Watch',
     LongCastRepeat: 30,
@@ -20113,6 +20140,118 @@ describe('Solo book prose & Ensemble cast isolation', () => {
     );
   });
 
+  it('validates, deduplicates, orders, and omits stageCastNames across Ensemble/Solo and preserves ProseGuidance targets', async () => {
+    const suite = ISOLATION_SUITE;
+    const expectedDirectionLine = `${Narrator.Settings.IntentPrefix}${suite.DirectorDirective}`;
+    const stageCueModes = [
+      { continueScene: false, includePlayer: false, expectedCue: suite.ExpectedEnsembleNormalCueDefault },
+      { continueScene: true, includePlayer: false, expectedCue: suite.ExpectedEnsembleContinueCueDefault },
+      { continueScene: true, includePlayer: true, expectedCue: suite.ExpectedEnsembleIncludePlayerCueDefault },
+    ];
+    for (const stageCueMode of stageCueModes) {
+      const messages = Narrator.buildMessages(buildIsolationNarratorOptions({
+        campaignType: CampaignType.Ensemble,
+        direction: suite.DirectorDirective,
+        continueScene: stageCueMode.continueScene,
+        includePlayer: stageCueMode.includePlayer,
+        castNames: suite.MixedCastNames,
+        stageCastNames: suite.CanonicalStageCast,
+      }));
+      const stageNoteLines = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(messages),
+      ).split(Narrator.Settings.LineSeparator);
+      const intentIndex = stageNoteLines.indexOf(expectedDirectionLine);
+      assert.equal(intentIndex >= suite.ZeroCount, true);
+      assert.equal(stageNoteLines[intentIndex + suite.OneCount], suite.ExpectedStageCastLine);
+      assert.equal(stageNoteLines[intentIndex + suite.TwoCount], stageCueMode.expectedCue);
+    }
+
+    const fallbackMessages = Narrator.buildMessages(buildIsolationNarratorOptions({
+      campaignType: CampaignType.Ensemble,
+      direction: suite.DirectorDirective,
+      castNames: suite.DuplicateCastNames,
+    }));
+    assert.equal(fallbackMessages[suite.SystemIndex].content.includes(suite.DuplicateCastBoundary), true);
+    const fallbackStageNote = NarratorMessageShape.stageNoteBody(
+      NarratorMessageShape.finalUserContent(fallbackMessages),
+    );
+    assert.equal(fallbackStageNote.includes(suite.ExpectedStageCastLine), true);
+
+    for (const emptyStageCastNames of suite.EmptyCastNameCases) {
+      const omittedMessages = Narrator.buildMessages(buildIsolationNarratorOptions({
+        campaignType: CampaignType.Ensemble,
+        castNames: suite.MixedCastNames,
+        stageCastNames: emptyStageCastNames,
+      }));
+      assert.equal(omittedMessages[suite.SystemIndex].content.includes(suite.ScopedCastBoundary), true);
+      assert.equal(
+        NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(omittedMessages))
+          .includes(Narrator.Settings.StageCastPrefix),
+        false,
+      );
+    }
+
+    const soloWithStageCast = Narrator.buildMessages(buildIsolationNarratorOptions({
+      campaignType: CampaignType.Solo,
+      castNames: suite.MixedCastNames,
+      stageCastNames: suite.CanonicalStageCast,
+    }));
+    assert.equal(soloWithStageCast[suite.SystemIndex].content.includes(suite.EnsembleCastBoundaryPrefix), false);
+    assert.equal(
+      NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(soloWithStageCast))
+        .includes(Narrator.Settings.StageCastPrefix),
+      false,
+    );
+
+    const { client, calls } = createScriptedClient([
+      buildNarratorStreamEntry(suite.StreamedCastNarration),
+    ]);
+    await Narrator.narrate({
+      ...buildIsolationNarratorOptions({
+        campaignType: CampaignType.Ensemble,
+        castNames: suite.MixedCastNames,
+        stageCastNames: suite.CanonicalStageCast,
+      }),
+      model: suite.Model,
+      replyReserve: suite.ReplyReserve,
+      client,
+    });
+    assert.equal(calls.length, suite.CallCountOne);
+    const narratedStageNote = NarratorMessageShape.stageNoteBody(
+      NarratorMessageShape.finalUserContent(calls[suite.FirstIndex].payload.messages),
+    );
+    assert.equal(narratedStageNote.includes(suite.ExpectedStageCastLine), true);
+
+    for (const targetCampaignType of [CampaignType.Ensemble, CampaignType.Solo]) {
+      for (const invalidStageCastNames of suite.InvalidStageCastNameCases) {
+        assert.throws(
+          () => Narrator.buildMessages(buildIsolationNarratorOptions({
+            campaignType: targetCampaignType,
+            stageCastNames: invalidStageCastNames,
+          })),
+          (error) => error instanceof TypeError && error.message === Narrator.Settings.StageCastNamesTypeError,
+        );
+        await assert.rejects(
+          () => Narrator.narrate({
+            ...buildIsolationNarratorOptions({
+              campaignType: targetCampaignType,
+              stageCastNames: invalidStageCastNames,
+            }),
+            model: suite.Model,
+            replyReserve: suite.ReplyReserve,
+            client,
+          }),
+          (error) => error instanceof TypeError && error.message === Narrator.Settings.StageCastNamesTypeError,
+        );
+      }
+    }
+
+    for (const [replyLength, expectedTargets] of Object.entries(suite.ExpectedProseGuidanceTargets)) {
+      assert.equal(ProseGuidance.ensembleNarratorRuleParagraphTarget(replyLength), expectedTargets.rule);
+      assert.equal(ProseGuidance.ensembleStageParagraphTarget(replyLength), expectedTargets.stage);
+    }
+  });
+
   it('excludes D10/N14 and player characters in Ensemble TurnEngine while accounting for castNames in budget assembly', async () => {
     const suite = ISOLATION_SUITE;
     for (const playerCharacterIdOverride of suite.PlayerIdOverrides) {
@@ -20149,13 +20288,90 @@ describe('Solo book prose & Ensemble cast isolation', () => {
         assert.equal(calls.length, suite.CallCountThree);
         const directorSystem = calls[suite.DirectorIndex].payload.messages[suite.SystemIndex].content;
         const narratorSystem = calls[suite.ComposerIndex].payload.messages[suite.SystemIndex].content;
+        const narratorStageNote = NarratorMessageShape.stageNoteBody(
+          NarratorMessageShape.finalUserContent(calls[suite.ComposerIndex].payload.messages),
+        );
         assert.equal(directorSystem.includes(d10Text), false);
         assert.equal(narratorSystem.includes(n14Text), false);
         assert.equal(narratorSystem.includes(suite.ExpectedTurnCastBoundary), true);
         assert.equal(narratorSystem.includes(suite.FrostBoundaryToken), false);
+        assert.equal(narratorStageNote.includes(suite.ExpectedTurnStageCastLine), true);
       } finally {
         fixture.store.close();
       }
+    }
+
+    const emptyCastFixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      emptyCastFixture.store.updateCampaign(emptyCastFixture.campaign.id, {
+        playerCharacterId: emptyCastFixture.frost.id,
+        sceneState: {
+          ...emptyCastFixture.campaign.sceneState,
+          presentIds: [emptyCastFixture.frost.id],
+          remoteIds: suite.EmptyCastNames,
+        },
+      });
+      const { client: emptyCastClient, calls: emptyCastCalls } = createScriptedClient([
+        { text: buildIsolationDirectorReply([emptyCastFixture.frost], suite.EmptyCastNames, suite.EmptyCastNames) },
+        buildNarratorStreamEntry(suite.NarrationText),
+      ], { store: emptyCastFixture.store });
+      const emptyCastEngine = new TurnEngine({
+        store: emptyCastFixture.store,
+        client: emptyCastClient,
+        scribeService: new ScribeService({ store: emptyCastFixture.store }),
+        random: RandomSequence.of(suite.EmptyRandomRolls),
+        modelCatalog: createContextCatalog(),
+      });
+      await emptyCastEngine.runTurn({
+        campaignId: emptyCastFixture.campaign.id,
+        text: suite.PlayerTurnText,
+      });
+      assert.equal(emptyCastCalls.length, suite.CallCountTwo);
+      const emptyCastStageNote = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(emptyCastCalls[suite.ComposerIndex].payload.messages),
+      );
+      assert.equal(emptyCastStageNote.includes(Narrator.Settings.StageCastPrefix), false);
+    } finally {
+      emptyCastFixture.store.close();
+    }
+
+    const blockedAliasFixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      blockedAliasFixture.store.updateCampaign(blockedAliasFixture.campaign.id, {
+        playerCharacterId: blockedAliasFixture.frost.id,
+        sceneState: {
+          ...blockedAliasFixture.campaign.sceneState,
+          presentIds: [blockedAliasFixture.frost.id, blockedAliasFixture.lize.id],
+          remoteIds: suite.EmptyCastNames,
+        },
+      });
+      const { client: aliasClient, calls: aliasCalls } = createScriptedClient([
+        { text: buildIsolationDirectorReply([blockedAliasFixture.frost, blockedAliasFixture.lize], suite.EmptyCastNames, suite.EmptyCastNames) },
+        buildNarratorStreamEntry(suite.BlockedAliasStreamText),
+      ], { store: blockedAliasFixture.store });
+      const aliasEngine = new TurnEngine({
+        store: blockedAliasFixture.store,
+        client: aliasClient,
+        scribeService: new ScribeService({ store: blockedAliasFixture.store }),
+        random: RandomSequence.of(suite.EmptyRandomRolls),
+        modelCatalog: createContextCatalog(),
+      });
+      const aliasTurnResult = await aliasEngine.runTurn({
+        campaignId: blockedAliasFixture.campaign.id,
+        text: suite.PlayerTurnText,
+      });
+      assert.equal(aliasCalls.length, suite.CallCountTwo);
+      const aliasNarratorSystem = aliasCalls[suite.ComposerIndex].payload.messages[suite.SystemIndex].content;
+      const aliasStageNote = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(aliasCalls[suite.ComposerIndex].payload.messages),
+      );
+      assert.equal(aliasNarratorSystem.includes(blockedAliasFixture.lize.aliases[suite.FirstIndex]), true);
+      assert.equal(aliasStageNote.includes(blockedAliasFixture.lize.name), true);
+      assert.equal(aliasStageNote.includes(blockedAliasFixture.lize.aliases[suite.FirstIndex]), false);
+      assert.equal(aliasTurnResult.assistantTurn.beats.length, suite.OneCount);
+      assert.equal(aliasTurnResult.assistantTurn.beats[suite.FirstIndex].text, suite.RainFallsText);
+    } finally {
+      blockedAliasFixture.store.close();
     }
 
     const budgetFixture = createWorldFixture({ pedantEnabled: false });
@@ -20163,6 +20379,7 @@ describe('Solo book prose & Ensemble cast isolation', () => {
       const longSuffix = suite.LongCastSuffix.repeat(suite.LongCastRepeat);
       const longLizeName = `${budgetFixture.lize.name}${longSuffix}`;
       budgetFixture.store.updateCharacter(budgetFixture.campaign.id, budgetFixture.lize.id, { name: longLizeName });
+      const updatedLizeChar = budgetFixture.store.getCharacter(budgetFixture.campaign.id, budgetFixture.lize.id);
       budgetFixture.store.updateCampaign(budgetFixture.campaign.id, {
         sceneState: {
           ...budgetFixture.campaign.sceneState,
@@ -20176,17 +20393,52 @@ describe('Solo book prose & Ensemble cast isolation', () => {
       const narratorRuleLines = RuleLines.core(campaignRules, RuleStage.Narrator, {
         campaignType: CampaignType.Ensemble,
       });
-      const baseNarratorMessages = Narrator.buildMessages({
+      const narratorStyleRuleLines = RuleLines.style(campaignRules, RuleStage.Narrator, SceneStyle.None);
+      const sceneAnchor = [
+        updatedCampaign.sceneState.location,
+        `${TurnEngine.Settings.SceneAnchorDayPrefix}${updatedCampaign.sceneState.day}${TurnEngine.Settings.CommaSpace}${updatedCampaign.sceneState.timeLabel}`,
+      ].join(TurnEngine.Settings.SoloScenePipeSeparator);
+      const sharedBudgetPromptOptions = {
         campaign: updatedCampaign,
         playerName: budgetFixture.frost.name,
+        playerVoiceText: TurnEngine.Settings.EmptyText,
+        activeEncountersText: TurnEngine.Settings.EmptyText,
+        remoteEncountersText: TurnEngine.Settings.EmptyText,
+        glossaryText: TurnEngine.Settings.EmptyText,
+        storyState: TurnEngine.Settings.EmptyText,
+        historyMessages: Narrator.Settings.EmptyHistoryMessages,
         thisTurn: `${budgetFixture.frost.name}: ${suite.PlayerTurnText}`,
-        direction: suite.DirectorDirective,
+        styleText: TurnEngine.Settings.EmptyText,
+        sceneAnchor: `${TurnEngine.Settings.SceneAnchorPrefix}${sceneAnchor}`,
+        clockLine: TurnEngine.Settings.EmptyText,
+        direction: `${suite.DirectorDirective}${TurnEngine.Settings.LineSeparator}${TurnEngine.Settings.EnsembleQuietRoomNote}`,
+        forcedRelation: updatedCampaign.encounterConfig.forcedRelation,
+        hasSceneFacts: false,
+        continueScene: false,
+        includePlayer: false,
+        nonExplicitRetry: false,
         ruleLines: narratorRuleLines,
+        styleRuleLines: narratorStyleRuleLines,
+        overruleLines: suite.EmptyCastNames,
+        castNames: CastNameMatcher.collectInSceneCastLabels([updatedLizeChar], TurnEngine.Settings.EmptyEncounterNpcs),
+      };
+      const castOnlyMessages = Narrator.buildMessages({
+        ...sharedBudgetPromptOptions,
+        stageCastNames: suite.EmptyCastNames,
+      });
+      const withStageCastMessages = Narrator.buildMessages({
+        ...sharedBudgetPromptOptions,
+        stageCastNames: [longLizeName],
       });
       const charsPerToken = RequestBudget.charsPerToken({ store: budgetFixture.store, model: composerModel });
       const probeBudget = RequestBudget.create({ contextLength: null, replyReserve, charsPerToken });
-      const baseTokens = baseNarratorMessages.reduce((sum, message) => sum + probeBudget.estimate(message.content), suite.ZeroCount);
-      const tightComposerContext = baseTokens + replyReserve + suite.BudgetHeadroomTokens;
+      const castOnlyTokens = castOnlyMessages.reduce((sum, message) => sum + probeBudget.estimate(message.content), suite.ZeroCount);
+      const withStageCastTokens = withStageCastMessages.reduce((sum, message) => sum + probeBudget.estimate(message.content), suite.ZeroCount);
+      const tightComposerContext = castOnlyTokens + replyReserve + suite.BudgetHeadroomTokens;
+      const tightBudget = RequestBudget.create({ contextLength: tightComposerContext, replyReserve, charsPerToken });
+      assert.equal(castOnlyTokens <= tightBudget.limitTokens, true);
+      assert.equal(withStageCastTokens > tightBudget.limitTokens, true);
+      assert.equal(withStageCastTokens > castOnlyTokens + suite.BudgetHeadroomTokens, true);
 
       const { client } = createScriptedClient([
         { text: buildIsolationDirectorReply([budgetFixture.frost, budgetFixture.lize], suite.EmptyCastNames, [budgetFixture.lize]) },
@@ -20206,6 +20458,31 @@ describe('Solo book prose & Ensemble cast isolation', () => {
         }),
         (error) => error instanceof Error && suite.OverflowMessagePattern.test(error.message),
       );
+
+      const roomyComposerContext = withStageCastTokens + replyReserve + suite.RoomyHeadroomTokens;
+      const { client: roomyClient, calls: roomyCalls } = createScriptedClient([
+        { text: buildIsolationDirectorReply([budgetFixture.frost, budgetFixture.lize], suite.EmptyCastNames, [budgetFixture.lize]) },
+        buildNarratorStreamEntry(suite.NarrationText),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+      ], { store: budgetFixture.store });
+      const roomyEngine = new TurnEngine({
+        store: budgetFixture.store,
+        client: roomyClient,
+        scribeService: new ScribeService({ store: budgetFixture.store }),
+        random: RandomSequence.of(suite.EmptyRandomRolls),
+        modelCatalog: createContextCatalog({ [composerModel]: roomyComposerContext }),
+      });
+      await roomyEngine.runTurn({
+        campaignId: budgetFixture.campaign.id,
+        text: suite.PlayerTurnText,
+      });
+      const expectedRoomyMessages = Narrator.buildMessages({
+        ...sharedBudgetPromptOptions,
+        storyState: suite.ExpectedBudgetStoryState,
+        stageCastNames: [longLizeName],
+      });
+      assert.equal(roomyCalls.length, suite.CallCountThree);
+      assert.deepEqual(roomyCalls[suite.ComposerIndex].payload.messages, expectedRoomyMessages);
     } finally {
       budgetFixture.store.close();
     }
@@ -22230,7 +22507,8 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     EnsembleYesAndRule: '13. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
     EnsembleForcedWithoutScene: '14. Forced encounter disposition:',
     EnsembleForcedWithScene: '17. Forced encounter disposition:',
-    EnsembleNarratorTemplate: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    EnsembleNarratorTemplate: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    EnsembleAnonymousCastBanFragment: 'anonymous label like "the stranger" or "the woman"',
     EnsembleWrongExample: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
     EnsembleRightExample: 'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
     EnsembleDirectionTemplate: '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
@@ -22336,6 +22614,8 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
       assert.equal(systemWithoutWants.includes(suite.EnsembleForcedWithoutScene), true);
       assert.equal(systemWithoutWants.includes(suite.EnsembleForcedWithScene), false);
       assert.equal(systemWithoutWants.includes(suite.EnsembleNarratorTemplate), true);
+      assert.equal(systemWithoutWants.includes(Director.Settings.EnsembleWalkOnIntentRule), true);
+      assert.equal(systemWithoutWants.includes(suite.EnsembleAnonymousCastBanFragment), true);
       assert.equal(systemWithoutWants.includes(suite.EnsembleWrongExample), true);
       assert.equal(systemWithoutWants.includes(suite.EnsembleRightExample), true);
       assert.equal(systemWithoutWants.includes(suite.ExpectedTensionDesc), true);
@@ -22403,6 +22683,8 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
       assert.equal(soloSystem.includes(suite.SoloRuleSeven), true);
       assert.equal(soloSystem.includes(suite.SoloAgencyRule), true);
       assert.equal(soloSystem.includes(suite.SoloNarratorTemplate), true);
+      assert.equal(soloSystem.includes(Director.Settings.EnsembleWalkOnIntentRule), false);
+      assert.equal(soloSystem.includes(suite.EnsembleAnonymousCastBanFragment), false);
       assert.equal(soloSystem.includes(suite.SoloWrongExample), true);
       assert.equal(soloSystem.includes(suite.SoloRightExample), true);
       assert.equal(soloSystem.includes(suite.ExpectedTensionDesc), true);

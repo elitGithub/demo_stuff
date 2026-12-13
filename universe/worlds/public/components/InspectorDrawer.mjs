@@ -58,7 +58,7 @@ export class InspectorDrawer {
   static #SubTabCopy = Object.freeze({
     MainAndRecurring: 'Main & Recurring',
     PlayerAndCast: 'Player & Cast',
-    WalkOns: 'Encounters & Walk-ons',
+    WalkOns: 'Encounters & NPCs',
     Encounters: 'Encounters',
     Lore: 'Lore',
     Hooks: 'Hooks',
@@ -117,7 +117,7 @@ export class InspectorDrawer {
     CastMainClass: 'now-cast-main',
     CastLinkClass: 'now-cast-link',
     NoPresentLabel: 'No one is physically here right now.',
-    WalkOnLabel: 'Walk-on',
+    WalkOnLabel: 'NPC',
     WalkOnPillClass: 'walkon-pill',
     AbsentSectionId: 'now-absent-cast-section',
     AbsentSectionKey: 'absent',
@@ -621,7 +621,7 @@ export class InspectorDrawer {
   static #SceneManageEncountersBtnId = 'scene-manage-encounters-btn';
   static #ScenePresenceIdPrefix = 'scene-presence-';
   static #RemoteBadgeSuffix = ' (Remote)';
-  static #ManageInEncountersLabel = 'Walk-ons';
+  static #ManageInEncountersLabel = 'NPCs';
   static #MaxCastQueryLength = 100;
   static #ControlCharPattern = /\p{Cc}/u;
   static #CastSearchPlaceholder = 'Search cast by name, slug, or alias...';
@@ -744,7 +744,7 @@ export class InspectorDrawer {
     PagerFooterClass: 'pager-footer',
     ShowingPrefix: 'Showing ',
     ShowingOf: ' of ',
-    ShowingDepartedSuffix: ' departed walk-ons',
+    ShowingDepartedSuffix: ' departed NPCs',
     WalkOnPresenceIdPrefix: 'scene-walkon-presence-',
     DepartedLoadMoreBtnId: 'now-absent-load-more-btn',
     PillBtnClass: 'pill-btn',

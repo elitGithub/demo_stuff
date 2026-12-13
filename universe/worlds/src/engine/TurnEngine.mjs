@@ -2954,6 +2954,26 @@ export class TurnEngine {
           inSceneCastChars,
           nextEncounterNpcs ?? engineSettings.EmptyEncounterNpcs,
         );
+        const rawStageCastNames = [];
+        const seenStageCastLower = new Set();
+        for (const participantChar of inSceneCastChars) {
+          if (typeof participantChar.name !== engineSettings.StringType) {
+            continue;
+          }
+          const trimmedName = participantChar.name.trim();
+          if (trimmedName.length === engineSettings.Zero) {
+            continue;
+          }
+          const lowerName = trimmedName.toLowerCase();
+          if (seenStageCastLower.has(lowerName)) {
+            continue;
+          }
+          seenStageCastLower.add(lowerName);
+          rawStageCastNames.push(trimmedName);
+        }
+        const ensembleStageCastNames = rawStageCastNames.length > engineSettings.Zero
+          ? Object.freeze(rawStageCastNames)
+          : engineSettings.EmptyCastNames;
 
         /**
          * @param {{attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}} attemptParams
@@ -2989,6 +3009,7 @@ export class TurnEngine {
                 styleRuleLines: narratorStyleRuleLines,
                 overruleLines,
                 castNames: ensembleCastNames,
+                stageCastNames: ensembleStageCastNames,
               });
             },
             scribeState,
@@ -3034,6 +3055,7 @@ export class TurnEngine {
             styleRuleLines: narratorStyleRuleLines,
             overruleLines,
             castNames: ensembleCastNames,
+            stageCastNames: ensembleStageCastNames,
           };
         };
       }

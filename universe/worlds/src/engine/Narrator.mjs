@@ -69,17 +69,20 @@ export class Narrator {
     DefaultPlayerLabel: 'the player character',
     PlayerNameTypeError: 'playerName must be null or a string.',
     CastNamesTypeError: 'castNames must be an array of strings.',
+    StageCastNamesTypeError: 'stageCastNames must be an array of strings.',
     OptionsError: 'Narrator options must be a plain object.',
     CampaignObjectError: 'campaign must be an object.',
     CastNameSeparator: ', ',
     StageNoteOpen: '[Stage note]',
     StageNoteClose: '[/Stage note]',
     IntentPrefix: 'Intent: ',
+    StageCastPrefix: 'In-scene cast (they have their own turns—do not speak, answer direct questions, or act for them, even anonymously as "the woman"/"the stranger" or under @:): ',
     SoloSecretRule: 'Secret boundaries: Treat <secret_premise> and private <player> details as GM-only knowledge—NPCs and walk-ons NEVER know, suspect, or reference them unless explicitly revealed in play.',
     EnsembleSecretRule: 'Secret boundaries: Treat <secret_premise> as GM-only knowledge—walk-ons and non-cast NPCs NEVER know, suspect, or reference anything in <secret_premise> unless explicitly revealed in play.',
     RemoteEncountersRule: '<remote_encounters> are off-screen contacts communicating remotely (phone, text, radio, letter)—never describe them as physically present in the room, and honor their locked traits, manner, wants, and limit.',
     EpistemicRule: 'Information boundary: Treat shared world narration, established routines, and visible actions inside *asterisks* as canon relevant NPCs know or see; however, NPCs and walk-ons NEVER hear or read unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play.',
     PhysicalStateAndPropRule: 'Physical state & prop ownership: Ground sensory texture in the environment and established canon—never invent unestablished physical conditions, injuries, blood, stains, bindings, or carried items on the player or named cast members. Keep every prop and held object anchored strictly to the specific character holding or using it; never drift or copy one character\'s prop onto another.',
+    StringType: 'string',
     BooleanType: 'boolean',
     HasSceneFactsTypeError: 'hasSceneFacts must be a boolean.',
     ContinueSceneTypeError: 'continueScene must be a boolean.',
@@ -99,6 +102,37 @@ export class Narrator {
       !Array.isArray(value) &&
       (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
     );
+  }
+
+  /**
+   * @param {unknown} names
+   * @param {string} errorMessage
+   * @param {boolean} [dedupe]
+   * @returns {readonly string[]}
+   * @throws {TypeError}
+   */
+  static #normalizeNameList(names, errorMessage, dedupe = false) {
+    const settings = Narrator.Settings;
+    if (!Array.isArray(names) || names.some((entry) => typeof entry !== settings.StringType)) {
+      throw new TypeError(errorMessage);
+    }
+    const normalized = [];
+    const seenLower = new Set();
+    for (const entry of names) {
+      const trimmed = entry.trim();
+      if (trimmed.length === settings.Zero) {
+        continue;
+      }
+      if (dedupe) {
+        const lower = trimmed.toLowerCase();
+        if (seenLower.has(lower)) {
+          continue;
+        }
+        seenLower.add(lower);
+      }
+      normalized.push(trimmed);
+    }
+    return Object.freeze(normalized);
   }
 
   /**
@@ -122,7 +156,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[]}} [options]
+   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[]}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -158,6 +192,7 @@ export class Narrator {
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
       castNames = settings.EmptyCastNames,
+      stageCastNames,
     } = options;
 
     if (typeof hasSceneFacts !== settings.BooleanType) {
@@ -179,12 +214,12 @@ export class Narrator {
     RuleLines.requireLines(ruleLines);
     RuleLines.requireLines(styleRuleLines);
     RuleLines.requireLines(overruleLines);
-    if (!Array.isArray(castNames) || castNames.some((entry) => typeof entry !== 'string')) {
-      throw new TypeError(settings.CastNamesTypeError);
-    }
-    const normalizedCastNames = castNames
-      .map((entry) => entry.trim())
-      .filter((entry) => entry.length > settings.Zero);
+    const normalizedCastNames = Narrator.#normalizeNameList(castNames, settings.CastNamesTypeError, false);
+    const normalizedStageCastNames = Narrator.#normalizeNameList(
+      stageCastNames === undefined ? normalizedCastNames : stageCastNames,
+      settings.StageCastNamesTypeError,
+      true,
+    );
     CampaignType.label(campaignType);
     if (playerName !== null && typeof playerName !== 'string') {
       throw new TypeError(settings.PlayerNameTypeError);
@@ -272,7 +307,7 @@ export class Narrator {
     }
 
     const ensembleCastBoundaryRule = normalizedCastNames.length > settings.Zero
-      ? `2. Cast boundary: Never write dialogue, choices, actions, or private thoughts for named cast members (${normalizedCastNames.join(settings.CastNameSeparator)})—they have their own turns right after yours. Never use @Name: for them.`
+      ? `2. Cast boundary: Never write dialogue, answers, choices, actions, or private thoughts for named cast members (${normalizedCastNames.join(settings.CastNameSeparator)})—they have their own turns right after yours. Never use @Name: for them, and never voice or answer for them anonymously (such as "the woman" or "the stranger") or inside @: narration.`
       : '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.';
     const rulesLines = isSolo
       ? [
@@ -367,26 +402,30 @@ export class Narrator {
     if (trimmedDirection.length > settings.Zero) {
       stageLines.push(`${settings.IntentPrefix}${trimmedDirection}`);
     }
+    if (!isSolo && normalizedStageCastNames.length > settings.Zero) {
+      stageLines.push(`${settings.StageCastPrefix}${normalizedStageCastNames.join(settings.CastNameSeparator)}`);
+    }
     const stageParagraphTarget = isSolo
       ? ProseGuidance.soloStageParagraphTarget(prose.replyLength)
       : ProseGuidance.ensembleStageParagraphTarget(prose.replyLength);
+    const ensembleStageProseClause = `with ${stageParagraphTarget} of ${narratorStageVoice} prose total (room texture plus any walk-on beats in the scene)`;
     if (continueScene && includePlayer) {
       stageLines.push(
         isSolo
           ? `Continue the scene naturally from the previous beat with ${stageParagraphTarget} of ${narratorStageVoice} prose, lively NPC dialogue, and grounded world follow-through. Weave in a brief, natural in-character reaction or short response (1–2 sentences) from ${playerShort} grounded in their voice, then pause at an opening for ${playerShort}.`
-          : `Continue the scene naturally from the previous beat with ${stageParagraphTarget} of ${narratorStageVoice} prose, vivid room texture, and any walk-on beats in the scene. Weave in a brief, natural in-character reaction or short response (1–2 sentences) from ${playerShort} grounded in their voice, leaving named cast replies and ${playerShort}'s next move open.`,
+          : `Continue the scene naturally from the previous beat ${ensembleStageProseClause}. Weave in a brief, natural in-character reaction or short response (1–2 sentences) from ${playerShort} grounded in their voice, leaving named cast replies and ${playerShort}'s next move open.`,
       );
     } else if (continueScene) {
       stageLines.push(
         isSolo
           ? `Continue the scene naturally from the previous beat with ${stageParagraphTarget} of ${narratorStageVoice} prose, lively NPC dialogue, and grounded world follow-through. Do not speak, act, or decide for ${playerShort}; pause at an opening for ${playerShort}.`
-          : `Continue the scene naturally from the previous beat with ${stageParagraphTarget} of ${narratorStageVoice} prose, vivid room texture, and any walk-on beats in the scene. Do not speak, act, or decide for ${playerShort}; leave named cast replies and ${playerShort}'s next move open.`,
+          : `Continue the scene naturally from the previous beat ${ensembleStageProseClause}. Do not speak, act, or decide for ${playerShort}; leave named cast replies and ${playerShort}'s next move open.`,
       );
     } else {
       stageLines.push(
         isSolo
           ? `Yes, and: build directly on ${playerShort}'s latest move with ${stageParagraphTarget} of ${narratorStageVoice} prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for ${playerShort}.`
-          : `Yes, and: build on ${playerShort}'s latest move with ${stageParagraphTarget} of ${narratorStageVoice} prose, vivid room texture, and any walk-on beats in the scene, leaving named cast replies and ${playerShort}'s next move open.`,
+          : `Yes, and: build on ${playerShort}'s latest move ${ensembleStageProseClause}, leaving named cast replies and ${playerShort}'s next move open.`,
       );
     }
     const stageNoteBlock = [settings.StageNoteOpen, ...stageLines, settings.StageNoteClose].join(settings.LineSeparator);
@@ -422,7 +461,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -458,6 +497,7 @@ export class Narrator {
       styleRuleLines = TagBlock.Settings.NoLines,
       overruleLines = TagBlock.Settings.NoLines,
       castNames = settings.EmptyCastNames,
+      stageCastNames,
       model,
       temperature = null,
       minP = null,
@@ -501,6 +541,7 @@ export class Narrator {
       styleRuleLines,
       overruleLines,
       castNames,
+      stageCastNames,
     });
 
     const {

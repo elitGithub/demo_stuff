@@ -97,7 +97,7 @@ export class ComposerBar {
     SuggestionsGroup: 'Insert speaker line',
     LoadingPreview: 'Previewing beats...',
     NarrationSpeaker: 'Narration',
-    WalkOnPrefix: 'Walk-on: ',
+    WalkOnPrefix: 'NPC: ',
     AwaySuffix: ' (away)',
     At: '@',
     Colon: ':',

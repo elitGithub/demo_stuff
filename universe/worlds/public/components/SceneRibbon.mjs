@@ -10,13 +10,13 @@ export class SceneRibbon {
     HereLabel: 'Here',
     RemoteLabel: 'Remote',
     NoOneHere: 'No one here yet',
-    WalkOnPrefix: 'Walk-on: ',
+    WalkOnPrefix: 'NPC: ',
     OpenSheetPrefix: 'Open ',
     OpenSheetSuffix: ' character sheet',
-    OpenWalkOnPrefix: 'Open walk-on ',
+    OpenWalkOnPrefix: 'Open NPC ',
     DefaultInitials: 'CH',
     DefaultSpeakerName: 'Character',
-    DefaultWalkOnName: 'Walk-on',
+    DefaultWalkOnName: 'NPC',
   });
 
   static #SceneTypeLabels = Object.freeze({

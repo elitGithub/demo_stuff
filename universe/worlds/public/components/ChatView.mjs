@@ -57,7 +57,7 @@ export class ChatView {
   static #BeatSpeakerSrOnlyClass = 'beat-speaker sr-only';
   static #BeatSpeakerLineClass = 'beat-speaker-line';
   static #WalkOnPillClass = 'walkon-pill';
-  static #WalkOnPillText = 'Walk-on';
+  static #WalkOnPillText = 'NPC';
   static #BeatTextClass = 'beat-text';
   static #AvatarBadgeClass = 'avatar-badge';
   static #AvatarBadgeNpcClass = 'avatar-badge avatar-badge-npc';

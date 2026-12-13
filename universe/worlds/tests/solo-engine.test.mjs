@@ -4708,7 +4708,8 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
     DirectorSituationTemplate: '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
     DirectorNarratorTemplateSolo: '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
-    DirectorNarratorTemplateEnsemble: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    DirectorNarratorTemplateEnsemble: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put cast reactions, dialogue, or replies here—even under an anonymous label like "the stranger" or "the woman"—and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    EnsembleAnonymousCastBanFragment: 'anonymous label like "the stranger" or "the woman"',
     DirectorWrongSolo: 'WRONG <narrator>: Marisol braces against the table, her fingers drumming the folders. "Make it quick," she laughs, "I want my coffee before nine."',
     DirectorRightSolo: 'RIGHT <narrator>: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
     DirectorWrongEnsemble: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
@@ -4738,7 +4739,7 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     SoloDirectionCueFrost: 'Yes, and: build directly on Frost\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Frost.',
     SoloDirectionCueLong: 'Yes, and: build directly on Archduke Maximilian of Frosthold\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for Archduke Maximilian of Frosthold.',
     SoloDirectionCueFallback: 'Yes, and: build directly on the player character\'s latest move with 3–5 full paragraphs of third-person past prose, lively NPC dialogue, and grounded world follow-through, then pause at an opening for the player character.',
-    EnsembleDirectionCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose, vivid room texture, and any walk-on beats in the scene, leaving named cast replies and Frost\'s next move open.',
+    EnsembleDirectionCueFrost: 'Yes, and: build on Frost\'s latest move with 2–3 full paragraphs of third-person past prose total (room texture plus any walk-on beats in the scene), leaving named cast replies and Frost\'s next move open.',
     InvalidPlayerNames: Object.freeze([42, Object.freeze({}), true]),
     InvalidPlayerNameNumber: 1,
     InvalidPlayerNamePattern: /playerName must be null or a string/,
@@ -4805,6 +4806,8 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRuleSevenSolo), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorNarratorTemplateSolo), true);
+      assert.equal(namedNoForcedSystem.includes(Director.Settings.EnsembleWalkOnIntentRule), false);
+      assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.EnsembleAnonymousCastBanFragment), false);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorWrongSolo), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.DirectorRightSolo), true);
       assert.equal(namedNoForcedSystem.includes(AGENCY_SUITE.OldNarratorTemplateFragment), false);
@@ -4869,6 +4872,8 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.BannedBreathingFragment), false);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorSituationTemplate), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorNarratorTemplateEnsemble), true);
+      assert.equal(ensembleNamedSystem.includes(Director.Settings.EnsembleWalkOnIntentRule), true);
+      assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.EnsembleAnonymousCastBanFragment), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorWrongEnsemble), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.DirectorRightEnsemble), true);
       assert.equal(ensembleNamedSystem.includes(AGENCY_SUITE.OldNarratorTemplateFragment), false);

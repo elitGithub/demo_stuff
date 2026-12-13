@@ -4,7 +4,6 @@ import { AvatarEditorModal } from './components/AvatarEditorModal.mjs';
 import { CampaignBuilderModal } from './components/CampaignBuilderModal.mjs';
 import { CampaignModal } from './components/CampaignModal.mjs';
 import { CharacterModal } from './components/CharacterModal.mjs';
-import { CharacterSheetModal } from './components/CharacterSheetModal.mjs';
 import { ChatView } from './components/ChatView.mjs';
 import { ComposerBar } from './components/ComposerBar.mjs';
 import { ConfirmModal } from './components/ConfirmModal.mjs';
@@ -244,8 +243,10 @@ export class WorldsApp {
     SwitchToLightTitle: 'Switch to Warm Paper light theme',
     SwitchToDarkTitle: 'Switch to Warm Ink dark theme',
   });
-  static #CardEntriesLimit = 50;
-  static #CurrentEntryState = 'current';
+  static #CharacterModalMode = Object.freeze({
+    View: 'view',
+    Edit: 'edit',
+  });
 
   #api;
   #rootElement;
@@ -280,7 +281,6 @@ export class WorldsApp {
   #campaignModal;
   #campaignBuilderModal;
   #characterModal;
-  #characterSheetModal;
   #avatarEditorModal;
   #confirmModal;
 
@@ -328,7 +328,7 @@ export class WorldsApp {
   #glossaryLoadSeq = 0;
   #hooksLoadSeq = 0;
   #encountersLoadSeq = 0;
-  #characterSheetRequestSeq = 0;
+  #characterPopupRequestSeq = 0;
   #sidebarCollapsed = false;
   #resizeListener = null;
 
@@ -427,7 +427,7 @@ export class WorldsApp {
             this.#inspectorDrawer.openSceneEditor();
           },
           onOpenCharacterSheet: (characterId, triggerElement = null) => {
-            void this.#openCharacterSheet(characterId, triggerElement);
+            void this.#openCharacterPopup(characterId, triggerElement);
           },
           onOpenWalkOns: () => {
             this.#ensureInspectorVisible();
@@ -597,8 +597,49 @@ export class WorldsApp {
       documentRef: this.#documentRef,
       api: this.#api,
       avatarUrlBuilder,
-      onChangeAvatar: (character, triggerElement) => {
-        this.#openAvatarEditor(character, triggerElement, { returnToSheet: false });
+      onChangeAvatar: (character) => {
+        const campaign = this.#getActiveCampaign();
+        if (campaign === null || character === null || typeof character !== WorldsApp.#ValueType.Object) {
+          return;
+        }
+        const preservedBookHints = character.bookHints ?? null;
+        this.#characterModal.close({ restoreFocus: false });
+        this.#avatarEditorModal.open({
+          campaign,
+          character,
+          catalog: this.#modelCatalog,
+          settings: this.#settings,
+          triggerElement: null,
+          onAfterClose: (latestCharacter) => {
+            if (
+              this.#activeCampaignId !== campaign.id ||
+              latestCharacter === null ||
+              typeof latestCharacter !== WorldsApp.#ValueType.Object
+            ) {
+              return;
+            }
+            const currentCampaign = this.#getActiveCampaign();
+            if (currentCampaign === null) {
+              return;
+            }
+            this.#characterModal.open({
+              character: latestCharacter,
+              campaignId: currentCampaign.id,
+              mode: WorldsApp.#CharacterModalMode.View,
+              presence: this.#characterPresence(latestCharacter.id),
+              showPresence: this.#showCharacterPresence(currentCampaign, latestCharacter),
+              triggerElement: null,
+              bookHints: latestCharacter.bookHints ?? preservedBookHints,
+              modelCatalog: this.#modelCatalog,
+              modelCatalogLoading: this.#modelCatalogLoading,
+              modelCatalogError: this.#modelCatalogError,
+              onRefreshModels: () => this.#loadModels(true),
+            });
+          },
+        });
+      },
+      onSetPresence: async (characterId, mode) => {
+        await this.#setCharacterPresence(characterId, mode);
       },
       /**
        * @returns {void}
@@ -637,42 +678,12 @@ export class WorldsApp {
       },
     });
 
-    this.#characterSheetModal = new CharacterSheetModal({
-      modalRoot,
-      documentRef: this.#documentRef,
-      avatarUrlBuilder,
-      onEditCharacter: async (character) => {
-        const campaignId = this.#activeCampaignId;
-        if (campaignId === null) {
-          return;
-        }
-        const fullCharacter = await this.#api.getCharacter(campaignId, character.id);
-        if (this.#activeCampaignId !== campaignId) {
-          return;
-        }
-        this.#characterSheetModal.close({ restoreFocus: false });
-        this.#openCharacterModal(fullCharacter, campaignId);
-      },
-      onChangeAvatar: (character, triggerElement) => {
-        this.#openAvatarEditor(character, triggerElement, { returnToSheet: true });
-      },
-      onSetPresence: async (characterId, mode) => {
-        await this.#setCharacterPresence(characterId, mode);
-      },
-      onLoadLorebook: (campaignId, characterId) => {
-        return this.#api.listCardEntries(campaignId, characterId, {
-          state: WorldsApp.#CurrentEntryState,
-          limit: WorldsApp.#CardEntriesLimit,
-        });
-      },
-    });
-
     this.#chatView = new ChatView({
       container: chatContainer,
       documentRef: this.#documentRef,
       avatarUrlBuilder,
       onOpenCharacterSheet: (characterId, triggerElement = null) => {
-        void this.#openCharacterSheet(characterId, triggerElement);
+        void this.#openCharacterPopup(characterId, triggerElement);
       },
       onLoadEarlier: async () => {
         const campaignId = this.#activeCampaignId;
@@ -838,7 +849,7 @@ export class WorldsApp {
       callbacks: {
         avatarUrlBuilder,
         onOpenCharacterSheet: (characterId, triggerElement = null) => {
-          void this.#openCharacterSheet(characterId, triggerElement);
+          void this.#openCharacterPopup(characterId, triggerElement);
         },
         onOpenChange: () => {
           this.#syncInspectorLayout();
@@ -911,27 +922,18 @@ export class WorldsApp {
           await this.#setCharacterPresence(characterId, mode);
         },
         onAddCharacter: () => {
-          this.#openCharacterModal(null, this.#activeCampaignId);
+          this.#characterModal.open({
+            character: null,
+            campaignId: this.#activeCampaignId,
+            mode: WorldsApp.#CharacterModalMode.Edit,
+            modelCatalog: this.#modelCatalog,
+            modelCatalogLoading: this.#modelCatalogLoading,
+            modelCatalogError: this.#modelCatalogError,
+            onRefreshModels: () => this.#loadModels(true),
+          });
         },
-        onEditCharacter: async (character) => {
-          const campaignId = this.#activeCampaignId;
-          if (campaignId === null) {
-            return;
-          }
-          let fullCharacter = null;
-          let failure = null;
-          try {
-            fullCharacter = await this.#api.getCharacter(campaignId, character.id);
-          } catch (loadError) {
-            failure = loadError;
-          }
-          if (this.#activeCampaignId !== campaignId) {
-            return;
-          }
-          if (failure !== null) {
-            throw failure;
-          }
-          this.#openCharacterModal(fullCharacter, campaignId);
+        onOpenCharacter: async (character, triggerElement = null) => {
+          await this.#openCharacterPopup(character.id, triggerElement, { throwOnError: true });
         },
         onToggleArchiveCharacter: async (character) => {
           const campaignId = this.#activeCampaignId;
@@ -1674,6 +1676,7 @@ export class WorldsApp {
    */
   destroy() {
     this.#destroyed = true;
+    this.#characterModal.close({ restoreFocus: false });
     this.#avatarEditorModal.close({ restoreFocus: false, runAfterClose: false });
     if (this.#healthPollTimer !== null) {
       clearInterval(this.#healthPollTimer);
@@ -2217,8 +2220,8 @@ export class WorldsApp {
     this.#glossaryLoadSeq += 1;
     this.#hooksLoadSeq += 1;
     this.#encountersLoadSeq += 1;
-    this.#characterSheetRequestSeq += 1;
-    this.#characterSheetModal.close({ restoreFocus: false });
+    this.#characterPopupRequestSeq += 1;
+    this.#characterModal.close({ restoreFocus: false });
     this.#avatarEditorModal.close({ restoreFocus: false, runAfterClose: false });
     if (this.#castAbortController !== null) {
       this.#castAbortController.abort();
@@ -2597,9 +2600,9 @@ export class WorldsApp {
     this.#inspectorDrawer.setCastPage(page, { includeArchived, query });
     this.#renderSceneRibbon();
     this.#syncComposerSuggestions();
-    if (this.#characterSheetModal.isOpen()) {
+    if (this.#characterModal.isOpen()) {
       for (const charEntry of allActiveCast) {
-        this.#characterSheetModal.updateCharacter(charEntry);
+        this.#characterModal.updateCharacter(charEntry);
       }
     }
   }
@@ -2936,9 +2939,9 @@ export class WorldsApp {
       },
     });
     this.#applyUpdatedCampaign(updated, { resetDraft: false });
-    if (this.#characterSheetModal.isOpen()) {
+    if (this.#characterModal.isOpen()) {
       const matched = this.#activeCharacters.find((entry) => entry.id === characterId) ?? { id: characterId };
-      this.#characterSheetModal.updateCharacter(matched, { presence: mode });
+      this.#characterModal.updateCharacter(matched, { presence: mode });
     }
   }
 
@@ -2963,11 +2966,22 @@ export class WorldsApp {
   }
 
   /**
+   * @param {object} campaign
+   * @param {object} character
+   * @returns {boolean}
+   */
+  #showCharacterPresence(campaign, character) {
+    return campaign.campaignType === WorldsApp.#CampaignType.Ensemble && character.archived !== true;
+  }
+
+  /**
    * @param {string} characterId
    * @param {HTMLElement | null} [triggerElement]
+   * @param {{throwOnError?: boolean}} [options]
    * @returns {Promise<void>}
+   * @throws {Error}
    */
-  async #openCharacterSheet(characterId, triggerElement = null) {
+  async #openCharacterPopup(characterId, triggerElement = null, { throwOnError = false } = {}) {
     const campaignId = this.#activeCampaignId;
     if (
       campaignId === null ||
@@ -2976,74 +2990,38 @@ export class WorldsApp {
     ) {
       return;
     }
-    this.#characterSheetRequestSeq += WorldsApp.#One;
-    const requestSeq = this.#characterSheetRequestSeq;
+    this.#characterPopupRequestSeq += WorldsApp.#One;
+    const requestSeq = this.#characterPopupRequestSeq;
     try {
       const fullCharacter = await this.#api.getCharacter(campaignId, characterId);
-      if (this.#activeCampaignId !== campaignId || requestSeq !== this.#characterSheetRequestSeq) {
+      if (this.#activeCampaignId !== campaignId || requestSeq !== this.#characterPopupRequestSeq) {
         return;
       }
       const campaign = this.#getActiveCampaign();
       if (campaign === null) {
         return;
       }
-      await this.#characterSheetModal.open({
-        campaign,
+      this.#characterModal.open({
         character: fullCharacter,
+        campaignId,
+        mode: WorldsApp.#CharacterModalMode.View,
         presence: this.#characterPresence(characterId),
+        showPresence: this.#showCharacterPresence(campaign, fullCharacter),
         triggerElement,
+        bookHints: fullCharacter.bookHints ?? null,
+        modelCatalog: this.#modelCatalog,
+        modelCatalogLoading: this.#modelCatalogLoading,
+        modelCatalogError: this.#modelCatalogError,
+        onRefreshModels: () => this.#loadModels(true),
       });
     } catch (loadError) {
-      if (this.#activeCampaignId === campaignId && requestSeq === this.#characterSheetRequestSeq) {
+      if (this.#activeCampaignId === campaignId && requestSeq === this.#characterPopupRequestSeq) {
+        if (throwOnError) {
+          throw loadError;
+        }
         this.#setGlobalBanner(ErrorText.of(loadError), WorldsApp.#BannerLevel.Danger);
       }
     }
-  }
-
-  /**
-   * @param {object} character
-   * @param {HTMLElement | null} triggerElement
-   * @param {{returnToSheet?: boolean}} [options]
-   * @returns {void}
-   */
-  #openAvatarEditor(character, triggerElement, { returnToSheet = false } = {}) {
-    const campaign = this.#getActiveCampaign();
-    if (campaign === null || character === null || typeof character !== WorldsApp.#ValueType.Object) {
-      return;
-    }
-    if (returnToSheet) {
-      this.#characterSheetModal.close({ restoreFocus: false });
-    } else {
-      this.#characterModal.close();
-    }
-    this.#avatarEditorModal.open({
-      campaign,
-      character,
-      catalog: this.#modelCatalog,
-      settings: this.#settings,
-      triggerElement: null,
-      onAfterClose: returnToSheet
-        ? (latestCharacter) => {
-            if (
-              this.#activeCampaignId !== campaign.id ||
-              latestCharacter === null ||
-              typeof latestCharacter !== WorldsApp.#ValueType.Object
-            ) {
-              return;
-            }
-            const currentCampaign = this.#getActiveCampaign();
-            if (currentCampaign === null) {
-              return;
-            }
-            void this.#characterSheetModal.open({
-              campaign: currentCampaign,
-              character: latestCharacter,
-              presence: this.#characterPresence(latestCharacter.id),
-              triggerElement: null,
-            });
-          }
-        : null,
-    });
   }
 
   /**
@@ -3066,25 +3044,9 @@ export class WorldsApp {
     this.#inspectorDrawer.updateCharacter(updatedCharacter);
     this.#renderSceneRibbon();
     this.#syncComposerSuggestions();
-    if (this.#characterSheetModal.isOpen()) {
-      this.#characterSheetModal.updateCharacter(updatedCharacter);
+    if (this.#characterModal.isOpen()) {
+      this.#characterModal.updateCharacter(updatedCharacter);
     }
-  }
-
-  /**
-   * @param {object | null} character
-   * @param {string | null} campaignId
-   * @returns {void}
-   */
-  #openCharacterModal(character, campaignId) {
-    this.#characterModal.open({
-      character,
-      campaignId,
-      modelCatalog: this.#modelCatalog,
-      modelCatalogLoading: this.#modelCatalogLoading,
-      modelCatalogError: this.#modelCatalogError,
-      onRefreshModels: () => this.#loadModels(true),
-    });
   }
 
   /**

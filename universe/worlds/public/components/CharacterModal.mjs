@@ -16,7 +16,47 @@ export class CharacterModal {
     { value: 'coral', label: 'Coral' },
   ]);
 
+  static #Mode = Object.freeze({
+    View: 'view',
+    Edit: 'edit',
+  });
+
+  static #Presence = Object.freeze({
+    Present: 'present',
+    Remote: 'remote',
+    Absent: 'absent',
+  });
+
+  static #PresenceLabels = Object.freeze({
+    present: 'Present',
+    remote: 'Remote',
+    absent: 'Absent',
+  });
+
+  static #PresenceModes = Object.freeze([
+    Object.freeze({ value: CharacterModal.#Presence.Present, label: 'Present' }),
+    Object.freeze({ value: CharacterModal.#Presence.Remote, label: 'Remote' }),
+    Object.freeze({ value: CharacterModal.#Presence.Absent, label: 'Absent' }),
+  ]);
+
+  static #LorebookKindLabels = Object.freeze({
+    direction: 'Direction',
+    status: 'Status',
+    relationship: 'Relationship',
+    want: 'Want',
+    belief: 'Belief',
+    like: 'Like',
+    dislike: 'Dislike',
+    sexual_preference: 'Sexual preference',
+    trait: 'Trait',
+    habit: 'Habit',
+    ability: 'Ability',
+    other: 'Other',
+  });
+
   static #BasicsSectionKey = 'basics';
+  static #AppearanceSectionKey = 'appearance';
+  static #LorebookSectionKey = 'lorebook';
   static #HintPrefix = 'In the book now: ';
   static #ExampleAddButtonId = 'char-example-add';
   static #ExampleInputIdPrefix = 'char-example-';
@@ -24,11 +64,10 @@ export class CharacterModal {
   static #CardFieldIdPrefix = 'char-card-';
   static #CardHintIdPrefix = 'char-card-hint-';
   static #SectionIdPrefix = 'char-section-';
-  static #LorebookSectionKey = 'lorebook';
 
   static #CardSections = Object.freeze([
     Object.freeze({
-      key: 'appearance',
+      key: CharacterModal.#AppearanceSectionKey,
       title: 'Appearance',
       hasExamples: false,
       fields: Object.freeze([
@@ -85,49 +124,302 @@ export class CharacterModal {
     }),
   ]);
 
+  static #ViewFieldGroups = Object.freeze({
+    Appearance: Object.freeze([
+      Object.freeze({ key: 'age', label: 'Age' }),
+      Object.freeze({ key: 'height', label: 'Height' }),
+      Object.freeze({ key: 'body', label: 'Body' }),
+      Object.freeze({ key: 'hair', label: 'Hair' }),
+      Object.freeze({ key: 'eyes', label: 'Eyes' }),
+      Object.freeze({ key: 'face', label: 'Face' }),
+      Object.freeze({ key: 'features', label: 'Distinguishing features' }),
+    ]),
+    Personality: Object.freeze([
+      Object.freeze({ key: 'personalitySummary', label: 'Personality summary' }),
+      Object.freeze({ key: 'traits', label: 'Traits' }),
+      Object.freeze({ key: 'habits', label: 'Habits' }),
+      Object.freeze({ key: 'behavior', label: 'Behavior' }),
+      Object.freeze({ key: 'likes', label: 'Likes' }),
+      Object.freeze({ key: 'dislikes', label: 'Dislikes' }),
+    ]),
+    Voice: Object.freeze([
+      Object.freeze({ key: 'speakingStyle', label: 'Speaking style' }),
+      Object.freeze({ key: 'speakingQuirks', label: 'Speech quirks' }),
+    ]),
+    Context: Object.freeze([
+      Object.freeze({ key: 'scenario', label: 'Scenario' }),
+      Object.freeze({ key: 'characterNote', label: 'Character note' }),
+    ]),
+    Intimate: Object.freeze([
+      Object.freeze({ key: 'sexualityOrientation', label: 'Orientation' }),
+      Object.freeze({ key: 'sexualityLikes', label: 'Sexual likes' }),
+      Object.freeze({ key: 'sexualityDislikes', label: 'Sexual dislikes' }),
+      Object.freeze({ key: 'sexualityKinks', label: 'Kinks' }),
+    ]),
+  });
+
   static #TextFieldNames = Object.freeze(
     CharacterModal.#CardSections.flatMap((section) => section.fields.map((field) => field.name)),
   );
 
-  static #TierDefaultPlaceholder = 'Use tier default (no override)';
-  static #RefreshButtonId = 'char-refresh-models';
-  static #CloseButtonId = 'char-modal-close';
-  static #CancelButtonId = 'char-modal-cancel';
-  static #SaveButtonId = 'char-modal-save';
-  static #AvatarButtonIdPrefix = 'char-avatar-';
-  static #ChangeAvatarButtonId = 'char-change-avatar-btn';
-  static #ChangeAvatarLabel = 'Change avatar';
-  static #UnsavedAvatarHint = 'Save character first to add or generate an avatar.';
-  static #ValidAvatarTokens = new Set(CharacterModal.#AvatarTokens.map((entry) => entry.value));
-  static #ScrollSelector = '.modal-card';
-  static #AvatarUi = Object.freeze({
-    LabelText: 'Portrait avatar',
-    FieldGroupClass: 'field-group',
-    FieldLabelClass: 'field-label',
-    RowClass: 'char-avatar-row',
-    PreviewClass: 'char-avatar-preview',
-    BadgePrefix: 'char-avatar-preview-badge avatar-',
-    PreviewImgClass: 'char-avatar-preview-img',
-    HelperHintClass: 'item-meta',
-    ButtonClass: 'btn btn-secondary btn-compact',
-    ButtonType: 'button',
-    DivTag: 'div',
-    SpanTag: 'span',
-    ImgTag: 'img',
-    ButtonTag: 'button',
-    ParagraphTag: 'p',
-    AriaHiddenAttr: 'aria-hidden',
-    TrueText: 'true',
-    DefaultToken: 'slate',
-    DefaultInitials: 'CH',
-    DefaultName: 'Character',
-    PortraitAltSuffix: ' portrait',
-    EmptyText: '',
-    ErrorEvent: 'error',
-    ClickEvent: 'click',
-    Zero: 0,
-    InitialsLength: 2,
+  static #Ids = Object.freeze({
+    Title: 'character-modal-title',
+    RefreshModels: 'char-refresh-models',
+    Close: 'char-modal-close',
+    Cancel: 'char-modal-cancel',
+    Save: 'char-modal-save',
+    ViewEdit: 'char-view-edit-btn',
+    ChangeAvatar: 'char-change-avatar-btn',
+    PresencePrefix: 'char-presence-',
+    ViewIntimateSection: 'char-view-intimate-section',
+    ViewIntimateKey: 'view-intimate',
+    NameInput: 'char-name-input',
+    SlugInput: 'char-slug-input',
+    AliasesInput: 'char-aliases-input',
+    TierSelect: 'char-tier-select',
+    InitialsInput: 'char-initials-input',
+    PlayerCheckbox: 'char-player-checkbox',
+    ModelInput: 'char-model-input',
+    ModelFilter: 'char-model-filter',
+    ModelPicker: 'char-model-picker',
+    AvatarTokenPrefix: 'char-avatar-',
   });
+
+  static #Css = Object.freeze({
+    Backdrop: 'modal-backdrop',
+    Card: 'modal-card character-modal-card',
+    Header: 'modal-header sheet-modal-header',
+    HeaderMain: 'sheet-header-main',
+    PortraitFrame: 'sheet-portrait-frame',
+    PreviewImgClass: 'char-avatar-preview-img',
+    BadgePrefix: 'char-avatar-preview-badge avatar-',
+    Identity: 'sheet-identity',
+    Title: 'modal-title',
+    Badges: 'pill-group',
+    Meta: 'item-meta',
+    Body: 'modal-body sheet-modal-body',
+    ScrollSelector: '.modal-card',
+    ActionBar: 'sheet-action-bar',
+    ActionButtons: 'sheet-action-buttons',
+    PresenceBar: 'pill-group sheet-presence-bar',
+    PillBtn: 'pill-btn',
+    ViewGrid: 'character-view-grid',
+    ViewGridSingle: 'character-view-grid is-single-col',
+    EditGrid: 'character-edit-grid',
+    Column: 'character-col',
+    Section: 'sheet-section',
+    SectionTitle: 'section-title',
+    FieldGrid: 'sheet-field-list',
+    FieldRow: 'sheet-field-row',
+    FieldLabel: 'sheet-field-label',
+    FieldValue: 'sheet-field-value',
+    SpeechList: 'sheet-speech-list',
+    SpeechItem: 'sheet-speech-item',
+    LorebookList: 'card-list',
+    LorebookCard: 'item-card',
+    LorebookHead: 'item-card-row',
+    LorebookText: 'item-copy',
+    TagPill: 'tag-pill',
+    TagWarning: 'is-warning',
+    TagSuccess: 'is-success',
+    TagDanger: 'is-danger',
+    AlertDanger: 'inline-alert is-danger',
+    AlertWarning: 'inline-alert is-warning',
+    Button: 'btn',
+    Primary: 'btn-primary',
+    Secondary: 'btn-secondary',
+    Ghost: 'btn-ghost',
+    Compact: 'btn-compact',
+    Active: 'is-active',
+    Loading: 'is-loading',
+    FieldGroup: 'field-group',
+    ControlLabel: 'field-label',
+    Control: 'field-control',
+    RequiredMarker: 'required-marker',
+    GridTwo: 'form-grid-two',
+    CheckboxRow: 'checkbox-row',
+    ModelSlotGroup: 'model-slot-group',
+    ActionRowSplit: 'action-row-split',
+    ModelPickerSelect: 'field-control model-picker-select',
+    TokenPicker: 'token-picker',
+    TokenOption: 'token-option',
+    TokenOptionActive: 'token-option is-active',
+    AvatarSwatchPrefix: 'avatar-swatch avatar-',
+    ExampleRow: 'example-row',
+    FieldHint: 'field-hint',
+    FieldHintHidden: 'field-hint is-hidden',
+    Footer: 'modal-footer',
+    FooterActions: 'modal-footer-actions',
+    AvatarPlayerToken: 'player',
+    AvatarSlateToken: 'slate',
+  });
+
+  static #Copy = Object.freeze({
+    Empty: '',
+    Space: ' ',
+    Underscore: '_',
+    EditTitle: 'Edit Character',
+    AddTitle: 'Add Character',
+    DefaultName: 'Character',
+    DefaultInitials: 'CH',
+    PortraitAltSuffix: ' portrait',
+    AtPrefix: '@',
+    PlayerBadge: 'Player',
+    MainBadge: 'Main',
+    RecurringBadge: 'Recurring',
+    ArchivedBadge: 'Archived',
+    AliasesPrefix: 'Aliases: ',
+    AliasesSeparator: ', ',
+    Close: 'Close',
+    Edit: 'Edit',
+    ChangeAvatar: 'Change avatar',
+    UnsavedAvatarHint: 'Save character first to add or generate an avatar.',
+    Cancel: 'Cancel',
+    Save: 'Save',
+    Saving: 'Saving...',
+    AppearanceTitle: 'Appearance',
+    VoiceTitle: 'Voice & Speech',
+    SpeechExamplesTitle: 'Speech examples',
+    PersonalityTitle: 'Personality & Behavior',
+    ContextTitle: 'Context & Notes',
+    IntimateTitle: 'Intimate Preferences',
+    LorebookTitle: 'Character Lorebook',
+    LorebookLoading: 'Loading lorebook...',
+    LorebookEmpty: 'No current lorebook entries yet.',
+    RelationshipPrefix: 'Relationship with ',
+    MissingAboutName: 'someone',
+    BasicsTitle: 'Basics',
+    NameLabel: 'Name (max 60)',
+    NamePlaceholder: 'Character name',
+    SlugLabel: 'Slug',
+    SlugPlaceholder: 'lowercase_slug',
+    SlugPattern: '^[a-z0-9][a-z0-9_-]{0,47}$',
+    AliasesLabel: 'Aliases',
+    AliasesPlaceholder: 'Comma-separated aliases (optional)',
+    TierLabel: 'Tier',
+    MainTier: 'Main',
+    RecurringTier: 'Recurring',
+    InitialsLabel: 'Avatar initials',
+    InitialsPlaceholder: 'Auto',
+    PlayerLabel: 'Player character (POV protagonist)',
+    ModelOverrideLabel: 'Model override',
+    ModelOverridePlaceholder: 'Optional OpenRouter model override',
+    ModelFilterPlaceholder: 'Filter models...',
+    ModelQuickPickLabel: 'Model override quick pick',
+    TierDefaultPlaceholder: 'Use tier default (no override)',
+    AvatarTokenLabel: 'Avatar color token',
+    SpeechExampleAriaPrefix: 'Speech example ',
+    RemoveLabel: 'Remove',
+    AddExampleLabel: 'Add example',
+    RequiredStar: '*',
+    CurrentEntryState: 'current',
+    ErrorNameRequired: 'Name is required.',
+    ErrorNameTooLong: 'Name must be 60 characters or fewer.',
+    ErrorNameReserved: 'Name "Narrator" is reserved.',
+    ErrorSlugInvalid: 'Slug must start with a-z or 0-9 and contain only a-z, 0-9, _, or - (max 48 chars).',
+    ErrorSlugReserved: 'Slug "narrator" is reserved.',
+    ReservedNarrator: 'narrator',
+  });
+
+  static #Tier = Object.freeze({
+    Main: 'main',
+    Recurring: 'recurring',
+  });
+
+  static #Variant = Object.freeze({
+    Primary: 'primary',
+    Secondary: 'secondary',
+    Ghost: 'ghost',
+  });
+
+  static #Tag = Object.freeze({
+    Div: 'div',
+    Form: 'form',
+    HeadingTwo: 'h2',
+    HeadingThree: 'h3',
+    Span: 'span',
+    Paragraph: 'p',
+    Button: 'button',
+    Input: 'input',
+    Textarea: 'textarea',
+    Select: 'select',
+    Option: 'option',
+    Label: 'label',
+    Img: 'img',
+    Ul: 'ul',
+    Li: 'li',
+    Section: 'section',
+  });
+
+  static #Attr = Object.freeze({
+    Role: 'role',
+    Dialog: 'dialog',
+    RadioGroup: 'radiogroup',
+    Radio: 'radio',
+    Alert: 'alert',
+    AriaModal: 'aria-modal',
+    AriaLabelledBy: 'aria-labelledby',
+    AriaLabel: 'aria-label',
+    AriaRequired: 'aria-required',
+    AriaChecked: 'aria-checked',
+    AriaHidden: 'aria-hidden',
+    For: 'for',
+    True: 'true',
+    False: 'false',
+    TextType: 'text',
+    SearchType: 'search',
+    CheckboxType: 'checkbox',
+    ButtonType: 'button',
+    SubmitType: 'submit',
+  });
+
+  static #Event = Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+    Keydown: 'keydown',
+    Error: 'error',
+    Escape: 'Escape',
+  });
+
+  static #Type = Object.freeze({
+    Object: 'object',
+    Function: 'function',
+    String: 'string',
+    Undefined: 'undefined',
+  });
+
+  static #Numbers = Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    MaxNameLength: 60,
+    MaxSlugLength: 48,
+    ViewLoreLimit: 50,
+  });
+
+  static #Pattern = Object.freeze({
+    Slug: /^[a-z0-9][a-z0-9_-]{0,47}$/,
+    SlugReplace: /[^a-z0-9_-]+/g,
+    SlugTrimEdges: /^[_-]+|[_-]+$/g,
+    Whitespace: /\s+/,
+    Comma: ',',
+  });
+
+  static #Error = Object.freeze({
+    Options: 'CharacterModal options must be a plain object.',
+    ModalRoot: 'modalRoot element is required.',
+    OnSave: 'onSave callback is required.',
+    Api: 'api client is required.',
+    AvatarUrlBuilder: 'avatarUrlBuilder must be a function or null.',
+    OnChangeAvatar: 'onChangeAvatar must be a function or null.',
+    OnSetPresence: 'onSetPresence must be a function or null.',
+  });
+
+  static #ValidAvatarTokens = new Set(CharacterModal.#AvatarTokens.map((entry) => entry.value));
 
   #modalRoot;
   #documentRef;
@@ -136,18 +428,20 @@ export class CharacterModal {
   #onEntriesChanged;
   #avatarUrlBuilder;
   #onChangeAvatar;
+  #onSetPresence;
   #lorebook = null;
   #state = null;
   #keyHandler = null;
   #firstWarningElement = null;
+  #viewLoreSeq = 0;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onChangeAvatar?: ((character: object, triggerElement: HTMLElement) => void) | null}} [options]
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onChangeAvatar?: ((character: object, triggerElement: HTMLElement) => void) | null, onSetPresence?: ((characterId: string, mode: string) => Promise<void>) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
-    if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-      throw new TypeError('CharacterModal options must be a plain object.');
+    if (options === null || typeof options !== CharacterModal.#Type.Object || Array.isArray(options)) {
+      throw new TypeError(CharacterModal.#Error.Options);
     }
     const {
       modalRoot,
@@ -157,29 +451,34 @@ export class CharacterModal {
       onEntriesChanged = null,
       avatarUrlBuilder = null,
       onChangeAvatar = null,
+      onSetPresence = null,
     } = options;
-    if (modalRoot === null || typeof modalRoot !== 'object') {
-      throw new TypeError('modalRoot element is required.');
+    if (modalRoot === null || typeof modalRoot !== CharacterModal.#Type.Object) {
+      throw new TypeError(CharacterModal.#Error.ModalRoot);
     }
-    if (typeof onSave !== 'function') {
-      throw new TypeError('onSave callback is required.');
+    if (typeof onSave !== CharacterModal.#Type.Function) {
+      throw new TypeError(CharacterModal.#Error.OnSave);
     }
-    if (api === null || typeof api !== 'object') {
-      throw new TypeError('api client is required.');
+    if (api === null || typeof api !== CharacterModal.#Type.Object) {
+      throw new TypeError(CharacterModal.#Error.Api);
     }
-    if (avatarUrlBuilder !== null && typeof avatarUrlBuilder !== 'function') {
-      throw new TypeError('avatarUrlBuilder must be a function or null.');
+    if (avatarUrlBuilder !== null && typeof avatarUrlBuilder !== CharacterModal.#Type.Function) {
+      throw new TypeError(CharacterModal.#Error.AvatarUrlBuilder);
     }
-    if (onChangeAvatar !== null && typeof onChangeAvatar !== 'function') {
-      throw new TypeError('onChangeAvatar must be a function or null.');
+    if (onChangeAvatar !== null && typeof onChangeAvatar !== CharacterModal.#Type.Function) {
+      throw new TypeError(CharacterModal.#Error.OnChangeAvatar);
+    }
+    if (onSetPresence !== null && typeof onSetPresence !== CharacterModal.#Type.Function) {
+      throw new TypeError(CharacterModal.#Error.OnSetPresence);
     }
     this.#modalRoot = modalRoot;
-    this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
+    this.#documentRef = documentRef ?? (typeof document !== CharacterModal.#Type.Undefined ? document : null);
     this.#onSave = onSave;
     this.#api = api;
     this.#onEntriesChanged = onEntriesChanged;
     this.#avatarUrlBuilder = avatarUrlBuilder;
     this.#onChangeAvatar = onChangeAvatar;
+    this.#onSetPresence = onSetPresence;
   }
 
   /**
@@ -193,48 +492,125 @@ export class CharacterModal {
   }
 
   /**
-   * @param {{character?: object | null, campaignId?: string | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string, onRefreshModels?: (() => Promise<void>) | null}} [options]
+   * @returns {boolean}
+   */
+  isOpen() {
+    return this.#state !== null;
+  }
+
+  /**
+   * @returns {string | null}
+   */
+  getOpenCharacterId() {
+    return this.#state?.character?.id ?? null;
+  }
+
+  /**
+   * @param {{character?: object | null, campaignId?: string | null, mode?: string, presence?: string, showPresence?: boolean, triggerElement?: HTMLElement | null, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null}} [options]
    * @returns {void}
    */
   open({
     character = null,
     campaignId = null,
+    mode = CharacterModal.#Mode.Edit,
+    presence = CharacterModal.#Presence.Absent,
+    showPresence = false,
+    triggerElement = null,
+    bookHints = null,
     modelCatalog = null,
     modelCatalogLoading = false,
-    modelCatalogError = '',
+    modelCatalogError = null,
     onRefreshModels = null,
   } = {}) {
-    this.close();
-    const isEdit = character !== null && typeof character === 'object';
+    this.close({ restoreFocus: false });
+    const hasCharacter = character !== null && typeof character === CharacterModal.#Type.Object;
+    const normalizedMode = hasCharacter && mode === CharacterModal.#Mode.View
+      ? CharacterModal.#Mode.View
+      : CharacterModal.#Mode.Edit;
+    const normalizedCharacter = hasCharacter
+      ? {
+          ...character,
+          bookHints: bookHints !== null && typeof bookHints === CharacterModal.#Type.Object
+            ? bookHints
+            : (character.bookHints ?? {}),
+        }
+      : null;
+
+    const triggerId = typeof triggerElement?.id === CharacterModal.#Type.String &&
+      triggerElement.id.trim().length > CharacterModal.#Numbers.Zero
+      ? triggerElement.id.trim()
+      : null;
+
     this.#state = {
-      character: isEdit ? character : null,
+      character: normalizedCharacter,
       campaignId,
+      mode: normalizedMode,
+      openedInView: normalizedMode === CharacterModal.#Mode.View && normalizedCharacter !== null,
+      presence: CharacterModal.#normalizePresence(presence),
+      showPresence: Boolean(showPresence),
+      triggerElement,
+      triggerId,
       modelCatalog,
       onRefreshModels,
       catalogLoading: Boolean(modelCatalogLoading),
-      catalogError: modelCatalogError,
+      catalogError: typeof modelCatalogError === CharacterModal.#Type.String
+        ? modelCatalogError
+        : CharacterModal.#Copy.Empty,
       refreshFocusPending: false,
-      modelFilter: '',
-      slugManuallyEdited: isEdit,
-      openSections: new Set([CharacterModal.#BasicsSectionKey]),
-      values: CharacterModal.#buildValues(isEdit ? character : null),
+      modelFilter: CharacterModal.#Copy.Empty,
+      slugManuallyEdited: hasCharacter,
+      openViewSections: new Set(),
+      openEditSections: new Set([CharacterModal.#BasicsSectionKey]),
+      values: CharacterModal.#buildValues(normalizedCharacter, bookHints),
       busy: false,
-      errorMessage: '',
+      presenceBusy: false,
+      presenceError: CharacterModal.#Copy.Empty,
+      errorMessage: CharacterModal.#Copy.Empty,
       warnings: [],
+      viewLoreLoading: false,
+      viewLoreEntries: [],
+      viewLoreError: CharacterModal.#Copy.Empty,
     };
-    this.#lorebook = this.#createLorebook(this.#state.character, { isOpen: false });
 
-    if (this.#documentRef !== null && typeof this.#documentRef.addEventListener === 'function') {
+    if (normalizedMode === CharacterModal.#Mode.Edit) {
+      this.#lorebook = this.#createLorebook(this.#state.character, { isOpen: false });
+    } else {
+      this.#lorebook = null;
+      this.#loadViewLorebook();
+    }
+
+    if (this.#documentRef !== null && typeof this.#documentRef.addEventListener === CharacterModal.#Type.Function) {
       this.#keyHandler = (event) => {
-        if (event.key === 'Escape' && this.#state !== null && !this.#state.busy) {
+        if (event.key === CharacterModal.#Event.Escape && this.#state !== null && !this.#isBusy()) {
           event.preventDefault();
           this.close();
         }
       };
-      this.#documentRef.addEventListener('keydown', this.#keyHandler);
+      this.#documentRef.addEventListener(CharacterModal.#Event.Keydown, this.#keyHandler);
     }
 
-    this.#render({ focusName: true });
+    this.#render({ focusInitial: true });
+  }
+
+  /**
+   * @param {object} character
+   * @param {{presence?: string}} [options]
+   * @returns {void}
+   */
+  updateCharacter(character, { presence } = {}) {
+    if (
+      this.#state === null ||
+      character === null ||
+      typeof character !== CharacterModal.#Type.Object ||
+      character.id !== this.#state.character?.id
+    ) {
+      return;
+    }
+    this.#state.character = CharacterModal.#mergeCharacter(this.#state.character, character);
+    if (typeof presence === CharacterModal.#Type.String) {
+      this.#state.presence = CharacterModal.#normalizePresence(presence);
+    }
+    this.#keepRender();
   }
 
   /**
@@ -247,7 +623,7 @@ export class CharacterModal {
     }
     this.#state.modelCatalog = modelCatalog;
     this.#state.catalogLoading = false;
-    this.#state.catalogError = '';
+    this.#state.catalogError = CharacterModal.#Copy.Empty;
     this.#renderCatalogUpdate();
   }
 
@@ -261,7 +637,7 @@ export class CharacterModal {
     }
     this.#state.catalogLoading = Boolean(isLoading);
     if (this.#state.catalogLoading) {
-      this.#state.catalogError = '';
+      this.#state.catalogError = CharacterModal.#Copy.Empty;
     }
     this.#renderCatalogUpdate();
   }
@@ -275,307 +651,878 @@ export class CharacterModal {
       return;
     }
     this.#state.catalogLoading = false;
-    this.#state.catalogError = typeof errorMessage === 'string' ? errorMessage : String(errorMessage ?? '');
+    this.#state.catalogError = typeof errorMessage === CharacterModal.#Type.String
+      ? errorMessage
+      : String(errorMessage ?? CharacterModal.#Copy.Empty);
     this.#renderCatalogUpdate();
   }
 
   /**
+   * @param {{restoreFocus?: boolean}} [options]
    * @returns {void}
    */
-  close() {
-    if (this.#keyHandler !== null && this.#documentRef !== null && typeof this.#documentRef.removeEventListener === 'function') {
-      this.#documentRef.removeEventListener('keydown', this.#keyHandler);
+  close({ restoreFocus = true } = {}) {
+    const previousTrigger = this.#state?.triggerElement ?? null;
+    const previousTriggerId = this.#state?.triggerId ?? null;
+    this.#viewLoreSeq += CharacterModal.#Numbers.One;
+    if (
+      this.#keyHandler !== null &&
+      this.#documentRef !== null &&
+      typeof this.#documentRef.removeEventListener === CharacterModal.#Type.Function
+    ) {
+      this.#documentRef.removeEventListener(CharacterModal.#Event.Keydown, this.#keyHandler);
     }
     this.#keyHandler = null;
     this.#state = null;
     this.#lorebook = null;
+    this.#firstWarningElement = null;
     this.#modalRoot.replaceChildren();
+    if (restoreFocus) {
+      if (
+        previousTrigger !== null &&
+        previousTrigger.isConnected !== false &&
+        typeof previousTrigger.focus === CharacterModal.#Type.Function
+      ) {
+        previousTrigger.focus();
+      } else if (previousTriggerId !== null && this.#documentRef !== null) {
+        const liveTrigger = typeof this.#documentRef.getElementById === CharacterModal.#Type.Function
+          ? this.#documentRef.getElementById(previousTriggerId)
+          : (typeof this.#documentRef.querySelector === CharacterModal.#Type.Function
+            ? this.#documentRef.querySelector(`#${previousTriggerId}`)
+            : null);
+        if (
+          liveTrigger !== null &&
+          liveTrigger.isConnected !== false &&
+          typeof liveTrigger.focus === CharacterModal.#Type.Function
+        ) {
+          liveTrigger.focus();
+        }
+      }
+    }
+  }
+
+  /**
+   * @param {object | null} existingCharacter
+   * @param {object} incomingCharacter
+   * @returns {object}
+   */
+  static #mergeCharacter(existingCharacter, incomingCharacter) {
+    const baseCharacter = existingCharacter !== null && typeof existingCharacter === CharacterModal.#Type.Object
+      ? existingCharacter
+      : {};
+    const preservedHints = baseCharacter.bookHints;
+    const merged = {
+      ...baseCharacter,
+      ...incomingCharacter,
+    };
+    if (incomingCharacter.bookHints === undefined && preservedHints !== undefined) {
+      merged.bookHints = preservedHints;
+    }
+    return merged;
+  }
+
+  /**
+   * @param {unknown} rawPresence
+   * @returns {string}
+   */
+  static #normalizePresence(rawPresence) {
+    if (rawPresence === CharacterModal.#Presence.Present) {
+      return CharacterModal.#Presence.Present;
+    }
+    if (rawPresence === CharacterModal.#Presence.Remote) {
+      return CharacterModal.#Presence.Remote;
+    }
+    return CharacterModal.#Presence.Absent;
+  }
+
+  /**
+   * @returns {boolean}
+   */
+  #isBusy() {
+    return this.#state !== null && (this.#state.busy || this.#state.presenceBusy);
   }
 
   /**
    * @returns {void}
    */
   #renderCatalogUpdate() {
+    if (this.#state.mode !== CharacterModal.#Mode.Edit) {
+      return;
+    }
     const refreshReturn = FocusKeeper.takeRefreshReturn({
       isLoading: this.#state.catalogLoading,
       isPending: this.#state.refreshFocusPending,
-      refreshButtonId: CharacterModal.#RefreshButtonId,
+      refreshButtonId: CharacterModal.#Ids.RefreshModels,
     });
     this.#state.refreshFocusPending = refreshReturn.isPending;
     this.#keepRender(refreshReturn.returnFocusId);
   }
 
   /**
-   * @param {{name?: string, slug?: string, aliases?: Array<string>, tier?: string, isPlayer?: boolean, modelOverride?: string | null, card: Record<string, string | Array<string>>, bookHints: Record<string, string>, avatarToken?: string, avatarInitials?: string} | null} character
+   * @param {{name?: string, slug?: string, aliases?: Array<string>, tier?: string, isPlayer?: boolean, modelOverride?: string | null, card?: Record<string, string | Array<string>>, bookHints?: Record<string, string>, avatarToken?: string, avatarInitials?: string} | null} character
+   * @param {Record<string, string> | null} [bookHintsOverride]
    * @returns {{name: string, slug: string, aliasesText: string, tier: string, isPlayer: boolean, modelOverride: string, card: Record<string, string>, speechExamples: Array<string>, bookHints: Record<string, string>, avatarToken: string, avatarInitials: string}}
-   * @throws {TypeError}
    */
-  static #buildValues(character) {
-    const isEdit = character !== null;
+  static #buildValues(character, bookHintsOverride = null) {
+    const isExisting = character !== null;
+    const cardSource = isExisting && character.card !== null && typeof character.card === CharacterModal.#Type.Object
+      ? character.card
+      : {};
+    const hintsSource = bookHintsOverride !== null && typeof bookHintsOverride === CharacterModal.#Type.Object
+      ? bookHintsOverride
+      : (isExisting && character.bookHints !== null && typeof character.bookHints === CharacterModal.#Type.Object
+        ? character.bookHints
+        : {});
     return {
-      name: isEdit ? String(character.name ?? '') : '',
-      slug: isEdit ? String(character.slug ?? '') : '',
-      aliasesText: isEdit && Array.isArray(character.aliases) ? character.aliases.join(', ') : '',
-      tier: isEdit && character.tier === 'recurring' ? 'recurring' : 'main',
-      isPlayer: isEdit ? Boolean(character.isPlayer) : false,
-      modelOverride: isEdit && typeof character.modelOverride === 'string' ? character.modelOverride : '',
+      name: isExisting ? String(character.name ?? CharacterModal.#Copy.Empty) : CharacterModal.#Copy.Empty,
+      slug: isExisting ? String(character.slug ?? CharacterModal.#Copy.Empty) : CharacterModal.#Copy.Empty,
+      aliasesText: isExisting && Array.isArray(character.aliases)
+        ? character.aliases.join(CharacterModal.#Copy.AliasesSeparator)
+        : CharacterModal.#Copy.Empty,
+      tier: isExisting && character.tier === CharacterModal.#Tier.Recurring
+        ? CharacterModal.#Tier.Recurring
+        : CharacterModal.#Tier.Main,
+      isPlayer: isExisting ? Boolean(character.isPlayer) : false,
+      modelOverride: isExisting && typeof character.modelOverride === CharacterModal.#Type.String
+        ? character.modelOverride
+        : CharacterModal.#Copy.Empty,
       card: Object.fromEntries(
-        CharacterModal.#TextFieldNames.map((fieldName) => [fieldName, isEdit ? character.card[fieldName] : '']),
+        CharacterModal.#TextFieldNames.map((fieldName) => [
+          fieldName,
+          isExisting && typeof cardSource[fieldName] === CharacterModal.#Type.String
+            ? cardSource[fieldName]
+            : CharacterModal.#Copy.Empty,
+        ]),
       ),
-      speechExamples: isEdit ? [...character.card.speechExamples] : [],
-      bookHints: isEdit ? character.bookHints : {},
-      avatarToken: isEdit && typeof character.avatarToken === 'string' ? character.avatarToken : 'slate',
-      avatarInitials: isEdit && typeof character.avatarInitials === 'string' ? character.avatarInitials : '',
+      speechExamples: isExisting && Array.isArray(cardSource.speechExamples)
+        ? [...cardSource.speechExamples]
+        : [],
+      bookHints: hintsSource,
+      avatarToken: isExisting && typeof character.avatarToken === CharacterModal.#Type.String
+        ? character.avatarToken
+        : CharacterModal.#Css.AvatarSlateToken,
+      avatarInitials: isExisting && typeof character.avatarInitials === CharacterModal.#Type.String
+        ? character.avatarInitials
+        : CharacterModal.#Copy.Empty,
     };
   }
 
   /**
-   * @param {{focusName?: boolean}} [options]
    * @returns {void}
    */
-  #render({ focusName = true } = {}) {
+  #loadViewLorebook() {
+    if (this.#state === null || this.#state.character === null) {
+      return;
+    }
+    const state = this.#state;
+    const character = state.character;
+    if (
+      character.isPlayer === true ||
+      typeof this.#api?.listCardEntries !== CharacterModal.#Type.Function ||
+      typeof state.campaignId !== CharacterModal.#Type.String ||
+      typeof character.id !== CharacterModal.#Type.String
+    ) {
+      state.viewLoreLoading = false;
+      state.viewLoreEntries = [];
+      state.viewLoreError = CharacterModal.#Copy.Empty;
+      return;
+    }
+
+    this.#viewLoreSeq += CharacterModal.#Numbers.One;
+    const loreSeq = this.#viewLoreSeq;
+    state.viewLoreLoading = true;
+    state.viewLoreEntries = [];
+    state.viewLoreError = CharacterModal.#Copy.Empty;
+
+    void (async () => {
+      try {
+        const response = await this.#api.listCardEntries(state.campaignId, character.id, {
+          state: CharacterModal.#Copy.CurrentEntryState,
+          limit: CharacterModal.#Numbers.ViewLoreLimit,
+        });
+        if (
+          loreSeq !== this.#viewLoreSeq ||
+          this.#state !== state ||
+          state.mode !== CharacterModal.#Mode.View ||
+          state.character?.id !== character.id
+        ) {
+          return;
+        }
+        state.viewLoreEntries = Array.isArray(response)
+          ? response
+          : (Array.isArray(response?.items) ? response.items : []);
+        state.viewLoreLoading = false;
+        this.#keepRender();
+      } catch (loadError) {
+        if (
+          loreSeq !== this.#viewLoreSeq ||
+          this.#state !== state ||
+          state.mode !== CharacterModal.#Mode.View ||
+          state.character?.id !== character.id
+        ) {
+          return;
+        }
+        state.viewLoreLoading = false;
+        state.viewLoreError = ErrorText.of(loadError);
+        this.#keepRender();
+      }
+    })();
+  }
+
+  /**
+   * @param {object | null} [nextCharacter]
+   * @returns {void}
+   */
+  #returnToView(nextCharacter = null) {
+    if (this.#state === null) {
+      return;
+    }
+    const state = this.#state;
+    if (nextCharacter !== null && typeof nextCharacter === CharacterModal.#Type.Object) {
+      state.character = CharacterModal.#mergeCharacter(state.character, nextCharacter);
+    }
+    state.values = CharacterModal.#buildValues(state.character);
+    state.slugManuallyEdited = true;
+    state.busy = false;
+    state.errorMessage = CharacterModal.#Copy.Empty;
+    state.warnings = [];
+    state.presenceError = CharacterModal.#Copy.Empty;
+    this.#lorebook = null;
+    state.mode = CharacterModal.#Mode.View;
+    this.#loadViewLorebook();
+    this.#render({ focusInitial: true });
+  }
+
+  /**
+   * @param {{focusInitial?: boolean}} [options]
+   * @returns {void}
+   */
+  #render({ focusInitial = false } = {}) {
     if (this.#state === null || this.#documentRef === null) {
       return;
     }
 
     const state = this.#state;
-    const isEdit = state.character !== null;
+    const character = state.character;
+    const isExisting = character !== null;
+    const isViewMode = state.mode === CharacterModal.#Mode.View && isExisting;
 
-    for (const sectionKey of [CharacterModal.#BasicsSectionKey, ...CharacterModal.#CardSections.map((section) => section.key)]) {
-      const shownSection = this.#modalRoot.querySelector(`#${CharacterModal.#SectionIdPrefix}${sectionKey}`);
-      if (shownSection !== null) {
-        if (shownSection.open) {
-          state.openSections.add(sectionKey);
+    if (isViewMode) {
+      const intimateEl = this.#modalRoot.querySelector(`#${CharacterModal.#Ids.ViewIntimateSection}`);
+      if (intimateEl !== null) {
+        if (intimateEl.open) {
+          state.openViewSections.add(CharacterModal.#Ids.ViewIntimateKey);
         } else {
-          state.openSections.delete(sectionKey);
+          state.openViewSections.delete(CharacterModal.#Ids.ViewIntimateKey);
+        }
+      }
+    } else {
+      for (const sectionKey of [CharacterModal.#BasicsSectionKey, ...CharacterModal.#CardSections.map((section) => section.key)]) {
+        const shownSection = this.#modalRoot.querySelector(`#${CharacterModal.#SectionIdPrefix}${sectionKey}`);
+        if (shownSection !== null) {
+          if (shownSection.open) {
+            state.openEditSections.add(sectionKey);
+          } else {
+            state.openEditSections.delete(sectionKey);
+          }
         }
       }
     }
 
-    const backdrop = this.#documentRef.createElement('div');
-    backdrop.className = 'modal-backdrop';
-    backdrop.addEventListener('click', (event) => {
-      if (event.target === backdrop && !state.busy) {
+    const backdrop = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    backdrop.className = CharacterModal.#Css.Backdrop;
+    backdrop.addEventListener(CharacterModal.#Event.Click, (event) => {
+      if (event.target === backdrop && !this.#isBusy()) {
         this.close();
       }
     });
 
-    const card = this.#documentRef.createElement('form');
-    card.className = 'modal-card';
-    card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-modal', 'true');
-    card.setAttribute('aria-labelledby', 'character-modal-title');
-    card.noValidate = true;
+    const card = this.#documentRef.createElement(
+      isViewMode ? CharacterModal.#Tag.Div : CharacterModal.#Tag.Form,
+    );
+    card.className = CharacterModal.#Css.Card;
+    card.setAttribute(CharacterModal.#Attr.Role, CharacterModal.#Attr.Dialog);
+    card.setAttribute(CharacterModal.#Attr.AriaModal, CharacterModal.#Attr.True);
+    card.setAttribute(CharacterModal.#Attr.AriaLabelledBy, CharacterModal.#Ids.Title);
+    if (!isViewMode) {
+      card.noValidate = true;
+    }
 
-    const header = this.#documentRef.createElement('div');
-    header.className = 'modal-header';
+    const header = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    header.className = CharacterModal.#Css.Header;
 
-    const titleHeading = this.#documentRef.createElement('h2');
-    titleHeading.id = 'character-modal-title';
-    titleHeading.className = 'modal-title';
-    titleHeading.textContent = isEdit ? 'Edit Character' : 'Add Character';
+    const headerMain = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    headerMain.className = CharacterModal.#Css.HeaderMain;
 
-    const closeButton = this.#documentRef.createElement('button');
-    closeButton.id = CharacterModal.#CloseButtonId;
-    closeButton.type = 'button';
-    closeButton.className = 'btn btn-ghost btn-compact';
-    closeButton.textContent = 'Close';
-    closeButton.disabled = state.busy;
-    closeButton.addEventListener('click', () => {
-      if (!state.busy) {
-        this.close();
+    const rawName = isViewMode
+      ? (typeof character.name === CharacterModal.#Type.String ? character.name : CharacterModal.#Copy.Empty)
+      : state.values.name;
+    const trimmedName = rawName.trim();
+    const displayName = trimmedName.length > CharacterModal.#Numbers.Zero
+      ? trimmedName
+      : CharacterModal.#Copy.DefaultName;
+
+    const rawToken = isViewMode ? character.avatarToken : state.values.avatarToken;
+    const isPlayerPortrait = isViewMode ? character.isPlayer === true : state.values.isPlayer === true;
+    const tokenClass = CharacterModal.#ValidAvatarTokens.has(rawToken)
+      ? rawToken
+      : (isPlayerPortrait ? CharacterModal.#Css.AvatarPlayerToken : CharacterModal.#Css.AvatarSlateToken);
+
+    const rawInitials = isViewMode ? character.avatarInitials : state.values.avatarInitials;
+    let initialsText = typeof rawInitials === CharacterModal.#Type.String && rawInitials.trim().length > CharacterModal.#Numbers.Zero
+      ? rawInitials.trim()
+      : CharacterModal.#Copy.Empty;
+    if (initialsText.length === CharacterModal.#Numbers.Zero) {
+      const words = displayName.split(CharacterModal.#Pattern.Whitespace);
+      initialsText = words.length >= CharacterModal.#Numbers.Two
+        ? `${words[CharacterModal.#Numbers.Zero][CharacterModal.#Numbers.Zero]}${words[CharacterModal.#Numbers.One][CharacterModal.#Numbers.Zero]}`.toUpperCase()
+        : words[CharacterModal.#Numbers.Zero].slice(CharacterModal.#Numbers.Zero, CharacterModal.#Numbers.Two).toUpperCase() || CharacterModal.#Copy.DefaultInitials;
+    }
+
+    const portraitFrame = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    portraitFrame.className = CharacterModal.#Css.PortraitFrame;
+    const fallbackBadge = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+    fallbackBadge.className = `${CharacterModal.#Css.BadgePrefix}${tokenClass}`;
+    fallbackBadge.setAttribute(CharacterModal.#Attr.AriaHidden, CharacterModal.#Attr.True);
+    fallbackBadge.textContent = initialsText;
+
+    const avatarUrl = isExisting && character.hasAvatar === true && this.#avatarUrlBuilder !== null
+      ? this.#avatarUrlBuilder(character.id, character.avatarUpdatedAt ?? null)
+      : CharacterModal.#Copy.Empty;
+    if (typeof avatarUrl === CharacterModal.#Type.String && avatarUrl.length > CharacterModal.#Numbers.Zero) {
+      const previewImg = this.#documentRef.createElement(CharacterModal.#Tag.Img);
+      previewImg.className = CharacterModal.#Css.PreviewImgClass;
+      previewImg.src = avatarUrl;
+      previewImg.alt = `${displayName}${CharacterModal.#Copy.PortraitAltSuffix}`;
+      previewImg.addEventListener(CharacterModal.#Event.Error, () => {
+        portraitFrame.replaceChildren(fallbackBadge);
+      });
+      portraitFrame.append(previewImg);
+    } else {
+      portraitFrame.append(fallbackBadge);
+    }
+
+    const identity = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    identity.className = CharacterModal.#Css.Identity;
+
+    const titleHeading = this.#documentRef.createElement(CharacterModal.#Tag.HeadingTwo);
+    titleHeading.id = CharacterModal.#Ids.Title;
+    titleHeading.className = CharacterModal.#Css.Title;
+    titleHeading.textContent = isViewMode
+      ? displayName
+      : (isExisting ? CharacterModal.#Copy.EditTitle : CharacterModal.#Copy.AddTitle);
+    identity.append(titleHeading);
+
+    if (isExisting) {
+      const badges = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+      badges.className = CharacterModal.#Css.Badges;
+      if (typeof character.slug === CharacterModal.#Type.String && character.slug.length > CharacterModal.#Numbers.Zero) {
+        badges.append(this.#buildPill(`${CharacterModal.#Copy.AtPrefix}${character.slug}`));
       }
-    });
-    header.append(titleHeading, closeButton);
+      if (character.isPlayer === true) {
+        badges.append(this.#buildPill(CharacterModal.#Copy.PlayerBadge, CharacterModal.#Css.TagWarning));
+      }
+      badges.append(
+        this.#buildPill(
+          character.tier === CharacterModal.#Tier.Recurring
+            ? CharacterModal.#Copy.RecurringBadge
+            : CharacterModal.#Copy.MainBadge,
+        ),
+      );
+      if (state.showPresence && character.archived !== true) {
+        const presenceClass = state.presence === CharacterModal.#Presence.Present
+          ? CharacterModal.#Css.TagSuccess
+          : (state.presence === CharacterModal.#Presence.Remote
+            ? CharacterModal.#Css.TagWarning
+            : CharacterModal.#Copy.Empty);
+        badges.append(this.#buildPill(CharacterModal.#PresenceLabels[state.presence], presenceClass));
+      }
+      if (character.archived === true) {
+        badges.append(this.#buildPill(CharacterModal.#Copy.ArchivedBadge, CharacterModal.#Css.TagDanger));
+      }
+      identity.append(badges);
 
-    const body = this.#documentRef.createElement('div');
-    body.className = 'modal-body';
+      if (Array.isArray(character.aliases) && character.aliases.length > CharacterModal.#Numbers.Zero) {
+        const aliasesMeta = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+        aliasesMeta.className = CharacterModal.#Css.Meta;
+        aliasesMeta.textContent = `${CharacterModal.#Copy.AliasesPrefix}${character.aliases.join(CharacterModal.#Copy.AliasesSeparator)}`;
+        identity.append(aliasesMeta);
+      }
+    }
+
+    headerMain.append(portraitFrame, identity);
+
+    const closeButton = this.#buildButton(CharacterModal.#Copy.Close, {
+      id: CharacterModal.#Ids.Close,
+      variant: CharacterModal.#Variant.Ghost,
+      compact: true,
+      disabled: this.#isBusy(),
+      onClick: () => {
+        if (!this.#isBusy()) {
+          this.close();
+        }
+      },
+    });
+    header.append(headerMain, closeButton);
+
+    const body = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    body.className = CharacterModal.#Css.Body;
+
+    const actionBar = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    actionBar.className = CharacterModal.#Css.ActionBar;
+    const actionButtons = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    actionButtons.className = CharacterModal.#Css.ActionButtons;
+
+    if (isViewMode) {
+      const viewEditButton = this.#buildButton(CharacterModal.#Copy.Edit, {
+        id: CharacterModal.#Ids.ViewEdit,
+        variant: CharacterModal.#Variant.Primary,
+        compact: true,
+        disabled: this.#isBusy(),
+        onClick: () => {
+          if (this.#isBusy()) {
+            return;
+          }
+          state.mode = CharacterModal.#Mode.Edit;
+          state.openEditSections.add(CharacterModal.#BasicsSectionKey);
+          state.values = CharacterModal.#buildValues(state.character);
+          state.slugManuallyEdited = true;
+          state.errorMessage = CharacterModal.#Copy.Empty;
+          state.warnings = [];
+          state.presenceError = CharacterModal.#Copy.Empty;
+          this.#lorebook = this.#createLorebook(state.character, { isOpen: false });
+          this.#render({ focusInitial: true });
+        },
+      });
+      const changeAvatarButton = this.#buildButton(CharacterModal.#Copy.ChangeAvatar, {
+        id: CharacterModal.#Ids.ChangeAvatar,
+        variant: CharacterModal.#Variant.Secondary,
+        compact: true,
+        disabled: this.#isBusy() || this.#onChangeAvatar === null,
+        onClick: () => {
+          if (!this.#isBusy() && this.#onChangeAvatar !== null) {
+            this.#onChangeAvatar(state.character, changeAvatarButton);
+          }
+        },
+      });
+      actionButtons.append(viewEditButton, changeAvatarButton);
+      actionBar.append(actionButtons);
+
+      if (state.showPresence && character.archived !== true && this.#onSetPresence !== null) {
+        const presenceBar = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+        presenceBar.className = CharacterModal.#Css.PresenceBar;
+        for (const modeOption of CharacterModal.#PresenceModes) {
+          const isActive = state.presence === modeOption.value;
+          const pillBtn = this.#documentRef.createElement(CharacterModal.#Tag.Button);
+          pillBtn.id = `${CharacterModal.#Ids.PresencePrefix}${modeOption.value}`;
+          pillBtn.type = CharacterModal.#Attr.ButtonType;
+          const classes = [CharacterModal.#Css.PillBtn];
+          if (isActive) {
+            classes.push(CharacterModal.#Css.Active);
+          }
+          if (state.presenceBusy) {
+            classes.push(CharacterModal.#Css.Loading);
+          }
+          pillBtn.className = classes.join(CharacterModal.#Copy.Space);
+          pillBtn.disabled = this.#isBusy();
+          pillBtn.textContent = modeOption.label;
+          pillBtn.addEventListener(CharacterModal.#Event.Click, async () => {
+            if (this.#isBusy() || state.presence === modeOption.value || this.#onSetPresence === null) {
+              return;
+            }
+            state.presenceBusy = true;
+            state.presenceError = CharacterModal.#Copy.Empty;
+            this.#keepRender(pillBtn.id, { takeFocus: true });
+            try {
+              await this.#onSetPresence(character.id, modeOption.value);
+              if (this.#state === state) {
+                state.presence = modeOption.value;
+              }
+            } catch (presenceError) {
+              if (this.#state === state) {
+                state.presenceError = ErrorText.of(presenceError);
+              }
+            } finally {
+              if (this.#state === state) {
+                state.presenceBusy = false;
+                this.#keepRender(pillBtn.id, { takeFocus: true });
+              }
+            }
+          });
+          presenceBar.append(pillBtn);
+        }
+        actionBar.append(presenceBar);
+      }
+    } else if (isExisting) {
+      const changeAvatarButton = this.#buildButton(CharacterModal.#Copy.ChangeAvatar, {
+        id: CharacterModal.#Ids.ChangeAvatar,
+        variant: CharacterModal.#Variant.Secondary,
+        compact: true,
+        disabled: this.#isBusy() || this.#onChangeAvatar === null,
+        onClick: () => {
+          if (!this.#isBusy() && this.#onChangeAvatar !== null) {
+            this.#onChangeAvatar(state.character, changeAvatarButton);
+          }
+        },
+      });
+      actionButtons.append(changeAvatarButton);
+      actionBar.append(actionButtons);
+    } else {
+      const changeAvatarButton = this.#buildButton(CharacterModal.#Copy.ChangeAvatar, {
+        id: CharacterModal.#Ids.ChangeAvatar,
+        variant: CharacterModal.#Variant.Secondary,
+        compact: true,
+        disabled: true,
+      });
+      const helperHint = this.#documentRef.createElement(CharacterModal.#Tag.Paragraph);
+      helperHint.className = CharacterModal.#Css.Meta;
+      helperHint.textContent = CharacterModal.#Copy.UnsavedAvatarHint;
+      actionButtons.append(changeAvatarButton, helperHint);
+      actionBar.append(actionButtons);
+    }
+
+    body.append(actionBar);
+
+    if (isViewMode) {
+      if (state.presenceError.length > CharacterModal.#Numbers.Zero) {
+        body.append(this.#buildAlert(state.presenceError, CharacterModal.#Css.AlertDanger, { isAlertRole: true }));
+      }
+
+      const cardFields = character.card !== null && typeof character.card === CharacterModal.#Type.Object
+        ? character.card
+        : {};
+      const viewLeftCol = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+      viewLeftCol.className = CharacterModal.#Css.Column;
+      const viewRightCol = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+      viewRightCol.className = CharacterModal.#Css.Column;
+
+      const appearanceList = this.#renderFieldRows(cardFields, CharacterModal.#ViewFieldGroups.Appearance);
+      if (appearanceList !== null) {
+        const appearanceSection = this.#buildSection(CharacterModal.#Copy.AppearanceTitle);
+        appearanceSection.append(appearanceList);
+        viewLeftCol.append(appearanceSection);
+      }
+
+      const voiceList = this.#renderFieldRows(cardFields, CharacterModal.#ViewFieldGroups.Voice);
+      const speechExamples = Array.isArray(cardFields.speechExamples)
+        ? cardFields.speechExamples.filter((example) => {
+            return typeof example === CharacterModal.#Type.String &&
+              example.trim().length > CharacterModal.#Numbers.Zero;
+          })
+        : [];
+      if (voiceList !== null || speechExamples.length > CharacterModal.#Numbers.Zero) {
+        const voiceSection = this.#buildSection(CharacterModal.#Copy.VoiceTitle);
+        if (voiceList !== null) {
+          voiceSection.append(voiceList);
+        }
+        if (speechExamples.length > CharacterModal.#Numbers.Zero) {
+          const examplesLabel = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+          examplesLabel.className = CharacterModal.#Css.FieldLabel;
+          examplesLabel.textContent = CharacterModal.#Copy.SpeechExamplesTitle;
+          const speechList = this.#documentRef.createElement(CharacterModal.#Tag.Ul);
+          speechList.className = CharacterModal.#Css.SpeechList;
+          for (const exampleText of speechExamples) {
+            const itemEl = this.#documentRef.createElement(CharacterModal.#Tag.Li);
+            itemEl.className = CharacterModal.#Css.SpeechItem;
+            itemEl.textContent = exampleText;
+            speechList.append(itemEl);
+          }
+          voiceSection.append(examplesLabel, speechList);
+        }
+        viewLeftCol.append(voiceSection);
+      }
+
+      const personalityList = this.#renderFieldRows(cardFields, CharacterModal.#ViewFieldGroups.Personality);
+      if (personalityList !== null) {
+        const personalitySection = this.#buildSection(CharacterModal.#Copy.PersonalityTitle);
+        personalitySection.append(personalityList);
+        viewRightCol.append(personalitySection);
+      }
+
+      const contextList = this.#renderFieldRows(cardFields, CharacterModal.#ViewFieldGroups.Context);
+      if (contextList !== null) {
+        const contextSection = this.#buildSection(CharacterModal.#Copy.ContextTitle);
+        contextSection.append(contextList);
+        viewRightCol.append(contextSection);
+      }
+
+      const intimateList = this.#renderFieldRows(cardFields, CharacterModal.#ViewFieldGroups.Intimate);
+      if (intimateList !== null) {
+        const intimateCollapsible = CollapsibleSection.build({
+          documentRef: this.#documentRef,
+          id: CharacterModal.#Ids.ViewIntimateSection,
+          key: CharacterModal.#Ids.ViewIntimateKey,
+          title: CharacterModal.#Copy.IntimateTitle,
+          openKeys: state.openViewSections,
+        });
+        intimateCollapsible.content.append(intimateList);
+        viewRightCol.append(intimateCollapsible.details);
+      }
+
+      if (character.isPlayer !== true) {
+        const lorebookSection = this.#buildSection(CharacterModal.#Copy.LorebookTitle);
+        if (state.viewLoreLoading) {
+          const loadingMeta = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+          loadingMeta.className = CharacterModal.#Css.Meta;
+          loadingMeta.textContent = CharacterModal.#Copy.LorebookLoading;
+          lorebookSection.append(loadingMeta);
+        } else if (state.viewLoreError.length > CharacterModal.#Numbers.Zero) {
+          lorebookSection.append(
+            this.#buildAlert(state.viewLoreError, CharacterModal.#Css.AlertDanger, { isAlertRole: true }),
+          );
+        } else if (state.viewLoreEntries.length === CharacterModal.#Numbers.Zero) {
+          const emptyMeta = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+          emptyMeta.className = CharacterModal.#Css.Meta;
+          emptyMeta.textContent = CharacterModal.#Copy.LorebookEmpty;
+          lorebookSection.append(emptyMeta);
+        } else {
+          const entriesList = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+          entriesList.className = CharacterModal.#Css.LorebookList;
+          for (const entry of state.viewLoreEntries) {
+            const entryCard = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+            entryCard.className = CharacterModal.#Css.LorebookCard;
+
+            const entryHead = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+            entryHead.className = CharacterModal.#Css.LorebookHead;
+            const rawKind = typeof entry?.kind === CharacterModal.#Type.String
+              ? entry.kind
+              : CharacterModal.#Copy.Empty;
+            const kindLabel = rawKind === CharacterModal.#LorebookKindLabels.relationship.toLowerCase()
+              ? `${CharacterModal.#Copy.RelationshipPrefix}${
+                  typeof entry?.aboutName === CharacterModal.#Type.String &&
+                    entry.aboutName.trim().length > CharacterModal.#Numbers.Zero
+                    ? entry.aboutName.trim()
+                    : CharacterModal.#Copy.MissingAboutName
+                }`
+              : (CharacterModal.#LorebookKindLabels[rawKind] ?? rawKind);
+            entryHead.append(this.#buildPill(kindLabel));
+
+            const entryText = this.#documentRef.createElement(CharacterModal.#Tag.Paragraph);
+            entryText.className = CharacterModal.#Css.LorebookText;
+            entryText.textContent = typeof entry?.text === CharacterModal.#Type.String
+              ? entry.text
+              : CharacterModal.#Copy.Empty;
+
+            entryCard.append(entryHead, entryText);
+            entriesList.append(entryCard);
+          }
+          lorebookSection.append(entriesList);
+        }
+        viewRightCol.append(lorebookSection);
+      }
+
+      const viewGrid = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+      if (viewLeftCol.children.length > CharacterModal.#Numbers.Zero) {
+        viewGrid.className = CharacterModal.#Css.ViewGrid;
+        viewGrid.append(viewLeftCol, viewRightCol);
+      } else {
+        viewGrid.className = CharacterModal.#Css.ViewGridSingle;
+        viewGrid.append(viewRightCol);
+      }
+      body.append(viewGrid);
+
+      card.append(header, body);
+      backdrop.append(card);
+      this.#modalRoot.replaceChildren(backdrop);
+      if (focusInitial && !this.#isBusy() && typeof closeButton.focus === CharacterModal.#Type.Function) {
+        closeButton.focus();
+      }
+      return;
+    }
+
+    const editGrid = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    editGrid.className = CharacterModal.#Css.EditGrid;
+    const editLeftCol = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    editLeftCol.className = CharacterModal.#Css.Column;
+    const editRightCol = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    editRightCol.className = CharacterModal.#Css.Column;
+
     const basics = CollapsibleSection.build({
       documentRef: this.#documentRef,
       id: `${CharacterModal.#SectionIdPrefix}${CharacterModal.#BasicsSectionKey}`,
       key: CharacterModal.#BasicsSectionKey,
-      title: 'Basics',
-      openKeys: state.openSections,
+      title: CharacterModal.#Copy.BasicsTitle,
+      openKeys: state.openEditSections,
     });
-    body.append(basics.details);
+    editLeftCol.append(basics.details);
 
-    const identityRow = this.#documentRef.createElement('div');
-    identityRow.className = 'form-grid-two';
+    const identityRow = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    identityRow.className = CharacterModal.#Css.GridTwo;
 
-    const nameInput = this.#documentRef.createElement('input');
-    nameInput.id = 'char-name-input';
-    nameInput.type = 'text';
-    nameInput.maxLength = 60;
+    const nameInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+    nameInput.id = CharacterModal.#Ids.NameInput;
+    nameInput.type = CharacterModal.#Attr.TextType;
+    nameInput.maxLength = CharacterModal.#Numbers.MaxNameLength;
     nameInput.required = true;
-    nameInput.setAttribute('aria-required', 'true');
-    nameInput.className = 'field-control';
+    nameInput.setAttribute(CharacterModal.#Attr.AriaRequired, CharacterModal.#Attr.True);
+    nameInput.className = CharacterModal.#Css.Control;
     nameInput.value = state.values.name;
     nameInput.disabled = state.busy;
-    nameInput.placeholder = 'Character name';
+    nameInput.placeholder = CharacterModal.#Copy.NamePlaceholder;
 
-    const slugInput = this.#documentRef.createElement('input');
-    slugInput.id = 'char-slug-input';
-    slugInput.type = 'text';
-    slugInput.maxLength = 48;
+    const slugInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+    slugInput.id = CharacterModal.#Ids.SlugInput;
+    slugInput.type = CharacterModal.#Attr.TextType;
+    slugInput.maxLength = CharacterModal.#Numbers.MaxSlugLength;
     slugInput.required = true;
-    slugInput.setAttribute('aria-required', 'true');
-    slugInput.pattern = '^[a-z0-9][a-z0-9_-]{0,47}$';
-    slugInput.className = 'field-control';
+    slugInput.setAttribute(CharacterModal.#Attr.AriaRequired, CharacterModal.#Attr.True);
+    slugInput.pattern = CharacterModal.#Copy.SlugPattern;
+    slugInput.className = CharacterModal.#Css.Control;
     slugInput.value = state.values.slug;
     slugInput.disabled = state.busy;
-    slugInput.placeholder = 'lowercase_slug';
+    slugInput.placeholder = CharacterModal.#Copy.SlugPlaceholder;
 
-    nameInput.addEventListener('input', () => {
+    nameInput.addEventListener(CharacterModal.#Event.Input, () => {
       state.values.name = nameInput.value;
       if (!state.slugManuallyEdited) {
         const autoSlug = nameInput.value
           .toLowerCase()
-          .replace(/[^a-z0-9_-]+/g, '_')
-          .replace(/^[_-]+|[_-]+$/g, '')
-          .slice(0, 48);
+          .replace(CharacterModal.#Pattern.SlugReplace, CharacterModal.#Copy.Underscore)
+          .replace(CharacterModal.#Pattern.SlugTrimEdges, CharacterModal.#Copy.Empty)
+          .slice(CharacterModal.#Numbers.Zero, CharacterModal.#Numbers.MaxSlugLength);
         state.values.slug = autoSlug;
         slugInput.value = autoSlug;
       }
     });
 
-    slugInput.addEventListener('input', () => {
+    slugInput.addEventListener(CharacterModal.#Event.Input, () => {
       state.slugManuallyEdited = true;
       state.values.slug = slugInput.value;
     });
 
     identityRow.append(
-      this.#createField('Name (max 60)', nameInput, { required: true }),
-      this.#createField('Slug', slugInput, { required: true }),
+      this.#createField(CharacterModal.#Copy.NameLabel, nameInput, { required: true }),
+      this.#createField(CharacterModal.#Copy.SlugLabel, slugInput, { required: true }),
     );
     basics.content.append(identityRow);
 
-    const aliasesInput = this.#documentRef.createElement('input');
-    aliasesInput.id = 'char-aliases-input';
-    aliasesInput.type = 'text';
-    aliasesInput.className = 'field-control';
+    const aliasesInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+    aliasesInput.id = CharacterModal.#Ids.AliasesInput;
+    aliasesInput.type = CharacterModal.#Attr.TextType;
+    aliasesInput.className = CharacterModal.#Css.Control;
     aliasesInput.value = state.values.aliasesText;
     aliasesInput.disabled = state.busy;
-    aliasesInput.placeholder = 'Comma-separated aliases (optional)';
-    aliasesInput.addEventListener('input', () => {
+    aliasesInput.placeholder = CharacterModal.#Copy.AliasesPlaceholder;
+    aliasesInput.addEventListener(CharacterModal.#Event.Input, () => {
       state.values.aliasesText = aliasesInput.value;
     });
-    basics.content.append(this.#createField('Aliases', aliasesInput));
+    basics.content.append(this.#createField(CharacterModal.#Copy.AliasesLabel, aliasesInput));
 
-    const tierRow = this.#documentRef.createElement('div');
-    tierRow.className = 'form-grid-two';
+    const tierRow = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    tierRow.className = CharacterModal.#Css.GridTwo;
 
-    const tierSelect = this.#documentRef.createElement('select');
-    tierSelect.id = 'char-tier-select';
-    tierSelect.className = 'field-control';
+    const tierSelect = this.#documentRef.createElement(CharacterModal.#Tag.Select);
+    tierSelect.id = CharacterModal.#Ids.TierSelect;
+    tierSelect.className = CharacterModal.#Css.Control;
     tierSelect.disabled = state.busy;
 
-    const mainOption = this.#documentRef.createElement('option');
-    mainOption.value = 'main';
-    mainOption.textContent = 'Main';
-    const recurringOption = this.#documentRef.createElement('option');
-    recurringOption.value = 'recurring';
-    recurringOption.textContent = 'Recurring';
+    const mainOption = this.#documentRef.createElement(CharacterModal.#Tag.Option);
+    mainOption.value = CharacterModal.#Tier.Main;
+    mainOption.textContent = CharacterModal.#Copy.MainTier;
+    const recurringOption = this.#documentRef.createElement(CharacterModal.#Tag.Option);
+    recurringOption.value = CharacterModal.#Tier.Recurring;
+    recurringOption.textContent = CharacterModal.#Copy.RecurringTier;
     tierSelect.append(mainOption, recurringOption);
     tierSelect.value = state.values.tier;
-    tierSelect.addEventListener('change', () => {
+    tierSelect.addEventListener(CharacterModal.#Event.Change, () => {
       state.values.tier = tierSelect.value;
     });
 
-    const initialsInput = this.#documentRef.createElement('input');
-    initialsInput.id = 'char-initials-input';
-    initialsInput.type = 'text';
-    initialsInput.maxLength = 4;
-    initialsInput.className = 'field-control';
+    const initialsInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+    initialsInput.id = CharacterModal.#Ids.InitialsInput;
+    initialsInput.type = CharacterModal.#Attr.TextType;
+    initialsInput.maxLength = CharacterModal.#Numbers.Four;
+    initialsInput.className = CharacterModal.#Css.Control;
     initialsInput.value = state.values.avatarInitials;
     initialsInput.disabled = state.busy;
-    initialsInput.placeholder = 'Auto';
-    initialsInput.addEventListener('input', () => {
+    initialsInput.placeholder = CharacterModal.#Copy.InitialsPlaceholder;
+    initialsInput.addEventListener(CharacterModal.#Event.Input, () => {
       state.values.avatarInitials = initialsInput.value;
     });
 
     tierRow.append(
-      this.#createField('Tier', tierSelect),
-      this.#createField('Avatar initials', initialsInput),
+      this.#createField(CharacterModal.#Copy.TierLabel, tierSelect),
+      this.#createField(CharacterModal.#Copy.InitialsLabel, initialsInput),
     );
     basics.content.append(tierRow);
 
-    const playerLabel = this.#documentRef.createElement('label');
-    playerLabel.className = 'checkbox-row';
-    const playerCheckbox = this.#documentRef.createElement('input');
-    playerCheckbox.id = 'char-player-checkbox';
-    playerCheckbox.type = 'checkbox';
+    const playerLabel = this.#documentRef.createElement(CharacterModal.#Tag.Label);
+    playerLabel.className = CharacterModal.#Css.CheckboxRow;
+    const playerCheckbox = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+    playerCheckbox.id = CharacterModal.#Ids.PlayerCheckbox;
+    playerCheckbox.type = CharacterModal.#Attr.CheckboxType;
     playerCheckbox.checked = state.values.isPlayer;
     playerCheckbox.disabled = state.busy;
-    playerCheckbox.addEventListener('change', () => {
+    playerCheckbox.addEventListener(CharacterModal.#Event.Change, () => {
       state.values.isPlayer = playerCheckbox.checked;
     });
-    const playerText = this.#documentRef.createElement('span');
-    playerText.textContent = 'Player character (POV protagonist)';
+    const playerText = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+    playerText.textContent = CharacterModal.#Copy.PlayerLabel;
     playerLabel.append(playerCheckbox, playerText);
     basics.content.append(playerLabel);
 
-    const modelGroup = this.#documentRef.createElement('div');
-    modelGroup.className = 'model-slot-group';
+    const modelGroup = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    modelGroup.className = CharacterModal.#Css.ModelSlotGroup;
 
-    const modelInput = this.#documentRef.createElement('input');
-    modelInput.id = 'char-model-input';
-    modelInput.type = 'text';
-    modelInput.className = 'field-control';
+    const modelInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+    modelInput.id = CharacterModal.#Ids.ModelInput;
+    modelInput.type = CharacterModal.#Attr.TextType;
+    modelInput.className = CharacterModal.#Css.Control;
     modelInput.value = state.values.modelOverride;
     modelInput.disabled = state.busy;
-    modelInput.placeholder = 'Optional OpenRouter model override';
-    modelGroup.append(this.#createField('Model override', modelInput));
+    modelInput.placeholder = CharacterModal.#Copy.ModelOverridePlaceholder;
+    modelGroup.append(this.#createField(CharacterModal.#Copy.ModelOverrideLabel, modelInput));
 
-    if (state.modelCatalog !== null || typeof state.onRefreshModels === 'function') {
-      const pickerToolbar = this.#documentRef.createElement('div');
-      pickerToolbar.className = 'action-row-split';
+    if (state.modelCatalog !== null || typeof state.onRefreshModels === CharacterModal.#Type.Function) {
+      const pickerToolbar = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+      pickerToolbar.className = CharacterModal.#Css.ActionRowSplit;
 
-      const filterInput = this.#documentRef.createElement('input');
-      filterInput.id = 'char-model-filter';
-      filterInput.type = 'search';
-      filterInput.className = 'field-control';
-      filterInput.placeholder = 'Filter models...';
+      const filterInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
+      filterInput.id = CharacterModal.#Ids.ModelFilter;
+      filterInput.type = CharacterModal.#Attr.SearchType;
+      filterInput.className = CharacterModal.#Css.Control;
+      filterInput.placeholder = CharacterModal.#Copy.ModelFilterPlaceholder;
       filterInput.value = state.modelFilter;
       filterInput.disabled = state.busy;
 
-      const modelSelect = this.#documentRef.createElement('select');
-      modelSelect.id = 'char-model-picker';
-      modelSelect.className = 'field-control model-picker-select';
-      modelSelect.setAttribute('aria-label', 'Model override quick pick');
+      const modelSelect = this.#documentRef.createElement(CharacterModal.#Tag.Select);
+      modelSelect.id = CharacterModal.#Ids.ModelPicker;
+      modelSelect.className = CharacterModal.#Css.ModelPickerSelect;
+      modelSelect.setAttribute(CharacterModal.#Attr.AriaLabel, CharacterModal.#Copy.ModelQuickPickLabel);
       modelSelect.disabled = state.busy;
       this.#populateOverrideSelect(modelSelect, state.values.modelOverride, state.modelFilter);
 
-      if (typeof state.onRefreshModels === 'function') {
-        const refreshBtn = this.#documentRef.createElement('button');
-        refreshBtn.id = CharacterModal.#RefreshButtonId;
-        refreshBtn.type = 'button';
-        refreshBtn.className = state.catalogLoading
-          ? 'btn btn-secondary btn-compact is-loading'
-          : 'btn btn-secondary btn-compact';
-        refreshBtn.disabled = state.busy || state.catalogLoading;
-        refreshBtn.textContent = state.catalogLoading
-          ? ModelCatalogView.RefreshBusyLabel
-          : ModelCatalogView.RefreshLabel;
-        refreshBtn.addEventListener('click', () => {
-          state.refreshFocusPending = true;
-          return state.onRefreshModels();
-        });
+      if (typeof state.onRefreshModels === CharacterModal.#Type.Function) {
+        const refreshBtn = this.#buildButton(
+          state.catalogLoading ? ModelCatalogView.RefreshBusyLabel : ModelCatalogView.RefreshLabel,
+          {
+            id: CharacterModal.#Ids.RefreshModels,
+            variant: CharacterModal.#Variant.Secondary,
+            compact: true,
+            busy: state.catalogLoading,
+            disabled: state.busy,
+            onClick: () => {
+              state.refreshFocusPending = true;
+              return state.onRefreshModels();
+            },
+          },
+        );
         pickerToolbar.append(filterInput, refreshBtn);
       } else {
         pickerToolbar.append(filterInput);
       }
 
-      filterInput.addEventListener('input', () => {
+      filterInput.addEventListener(CharacterModal.#Event.Input, () => {
         state.modelFilter = filterInput.value;
         this.#populateOverrideSelect(modelSelect, state.values.modelOverride, state.modelFilter);
       });
 
-      modelInput.addEventListener('input', () => {
+      modelInput.addEventListener(CharacterModal.#Event.Input, () => {
         state.values.modelOverride = modelInput.value;
         this.#populateOverrideSelect(modelSelect, state.values.modelOverride, state.modelFilter);
       });
 
-      modelSelect.addEventListener('change', () => {
+      modelSelect.addEventListener(CharacterModal.#Event.Change, () => {
         state.values.modelOverride = modelSelect.value;
         modelInput.value = modelSelect.value;
       });
@@ -583,64 +1530,65 @@ export class CharacterModal {
       modelGroup.append(pickerToolbar, modelSelect);
 
       const catalogStatusText = ModelCatalogView.statusText(state.modelCatalog, state.catalogLoading);
-      if (catalogStatusText.length > 0) {
-        const catalogStatus = this.#documentRef.createElement('div');
-        catalogStatus.className = 'item-meta';
+      if (catalogStatusText.length > CharacterModal.#Numbers.Zero) {
+        const catalogStatus = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+        catalogStatus.className = CharacterModal.#Css.Meta;
         catalogStatus.textContent = catalogStatusText;
         modelGroup.append(catalogStatus);
       }
-      if (state.catalogError.length > 0) {
-        const catalogAlert = this.#documentRef.createElement('div');
-        catalogAlert.className = 'inline-alert is-danger';
-        catalogAlert.setAttribute('role', 'alert');
-        catalogAlert.textContent = state.catalogError;
-        modelGroup.append(catalogAlert);
+      if (state.catalogError.length > CharacterModal.#Numbers.Zero) {
+        modelGroup.append(
+          this.#buildAlert(state.catalogError, CharacterModal.#Css.AlertDanger, { isAlertRole: true }),
+        );
       }
-      if (typeof state.modelCatalog?.warning === 'string' && state.modelCatalog.warning.length > 0) {
-        const warningAlert = this.#documentRef.createElement('div');
-        warningAlert.className = 'inline-alert is-warning';
-        warningAlert.textContent = state.modelCatalog.warning;
-        modelGroup.append(warningAlert);
+      if (
+        typeof state.modelCatalog?.warning === CharacterModal.#Type.String &&
+        state.modelCatalog.warning.length > CharacterModal.#Numbers.Zero
+      ) {
+        modelGroup.append(this.#buildAlert(state.modelCatalog.warning, CharacterModal.#Css.AlertWarning));
       }
     } else {
-      modelInput.addEventListener('input', () => {
+      modelInput.addEventListener(CharacterModal.#Event.Input, () => {
         state.values.modelOverride = modelInput.value;
       });
     }
 
     basics.content.append(modelGroup);
 
-    const tokenGroup = this.#documentRef.createElement('div');
-    tokenGroup.className = 'field-group';
-    const tokenLabel = this.#documentRef.createElement('span');
-    tokenLabel.className = 'field-label';
-    tokenLabel.textContent = 'Avatar color token';
-    const tokenPicker = this.#documentRef.createElement('div');
-    tokenPicker.className = 'token-picker';
-    tokenPicker.setAttribute('role', 'radiogroup');
-    tokenPicker.setAttribute('aria-label', 'Avatar color token');
+    const tokenGroup = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    tokenGroup.className = CharacterModal.#Css.FieldGroup;
+    const tokenLabel = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+    tokenLabel.className = CharacterModal.#Css.ControlLabel;
+    tokenLabel.textContent = CharacterModal.#Copy.AvatarTokenLabel;
+    const tokenPicker = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    tokenPicker.className = CharacterModal.#Css.TokenPicker;
+    tokenPicker.setAttribute(CharacterModal.#Attr.Role, CharacterModal.#Attr.RadioGroup);
+    tokenPicker.setAttribute(CharacterModal.#Attr.AriaLabel, CharacterModal.#Copy.AvatarTokenLabel);
 
     for (const tokenEntry of CharacterModal.#AvatarTokens) {
       const isSelected = state.values.avatarToken === tokenEntry.value;
-      const optionButton = this.#documentRef.createElement('button');
-      optionButton.id = `${CharacterModal.#AvatarButtonIdPrefix}${tokenEntry.value}`;
-      optionButton.type = 'button';
-      optionButton.className = isSelected ? 'token-option is-active' : 'token-option';
-      optionButton.setAttribute('role', 'radio');
-      optionButton.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+      const optionButton = this.#documentRef.createElement(CharacterModal.#Tag.Button);
+      optionButton.id = `${CharacterModal.#Ids.AvatarTokenPrefix}${tokenEntry.value}`;
+      optionButton.type = CharacterModal.#Attr.ButtonType;
+      optionButton.className = isSelected ? CharacterModal.#Css.TokenOptionActive : CharacterModal.#Css.TokenOption;
+      optionButton.setAttribute(CharacterModal.#Attr.Role, CharacterModal.#Attr.Radio);
+      optionButton.setAttribute(
+        CharacterModal.#Attr.AriaChecked,
+        isSelected ? CharacterModal.#Attr.True : CharacterModal.#Attr.False,
+      );
       optionButton.disabled = state.busy;
-      optionButton.addEventListener('click', () => {
+      optionButton.addEventListener(CharacterModal.#Event.Click, () => {
         if (!state.busy) {
           state.values.avatarToken = tokenEntry.value;
-          this.#render();
+          this.#keepRender(optionButton.id, { takeFocus: true });
         }
       });
 
-      const swatch = this.#documentRef.createElement('span');
-      swatch.className = `avatar-swatch avatar-${tokenEntry.value}`;
-      swatch.setAttribute('aria-hidden', 'true');
+      const swatch = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+      swatch.className = `${CharacterModal.#Css.AvatarSwatchPrefix}${tokenEntry.value}`;
+      swatch.setAttribute(CharacterModal.#Attr.AriaHidden, CharacterModal.#Attr.True);
 
-      const labelSpan = this.#documentRef.createElement('span');
+      const labelSpan = this.#documentRef.createElement(CharacterModal.#Tag.Span);
       labelSpan.textContent = tokenEntry.label;
 
       optionButton.append(swatch, labelSpan);
@@ -649,311 +1597,262 @@ export class CharacterModal {
     tokenGroup.append(tokenLabel, tokenPicker);
     basics.content.append(tokenGroup);
 
-    const avatarRow = this.#documentRef.createElement(CharacterModal.#AvatarUi.DivTag);
-    avatarRow.className = CharacterModal.#AvatarUi.FieldGroupClass;
-    const avatarLabel = this.#documentRef.createElement(CharacterModal.#AvatarUi.SpanTag);
-    avatarLabel.className = CharacterModal.#AvatarUi.FieldLabelClass;
-    avatarLabel.textContent = CharacterModal.#AvatarUi.LabelText;
-    const avatarControls = this.#documentRef.createElement(CharacterModal.#AvatarUi.DivTag);
-    avatarControls.className = CharacterModal.#AvatarUi.RowClass;
-
-    if (isEdit) {
-      const previewFrame = this.#documentRef.createElement(CharacterModal.#AvatarUi.SpanTag);
-      previewFrame.className = CharacterModal.#AvatarUi.PreviewClass;
-      const tokenClass = CharacterModal.#ValidAvatarTokens.has(state.values.avatarToken)
-        ? state.values.avatarToken
-        : CharacterModal.#AvatarUi.DefaultToken;
-      const fallbackBadge = this.#documentRef.createElement(CharacterModal.#AvatarUi.SpanTag);
-      fallbackBadge.className = `${CharacterModal.#AvatarUi.BadgePrefix}${tokenClass}`;
-      fallbackBadge.setAttribute(CharacterModal.#AvatarUi.AriaHiddenAttr, CharacterModal.#AvatarUi.TrueText);
-      const trimmedName = state.values.name.trim();
-      const trimmedInitials = state.values.avatarInitials.trim();
-      fallbackBadge.textContent = trimmedInitials.length > CharacterModal.#AvatarUi.Zero
-        ? trimmedInitials
-        : (trimmedName.slice(CharacterModal.#AvatarUi.Zero, CharacterModal.#AvatarUi.InitialsLength).toUpperCase() ||
-          CharacterModal.#AvatarUi.DefaultInitials);
-
-      const avatarUrl = state.character.hasAvatar === true && this.#avatarUrlBuilder !== null
-        ? this.#avatarUrlBuilder(state.character.id, state.character.avatarUpdatedAt ?? null)
-        : CharacterModal.#AvatarUi.EmptyText;
-      if (typeof avatarUrl === typeof CharacterModal.#AvatarUi.EmptyText && avatarUrl.length > CharacterModal.#AvatarUi.Zero) {
-        const previewImg = this.#documentRef.createElement(CharacterModal.#AvatarUi.ImgTag);
-        previewImg.className = CharacterModal.#AvatarUi.PreviewImgClass;
-        previewImg.src = avatarUrl;
-        previewImg.alt = `${trimmedName || CharacterModal.#AvatarUi.DefaultName}${CharacterModal.#AvatarUi.PortraitAltSuffix}`;
-        previewImg.addEventListener(CharacterModal.#AvatarUi.ErrorEvent, () => {
-          previewFrame.replaceChildren(fallbackBadge);
-        });
-        previewFrame.append(previewImg);
-      } else {
-        previewFrame.append(fallbackBadge);
-      }
-
-      const changeAvatarBtn = this.#documentRef.createElement(CharacterModal.#AvatarUi.ButtonTag);
-      changeAvatarBtn.id = CharacterModal.#ChangeAvatarButtonId;
-      changeAvatarBtn.type = CharacterModal.#AvatarUi.ButtonType;
-      changeAvatarBtn.className = CharacterModal.#AvatarUi.ButtonClass;
-      changeAvatarBtn.textContent = CharacterModal.#ChangeAvatarLabel;
-      changeAvatarBtn.disabled = state.busy || this.#onChangeAvatar === null;
-      changeAvatarBtn.addEventListener(CharacterModal.#AvatarUi.ClickEvent, () => {
-        if (!state.busy && this.#onChangeAvatar !== null) {
-          this.#onChangeAvatar(state.character, changeAvatarBtn);
-        }
-      });
-      avatarControls.append(previewFrame, changeAvatarBtn);
-    } else {
-      const changeAvatarBtn = this.#documentRef.createElement(CharacterModal.#AvatarUi.ButtonTag);
-      changeAvatarBtn.id = CharacterModal.#ChangeAvatarButtonId;
-      changeAvatarBtn.type = CharacterModal.#AvatarUi.ButtonType;
-      changeAvatarBtn.className = CharacterModal.#AvatarUi.ButtonClass;
-      changeAvatarBtn.textContent = CharacterModal.#ChangeAvatarLabel;
-      changeAvatarBtn.disabled = true;
-
-      const helperHint = this.#documentRef.createElement(CharacterModal.#AvatarUi.ParagraphTag);
-      helperHint.className = CharacterModal.#AvatarUi.HelperHintClass;
-      helperHint.textContent = CharacterModal.#UnsavedAvatarHint;
-      avatarControls.append(changeAvatarBtn, helperHint);
-    }
-    avatarRow.append(avatarLabel, avatarControls);
-    basics.content.append(avatarRow);
-
     for (const section of CharacterModal.#CardSections) {
       const cardSection = CollapsibleSection.build({
         documentRef: this.#documentRef,
         id: `${CharacterModal.#SectionIdPrefix}${section.key}`,
         key: section.key,
         title: section.title,
-        openKeys: state.openSections,
+        openKeys: state.openEditSections,
       });
       for (const field of section.fields) {
-        const control = this.#documentRef.createElement(field.single ? 'input' : 'textarea');
+        const control = this.#documentRef.createElement(
+          field.single ? CharacterModal.#Tag.Input : CharacterModal.#Tag.Textarea,
+        );
         control.id = `${CharacterModal.#CardFieldIdPrefix}${field.name}`;
-        control.className = 'field-control';
+        control.className = CharacterModal.#Css.Control;
         control.value = state.values.card[field.name];
         control.disabled = state.busy;
         if (field.single) {
-          control.type = 'text';
+          control.type = CharacterModal.#Attr.TextType;
         } else {
-          control.rows = 3;
+          control.rows = CharacterModal.#Numbers.Three;
         }
-        control.addEventListener('input', () => {
+        control.addEventListener(CharacterModal.#Event.Input, () => {
           state.values.card[field.name] = control.value;
         });
         const group = this.#createField(field.label, control);
         if (field.book !== null) {
           const bookText = state.values.bookHints[field.book];
-          const hint = this.#documentRef.createElement('p');
+          const hint = this.#documentRef.createElement(CharacterModal.#Tag.Paragraph);
           hint.id = `${CharacterModal.#CardHintIdPrefix}${field.book}`;
-          hint.className = bookText === undefined ? 'field-hint is-hidden' : 'field-hint';
-          hint.textContent = bookText === undefined ? '' : `${CharacterModal.#HintPrefix}${bookText}`;
+          hint.className = bookText === undefined ? CharacterModal.#Css.FieldHintHidden : CharacterModal.#Css.FieldHint;
+          hint.textContent = bookText === undefined
+            ? CharacterModal.#Copy.Empty
+            : `${CharacterModal.#HintPrefix}${bookText}`;
           group.append(hint);
         }
         cardSection.content.append(group);
       }
       if (section.hasExamples) {
-        const examplesGroup = this.#documentRef.createElement('div');
-        examplesGroup.className = 'field-group';
-        const examplesLabel = this.#documentRef.createElement('span');
-        examplesLabel.className = 'field-label';
-        examplesLabel.textContent = 'Speech examples';
+        const examplesGroup = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+        examplesGroup.className = CharacterModal.#Css.FieldGroup;
+        const examplesLabel = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+        examplesLabel.className = CharacterModal.#Css.ControlLabel;
+        examplesLabel.textContent = CharacterModal.#Copy.SpeechExamplesTitle;
         examplesGroup.append(examplesLabel);
         for (const [index, example] of state.values.speechExamples.entries()) {
-          const exampleRow = this.#documentRef.createElement('div');
-          exampleRow.className = 'example-row';
-          const exampleInput = this.#documentRef.createElement('input');
+          const exampleRow = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+          exampleRow.className = CharacterModal.#Css.ExampleRow;
+          const exampleInput = this.#documentRef.createElement(CharacterModal.#Tag.Input);
           exampleInput.id = `${CharacterModal.#ExampleInputIdPrefix}${index}`;
-          exampleInput.type = 'text';
-          exampleInput.className = 'field-control';
+          exampleInput.type = CharacterModal.#Attr.TextType;
+          exampleInput.className = CharacterModal.#Css.Control;
           exampleInput.value = example;
           exampleInput.disabled = state.busy;
-          exampleInput.setAttribute('aria-label', `Speech example ${index + 1}`);
-          exampleInput.addEventListener('input', () => {
+          exampleInput.setAttribute(
+            CharacterModal.#Attr.AriaLabel,
+            `${CharacterModal.#Copy.SpeechExampleAriaPrefix}${index + CharacterModal.#Numbers.One}`,
+          );
+          exampleInput.addEventListener(CharacterModal.#Event.Input, () => {
             state.values.speechExamples[index] = exampleInput.value;
           });
-          const removeButton = this.#documentRef.createElement('button');
-          removeButton.id = `${CharacterModal.#ExampleRemoveIdPrefix}${index}`;
-          removeButton.type = 'button';
-          removeButton.className = 'btn btn-secondary btn-compact';
-          removeButton.textContent = 'Remove';
-          removeButton.disabled = state.busy;
-          removeButton.addEventListener('click', () => {
-            state.values.speechExamples.splice(index, 1);
-            this.#keepRender();
-            const nextFocusId = index > 0
-              ? `${CharacterModal.#ExampleRemoveIdPrefix}${index - 1}`
-              : CharacterModal.#ExampleAddButtonId;
-            this.#modalRoot.querySelector(`#${nextFocusId}`).focus();
+          const removeButton = this.#buildButton(CharacterModal.#Copy.RemoveLabel, {
+            id: `${CharacterModal.#ExampleRemoveIdPrefix}${index}`,
+            variant: CharacterModal.#Variant.Secondary,
+            compact: true,
+            disabled: state.busy,
+            onClick: () => {
+              state.values.speechExamples.splice(index, CharacterModal.#Numbers.One);
+              const nextFocusId = index > CharacterModal.#Numbers.Zero
+                ? `${CharacterModal.#ExampleRemoveIdPrefix}${index - CharacterModal.#Numbers.One}`
+                : CharacterModal.#ExampleAddButtonId;
+              this.#keepRender(nextFocusId, { takeFocus: true });
+            },
           });
           exampleRow.append(exampleInput, removeButton);
           examplesGroup.append(exampleRow);
         }
-        const addExampleButton = this.#documentRef.createElement('button');
-        addExampleButton.id = CharacterModal.#ExampleAddButtonId;
-        addExampleButton.type = 'button';
-        addExampleButton.className = 'btn btn-secondary btn-compact';
-        addExampleButton.textContent = 'Add example';
-        addExampleButton.disabled = state.busy;
-        addExampleButton.addEventListener('click', () => {
-          state.values.speechExamples.push('');
-          this.#keepRender();
-          this.#modalRoot
-            .querySelector(`#${CharacterModal.#ExampleInputIdPrefix}${state.values.speechExamples.length - 1}`)
-            .focus();
+        const addExampleButton = this.#buildButton(CharacterModal.#Copy.AddExampleLabel, {
+          id: CharacterModal.#ExampleAddButtonId,
+          variant: CharacterModal.#Variant.Secondary,
+          compact: true,
+          disabled: state.busy,
+          onClick: () => {
+            state.values.speechExamples.push(CharacterModal.#Copy.Empty);
+            const newExampleId = `${CharacterModal.#ExampleInputIdPrefix}${state.values.speechExamples.length - CharacterModal.#Numbers.One}`;
+            this.#keepRender(newExampleId, { takeFocus: true });
+          },
         });
         examplesGroup.append(addExampleButton);
         cardSection.content.append(examplesGroup);
       }
-      body.append(cardSection.details);
-    }
-    if (this.#lorebook !== null) {
-      body.append(this.#lorebook.build());
+      if (section.key === CharacterModal.#AppearanceSectionKey) {
+        editLeftCol.append(cardSection.details);
+      } else {
+        editRightCol.append(cardSection.details);
+      }
     }
 
-    if (state.errorMessage.length > 0) {
-      const errorBox = this.#documentRef.createElement('div');
-      errorBox.className = 'inline-alert is-danger';
-      errorBox.setAttribute('role', 'alert');
-      errorBox.textContent = state.errorMessage;
-      body.append(errorBox);
+    if (this.#lorebook !== null) {
+      editRightCol.append(this.#lorebook.build());
+    }
+
+    editGrid.append(editLeftCol, editRightCol);
+    body.append(editGrid);
+
+    if (state.errorMessage.length > CharacterModal.#Numbers.Zero) {
+      body.append(this.#buildAlert(state.errorMessage, CharacterModal.#Css.AlertDanger, { isAlertRole: true }));
     }
     this.#firstWarningElement = null;
     for (const saveWarning of state.warnings) {
-      const warningBox = this.#documentRef.createElement('div');
-      warningBox.className = 'inline-alert is-warning';
-      warningBox.textContent = saveWarning;
+      const warningBox = this.#buildAlert(saveWarning, CharacterModal.#Css.AlertWarning);
       body.append(warningBox);
       if (this.#firstWarningElement === null) {
         this.#firstWarningElement = warningBox;
       }
     }
 
-    const footer = this.#documentRef.createElement('div');
-    footer.className = 'modal-footer';
+    const footer = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    footer.className = CharacterModal.#Css.Footer;
 
-    const actions = this.#documentRef.createElement('div');
-    actions.className = 'modal-footer-actions';
+    const actions = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    actions.className = CharacterModal.#Css.FooterActions;
 
-    const cancelButton = this.#documentRef.createElement('button');
-    cancelButton.id = CharacterModal.#CancelButtonId;
-    cancelButton.type = 'button';
-    cancelButton.className = 'btn btn-secondary';
-    cancelButton.textContent = 'Cancel';
-    cancelButton.disabled = state.busy;
-    cancelButton.addEventListener('click', () => {
-      if (!state.busy) {
-        this.close();
-      }
+    const cancelButton = this.#buildButton(CharacterModal.#Copy.Cancel, {
+      id: CharacterModal.#Ids.Cancel,
+      variant: CharacterModal.#Variant.Secondary,
+      disabled: state.busy,
+      onClick: () => {
+        if (state.busy) {
+          return;
+        }
+        if (state.openedInView && state.character !== null) {
+          this.#returnToView(null);
+        } else {
+          this.close();
+        }
+      },
     });
 
-    const saveButton = this.#documentRef.createElement('button');
-    saveButton.id = CharacterModal.#SaveButtonId;
-    saveButton.type = 'submit';
-    saveButton.className = state.busy ? 'btn btn-primary is-loading' : 'btn btn-primary';
-    saveButton.textContent = state.busy ? 'Saving...' : 'Save';
-    saveButton.disabled = state.busy;
+    const saveButton = this.#buildButton(CharacterModal.#Copy.Save, {
+      id: CharacterModal.#Ids.Save,
+      variant: CharacterModal.#Variant.Primary,
+      type: CharacterModal.#Attr.SubmitType,
+      busy: state.busy,
+      busyLabel: CharacterModal.#Copy.Saving,
+    });
 
     actions.append(cancelButton, saveButton);
     footer.append(actions);
 
-    card.addEventListener('submit', async (event) => {
+    card.addEventListener(CharacterModal.#Event.Submit, async (event) => {
       event.preventDefault();
       if (state.busy) {
         return;
       }
 
-      const trimmedName = state.values.name.trim();
+      const trimmedSubmitName = state.values.name.trim();
       const normalizedSlug = state.values.slug.trim().toLowerCase();
-      if (trimmedName.length === 0) {
-        state.errorMessage = 'Name is required.';
-        this.#render();
+      if (trimmedSubmitName.length === CharacterModal.#Numbers.Zero) {
+        state.errorMessage = CharacterModal.#Copy.ErrorNameRequired;
+        this.#keepRender();
         return;
       }
-      if (trimmedName.length > 60) {
-        state.errorMessage = 'Name must be 60 characters or fewer.';
-        this.#render();
+      if (trimmedSubmitName.length > CharacterModal.#Numbers.MaxNameLength) {
+        state.errorMessage = CharacterModal.#Copy.ErrorNameTooLong;
+        this.#keepRender();
         return;
       }
-      if (trimmedName.toLowerCase() === 'narrator') {
-        state.errorMessage = 'Name "Narrator" is reserved.';
-        this.#render();
+      if (trimmedSubmitName.toLowerCase() === CharacterModal.#Copy.ReservedNarrator) {
+        state.errorMessage = CharacterModal.#Copy.ErrorNameReserved;
+        this.#keepRender();
         return;
       }
-      if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(normalizedSlug)) {
-        state.errorMessage = 'Slug must start with a-z or 0-9 and contain only a-z, 0-9, _, or - (max 48 chars).';
-        this.#render();
+      if (!CharacterModal.#Pattern.Slug.test(normalizedSlug)) {
+        state.errorMessage = CharacterModal.#Copy.ErrorSlugInvalid;
+        this.#keepRender();
         return;
       }
-      if (normalizedSlug === 'narrator') {
-        state.errorMessage = 'Slug "narrator" is reserved.';
-        this.#render();
+      if (normalizedSlug === CharacterModal.#Copy.ReservedNarrator) {
+        state.errorMessage = CharacterModal.#Copy.ErrorSlugReserved;
+        this.#keepRender();
         return;
       }
 
       const aliases = state.values.aliasesText
-        .split(',')
+        .split(CharacterModal.#Pattern.Comma)
         .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0);
+        .filter((entry) => entry.length > CharacterModal.#Numbers.Zero);
       const trimmedOverride = state.values.modelOverride.trim();
       const trimmedInitials = state.values.avatarInitials.trim();
 
       const payload = {
-        name: trimmedName,
+        name: trimmedSubmitName,
         slug: normalizedSlug,
         aliases,
         tier: state.values.tier,
         isPlayer: state.values.isPlayer,
-        modelOverride: trimmedOverride.length > 0 ? trimmedOverride : null,
+        modelOverride: trimmedOverride.length > CharacterModal.#Numbers.Zero ? trimmedOverride : null,
         card: {
           ...Object.fromEntries(
             CharacterModal.#TextFieldNames.map((fieldName) => [fieldName, state.values.card[fieldName].trim()]),
           ),
           speechExamples: state.values.speechExamples
             .map((example) => example.trim())
-            .filter((example) => example.length > 0),
+            .filter((example) => example.length > CharacterModal.#Numbers.Zero),
         },
         avatarToken: state.values.avatarToken,
       };
-      if (trimmedInitials.length > 0) {
-        payload.avatarInitials = trimmedInitials.slice(0, 4);
+      if (trimmedInitials.length > CharacterModal.#Numbers.Zero) {
+        payload.avatarInitials = trimmedInitials.slice(CharacterModal.#Numbers.Zero, CharacterModal.#Numbers.Four);
       }
 
       state.busy = true;
-      state.errorMessage = '';
+      state.errorMessage = CharacterModal.#Copy.Empty;
       state.warnings = [];
-      this.#render();
+      this.#keepRender();
       try {
         const savedCharacter = await this.#onSave(payload, state.character);
+        if (this.#state !== state) {
+          return;
+        }
         const saveWarnings = Array.isArray(savedCharacter?.warnings) ? savedCharacter.warnings : [];
-        if (saveWarnings.length === 0) {
-          this.close();
-        } else if (this.#state === state) {
-          const lorebookElement = this.#modalRoot.querySelector(
-            `#${CharacterModal.#SectionIdPrefix}${CharacterModal.#LorebookSectionKey}`,
-          );
-          const wasLorebookOpen = lorebookElement !== null && lorebookElement.open === true;
-          const keepsLorebook = this.#lorebook !== null
-            && state.character !== null
-            && state.character.id === savedCharacter.id
-            && savedCharacter.isPlayer !== true;
-          state.character = savedCharacter;
-          state.values = CharacterModal.#buildValues(savedCharacter);
-          state.slugManuallyEdited = true;
-          state.warnings = saveWarnings;
-          state.busy = false;
-          if (!keepsLorebook) {
-            this.#lorebook = this.#createLorebook(savedCharacter, { isOpen: wasLorebookOpen });
+        if (saveWarnings.length === CharacterModal.#Numbers.Zero) {
+          if (state.openedInView && savedCharacter !== null && typeof savedCharacter === CharacterModal.#Type.Object) {
+            this.#returnToView(savedCharacter);
+          } else {
+            this.close();
           }
-          this.#render({ focusName: false });
-          FocusKeeper.reveal(this.#firstWarningElement);
-          if (wasLorebookOpen && this.#lorebook !== null) {
-            this.#lorebook.load();
-          }
+          return;
+        }
+        const lorebookElement = this.#modalRoot.querySelector(
+          `#${CharacterModal.#SectionIdPrefix}${CharacterModal.#LorebookSectionKey}`,
+        );
+        const wasLorebookOpen = lorebookElement !== null && lorebookElement.open === true;
+        const keepsLorebook = this.#lorebook !== null &&
+          state.character !== null &&
+          state.character.id === savedCharacter.id &&
+          savedCharacter.isPlayer !== true;
+        const mergedSaved = CharacterModal.#mergeCharacter(state.character, savedCharacter);
+        state.character = mergedSaved;
+        state.values = CharacterModal.#buildValues(mergedSaved);
+        state.slugManuallyEdited = true;
+        state.warnings = saveWarnings;
+        state.busy = false;
+        if (!keepsLorebook) {
+          this.#lorebook = this.#createLorebook(mergedSaved, { isOpen: wasLorebookOpen });
+        }
+        this.#render({ focusInitial: false });
+        FocusKeeper.reveal(this.#firstWarningElement);
+        if (wasLorebookOpen && this.#lorebook !== null) {
+          this.#lorebook.load();
         }
       } catch (saveError) {
         if (this.#state === state) {
           state.busy = false;
           state.errorMessage = ErrorText.of(saveError);
-          this.#render();
+          this.#keepRender();
         }
       }
     });
@@ -962,7 +1861,7 @@ export class CharacterModal {
     backdrop.append(card);
     this.#modalRoot.replaceChildren(backdrop);
 
-    if (focusName && !state.busy && typeof nameInput.focus === 'function') {
+    if (focusInitial && !state.busy && typeof nameInput.focus === CharacterModal.#Type.Function) {
       nameInput.focus();
     }
   }
@@ -972,20 +1871,23 @@ export class CharacterModal {
    * @param {{takeFocus?: boolean}} [options]
    * @returns {void}
    */
-  #keepRender(returnFocusId = '', { takeFocus = false } = {}) {
+  #keepRender(returnFocusId = CharacterModal.#Copy.Empty, { takeFocus = false } = {}) {
+    if (this.#state === null || this.#documentRef === null) {
+      return;
+    }
     FocusKeeper.keep({
       documentRef: this.#documentRef,
       containerElement: this.#modalRoot,
-      scrollSelector: CharacterModal.#ScrollSelector,
+      scrollSelector: CharacterModal.#Css.ScrollSelector,
       renderFn: () => {
-        this.#render({ focusName: false });
+        this.#render({ focusInitial: false });
       },
       returnFocusId,
     });
     if (
-      returnFocusId.length > 0
-      && this.#documentRef !== null
-      && (takeFocus || this.#documentRef.activeElement === this.#documentRef.body)
+      returnFocusId.length > CharacterModal.#Numbers.Zero &&
+      this.#documentRef !== null &&
+      (takeFocus || this.#documentRef.activeElement === this.#documentRef.body)
     ) {
       const target = this.#modalRoot.querySelector(`#${returnFocusId}`);
       if (target !== null) {
@@ -1016,7 +1918,7 @@ export class CharacterModal {
         }
       },
       onChanged: () => {
-        if (typeof this.#onEntriesChanged === 'function') {
+        if (typeof this.#onEntriesChanged === CharacterModal.#Type.Function) {
           this.#onEntriesChanged();
         }
       },
@@ -1026,27 +1928,153 @@ export class CharacterModal {
   }
 
   /**
+   * @param {string} titleText
+   * @returns {HTMLElement}
+   */
+  #buildSection(titleText) {
+    const sectionEl = this.#documentRef.createElement(CharacterModal.#Tag.Section);
+    sectionEl.className = CharacterModal.#Css.Section;
+    const heading = this.#documentRef.createElement(CharacterModal.#Tag.HeadingThree);
+    heading.className = CharacterModal.#Css.SectionTitle;
+    heading.textContent = titleText;
+    sectionEl.append(heading);
+    return sectionEl;
+  }
+
+  /**
+   * @param {object} cardFields
+   * @param {ReadonlyArray<{key: string, label: string}>} fieldSpecs
+   * @returns {HTMLElement | null}
+   */
+  #renderFieldRows(cardFields, fieldSpecs) {
+    const rows = [];
+    for (const spec of fieldSpecs) {
+      const rawValue = cardFields[spec.key];
+      if (typeof rawValue !== CharacterModal.#Type.String) {
+        continue;
+      }
+      const trimmed = rawValue.trim();
+      if (trimmed.length === CharacterModal.#Numbers.Zero) {
+        continue;
+      }
+      const row = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+      row.className = CharacterModal.#Css.FieldRow;
+      const labelEl = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+      labelEl.className = CharacterModal.#Css.FieldLabel;
+      labelEl.textContent = spec.label;
+      const valueEl = this.#documentRef.createElement(CharacterModal.#Tag.Paragraph);
+      valueEl.className = CharacterModal.#Css.FieldValue;
+      valueEl.textContent = trimmed;
+      row.append(labelEl, valueEl);
+      rows.push(row);
+    }
+    if (rows.length === CharacterModal.#Numbers.Zero) {
+      return null;
+    }
+    const listEl = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    listEl.className = CharacterModal.#Css.FieldGrid;
+    listEl.append(...rows);
+    return listEl;
+  }
+
+  /**
+   * @param {string} text
+   * @param {string} [extraClass]
+   * @returns {HTMLElement}
+   */
+  #buildPill(text, extraClass = CharacterModal.#Copy.Empty) {
+    const pill = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+    pill.className = extraClass.length > CharacterModal.#Numbers.Zero
+      ? `${CharacterModal.#Css.TagPill} ${extraClass}`
+      : CharacterModal.#Css.TagPill;
+    pill.textContent = text;
+    return pill;
+  }
+
+  /**
+   * @param {string} message
+   * @param {string} className
+   * @param {{isAlertRole?: boolean}} [options]
+   * @returns {HTMLElement}
+   */
+  #buildAlert(message, className, { isAlertRole = false } = {}) {
+    const alertBox = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    alertBox.className = className;
+    if (isAlertRole) {
+      alertBox.setAttribute(CharacterModal.#Attr.Role, CharacterModal.#Attr.Alert);
+    }
+    alertBox.textContent = message;
+    return alertBox;
+  }
+
+  /**
+   * @param {string} label
+   * @param {{id?: string, variant?: string, type?: string, compact?: boolean, busy?: boolean, busyLabel?: string, disabled?: boolean, onClick?: (() => void | Promise<void>) | null}} [options]
+   * @returns {HTMLButtonElement}
+   */
+  #buildButton(
+    label,
+    {
+      id = CharacterModal.#Copy.Empty,
+      variant = CharacterModal.#Variant.Secondary,
+      type = CharacterModal.#Attr.ButtonType,
+      compact = false,
+      busy = false,
+      busyLabel = CharacterModal.#Copy.Empty,
+      disabled = false,
+      onClick = null,
+    } = {},
+  ) {
+    const button = this.#documentRef.createElement(CharacterModal.#Tag.Button);
+    if (id.length > CharacterModal.#Numbers.Zero) {
+      button.id = id;
+    }
+    button.type = type;
+    const classes = [CharacterModal.#Css.Button];
+    if (variant === CharacterModal.#Variant.Primary) {
+      classes.push(CharacterModal.#Css.Primary);
+    } else if (variant === CharacterModal.#Variant.Ghost) {
+      classes.push(CharacterModal.#Css.Ghost);
+    } else {
+      classes.push(CharacterModal.#Css.Secondary);
+    }
+    if (compact) {
+      classes.push(CharacterModal.#Css.Compact);
+    }
+    if (busy) {
+      classes.push(CharacterModal.#Css.Loading);
+    }
+    button.className = classes.join(CharacterModal.#Copy.Space);
+    button.disabled = busy || disabled;
+    button.textContent = busy && busyLabel.length > CharacterModal.#Numbers.Zero ? busyLabel : label;
+    if (typeof onClick === CharacterModal.#Type.Function) {
+      button.addEventListener(CharacterModal.#Event.Click, onClick);
+    }
+    return button;
+  }
+
+  /**
    * @param {string} labelText
    * @param {HTMLElement} controlElement
    * @param {{required?: boolean}} [options]
    * @returns {HTMLElement}
    */
   #createField(labelText, controlElement, { required = false } = {}) {
-    const group = this.#documentRef.createElement('div');
-    group.className = 'field-group';
+    const group = this.#documentRef.createElement(CharacterModal.#Tag.Div);
+    group.className = CharacterModal.#Css.FieldGroup;
 
-    const label = this.#documentRef.createElement('label');
-    label.className = 'field-label';
-    if (typeof controlElement.id === 'string' && controlElement.id.length > 0) {
-      label.setAttribute('for', controlElement.id);
+    const label = this.#documentRef.createElement(CharacterModal.#Tag.Label);
+    label.className = CharacterModal.#Css.ControlLabel;
+    if (typeof controlElement.id === CharacterModal.#Type.String && controlElement.id.length > CharacterModal.#Numbers.Zero) {
+      label.setAttribute(CharacterModal.#Attr.For, controlElement.id);
     }
     label.textContent = labelText;
 
     if (required) {
-      const marker = this.#documentRef.createElement('span');
-      marker.className = 'required-marker';
-      marker.setAttribute('aria-hidden', 'true');
-      marker.textContent = '*';
+      const marker = this.#documentRef.createElement(CharacterModal.#Tag.Span);
+      marker.className = CharacterModal.#Css.RequiredMarker;
+      marker.setAttribute(CharacterModal.#Attr.AriaHidden, CharacterModal.#Attr.True);
+      marker.textContent = CharacterModal.#Copy.RequiredStar;
       label.append(marker);
     }
 
@@ -1067,7 +2095,7 @@ export class CharacterModal {
       catalog: this.#state.modelCatalog,
       currentValue,
       filterQuery,
-      emptyOptionText: CharacterModal.#TierDefaultPlaceholder,
+      emptyOptionText: CharacterModal.#Copy.TierDefaultPlaceholder,
       hiddenOptionText: ModelCatalogView.SelectPlaceholder,
     });
   }

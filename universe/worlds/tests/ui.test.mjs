@@ -12,7 +12,6 @@ import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
 import { CampaignBuilderModal } from '../public/components/CampaignBuilderModal.mjs';
 import { CampaignModal } from '../public/components/CampaignModal.mjs';
 import { CharacterModal } from '../public/components/CharacterModal.mjs';
-import { CharacterSheetModal } from '../public/components/CharacterSheetModal.mjs';
 import { ChatView } from '../public/components/ChatView.mjs';
 import { CollapsibleSection } from '../public/components/CollapsibleSection.mjs';
 import { ComposerBar } from '../public/components/ComposerBar.mjs';
@@ -869,6 +868,14 @@ function createFakeDomEnvironment() {
       return (docListeners.get(eventType) ?? []).length;
     },
     /**
+     * @param {string} elementId
+     * @returns {FakeElement | null}
+     * @throws {SyntaxError}
+     */
+    getElementById(elementId) {
+      return bodyElement.querySelector(`#${elementId}`);
+    },
+    /**
      * @param {string} selector
      * @returns {FakeElement | null}
      * @throws {SyntaxError}
@@ -877,7 +884,7 @@ function createFakeDomEnvironment() {
       if (matchesSelector(metaTag, selector)) {
         return metaTag;
       }
-      return null;
+      return bodyElement.querySelector(selector);
     },
   };
 
@@ -1557,7 +1564,6 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/CampaignBuilderModal.mjs',
       'components/CampaignModal.mjs',
       'components/CharacterModal.mjs',
-      'components/CharacterSheetModal.mjs',
       'components/ChatView.mjs',
       'components/CollapsibleSection.mjs',
       'components/ComposerBar.mjs',
@@ -3772,11 +3778,16 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     assert.deepEqual(savedPayloads[0].card, expectedCard);
   });
 
-  it('shows the Opening state on Edit, then opens the window with the fetched character and its book hints', async () => {
+  it('shows the Opening state on Open, then opens the unified modal in View mode with the fetched character and switches to Edit with book hints', async () => {
     const answer = createDeferred();
     const harness = createBrowserHarness({
       castItems: [buildCharacter({ card: { hair: 'stale list value' } })],
       characterGetHandler: () => answer.promise,
+      routeOverride: (request) => (
+        request.method === 'GET' && request.path.endsWith('/entries')
+          ? { status: 200, body: buildPage([]) }
+          : null
+      ),
     });
     await harness.app.init();
     const drawerEl = harness.shell.querySelector('#inspector-drawer');
@@ -3784,7 +3795,7 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     await harness.shell.querySelector('#inspector-toggle-btn').dispatchEvent('click');
     await findButton(drawerEl, 'Cast').dispatchEvent('click');
 
-    const pendingClick = findButton(drawerEl, 'Edit').dispatchEvent('click');
+    const pendingClick = findButton(drawerEl, 'Open').dispatchEvent('click');
     await waitUntil(() => findAllButtonLabels(drawerEl).includes('Opening...'));
     assert.equal(findButton(drawerEl, 'Opening...').disabled, true);
     assert.equal(findButton(drawerEl, 'Opening...').classList.contains('is-loading'), true);
@@ -3795,11 +3806,14 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
       body: buildCharacter({ card: { hair: 'red' }, bookHints: { hair: 'black' } }),
     });
     await pendingClick;
+    assert.equal(modalRoot.querySelector('#character-modal-title').textContent, 'Maya');
+    assert.notEqual(modalRoot.querySelector('#char-view-edit-btn'), null);
+    await modalRoot.querySelector('#char-view-edit-btn').dispatchEvent('click');
     assert.equal(modalRoot.querySelector('#character-modal-title').textContent, 'Edit Character');
     assert.equal(modalRoot.querySelector('#char-card-hair').value, 'red');
     assert.equal(modalRoot.querySelector('#char-card-hint-hair').textContent, 'In the book now: black');
     assert.equal(findAllButtonLabels(drawerEl).includes('Opening...'), false);
-    assert.equal(findButton(drawerEl, 'Edit').disabled, false);
+    assert.equal(findButton(drawerEl, 'Open').disabled, false);
     assert.deepEqual(
       harness.requests.filter((request) => request.path === '/api/campaigns/camp-1/characters/char-1').map((request) => request.method),
       ['GET'],
@@ -3807,7 +3821,7 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     assert.deepEqual(harness.unexpected, []);
   });
 
-  it('shows an Edit failure next to its own row, returns focus to that Edit button, and gives each Edit button its own ID', async () => {
+  it('shows an Open failure next to its own row, returns focus to that Open button, and gives each Open button its own ID', async () => {
     const harness = createBrowserHarness({
       castItems: [
         buildCharacter({ id: 'char-1', name: 'Maya', slug: 'maya' }),
@@ -3825,25 +3839,28 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     await harness.shell.querySelector('#inspector-toggle-btn').dispatchEvent('click');
     await findButton(drawerEl, 'Cast').dispatchEvent('click');
 
-    const firstEdit = drawerEl.querySelector('#cast-edit-char-1');
-    const secondEdit = drawerEl.querySelector('#cast-edit-char-2');
-    assert.notEqual(firstEdit, null);
-    assert.notEqual(secondEdit, null);
+    assert.equal(drawerEl.querySelector('#cast-view-char-1'), null);
+    assert.equal(drawerEl.querySelector('#cast-edit-char-1'), null);
+    const firstOpen = drawerEl.querySelector('#cast-open-char-1');
+    const secondOpen = drawerEl.querySelector('#cast-open-char-2');
+    assert.notEqual(firstOpen, null);
+    assert.notEqual(secondOpen, null);
     assert.equal(drawerEl.querySelectorAll('.item-card').length, 2);
 
-    await secondEdit.dispatchEvent('click');
+    await secondOpen.dispatchEvent('click');
     const rows = drawerEl.querySelectorAll('.item-card');
     assert.deepEqual(rows[0].querySelectorAll('.inline-alert').map((alert) => alert.textContent), []);
     assert.deepEqual(
       rows[1].querySelectorAll('.inline-alert').map((alert) => alert.textContent),
       ['Character not found: char-2'],
     );
-    assert.equal(rows[1].contains(drawerEl.querySelector('#cast-edit-char-2')), true);
-    assert.equal(harness.documentRef.activeElement, drawerEl.querySelector('#cast-edit-char-2'));
+    assert.equal(rows[1].contains(drawerEl.querySelector('#cast-open-char-2')), true);
+    assert.equal(harness.documentRef.activeElement, drawerEl.querySelector('#cast-open-char-2'));
     assert.equal(modalRoot.querySelector('#character-modal-title'), null);
 
-    await drawerEl.querySelector('#cast-edit-char-1').dispatchEvent('click');
-    assert.equal(modalRoot.querySelector('#character-modal-title').textContent, 'Edit Character');
+    await drawerEl.querySelector('#cast-open-char-1').dispatchEvent('click');
+    assert.equal(modalRoot.querySelector('#character-modal-title').textContent, 'Maya');
+    assert.notEqual(modalRoot.querySelector('#char-view-edit-btn'), null);
     assert.deepEqual(drawerEl.querySelectorAll('.inline-alert'), []);
   });
 
@@ -3859,7 +3876,7 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     await harness.shell.querySelector('#inspector-toggle-btn').dispatchEvent('click');
     await findButton(drawerEl, 'Cast').dispatchEvent('click');
 
-    const pendingClick = drawerEl.querySelector('#cast-edit-char-1').dispatchEvent('click');
+    const pendingClick = drawerEl.querySelector('#cast-open-char-1').dispatchEvent('click');
     await waitUntil(() => harness.requests.some((request) => request.path.endsWith('/characters/char-1')));
     await harness.app.selectCampaign('camp-gone');
     answer.resolve({ status: 200, body: buildCharacter() });
@@ -3882,10 +3899,10 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     await harness.shell.querySelector('#inspector-toggle-btn').dispatchEvent('click');
     await findButton(drawerEl, 'Cast').dispatchEvent('click');
 
-    const pendingClick = drawerEl.querySelector('#cast-edit-char-1').dispatchEvent('click');
+    const pendingClick = drawerEl.querySelector('#cast-open-char-1').dispatchEvent('click');
     await waitUntil(() => harness.requests.some((request) => request.path.endsWith('/characters/char-1')));
     await harness.app.selectCampaign('camp-2');
-    assert.notEqual(drawerEl.querySelector('#cast-edit-char-1'), null);
+    assert.notEqual(drawerEl.querySelector('#cast-open-char-1'), null);
     answer.resolve({ status: 404, body: { error: 'Character not found: char-1' } });
     await pendingClick;
 
@@ -3906,16 +3923,16 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     await harness.shell.querySelector('#inspector-toggle-btn').dispatchEvent('click');
     await findButton(drawerEl, 'Cast').dispatchEvent('click');
 
-    const pendingClick = drawerEl.querySelector('#cast-edit-char-1').dispatchEvent('click');
+    const pendingClick = drawerEl.querySelector('#cast-open-char-1').dispatchEvent('click');
     await waitUntil(() => harness.requests.some((request) => request.path.endsWith('/characters/char-1')));
     await findButton(drawerEl, 'Settings').dispatchEvent('click');
-    assert.equal(drawerEl.querySelector('#cast-edit-char-1'), null);
+    assert.equal(drawerEl.querySelector('#cast-open-char-1'), null);
     const focusedBefore = harness.documentRef.activeElement;
     answer.resolve({ status: 404, body: { error: 'Character not found: char-1' } });
     await pendingClick;
 
     assert.equal(modalRoot.querySelector('#character-modal-title'), null);
-    assert.equal(drawerEl.querySelector('#cast-edit-char-1'), null);
+    assert.equal(drawerEl.querySelector('#cast-open-char-1'), null);
     assert.equal(harness.documentRef.activeElement, focusedBefore);
     assert.deepEqual(harness.unexpected, []);
   });
@@ -3969,7 +3986,7 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     assert.equal(hint('hair').classList.contains('is-hidden'), true);
   });
 
-  it('shows the error where the Edit click was and does not open the window when the fetch fails', async () => {
+  it('shows the error where the Open click was and does not open the window when the fetch fails', async () => {
     const harness = createBrowserHarness({
       castItems: [buildCharacter()],
       characterGetHandler: () => ({ status: 404, body: { error: 'Character not found: char-1' } }),
@@ -3980,10 +3997,10 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     await harness.shell.querySelector('#inspector-toggle-btn').dispatchEvent('click');
     await findButton(drawerEl, 'Cast').dispatchEvent('click');
 
-    await findButton(drawerEl, 'Edit').dispatchEvent('click');
+    await findButton(drawerEl, 'Open').dispatchEvent('click');
     assert.equal(modalRoot.querySelector('#character-modal-title'), null);
     assert.deepEqual(listAlertTexts(drawerEl, 'is-danger'), ['Character not found: char-1']);
-    assert.equal(findButton(drawerEl, 'Edit').disabled, false);
+    assert.equal(findButton(drawerEl, 'Open').disabled, false);
     assert.equal(findAllButtonLabels(drawerEl).includes('Opening...'), false);
   });
 
@@ -12341,7 +12358,9 @@ describe('Card window Lorebook section (fake network)', () => {
     const modalRoot = harness.shell.querySelector(LorebookSuite.Selector.ModalRoot);
     await harness.shell.querySelector(LorebookSuite.Selector.DrawerToggle).dispatchEvent(LorebookSuite.Event.Click);
     await findButton(drawerEl, LorebookSuite.CastTab).dispatchEvent(LorebookSuite.Event.Click);
-    await findButton(drawerEl, LorebookSuite.Label.Edit).dispatchEvent(LorebookSuite.Event.Click);
+    await findButton(drawerEl, 'Open').dispatchEvent(LorebookSuite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector('#char-view-edit-btn') !== null);
+    await modalRoot.querySelector('#char-view-edit-btn').dispatchEvent(LorebookSuite.Event.Click);
 
     const details = modalRoot.querySelector(`#${LorebookSuite.SectionId}`);
     details.open = true;
@@ -12350,6 +12369,7 @@ describe('Card window Lorebook section (fake network)', () => {
     assert.deepEqual(
       entries.requests.map((record) => record.path),
       [
+        `${LorebookSuite.ApiRoot}${LorebookSuite.CharacterId}${LorebookSuite.EntriesSegment}`,
         `${LorebookSuite.ApiRoot}${LorebookSuite.CharacterId}${LorebookSuite.EntriesSegment}`,
         `${LorebookSuite.ApiRoot}${LorebookSuite.CharacterId}${LorebookSuite.EntriesSegment}`,
       ],
@@ -17499,8 +17519,10 @@ describe('Brain tab Round block', () => {
      * @throws {Error}
      */
     async function fireEntryAction(harness) {
-      await findButton(drawerOf(harness), APP_SUITE.Label.Edit).dispatchEvent(BRAIN_SUITE.Event.Click);
+      await findButton(drawerOf(harness), 'Open').dispatchEvent(BRAIN_SUITE.Event.Click);
       const modalHarness = { modalRoot: harness.shell.querySelector(APP_SUITE.Selector.ModalRoot) };
+      await waitUntil(() => modalHarness.modalRoot.querySelector('#char-view-edit-btn') !== null);
+      await modalHarness.modalRoot.querySelector('#char-view-edit-btn').dispatchEvent(BRAIN_SUITE.Event.Click);
       await openLorebook(modalHarness);
       await clickLorebook(modalHarness, LorebookSuite.Id.Add);
       const kindSelect = lorebookById(modalHarness, LorebookSuite.Id.Kind);
@@ -33423,7 +33445,7 @@ describe('Playtest Reading UI Task 2 (ChatView speaker grammar, dividers, change
     assert.equal(walkOnCount, TaskTwoReadingUiSuite.Text.Two);
   });
 
-  it('wires SceneRibbon and ChatView character clicks through WorldsApp to CharacterSheetModal and Edit opens CharacterModal', async () => {
+  it('wires SceneRibbon and ChatView character clicks through WorldsApp to unified CharacterModal View mode and toggles Edit/Cancel in place', async () => {
     const lyraChar = {
       ...buildCharacter({
         id: 'char-2',
@@ -33494,20 +33516,24 @@ describe('Playtest Reading UI Task 2 (ChatView speaker grammar, dividers, change
 
     await ribbon.querySelector(TaskTwoReadingUiSuite.Selector.MemberChip).dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
     const modalRoot = shell.querySelector(TaskTwoReadingUiSuite.Selector.ModalRoot);
-    await waitUntil(() => modalRoot.querySelector('#character-sheet-title')?.textContent === lyraChar.name);
-    await modalRoot.querySelector('#character-sheet-edit-btn').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector('#character-modal-title')?.textContent === lyraChar.name);
+    await modalRoot.querySelector('#char-view-edit-btn').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
     await waitUntil(() => modalRoot.querySelector('#char-name-input')?.value === lyraChar.name);
     assert.ok(modalRoot.textContent.includes('Edit Character'));
 
     await findButton(modalRoot, 'Cancel').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector('#character-modal-title')?.textContent === lyraChar.name);
+    assert.notEqual(modalRoot.querySelector('#char-view-edit-btn'), null);
+
+    await modalRoot.querySelector('#char-modal-close').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
     assert.equal(modalRoot.children.length, TaskTwoReadingUiSuite.Text.Zero);
 
     await shell
       .querySelector(TaskTwoReadingUiSuite.Selector.ChatView)
       .querySelector(TaskTwoReadingUiSuite.Selector.BeatSpeakerBtn)
       .dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
-    await waitUntil(() => modalRoot.querySelector('#character-sheet-title')?.textContent === lyraChar.name);
-    await modalRoot.querySelector('#character-sheet-close').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector('#character-modal-title')?.textContent === lyraChar.name);
+    await modalRoot.querySelector('#char-modal-close').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
     assert.equal(modalRoot.children.length, TaskTwoReadingUiSuite.Text.Zero);
 
     await ribbon.querySelector(TaskTwoReadingUiSuite.Selector.SceneRibbonEdit).dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
@@ -33520,7 +33546,7 @@ describe('Playtest Reading UI Task 2 (ChatView speaker grammar, dividers, change
 });
 
 const TaskThreeHudAndSheetSuite = Object.freeze({
-  SuiteName: 'Task 3 UI: Live Now HUD, Grouped Tabs, Collapsible Desktop Sidebar, CharacterSheetModal, Image Model Filtering, Pedant Copy',
+  SuiteName: 'Task 3 UI: Live Now HUD, Grouped Tabs, Collapsible Desktop Sidebar, CharacterModal View Mode, Image Model Filtering, Pedant Copy',
   Key: Object.freeze({
     Escape: 'Escape',
     SidebarCollapsedStorage: 'worlds.sidebarCollapsed',
@@ -33632,13 +33658,15 @@ const TaskThreeHudAndSheetSuite = Object.freeze({
     CharAvatarPreviewImg: '.char-avatar-preview-img',
     CharAvatarPreviewBadge: '.char-avatar-preview-badge',
     CharChangeAvatarBtn: '#char-change-avatar-btn',
-    SheetTitle: '#character-sheet-title',
+    SheetTitle: '#character-modal-title',
     SheetBody: '.modal-card',
-    SheetEditBtn: '#character-sheet-edit-btn',
-    SheetPresencePrefix: '#character-sheet-presence-',
-    SheetIntimateSection: '#character-sheet-intimate-section',
-    SheetPortraitImg: '.sheet-portrait-img',
-    SheetPortraitBadge: '.sheet-portrait-badge',
+    SheetEditBtn: '#char-view-edit-btn',
+    SheetCancelBtn: '#char-modal-cancel',
+    SheetNameInput: '#char-name-input',
+    SheetPresencePrefix: '#char-presence-',
+    SheetIntimateSection: '#char-view-intimate-section',
+    SheetPortraitImg: '.char-avatar-preview-img',
+    SheetPortraitBadge: '.char-avatar-preview-badge',
     GlossarySearchInput: '#glossary-search-input',
     GlossaryHookAddToggle: '#glossary-hook-add-toggle',
     GlossaryMuseSection: '#glossary-muse-section',
@@ -33660,6 +33688,7 @@ const TaskThreeHudAndSheetSuite = Object.freeze({
   Label: Object.freeze({
     EnsembleTabs: Object.freeze(['Now', 'Cast', 'World', 'Book', 'Settings']),
     SoloTabs: Object.freeze(['Now', 'Cast', 'World', 'Settings']),
+    EditTitle: 'Edit Character',
     OverrideBook: 'Override book',
     UnsavedAvatarHint: 'Save character first to add or generate an avatar.',
     LorebookLoading: 'Loading lorebook...',
@@ -34196,7 +34225,7 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     assert.deepEqual(harness.unexpected, []);
   });
 
-  it('renders CharacterSheetModal untruncated with optional Intimate section, async lorebook race & FocusKeeper scroll/focus preservation, presence update, and Escape focus restore', async () => {
+  it('renders CharacterModal View mode untruncated with optional Intimate section, async lorebook race & FocusKeeper scroll/focus preservation, presence update, and Escape focus restore', async () => {
     const suite = TaskThreeHudAndSheetSuite;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
@@ -34209,18 +34238,15 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
 
     const loreDeferreds = new Map();
     const presenceActions = [];
-    const editCalls = [];
     let sheetRef = null;
     let presenceGate = null;
     const sheetCharacters = new Map();
 
-    const sheet = new CharacterSheetModal({
+    const sheet = new CharacterModal({
       modalRoot,
       documentRef,
       avatarUrlBuilder: (characterId) => `${suite.Sample.AvatarUrlPrefix}${characterId}${suite.Sample.AvatarUrlSuffix}`,
-      onEditCharacter: (character) => {
-        editCalls.push(character.id);
-      },
+      onSave: async () => {},
       onSetPresence: async (characterId, mode) => {
         presenceActions.push([characterId, mode]);
         if (presenceGate !== null) {
@@ -34231,11 +34257,13 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
           sheetRef?.updateCharacter(targetChar, { presence: mode });
         }
       },
-      onLoadLorebook: async (campaignId, characterId) => {
-        const key = `${campaignId}${suite.Label.Colon}${characterId}`;
-        const deferred = createDeferred();
-        loreDeferreds.set(key, deferred);
-        return await deferred.promise;
+      api: {
+        listCardEntries: async (campaignId, characterId) => {
+          const key = `${campaignId}${suite.Label.Colon}${characterId}`;
+          const deferred = createDeferred();
+          loreDeferreds.set(key, deferred);
+          return await deferred.promise;
+        },
       },
     });
     sheetRef = sheet;
@@ -34279,10 +34307,12 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     sheetCharacters.set(kael.id, kael);
 
     const campaign = { ...BrowserCampaign, id: suite.Sample.CampOne, campaignType: CampaignType.Ensemble };
-    const firstOpenPromise = sheet.open({
-      campaign,
+    sheet.open({
+      campaignId: campaign.id,
       character: elara,
+      mode: suite.Presence.Absent === suite.Presence.Absent ? 'view' : 'edit',
       presence: suite.Presence.Absent,
+      showPresence: true,
       triggerElement: triggerBtn,
     });
     assert.equal(sheet.isOpen(), true);
@@ -34300,10 +34330,12 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     assert.equal(modalRoot.querySelector(suite.Selector.SheetPortraitImg), null);
     assert.notEqual(modalRoot.querySelector(suite.Selector.SheetPortraitBadge), null);
 
-    const secondOpenPromise = sheet.open({
-      campaign,
+    sheet.open({
+      campaignId: campaign.id,
       character: kael,
+      mode: 'view',
       presence: suite.Presence.Present,
+      showPresence: true,
       triggerElement: triggerBtn,
     });
 
@@ -34314,7 +34346,7 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     loreDeferreds.get(`${campaign.id}${suite.Label.Colon}${elara.id}`).resolve({
       items: [{ id: suite.Sample.LoreOldId, kind: suite.LoreKind.Trait, aboutName: null, text: suite.Sample.LoreOldText }],
     });
-    await firstOpenPromise;
+    await Promise.resolve();
     assert.equal(modalRoot.querySelector(suite.Selector.SheetTitle).textContent, kael.name);
     assert.equal(modalRoot.textContent.includes(suite.Sample.LoreOldText), false);
 
@@ -34324,8 +34356,7 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
         { id: suite.Sample.LoreIdTwo, kind: suite.LoreKind.Relationship, aboutName: suite.Sample.LoreAboutTwo, text: suite.Sample.LoreTextTwo },
       ],
     });
-    await secondOpenPromise;
-    assert.equal(modalRoot.textContent.includes(suite.Sample.LoreTextOne), true);
+    await waitUntil(() => modalRoot.textContent.includes(suite.Sample.LoreTextOne));
     assert.equal(modalRoot.textContent.includes(suite.Sample.LoreTextTwo), true);
     assert.equal(modalRoot.querySelector(suite.Selector.SheetBody).scrollTop, suite.Number.SheetScrollTop);
     assert.equal(documentRef.activeElement, modalRoot.querySelector(suite.Selector.SheetEditBtn));
@@ -34350,15 +34381,19 @@ describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
     assert.equal(modalRoot.querySelector(suite.Selector.SheetBody).scrollTop, suite.Number.SheetScrollTop);
 
     await modalRoot.querySelector(suite.Selector.SheetEditBtn).dispatchEvent(suite.Event.Click);
-    assert.deepEqual(editCalls, [kael.id]);
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetTitle).textContent, suite.Label.EditTitle);
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetNameInput).value, kael.name);
+    await modalRoot.querySelector(suite.Selector.SheetCancelBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetTitle).textContent, kael.name);
+    loreDeferreds.get(`${campaign.id}${suite.Label.Colon}${kael.id}`).resolve({ items: [] });
+    await Promise.resolve();
     assert.equal(sheet.isOpen(), true);
     sheet.close({ restoreFocus: false });
     assert.equal(sheet.isOpen(), false);
 
-    const thirdPromise = sheet.open({ campaign, character: elara, presence: suite.Presence.Present, triggerElement: triggerBtn });
+    sheet.open({ campaignId: campaign.id, character: elara, mode: 'view', presence: suite.Presence.Present, showPresence: true, triggerElement: triggerBtn });
     loreDeferreds.get(`${campaign.id}${suite.Label.Colon}${elara.id}`).resolve({ items: [] });
-    await thirdPromise;
-    assert.equal(modalRoot.textContent.includes(suite.Label.NoLorebook), true);
+    await waitUntil(() => modalRoot.textContent.includes(suite.Label.NoLorebook));
     await documentRef.dispatchKeydown(suite.Key.Escape);
     assert.equal(sheet.isOpen(), false);
     assert.equal(modalRoot.children.length, suite.Number.Zero);
@@ -34634,10 +34669,10 @@ const TaskFourAvatarSuite = Object.freeze({
     SaveBtn: '#avatar-save-btn',
     Option: 'option',
     AlertBox: '.inline-alert',
-    SheetTitle: '#character-sheet-title',
-    SheetEditBtn: '#character-sheet-edit-btn',
-    SheetAvatarBtn: '#character-sheet-avatar-btn',
-    SheetPortraitImg: '.sheet-portrait-img',
+    SheetTitle: '#character-modal-title',
+    SheetEditBtn: '#char-view-edit-btn',
+    SheetAvatarBtn: '#char-change-avatar-btn',
+    SheetPortraitImg: '.char-avatar-preview-img',
     CharChangeAvatarBtn: '#char-change-avatar-btn',
     Drawer: '#inspector-drawer',
     DrawerCastTab: '#drawer-tab-cast',
@@ -35081,7 +35116,7 @@ describe(TaskFourAvatarSuite.SuiteName, () => {
     assert.equal(presetCheckPayloads[suite.Number.Zero].prompt, suite.Sample.Empty);
   });
 
-  it('runs WorldsApp end-to-end avatar generation, abort on campaign switch, Save live refresh across views + CharacterSheetModal, and Remove via ConfirmModal', async () => {
+  it('runs WorldsApp end-to-end avatar generation, abort on campaign switch, Save live refresh across views + CharacterModal, and Remove via ConfirmModal', async () => {
     const suite = TaskFourAvatarSuite;
     const env = createAvatarFakeEnvironment({ webpSupported: true, byteMode: 'small' });
     const shell = env.createRootShell();
@@ -36422,5 +36457,623 @@ describe(TaskOneWidescreenLayoutSuite.SuiteName, () => {
     assert.equal(env.documentRef.scrollLog[scrollBeforeSaveFail].element, saveFailAlert);
 
     modal.close({ restoreFocus: false, runAfterClose: false });
+  });
+});
+
+const TaskTwoUnifiedCharModalSuite = Object.freeze({
+  SuiteName: 'Task 2 UI: Unified CharacterModal (View/Edit Toggle, Widescreen 2-Col Grid, Cast -> Open, WorldsApp Wiring)',
+  Number: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    StatusOk: 200,
+    StatusError: 500,
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+    Patch: 'PATCH',
+    Post: 'POST',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Submit: 'submit',
+    Keydown: 'keydown',
+  }),
+  Key: Object.freeze({
+    Escape: 'Escape',
+  }),
+  Route: Object.freeze({
+    Campaigns: '/api/campaigns',
+    EntriesSuffix: '/entries',
+    CharOnePath: '/api/campaigns/camp-1/characters/char-1',
+    CharTwoPath: '/api/campaigns/camp-1/characters/char-2',
+    CharactersPath: '/api/campaigns/camp-1/characters',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    ModalCard: '.character-modal-card',
+    ViewGrid: '.character-view-grid',
+    EditGrid: '.character-edit-grid',
+    Column: '.character-col',
+    Details: 'details',
+    Summary: 'summary',
+    RequiredMarker: '.required-marker',
+    DangerClass: 'is-danger',
+    WarningClass: 'is-warning',
+    ModalTitle: '#character-modal-title',
+    CloseBtn: '#char-modal-close',
+    ViewEditBtn: '#char-view-edit-btn',
+    CancelBtn: '#char-modal-cancel',
+    NameInput: '#char-name-input',
+    HairInput: '#char-card-hair',
+    HairHint: '#char-card-hint-hair',
+    Form: 'form',
+    LorebookSection: '#char-section-lorebook',
+    IntimateSection: '#char-view-intimate-section',
+    PresencePresent: '#char-presence-present',
+    PresenceRemote: '#char-presence-remote',
+    PreviewImg: '.char-avatar-preview-img',
+    Drawer: '#inspector-drawer',
+    DrawerToggle: '#inspector-toggle-btn',
+    NowCastLink: '.now-cast-link',
+    RibbonMemberChip: '.scene-ribbon-member-chip',
+    BeatSpeakerBtn: '.beat-speaker-btn',
+    CastOpenOne: '#cast-open-char-1',
+    CastOpenTwo: '#cast-open-char-2',
+    CastViewOne: '#cast-view-char-1',
+    CastEditOne: '#cast-edit-char-1',
+  }),
+  Css: Object.freeze({
+    StylesFile: 'styles.css',
+    DeletedSheetFile: 'components/CharacterSheetModal.mjs',
+    WideBreakpoint: '@media (min-width: 960px)',
+    ModalCardRule: '.character-modal-card',
+    ViewGridRule: '.character-view-grid',
+    EditGridRule: '.character-edit-grid',
+    ColRule: '.character-col',
+    PortraitFrameRule: '.sheet-portrait-frame',
+    WideWidthPattern: /width:\s*min\(94vw,\s*1080px\)/,
+    ViewGridColsPattern: /grid-template-columns:\s*360px\s+minmax\(0,\s*1fr\)/,
+    EditGridColsPattern: /grid-template-columns:\s*400px\s+minmax\(0,\s*1fr\)/,
+    MobilePortraitPattern: /width:\s*76px;\s*height:\s*76px;/,
+    DesktopPortraitPattern: /width:\s*96px;\s*height:\s*96px;/,
+  }),
+  Label: Object.freeze({
+    CastTab: 'Cast',
+    AddCharacter: 'Add Character',
+    EditTitle: 'Edit Character',
+    AddTitle: 'Add Character',
+    LorebookTitle: 'Character Lorebook',
+    DetachedTrigger: 'Detached',
+    PresenceError: 'Presence update failed.',
+    PresenceActiveClass: 'is-active',
+    HairBookHint: 'black braided hair',
+    HairBookHintText: 'In the book now: black braided hair',
+    SaveWarning: 'Model override could not be verified.',
+    StaleOpenError: 'Stale camp-1 open failure.',
+  }),
+  Sample: Object.freeze({
+    CampOne: 'camp-1',
+    CampTwo: 'camp-2',
+    CharOneId: 'char-1',
+    CharOneName: 'Maya',
+    CharOneSlug: 'maya',
+    CharTwoId: 'char-2',
+    CharTwoName: 'Kael',
+    CharTwoSlug: 'kael',
+    HairInitial: 'Chestnut waves',
+    HairDraft: 'Unsaved neon blue draft',
+    HairSaved: 'Braided silver-black',
+    VoiceStyle: 'Quiet and measured',
+    PersonalitySummary: 'Careful cartographer',
+    ScenarioText: 'Mapping the harbor vaults',
+    IntimateOrientation: 'Bisexual',
+    LoreInitialId: 'lore-u1',
+    LoreUpdatedId: 'lore-u2',
+    LoreInitialText: 'Keeps a brass astrolabe in her satchel.',
+    LoreUpdatedText: 'Gave the spare vault key to Kael.',
+    LoreKindTrait: 'trait',
+    TurnOneId: 'turn-u2',
+    BeatOneId: 'beat-u2',
+    BeatLine: 'Check the pier lanterns.',
+    AvatarUpdatedAt: '2026-12-13T14:00:00.000Z',
+    AvatarUrlPrefix: '/api/campaigns/camp-1/characters/',
+  }),
+  Expected: Object.freeze({
+    SectionIds: Object.freeze([
+      'char-section-basics',
+      'char-section-appearance',
+      'char-section-personality',
+      'char-section-intimacy',
+      'char-section-voice',
+      'char-section-role',
+      'char-section-lorebook',
+    ]),
+    SectionTitles: Object.freeze([
+      'Basics',
+      'Appearance',
+      'Personality',
+      'Intimacy',
+      'Voice',
+      'Role and portrayal',
+      'Lorebook',
+    ]),
+    LeftEditSectionIds: Object.freeze(['char-section-basics', 'char-section-appearance']),
+    RightEditSectionIds: Object.freeze([
+      'char-section-personality',
+      'char-section-intimacy',
+      'char-section-voice',
+      'char-section-role',
+      'char-section-lorebook',
+    ]),
+  }),
+});
+
+describe(TaskTwoUnifiedCharModalSuite.SuiteName, () => {
+  it('deletes CharacterSheetModal.mjs and defines widescreen 2-column CSS rules and portrait breakpoints', () => {
+    const suite = TaskTwoUnifiedCharModalSuite;
+    assert.equal(fs.existsSync(path.join(PublicDirPath, suite.Css.DeletedSheetFile)), false);
+
+    const stylesCss = fs.readFileSync(path.join(PublicDirPath, suite.Css.StylesFile), 'utf8');
+    const rules = parseCssRules(stylesCss);
+
+    const mobileCard = rules.find((rule) => rule.selector === suite.Css.ModalCardRule && rule.atRules.length === suite.Number.Zero);
+    const wideCard = rules.find(
+      (rule) => rule.selector === suite.Css.ModalCardRule && rule.atRules.includes(suite.Css.WideBreakpoint),
+    );
+    const wideViewGrid = rules.find(
+      (rule) => rule.selector === suite.Css.ViewGridRule && rule.atRules.includes(suite.Css.WideBreakpoint),
+    );
+    const wideEditGrid = rules.find(
+      (rule) => rule.selector === suite.Css.EditGridRule && rule.atRules.includes(suite.Css.WideBreakpoint),
+    );
+    const colRule = rules.find((rule) => rule.selector === suite.Css.ColRule && rule.atRules.length === suite.Number.Zero);
+    const mobilePortrait = rules.find(
+      (rule) => rule.selector === suite.Css.PortraitFrameRule && rule.atRules.length === suite.Number.Zero,
+    );
+    const widePortrait = rules.find(
+      (rule) => rule.selector === suite.Css.PortraitFrameRule && rule.atRules.includes(suite.Css.WideBreakpoint),
+    );
+
+    assert.notEqual(mobileCard, undefined);
+    assert.notEqual(wideCard, undefined);
+    assert.match(wideCard.body, suite.Css.WideWidthPattern);
+    assert.notEqual(wideViewGrid, undefined);
+    assert.match(wideViewGrid.body, suite.Css.ViewGridColsPattern);
+    assert.notEqual(wideEditGrid, undefined);
+    assert.match(wideEditGrid.body, suite.Css.EditGridColsPattern);
+    assert.notEqual(colRule, undefined);
+    assert.notEqual(mobilePortrait, undefined);
+    assert.match(mobilePortrait.body, suite.Css.MobilePortraitPattern);
+    assert.notEqual(widePortrait, undefined);
+    assert.match(widePortrait.body, suite.Css.DesktopPortraitPattern);
+  });
+
+  it('routes Chat, SceneRibbon, Now HUD, and Cast -> Open through one unified CharacterModal in View mode and handles in-place Edit/Cancel/Save, Add Character, and rapid-click race', async () => {
+    const suite = TaskTwoUnifiedCharModalSuite;
+    let currentMaya = {
+      ...buildCharacter({
+        id: suite.Sample.CharOneId,
+        name: suite.Sample.CharOneName,
+        slug: suite.Sample.CharOneSlug,
+        card: {
+          hair: suite.Sample.HairInitial,
+          speakingStyle: suite.Sample.VoiceStyle,
+          personalitySummary: suite.Sample.PersonalitySummary,
+          scenario: suite.Sample.ScenarioText,
+          sexualityOrientation: suite.Sample.IntimateOrientation,
+        },
+      }),
+      tier: CharacterTier.Main,
+    };
+    const kaelChar = {
+      ...buildCharacter({
+        id: suite.Sample.CharTwoId,
+        name: suite.Sample.CharTwoName,
+        slug: suite.Sample.CharTwoSlug,
+        card: { hair: suite.Sample.HairSaved },
+      }),
+      tier: CharacterTier.Recurring,
+    };
+    let loreEntries = [
+      { id: suite.Sample.LoreInitialId, kind: suite.Sample.LoreKindTrait, aboutName: null, text: suite.Sample.LoreInitialText },
+    ];
+    let slowCharOneGet = null;
+    const patchPayloads = [];
+
+    const harness = createBrowserHarness({
+      castItems: [currentMaya, kaelChar],
+      characterGetHandler: async (request) => {
+        if (request.path === suite.Route.CharOnePath && slowCharOneGet !== null) {
+          return await slowCharOneGet.promise;
+        }
+        if (request.path === suite.Route.CharTwoPath) {
+          return { status: suite.Number.StatusOk, body: kaelChar };
+        }
+        return { status: suite.Number.StatusOk, body: currentMaya };
+      },
+      characterHandler: (request) => {
+        if (request.method === suite.Method.Patch) {
+          patchPayloads.push(request.body);
+          currentMaya = {
+            ...currentMaya,
+            ...request.body,
+            card: { ...currentMaya.card, ...request.body.card },
+          };
+          return { status: suite.Number.StatusOk, body: currentMaya };
+        }
+        return {
+          status: suite.Number.StatusOk,
+          body: {
+            ...buildCharacter({ id: 'char-3', name: request.body.name, slug: request.body.slug }),
+            ...request.body,
+            warnings: [],
+          },
+        };
+      },
+      routeOverride: (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.Campaigns) {
+          return {
+            status: suite.Number.StatusOk,
+            body: buildPage([
+              {
+                ...BrowserCampaign,
+                campaignType: CampaignType.Ensemble,
+                sceneState: {
+                  ...BrowserCampaign.sceneState,
+                  presentIds: [currentMaya.id, kaelChar.id],
+                },
+              },
+            ]),
+          };
+        }
+        if (request.method === suite.Method.Get && request.path.endsWith(suite.Route.EntriesSuffix)) {
+          return { status: suite.Number.StatusOk, body: buildPage(loreEntries) };
+        }
+        return null;
+      },
+      turnsByCampaign: {
+        [suite.Sample.CampOne]: [
+          {
+            id: suite.Sample.TurnOneId,
+            seq: suite.Number.One,
+            role: TurnRole.Assistant,
+            mode: TurnMode.Normal,
+            sceneNumber: suite.Number.One,
+            rawText: suite.Sample.BeatLine,
+            beats: [
+              {
+                id: suite.Sample.BeatOneId,
+                speakerType: SpeakerType.Character,
+                characterId: currentMaya.id,
+                speakerName: currentMaya.name,
+                text: suite.Sample.BeatLine,
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const { shell, documentRef, app } = harness;
+    await app.init();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+
+    await shell.querySelector(suite.Selector.BeatSpeakerBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.ModalTitle)?.textContent === currentMaya.name);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.ModalCard), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.ViewGrid), null);
+    await modalRoot.querySelector(suite.Selector.CloseBtn).dispatchEvent(suite.Event.Click);
+
+    await shell.querySelector(suite.Selector.RibbonMemberChip).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.ModalTitle)?.textContent === currentMaya.name);
+    await modalRoot.querySelector(suite.Selector.CloseBtn).dispatchEvent(suite.Event.Click);
+
+    const nowMayaBtn = drawerEl
+      .querySelectorAll(suite.Selector.NowCastLink)
+      .find((linkBtn) => linkBtn.textContent === currentMaya.name);
+    assert.notEqual(nowMayaBtn, undefined);
+    await nowMayaBtn.dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.ModalTitle)?.textContent === currentMaya.name);
+    await modalRoot.querySelector(suite.Selector.CloseBtn).dispatchEvent(suite.Event.Click);
+
+    await shell.querySelector(suite.Selector.DrawerToggle).dispatchEvent(suite.Event.Click);
+    await findButton(drawerEl, suite.Label.CastTab).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.CastViewOne), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.CastEditOne), null);
+    await drawerEl.querySelector(suite.Selector.CastOpenOne).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.textContent.includes(suite.Sample.LoreInitialText));
+
+    const viewCols = modalRoot.querySelector(suite.Selector.ViewGrid).querySelectorAll(suite.Selector.Column);
+    assert.equal(viewCols.length, suite.Number.Two);
+    assert.equal(viewCols[suite.Number.Zero].textContent.includes(suite.Sample.HairInitial), true);
+    assert.equal(viewCols[suite.Number.Zero].textContent.includes(suite.Sample.VoiceStyle), true);
+    assert.equal(viewCols[suite.Number.One].textContent.includes(suite.Sample.PersonalitySummary), true);
+    assert.equal(viewCols[suite.Number.One].textContent.includes(suite.Sample.ScenarioText), true);
+    assert.notEqual(viewCols[suite.Number.One].querySelector(suite.Selector.IntimateSection), null);
+    assert.equal(viewCols[suite.Number.One].textContent.includes(suite.Sample.LoreInitialText), true);
+
+    await modalRoot.querySelector(suite.Selector.ViewEditBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.ModalTitle).textContent, suite.Label.EditTitle);
+    const editGrid = modalRoot.querySelector(suite.Selector.EditGrid);
+    assert.notEqual(editGrid, null);
+    const editCols = editGrid.querySelectorAll(suite.Selector.Column);
+    assert.equal(editCols.length, suite.Number.Two);
+    assert.deepEqual(
+      editCols[suite.Number.Zero].querySelectorAll(suite.Selector.Details).map((sectionEl) => sectionEl.id),
+      suite.Expected.LeftEditSectionIds,
+    );
+    assert.deepEqual(
+      editCols[suite.Number.One].querySelectorAll(suite.Selector.Details).map((sectionEl) => sectionEl.id),
+      suite.Expected.RightEditSectionIds,
+    );
+    const allDetails = modalRoot.querySelectorAll(suite.Selector.Details);
+    assert.deepEqual(allDetails.map((sectionEl) => sectionEl.id), suite.Expected.SectionIds);
+    assert.deepEqual(
+      allDetails.map((sectionEl) => sectionEl.querySelector(suite.Selector.Summary).textContent),
+      suite.Expected.SectionTitles,
+    );
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.RequiredMarker).length, suite.Number.Two);
+
+    const hairInput = modalRoot.querySelector(suite.Selector.HairInput);
+    hairInput.value = suite.Sample.HairDraft;
+    await hairInput.dispatchEvent(suite.Event.Input);
+    loreEntries = [
+      { id: suite.Sample.LoreUpdatedId, kind: suite.Sample.LoreKindTrait, aboutName: null, text: suite.Sample.LoreUpdatedText },
+    ];
+    await modalRoot.querySelector(suite.Selector.CancelBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.textContent.includes(suite.Sample.LoreUpdatedText));
+    assert.equal(modalRoot.querySelector(suite.Selector.ModalTitle).textContent, currentMaya.name);
+    assert.equal(modalRoot.textContent.includes(suite.Sample.HairInitial), true);
+    assert.equal(modalRoot.textContent.includes(suite.Sample.HairDraft), false);
+
+    await modalRoot.querySelector(suite.Selector.ViewEditBtn).dispatchEvent(suite.Event.Click);
+    const savedHairInput = modalRoot.querySelector(suite.Selector.HairInput);
+    savedHairInput.value = suite.Sample.HairSaved;
+    await savedHairInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector('form').dispatchEvent(suite.Event.Submit);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.ModalTitle)?.textContent === currentMaya.name);
+    await waitUntil(() => modalRoot.textContent.includes(suite.Sample.LoreUpdatedText));
+    assert.equal(patchPayloads.length, suite.Number.One);
+    assert.equal(patchPayloads[suite.Number.Zero].card.hair, suite.Sample.HairSaved);
+    assert.equal(modalRoot.textContent.includes(suite.Sample.HairSaved), true);
+    assert.equal(modalRoot.querySelector(suite.Selector.ViewEditBtn) !== null, true);
+
+    await modalRoot.querySelector(suite.Selector.CloseBtn).dispatchEvent(suite.Event.Click);
+    await findButton(drawerEl, suite.Label.AddCharacter).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.ModalTitle).textContent, suite.Label.AddTitle);
+    const newNameInput = modalRoot.querySelector(suite.Selector.NameInput);
+    newNameInput.value = suite.Sample.CharTwoName;
+    await newNameInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector('form').dispatchEvent(suite.Event.Submit);
+    assert.equal(modalRoot.children.length, suite.Number.Zero);
+
+    await shell.querySelector(suite.Selector.DrawerToggle).dispatchEvent(suite.Event.Click);
+    slowCharOneGet = createDeferred();
+    const slowClick = shell.querySelector(suite.Selector.BeatSpeakerBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => harness.requests.filter((request) => request.path === suite.Route.CharOnePath).length >= suite.Number.Two);
+    const chips = shell.querySelectorAll(suite.Selector.RibbonMemberChip);
+    await chips[suite.Number.One].dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.ModalTitle)?.textContent === kaelChar.name);
+    slowCharOneGet.resolve({ status: suite.Number.StatusOk, body: currentMaya });
+    await slowClick;
+    assert.equal(modalRoot.querySelector(suite.Selector.ModalTitle).textContent, kaelChar.name);
+
+    assert.equal(documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Number.One);
+    app.destroy();
+    assert.equal(modalRoot.children.length, suite.Number.Zero);
+    assert.equal(documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Number.Zero);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('omits Lorebook for player characters in View and Edit modes, handles presence failure + live updateCharacter without draft clobber, and skips disconnected trigger focus', async () => {
+    const suite = TaskTwoUnifiedCharModalSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const detachedTrigger = documentRef.createElement('button');
+    detachedTrigger.textContent = suite.Label.DetachedTrigger;
+    detachedTrigger.focus();
+
+    let loreFetches = suite.Number.Zero;
+    let shouldFailPresence = true;
+    const modal = new CharacterModal({
+      modalRoot,
+      documentRef,
+      avatarUrlBuilder: (characterId, updatedAt) => `${suite.Sample.AvatarUrlPrefix}${characterId}?v=${updatedAt}`,
+      onSave: async () => {},
+      onSetPresence: async () => {
+        if (shouldFailPresence) {
+          throw new Error(suite.Label.PresenceError);
+        }
+      },
+      api: {
+        listCardEntries: async () => {
+          loreFetches += suite.Number.One;
+          return { items: [] };
+        },
+      },
+    });
+
+    const playerHero = {
+      ...buildCharacter({
+        id: suite.Sample.CharOneId,
+        name: suite.Sample.CharOneName,
+        slug: suite.Sample.CharOneSlug,
+        card: { hair: suite.Sample.HairInitial },
+      }),
+      isPlayer: true,
+    };
+
+    modal.open({
+      character: playerHero,
+      campaignId: suite.Sample.CampOne,
+      mode: 'view',
+      presence: 'absent',
+      showPresence: true,
+      triggerElement: detachedTrigger,
+    });
+    assert.equal(loreFetches, suite.Number.Zero);
+    assert.equal(modalRoot.textContent.includes(suite.Label.LorebookTitle), false);
+
+    const presentBtn = modalRoot.querySelector(suite.Selector.PresencePresent);
+    await presentBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(modal.isOpen(), true);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerClass), [suite.Label.PresenceError]);
+    assert.equal(documentRef.activeElement, modalRoot.querySelector(suite.Selector.PresencePresent));
+
+    shouldFailPresence = false;
+    await modalRoot.querySelector(suite.Selector.PresenceRemote).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerClass), []);
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.PresenceRemote).classList.contains(suite.Label.PresenceActiveClass),
+      true,
+    );
+
+    await modalRoot.querySelector(suite.Selector.ViewEditBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.LorebookSection), null);
+    const hairInput = modalRoot.querySelector(suite.Selector.HairInput);
+    hairInput.value = suite.Sample.HairDraft;
+    await hairInput.dispatchEvent(suite.Event.Input);
+
+    modal.updateCharacter({
+      ...playerHero,
+      hasAvatar: true,
+      avatarUpdatedAt: suite.Sample.AvatarUpdatedAt,
+    });
+    assert.notEqual(modalRoot.querySelector(suite.Selector.PreviewImg), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.HairInput).value, suite.Sample.HairDraft);
+
+    modal.close();
+    assert.notEqual(documentRef.activeElement, detachedTrigger);
+  });
+
+  it('restores focus to live #cast-open button after Drawer re-renders, resets pending Cast->Open on campaign switch, and preserves bookHints on warned Save', async () => {
+    const suite = TaskTwoUnifiedCharModalSuite;
+    const mayaChar = buildCharacter({
+      id: suite.Sample.CharOneId,
+      name: suite.Sample.CharOneName,
+      slug: suite.Sample.CharOneSlug,
+      card: { hair: suite.Sample.HairInitial },
+      bookHints: { hair: suite.Label.HairBookHint },
+    });
+    const kaelChar = buildCharacter({
+      id: suite.Sample.CharTwoId,
+      name: suite.Sample.CharTwoName,
+      slug: suite.Sample.CharTwoSlug,
+    });
+    const harness = createBrowserHarness({
+      castItems: [mayaChar],
+      secondCampaign: true,
+      secondCastItems: [kaelChar],
+      characterGetHandler: () => ({ status: suite.Number.StatusOk, body: mayaChar }),
+      routeOverride: (request) => (
+        request.method === suite.Method.Get && request.path.endsWith(suite.Route.EntriesSuffix)
+          ? { status: suite.Number.StatusOk, body: buildPage([]) }
+          : null
+      ),
+    });
+    const { shell, documentRef, app } = harness;
+    await app.init();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    await shell.querySelector(suite.Selector.DrawerToggle).dispatchEvent(suite.Event.Click);
+    await findButton(drawerEl, suite.Label.CastTab).dispatchEvent(suite.Event.Click);
+
+    const openBtnBefore = drawerEl.querySelector(suite.Selector.CastOpenOne);
+    openBtnBefore.focus();
+    await openBtnBefore.dispatchEvent(suite.Event.Click);
+    const liveOpenBtn = drawerEl.querySelector(suite.Selector.CastOpenOne);
+    assert.notEqual(liveOpenBtn, openBtnBefore);
+    assert.equal(openBtnBefore.isConnected, false);
+    assert.equal(modalRoot.querySelector(suite.Selector.ModalTitle).textContent, mayaChar.name);
+
+    await modalRoot.querySelector(suite.Selector.CloseBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(documentRef.activeElement, liveOpenBtn);
+
+    let pendingOpenDeferred = createDeferred();
+    let resolveToFail = false;
+    const raceHarness = createBrowserHarness({
+      castItems: [mayaChar],
+      secondCampaign: true,
+      secondCastItems: [kaelChar],
+      characterGetHandler: async (request) => {
+        if (request.path === suite.Route.CharOnePath) {
+          const outcome = await pendingOpenDeferred.promise;
+          if (resolveToFail) {
+            throw new Error(suite.Label.StaleOpenError);
+          }
+          return outcome;
+        }
+        return { status: suite.Number.StatusOk, body: kaelChar };
+      },
+      routeOverride: (request) => (
+        request.method === suite.Method.Get && request.path.endsWith(suite.Route.EntriesSuffix)
+          ? { status: suite.Number.StatusOk, body: buildPage([]) }
+          : null
+      ),
+    });
+    await raceHarness.app.init();
+    const raceDrawer = raceHarness.shell.querySelector(suite.Selector.Drawer);
+    const raceModalRoot = raceHarness.shell.querySelector(suite.Selector.ModalRoot);
+    await raceHarness.shell.querySelector(suite.Selector.DrawerToggle).dispatchEvent(suite.Event.Click);
+    await findButton(raceDrawer, suite.Label.CastTab).dispatchEvent(suite.Event.Click);
+
+    const inFlightOpen = raceDrawer.querySelector(suite.Selector.CastOpenOne).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => raceHarness.requests.some((request) => request.path === suite.Route.CharOnePath));
+    assert.equal(raceDrawer.querySelector(suite.Selector.CastOpenOne).disabled, true);
+
+    await raceHarness.app.selectCampaign(suite.Sample.CampTwo);
+    const campTwoOpenBtn = raceDrawer.querySelector(suite.Selector.CastOpenTwo);
+    assert.notEqual(campTwoOpenBtn, null);
+    assert.equal(campTwoOpenBtn.disabled, false);
+    assert.deepEqual(listAlertTexts(raceDrawer, suite.Selector.DangerClass), []);
+
+    resolveToFail = true;
+    pendingOpenDeferred.resolve({ status: suite.Number.StatusOk, body: mayaChar });
+    await inFlightOpen;
+
+    assert.equal(raceDrawer.querySelector(suite.Selector.CastOpenTwo).disabled, false);
+    assert.deepEqual(listAlertTexts(raceDrawer, suite.Selector.DangerClass), []);
+    assert.equal(raceModalRoot.querySelector(suite.Selector.ModalTitle), null);
+
+    pendingOpenDeferred = createDeferred();
+    resolveToFail = false;
+
+    const { documentRef: warnDoc, createRootShell: createWarnShell } = createFakeDomEnvironment();
+    const warnShell = createWarnShell();
+    const warnModalRoot = warnShell.querySelector(suite.Selector.ModalRoot);
+    const warnModal = new CharacterModal({
+      modalRoot: warnModalRoot,
+      documentRef: warnDoc,
+      api: {
+        listCardEntries: async () => ({ items: [] }),
+      },
+      onSave: async (payload) => ({
+        id: mayaChar.id,
+        slug: payload.slug,
+        name: payload.name,
+        aliases: payload.aliases,
+        tier: payload.tier,
+        isPlayer: payload.isPlayer,
+        modelOverride: payload.modelOverride,
+        card: payload.card,
+        avatarToken: payload.avatarToken,
+        warnings: [suite.Label.SaveWarning],
+      }),
+    });
+    warnModal.open({
+      character: mayaChar,
+      campaignId: suite.Sample.CampOne,
+      mode: 'view',
+    });
+    await warnModalRoot.querySelector(suite.Selector.ViewEditBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(warnModalRoot.querySelector(suite.Selector.HairHint).textContent, suite.Label.HairBookHintText);
+    await warnModalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(listAlertTexts(warnModalRoot, suite.Selector.WarningClass), [suite.Label.SaveWarning]);
+    assert.equal(warnModalRoot.querySelector(suite.Selector.HairHint).textContent, suite.Label.HairBookHintText);
   });
 });

@@ -2914,22 +2914,6 @@ textarea.field-control {
   text-transform: uppercase;
 }
 
-.char-avatar-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.char-avatar-preview {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 auto;
-}
-
 .char-avatar-preview-img {
   width: 48px;
   height: 48px;
@@ -2952,12 +2936,13 @@ textarea.field-control {
   text-transform: uppercase;
 }
 
-.sheet-modal-card {
+.character-modal-card {
   width: min(100%, 660px);
 }
 
 .sheet-modal-header {
   align-items: flex-start;
+  gap: var(--space-3);
 }
 
 .sheet-header-main {
@@ -2972,29 +2957,29 @@ textarea.field-control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 88px;
-  height: 88px;
+  width: 76px;
+  height: 76px;
   flex: 0 0 auto;
 }
 
-.sheet-portrait-img {
-  width: 88px;
-  height: 88px;
+.sheet-portrait-frame .char-avatar-preview-img {
+  width: 100%;
+  height: 100%;
   border-radius: var(--radius-lg);
   object-fit: cover;
   display: block;
   border: 2px solid var(--border-strong);
 }
 
-.sheet-portrait-badge {
+.sheet-portrait-frame .char-avatar-preview-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 88px;
-  height: 88px;
+  width: 100%;
+  height: 100%;
   border-radius: var(--radius-lg);
   border: 2px solid var(--border-strong);
-  font-size: 1.5rem;
+  font-size: 1.375rem;
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -3021,6 +3006,20 @@ textarea.field-control {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+.character-view-grid,
+.character-edit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.character-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
 }
 
 .sheet-section {
@@ -3385,6 +3384,39 @@ textarea.field-control {
 
   .campaign-modal-card {
     width: min(92vw, 900px);
+  }
+
+  .character-modal-card {
+    width: min(94vw, 1080px);
+  }
+
+  .sheet-portrait-frame {
+    width: 96px;
+    height: 96px;
+  }
+
+  .sheet-portrait-frame .char-avatar-preview-badge {
+    font-size: 1.5rem;
+  }
+
+  .sheet-action-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .character-view-grid {
+    grid-template-columns: 360px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .character-view-grid.is-single-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .character-edit-grid {
+    grid-template-columns: 400px minmax(0, 1fr);
+    align-items: start;
   }
 }
 

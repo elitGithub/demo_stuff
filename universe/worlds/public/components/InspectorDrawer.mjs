@@ -141,8 +141,6 @@ export class InspectorDrawer {
     CastAvatarContainerClass: 'cast-avatar',
     CastAvatarImgClass: 'cast-avatar-img',
     CastAvatarBadgeClass: 'cast-avatar-badge',
-    ViewButtonIdPrefix: 'cast-view-',
-    ViewLabel: 'View',
     AvatarValidTokens: new Set(['sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral']),
     AvatarPlayerToken: 'player',
     AvatarSlateToken: 'slate',
@@ -543,7 +541,8 @@ export class InspectorDrawer {
   static #FilterPlaceholder = 'Filter OpenRouter models...';
   static #RefreshButtonId = 'settings-refresh-models';
   static #CloseButtonId = 'drawer-close';
-  static #EditButtonIdPrefix = 'cast-edit-';
+  static #OpenButtonIdPrefix = 'cast-open-';
+  static #OpenButtonLabel = 'Open';
   static #TabButtonIdPrefix = 'drawer-tab-';
   static #ApplyDefaultsButtonId = 'settings-apply-defaults';
   static #GlobalDefaultsEditorButtonId = 'settings-global-defaults-editor';
@@ -1202,6 +1201,9 @@ export class InspectorDrawer {
       this.#castData.query = '';
       this.#castData.queryDraft = '';
       this.#castData.loadingMore = false;
+      this.#castData.busyCharId = null;
+      this.#castData.openingCharId = null;
+      this.#castData.editFailure = null;
       this.#castData.error = '';
       this.#memoryData.items = [];
       this.#memoryData.total = 0;
@@ -3033,20 +3035,8 @@ export class InspectorDrawer {
             const actions = this.#documentRef.createElement('div');
             actions.className = 'action-row-end';
 
-            const viewBtn = this.#buildButton(InspectorDrawer.#NowHud.ViewLabel, {
-              id: `${InspectorDrawer.#NowHud.ViewButtonIdPrefix}${character.id}`,
-              variant: 'secondary',
-              compact: true,
-              disabled: isCharBusy || this.#castData.openingCharId !== null,
-              onClick: () => {
-                if (typeof this.#callbacks.onOpenCharacterSheet === 'function') {
-                  this.#callbacks.onOpenCharacterSheet(character.id, viewBtn);
-                }
-              },
-            });
-
-            const editBtn = this.#buildButton('Edit', {
-              id: `${InspectorDrawer.#EditButtonIdPrefix}${character.id}`,
+            const openBtn = this.#buildButton(InspectorDrawer.#OpenButtonLabel, {
+              id: `${InspectorDrawer.#OpenButtonIdPrefix}${character.id}`,
               variant: 'secondary',
               compact: true,
               busy: this.#castData.openingCharId === character.id,
@@ -3056,25 +3046,32 @@ export class InspectorDrawer {
                 if (this.#castData.busyCharId !== null || this.#castData.openingCharId !== null) {
                   return;
                 }
+                const openSeq = this.#castRequestSeq;
                 this.#castData.openingCharId = character.id;
                 this.#castData.error = '';
                 this.#castData.editFailure = null;
                 this.render();
                 let failed = false;
                 try {
-                  await this.#callbacks.onEditCharacter(character);
+                  if (typeof this.#callbacks.onOpenCharacter === 'function') {
+                    await this.#callbacks.onOpenCharacter(character, openBtn);
+                  }
                 } catch (openError) {
-                  failed = true;
-                  this.#castData.editFailure = {
-                    characterId: character.id,
-                    message: ErrorText.of(openError),
-                  };
+                  if (openSeq === this.#castRequestSeq) {
+                    failed = true;
+                    this.#castData.editFailure = {
+                      characterId: character.id,
+                      message: ErrorText.of(openError),
+                    };
+                  }
                 } finally {
-                  this.#castData.openingCharId = null;
-                  this.render();
+                  if (openSeq === this.#castRequestSeq) {
+                    this.#castData.openingCharId = null;
+                    this.#renderKeepingFocus();
+                  }
                 }
-                if (failed) {
-                  this.#drawerElement.querySelector(`#${InspectorDrawer.#EditButtonIdPrefix}${character.id}`)?.focus();
+                if (failed && openSeq === this.#castRequestSeq) {
+                  this.#drawerElement.querySelector(`#${InspectorDrawer.#OpenButtonIdPrefix}${character.id}`)?.focus();
                 }
               },
             });
@@ -3088,16 +3085,21 @@ export class InspectorDrawer {
                 if (this.#castData.busyCharId !== null || this.#castData.openingCharId !== null) {
                   return;
                 }
+                const archiveSeq = this.#castRequestSeq;
                 this.#castData.busyCharId = character.id;
                 this.#castData.error = '';
                 this.render();
                 try {
                   await this.#callbacks.onToggleArchiveCharacter(character);
                 } catch (archiveError) {
-                  this.#castData.error = ErrorText.of(archiveError);
+                  if (archiveSeq === this.#castRequestSeq) {
+                    this.#castData.error = ErrorText.of(archiveError);
+                  }
                 } finally {
-                  this.#castData.busyCharId = null;
-                  this.render();
+                  if (archiveSeq === this.#castRequestSeq) {
+                    this.#castData.busyCharId = null;
+                    this.render();
+                  }
                 }
               },
             });
@@ -3111,7 +3113,7 @@ export class InspectorDrawer {
               },
             });
 
-            actions.append(viewBtn, editBtn, archiveBtn, deleteBtn);
+            actions.append(openBtn, archiveBtn, deleteBtn);
             card.append(actions);
             if (this.#castData.editFailure !== null && this.#castData.editFailure.characterId === character.id) {
               card.append(this.#buildAlert(this.#castData.editFailure.message, 'danger'));

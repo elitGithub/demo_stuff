@@ -1,4 +1,5 @@
 import { BrainTab } from './BrainTab.mjs';
+import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { EncountersTab } from './EncountersTab.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
@@ -9,8 +10,11 @@ import { TimeOfDayOptions } from './TimeOfDayOptions.mjs';
 
 export class InspectorDrawer {
   static #SceneTabId = 'scene';
+  static #CastTabId = 'cast';
   static #EncountersTabId = 'encounters';
   static #GlossaryTabId = 'glossary';
+  static #MemoryTabId = 'memory';
+  static #FindingsTabId = 'findings';
   static #BrainTabId = 'brain';
   static #BrainStopId = 'brain-stop';
   static #SettingsTabId = 'settings';
@@ -19,24 +23,153 @@ export class InspectorDrawer {
   static #GlossaryNoCampaignMessage = 'Select or create a campaign to manage world lore and story hooks.';
   static #EncountersNoCampaignMessage = 'Select or create a campaign to manage encounters.';
 
+  static #Group = Object.freeze({
+    Now: 'now',
+    Cast: 'cast',
+    World: 'world',
+    Book: 'book',
+    Settings: 'settings',
+  });
+
+  static #WorldSub = Object.freeze({
+    Lore: 'lore',
+    Hooks: 'hooks',
+    Muse: 'muse',
+  });
+
+  static #SubTabButtonIdPrefix = 'drawer-subtab-';
+
   static #EnsembleTabs = Object.freeze([
-    { id: InspectorDrawer.#SceneTabId, label: 'Scene' },
-    { id: 'cast', label: 'Cast' },
-    { id: InspectorDrawer.#EncountersTabId, label: 'Encounters' },
-    { id: InspectorDrawer.#GlossaryTabId, label: 'World Lore' },
-    { id: 'memory', label: 'Memory' },
-    { id: 'findings', label: 'Findings' },
-    { id: InspectorDrawer.#BrainTabId, label: 'Brain' },
-    { id: InspectorDrawer.#SettingsTabId, label: 'Settings' },
+    Object.freeze({ id: InspectorDrawer.#Group.Now, label: 'Now' }),
+    Object.freeze({ id: InspectorDrawer.#Group.Cast, label: 'Cast' }),
+    Object.freeze({ id: InspectorDrawer.#Group.World, label: 'World' }),
+    Object.freeze({ id: InspectorDrawer.#Group.Book, label: 'Book' }),
+    Object.freeze({ id: InspectorDrawer.#Group.Settings, label: 'Settings' }),
   ]);
 
   static #SoloTabs = Object.freeze([
-    { id: InspectorDrawer.#SceneTabId, label: 'Scene' },
-    { id: InspectorDrawer.#EncountersTabId, label: 'Encounters' },
-    { id: InspectorDrawer.#GlossaryTabId, label: 'World Lore' },
-    { id: 'cast', label: 'Cast' },
-    { id: InspectorDrawer.#SettingsTabId, label: 'Settings' },
+    Object.freeze({ id: InspectorDrawer.#Group.Now, label: 'Now' }),
+    Object.freeze({ id: InspectorDrawer.#Group.Cast, label: 'Cast' }),
+    Object.freeze({ id: InspectorDrawer.#Group.World, label: 'World' }),
+    Object.freeze({ id: InspectorDrawer.#Group.Settings, label: 'Settings' }),
   ]);
+
+  static #SubTabCopy = Object.freeze({
+    MainAndRecurring: 'Main & Recurring',
+    PlayerAndCast: 'Player & Cast',
+    WalkOns: 'Walk-ons',
+    Encounters: 'Encounters',
+    Lore: 'Lore',
+    Hooks: 'Hooks',
+    Muse: 'Muse',
+    Memory: 'Memory',
+    Findings: 'Findings',
+    Brain: 'Brain',
+    Book: 'Book',
+    OutOfDate: 'Out of date',
+    SubtabsClass: 'drawer-subtabs',
+    SubtabBtnClass: 'subtab-btn',
+    SubtabActiveClass: 'subtab-btn is-active',
+    PendingDotClass: 'pending-dot',
+    AriaSelected: 'aria-selected',
+    RoleTablist: 'tablist',
+    RoleTab: 'tab',
+    TrueValue: 'true',
+    FalseValue: 'false',
+  });
+
+  static #NowHud = Object.freeze({
+    AlertsCardClass: 'inspector-section now-alerts-card',
+    AlertsTitle: 'Alerts',
+    AlertFindingsBtnId: 'now-alert-findings-btn',
+    AlertBrainBtnId: 'now-alert-brain-btn',
+    AlertBtnClass: 'btn btn-secondary btn-compact now-alert-btn',
+    AlertListClass: 'now-alerts-list',
+    SceneCardClass: 'inspector-section now-scene-card',
+    EditSceneBtnId: 'now-edit-scene-btn',
+    EditSceneLabel: 'Edit scene',
+    CancelSceneBtnId: 'scene-edit-cancel-btn',
+    SaveSceneBtnId: 'scene-edit-save-btn',
+    SaveLabel: 'Save',
+    CancelLabel: 'Cancel',
+    SceneSummaryClass: 'now-scene-summary',
+    SceneLocationClass: 'now-scene-location',
+    SceneTimeClass: 'now-scene-time',
+    UnspecifiedLocation: 'Unspecified location',
+    DayPrefix: 'Day ',
+    DotSep: ' · ',
+    WeekdayOpen: ' (',
+    WeekdayClose: ')',
+    FactsHeading: 'Scene facts',
+    FactsListClass: 'now-facts-list',
+    FactRowClass: 'now-fact-row',
+    FactKeyClass: 'now-fact-key',
+    FactTextClass: 'now-fact-text',
+    NoFactsLabel: 'No scene facts recorded.',
+    HereTitle: 'Here Right Now',
+    HereCardClass: 'inspector-section now-here-card',
+    PresentHeading: 'Present',
+    RemoteHeading: 'Remote',
+    SubheadingClass: 'now-subheading',
+    CastListClass: 'now-cast-list',
+    CastRowClass: 'now-cast-row',
+    CastMainClass: 'now-cast-main',
+    CastLinkClass: 'now-cast-link',
+    NoPresentLabel: 'No one is physically here right now.',
+    WalkOnLabel: 'Walk-on',
+    WalkOnPillClass: 'walkon-pill',
+    AbsentSectionId: 'now-absent-cast-section',
+    AbsentSectionKey: 'absent',
+    AbsentTitlePrefix: 'Absent cast (',
+    AbsentTitleSuffix: ')',
+    HooksTitle: 'Active Story Hooks',
+    HooksCardClass: 'inspector-section now-hooks-card',
+    HooksManageBtnId: 'now-manage-hooks-btn',
+    ManageLabel: 'Manage',
+    HooksListClass: 'card-list',
+    HookItemClass: 'item-card',
+    NoActiveHooksLabel: 'No active story hooks right now.',
+    UnusedPrefix: 'Unused hooks: ',
+    HookActiveStatus: 'active',
+    HookUnusedStatus: 'unused',
+    ActiveLabel: 'Active',
+    ConsequencePrefix: 'Consequence: ',
+    AvatarContainerClass: 'now-avatar',
+    AvatarImgClass: 'now-avatar-img',
+    AvatarBadgeClass: 'now-avatar-badge',
+    CastAvatarContainerClass: 'cast-avatar',
+    CastAvatarImgClass: 'cast-avatar-img',
+    CastAvatarBadgeClass: 'cast-avatar-badge',
+    ViewButtonIdPrefix: 'cast-view-',
+    ViewLabel: 'View',
+    AvatarValidTokens: new Set(['sage', 'rose', 'amber', 'slate', 'plum', 'teal', 'indigo', 'coral']),
+    AvatarPlayerToken: 'player',
+    AvatarSlateToken: 'slate',
+    DefaultInitials: 'CH',
+    WhitespacePattern: /\s+/,
+    PublicLabel: 'Public',
+    PrivateLabel: 'Private',
+    BusyLabels: Object.freeze({
+      empty: 'Empty',
+      sparse: 'Sparse',
+      busy: 'Busy',
+      packed: 'Packed',
+    }),
+    SettingLabels: Object.freeze({
+      indoors: 'Indoors',
+      outdoors: 'Outdoors',
+    }),
+  });
+
+  static #AvatarSettings = Object.freeze({
+    SectionHeading: 'Avatar Generation',
+    FieldLabel: 'Default avatar image model',
+    InputId: 'settings-avatar-image-model',
+    SelectId: 'settings-avatar-image-model-select',
+    Placeholder: 'Optional OpenRouter image model (e.g. google/gemini-2.5-flash-image)',
+    QuickPickAriaLabel: 'Default avatar image model quick pick',
+    EmptyOption: 'None (choose image model...)',
+  });
 
   static #MemorySections = Object.freeze([
     { id: 'subjects', label: 'Subjects' },
@@ -272,6 +405,7 @@ export class InspectorDrawer {
     DefaultDay: '1',
     PublicType: 'public',
     PrivateType: 'private',
+    LocationInputId: 'scene-location-input',
     BusySelectId: 'scene-busy-select',
     SettingSelectId: 'scene-setting-select',
     DayOfWeekInputId: 'scene-day-of-week-input',
@@ -484,24 +618,18 @@ export class InspectorDrawer {
 
   static #CastSearchInputId = 'cast-search-input';
   static #CastArchiveCheckId = 'cast-include-archived';
-  static #SceneCastSearchInputId = 'scene-cast-search';
   static #SceneManageEncountersBtnId = 'scene-manage-encounters-btn';
   static #ScenePresenceIdPrefix = 'scene-presence-';
-  static #ActiveEncounterNpcsTitle = 'Active Encounter NPCs';
   static #RemoteBadgeSuffix = ' (Remote)';
-  static #ManageInEncountersLabel = 'Manage in Encounters';
-  static #NoActiveEncounterNpcsMessage = 'No active encounter NPCs in this scene.';
+  static #ManageInEncountersLabel = 'Walk-ons';
   static #MaxCastQueryLength = 100;
   static #ControlCharPattern = /\p{Cc}/u;
   static #CastSearchPlaceholder = 'Search cast by name, slug, or alias...';
-  static #SceneFilterPlaceholder = 'Filter cast by name, slug, or alias...';
   static #SearchLabel = 'Search';
   static #ClearLabel = 'Clear';
   static #LoadingLabel = 'Loading...';
   static #QueryTooLongMessage = `Search text must be ${InspectorDrawer.#MaxCastQueryLength} characters or fewer.`;
   static #QueryControlCharMessage = 'Search text must not contain control characters.';
-  static #NoSceneMatchMessage = 'No active characters match your filter.';
-  static #PresenceTitle = 'Cast Presence';
   static #CastLoadingMessage = 'Loading cast...';
   static #CastFailedMessage = 'Cast could not be loaded.';
   static #CastTitle = 'Cast';
@@ -519,6 +647,9 @@ export class InspectorDrawer {
     DismissAllButtonId: 'findings-dismiss-all-btn',
     DismissAllLabel: 'Dismiss all',
     DismissAllVariant: 'ghost',
+    OverrideButtonLabel: 'Override book',
+    OverridePlaceholder: 'Optional replacement text for Override book',
+    OverrideHelperNote: 'Overriding replaces or removes the Scribe Book fact to match the story.',
     HeaderRowClass: 'item-card-row',
     DivTag: 'div',
     Zero: 0,
@@ -536,7 +667,13 @@ export class InspectorDrawer {
   #brainWaiting = 0;
 
   #isOpen = false;
-  #activeTab = 'scene';
+  #activeGroup = InspectorDrawer.#Group.Now;
+  #castSubTab = InspectorDrawer.#CastTabId;
+  #worldSubTab = InspectorDrawer.#WorldSub.Lore;
+  #bookSubTab = InspectorDrawer.#MemoryTabId;
+  #sceneEditing = false;
+  #liveHooks = [];
+  #nowAbsentOpen = new Set();
   #campaign = null;
   #escapeHandler = null;
 
@@ -561,7 +698,6 @@ export class InspectorDrawer {
   #liveActiveEncounterNpcs = [];
   #liveRemoteEncounterNpcs = [];
   #castLoadState = InspectorDrawer.#CastLoadState.Ready;
-  #sceneCastFilter = '';
   #castRequestSeq = 0;
   #memoryBusySeq = {
     [InspectorDrawer.#MemoryBusyKey.Loading]: 0,
@@ -651,6 +787,7 @@ export class InspectorDrawer {
       soloDirectorHistoryTurns: String(InspectorDrawer.#DefaultSoloDirectorHistoryTurns),
       pedantEnabled: true,
       dailyWarnUsd: '',
+      avatarImageModel: '',
       openRouterApiKey: '',
     },
     globalDraft: {
@@ -690,7 +827,7 @@ export class InspectorDrawer {
        * @returns {void}
        */
       requestRender: (focusId = '') => {
-        if (this.#activeTab === InspectorDrawer.#BrainTabId) {
+        if (this.getActiveTab() === InspectorDrawer.#BrainTabId) {
           this.#renderKeepingFocus(focusId);
         }
       },
@@ -711,11 +848,12 @@ export class InspectorDrawer {
        * @returns {void}
        */
       requestRender: (focusId = '') => {
-        if (this.#activeTab === InspectorDrawer.#GlossaryTabId) {
+        if (this.getActiveTab() === InspectorDrawer.#GlossaryTabId) {
           this.#renderKeepingFocus(focusId);
         }
       },
     });
+    this.#glossaryTab.setViewMode(this.#worldSubTab);
     const encountersCallbacks = Object.create(this.#callbacks);
     if (typeof this.#callbacks.onDeriveEncounterConfig === 'function') {
       /**
@@ -739,7 +877,7 @@ export class InspectorDrawer {
        * @returns {void}
        */
       requestRender: (focusId = '') => {
-        if (this.#activeTab === InspectorDrawer.#EncountersTabId) {
+        if (this.getActiveTab() === InspectorDrawer.#EncountersTabId) {
           this.#renderKeepingFocus(focusId);
         }
       },
@@ -764,10 +902,11 @@ export class InspectorDrawer {
     if (this.#isOpen) {
       this.#drawerElement.classList.add('is-open');
       this.#backdropElement.classList.remove('is-hidden');
-      if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+      const currentLeaf = this.getActiveTab();
+      if (currentLeaf === InspectorDrawer.#SceneTabId) {
         this.#resortSceneCast();
         this.#renderKeepingFocus();
-      } else if (this.#activeTab === InspectorDrawer.#SettingsTabId && (this.#campaign !== null || wasEditingGlobal)) {
+      } else if (currentLeaf === InspectorDrawer.#SettingsTabId && (this.#campaign !== null || wasEditingGlobal)) {
         this.#renderKeepingFocus();
       }
       if (this.#escapeHandler === null && this.#documentRef !== null && typeof this.#documentRef.addEventListener === 'function') {
@@ -781,7 +920,7 @@ export class InspectorDrawer {
     } else {
       this.#drawerElement.classList.remove('is-open');
       this.#backdropElement.classList.add('is-hidden');
-      if (this.#activeTab === InspectorDrawer.#SettingsTabId && wasEditingGlobal) {
+      if (this.getActiveTab() === InspectorDrawer.#SettingsTabId && wasEditingGlobal) {
         this.#renderKeepingFocus();
       }
       if (this.#escapeHandler !== null && this.#documentRef !== null && typeof this.#documentRef.removeEventListener === 'function') {
@@ -805,7 +944,53 @@ export class InspectorDrawer {
    * @returns {string}
    */
   getActiveTab() {
-    return this.#activeTab;
+    switch (this.#activeGroup) {
+      case InspectorDrawer.#Group.Now:
+        return InspectorDrawer.#SceneTabId;
+      case InspectorDrawer.#Group.Cast:
+        return this.#castSubTab;
+      case InspectorDrawer.#Group.World:
+        return InspectorDrawer.#GlossaryTabId;
+      case InspectorDrawer.#Group.Book:
+        return this.#bookSubTab;
+      case InspectorDrawer.#Group.Settings:
+        return InspectorDrawer.#SettingsTabId;
+      default:
+        return InspectorDrawer.#SceneTabId;
+    }
+  }
+
+  /**
+   * @returns {string}
+   */
+  getActiveSubTab() {
+    switch (this.#activeGroup) {
+      case InspectorDrawer.#Group.Cast:
+        return this.#castSubTab;
+      case InspectorDrawer.#Group.World:
+        return this.#worldSubTab;
+      case InspectorDrawer.#Group.Book:
+        return this.#bookSubTab;
+      default:
+        return this.getActiveTab();
+    }
+  }
+
+  /**
+   * @param {string} tabId
+   * @returns {boolean}
+   */
+  isTabActive(tabId) {
+    return tabId === this.getActiveTab() || tabId === this.getActiveSubTab() || tabId === this.#activeGroup;
+  }
+
+  /**
+   * @returns {void}
+   */
+  openSceneEditor() {
+    this.#sceneEditing = true;
+    this.#activeGroup = InspectorDrawer.#Group.Now;
+    this.#commitTabSelection({ focusId: InspectorDrawer.#SceneFields.LocationInputId });
   }
 
   /**
@@ -813,16 +998,94 @@ export class InspectorDrawer {
    * @returns {void}
    */
   setTab(tabId) {
-    if (!this.#tabsForCampaign().some((tab) => tab.id === tabId)) {
-      return;
+    const isSolo = this.#campaign !== null && this.#campaign.campaignType === InspectorDrawer.#SoloCampaignType;
+    switch (tabId) {
+      case InspectorDrawer.#Group.Now:
+      case InspectorDrawer.#SceneTabId:
+        this.#activeGroup = InspectorDrawer.#Group.Now;
+        break;
+      case InspectorDrawer.#CastTabId:
+        this.#activeGroup = InspectorDrawer.#Group.Cast;
+        this.#castSubTab = InspectorDrawer.#CastTabId;
+        break;
+      case InspectorDrawer.#EncountersTabId:
+        this.#activeGroup = InspectorDrawer.#Group.Cast;
+        this.#castSubTab = InspectorDrawer.#EncountersTabId;
+        break;
+      case InspectorDrawer.#Group.World:
+        this.#activeGroup = InspectorDrawer.#Group.World;
+        break;
+      case InspectorDrawer.#GlossaryTabId:
+      case InspectorDrawer.#WorldSub.Lore:
+        this.#activeGroup = InspectorDrawer.#Group.World;
+        this.#worldSubTab = InspectorDrawer.#WorldSub.Lore;
+        break;
+      case InspectorDrawer.#WorldSub.Hooks:
+        this.#activeGroup = InspectorDrawer.#Group.World;
+        this.#worldSubTab = InspectorDrawer.#WorldSub.Hooks;
+        break;
+      case InspectorDrawer.#WorldSub.Muse:
+        if (!isSolo) {
+          return;
+        }
+        this.#activeGroup = InspectorDrawer.#Group.World;
+        this.#worldSubTab = InspectorDrawer.#WorldSub.Muse;
+        break;
+      case InspectorDrawer.#Group.Book:
+        if (isSolo) {
+          return;
+        }
+        this.#activeGroup = InspectorDrawer.#Group.Book;
+        break;
+      case InspectorDrawer.#MemoryTabId:
+        if (isSolo) {
+          return;
+        }
+        this.#activeGroup = InspectorDrawer.#Group.Book;
+        this.#bookSubTab = InspectorDrawer.#MemoryTabId;
+        break;
+      case InspectorDrawer.#FindingsTabId:
+        if (isSolo) {
+          return;
+        }
+        this.#activeGroup = InspectorDrawer.#Group.Book;
+        this.#bookSubTab = InspectorDrawer.#FindingsTabId;
+        break;
+      case InspectorDrawer.#BrainTabId:
+        if (isSolo) {
+          return;
+        }
+        this.#activeGroup = InspectorDrawer.#Group.Book;
+        this.#bookSubTab = InspectorDrawer.#BrainTabId;
+        break;
+      case InspectorDrawer.#SettingsTabId:
+        this.#activeGroup = InspectorDrawer.#Group.Settings;
+        break;
+      default:
+        return;
     }
-    this.#activeTab = tabId;
-    if (tabId === InspectorDrawer.#SceneTabId) {
+    this.#commitTabSelection();
+  }
+
+  /**
+   * @param {{focusId?: string | null}} [options]
+   * @returns {void}
+   */
+  #commitTabSelection({ focusId = null } = {}) {
+    if (this.#activeGroup === InspectorDrawer.#Group.World) {
+      this.#glossaryTab.setViewMode(this.#worldSubTab, { render: false });
+    }
+    const activeLeaf = this.getActiveTab();
+    if (activeLeaf === InspectorDrawer.#SceneTabId) {
       this.#resortSceneCast();
     }
-    this.render();
+    if (focusId !== null) {
+      this.#renderMovingFocus(focusId);
+    } else {
+      this.#renderKeepingFocus();
+    }
     if (typeof this.#callbacks.onTabChange === 'function') {
-      void this.#callbacks.onTabChange(tabId);
+      void this.#callbacks.onTabChange(activeLeaf);
     }
   }
 
@@ -836,33 +1099,16 @@ export class InspectorDrawer {
     this.#campaign = campaign;
     const nextId = campaign?.id ?? null;
     const allowedTabs = this.#tabsForCampaign(campaign);
-    if (!allowedTabs.some((tab) => tab.id === this.#activeTab)) {
-      this.#activeTab = InspectorDrawer.#SceneTabId;
+    if (!allowedTabs.some((tab) => tab.id === this.#activeGroup)) {
+      this.#activeGroup = InspectorDrawer.#Group.Now;
+    }
+    const isSoloCampaign = campaign !== null && campaign.campaignType === InspectorDrawer.#SoloCampaignType;
+    if (!isSoloCampaign && this.#worldSubTab === InspectorDrawer.#WorldSub.Muse) {
+      this.#worldSubTab = InspectorDrawer.#WorldSub.Lore;
+      this.#glossaryTab.setViewMode(InspectorDrawer.#WorldSub.Lore, { render: false });
     }
     if (resetDraft || previousId !== nextId) {
-      const scene = campaign?.sceneState ?? null;
-      const validBusy = InspectorDrawer.#SceneBusyValueSet.has(scene?.busyLevel)
-        ? scene.busyLevel
-        : InspectorDrawer.#EmptyText;
-      const validSetting = InspectorDrawer.#SceneSettingValueSet.has(scene?.setting)
-        ? scene.setting
-        : InspectorDrawer.#EmptyText;
-      const rawFacts = Array.isArray(scene?.facts) ? scene.facts : [];
-      this.#sceneDraft = {
-        location: typeof scene?.location === 'string' ? scene.location : InspectorDrawer.#EmptyText,
-        day: Number.isInteger(scene?.day) ? String(scene.day) : InspectorDrawer.#SceneFields.DefaultDay,
-        timeLabel: TimeOfDayOptions.labelOrDefault(scene?.timeLabel),
-        sceneType: scene?.sceneType === InspectorDrawer.#SceneFields.PrivateType
-          ? InspectorDrawer.#SceneFields.PrivateType
-          : InspectorDrawer.#SceneFields.PublicType,
-        busyLevel: validBusy,
-        setting: validSetting,
-        dayOfWeek: typeof scene?.dayOfWeek === 'string' ? scene.dayOfWeek : InspectorDrawer.#EmptyText,
-        facts: rawFacts.map((factEntry) => ({
-          key: typeof factEntry?.key === 'string' ? factEntry.key : InspectorDrawer.#EmptyText,
-          text: typeof factEntry?.text === 'string' ? factEntry.text : InspectorDrawer.#EmptyText,
-        })),
-      };
+      this.#hydrateSceneDraftFromCampaign(campaign);
       this.#sceneError = InspectorDrawer.#EmptyText;
       if (campaign !== null) {
         this.#hydrateCampaignModelDraft();
@@ -873,6 +1119,10 @@ export class InspectorDrawer {
     this.#encountersTab.setCampaign(campaign, { resetDraft });
     this.#glossaryTab.setCampaign(nextId, campaign?.campaignType ?? null);
     if (previousId !== nextId) {
+      this.#sceneEditing = false;
+      this.#sceneSaving = false;
+      this.#liveHooks = [];
+      this.#nowAbsentOpen.clear();
       this.#settingsData.editingGlobalDefaults = false;
       this.#settingsData.error = InspectorDrawer.#EmptyText;
       this.#settingsData.success = InspectorDrawer.#EmptyText;
@@ -891,7 +1141,6 @@ export class InspectorDrawer {
       this.#castData.items = [];
       this.#castData.total = 0;
       this.#castData.nextCursor = null;
-      this.#sceneCastFilter = '';
       this.#castData.query = '';
       this.#castData.queryDraft = '';
       this.#castData.loadingMore = false;
@@ -928,16 +1177,17 @@ export class InspectorDrawer {
       this.#brainWaiting = 0;
       this.#brainTab.setCampaign(nextId);
       if (nextId !== null) {
-        if (this.#activeTab === InspectorDrawer.#BrainTabId && typeof this.#callbacks.onLoadBrain === 'function') {
+        const activeLeaf = this.getActiveTab();
+        if (activeLeaf === InspectorDrawer.#BrainTabId && typeof this.#callbacks.onLoadBrain === 'function') {
           void this.#callbacks.onLoadBrain();
         } else if (
-          this.#activeTab === InspectorDrawer.#GlossaryTabId &&
+          activeLeaf === InspectorDrawer.#GlossaryTabId &&
           typeof this.#callbacks.onLoadGlossary === 'function'
         ) {
           void this.#callbacks.onLoadGlossary({ query: '', category: null, after: null, append: false });
         } else if (
           !skipEncounterLoad &&
-          this.#activeTab === InspectorDrawer.#EncountersTabId &&
+          activeLeaf === InspectorDrawer.#EncountersTabId &&
           typeof this.#callbacks.onLoadEncounterNpcs === 'function'
         ) {
           void this.#callbacks.onLoadEncounterNpcs();
@@ -1110,7 +1360,11 @@ export class InspectorDrawer {
    * @returns {void}
    */
   setHooks(hooks) {
+    this.#liveHooks = Array.isArray(hooks) ? [...hooks] : [];
     this.#glossaryTab.setHooks(hooks);
+    if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
+      this.#renderKeepingFocus();
+    }
   }
 
   /**
@@ -1134,7 +1388,13 @@ export class InspectorDrawer {
    * @returns {void}
    */
   applyLiveHooks(hooks) {
+    if (Array.isArray(hooks)) {
+      this.#liveHooks = [...hooks];
+    }
     this.#glossaryTab.applyLiveHooks(hooks);
+    if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
+      this.#renderKeepingFocus();
+    }
   }
 
   /**
@@ -1184,7 +1444,7 @@ export class InspectorDrawer {
       }
     }
     this.#encountersTab.setNpcsPages(options);
-    if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+    if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
       this.#renderKeepingFocus();
     }
   }
@@ -1228,7 +1488,7 @@ export class InspectorDrawer {
     }
     this.#liveActiveEncounterNpcs = activeItems;
     this.#liveRemoteEncounterNpcs = remoteItems;
-    if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+    if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
       this.#renderKeepingFocus();
     }
   }
@@ -1277,8 +1537,13 @@ export class InspectorDrawer {
     const waitingBefore = this.#brainWaiting;
     this.#brainWaiting = pending + needsReview;
     this.#brainTab.setWaitingCounts({ pending, needsReview });
-    if (this.#activeTab !== InspectorDrawer.#BrainTabId && waitingBefore !== this.#brainWaiting) {
-      this.#renderKeepingFocus();
+    if (waitingBefore !== this.#brainWaiting && this.#documentRef !== null) {
+      this.#applyBookBadgeContent(
+        this.#drawerElement.querySelector(`#${InspectorDrawer.#TabButtonIdPrefix}${InspectorDrawer.#Group.Book}`),
+      );
+      this.#applyBrainSubBadgeContent(
+        this.#drawerElement.querySelector(`#${InspectorDrawer.#SubTabButtonIdPrefix}${InspectorDrawer.#BrainTabId}`),
+      );
     }
   }
 
@@ -1361,9 +1626,12 @@ export class InspectorDrawer {
     const stopGoes = state === null || state.stopping;
     this.#brainTab.setRunning(state);
     if (stopHadFocus && stopGoes) {
-      this.#drawerElement
-        .querySelector(`#${InspectorDrawer.#TabButtonIdPrefix}${InspectorDrawer.#BrainTabId}`)
-        .focus();
+      const brainTarget = this.#drawerElement.querySelector(
+        `#${InspectorDrawer.#SubTabButtonIdPrefix}${InspectorDrawer.#BrainTabId}`,
+      ) ?? this.#drawerElement.querySelector(
+        `#${InspectorDrawer.#TabButtonIdPrefix}${InspectorDrawer.#Group.Book}`,
+      );
+      brainTarget?.focus();
     }
   }
 
@@ -1459,7 +1727,7 @@ export class InspectorDrawer {
     tabBar.setAttribute('role', 'tablist');
 
     for (const tab of this.#tabsForCampaign()) {
-      const isSelected = this.#activeTab === tab.id;
+      const isSelected = this.#activeGroup === tab.id;
       const tabButton = this.#documentRef.createElement('button');
       tabButton.id = `${InspectorDrawer.#TabButtonIdPrefix}${tab.id}`;
       tabButton.type = 'button';
@@ -1471,18 +1739,16 @@ export class InspectorDrawer {
       tabLabel.textContent = tab.label;
       tabButton.append(tabLabel);
 
-      if (tab.id === 'findings' && this.#findingsData.total > 0) {
-        tabButton.append(this.#buildBadge(String(this.#findingsData.total), 'is-warning'));
-      }
-      if (tab.id === 'memory' && this.#memoryData.dirty) {
-        tabButton.append(this.#buildBadge('Out of date', 'is-dirty'));
-      }
-      if (tab.id === InspectorDrawer.#BrainTabId && this.#brainWaiting > 0) {
-        tabButton.append(this.#buildBadge(String(this.#brainWaiting), 'is-warning'));
+      if (tab.id === InspectorDrawer.#Group.Book) {
+        this.#applyBookBadgeContent(tabButton);
       }
 
       tabButton.addEventListener('click', () => {
-        this.setTab(tab.id);
+        if (!this.#tabsForCampaign().some((item) => item.id === tab.id)) {
+          return;
+        }
+        this.#activeGroup = tab.id;
+        this.#commitTabSelection();
       });
       tabBar.append(tabButton);
     }
@@ -1490,7 +1756,93 @@ export class InspectorDrawer {
     const body = this.#documentRef.createElement('div');
     body.className = 'drawer-body';
 
-    switch (this.#activeTab) {
+    const isSoloCampaign = this.#campaign !== null && this.#campaign.campaignType === InspectorDrawer.#SoloCampaignType;
+    let subTabItems = null;
+    let activeSubId = InspectorDrawer.#EmptyText;
+    let onSelectSubTab = null;
+
+    if (this.#activeGroup === InspectorDrawer.#Group.Cast) {
+      subTabItems = [
+        {
+          id: InspectorDrawer.#CastTabId,
+          label: isSoloCampaign ? InspectorDrawer.#SubTabCopy.PlayerAndCast : InspectorDrawer.#SubTabCopy.MainAndRecurring,
+        },
+        {
+          id: InspectorDrawer.#EncountersTabId,
+          label: isSoloCampaign ? InspectorDrawer.#SubTabCopy.Encounters : InspectorDrawer.#SubTabCopy.WalkOns,
+        },
+      ];
+      activeSubId = this.#castSubTab;
+      onSelectSubTab = (subId) => {
+        this.#castSubTab = subId;
+        this.#commitTabSelection();
+      };
+    } else if (this.#activeGroup === InspectorDrawer.#Group.World) {
+      subTabItems = [
+        { id: InspectorDrawer.#WorldSub.Lore, label: InspectorDrawer.#SubTabCopy.Lore },
+        { id: InspectorDrawer.#WorldSub.Hooks, label: InspectorDrawer.#SubTabCopy.Hooks },
+      ];
+      if (isSoloCampaign) {
+        subTabItems.push({ id: InspectorDrawer.#WorldSub.Muse, label: InspectorDrawer.#SubTabCopy.Muse });
+      }
+      activeSubId = this.#worldSubTab;
+      onSelectSubTab = (subId) => {
+        this.#worldSubTab = subId;
+        this.#commitTabSelection();
+      };
+    } else if (this.#activeGroup === InspectorDrawer.#Group.Book && !isSoloCampaign) {
+      subTabItems = [
+        { id: InspectorDrawer.#MemoryTabId, label: InspectorDrawer.#SubTabCopy.Memory },
+        { id: InspectorDrawer.#FindingsTabId, label: InspectorDrawer.#SubTabCopy.Findings },
+        { id: InspectorDrawer.#BrainTabId, label: InspectorDrawer.#SubTabCopy.Brain },
+      ];
+      activeSubId = this.#bookSubTab;
+      onSelectSubTab = (subId) => {
+        this.#bookSubTab = subId;
+        this.#commitTabSelection();
+      };
+    }
+
+    if (subTabItems !== null) {
+      const subBar = this.#documentRef.createElement('div');
+      subBar.className = InspectorDrawer.#SubTabCopy.SubtabsClass;
+      subBar.setAttribute('role', InspectorDrawer.#SubTabCopy.RoleTablist);
+      for (const item of subTabItems) {
+        const isSelected = activeSubId === item.id;
+        const btn = this.#documentRef.createElement('button');
+        btn.id = `${InspectorDrawer.#SubTabButtonIdPrefix}${item.id}`;
+        btn.type = 'button';
+        btn.className = isSelected
+          ? InspectorDrawer.#SubTabCopy.SubtabActiveClass
+          : InspectorDrawer.#SubTabCopy.SubtabBtnClass;
+        btn.setAttribute('role', InspectorDrawer.#SubTabCopy.RoleTab);
+        btn.setAttribute(
+          InspectorDrawer.#SubTabCopy.AriaSelected,
+          isSelected ? InspectorDrawer.#SubTabCopy.TrueValue : InspectorDrawer.#SubTabCopy.FalseValue,
+        );
+        const labelSpan = this.#documentRef.createElement('span');
+        labelSpan.textContent = item.label;
+        btn.append(labelSpan);
+
+        if (item.id === InspectorDrawer.#FindingsTabId && this.#findingsData.total > 0) {
+          btn.append(this.#buildBadge(String(this.#findingsData.total), 'is-warning'));
+        }
+        if (item.id === InspectorDrawer.#MemoryTabId && this.#memoryData.dirty) {
+          btn.append(this.#buildBadge(InspectorDrawer.#SubTabCopy.OutOfDate, 'is-dirty'));
+        }
+        if (item.id === InspectorDrawer.#BrainTabId) {
+          this.#applyBrainSubBadgeContent(btn);
+        }
+
+        btn.addEventListener('click', () => {
+          onSelectSubTab(item.id);
+        });
+        subBar.append(btn);
+      }
+      body.append(subBar);
+    }
+
+    switch (this.getActiveTab()) {
       case InspectorDrawer.#SceneTabId: {
         if (this.#campaign === null) {
           body.append(this.#buildAlert('Select or create a campaign to manage Scene and Presence.', 'info'));
@@ -1502,358 +1854,529 @@ export class InspectorDrawer {
           timeLabel: TimeOfDayOptions.Default,
           location: '',
           sceneType: 'public',
+          busyLevel: null,
+          setting: null,
+          dayOfWeek: null,
+          facts: [],
           presentIds: [],
           remoteIds: [],
           offscreenNotes: {},
           [InspectorDrawer.#SceneStyleKey]: InspectorDrawer.#StyleNone,
           [InspectorDrawer.#PinnedStyleKey]: null,
         };
-
-        const sceneSection = this.#documentRef.createElement('form');
-        sceneSection.className = 'inspector-section';
+        const isEnsemble = this.#campaign.campaignType !== InspectorDrawer.#SoloCampaignType;
 
         if (this.#sceneError.length > 0) {
           body.append(this.#buildAlert(this.#sceneError, 'danger'));
         }
 
-        const sceneHead = this.#documentRef.createElement('div');
-        sceneHead.className = 'section-header';
+        if (isEnsemble && (this.#findingsData.total > 0 || this.#brainWaiting > 0)) {
+          const alertsCard = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          alertsCard.className = InspectorDrawer.#NowHud.AlertsCardClass;
+          const alertsHead = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          alertsHead.className = InspectorDrawer.#SceneFields.HeaderClass;
+          const alertsTitle = this.#documentRef.createElement('h3');
+          alertsTitle.className = InspectorDrawer.#SettingsText.TitleClass;
+          alertsTitle.textContent = InspectorDrawer.#NowHud.AlertsTitle;
+          alertsHead.append(alertsTitle);
+
+          const alertsList = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          alertsList.className = InspectorDrawer.#NowHud.AlertListClass;
+          if (this.#findingsData.total > 0) {
+            const noun = this.#findingsData.total === 1 ? 'finding' : 'findings';
+            const findingsAlertBtn = this.#buildButton(
+              `${this.#findingsData.total} open Pedant ${noun}`,
+              {
+                id: InspectorDrawer.#NowHud.AlertFindingsBtnId,
+                variant: 'secondary',
+                compact: true,
+                onClick: () => {
+                  this.setTab(InspectorDrawer.#FindingsTabId);
+                },
+              },
+            );
+            findingsAlertBtn.className = InspectorDrawer.#NowHud.AlertBtnClass;
+            alertsList.append(findingsAlertBtn);
+          }
+          if (this.#brainWaiting > 0) {
+            const brainAlertBtn = this.#buildButton(
+              `Brain approval pending (${this.#brainWaiting})`,
+              {
+                id: InspectorDrawer.#NowHud.AlertBrainBtnId,
+                variant: 'secondary',
+                compact: true,
+                onClick: () => {
+                  this.setTab(InspectorDrawer.#BrainTabId);
+                },
+              },
+            );
+            brainAlertBtn.className = InspectorDrawer.#NowHud.AlertBtnClass;
+            alertsList.append(brainAlertBtn);
+          }
+          alertsCard.append(alertsHead, alertsList);
+          body.append(alertsCard);
+        }
+
+        const sceneCard = this.#documentRef.createElement(
+          this.#sceneEditing ? InspectorDrawer.#SettingsText.FormTag : 'section',
+        );
+        sceneCard.className = InspectorDrawer.#NowHud.SceneCardClass;
+
+        const sceneHead = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+        sceneHead.className = InspectorDrawer.#SceneFields.HeaderClass;
         const sceneTitle = this.#documentRef.createElement('h3');
-        sceneTitle.className = 'section-title';
+        sceneTitle.className = InspectorDrawer.#SettingsText.TitleClass;
         sceneTitle.textContent = `Scene #${sceneState.sceneNumber}`;
         sceneHead.append(sceneTitle);
-        sceneSection.append(sceneHead);
 
-        const locationInput = this.#documentRef.createElement('input');
-        locationInput.id = 'scene-location-input';
-        locationInput.type = 'text';
-        locationInput.className = 'field-control';
-        locationInput.value = this.#sceneDraft.location;
-        locationInput.disabled = this.#sceneSaving;
-        locationInput.placeholder = 'Current location';
-        locationInput.addEventListener('input', () => {
-          this.#sceneDraft.location = locationInput.value;
-        });
-        sceneSection.append(this.#buildField('Location', locationInput));
+        if (!this.#sceneEditing) {
+          sceneHead.append(
+            this.#buildButton(InspectorDrawer.#NowHud.EditSceneLabel, {
+              id: InspectorDrawer.#NowHud.EditSceneBtnId,
+              variant: 'secondary',
+              compact: true,
+              onClick: () => {
+                this.#sceneEditing = true;
+                this.#sceneError = InspectorDrawer.#EmptyText;
+                this.#renderMovingFocus(InspectorDrawer.#SceneFields.LocationInputId);
+              },
+            }),
+          );
+          sceneCard.append(sceneHead);
 
-        const timeRow = this.#documentRef.createElement('div');
-        timeRow.className = 'form-grid-two';
+          const summaryBlock = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          summaryBlock.className = InspectorDrawer.#NowHud.SceneSummaryClass;
 
-        const dayInput = this.#documentRef.createElement('input');
-        dayInput.id = 'scene-day-input';
-        dayInput.type = 'number';
-        dayInput.min = '1';
-        dayInput.step = '1';
-        dayInput.className = 'field-control';
-        dayInput.value = this.#sceneDraft.day;
-        dayInput.disabled = this.#sceneSaving;
-        dayInput.addEventListener('input', () => {
-          this.#sceneDraft.day = dayInput.value;
-        });
-        timeRow.append(this.#buildField('Day', dayInput));
+          const rawLocation = typeof sceneState.location === 'string'
+            ? sceneState.location.trim()
+            : InspectorDrawer.#EmptyText;
+          const locationEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          locationEl.className = InspectorDrawer.#NowHud.SceneLocationClass;
+          locationEl.textContent = rawLocation.length > 0
+            ? rawLocation
+            : InspectorDrawer.#NowHud.UnspecifiedLocation;
 
-        const timeSelect = this.#documentRef.createElement(InspectorDrawer.#SceneTime.SelectTag);
-        timeSelect.id = InspectorDrawer.#SceneTime.SelectId;
-        timeSelect.className = InspectorDrawer.#SceneTime.ControlClass;
-        timeSelect.disabled = this.#sceneSaving;
-        for (const timeLabel of TimeOfDayOptions.Labels) {
-          const timeOption = this.#documentRef.createElement(InspectorDrawer.#SceneTime.OptionTag);
-          timeOption.value = timeLabel;
-          timeOption.textContent = timeLabel;
-          timeSelect.append(timeOption);
-        }
-        timeSelect.value = this.#sceneDraft.timeLabel;
-        timeSelect.addEventListener(InspectorDrawer.#SceneTime.ChangeEvent, () => {
-          this.#sceneDraft.timeLabel = timeSelect.value;
-        });
-        timeRow.append(this.#buildField(InspectorDrawer.#SceneTime.FieldLabel, timeSelect));
-        sceneSection.append(timeRow);
+          const dayNum = Number.isInteger(sceneState.day) && sceneState.day >= 1 ? sceneState.day : 1;
+          const timeText = TimeOfDayOptions.labelOrDefault(sceneState.timeLabel);
+          const weekdayText = typeof sceneState.dayOfWeek === 'string' && sceneState.dayOfWeek.trim().length > 0
+            ? `${InspectorDrawer.#NowHud.WeekdayOpen}${sceneState.dayOfWeek.trim()}${InspectorDrawer.#NowHud.WeekdayClose}`
+            : InspectorDrawer.#EmptyText;
+          const timeEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          timeEl.className = InspectorDrawer.#NowHud.SceneTimeClass;
+          timeEl.textContent = `${InspectorDrawer.#NowHud.DayPrefix}${dayNum}${InspectorDrawer.#NowHud.DotSep}${timeText}${weekdayText}`;
 
-        const typeGroup = this.#documentRef.createElement('div');
-        typeGroup.className = 'field-group';
-        const typeLabel = this.#documentRef.createElement('span');
-        typeLabel.className = 'field-label';
-        typeLabel.textContent = 'Visibility';
-        const typePills = this.#documentRef.createElement('div');
-        typePills.className = 'pill-group';
-
-        for (const modeOption of [
-          { value: 'public', label: 'Public' },
-          { value: 'private', label: 'Private' },
-        ]) {
-          const isSelected = this.#sceneDraft.sceneType === modeOption.value;
-          const modeBtn = this.#documentRef.createElement('button');
-          modeBtn.type = 'button';
-          modeBtn.className = isSelected ? 'pill-btn is-active' : 'pill-btn';
-          modeBtn.disabled = this.#sceneSaving;
-          modeBtn.textContent = modeOption.label;
-          modeBtn.addEventListener('click', () => {
-            this.#sceneDraft.sceneType = modeOption.value;
-            this.render();
-          });
-          typePills.append(modeBtn);
-        }
-        typeGroup.append(typeLabel, typePills);
-        sceneSection.append(typeGroup);
-
-        const environmentRow = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
-        environmentRow.className = InspectorDrawer.#SceneFields.GridTwo;
-        const envSelectSpecs = [
-          {
-            id: InspectorDrawer.#SceneFields.BusySelectId,
-            label: InspectorDrawer.#SceneFields.BusyLabel,
-            options: InspectorDrawer.#BusyLevelOptions,
-            value: this.#sceneDraft.busyLevel,
-            onChange: (nextVal) => {
-              this.#sceneDraft.busyLevel = nextVal;
-            },
-          },
-          {
-            id: InspectorDrawer.#SceneFields.SettingSelectId,
-            label: InspectorDrawer.#SceneFields.SettingLabel,
-            options: InspectorDrawer.#SceneSettingOptions,
-            value: this.#sceneDraft.setting,
-            onChange: (nextVal) => {
-              this.#sceneDraft.setting = nextVal;
-            },
-          },
-        ];
-        for (const selectSpec of envSelectSpecs) {
-          const selectEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SelectTag);
-          selectEl.id = selectSpec.id;
-          selectEl.className = InspectorDrawer.#SceneFields.ControlClass;
-          selectEl.disabled = this.#sceneSaving;
-          for (const optionDef of selectSpec.options) {
-            const optionEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.OptionTag);
-            optionEl.value = optionDef.value;
-            optionEl.textContent = optionDef.label;
-            selectEl.append(optionEl);
+          const conditionRow = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          conditionRow.className = 'pill-group';
+          conditionRow.append(
+            this.#buildBadge(
+              sceneState.sceneType === InspectorDrawer.#SceneFields.PrivateType
+                ? InspectorDrawer.#NowHud.PrivateLabel
+                : InspectorDrawer.#NowHud.PublicLabel,
+            ),
+          );
+          const busyText = InspectorDrawer.#NowHud.BusyLabels[sceneState.busyLevel] ?? InspectorDrawer.#EmptyText;
+          if (busyText.length > 0) {
+            conditionRow.append(this.#buildBadge(busyText));
           }
-          selectEl.value = selectSpec.value;
-          selectEl.addEventListener(InspectorDrawer.#SceneFields.ChangeEvent, () => {
-            selectSpec.onChange(selectEl.value);
-          });
-          environmentRow.append(this.#buildField(selectSpec.label, selectEl));
-        }
-        sceneSection.append(environmentRow);
+          const settingText = InspectorDrawer.#NowHud.SettingLabels[sceneState.setting] ?? InspectorDrawer.#EmptyText;
+          if (settingText.length > 0) {
+            conditionRow.append(this.#buildBadge(settingText));
+          }
+          summaryBlock.append(locationEl, timeEl, conditionRow);
+          sceneCard.append(summaryBlock);
 
-        const dayOfWeekInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
-        dayOfWeekInput.id = InspectorDrawer.#SceneFields.DayOfWeekInputId;
-        dayOfWeekInput.type = InspectorDrawer.#SceneFields.TextType;
-        dayOfWeekInput.className = InspectorDrawer.#SceneFields.ControlClass;
-        dayOfWeekInput.maxLength = InspectorDrawer.#SceneFields.MaxDayOfWeekLength;
-        dayOfWeekInput.placeholder = InspectorDrawer.#SceneFields.DayOfWeekPlaceholder;
-        dayOfWeekInput.value = this.#sceneDraft.dayOfWeek;
-        dayOfWeekInput.disabled = this.#sceneSaving;
-        dayOfWeekInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
-          this.#sceneDraft.dayOfWeek = dayOfWeekInput.value;
-        });
-        sceneSection.append(this.#buildField(InspectorDrawer.#SceneFields.DayOfWeekLabel, dayOfWeekInput));
-
-        const factsGroup = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
-        factsGroup.className = InspectorDrawer.#SceneFields.GroupClass;
-        const factsHeader = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
-        factsHeader.className = InspectorDrawer.#SceneFields.HeaderClass;
-        const factsLabel = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
-        factsLabel.className = InspectorDrawer.#SceneFields.LabelClass;
-        factsLabel.textContent = InspectorDrawer.#SceneFields.FactsHeading;
-        const addFactButton = this.#buildButton(InspectorDrawer.#SceneFields.AddFactLabel, {
-          id: InspectorDrawer.#SceneFields.FactAddButtonId,
-          variant: InspectorDrawer.#SceneFields.SecondaryVariant,
-          compact: true,
-          disabled: this.#sceneSaving || this.#sceneDraft.facts.length >= InspectorDrawer.#SceneFields.MaxSceneFacts,
-          onClick: () => {
-            if (this.#sceneDraft.facts.length >= InspectorDrawer.#SceneFields.MaxSceneFacts) {
-              return;
+          const factsBlock = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          factsBlock.className = InspectorDrawer.#SceneFields.GroupClass;
+          const factsTitle = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+          factsTitle.className = InspectorDrawer.#SceneFields.LabelClass;
+          const currentFacts = Array.isArray(sceneState.facts) ? sceneState.facts : [];
+          factsTitle.textContent = `${InspectorDrawer.#NowHud.FactsHeading} (${currentFacts.length})`;
+          factsBlock.append(factsTitle);
+          if (currentFacts.length > 0) {
+            const factsList = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            factsList.className = InspectorDrawer.#NowHud.FactsListClass;
+            for (const factItem of currentFacts) {
+              const factRowEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+              factRowEl.className = InspectorDrawer.#NowHud.FactRowClass;
+              const factKeyEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+              factKeyEl.className = InspectorDrawer.#NowHud.FactKeyClass;
+              factKeyEl.textContent = typeof factItem?.key === 'string' ? factItem.key : InspectorDrawer.#EmptyText;
+              const factTextEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+              factTextEl.className = InspectorDrawer.#NowHud.FactTextClass;
+              factTextEl.textContent = typeof factItem?.text === 'string' ? factItem.text : InspectorDrawer.#EmptyText;
+              factRowEl.append(factKeyEl, factTextEl);
+              factsList.append(factRowEl);
             }
-            const nextIndex = this.#sceneDraft.facts.length;
-            this.#sceneDraft.facts.push({
-              key: InspectorDrawer.#EmptyText,
-              text: InspectorDrawer.#EmptyText,
+            factsBlock.append(factsList);
+          } else {
+            const noFactsEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            noFactsEl.className = InspectorDrawer.#SettingsText.CatalogStatusClass;
+            noFactsEl.textContent = InspectorDrawer.#NowHud.NoFactsLabel;
+            factsBlock.append(noFactsEl);
+          }
+          sceneCard.append(factsBlock);
+        } else {
+          sceneCard.append(sceneHead);
+
+          const locationInput = this.#documentRef.createElement('input');
+          locationInput.id = 'scene-location-input';
+          locationInput.type = 'text';
+          locationInput.className = 'field-control';
+          locationInput.value = this.#sceneDraft.location;
+          locationInput.disabled = this.#sceneSaving;
+          locationInput.placeholder = 'Current location';
+          locationInput.addEventListener('input', () => {
+            this.#sceneDraft.location = locationInput.value;
+          });
+          sceneCard.append(this.#buildField('Location', locationInput));
+
+          const timeRow = this.#documentRef.createElement('div');
+          timeRow.className = 'form-grid-two';
+
+          const dayInput = this.#documentRef.createElement('input');
+          dayInput.id = 'scene-day-input';
+          dayInput.type = 'number';
+          dayInput.min = '1';
+          dayInput.step = '1';
+          dayInput.className = 'field-control';
+          dayInput.value = this.#sceneDraft.day;
+          dayInput.disabled = this.#sceneSaving;
+          dayInput.addEventListener('input', () => {
+            this.#sceneDraft.day = dayInput.value;
+          });
+          timeRow.append(this.#buildField('Day', dayInput));
+
+          const timeSelect = this.#documentRef.createElement(InspectorDrawer.#SceneTime.SelectTag);
+          timeSelect.id = InspectorDrawer.#SceneTime.SelectId;
+          timeSelect.className = InspectorDrawer.#SceneTime.ControlClass;
+          timeSelect.disabled = this.#sceneSaving;
+          for (const timeLabel of TimeOfDayOptions.Labels) {
+            const timeOption = this.#documentRef.createElement(InspectorDrawer.#SceneTime.OptionTag);
+            timeOption.value = timeLabel;
+            timeOption.textContent = timeLabel;
+            timeSelect.append(timeOption);
+          }
+          timeSelect.value = this.#sceneDraft.timeLabel;
+          timeSelect.addEventListener(InspectorDrawer.#SceneTime.ChangeEvent, () => {
+            this.#sceneDraft.timeLabel = timeSelect.value;
+          });
+          timeRow.append(this.#buildField(InspectorDrawer.#SceneTime.FieldLabel, timeSelect));
+          sceneCard.append(timeRow);
+
+          const typeGroup = this.#documentRef.createElement('div');
+          typeGroup.className = 'field-group';
+          const typeLabel = this.#documentRef.createElement('span');
+          typeLabel.className = 'field-label';
+          typeLabel.textContent = 'Visibility';
+          const typePills = this.#documentRef.createElement('div');
+          typePills.className = 'pill-group';
+
+          for (const modeOption of [
+            { value: 'public', label: 'Public' },
+            { value: 'private', label: 'Private' },
+          ]) {
+            const isSelected = this.#sceneDraft.sceneType === modeOption.value;
+            const modeBtn = this.#documentRef.createElement('button');
+            modeBtn.type = 'button';
+            modeBtn.className = isSelected ? 'pill-btn is-active' : 'pill-btn';
+            modeBtn.disabled = this.#sceneSaving;
+            modeBtn.textContent = modeOption.label;
+            modeBtn.addEventListener('click', () => {
+              this.#sceneDraft.sceneType = modeOption.value;
+              this.render();
             });
-            this.#renderKeepingFocus(`${InspectorDrawer.#SceneFields.FactKeyPrefix}${nextIndex}`);
-          },
-        });
-        factsHeader.append(factsLabel, addFactButton);
-        factsGroup.append(factsHeader);
+            typePills.append(modeBtn);
+          }
+          typeGroup.append(typeLabel, typePills);
+          sceneCard.append(typeGroup);
 
-        if (this.#sceneDraft.facts.length > InspectorDrawer.#SettingsNumbers.Zero) {
-          const factsList = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
-          factsList.className = InspectorDrawer.#SceneFields.FactsListClass;
-          for (let factIndex = 0; factIndex < this.#sceneDraft.facts.length; factIndex += 1) {
-            const factRow = this.#sceneDraft.facts[factIndex];
-            const rowEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
-            rowEl.className = InspectorDrawer.#SceneFields.FactRowClass;
-
-            const keyInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
-            keyInput.id = `${InspectorDrawer.#SceneFields.FactKeyPrefix}${factIndex}`;
-            keyInput.type = InspectorDrawer.#SceneFields.TextType;
-            keyInput.className = InspectorDrawer.#SceneFields.FactKeyClass;
-            keyInput.maxLength = InspectorDrawer.#SceneFields.MaxFactKeyLength;
-            keyInput.placeholder = InspectorDrawer.#SceneFields.FactKeyPlaceholder;
-            keyInput.setAttribute(InspectorDrawer.#SettingsText.AriaLabelAttr, InspectorDrawer.#SceneFields.FactKeyAriaLabel);
-            keyInput.value = factRow.key;
-            keyInput.disabled = this.#sceneSaving;
-            keyInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
-              factRow.key = keyInput.value;
+          const environmentRow = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          environmentRow.className = InspectorDrawer.#SceneFields.GridTwo;
+          const envSelectSpecs = [
+            {
+              id: InspectorDrawer.#SceneFields.BusySelectId,
+              label: InspectorDrawer.#SceneFields.BusyLabel,
+              options: InspectorDrawer.#BusyLevelOptions,
+              value: this.#sceneDraft.busyLevel,
+              onChange: (nextVal) => {
+                this.#sceneDraft.busyLevel = nextVal;
+              },
+            },
+            {
+              id: InspectorDrawer.#SceneFields.SettingSelectId,
+              label: InspectorDrawer.#SceneFields.SettingLabel,
+              options: InspectorDrawer.#SceneSettingOptions,
+              value: this.#sceneDraft.setting,
+              onChange: (nextVal) => {
+                this.#sceneDraft.setting = nextVal;
+              },
+            },
+          ];
+          for (const selectSpec of envSelectSpecs) {
+            const selectEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SelectTag);
+            selectEl.id = selectSpec.id;
+            selectEl.className = InspectorDrawer.#SceneFields.ControlClass;
+            selectEl.disabled = this.#sceneSaving;
+            for (const optionDef of selectSpec.options) {
+              const optionEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.OptionTag);
+              optionEl.value = optionDef.value;
+              optionEl.textContent = optionDef.label;
+              selectEl.append(optionEl);
+            }
+            selectEl.value = selectSpec.value;
+            selectEl.addEventListener(InspectorDrawer.#SceneFields.ChangeEvent, () => {
+              selectSpec.onChange(selectEl.value);
             });
+            environmentRow.append(this.#buildField(selectSpec.label, selectEl));
+          }
+          sceneCard.append(environmentRow);
 
-            const textInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
-            textInput.id = `${InspectorDrawer.#SceneFields.FactTextPrefix}${factIndex}`;
-            textInput.type = InspectorDrawer.#SceneFields.TextType;
-            textInput.className = InspectorDrawer.#SceneFields.FactTextClass;
-            textInput.maxLength = InspectorDrawer.#SceneFields.MaxFactTextLength;
-            textInput.placeholder = InspectorDrawer.#SceneFields.FactTextPlaceholder;
-            textInput.setAttribute(InspectorDrawer.#SettingsText.AriaLabelAttr, InspectorDrawer.#SceneFields.FactTextAriaLabel);
-            textInput.value = factRow.text;
-            textInput.disabled = this.#sceneSaving;
-            textInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
-              factRow.text = textInput.value;
-            });
+          const dayOfWeekInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
+          dayOfWeekInput.id = InspectorDrawer.#SceneFields.DayOfWeekInputId;
+          dayOfWeekInput.type = InspectorDrawer.#SceneFields.TextType;
+          dayOfWeekInput.className = InspectorDrawer.#SceneFields.ControlClass;
+          dayOfWeekInput.maxLength = InspectorDrawer.#SceneFields.MaxDayOfWeekLength;
+          dayOfWeekInput.placeholder = InspectorDrawer.#SceneFields.DayOfWeekPlaceholder;
+          dayOfWeekInput.value = this.#sceneDraft.dayOfWeek;
+          dayOfWeekInput.disabled = this.#sceneSaving;
+          dayOfWeekInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
+            this.#sceneDraft.dayOfWeek = dayOfWeekInput.value;
+          });
+          sceneCard.append(this.#buildField(InspectorDrawer.#SceneFields.DayOfWeekLabel, dayOfWeekInput));
 
-            const removeFactBtn = this.#buildButton(InspectorDrawer.#SceneFields.RemoveLabel, {
-              id: `${InspectorDrawer.#SceneFields.FactRemovePrefix}${factIndex}`,
-              variant: InspectorDrawer.#SceneFields.GhostVariant,
+          const factsGroup = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          factsGroup.className = InspectorDrawer.#SceneFields.GroupClass;
+          const factsHeader = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          factsHeader.className = InspectorDrawer.#SceneFields.HeaderClass;
+          const factsLabel = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+          factsLabel.className = InspectorDrawer.#SceneFields.LabelClass;
+          factsLabel.textContent = InspectorDrawer.#SceneFields.FactsHeading;
+          const addFactButton = this.#buildButton(InspectorDrawer.#SceneFields.AddFactLabel, {
+            id: InspectorDrawer.#SceneFields.FactAddButtonId,
+            variant: InspectorDrawer.#SceneFields.SecondaryVariant,
+            compact: true,
+            disabled: this.#sceneSaving || this.#sceneDraft.facts.length >= InspectorDrawer.#SceneFields.MaxSceneFacts,
+            onClick: () => {
+              if (this.#sceneDraft.facts.length >= InspectorDrawer.#SceneFields.MaxSceneFacts) {
+                return;
+              }
+              const nextIndex = this.#sceneDraft.facts.length;
+              this.#sceneDraft.facts.push({
+                key: InspectorDrawer.#EmptyText,
+                text: InspectorDrawer.#EmptyText,
+              });
+              this.#renderMovingFocus(`${InspectorDrawer.#SceneFields.FactKeyPrefix}${nextIndex}`);
+            },
+          });
+          factsHeader.append(factsLabel, addFactButton);
+          factsGroup.append(factsHeader);
+
+          if (this.#sceneDraft.facts.length > InspectorDrawer.#SettingsNumbers.Zero) {
+            const factsList = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            factsList.className = InspectorDrawer.#SceneFields.FactsListClass;
+            for (let factIndex = 0; factIndex < this.#sceneDraft.facts.length; factIndex += 1) {
+              const factRow = this.#sceneDraft.facts[factIndex];
+              const rowEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+              rowEl.className = InspectorDrawer.#SceneFields.FactRowClass;
+
+              const keyInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
+              keyInput.id = `${InspectorDrawer.#SceneFields.FactKeyPrefix}${factIndex}`;
+              keyInput.type = InspectorDrawer.#SceneFields.TextType;
+              keyInput.className = InspectorDrawer.#SceneFields.FactKeyClass;
+              keyInput.maxLength = InspectorDrawer.#SceneFields.MaxFactKeyLength;
+              keyInput.placeholder = InspectorDrawer.#SceneFields.FactKeyPlaceholder;
+              keyInput.setAttribute(InspectorDrawer.#SettingsText.AriaLabelAttr, InspectorDrawer.#SceneFields.FactKeyAriaLabel);
+              keyInput.value = factRow.key;
+              keyInput.disabled = this.#sceneSaving;
+              keyInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
+                factRow.key = keyInput.value;
+              });
+
+              const textInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
+              textInput.id = `${InspectorDrawer.#SceneFields.FactTextPrefix}${factIndex}`;
+              textInput.type = InspectorDrawer.#SceneFields.TextType;
+              textInput.className = InspectorDrawer.#SceneFields.FactTextClass;
+              textInput.maxLength = InspectorDrawer.#SceneFields.MaxFactTextLength;
+              textInput.placeholder = InspectorDrawer.#SceneFields.FactTextPlaceholder;
+              textInput.setAttribute(InspectorDrawer.#SettingsText.AriaLabelAttr, InspectorDrawer.#SceneFields.FactTextAriaLabel);
+              textInput.value = factRow.text;
+              textInput.disabled = this.#sceneSaving;
+              textInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
+                factRow.text = textInput.value;
+              });
+
+              const removeFactBtn = this.#buildButton(InspectorDrawer.#SceneFields.RemoveLabel, {
+                id: `${InspectorDrawer.#SceneFields.FactRemovePrefix}${factIndex}`,
+                variant: InspectorDrawer.#SceneFields.GhostVariant,
+                compact: true,
+                disabled: this.#sceneSaving,
+                onClick: () => {
+                  this.#sceneDraft.facts.splice(factIndex, InspectorDrawer.#SceneFields.RemoveCount);
+                  const nextFocusId = this.#sceneDraft.facts.length === InspectorDrawer.#SettingsNumbers.Zero
+                    ? InspectorDrawer.#SceneFields.FactAddButtonId
+                    : `${InspectorDrawer.#SceneFields.FactKeyPrefix}${Math.max(0, factIndex - 1)}`;
+                  this.#renderMovingFocus(nextFocusId);
+                },
+              });
+              rowEl.append(keyInput, textInput, removeFactBtn);
+              factsList.append(rowEl);
+            }
+            factsGroup.append(factsList);
+          }
+          sceneCard.append(factsGroup);
+
+          const saveSceneRow = this.#documentRef.createElement('div');
+          saveSceneRow.className = 'action-row-end';
+          saveSceneRow.append(
+            this.#buildButton(InspectorDrawer.#NowHud.CancelLabel, {
+              id: InspectorDrawer.#NowHud.CancelSceneBtnId,
+              variant: 'secondary',
               compact: true,
               disabled: this.#sceneSaving,
               onClick: () => {
-                this.#sceneDraft.facts.splice(factIndex, InspectorDrawer.#SceneFields.RemoveCount);
-                this.#renderKeepingFocus(InspectorDrawer.#SceneFields.FactAddButtonId);
+                if (this.#sceneSaving) {
+                  return;
+                }
+                this.#hydrateSceneDraftFromCampaign(this.#campaign);
+                this.#sceneError = InspectorDrawer.#EmptyText;
+                this.#sceneEditing = false;
+                this.#renderMovingFocus(InspectorDrawer.#NowHud.EditSceneBtnId);
               },
-            });
-            rowEl.append(keyInput, textInput, removeFactBtn);
-            factsList.append(rowEl);
-          }
-          factsGroup.append(factsList);
-        }
-        sceneSection.append(factsGroup);
+            }),
+            this.#buildButton(InspectorDrawer.#NowHud.SaveLabel, {
+              id: InspectorDrawer.#NowHud.SaveSceneBtnId,
+              variant: 'primary',
+              compact: true,
+              type: 'submit',
+              busy: this.#sceneSaving,
+              busyLabel: 'Saving...',
+            }),
+          );
+          sceneCard.append(saveSceneRow);
 
-        const saveSceneRow = this.#documentRef.createElement('div');
-        saveSceneRow.className = 'action-row-end';
-        saveSceneRow.append(
-          this.#buildButton('Save Scene', {
-            variant: 'primary',
-            type: 'submit',
-            busy: this.#sceneSaving,
-            busyLabel: 'Saving...',
-          }),
-        );
-        sceneSection.append(saveSceneRow);
-
-        sceneSection.addEventListener('submit', async (event) => {
-          event.preventDefault();
-          if (this.#sceneSaving) {
-            return;
-          }
-          const dayNumber = Number.parseInt(this.#sceneDraft.day, 10);
-          if (!/^\d+$/.test(this.#sceneDraft.day.trim()) || !Number.isSafeInteger(dayNumber) || dayNumber < 1) {
-            this.#sceneError = 'Day must be an integer >= 1.';
-            this.render();
-            return;
-          }
-          if (!this.#sceneDraft.dayOfWeek.isWellFormed()) {
-            this.#sceneError = InspectorDrawer.#SceneFields.MalformedTextError;
-            this.render();
-            return;
-          }
-          if (InspectorDrawer.#SceneFields.TextForbiddenPattern.test(this.#sceneDraft.dayOfWeek)) {
-            this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekForbiddenError;
-            this.render();
-            return;
-          }
-          const trimmedDayOfWeek = this.#sceneDraft.dayOfWeek.trim();
-          if (Array.from(trimmedDayOfWeek).length > InspectorDrawer.#SceneFields.MaxDayOfWeekLength) {
-            this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekTooLongError;
-            this.render();
-            return;
-          }
-          const dayOfWeek = trimmedDayOfWeek.length > InspectorDrawer.#SettingsNumbers.Zero
-            ? trimmedDayOfWeek
-            : null;
-          const busyLevel = InspectorDrawer.#SceneBusyValueSet.has(this.#sceneDraft.busyLevel)
-            ? this.#sceneDraft.busyLevel
-            : null;
-          const setting = InspectorDrawer.#SceneSettingValueSet.has(this.#sceneDraft.setting)
-            ? this.#sceneDraft.setting
-            : null;
-          if (this.#sceneDraft.facts.length > InspectorDrawer.#SceneFields.MaxSceneFacts) {
-            this.#sceneError = InspectorDrawer.#SceneFields.TooManyFactsError;
-            this.render();
-            return;
-          }
-          const seenFactKeys = new Set();
-          const facts = [];
-          for (const factRow of this.#sceneDraft.facts) {
-            if (!factRow.key.isWellFormed() || !factRow.text.isWellFormed()) {
+          sceneCard.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (this.#sceneSaving) {
+              return;
+            }
+            const dayNumber = Number.parseInt(this.#sceneDraft.day, 10);
+            if (!/^\d+$/.test(this.#sceneDraft.day.trim()) || !Number.isSafeInteger(dayNumber) || dayNumber < 1) {
+              this.#sceneError = 'Day must be an integer >= 1.';
+              this.render();
+              return;
+            }
+            if (!this.#sceneDraft.dayOfWeek.isWellFormed()) {
               this.#sceneError = InspectorDrawer.#SceneFields.MalformedTextError;
               this.render();
               return;
             }
-            if (InspectorDrawer.#SceneFields.FactKeyForbiddenPattern.test(factRow.key)) {
-              this.#sceneError = InspectorDrawer.#SceneFields.FactKeyForbiddenError;
+            if (InspectorDrawer.#SceneFields.TextForbiddenPattern.test(this.#sceneDraft.dayOfWeek)) {
+              this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekForbiddenError;
               this.render();
               return;
             }
-            const normalizedKey = factRow.key.trim().toLowerCase();
-            const keyLen = Array.from(normalizedKey).length;
-            if (keyLen === InspectorDrawer.#SettingsNumbers.Zero) {
-              this.#sceneError = InspectorDrawer.#SceneFields.FactKeyEmptyError;
+            const trimmedDayOfWeek = this.#sceneDraft.dayOfWeek.trim();
+            if (Array.from(trimmedDayOfWeek).length > InspectorDrawer.#SceneFields.MaxDayOfWeekLength) {
+              this.#sceneError = InspectorDrawer.#SceneFields.DayOfWeekTooLongError;
               this.render();
               return;
             }
-            if (keyLen > InspectorDrawer.#SceneFields.MaxFactKeyLength) {
-              this.#sceneError = InspectorDrawer.#SceneFields.FactKeyTooLongError;
+            const dayOfWeek = trimmedDayOfWeek.length > InspectorDrawer.#SettingsNumbers.Zero
+              ? trimmedDayOfWeek
+              : null;
+            const busyLevel = InspectorDrawer.#SceneBusyValueSet.has(this.#sceneDraft.busyLevel)
+              ? this.#sceneDraft.busyLevel
+              : null;
+            const setting = InspectorDrawer.#SceneSettingValueSet.has(this.#sceneDraft.setting)
+              ? this.#sceneDraft.setting
+              : null;
+            if (this.#sceneDraft.facts.length > InspectorDrawer.#SceneFields.MaxSceneFacts) {
+              this.#sceneError = InspectorDrawer.#SceneFields.TooManyFactsError;
               this.render();
               return;
             }
-            if (seenFactKeys.has(normalizedKey)) {
-              this.#sceneError = `${InspectorDrawer.#SceneFields.FactKeyDuplicateError}${normalizedKey}`;
-              this.render();
-              return;
+            const seenFactKeys = new Set();
+            const facts = [];
+            for (const factRow of this.#sceneDraft.facts) {
+              if (!factRow.key.isWellFormed() || !factRow.text.isWellFormed()) {
+                this.#sceneError = InspectorDrawer.#SceneFields.MalformedTextError;
+                this.render();
+                return;
+              }
+              if (InspectorDrawer.#SceneFields.FactKeyForbiddenPattern.test(factRow.key)) {
+                this.#sceneError = InspectorDrawer.#SceneFields.FactKeyForbiddenError;
+                this.render();
+                return;
+              }
+              const normalizedKey = factRow.key.trim().toLowerCase();
+              const keyLen = Array.from(normalizedKey).length;
+              if (keyLen === InspectorDrawer.#SettingsNumbers.Zero) {
+                this.#sceneError = InspectorDrawer.#SceneFields.FactKeyEmptyError;
+                this.render();
+                return;
+              }
+              if (keyLen > InspectorDrawer.#SceneFields.MaxFactKeyLength) {
+                this.#sceneError = InspectorDrawer.#SceneFields.FactKeyTooLongError;
+                this.render();
+                return;
+              }
+              if (seenFactKeys.has(normalizedKey)) {
+                this.#sceneError = `${InspectorDrawer.#SceneFields.FactKeyDuplicateError}${normalizedKey}`;
+                this.render();
+                return;
+              }
+              seenFactKeys.add(normalizedKey);
+              if (InspectorDrawer.#SceneFields.TextForbiddenPattern.test(factRow.text)) {
+                this.#sceneError = InspectorDrawer.#SceneFields.FactTextForbiddenError;
+                this.render();
+                return;
+              }
+              const normalizedText = factRow.text.trim();
+              const textLen = Array.from(normalizedText).length;
+              if (textLen === InspectorDrawer.#SettingsNumbers.Zero) {
+                this.#sceneError = InspectorDrawer.#SceneFields.FactTextEmptyError;
+                this.render();
+                return;
+              }
+              if (textLen > InspectorDrawer.#SceneFields.MaxFactTextLength) {
+                this.#sceneError = InspectorDrawer.#SceneFields.FactTextTooLongError;
+                this.render();
+                return;
+              }
+              facts.push({ key: normalizedKey, text: normalizedText });
             }
-            seenFactKeys.add(normalizedKey);
-            if (InspectorDrawer.#SceneFields.TextForbiddenPattern.test(factRow.text)) {
-              this.#sceneError = InspectorDrawer.#SceneFields.FactTextForbiddenError;
-              this.render();
-              return;
-            }
-            const normalizedText = factRow.text.trim();
-            const textLen = Array.from(normalizedText).length;
-            if (textLen === InspectorDrawer.#SettingsNumbers.Zero) {
-              this.#sceneError = InspectorDrawer.#SceneFields.FactTextEmptyError;
-              this.render();
-              return;
-            }
-            if (textLen > InspectorDrawer.#SceneFields.MaxFactTextLength) {
-              this.#sceneError = InspectorDrawer.#SceneFields.FactTextTooLongError;
-              this.render();
-              return;
-            }
-            facts.push({ key: normalizedKey, text: normalizedText });
-          }
 
-          this.#sceneSaving = true;
-          this.#sceneError = '';
-          this.render();
-          try {
-            await this.#callbacks.onSaveScene({
-              location: this.#sceneDraft.location,
-              day: dayNumber,
-              timeLabel: this.#sceneDraft.timeLabel,
-              sceneType: this.#sceneDraft.sceneType,
-              busyLevel,
-              setting,
-              dayOfWeek,
-              facts,
-            });
-          } catch (saveError) {
-            this.#sceneError = ErrorText.of(saveError);
-          } finally {
-            this.#sceneSaving = false;
+            const campaignAtSave = this.#campaign?.id ?? null;
+            this.#sceneSaving = true;
+            this.#sceneError = '';
             this.render();
-          }
-        });
-        body.append(sceneSection);
+            try {
+              await this.#callbacks.onSaveScene({
+                location: this.#sceneDraft.location,
+                day: dayNumber,
+                timeLabel: this.#sceneDraft.timeLabel,
+                sceneType: this.#sceneDraft.sceneType,
+                busyLevel,
+                setting,
+                dayOfWeek,
+                facts,
+              });
+              if ((this.#campaign?.id ?? null) === campaignAtSave) {
+                this.#sceneEditing = false;
+              }
+            } catch (saveError) {
+              if ((this.#campaign?.id ?? null) === campaignAtSave) {
+                this.#sceneError = ErrorText.of(saveError);
+              }
+            } finally {
+              if ((this.#campaign?.id ?? null) === campaignAtSave) {
+                this.#sceneSaving = false;
+                this.render();
+              }
+            }
+          });
+        }
+        body.append(sceneCard);
 
         const styleSection = this.#documentRef.createElement('section');
         styleSection.className = 'inspector-section';
@@ -1951,7 +2474,7 @@ export class InspectorDrawer {
               return;
             }
             this.#sceneStyleBusy = false;
-            if (this.#activeTab === InspectorDrawer.#SceneTabId) {
+            if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
               FocusKeeper.keep({
                 documentRef: this.#documentRef,
                 containerElement: this.#drawerElement,
@@ -1968,13 +2491,27 @@ export class InspectorDrawer {
         styleSection.append(this.#buildField('Scene style', styleSelect));
         body.append(styleSection);
 
-        if (this.#campaign.campaignType !== InspectorDrawer.#SoloCampaignType) {
-          const presenceSection = this.#documentRef.createElement('section');
-        presenceSection.className = 'inspector-section';
-        const presenceHead = this.#documentRef.createElement('div');
-        presenceHead.className = 'section-header';
-        const presenceTitle = this.#documentRef.createElement('h3');
-        presenceTitle.className = 'section-title';
+        const hereCard = this.#documentRef.createElement('section');
+        hereCard.className = InspectorDrawer.#NowHud.HereCardClass;
+        const hereHead = this.#documentRef.createElement('div');
+        hereHead.className = 'section-header';
+        const hereTitle = this.#documentRef.createElement('h3');
+        hereTitle.className = 'section-title';
+        hereTitle.textContent = InspectorDrawer.#NowHud.HereTitle;
+        const manageWalkOnsBtn = this.#buildButton(
+          isEnsemble ? InspectorDrawer.#ManageInEncountersLabel : InspectorDrawer.#SubTabCopy.Encounters,
+          {
+            id: InspectorDrawer.#SceneManageEncountersBtnId,
+            variant: 'secondary',
+            compact: true,
+            onClick: () => {
+              this.setTab(InspectorDrawer.#EncountersTabId);
+            },
+          },
+        );
+        hereHead.append(hereTitle, manageWalkOnsBtn);
+        hereCard.append(hereHead);
+
         const offscreenNotes = sceneState.offscreenNotes !== null && typeof sceneState.offscreenNotes === 'object'
           ? sceneState.offscreenNotes
           : {};
@@ -1990,213 +2527,201 @@ export class InspectorDrawer {
           }
         }
 
-        const filterNeedle = this.#sceneCastFilter.trim().toLowerCase();
-        const isFiltered = filterNeedle.length > 0;
-        const modeOf = this.#buildModeResolver();
-        const sceneCastById = new Map(this.#sceneCast.map((character) => [character.id, character]));
-        const activeCast = this.#sceneCastOrder
-          .map((characterId) => sceneCastById.get(characterId))
-          .filter((character) => {
-            if (!isFiltered) {
-              return true;
-            }
-            const aliases = Array.isArray(character.aliases) ? character.aliases : [];
-            return [character.name, character.slug, ...aliases].some((candidate) => {
-              return typeof candidate === 'string' && candidate.toLowerCase().includes(filterNeedle);
-            });
-          });
-
-        const isCastStateReady = this.#castLoadState === InspectorDrawer.#CastLoadState.Ready;
-        if (!isCastStateReady) {
-          presenceTitle.textContent = InspectorDrawer.#PresenceTitle;
-        } else if (isFiltered) {
-          presenceTitle.textContent = `${InspectorDrawer.#PresenceTitle} (${activeCast.length}/${this.#sceneCast.length})`;
-        } else {
-          presenceTitle.textContent = `${InspectorDrawer.#PresenceTitle} (${this.#sceneCast.length})`;
+        const castReady = this.#castLoadState === InspectorDrawer.#CastLoadState.Ready;
+        if (this.#castLoadState === InspectorDrawer.#CastLoadState.Loading) {
+          hereCard.append(this.#buildAlert(InspectorDrawer.#CastLoadingMessage, 'info'));
+        } else if (this.#castLoadState === InspectorDrawer.#CastLoadState.Failed) {
+          hereCard.append(this.#buildAlert(InspectorDrawer.#CastFailedMessage, 'danger'));
         }
-        presenceHead.append(presenceTitle);
-        presenceSection.append(presenceHead);
 
-        if (isCastStateReady && this.#sceneCast.length > 0) {
-          const sceneFilterForm = this.#documentRef.createElement('form');
-          sceneFilterForm.className = 'action-row-split';
-          sceneFilterForm.addEventListener('submit', (event) => {
-            event.preventDefault();
-          });
-          const sceneFilterInput = this.#documentRef.createElement('input');
-          sceneFilterInput.id = InspectorDrawer.#SceneCastSearchInputId;
-          sceneFilterInput.type = 'search';
-          sceneFilterInput.className = 'field-control';
-          sceneFilterInput.maxLength = InspectorDrawer.#MaxCastQueryLength;
-          sceneFilterInput.placeholder = InspectorDrawer.#SceneFilterPlaceholder;
-          sceneFilterInput.setAttribute('aria-label', InspectorDrawer.#SceneFilterPlaceholder);
-          sceneFilterInput.value = this.#sceneCastFilter;
-          sceneFilterInput.addEventListener('input', () => {
-            this.#sceneCastFilter = sceneFilterInput.value;
-            this.#resortSceneCast();
-            this.#renderKeepingFocus();
-          });
-          sceneFilterForm.append(sceneFilterInput);
-          if (this.#sceneCastFilter.length > 0) {
-            sceneFilterForm.append(
-              this.#buildButton(InspectorDrawer.#ClearLabel, {
-                variant: 'ghost',
-                compact: true,
-                onClick: () => {
-                  this.#sceneCastFilter = '';
-                  this.#resortSceneCast();
-                  this.#renderKeepingFocus(InspectorDrawer.#SceneCastSearchInputId);
-                },
+        const presentCast = [];
+        const remoteCast = [];
+        const absentCast = [];
+        if (castReady) {
+          const modeOf = this.#buildModeResolver();
+          const sceneCastById = new Map(this.#sceneCast.map((character) => [character.id, character]));
+          const orderedCast = this.#sceneCastOrder
+            .map((characterId) => sceneCastById.get(characterId))
+            .filter((character) => character !== undefined);
+          for (const character of orderedCast) {
+            const modeValue = modeOf(character).value;
+            if (modeValue === InspectorDrawer.#PresentMode.value) {
+              presentCast.push(character);
+            } else if (modeValue === InspectorDrawer.#RemoteMode.value) {
+              remoteCast.push(character);
+            } else {
+              absentCast.push(character);
+            }
+          }
+        }
+
+        if (castReady || this.#liveActiveEncounterNpcs.length > 0) {
+          const presentSubhead = this.#documentRef.createElement('div');
+          presentSubhead.className = InspectorDrawer.#NowHud.SubheadingClass;
+          presentSubhead.textContent = InspectorDrawer.#NowHud.PresentHeading;
+          hereCard.append(presentSubhead);
+
+          if (presentCast.length === 0 && this.#liveActiveEncounterNpcs.length === 0) {
+            const noPresentMeta = this.#documentRef.createElement('div');
+            noPresentMeta.className = 'item-meta';
+            noPresentMeta.textContent = InspectorDrawer.#NowHud.NoPresentLabel;
+            hereCard.append(noPresentMeta);
+          } else {
+            const presentList = this.#documentRef.createElement('div');
+            presentList.className = InspectorDrawer.#NowHud.CastListClass;
+            for (const character of presentCast) {
+              presentList.append(
+                this.#buildHereCastRow(character, {
+                  currentMode: InspectorDrawer.#PresentMode.value,
+                  isEnsemble,
+                  presenceModes: InspectorDrawer.#PresenceModes,
+                  noteText: InspectorDrawer.#EmptyText,
+                }),
+              );
+            }
+            for (const npc of this.#liveActiveEncounterNpcs) {
+              const walkOnRow = this.#buildHereWalkOnRow(npc, InspectorDrawer.#EmptyText);
+              if (walkOnRow !== null) {
+                presentList.append(walkOnRow);
+              }
+            }
+            hereCard.append(presentList);
+          }
+        }
+
+        if (remoteCast.length > 0 || this.#liveRemoteEncounterNpcs.length > 0) {
+          const remoteSubhead = this.#documentRef.createElement('div');
+          remoteSubhead.className = InspectorDrawer.#NowHud.SubheadingClass;
+          remoteSubhead.textContent = InspectorDrawer.#NowHud.RemoteHeading;
+          hereCard.append(remoteSubhead);
+
+          const remoteList = this.#documentRef.createElement('div');
+          remoteList.className = InspectorDrawer.#NowHud.CastListClass;
+          for (const character of remoteCast) {
+            remoteList.append(
+              this.#buildHereCastRow(character, {
+                currentMode: InspectorDrawer.#RemoteMode.value,
+                isEnsemble,
+                presenceModes: InspectorDrawer.#PresenceModes,
+                noteText: InspectorDrawer.#EmptyText,
               }),
             );
           }
-          presenceSection.append(sceneFilterForm);
-        }
-
-        if (this.#castLoadState === InspectorDrawer.#CastLoadState.Loading) {
-          presenceSection.append(this.#buildAlert(InspectorDrawer.#CastLoadingMessage, 'info'));
-        } else if (this.#castLoadState === InspectorDrawer.#CastLoadState.Failed) {
-          presenceSection.append(this.#buildAlert(InspectorDrawer.#CastFailedMessage, 'danger'));
-        } else if (this.#sceneCast.length === 0) {
-          presenceSection.append(this.#buildAlert('No active characters yet. Add characters in the Cast tab.', 'info'));
-        } else if (activeCast.length === 0) {
-          presenceSection.append(this.#buildAlert(InspectorDrawer.#NoSceneMatchMessage, 'info'));
-        } else {
-          const castList = this.#documentRef.createElement('div');
-          castList.className = 'card-list';
-          for (const character of activeCast) {
-            const card = this.#documentRef.createElement('div');
-            card.className = 'item-card';
-
-            const topRow = this.#documentRef.createElement('div');
-            topRow.className = 'item-card-row';
-
-            const identity = this.#documentRef.createElement('div');
-            identity.className = 'turn-meta';
-            const avatar = this.#documentRef.createElement('span');
-            avatar.className = `avatar-badge avatar-${character.avatarToken || 'slate'}`;
-            avatar.setAttribute('aria-hidden', 'true');
-            avatar.textContent = character.avatarInitials || character.name.slice(0, 2).toUpperCase();
-            const nameSpan = this.#documentRef.createElement('span');
-            nameSpan.className = 'item-title';
-            nameSpan.textContent = character.name;
-            identity.append(avatar, nameSpan);
-            if (character.isPlayer) {
-              identity.append(this.#buildBadge('Player'));
+          for (const npc of this.#liveRemoteEncounterNpcs) {
+            const walkOnRow = this.#buildHereWalkOnRow(npc, InspectorDrawer.#RemoteBadgeSuffix);
+            if (walkOnRow !== null) {
+              remoteList.append(walkOnRow);
             }
-            topRow.append(identity);
-
-            const currentMode = modeOf(character).value;
-            const isCharBusy = this.#presenceBusyId === character.id;
-
-            const pills = this.#documentRef.createElement('div');
-            pills.className = 'pill-group';
-            for (const modeOpt of InspectorDrawer.#PresenceModes) {
-              const pill = this.#documentRef.createElement('button');
-              pill.id = `${InspectorDrawer.#ScenePresenceIdPrefix}${character.id}-${modeOpt.value}`;
-              pill.type = 'button';
-              const activeClass = currentMode === modeOpt.value ? ' is-active' : '';
-              const loadingClass = isCharBusy ? ' is-loading' : '';
-              pill.className = `pill-btn${activeClass}${loadingClass}`;
-              pill.disabled = isCharBusy;
-              pill.textContent = modeOpt.label;
-              pill.addEventListener('click', async () => {
-                if (this.#presenceBusyId !== null || currentMode === modeOpt.value) {
-                  return;
-                }
-                const requestSeq = this.#presenceRequestSeq;
-                this.#presenceBusyId = character.id;
-                this.#sceneError = '';
-                this.#renderKeepingFocus(pill.id);
-                try {
-                  await this.#callbacks.onSetPresence(character.id, modeOpt.value);
-                } catch (presenceError) {
-                  if (requestSeq === this.#presenceRequestSeq) {
-                    this.#sceneError = ErrorText.of(presenceError);
-                  }
-                } finally {
-                  if (requestSeq === this.#presenceRequestSeq) {
-                    this.#presenceBusyId = null;
-                    if (this.#activeTab === InspectorDrawer.#SceneTabId) {
-                      this.#renderKeepingFocus(pill.id);
-                    }
-                  }
-                }
-              });
-              pills.append(pill);
-            }
-            card.append(topRow, pills);
-
-            const noteText = noteByCharacterId.get(character.id) ?? '';
-            if (noteText.length > 0) {
-              const noteEl = this.#documentRef.createElement('div');
-              noteEl.className = 'item-meta';
-              noteEl.textContent = `Off-screen: ${noteText}`;
-              card.append(noteEl);
-            }
-
-            castList.append(card);
           }
-          presenceSection.append(castList);
+          hereCard.append(remoteList);
         }
 
-        const extraNotes = Object.entries(offscreenNotes).filter(([noteKey, noteValue]) => {
-          return !shownNoteKeys.has(noteKey) && typeof noteValue === 'string' && noteValue.trim().length > 0;
-        });
-        if (isCastStateReady && extraNotes.length > 0) {
-          const notesMeta = this.#documentRef.createElement('div');
-          notesMeta.className = 'item-meta';
-          notesMeta.textContent = `Other off-screen notes: ${extraNotes.map(([noteKey, noteVal]) => `${noteKey}: ${noteVal}`).join(' | ')}`;
-          presenceSection.append(notesMeta);
+        if (castReady && isEnsemble && absentCast.length > 0) {
+          const absentCollapsible = CollapsibleSection.build({
+            documentRef: this.#documentRef,
+            id: InspectorDrawer.#NowHud.AbsentSectionId,
+            key: InspectorDrawer.#NowHud.AbsentSectionKey,
+            title: `${InspectorDrawer.#NowHud.AbsentTitlePrefix}${absentCast.length}${InspectorDrawer.#NowHud.AbsentTitleSuffix}`,
+            openKeys: this.#nowAbsentOpen,
+          });
+          const summonModes = [InspectorDrawer.#PresentMode, InspectorDrawer.#RemoteMode];
+          const absentList = this.#documentRef.createElement('div');
+          absentList.className = InspectorDrawer.#NowHud.CastListClass;
+          for (const character of absentCast) {
+            absentList.append(
+              this.#buildHereCastRow(character, {
+                currentMode: InspectorDrawer.#AbsentMode.value,
+                isEnsemble: true,
+                presenceModes: summonModes,
+                noteText: noteByCharacterId.get(character.id) ?? InspectorDrawer.#EmptyText,
+              }),
+            );
+          }
+          absentCollapsible.content.append(absentList);
+          hereCard.append(absentCollapsible.details);
         }
 
-        body.append(presenceSection);
+        if (castReady) {
+          const extraNotes = Object.entries(offscreenNotes).filter(([noteKey, noteValue]) => {
+            return !shownNoteKeys.has(noteKey) && typeof noteValue === 'string' && noteValue.trim().length > 0;
+          });
+          if (extraNotes.length > 0) {
+            const notesMeta = this.#documentRef.createElement('div');
+            notesMeta.className = 'item-meta';
+            notesMeta.textContent = `Other off-screen notes: ${extraNotes.map(([noteKey, noteVal]) => `${noteKey}: ${noteVal}`).join(' | ')}`;
+            hereCard.append(notesMeta);
+          }
+        }
+        body.append(hereCard);
 
-        const encounterNpcsSection = this.#documentRef.createElement('section');
-        encounterNpcsSection.className = 'inspector-section';
-        const encounterNpcsHead = this.#documentRef.createElement('div');
-        encounterNpcsHead.className = 'section-header';
-        const totalLiveEncounterNpcs = this.#liveActiveEncounterNpcs.length + this.#liveRemoteEncounterNpcs.length;
-        const encounterNpcsTitle = this.#documentRef.createElement('h3');
-        encounterNpcsTitle.className = 'section-title';
-        encounterNpcsTitle.textContent = `${InspectorDrawer.#ActiveEncounterNpcsTitle} (${totalLiveEncounterNpcs})`;
-        const manageEncountersBtn = this.#buildButton(InspectorDrawer.#ManageInEncountersLabel, {
-          id: InspectorDrawer.#SceneManageEncountersBtnId,
+        const hooksCard = this.#documentRef.createElement('section');
+        hooksCard.className = InspectorDrawer.#NowHud.HooksCardClass;
+        const hooksHead = this.#documentRef.createElement('div');
+        hooksHead.className = 'section-header';
+        const hooksTitle = this.#documentRef.createElement('h3');
+        hooksTitle.className = 'section-title';
+        hooksTitle.textContent = InspectorDrawer.#NowHud.HooksTitle;
+        const manageHooksBtn = this.#buildButton(InspectorDrawer.#NowHud.ManageLabel, {
+          id: InspectorDrawer.#NowHud.HooksManageBtnId,
           variant: 'secondary',
           compact: true,
           onClick: () => {
-            this.setTab(InspectorDrawer.#EncountersTabId);
+            this.setTab(InspectorDrawer.#WorldSub.Hooks);
           },
         });
-        encounterNpcsHead.append(encounterNpcsTitle, manageEncountersBtn);
-        encounterNpcsSection.append(encounterNpcsHead);
+        hooksHead.append(hooksTitle, manageHooksBtn);
+        hooksCard.append(hooksHead);
 
-        const liveEncounterGroups = [
-          [this.#liveActiveEncounterNpcs, InspectorDrawer.#EmptyText],
-          [this.#liveRemoteEncounterNpcs, InspectorDrawer.#RemoteBadgeSuffix],
-        ];
-        if (totalLiveEncounterNpcs > InspectorDrawer.#SettingsNumbers.Zero) {
-          const chipList = this.#documentRef.createElement('div');
-          chipList.className = 'pill-group';
-          for (const [npcList, badgeSuffix] of liveEncounterGroups) {
-            for (const npc of npcList) {
-              const npcName = typeof npc.name === 'string' ? npc.name.trim() : InspectorDrawer.#EmptyText;
-              const npcHandle = typeof npc.handle === 'string' ? npc.handle.trim() : InspectorDrawer.#EmptyText;
-              const chipLabel = npcName.length > InspectorDrawer.#SettingsNumbers.Zero ? npcName : npcHandle;
-              if (chipLabel.length > InspectorDrawer.#SettingsNumbers.Zero) {
-                chipList.append(this.#buildBadge(`${chipLabel}${badgeSuffix}`));
-              }
-            }
-          }
-          encounterNpcsSection.append(chipList);
+        const activeHooks = this.#liveHooks.filter(
+          (hook) => hook !== null && typeof hook === 'object' && hook.status === InspectorDrawer.#NowHud.HookActiveStatus,
+        );
+        const unusedHooksCount = this.#liveHooks.filter(
+          (hook) => hook !== null && typeof hook === 'object' && hook.status === InspectorDrawer.#NowHud.HookUnusedStatus,
+        ).length;
+
+        if (activeHooks.length === 0) {
+          const emptyHooksMeta = this.#documentRef.createElement('div');
+          emptyHooksMeta.className = 'item-meta';
+          emptyHooksMeta.textContent = InspectorDrawer.#NowHud.NoActiveHooksLabel;
+          hooksCard.append(emptyHooksMeta);
         } else {
-          const emptyMeta = this.#documentRef.createElement('div');
-          emptyMeta.className = 'item-meta';
-          emptyMeta.textContent = InspectorDrawer.#NoActiveEncounterNpcsMessage;
-          encounterNpcsSection.append(emptyMeta);
+          const hooksList = this.#documentRef.createElement('div');
+          hooksList.className = InspectorDrawer.#NowHud.HooksListClass;
+          for (const hook of activeHooks) {
+            const hookItem = this.#documentRef.createElement('div');
+            hookItem.className = InspectorDrawer.#NowHud.HookItemClass;
+            const hookRow = this.#documentRef.createElement('div');
+            hookRow.className = 'item-card-row';
+            const codeLabel = typeof hook.code === 'string' && hook.code.trim().length > 0
+              ? hook.code.trim()
+              : InspectorDrawer.#EmptyText;
+            if (codeLabel.length > 0) {
+              const codeSpan = this.#documentRef.createElement('span');
+              codeSpan.className = 'item-title';
+              codeSpan.textContent = codeLabel;
+              hookRow.append(codeSpan);
+            }
+            hookRow.append(this.#buildBadge(InspectorDrawer.#NowHud.ActiveLabel, 'is-success'));
+            const hookCopy = this.#documentRef.createElement('p');
+            hookCopy.className = 'item-copy';
+            hookCopy.textContent = typeof hook.text === 'string' ? hook.text : InspectorDrawer.#EmptyText;
+            hookItem.append(hookRow, hookCopy);
+            if (typeof hook.consequence === 'string' && hook.consequence.trim().length > 0) {
+              const consequenceMeta = this.#documentRef.createElement('div');
+              consequenceMeta.className = 'item-meta';
+              consequenceMeta.textContent = `${InspectorDrawer.#NowHud.ConsequencePrefix}${hook.consequence.trim()}`;
+              hookItem.append(consequenceMeta);
+            }
+            hooksList.append(hookItem);
+          }
+          hooksCard.append(hooksList);
         }
-        body.append(encounterNpcsSection);
-        }
+
+        const unusedMeta = this.#documentRef.createElement('div');
+        unusedMeta.className = 'item-meta';
+        unusedMeta.textContent = `${InspectorDrawer.#NowHud.UnusedPrefix}${unusedHooksCount}`;
+        hooksCard.append(unusedMeta);
+        body.append(hooksCard);
         break;
       }
 
@@ -2365,10 +2890,11 @@ export class InspectorDrawer {
 
             const identity = this.#documentRef.createElement('div');
             identity.className = 'turn-meta';
-            const avatar = this.#documentRef.createElement('span');
-            avatar.className = `avatar-badge avatar-${character.avatarToken || 'slate'}`;
-            avatar.setAttribute('aria-hidden', 'true');
-            avatar.textContent = character.avatarInitials || character.name.slice(0, 2).toUpperCase();
+            const avatar = this.#buildCharacterAvatar(character, {
+              containerClass: InspectorDrawer.#NowHud.CastAvatarContainerClass,
+              imgClass: InspectorDrawer.#NowHud.CastAvatarImgClass,
+              badgeClass: InspectorDrawer.#NowHud.CastAvatarBadgeClass,
+            });
 
             const nameEl = this.#documentRef.createElement('span');
             nameEl.className = 'item-title';
@@ -2404,6 +2930,18 @@ export class InspectorDrawer {
             const isCharBusy = this.#castData.busyCharId === character.id;
             const actions = this.#documentRef.createElement('div');
             actions.className = 'action-row-end';
+
+            const viewBtn = this.#buildButton(InspectorDrawer.#NowHud.ViewLabel, {
+              id: `${InspectorDrawer.#NowHud.ViewButtonIdPrefix}${character.id}`,
+              variant: 'secondary',
+              compact: true,
+              disabled: isCharBusy || this.#castData.openingCharId !== null,
+              onClick: () => {
+                if (typeof this.#callbacks.onOpenCharacterSheet === 'function') {
+                  this.#callbacks.onOpenCharacterSheet(character.id, viewBtn);
+                }
+              },
+            });
 
             const editBtn = this.#buildButton('Edit', {
               id: `${InspectorDrawer.#EditButtonIdPrefix}${character.id}`,
@@ -2471,7 +3009,7 @@ export class InspectorDrawer {
               },
             });
 
-            actions.append(editBtn, archiveBtn, deleteBtn);
+            actions.append(viewBtn, editBtn, archiveBtn, deleteBtn);
             card.append(actions);
             if (this.#castData.editFailure !== null && this.#castData.editFailure.characterId === character.id) {
               card.append(this.#buildAlert(this.#castData.editFailure.message, 'danger'));
@@ -3175,13 +3713,18 @@ export class InspectorDrawer {
             const replacementInput = this.#documentRef.createElement('input');
             replacementInput.type = 'text';
             replacementInput.className = 'field-control';
-            replacementInput.placeholder = 'Optional replacement text for Rule it';
+            replacementInput.placeholder = InspectorDrawer.#Findings.OverridePlaceholder;
             replacementInput.value = this.#findingsData.replacements.get(finding.id) ?? '';
             replacementInput.disabled = isResolving;
             replacementInput.addEventListener('input', () => {
               this.#findingsData.replacements.set(finding.id, replacementInput.value);
             });
             card.append(replacementInput);
+
+            const overrideHelp = this.#documentRef.createElement(InspectorDrawer.#Findings.DivTag);
+            overrideHelp.className = 'item-meta';
+            overrideHelp.textContent = InspectorDrawer.#Findings.OverrideHelperNote;
+            card.append(overrideHelp);
 
             const actionRow = this.#documentRef.createElement('div');
             actionRow.className = 'action-row-end';
@@ -3233,7 +3776,7 @@ export class InspectorDrawer {
                   }
                 },
               }),
-              this.#buildButton('Rule it', {
+              this.#buildButton(InspectorDrawer.#Findings.OverrideButtonLabel, {
                 variant: 'primary',
                 compact: true,
                 busy: isResolving,
@@ -3747,6 +4290,56 @@ export class InspectorDrawer {
         }
         settingsForm.append(stylesSection);
 
+        const avatarSection = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+        avatarSection.className = InspectorDrawer.#SettingsStylesSectionClass;
+        const avatarTitle = this.#documentRef.createElement('h4');
+        avatarTitle.className = InspectorDrawer.#SettingsText.TitleClass;
+        avatarTitle.textContent = InspectorDrawer.#AvatarSettings.SectionHeading;
+        avatarSection.append(avatarTitle);
+
+        const avatarModelGroup = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+        avatarModelGroup.className = InspectorDrawer.#SettingsText.SlotGroupClass;
+        const avatarModelInput = this.#documentRef.createElement(InspectorDrawer.#SettingsText.InputTag);
+        avatarModelInput.id = InspectorDrawer.#AvatarSettings.InputId;
+        avatarModelInput.type = InspectorDrawer.#SettingsText.TextType;
+        avatarModelInput.className = InspectorDrawer.#SettingsText.ControlClass;
+        avatarModelInput.placeholder = InspectorDrawer.#AvatarSettings.Placeholder;
+        avatarModelInput.value = draft.avatarImageModel;
+        avatarModelInput.disabled = busy;
+
+        const avatarModelSelect = this.#documentRef.createElement(InspectorDrawer.#SettingsText.SelectTag);
+        avatarModelSelect.id = InspectorDrawer.#AvatarSettings.SelectId;
+        avatarModelSelect.className = InspectorDrawer.#SettingsText.PickerClass;
+        avatarModelSelect.setAttribute(
+          InspectorDrawer.#SettingsText.AriaLabelAttr,
+          InspectorDrawer.#AvatarSettings.QuickPickAriaLabel,
+        );
+        avatarModelSelect.disabled = busy;
+        this.#populateModelSelect(avatarModelSelect, draft.avatarImageModel, this.#settingsData.modelFilter, {
+          emptyOptionText: InspectorDrawer.#AvatarSettings.EmptyOption,
+          imageCapableOnly: true,
+        });
+
+        avatarModelInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
+          draft.avatarImageModel = avatarModelInput.value;
+          this.#populateModelSelect(avatarModelSelect, draft.avatarImageModel, this.#settingsData.modelFilter, {
+            emptyOptionText: InspectorDrawer.#AvatarSettings.EmptyOption,
+            imageCapableOnly: true,
+          });
+        });
+
+        avatarModelSelect.addEventListener(InspectorDrawer.#SettingsText.ChangeEvent, () => {
+          draft.avatarImageModel = avatarModelSelect.value;
+          avatarModelInput.value = avatarModelSelect.value;
+        });
+
+        avatarModelGroup.append(
+          this.#buildField(InspectorDrawer.#AvatarSettings.FieldLabel, avatarModelInput),
+          avatarModelSelect,
+        );
+        avatarSection.append(avatarModelGroup);
+        settingsForm.append(avatarSection);
+
         const keyCard = this.#documentRef.createElement('div');
         keyCard.className = 'item-card';
         const apiKeyInfo = this.#settingsData.serverSettings?.apiKey ?? { configured: false, source: 'none' };
@@ -3969,6 +4562,7 @@ export class InspectorDrawer {
             soloDirectorHistoryTurns,
             pedantEnabled: draft.pedantEnabled,
             dailyWarnUsd,
+            avatarImageModel: draft.avatarImageModel.trim(),
           };
           const trimmedKey = draft.openRouterApiKey.trim();
           if (trimmedKey.length > InspectorDrawer.#SettingsNumbers.Zero) {
@@ -4031,6 +4625,22 @@ export class InspectorDrawer {
     return campaign !== null && campaign.campaignType === InspectorDrawer.#SoloCampaignType
       ? InspectorDrawer.#SoloTabs
       : InspectorDrawer.#EnsembleTabs;
+  }
+
+  /**
+   * @param {string} targetId
+   * @returns {void}
+   */
+  #renderMovingFocus(targetId) {
+    const scrollElementBefore = this.#drawerElement.querySelector(InspectorDrawer.#ScrollSelector);
+    const scrollTop = scrollElementBefore === null ? InspectorDrawer.#SettingsNumbers.Zero : scrollElementBefore.scrollTop;
+    this.render();
+    const scrollElementAfter = this.#drawerElement.querySelector(InspectorDrawer.#ScrollSelector);
+    if (scrollElementAfter !== null) {
+      scrollElementAfter.scrollTop = scrollTop;
+    }
+    const target = this.#drawerElement.querySelector(`#${targetId}`);
+    target?.focus({ preventScroll: true });
   }
 
   /**
@@ -4327,6 +4937,9 @@ export class InspectorDrawer {
     this.#settingsData.draft.dailyWarnUsd = settings.dailyWarnUsd === null
       ? InspectorDrawer.#EmptyText
       : String(settings.dailyWarnUsd);
+    this.#settingsData.draft.avatarImageModel = typeof settings.avatarImageModel === 'string'
+      ? settings.avatarImageModel
+      : InspectorDrawer.#EmptyText;
     this.#settingsData.draft.openRouterApiKey = InspectorDrawer.#EmptyText;
   }
 
@@ -4525,6 +5138,18 @@ export class InspectorDrawer {
           { emptyOptionText: picker.emptyOptionText },
         );
       }
+      const avatarSelect = targetForm.querySelector(`#${InspectorDrawer.#AvatarSettings.SelectId}`);
+      if (avatarSelect !== null) {
+        this.#populateModelSelect(
+          avatarSelect,
+          this.#settingsData.draft.avatarImageModel,
+          this.#settingsData.modelFilter,
+          {
+            emptyOptionText: InspectorDrawer.#AvatarSettings.EmptyOption,
+            imageCapableOnly: true,
+          },
+        );
+      }
     });
   }
 
@@ -4631,10 +5256,15 @@ export class InspectorDrawer {
    * @param {HTMLSelectElement} selectElement
    * @param {string} currentValue
    * @param {string} filterQuery
-   * @param {{emptyOptionText?: string}} [options]
+   * @param {{emptyOptionText?: string, imageCapableOnly?: boolean}} [options]
    * @returns {void}
    */
-  #populateModelSelect(selectElement, currentValue, filterQuery, { emptyOptionText = ModelCatalogView.SelectPlaceholder } = {}) {
+  #populateModelSelect(
+    selectElement,
+    currentValue,
+    filterQuery,
+    { emptyOptionText = ModelCatalogView.SelectPlaceholder, imageCapableOnly = false } = {},
+  ) {
     ModelCatalogView.populateSelect({
       documentRef: this.#documentRef,
       selectElement,
@@ -4643,6 +5273,8 @@ export class InspectorDrawer {
       filterQuery,
       emptyOptionText,
       hiddenOptionText: ModelCatalogView.SelectPlaceholder,
+      excludeImageOnly: !imageCapableOnly,
+      imageCapableOnly,
     });
   }
 
@@ -4656,7 +5288,7 @@ export class InspectorDrawer {
       refreshButtonId: InspectorDrawer.#RefreshButtonId,
     });
     this.#settingsData.refreshFocusPending = refreshReturn.isPending;
-    if (this.#activeTab !== InspectorDrawer.#SettingsTabId) {
+    if (this.getActiveTab() !== InspectorDrawer.#SettingsTabId) {
       return;
     }
     FocusKeeper.keep({
@@ -4668,6 +5300,246 @@ export class InspectorDrawer {
       },
       returnFocusId: refreshReturn.returnFocusId,
     });
+  }
+
+  /**
+   * @param {object | null} campaign
+   * @returns {void}
+   */
+  #hydrateSceneDraftFromCampaign(campaign) {
+    const scene = campaign?.sceneState ?? null;
+    const validBusy = InspectorDrawer.#SceneBusyValueSet.has(scene?.busyLevel)
+      ? scene.busyLevel
+      : InspectorDrawer.#EmptyText;
+    const validSetting = InspectorDrawer.#SceneSettingValueSet.has(scene?.setting)
+      ? scene.setting
+      : InspectorDrawer.#EmptyText;
+    const rawFacts = Array.isArray(scene?.facts) ? scene.facts : [];
+    this.#sceneDraft = {
+      location: typeof scene?.location === 'string' ? scene.location : InspectorDrawer.#EmptyText,
+      day: Number.isInteger(scene?.day) ? String(scene.day) : InspectorDrawer.#SceneFields.DefaultDay,
+      timeLabel: TimeOfDayOptions.labelOrDefault(scene?.timeLabel),
+      sceneType: scene?.sceneType === InspectorDrawer.#SceneFields.PrivateType
+        ? InspectorDrawer.#SceneFields.PrivateType
+        : InspectorDrawer.#SceneFields.PublicType,
+      busyLevel: validBusy,
+      setting: validSetting,
+      dayOfWeek: typeof scene?.dayOfWeek === 'string' ? scene.dayOfWeek : InspectorDrawer.#EmptyText,
+      facts: rawFacts.map((factEntry) => ({
+        key: typeof factEntry?.key === 'string' ? factEntry.key : InspectorDrawer.#EmptyText,
+        text: typeof factEntry?.text === 'string' ? factEntry.text : InspectorDrawer.#EmptyText,
+      })),
+    };
+  }
+
+  /**
+   * @param {object} character
+   * @param {{containerClass: string, imgClass: string, badgeClass: string}} classes
+   * @returns {HTMLElement}
+   */
+  #buildCharacterAvatar(character, { containerClass, imgClass, badgeClass }) {
+    const displayName = typeof character.name === 'string' && character.name.trim().length > 0
+      ? character.name.trim()
+      : InspectorDrawer.#EmptyText;
+    const token = InspectorDrawer.#NowHud.AvatarValidTokens.has(character.avatarToken)
+      ? character.avatarToken
+      : character.isPlayer === true
+        ? InspectorDrawer.#NowHud.AvatarPlayerToken
+        : InspectorDrawer.#NowHud.AvatarSlateToken;
+    let initials = typeof character.avatarInitials === 'string' && character.avatarInitials.trim().length > 0
+      ? character.avatarInitials.trim()
+      : InspectorDrawer.#EmptyText;
+    if (initials.length === 0) {
+      const words = displayName.split(InspectorDrawer.#NowHud.WhitespacePattern);
+      initials = words.length >= 2
+        ? `${words[0][0]}${words[1][0]}`.toUpperCase()
+        : (words[0].slice(0, 2).toUpperCase() || InspectorDrawer.#NowHud.DefaultInitials);
+    }
+
+    const slot = this.#documentRef.createElement('span');
+    slot.className = containerClass;
+    slot.setAttribute('aria-hidden', InspectorDrawer.#SubTabCopy.TrueValue);
+
+    const badge = this.#documentRef.createElement('span');
+    badge.className = `${badgeClass} avatar-${token}`;
+    badge.setAttribute('aria-hidden', InspectorDrawer.#SubTabCopy.TrueValue);
+    badge.textContent = initials;
+
+    const avatarUrl = character.hasAvatar === true && typeof this.#callbacks.avatarUrlBuilder === 'function'
+      ? this.#callbacks.avatarUrlBuilder(character.id, character.avatarUpdatedAt ?? null)
+      : InspectorDrawer.#EmptyText;
+    if (typeof avatarUrl === 'string' && avatarUrl.length > 0) {
+      const img = this.#documentRef.createElement('img');
+      img.className = imgClass;
+      img.src = avatarUrl;
+      img.alt = InspectorDrawer.#EmptyText;
+      img.setAttribute('aria-hidden', InspectorDrawer.#SubTabCopy.TrueValue);
+      img.addEventListener('error', () => {
+        slot.replaceChildren(badge);
+      });
+      slot.append(img);
+    } else {
+      slot.append(badge);
+    }
+    return slot;
+  }
+
+  /**
+   * @param {object} character
+   * @param {{currentMode: string, isEnsemble: boolean, presenceModes: ReadonlyArray<{value: string, label: string}>, noteText: string}} options
+   * @returns {HTMLElement}
+   */
+  #buildHereCastRow(character, { currentMode, isEnsemble, presenceModes, noteText }) {
+    const row = this.#documentRef.createElement('div');
+    row.className = InspectorDrawer.#NowHud.CastRowClass;
+
+    const mainRow = this.#documentRef.createElement('div');
+    mainRow.className = 'item-card-row';
+
+    const identity = this.#documentRef.createElement('div');
+    identity.className = InspectorDrawer.#NowHud.CastMainClass;
+    identity.append(
+      this.#buildCharacterAvatar(character, {
+        containerClass: InspectorDrawer.#NowHud.AvatarContainerClass,
+        imgClass: InspectorDrawer.#NowHud.AvatarImgClass,
+        badgeClass: InspectorDrawer.#NowHud.AvatarBadgeClass,
+      }),
+    );
+
+    const nameBtn = this.#documentRef.createElement('button');
+    nameBtn.type = 'button';
+    nameBtn.className = InspectorDrawer.#NowHud.CastLinkClass;
+    nameBtn.textContent = character.name;
+    nameBtn.addEventListener('click', () => {
+      if (typeof this.#callbacks.onOpenCharacterSheet === 'function') {
+        this.#callbacks.onOpenCharacterSheet(character.id, nameBtn);
+      }
+    });
+    identity.append(nameBtn);
+    if (character.isPlayer) {
+      identity.append(this.#buildBadge('Player', 'is-warning'));
+    } else {
+      identity.append(this.#buildBadge(character.tier === 'recurring' ? 'Recurring' : 'Main'));
+    }
+    mainRow.append(identity);
+
+    if (isEnsemble && character.archived !== true && typeof this.#callbacks.onSetPresence === 'function') {
+      const isCharBusy = this.#presenceBusyId === character.id;
+      const pills = this.#documentRef.createElement('div');
+      pills.className = 'pill-group';
+      for (const modeOpt of presenceModes) {
+        const pill = this.#documentRef.createElement('button');
+        pill.id = `${InspectorDrawer.#ScenePresenceIdPrefix}${character.id}-${modeOpt.value}`;
+        pill.type = 'button';
+        const activeClass = currentMode === modeOpt.value ? ' is-active' : '';
+        const loadingClass = isCharBusy ? ' is-loading' : '';
+        pill.className = `pill-btn${activeClass}${loadingClass}`;
+        pill.disabled = isCharBusy;
+        pill.textContent = modeOpt.label;
+        pill.addEventListener('click', async () => {
+          if (this.#presenceBusyId !== null || currentMode === modeOpt.value) {
+            return;
+          }
+          const requestSeq = this.#presenceRequestSeq;
+          this.#presenceBusyId = character.id;
+          this.#sceneError = InspectorDrawer.#EmptyText;
+          this.#renderKeepingFocus(pill.id);
+          try {
+            await this.#callbacks.onSetPresence(character.id, modeOpt.value);
+          } catch (presenceError) {
+            if (requestSeq === this.#presenceRequestSeq) {
+              this.#sceneError = ErrorText.of(presenceError);
+            }
+          } finally {
+            if (requestSeq === this.#presenceRequestSeq) {
+              this.#presenceBusyId = null;
+              if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
+                this.#renderKeepingFocus(pill.id);
+              }
+            }
+          }
+        });
+        pills.append(pill);
+      }
+      mainRow.append(pills);
+    }
+
+    row.append(mainRow);
+    if (noteText.length > 0) {
+      const noteEl = this.#documentRef.createElement('div');
+      noteEl.className = 'item-meta';
+      noteEl.textContent = `Off-screen: ${noteText}`;
+      row.append(noteEl);
+    }
+    return row;
+  }
+
+  /**
+   * @param {{name?: unknown, handle?: unknown} | null | undefined} npc
+   * @param {string} suffix
+   * @returns {HTMLElement | null}
+   */
+  #buildHereWalkOnRow(npc, suffix) {
+    if (npc === null || typeof npc !== 'object') {
+      return null;
+    }
+    const npcName = typeof npc.name === 'string' ? npc.name.trim() : InspectorDrawer.#EmptyText;
+    const npcHandle = typeof npc.handle === 'string' ? npc.handle.trim() : InspectorDrawer.#EmptyText;
+    const chipLabel = npcName.length > 0 ? npcName : npcHandle;
+    if (chipLabel.length === 0) {
+      return null;
+    }
+    const walkOnRow = this.#documentRef.createElement('div');
+    walkOnRow.className = InspectorDrawer.#NowHud.CastRowClass;
+    const walkOnMain = this.#documentRef.createElement('div');
+    walkOnMain.className = InspectorDrawer.#NowHud.CastMainClass;
+    walkOnMain.append(this.#buildBadge(`${chipLabel}${suffix}`));
+    const walkOnPill = this.#documentRef.createElement('span');
+    walkOnPill.className = InspectorDrawer.#NowHud.WalkOnPillClass;
+    walkOnPill.textContent = InspectorDrawer.#NowHud.WalkOnLabel;
+    walkOnMain.append(walkOnPill);
+    walkOnRow.append(walkOnMain);
+    return walkOnRow;
+  }
+
+  /**
+   * @param {HTMLButtonElement | null} bookButton
+   * @returns {void}
+   */
+  #applyBookBadgeContent(bookButton) {
+    if (bookButton === null) {
+      return;
+    }
+    const labelSpan = this.#documentRef.createElement('span');
+    labelSpan.textContent = InspectorDrawer.#SubTabCopy.Book;
+    const children = [labelSpan];
+    const bookAlertCount = this.#findingsData.total + this.#brainWaiting;
+    if (bookAlertCount > InspectorDrawer.#SettingsNumbers.Zero) {
+      children.push(this.#buildBadge(String(bookAlertCount), 'is-warning'));
+    } else if (this.#memoryData.dirty) {
+      children.push(this.#buildBadge(InspectorDrawer.#SubTabCopy.OutOfDate, 'is-dirty'));
+    }
+    bookButton.replaceChildren(...children);
+  }
+
+  /**
+   * @param {HTMLButtonElement | null} brainButton
+   * @returns {void}
+   */
+  #applyBrainSubBadgeContent(brainButton) {
+    if (brainButton === null) {
+      return;
+    }
+    const labelSpan = this.#documentRef.createElement('span');
+    labelSpan.textContent = InspectorDrawer.#SubTabCopy.Brain;
+    const children = [labelSpan];
+    if (this.#brainWaiting > InspectorDrawer.#SettingsNumbers.Zero) {
+      const dot = this.#documentRef.createElement('span');
+      dot.className = InspectorDrawer.#SubTabCopy.PendingDotClass;
+      dot.setAttribute('aria-hidden', InspectorDrawer.#SubTabCopy.TrueValue);
+      children.push(dot, this.#buildBadge(String(this.#brainWaiting), 'is-warning'));
+    }
+    brainButton.replaceChildren(...children);
   }
 
   /**

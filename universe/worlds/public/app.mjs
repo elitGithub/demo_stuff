@@ -2,11 +2,13 @@ import { WorldsApi } from './api.mjs';
 import { CampaignBuilderModal } from './components/CampaignBuilderModal.mjs';
 import { CampaignModal } from './components/CampaignModal.mjs';
 import { CharacterModal } from './components/CharacterModal.mjs';
+import { CharacterSheetModal } from './components/CharacterSheetModal.mjs';
 import { ChatView } from './components/ChatView.mjs';
 import { ComposerBar } from './components/ComposerBar.mjs';
 import { ConfirmModal } from './components/ConfirmModal.mjs';
 import { ErrorText } from './components/ErrorText.mjs';
 import { InspectorDrawer } from './components/InspectorDrawer.mjs';
+import { ModelCatalogView } from './components/ModelCatalogView.mjs';
 import { SceneRibbon } from './components/SceneRibbon.mjs';
 
 export class WorldsApp {
@@ -167,7 +169,7 @@ export class WorldsApp {
     BannerSelector: '#approval-banner',
     TextSelector: '#approval-banner-text',
     ReviewSelector: '#approval-banner-review',
-    BrainTabSelector: '#drawer-tab-brain',
+    BrainTabSelector: '#drawer-subtab-brain',
     SingularText: 'Brain: 1 entry waits for your approval',
     SingularCount: 1,
     PluralPrefix: 'Brain: ',
@@ -210,7 +212,26 @@ export class WorldsApp {
   static #ValueType = Object.freeze({
     String: 'string',
     Function: 'function',
+    Number: 'number',
   });
+  static #Sidebar = Object.freeze({
+    DesktopMinWidth: 960,
+    StorageKey: 'worlds.sidebarCollapsed',
+    CollapsedClass: 'is-sidebar-collapsed',
+    GridSelector: '.workspace-grid',
+    DrawerSelector: '#inspector-drawer',
+    ResizeEvent: 'resize',
+    TrueValue: 'true',
+    FalseValue: 'false',
+    AriaExpanded: 'aria-expanded',
+  });
+  static #Presence = Object.freeze({
+    Present: 'present',
+    Remote: 'remote',
+    Absent: 'absent',
+  });
+  static #CardEntriesLimit = 50;
+  static #CurrentEntryState = 'current';
 
   #api;
   #rootElement;
@@ -226,6 +247,8 @@ export class WorldsApp {
   #syncBadge;
   #syncSaveBtn;
   #inspectorToggleBtn;
+  #workspaceGrid;
+  #drawerElement;
   #findingsBadge;
   #spendWarningBanner;
   #globalStatusBanner;
@@ -240,6 +263,7 @@ export class WorldsApp {
   #campaignModal;
   #campaignBuilderModal;
   #characterModal;
+  #characterSheetModal;
   #confirmModal;
 
   #health = null;
@@ -286,6 +310,9 @@ export class WorldsApp {
   #glossaryLoadSeq = 0;
   #hooksLoadSeq = 0;
   #encountersLoadSeq = 0;
+  #characterSheetRequestSeq = 0;
+  #sidebarCollapsed = false;
+  #resizeListener = null;
 
   /**
    * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number, healthPollIntervalMs?: number}} [options]
@@ -331,6 +358,8 @@ export class WorldsApp {
     this.#syncBadge = this.#rootElement.querySelector('#sync-badge');
     this.#syncSaveBtn = this.#rootElement.querySelector('#sync-save-btn');
     this.#inspectorToggleBtn = this.#rootElement.querySelector('#inspector-toggle-btn');
+    this.#workspaceGrid = this.#rootElement.querySelector(WorldsApp.#Sidebar.GridSelector);
+    this.#drawerElement = this.#rootElement.querySelector(WorldsApp.#Sidebar.DrawerSelector);
     this.#findingsBadge = this.#rootElement.querySelector('#findings-badge');
     this.#spendWarningBanner = this.#rootElement.querySelector('#spend-warning-banner');
     this.#globalStatusBanner = this.#rootElement.querySelector('#global-status-banner');
@@ -357,21 +386,25 @@ export class WorldsApp {
       return this.#api.characterAvatarUrl(this.#activeCampaignId, characterId, updatedAt);
     };
 
+    try {
+      this.#sidebarCollapsed = this.#windowRef?.localStorage?.getItem(WorldsApp.#Sidebar.StorageKey) === WorldsApp.#Sidebar.TrueValue;
+    } catch {}
+
     this.#sceneRibbon = sceneRibbonContainer !== null
       ? new SceneRibbon({
           container: sceneRibbonContainer,
           documentRef: this.#documentRef,
           avatarUrlBuilder,
           onEditScene: () => {
-            this.#inspectorDrawer.setTab(WorldsApp.#SceneTabId);
-            this.#inspectorDrawer.setOpen(true);
+            this.#ensureInspectorVisible();
+            this.#inspectorDrawer.openSceneEditor();
           },
-          onOpenCharacterSheet: (characterId) => {
-            void this.#openCharacterProfile(characterId);
+          onOpenCharacterSheet: (characterId, triggerElement = null) => {
+            void this.#openCharacterSheet(characterId, triggerElement);
           },
           onOpenWalkOns: () => {
+            this.#ensureInspectorVisible();
             this.#inspectorDrawer.setTab(WorldsApp.#EncountersTabId);
-            this.#inspectorDrawer.setOpen(true);
           },
         })
       : null;
@@ -491,6 +524,7 @@ export class WorldsApp {
       modalRoot,
       documentRef: this.#documentRef,
       api: this.#api,
+      avatarUrlBuilder,
       /**
        * @returns {void}
        */
@@ -528,12 +562,39 @@ export class WorldsApp {
       },
     });
 
+    this.#characterSheetModal = new CharacterSheetModal({
+      modalRoot,
+      documentRef: this.#documentRef,
+      avatarUrlBuilder,
+      onEditCharacter: async (character) => {
+        const campaignId = this.#activeCampaignId;
+        if (campaignId === null) {
+          return;
+        }
+        const fullCharacter = await this.#api.getCharacter(campaignId, character.id);
+        if (this.#activeCampaignId !== campaignId) {
+          return;
+        }
+        this.#characterSheetModal.close({ restoreFocus: false });
+        this.#openCharacterModal(fullCharacter, campaignId);
+      },
+      onSetPresence: async (characterId, mode) => {
+        await this.#setCharacterPresence(characterId, mode);
+      },
+      onLoadLorebook: (campaignId, characterId) => {
+        return this.#api.listCardEntries(campaignId, characterId, {
+          state: WorldsApp.#CurrentEntryState,
+          limit: WorldsApp.#CardEntriesLimit,
+        });
+      },
+    });
+
     this.#chatView = new ChatView({
       container: chatContainer,
       documentRef: this.#documentRef,
       avatarUrlBuilder,
-      onOpenCharacterSheet: (characterId) => {
-        void this.#openCharacterProfile(characterId);
+      onOpenCharacterSheet: (characterId, triggerElement = null) => {
+        void this.#openCharacterSheet(characterId, triggerElement);
       },
       onLoadEarlier: async () => {
         const campaignId = this.#activeCampaignId;
@@ -689,8 +750,12 @@ export class WorldsApp {
       backdropElement,
       documentRef: this.#documentRef,
       callbacks: {
-        onOpenChange: (isOpen) => {
-          this.#inspectorToggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        avatarUrlBuilder,
+        onOpenCharacterSheet: (characterId, triggerElement = null) => {
+          void this.#openCharacterSheet(characterId, triggerElement);
+        },
+        onOpenChange: () => {
+          this.#syncInspectorLayout();
         },
         onTabChange: async (tabId) => {
           const campaignId = this.#activeCampaignId;
@@ -756,26 +821,7 @@ export class WorldsApp {
           this.#applyUpdatedCampaign(updated, { resetDraft: false });
         },
         onSetPresence: async (characterId, mode) => {
-          const campaign = this.#getActiveCampaign();
-          if (campaign === null) {
-            return;
-          }
-          const currentState = campaign.sceneState;
-          const presentIds = (currentState.presentIds ?? []).filter((entryId) => entryId !== characterId);
-          const remoteIds = (currentState.remoteIds ?? []).filter((entryId) => entryId !== characterId);
-          if (mode === 'present') {
-            presentIds.push(characterId);
-          } else if (mode === 'remote') {
-            remoteIds.push(characterId);
-          }
-          const updated = await this.#api.updateCampaign(campaign.id, {
-            sceneState: {
-              ...currentState,
-              presentIds,
-              remoteIds,
-            },
-          });
-          this.#applyUpdatedCampaign(updated, { resetDraft: false });
+          await this.#setCharacterPresence(characterId, mode);
         },
         onAddCharacter: () => {
           this.#openCharacterModal(null, this.#activeCampaignId);
@@ -1554,6 +1600,13 @@ export class WorldsApp {
       );
       this.#visibilityListener = null;
     }
+    if (
+      this.#resizeListener !== null &&
+      typeof this.#windowRef?.removeEventListener === WorldsApp.#ValueType.Function
+    ) {
+      this.#windowRef.removeEventListener(WorldsApp.#Sidebar.ResizeEvent, this.#resizeListener);
+      this.#resizeListener = null;
+    }
   }
 
   /**
@@ -1609,14 +1662,36 @@ export class WorldsApp {
     });
 
     this.#approvalBannerReviewBtn.addEventListener('click', () => {
+      this.#ensureInspectorVisible();
       this.#inspectorDrawer.setTab(WorldsApp.#BrainTabId);
-      this.#inspectorDrawer.setOpen(true);
-      this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.BrainTabSelector).focus();
+      this.#rootElement.querySelector(WorldsApp.#ApprovalNotice.BrainTabSelector)?.focus();
     });
 
     this.#inspectorToggleBtn.addEventListener('click', () => {
-      this.#inspectorDrawer.setOpen(!this.#inspectorDrawer.isOpen());
+      if (this.#isDesktopViewport()) {
+        this.#sidebarCollapsed = !this.#sidebarCollapsed;
+        try {
+          this.#windowRef?.localStorage?.setItem(
+            WorldsApp.#Sidebar.StorageKey,
+            this.#sidebarCollapsed ? WorldsApp.#Sidebar.TrueValue : WorldsApp.#Sidebar.FalseValue,
+          );
+        } catch {}
+        this.#syncInspectorLayout();
+      } else {
+        this.#inspectorDrawer.setOpen(!this.#inspectorDrawer.isOpen());
+      }
     });
+
+    if (
+      this.#resizeListener === null &&
+      typeof this.#windowRef?.addEventListener === WorldsApp.#ValueType.Function
+    ) {
+      this.#resizeListener = () => {
+        this.#syncInspectorLayout();
+      };
+      this.#windowRef.addEventListener(WorldsApp.#Sidebar.ResizeEvent, this.#resizeListener);
+    }
+    this.#syncInspectorLayout();
 
     this.#syncSaveBtn.addEventListener('click', async () => {
       if (this.#syncSaving || Boolean(this.#health?.sync?.saving)) {
@@ -2039,6 +2114,8 @@ export class WorldsApp {
     this.#glossaryLoadSeq += 1;
     this.#hooksLoadSeq += 1;
     this.#encountersLoadSeq += 1;
+    this.#characterSheetRequestSeq += 1;
+    this.#characterSheetModal.close({ restoreFocus: false });
     if (this.#castAbortController !== null) {
       this.#castAbortController.abort();
       this.#castAbortController = null;
@@ -2393,6 +2470,11 @@ export class WorldsApp {
     this.#inspectorDrawer.setCastPage(page, { includeArchived, query });
     this.#renderSceneRibbon();
     this.#syncComposerSuggestions();
+    if (this.#characterSheetModal.isOpen()) {
+      for (const charEntry of allActiveCast) {
+        this.#characterSheetModal.updateCharacter(charEntry);
+      }
+    }
   }
 
   /**
@@ -2647,10 +2729,98 @@ export class WorldsApp {
   }
 
   /**
+   * @returns {boolean}
+   */
+  #isDesktopViewport() {
+    const width = this.#windowRef?.innerWidth;
+    return typeof width === WorldsApp.#ValueType.Number &&
+      Number.isFinite(width) &&
+      width >= WorldsApp.#Sidebar.DesktopMinWidth;
+  }
+
+  /**
+   * @returns {void}
+   */
+  #syncInspectorLayout() {
+    const isDesktop = this.#isDesktopViewport();
+    if (isDesktop) {
+      this.#workspaceGrid?.classList.toggle(WorldsApp.#Sidebar.CollapsedClass, this.#sidebarCollapsed);
+      if (this.#drawerElement !== null) {
+        this.#drawerElement.inert = this.#sidebarCollapsed;
+      }
+      this.#inspectorToggleBtn?.setAttribute(
+        WorldsApp.#Sidebar.AriaExpanded,
+        this.#sidebarCollapsed ? WorldsApp.#Sidebar.FalseValue : WorldsApp.#Sidebar.TrueValue,
+      );
+    } else {
+      this.#workspaceGrid?.classList.remove(WorldsApp.#Sidebar.CollapsedClass);
+      const isDrawerOpen = this.#inspectorDrawer.isOpen();
+      if (this.#drawerElement !== null) {
+        this.#drawerElement.inert = !isDrawerOpen;
+      }
+      this.#inspectorToggleBtn?.setAttribute(
+        WorldsApp.#Sidebar.AriaExpanded,
+        isDrawerOpen ? WorldsApp.#Sidebar.TrueValue : WorldsApp.#Sidebar.FalseValue,
+      );
+    }
+  }
+
+  /**
+   * @returns {void}
+   */
+  #ensureInspectorVisible() {
+    if (this.#isDesktopViewport()) {
+      if (this.#sidebarCollapsed) {
+        this.#sidebarCollapsed = false;
+        try {
+          this.#windowRef?.localStorage?.setItem(WorldsApp.#Sidebar.StorageKey, WorldsApp.#Sidebar.FalseValue);
+        } catch {}
+        this.#syncInspectorLayout();
+      }
+    } else {
+      this.#inspectorDrawer.setOpen(true);
+    }
+  }
+
+  /**
    * @param {string} characterId
+   * @param {string} mode
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #setCharacterPresence(characterId, mode) {
+    const campaign = this.#getActiveCampaign();
+    if (campaign === null) {
+      return;
+    }
+    const currentState = campaign.sceneState;
+    const presentIds = (currentState.presentIds ?? []).filter((entryId) => entryId !== characterId);
+    const remoteIds = (currentState.remoteIds ?? []).filter((entryId) => entryId !== characterId);
+    if (mode === WorldsApp.#Presence.Present) {
+      presentIds.push(characterId);
+    } else if (mode === WorldsApp.#Presence.Remote) {
+      remoteIds.push(characterId);
+    }
+    const updated = await this.#api.updateCampaign(campaign.id, {
+      sceneState: {
+        ...currentState,
+        presentIds,
+        remoteIds,
+      },
+    });
+    this.#applyUpdatedCampaign(updated, { resetDraft: false });
+    if (this.#characterSheetModal.isOpen()) {
+      const matched = this.#activeCharacters.find((entry) => entry.id === characterId) ?? { id: characterId };
+      this.#characterSheetModal.updateCharacter(matched, { presence: mode });
+    }
+  }
+
+  /**
+   * @param {string} characterId
+   * @param {HTMLElement | null} [triggerElement]
    * @returns {Promise<void>}
    */
-  async #openCharacterProfile(characterId) {
+  async #openCharacterSheet(characterId, triggerElement = null) {
     const campaignId = this.#activeCampaignId;
     if (
       campaignId === null ||
@@ -2659,14 +2829,32 @@ export class WorldsApp {
     ) {
       return;
     }
+    this.#characterSheetRequestSeq += WorldsApp.#One;
+    const requestSeq = this.#characterSheetRequestSeq;
     try {
       const fullCharacter = await this.#api.getCharacter(campaignId, characterId);
-      if (this.#activeCampaignId !== campaignId) {
+      if (this.#activeCampaignId !== campaignId || requestSeq !== this.#characterSheetRequestSeq) {
         return;
       }
-      this.#openCharacterModal(fullCharacter, campaignId);
+      const campaign = this.#getActiveCampaign();
+      if (campaign === null) {
+        return;
+      }
+      const presentIds = Array.isArray(campaign.sceneState?.presentIds) ? campaign.sceneState.presentIds : [];
+      const remoteIds = Array.isArray(campaign.sceneState?.remoteIds) ? campaign.sceneState.remoteIds : [];
+      const presence = presentIds.includes(characterId)
+        ? WorldsApp.#Presence.Present
+        : remoteIds.includes(characterId)
+          ? WorldsApp.#Presence.Remote
+          : WorldsApp.#Presence.Absent;
+      await this.#characterSheetModal.open({
+        campaign,
+        character: fullCharacter,
+        presence,
+        triggerElement,
+      });
     } catch (loadError) {
-      if (this.#activeCampaignId === campaignId) {
+      if (this.#activeCampaignId === campaignId && requestSeq === this.#characterSheetRequestSeq) {
         this.#setGlobalBanner(ErrorText.of(loadError), WorldsApp.#BannerLevel.Danger);
       }
     }
@@ -2969,9 +3157,9 @@ export class WorldsApp {
    * @returns {void}
    */
   #openCampaignBuilder() {
-    const modelOptions = Array.isArray(this.#modelCatalog?.openrouter)
-      ? this.#modelCatalog.openrouter.map((entry) => entry.id)
-      : [];
+    const modelOptions = ModelCatalogView.matchingModels(this.#modelCatalog, WorldsApp.#EmptyText).map(
+      (entry) => entry.id,
+    );
     this.#campaignBuilderModal.open({
       defaultCampaignType: WorldsApp.#CampaignType.Solo,
       settings: this.#settings,

@@ -3,7 +3,7 @@
 Date: 2026-12-13
 Spec: `docs/superpowers/specs/2026-12-13-playtest-reading-ui-avatars-hud-design.md`
 Scope: `universe/worlds` (Phase 1 of **UI & Workspace Overhaul**)
-Status: In progress (Tasks 1–2 complete; Tasks 3–4 pending)
+Status: In progress (Tasks 1–3 complete; Task 4 pending)
 
 ## Code-Law & Verification Checklist (Applies to Every Task)
 

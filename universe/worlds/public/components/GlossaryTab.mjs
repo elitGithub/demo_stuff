@@ -10,6 +10,14 @@ export class GlossaryTab {
     Object.freeze({ value: 'other', label: 'Other' }),
   ]);
 
+  static ViewMode = Object.freeze({
+    All: 'all',
+    Lore: 'lore',
+    Hooks: 'hooks',
+    Muse: 'muse',
+  });
+
+  static #ViewModeSet = new Set(Object.values(GlossaryTab.ViewMode));
   static DefaultLoreCategory = 'lore';
 
   static HookStatus = Object.freeze({
@@ -263,6 +271,7 @@ export class GlossaryTab {
     MuseSourcePrefix: 'Hook: ',
     MuseEmptyInitial: 'No open hooks or threads available for Muse.',
     MuseEmptyExhausted: 'No more open hooks or threads available.',
+    MuseUnavailable: 'Muse is available in Solo campaigns.',
     RequiredStar: '*',
   });
 
@@ -290,6 +299,7 @@ export class GlossaryTab {
     HookTextForbidden: 'Hook text must not contain <, >, or unsupported control characters.',
     HookConsequenceTooLong: `Consequence must be at most ${GlossaryTab.Limits.MaxHookConsequenceLength} characters.`,
     HookConsequenceForbidden: 'Consequence must not contain <, >, or unsupported control characters.',
+    InvalidViewMode: 'GlossaryTab viewMode must be all, lore, hooks, or muse.',
   });
 
   static #Attribute = Object.freeze({
@@ -382,6 +392,7 @@ export class GlossaryTab {
   #museExcludeIds = [];
   #museLoading = false;
   #museError = GlossaryTab.#Empty;
+  #viewMode = GlossaryTab.ViewMode.All;
 
   /**
    * @param {unknown} value
@@ -1303,9 +1314,49 @@ export class GlossaryTab {
   }
 
   /**
+   * @param {string} mode
+   * @param {{render?: boolean}} [options]
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  setViewMode(mode, { render = true } = {}) {
+    if (!GlossaryTab.#ViewModeSet.has(mode)) {
+      throw new TypeError(GlossaryTab.#Errors.InvalidViewMode);
+    }
+    if (this.#viewMode === mode) {
+      return;
+    }
+    this.#viewMode = mode;
+    if (render) {
+      this.#requestRender();
+    }
+  }
+
+  /**
    * @returns {HTMLElement}
    */
   build() {
+    if (this.#viewMode === GlossaryTab.ViewMode.Hooks) {
+      return this.#buildHooksSectionElement();
+    }
+    if (this.#viewMode === GlossaryTab.ViewMode.Muse) {
+      const museSection = this.#buildMuseSectionElement();
+      if (museSection !== null) {
+        return museSection;
+      }
+      const emptySection = this.#documentRef.createElement(GlossaryTab.#Tag.Section);
+      emptySection.id = GlossaryTab.#Ids.MuseSection;
+      emptySection.className = GlossaryTab.#Css.Section;
+      const museHeader = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+      museHeader.className = GlossaryTab.#Css.Header;
+      const museTitle = this.#documentRef.createElement(GlossaryTab.#Tag.HeadingThree);
+      museTitle.className = GlossaryTab.#Css.Title;
+      museTitle.textContent = GlossaryTab.#Text.MuseTitle;
+      museHeader.append(museTitle);
+      emptySection.append(museHeader, this.#buildAlert(GlossaryTab.#Text.MuseUnavailable, GlossaryTab.#Css.AlertInfo, false));
+      return emptySection;
+    }
+
     const section = this.#documentRef.createElement(GlossaryTab.#Tag.Section);
     section.className = GlossaryTab.#Css.Section;
 
@@ -1987,103 +2038,120 @@ export class GlossaryTab {
       }
     }
 
-    const buildVersion = this.#campaignVersion;
-    section.append(
-      GlossaryTab.buildStoryHooksSection({
-        documentRef: this.#documentRef,
-        idPrefix: GlossaryTab.#Ids.HookPrefix,
-        state: this.#hooksState,
-        isStale: () => buildVersion !== this.#campaignVersion,
-        requestRender: (focusId) => this.#requestRender(focusId),
-        onCreate: typeof this.#callbacks[GlossaryTab.#Callback.CreateHook] === 'function'
-          ? (payload) => this.#callbacks[GlossaryTab.#Callback.CreateHook](payload)
-          : null,
-        onUpdate: typeof this.#callbacks[GlossaryTab.#Callback.UpdateHook] === 'function'
-          ? (hookId, patch) => this.#callbacks[GlossaryTab.#Callback.UpdateHook](hookId, patch)
-          : null,
-        onRequestDelete: typeof this.#callbacks[GlossaryTab.#Callback.RequestDeleteHook] === 'function'
-          ? (hook) => this.#callbacks[GlossaryTab.#Callback.RequestDeleteHook](hook)
-          : null,
-      }),
-    );
-
-    if (
-      this.#campaignType === GlossaryTab.#CampaignTypeSolo &&
-      typeof this.#callbacks[GlossaryTab.#Callback.MuseSuggest] === 'function'
-    ) {
-      const museSection = this.#documentRef.createElement(GlossaryTab.#Tag.Section);
-      museSection.id = GlossaryTab.#Ids.MuseSection;
-      museSection.className = GlossaryTab.#Css.Section;
-
-      const museHeader = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
-      museHeader.className = GlossaryTab.#Css.Header;
-      const museTitle = this.#documentRef.createElement(GlossaryTab.#Tag.HeadingThree);
-      museTitle.className = GlossaryTab.#Css.Title;
-      museTitle.textContent = GlossaryTab.#Text.MuseTitle;
-      const suggestBtn = this.#buildButton(GlossaryTab.#Text.MuseSuggest, {
-        id: GlossaryTab.#Ids.MuseSuggestBtn,
-        variant: GlossaryTab.#Variant.Secondary,
-        compact: true,
-        busy: this.#museLoading,
-        busyLabel: GlossaryTab.#Text.MuseThinking,
-        onClick: async () => {
-          await this.#requestMuseSuggestion({
-            excludeId: null,
-            emptyMessage: GlossaryTab.#Text.MuseEmptyInitial,
-          });
-        },
-      });
-      museHeader.append(museTitle, suggestBtn);
-      museSection.append(museHeader);
-
-      if (this.#museError.length > 0) {
-        museSection.append(this.#buildAlert(this.#museError, GlossaryTab.#Css.AlertWarning, false));
+    if (this.#viewMode === GlossaryTab.ViewMode.All) {
+      section.append(this.#buildHooksSectionElement());
+      const museSection = this.#buildMuseSectionElement();
+      if (museSection !== null) {
+        section.append(museSection);
       }
-
-      if (this.#museSuggestion !== null) {
-        const suggestion = this.#museSuggestion;
-        const museCard = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
-        museCard.className = GlossaryTab.#Css.Card;
-
-        const sourceMeta = this.#buildMeta(`${GlossaryTab.#Text.MuseSourcePrefix}${suggestion.threadTitle}`);
-        const copyEl = this.#documentRef.createElement(GlossaryTab.#Tag.Paragraph);
-        copyEl.className = GlossaryTab.#Css.Copy;
-        copyEl.textContent = suggestion.text;
-
-        const museActions = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
-        museActions.className = GlossaryTab.#Css.Actions;
-        museActions.append(
-          this.#buildButton(GlossaryTab.#Text.MuseAnother, {
-            id: GlossaryTab.#Ids.MuseAnotherBtn,
-            variant: GlossaryTab.#Variant.Ghost,
-            compact: true,
-            disabled: this.#museLoading,
-            onClick: async () => {
-              await this.#requestMuseSuggestion({
-                excludeId: typeof suggestion.threadId === 'string' ? suggestion.threadId : null,
-                emptyMessage: GlossaryTab.#Text.MuseEmptyExhausted,
-              });
-            },
-          }),
-          this.#buildButton(GlossaryTab.#Text.MuseUse, {
-            id: GlossaryTab.#Ids.MuseUseBtn,
-            variant: GlossaryTab.#Variant.Primary,
-            compact: true,
-            disabled: typeof this.#callbacks[GlossaryTab.#Callback.UseMuse] !== 'function',
-            onClick: () => {
-              if (typeof this.#callbacks[GlossaryTab.#Callback.UseMuse] === 'function') {
-                this.#callbacks[GlossaryTab.#Callback.UseMuse](suggestion.text);
-              }
-            },
-          }),
-        );
-        museCard.append(sourceMeta, copyEl, museActions);
-        museSection.append(museCard);
-      }
-      section.append(museSection);
     }
 
     return section;
+  }
+
+  /**
+   * @returns {HTMLElement}
+   */
+  #buildHooksSectionElement() {
+    const buildVersion = this.#campaignVersion;
+    return GlossaryTab.buildStoryHooksSection({
+      documentRef: this.#documentRef,
+      idPrefix: GlossaryTab.#Ids.HookPrefix,
+      state: this.#hooksState,
+      isStale: () => buildVersion !== this.#campaignVersion,
+      requestRender: (focusId) => this.#requestRender(focusId),
+      onCreate: typeof this.#callbacks[GlossaryTab.#Callback.CreateHook] === 'function'
+        ? (payload) => this.#callbacks[GlossaryTab.#Callback.CreateHook](payload)
+        : null,
+      onUpdate: typeof this.#callbacks[GlossaryTab.#Callback.UpdateHook] === 'function'
+        ? (hookId, patch) => this.#callbacks[GlossaryTab.#Callback.UpdateHook](hookId, patch)
+        : null,
+      onRequestDelete: typeof this.#callbacks[GlossaryTab.#Callback.RequestDeleteHook] === 'function'
+        ? (hook) => this.#callbacks[GlossaryTab.#Callback.RequestDeleteHook](hook)
+        : null,
+    });
+  }
+
+  /**
+   * @returns {HTMLElement | null}
+   */
+  #buildMuseSectionElement() {
+    if (
+      this.#campaignType !== GlossaryTab.#CampaignTypeSolo ||
+      typeof this.#callbacks[GlossaryTab.#Callback.MuseSuggest] !== 'function'
+    ) {
+      return null;
+    }
+    const museSection = this.#documentRef.createElement(GlossaryTab.#Tag.Section);
+    museSection.id = GlossaryTab.#Ids.MuseSection;
+    museSection.className = GlossaryTab.#Css.Section;
+
+    const museHeader = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+    museHeader.className = GlossaryTab.#Css.Header;
+    const museTitle = this.#documentRef.createElement(GlossaryTab.#Tag.HeadingThree);
+    museTitle.className = GlossaryTab.#Css.Title;
+    museTitle.textContent = GlossaryTab.#Text.MuseTitle;
+    const suggestBtn = this.#buildButton(GlossaryTab.#Text.MuseSuggest, {
+      id: GlossaryTab.#Ids.MuseSuggestBtn,
+      variant: GlossaryTab.#Variant.Secondary,
+      compact: true,
+      busy: this.#museLoading,
+      busyLabel: GlossaryTab.#Text.MuseThinking,
+      onClick: async () => {
+        await this.#requestMuseSuggestion({
+          excludeId: null,
+          emptyMessage: GlossaryTab.#Text.MuseEmptyInitial,
+        });
+      },
+    });
+    museHeader.append(museTitle, suggestBtn);
+    museSection.append(museHeader);
+
+    if (this.#museError.length > 0) {
+      museSection.append(this.#buildAlert(this.#museError, GlossaryTab.#Css.AlertWarning, false));
+    }
+
+    if (this.#museSuggestion !== null) {
+      const suggestion = this.#museSuggestion;
+      const museCard = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+      museCard.className = GlossaryTab.#Css.Card;
+
+      const sourceMeta = this.#buildMeta(`${GlossaryTab.#Text.MuseSourcePrefix}${suggestion.threadTitle}`);
+      const copyEl = this.#documentRef.createElement(GlossaryTab.#Tag.Paragraph);
+      copyEl.className = GlossaryTab.#Css.Copy;
+      copyEl.textContent = suggestion.text;
+
+      const museActions = this.#documentRef.createElement(GlossaryTab.#Tag.Div);
+      museActions.className = GlossaryTab.#Css.Actions;
+      museActions.append(
+        this.#buildButton(GlossaryTab.#Text.MuseAnother, {
+          id: GlossaryTab.#Ids.MuseAnotherBtn,
+          variant: GlossaryTab.#Variant.Ghost,
+          compact: true,
+          disabled: this.#museLoading,
+          onClick: async () => {
+            await this.#requestMuseSuggestion({
+              excludeId: typeof suggestion.threadId === 'string' ? suggestion.threadId : null,
+              emptyMessage: GlossaryTab.#Text.MuseEmptyExhausted,
+            });
+          },
+        }),
+        this.#buildButton(GlossaryTab.#Text.MuseUse, {
+          id: GlossaryTab.#Ids.MuseUseBtn,
+          variant: GlossaryTab.#Variant.Primary,
+          compact: true,
+          disabled: typeof this.#callbacks[GlossaryTab.#Callback.UseMuse] !== 'function',
+          onClick: () => {
+            if (typeof this.#callbacks[GlossaryTab.#Callback.UseMuse] === 'function') {
+              this.#callbacks[GlossaryTab.#Callback.UseMuse](suggestion.text);
+            }
+          },
+        }),
+      );
+      museCard.append(sourceMeta, copyEl, museActions);
+      museSection.append(museCard);
+    }
+    return museSection;
   }
 
   /**

@@ -95,27 +95,69 @@ export class CharacterModal {
   static #CancelButtonId = 'char-modal-cancel';
   static #SaveButtonId = 'char-modal-save';
   static #AvatarButtonIdPrefix = 'char-avatar-';
+  static #ChangeAvatarButtonId = 'char-change-avatar-btn';
+  static #ChangeAvatarLabel = 'Change avatar';
+  static #UnsavedAvatarHint = 'Save character first to add or generate an avatar.';
+  static #ValidAvatarTokens = new Set(CharacterModal.#AvatarTokens.map((entry) => entry.value));
   static #ScrollSelector = '.modal-card';
+  static #AvatarUi = Object.freeze({
+    LabelText: 'Portrait avatar',
+    FieldGroupClass: 'field-group',
+    FieldLabelClass: 'field-label',
+    RowClass: 'char-avatar-row',
+    PreviewClass: 'char-avatar-preview',
+    BadgePrefix: 'char-avatar-preview-badge avatar-',
+    PreviewImgClass: 'char-avatar-preview-img',
+    HelperHintClass: 'item-meta',
+    ButtonClass: 'btn btn-secondary btn-compact',
+    ButtonType: 'button',
+    DivTag: 'div',
+    SpanTag: 'span',
+    ImgTag: 'img',
+    ButtonTag: 'button',
+    ParagraphTag: 'p',
+    AriaHiddenAttr: 'aria-hidden',
+    TrueText: 'true',
+    DefaultToken: 'slate',
+    DefaultInitials: 'CH',
+    DefaultName: 'Character',
+    PortraitAltSuffix: ' portrait',
+    EmptyText: '',
+    ErrorEvent: 'error',
+    ClickEvent: 'click',
+    Zero: 0,
+    InitialsLength: 2,
+  });
 
   #modalRoot;
   #documentRef;
   #onSave;
   #api;
   #onEntriesChanged;
+  #avatarUrlBuilder;
+  #onChangeAvatar;
   #lorebook = null;
   #state = null;
   #keyHandler = null;
   #firstWarningElement = null;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null}} options
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCharacter: object | null) => Promise<object | void>, api: object, onEntriesChanged?: (() => void) | null, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onChangeAvatar?: ((character: object, triggerElement: HTMLElement) => void) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new TypeError('CharacterModal options must be a plain object.');
     }
-    const { modalRoot, documentRef = null, onSave, api, onEntriesChanged = null } = options;
+    const {
+      modalRoot,
+      documentRef = null,
+      onSave,
+      api,
+      onEntriesChanged = null,
+      avatarUrlBuilder = null,
+      onChangeAvatar = null,
+    } = options;
     if (modalRoot === null || typeof modalRoot !== 'object') {
       throw new TypeError('modalRoot element is required.');
     }
@@ -125,11 +167,19 @@ export class CharacterModal {
     if (api === null || typeof api !== 'object') {
       throw new TypeError('api client is required.');
     }
+    if (avatarUrlBuilder !== null && typeof avatarUrlBuilder !== 'function') {
+      throw new TypeError('avatarUrlBuilder must be a function or null.');
+    }
+    if (onChangeAvatar !== null && typeof onChangeAvatar !== 'function') {
+      throw new TypeError('onChangeAvatar must be a function or null.');
+    }
     this.#modalRoot = modalRoot;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#onSave = onSave;
     this.#api = api;
     this.#onEntriesChanged = onEntriesChanged;
+    this.#avatarUrlBuilder = avatarUrlBuilder;
+    this.#onChangeAvatar = onChangeAvatar;
   }
 
   /**
@@ -598,6 +648,74 @@ export class CharacterModal {
     }
     tokenGroup.append(tokenLabel, tokenPicker);
     basics.content.append(tokenGroup);
+
+    const avatarRow = this.#documentRef.createElement(CharacterModal.#AvatarUi.DivTag);
+    avatarRow.className = CharacterModal.#AvatarUi.FieldGroupClass;
+    const avatarLabel = this.#documentRef.createElement(CharacterModal.#AvatarUi.SpanTag);
+    avatarLabel.className = CharacterModal.#AvatarUi.FieldLabelClass;
+    avatarLabel.textContent = CharacterModal.#AvatarUi.LabelText;
+    const avatarControls = this.#documentRef.createElement(CharacterModal.#AvatarUi.DivTag);
+    avatarControls.className = CharacterModal.#AvatarUi.RowClass;
+
+    if (isEdit) {
+      const previewFrame = this.#documentRef.createElement(CharacterModal.#AvatarUi.SpanTag);
+      previewFrame.className = CharacterModal.#AvatarUi.PreviewClass;
+      const tokenClass = CharacterModal.#ValidAvatarTokens.has(state.values.avatarToken)
+        ? state.values.avatarToken
+        : CharacterModal.#AvatarUi.DefaultToken;
+      const fallbackBadge = this.#documentRef.createElement(CharacterModal.#AvatarUi.SpanTag);
+      fallbackBadge.className = `${CharacterModal.#AvatarUi.BadgePrefix}${tokenClass}`;
+      fallbackBadge.setAttribute(CharacterModal.#AvatarUi.AriaHiddenAttr, CharacterModal.#AvatarUi.TrueText);
+      const trimmedName = state.values.name.trim();
+      const trimmedInitials = state.values.avatarInitials.trim();
+      fallbackBadge.textContent = trimmedInitials.length > CharacterModal.#AvatarUi.Zero
+        ? trimmedInitials
+        : (trimmedName.slice(CharacterModal.#AvatarUi.Zero, CharacterModal.#AvatarUi.InitialsLength).toUpperCase() ||
+          CharacterModal.#AvatarUi.DefaultInitials);
+
+      const avatarUrl = state.character.hasAvatar === true && this.#avatarUrlBuilder !== null
+        ? this.#avatarUrlBuilder(state.character.id, state.character.avatarUpdatedAt ?? null)
+        : CharacterModal.#AvatarUi.EmptyText;
+      if (typeof avatarUrl === typeof CharacterModal.#AvatarUi.EmptyText && avatarUrl.length > CharacterModal.#AvatarUi.Zero) {
+        const previewImg = this.#documentRef.createElement(CharacterModal.#AvatarUi.ImgTag);
+        previewImg.className = CharacterModal.#AvatarUi.PreviewImgClass;
+        previewImg.src = avatarUrl;
+        previewImg.alt = `${trimmedName || CharacterModal.#AvatarUi.DefaultName}${CharacterModal.#AvatarUi.PortraitAltSuffix}`;
+        previewImg.addEventListener(CharacterModal.#AvatarUi.ErrorEvent, () => {
+          previewFrame.replaceChildren(fallbackBadge);
+        });
+        previewFrame.append(previewImg);
+      } else {
+        previewFrame.append(fallbackBadge);
+      }
+
+      const changeAvatarBtn = this.#documentRef.createElement(CharacterModal.#AvatarUi.ButtonTag);
+      changeAvatarBtn.id = CharacterModal.#ChangeAvatarButtonId;
+      changeAvatarBtn.type = CharacterModal.#AvatarUi.ButtonType;
+      changeAvatarBtn.className = CharacterModal.#AvatarUi.ButtonClass;
+      changeAvatarBtn.textContent = CharacterModal.#ChangeAvatarLabel;
+      changeAvatarBtn.disabled = state.busy || this.#onChangeAvatar === null;
+      changeAvatarBtn.addEventListener(CharacterModal.#AvatarUi.ClickEvent, () => {
+        if (!state.busy && this.#onChangeAvatar !== null) {
+          this.#onChangeAvatar(state.character, changeAvatarBtn);
+        }
+      });
+      avatarControls.append(previewFrame, changeAvatarBtn);
+    } else {
+      const changeAvatarBtn = this.#documentRef.createElement(CharacterModal.#AvatarUi.ButtonTag);
+      changeAvatarBtn.id = CharacterModal.#ChangeAvatarButtonId;
+      changeAvatarBtn.type = CharacterModal.#AvatarUi.ButtonType;
+      changeAvatarBtn.className = CharacterModal.#AvatarUi.ButtonClass;
+      changeAvatarBtn.textContent = CharacterModal.#ChangeAvatarLabel;
+      changeAvatarBtn.disabled = true;
+
+      const helperHint = this.#documentRef.createElement(CharacterModal.#AvatarUi.ParagraphTag);
+      helperHint.className = CharacterModal.#AvatarUi.HelperHintClass;
+      helperHint.textContent = CharacterModal.#UnsavedAvatarHint;
+      avatarControls.append(changeAvatarBtn, helperHint);
+    }
+    avatarRow.append(avatarLabel, avatarControls);
+    basics.content.append(avatarRow);
 
     for (const section of CharacterModal.#CardSections) {
       const cardSection = CollapsibleSection.build({

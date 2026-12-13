@@ -9,6 +9,7 @@ import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
 import { CampaignBuilderModal } from '../public/components/CampaignBuilderModal.mjs';
 import { CampaignModal } from '../public/components/CampaignModal.mjs';
 import { CharacterModal } from '../public/components/CharacterModal.mjs';
+import { CharacterSheetModal } from '../public/components/CharacterSheetModal.mjs';
 import { ChatView } from '../public/components/ChatView.mjs';
 import { CollapsibleSection } from '../public/components/CollapsibleSection.mjs';
 import { ComposerBar } from '../public/components/ComposerBar.mjs';
@@ -17,12 +18,14 @@ import { EncountersTab } from '../public/components/EncountersTab.mjs';
 import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
 import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { LorebookSection } from '../public/components/LorebookSection.mjs';
+import { ModelCatalogView } from '../public/components/ModelCatalogView.mjs';
 import { SceneRibbon } from '../public/components/SceneRibbon.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { WorldsServer } from '../src/server.mjs';
+import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { RuleGroups } from '../src/store/RuleGroups.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
@@ -338,6 +341,23 @@ function createFakeDomEnvironment() {
      */
     contains(name) {
       return this.#readTokens().has(name);
+    }
+
+    /**
+     * @param {string} name
+     * @param {boolean} [force]
+     * @returns {boolean}
+     */
+    toggle(name, force = undefined) {
+      const tokens = this.#readTokens();
+      const shouldHave = force === undefined ? !tokens.has(name) : Boolean(force);
+      if (shouldHave) {
+        tokens.add(name);
+      } else {
+        tokens.delete(name);
+      }
+      this.#writeTokens(tokens);
+      return shouldHave;
     }
   }
 
@@ -849,6 +869,9 @@ function createFakeDomEnvironment() {
   function createRootShell() {
     const root = new FakeElement('div');
     root.id = 'app';
+    const workspaceGrid = new FakeElement('main');
+    workspaceGrid.className = 'workspace-grid';
+    root.append(workspaceGrid);
     const ids = [
       ['select', 'campaign-select'],
       ['button', 'load-more-campaigns-btn'],
@@ -1512,6 +1535,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/CampaignBuilderModal.mjs',
       'components/CampaignModal.mjs',
       'components/CharacterModal.mjs',
+      'components/CharacterSheetModal.mjs',
       'components/ChatView.mjs',
       'components/CollapsibleSection.mjs',
       'components/ComposerBar.mjs',
@@ -2323,9 +2347,6 @@ describe('DOM XSS escaping, Screen-Law button order, and interactive workflows',
     }
     drawer.setTab('scene');
     assert.ok(drawerElement.textContent.includes(`Other off-screen notes: ${xssScript}: ${xssImg}`));
-    const sceneFilterInput = drawerElement.querySelector('#scene-cast-search');
-    sceneFilterInput.value = xssScript;
-    await sceneFilterInput.dispatchEvent('input');
     assert.equal(drawerElement.querySelectorAll('script').length, 0);
     assert.ok(drawerElement.textContent.includes(xssImg));
 
@@ -4463,7 +4484,7 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
   it('does not re-render the Scene and Memory tabs on a catalog update, and shows the new catalog when the Settings tab opens', () => {
     const { drawer, drawerEl, documentRef } = createDrawerHarness();
     drawer.setCampaign(BrowserCampaign);
-    drawer.setTab('scene');
+    drawer.openSceneEditor();
     const sceneBody = drawerEl.querySelector('.drawer-body');
     const locationInput = drawerEl.querySelector('#scene-location-input');
     locationInput.focus();
@@ -4666,8 +4687,8 @@ describe('Browser model catalog: boot, races, dropdowns, status lines, alerts an
     assert.equal(documentRef.activeElement, drawerEl.querySelector('#settings-refresh-models'));
   });
 
-  it('keeps focus on every Settings drawer button, the header Close, the six tabs, Apply suggested defaults, Clear saved key, Cancel and Save, across each catalog update', () => {
-    const tabIds = ['scene', 'cast', 'memory', 'findings', 'brain', 'settings'];
+  it('keeps focus on every Settings drawer button, the header Close, the five tabs, Apply suggested defaults, Clear saved key, Cancel and Save, across each catalog update', () => {
+    const tabIds = ['now', 'cast', 'world', 'book', 'settings'];
     const buttonIds = [
       'drawer-close',
       ...tabIds.map((tabId) => `drawer-tab-${tabId}`),
@@ -5898,7 +5919,7 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
 
     const drawerEl = shell.querySelector('#inspector-drawer');
     await shell.querySelector('#inspector-toggle-btn').dispatchEvent('click');
-    await findButton(drawerEl, 'Scene').dispatchEvent('click');
+    await drawerEl.querySelector('#drawer-tab-now').dispatchEvent('click');
 
     assert.equal(drawerEl.querySelector('.scene-style-meta').textContent, UiConstants.SceneStyleLabel.ActiveNone);
     const initialSelect = drawerEl.querySelector('#scene-style-pin');
@@ -5911,6 +5932,7 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
       ],
     );
 
+    await drawerEl.querySelector('#now-edit-scene-btn').dispatchEvent('click');
     const locationInput = drawerEl.querySelector('#scene-location-input');
     locationInput.value = 'Unsaved Harbor Edit';
     await locationInput.dispatchEvent('input');
@@ -6015,7 +6037,7 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
 
     const drawerEl = shell.querySelector('#inspector-drawer');
     await shell.querySelector('#inspector-toggle-btn').dispatchEvent('click');
-    await findButton(drawerEl, UiConstants.DrawerTab.Scene).dispatchEvent('click');
+    await drawerEl.querySelector('#drawer-tab-now').dispatchEvent('click');
 
     const selectA = drawerEl.querySelector('#scene-style-pin');
     selectA.value = SceneStyle.Combat;
@@ -6031,6 +6053,7 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     await waitUntil(() => patchGates.length === 2);
     assert.equal(patchGates[1].request.path, `/api/campaigns/${UiConstants.CampaignId.Second}`);
 
+    await drawerEl.querySelector('#now-edit-scene-btn').dispatchEvent('click');
     const locationB = drawerEl.querySelector('#scene-location-input');
     locationB.focus();
     assert.equal(documentRef.activeElement, locationB);
@@ -6085,7 +6108,7 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
 
     const drawerEl = shell.querySelector('#inspector-drawer');
     await shell.querySelector('#inspector-toggle-btn').dispatchEvent('click');
-    await findButton(drawerEl, UiConstants.DrawerTab.Scene).dispatchEvent('click');
+    await drawerEl.querySelector('#drawer-tab-now').dispatchEvent('click');
 
     const pinSelect = drawerEl.querySelector('#scene-style-pin');
     pinSelect.value = SceneStyle.Combat;
@@ -6117,7 +6140,7 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
 
     assert.equal(documentRef.activeElement, drawerEl.querySelector('#settings-max-replies'));
 
-    await findButton(drawerEl, UiConstants.DrawerTab.Scene).dispatchEvent('click');
+    await drawerEl.querySelector('#drawer-tab-now').dispatchEvent('click');
     const returnedSelect = drawerEl.querySelector('#scene-style-pin');
     assert.equal(returnedSelect.disabled, false);
     assert.equal(returnedSelect.value, SceneStyle.Combat);
@@ -6183,13 +6206,15 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
 const PolishConstants = Object.freeze({
   Id: Object.freeze({
     CastSearch: 'cast-search-input',
-    SceneSearch: 'scene-cast-search',
     ManageEncounters: 'scene-manage-encounters-btn',
     PresencePrefix: 'scene-presence-',
     Location: 'scene-location-input',
+    EditSceneBtn: 'now-edit-scene-btn',
+    AbsentSection: 'now-absent-cast-section',
     IncludeArchived: 'cast-include-archived',
     ThoughtsTogglePrefix: 'beat-thoughts-toggle-',
     TabPrefix: 'drawer-tab-',
+    SubTabPrefix: 'drawer-subtab-',
     InspectorToggle: '#inspector-toggle-btn',
     EditCampaign: '#edit-campaign-btn',
     FindingsBadge: '#findings-badge',
@@ -6205,6 +6230,8 @@ const PolishConstants = Object.freeze({
     DrawerBody: '.drawer-body',
     ItemTitle: '.item-title',
     ItemCard: '.item-card',
+    NowCastRow: '.now-cast-row',
+    NowCastLink: '.now-cast-link',
     SectionTitle: '.section-title',
     PillButton: '.pill-btn',
     PagerFooter: '.pager-footer',
@@ -6219,8 +6246,8 @@ const PolishConstants = Object.freeze({
     Script: 'script',
     TagPill: '.tag-pill',
   }),
-  Tab: Object.freeze({ Scene: 'scene', Cast: 'cast', Encounters: 'encounters', Memory: 'memory', Findings: 'findings' }),
-  TabLabel: Object.freeze({ Scene: 'Scene', Cast: 'Cast', Memory: 'Memory', Findings: 'Findings' }),
+  Tab: Object.freeze({ Scene: 'now', Cast: 'cast', Encounters: 'encounters', Memory: 'memory', Findings: 'findings', Book: 'book', Settings: 'settings' }),
+  TabLabel: Object.freeze({ Scene: 'Now', Cast: 'Cast', Memory: 'Memory', Findings: 'Findings' }),
   Mode: Object.freeze({ Present: 'present', Remote: 'remote', Absent: 'absent' }),
   Label: Object.freeze({
     Search: 'Search',
@@ -6293,10 +6320,8 @@ const PolishConstants = Object.freeze({
   }),
   CampaignId: Object.freeze({ First: 'camp-1', Second: 'camp-2' }),
   Heading: Object.freeze({
-    CastPresence: 'Cast Presence',
-    ActiveEncounterNpcs: 'Active Encounter NPCs',
-    ActiveEncounterNpcsZero: 'Active Encounter NPCs (0)',
-    ActiveEncounterNpcsTwo: 'Active Encounter NPCs (2)',
+    HereRightNow: 'Here Right Now',
+    AbsentCast: 'Absent cast',
     Rulings: 'Active Rulings',
     RulingsEmpty: 'Active Rulings (0)',
     SubjectsEmpty: 'Subjects (0)',
@@ -7137,6 +7162,17 @@ function listCardNames(drawerEl) {
 
 /**
  * @param {object} drawerEl
+ * @returns {Array<string>}
+ * @throws {TypeError}
+ */
+function listNowCastNames(drawerEl) {
+  return drawerEl
+    .querySelectorAll(PolishConstants.Selector.NowCastLink)
+    .map((link) => link.textContent);
+}
+
+/**
+ * @param {object} drawerEl
  * @returns {string}
  * @throws {TypeError}
  */
@@ -7371,71 +7407,35 @@ describe('Cast tab search', () => {
 });
 
 describe('Scene tab cast presence', () => {
-  it('shows every active character beyond one page, never an archived one, and no pager', () => {
+  it('shows every active character beyond one page in Absent cast collapsible, never an archived one, and no pager', () => {
     const { drawer, drawerEl } = createPolishDrawerHarness();
     drawer.setSceneCast([...buildNumberedCast(PolishConstants.SceneCastSize), buildPolishCharacter('char-gone', 'Archived One', { archived: true })]);
 
-    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, PolishConstants.SceneCastSize);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `Cast Presence (${PolishConstants.SceneCastSize})`);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.NowCastRow).length, PolishConstants.SceneCastSize);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.HereRightNow), PolishConstants.Heading.HereRightNow);
+    const absentDetails = drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`);
+    assert.notEqual(absentDetails, null);
+    assert.equal(absentDetails.open, false);
+    assert.equal(absentDetails.querySelector('summary').textContent, `${PolishConstants.Heading.AbsentCast} (${PolishConstants.SceneCastSize})`);
     assert.equal(drawerEl.textContent.includes('Archived One'), false);
     assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.PagerFooter).length, 0);
     assert.equal(buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore).length, 0);
   });
 
-  it('filters by name, slug and alias without case, treats regex characters as plain text, and survives a missing or non-list alias field', async () => {
-    const { drawer, drawerEl, documentRef } = createPolishDrawerHarness();
-    const ann = buildPolishCharacter(PolishConstants.Names.CharAnn, 'Ann Lee', { slug: 'ann', aliases: ['Annie'] });
-    const bob = { ...buildPolishCharacter(PolishConstants.Names.CharBob, PolishConstants.Names.Bob, { slug: 'bobby' }) };
-    delete bob.aliases;
-    const cy = buildPolishCharacter('char-cy', 'Cy', { slug: 'cy-x', aliases: 'not a list' });
-    const dot = buildPolishCharacter('char-dot', 'Dot.Star', { slug: 'dot' });
-    drawer.setSceneCast([ann, bob, cy, dot]);
+  it('matches offscreen notes by character id or slug across Now cast buckets', () => {
+    const { drawer, drawerEl } = createPolishDrawerHarness({
+      campaign: buildPolishCampaign({
+        presentIds: [PolishConstants.Names.CharAnn],
+        offscreenNotes: { [PolishConstants.Names.CharAnn]: 'waiting outside', bobby: 'by the docks' },
+      }),
+    });
+    const ann = buildPolishCharacter(PolishConstants.Names.CharAnn, 'Ann Lee', { slug: 'ann' });
+    const bob = buildPolishCharacter(PolishConstants.Names.CharBob, PolishConstants.Names.Bob, { slug: 'bobby' });
+    drawer.setSceneCast([ann, bob]);
 
-    /**
-     * @param {string} text
-     * @returns {Promise<void>}
-     */
-    const filterTo = async (text) => {
-      await typeInto(drawerEl, PolishConstants.Id.SceneSearch, text);
-    };
-
-    await filterTo('ANNIE');
-    assert.deepEqual(listCardNames(drawerEl), ['Ann Lee']);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), 'Cast Presence (1/4)');
-    await filterTo('BoBBy');
-    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Names.Bob]);
-    await filterTo('CY-X');
-    assert.deepEqual(listCardNames(drawerEl), ['Cy']);
-    await filterTo('not a list');
-    assert.deepEqual(listCardNames(drawerEl), []);
-    await filterTo('dot.');
-    assert.deepEqual(listCardNames(drawerEl), ['Dot.Star']);
-    for (const regexText of ['.*', '[', '(', 'a|b', '\\']) {
-      await filterTo(regexText);
-      assert.deepEqual(listCardNames(drawerEl), [], `filter ${regexText}`);
-    }
-    assert.deepEqual(
-      drawerEl.querySelectorAll(PolishConstants.Selector.Alert).map((alertBox) => alertBox.textContent),
-      [PolishConstants.Message.NoMatch],
-    );
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), 'Cast Presence (0/4)');
-
-    await filterTo('   ');
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), 'Cast Presence (4)');
-    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, 4);
-
-    const filterInput = drawerEl.querySelector(`#${PolishConstants.Id.SceneSearch}`);
-    filterInput.focus();
-    filterInput.value = 'anni';
-    filterInput.setSelectionRange(1, 3);
-    await filterInput.dispatchEvent(PolishConstants.Event.Input);
-    assert.equal(documentRef.activeElement.id, PolishConstants.Id.SceneSearch);
-    assert.equal(documentRef.activeElement.selectionStart, 1);
-    assert.equal(documentRef.activeElement.selectionEnd, 3);
-    await buttonsLabelled(drawerEl, PolishConstants.Label.Clear)[0].dispatchEvent(PolishConstants.Event.Click);
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.SceneSearch}`).value, '');
-    assert.equal(documentRef.activeElement.id, PolishConstants.Id.SceneSearch);
-    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, 4);
+    assert.deepEqual(listNowCastNames(drawerEl), ['Ann Lee', PolishConstants.Names.Bob]);
+    assert.equal(drawerEl.textContent.includes('waiting outside'), false);
+    assert.ok(drawerEl.textContent.includes('Off-screen: by the docks'));
   });
 
   it('sorts Present, then Remote, then Absent, by name without case, then by id', () => {
@@ -7451,18 +7451,19 @@ describe('Scene tab cast presence', () => {
       buildPolishCharacter('char-zed', 'Zed'),
     ]);
 
-    assert.deepEqual(listCardNames(drawerEl), ['Zed', 'Yan', 'Alice', 'bob', 'Same', 'Same']);
-    const lastTwoPillIds = drawerEl
-      .querySelectorAll(PolishConstants.Selector.ItemCard)
-      .slice(4)
-      .map((card) => card.querySelector(PolishConstants.Selector.PillButton).id);
+    assert.deepEqual(listNowCastNames(drawerEl), ['Zed', 'Yan', 'Alice', 'bob', 'Same', 'Same']);
+    const absentSection = drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`);
+    const lastTwoPillIds = absentSection
+      .querySelectorAll(PolishConstants.Selector.NowCastRow)
+      .slice(2)
+      .map((row) => row.querySelector(PolishConstants.Selector.PillButton).id);
     assert.deepEqual(lastTwoPillIds, [
       `${PolishConstants.Id.PresencePrefix}same-a-${PolishConstants.Mode.Present}`,
       `${PolishConstants.Id.PresencePrefix}same-b-${PolishConstants.Mode.Present}`,
     ]);
   });
 
-  it('keeps the off-screen notes of filtered-out characters out of Other off-screen notes', async () => {
+  it('keeps off-screen notes matched to cast separate from unmatched Other off-screen notes', () => {
     const { drawer, drawerEl } = createPolishDrawerHarness({
       campaign: buildPolishCampaign({ offscreenNotes: { [PolishConstants.Names.CharAnn]: 'by the door', bobby: 'in the cellar', ghost: 'unknown' } }),
     });
@@ -7473,11 +7474,6 @@ describe('Scene tab cast presence', () => {
     ]);
     assert.ok(drawerEl.textContent.includes('Off-screen: by the door'));
     assert.ok(drawerEl.textContent.includes('Off-screen: in the cellar'));
-    assert.ok(drawerEl.textContent.includes('Other off-screen notes: ghost: unknown'));
-
-    await typeInto(drawerEl, PolishConstants.Id.SceneSearch, 'cy');
-    assert.equal(drawerEl.textContent.includes('by the door'), false);
-    assert.equal(drawerEl.textContent.includes('in the cellar'), false);
     assert.ok(drawerEl.textContent.includes('Other off-screen notes: ghost: unknown'));
   });
 });
@@ -7515,6 +7511,7 @@ describe('Scene tab presence and walk-on saves', () => {
       },
     });
     holder.drawer = drawer;
+    await drawerEl.querySelector(`#${PolishConstants.Id.EditSceneBtn}`).dispatchEvent(PolishConstants.Event.Click);
     await typeInto(drawerEl, PolishConstants.Id.Location, PolishConstants.Text.Draft);
     readDrawerBody(drawerEl).scrollTop = PolishConstants.ScrollTop;
     const pill = drawerEl.querySelector(`#${pillId}`);
@@ -7566,6 +7563,7 @@ describe('Scene tab presence and walk-on saves', () => {
     drawer.setCampaign(buildPolishCampaign({ id: PolishConstants.CampaignId.Second }));
     drawer.setSceneCast([buildPolishCharacter('char-new', 'Newcomer')]);
     assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.PillButton).every((button) => !button.disabled), true);
+    await drawerEl.querySelector(`#${PolishConstants.Id.EditSceneBtn}`).dispatchEvent(PolishConstants.Event.Click);
     const locationInput = drawerEl.querySelector(`#${PolishConstants.Id.Location}`);
     locationInput.focus();
 
@@ -7592,7 +7590,7 @@ describe('Scene tab presence and walk-on saves', () => {
     await pending;
     assert.equal(documentRef.activeElement, castInput);
     assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.CastSearch}`), castInput);
-    assert.equal(drawerEl.textContent.includes(PolishConstants.Heading.CastPresence), false);
+    assert.equal(drawerEl.textContent.includes(PolishConstants.Heading.HereRightNow), false);
 
     drawer.setTab(PolishConstants.Tab.Scene);
     assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.PillButton).every((button) => !button.disabled), true);
@@ -7600,8 +7598,9 @@ describe('Scene tab presence and walk-on saves', () => {
 
   it('renders read-only Active Encounter NPCs chips in Scene tab, keeps Location draft and scroll on live NPC updates, and switches to Encounters tab on Manage click', async () => {
     const { drawer, drawerEl, calls } = createSceneHarness({});
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.ActiveEncounterNpcs), PolishConstants.Heading.ActiveEncounterNpcsZero);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.HereRightNow), PolishConstants.Heading.HereRightNow);
 
+    await drawerEl.querySelector(`#${PolishConstants.Id.EditSceneBtn}`).dispatchEvent(PolishConstants.Event.Click);
     await typeInto(drawerEl, PolishConstants.Id.Location, PolishConstants.Text.Draft);
     readDrawerBody(drawerEl).scrollTop = PolishConstants.ScrollTop;
     drawer.applyLiveEncounterNpcs([
@@ -7610,7 +7609,6 @@ describe('Scene tab presence and walk-on saves', () => {
       { id: 'npc-3', handle: 'gone', name: PolishConstants.Text.GoneName, active: false },
     ]);
 
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.ActiveEncounterNpcs), PolishConstants.Heading.ActiveEncounterNpcsTwo);
     assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.Draft);
     assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
     const chipTexts = drawerEl.querySelectorAll(PolishConstants.Selector.TagPill).map((chip) => chip.textContent);
@@ -7640,7 +7638,28 @@ function jsonAnswer(body) {
  */
 async function openDrawerTab(harness, tabId) {
   const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
-  await drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${tabId}`).dispatchEvent(PolishConstants.Event.Click);
+  const groupRoutes = {
+    now: [PolishConstants.Tab.Scene, null],
+    scene: [PolishConstants.Tab.Scene, null],
+    cast: [PolishConstants.Tab.Cast, PolishConstants.Tab.Cast],
+    encounters: [PolishConstants.Tab.Cast, PolishConstants.Tab.Encounters],
+    glossary: ['world', 'lore'],
+    lore: ['world', 'lore'],
+    hooks: ['world', 'hooks'],
+    muse: ['world', 'muse'],
+    memory: [PolishConstants.Tab.Book, PolishConstants.Tab.Memory],
+    findings: [PolishConstants.Tab.Book, PolishConstants.Tab.Findings],
+    brain: [PolishConstants.Tab.Book, 'brain'],
+    settings: [PolishConstants.Tab.Settings, null],
+  };
+  const [groupId, subId] = groupRoutes[tabId] ?? [tabId, null];
+  await drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${groupId}`).dispatchEvent(PolishConstants.Event.Click);
+  if (subId !== null) {
+    const subBtn = drawerEl.querySelector(`#${PolishConstants.Id.SubTabPrefix}${subId}`);
+    if (subBtn !== null && !subBtn.classList.contains(PolishConstants.ActiveClass)) {
+      await subBtn.dispatchEvent(PolishConstants.Event.Click);
+    }
+  }
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
@@ -7711,7 +7730,7 @@ const SlowLoadCases = Object.freeze([
     tab: PolishConstants.Tab.Scene,
     matches: (record) => record.path.endsWith(PolishConstants.CharactersSuffix) && record.search.get(PolishConstants.Query.Limit) === PolishConstants.Limit.Scene,
     assertClean: (harness) => {
-      assert.deepEqual(listCardNames(harness.shell.querySelector(PolishConstants.Id.Drawer)), [PolishConstants.Text.BetaName]);
+      assert.deepEqual(listNowCastNames(harness.shell.querySelector(PolishConstants.Id.Drawer)), [PolishConstants.Text.BetaName]);
     },
   },
   {
@@ -7768,8 +7787,8 @@ describe('WorldsApp cast search, scene cast and campaign isolation (fake network
     await harness.app.init();
     const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
     await harness.shell.querySelector(PolishConstants.Id.InspectorToggle).dispatchEvent(PolishConstants.Event.Click);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `Cast Presence (${PolishConstants.FullCastSize})`);
-    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, PolishConstants.FullCastSize);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.HereRightNow), PolishConstants.Heading.HereRightNow);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.NowCastRow).length, PolishConstants.FullCastSize);
 
     await openDrawerTab(harness, PolishConstants.Tab.Cast);
     assert.equal(readSectionTitle(drawerEl), `Cast (${PolishConstants.FullCastSize})`);
@@ -7793,7 +7812,8 @@ describe('WorldsApp cast search, scene cast and campaign isolation (fake network
     assert.equal(drawerEl.querySelector(PolishConstants.Selector.PagerFooter).textContent, `Showing ${PolishConstants.SceneCastSize} of ${PolishConstants.SceneCastSize}`);
 
     await openDrawerTab(harness, PolishConstants.Tab.Scene);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `Cast Presence (${PolishConstants.FullCastSize})`);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.HereRightNow), PolishConstants.Heading.HereRightNow);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.NowCastRow).length, PolishConstants.FullCastSize);
     assert.equal(readBannerText(harness), '');
     assert.deepEqual(harness.unexpected, []);
   });
@@ -8095,6 +8115,7 @@ const LoadRefreshCases = Object.freeze([
     name: 'a Scene tab click',
     prepTab: PolishConstants.Tab.Cast,
     expectedNames: [PolishConstants.Text.BetaName, PolishConstants.Text.Betty],
+    readNames: (drawerEl) => listNowCastNames(drawerEl),
     trigger: async (harness) => {
       await openDrawerTab(harness, PolishConstants.Tab.Scene);
     },
@@ -8103,6 +8124,7 @@ const LoadRefreshCases = Object.freeze([
     name: 'a Cast tab click',
     prepTab: PolishConstants.Tab.Scene,
     expectedNames: [PolishConstants.Text.BetaName, PolishConstants.Text.Betty],
+    readNames: (drawerEl) => listCardNames(drawerEl),
     trigger: async (harness) => {
       await openDrawerTab(harness, PolishConstants.Tab.Cast);
     },
@@ -8111,6 +8133,7 @@ const LoadRefreshCases = Object.freeze([
     name: 'the Scene ribbon Edit button',
     prepTab: PolishConstants.Tab.Cast,
     expectedNames: [PolishConstants.Text.BetaName, PolishConstants.Text.Betty],
+    readNames: (drawerEl) => listNowCastNames(drawerEl),
     trigger: async (harness) => {
       await harness.shell.querySelector(PolishConstants.Id.SceneRibbonEdit).dispatchEvent(PolishConstants.Event.Click);
       await settleApp();
@@ -8139,7 +8162,7 @@ describe('WorldsApp campaign load next to cast refreshes (fake network)', () => 
       assert.equal(hasSecondCampaignRequest(harness, PolishConstants.Path.FindingsSuffix, null), true);
       assert.equal(hasSecondCampaignRequest(harness, PolishConstants.Path.MemorySuffix, PolishConstants.Section.Subjects), true);
       assert.equal(hasSecondCampaignRequest(harness, PolishConstants.Path.MemorySuffix, PolishConstants.Section.Rulings), true);
-      assert.deepEqual(listCardNames(harness.shell.querySelector(PolishConstants.Id.Drawer)), refreshCase.expectedNames);
+      assert.deepEqual(refreshCase.readNames(harness.shell.querySelector(PolishConstants.Id.Drawer)), refreshCase.expectedNames);
       assert.equal(readBannerText(harness), '');
       assert.deepEqual(harness.unexpected, []);
     });
@@ -8270,8 +8293,8 @@ const NewestAnswerCases = Object.freeze([
     assertFresh: (harness) => {
       assert.equal(harness.shell.querySelector(PolishConstants.Id.FindingsBadge).textContent, String(PolishConstants.FreshTotal));
       assert.equal(
-        harness.shell.querySelector(PolishConstants.Id.Drawer).querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Findings}`).textContent,
-        `${PolishConstants.TabLabel.Findings}${PolishConstants.FreshTotal}`,
+        harness.shell.querySelector(PolishConstants.Id.Drawer).querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Book}`).textContent,
+        `Book${PolishConstants.FreshTotal}`,
       );
     },
   },
@@ -8423,6 +8446,7 @@ describe('WorldsApp Load more and the Location draft (fake network)', () => {
     });
     await harness.app.init();
     const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
+    await drawerEl.querySelector(`#${PolishConstants.Id.EditSceneBtn}`).dispatchEvent(PolishConstants.Event.Click);
     await typeInto(drawerEl, PolishConstants.Id.Location, PolishConstants.Text.UnsavedLocation);
 
     /**
@@ -8439,7 +8463,7 @@ describe('WorldsApp Load more and the Location draft (fake network)', () => {
 
 describe('Scene cast order across presence changes', () => {
   /**
-   * @returns {Promise<{drawer: InspectorDrawer, drawerEl: object, documentRef: object, namesBefore: Array<string>, pillId: string}>}
+   * @returns {Promise<{drawer: InspectorDrawer, drawerEl: object, documentRef: object, namesBefore: Array<string>, namesAfterClick: Array<string>, pillId: string}>}
    * @throws {TypeError}
    */
   async function clickPresentOnLastCard() {
@@ -8453,20 +8477,21 @@ describe('Scene cast order across presence changes', () => {
     });
     holder.drawer = harness.drawer;
     harness.drawer.setSceneCast(buildNumberedCast(PolishConstants.SceneCastSize));
-    const namesBefore = listCardNames(harness.drawerEl);
+    const namesBefore = listNowCastNames(harness.drawerEl);
     readDrawerBody(harness.drawerEl).scrollTop = PolishConstants.ScrollTop;
     const pillId = `${PolishConstants.Id.PresencePrefix}${PolishConstants.Names.CharLast}-${PolishConstants.Mode.Present}`;
     const pill = harness.drawerEl.querySelector(`#${pillId}`);
     pill.focus();
     await pill.dispatchEvent(PolishConstants.Event.Click);
-    return { ...harness, namesBefore, pillId };
+    const namesAfterClick = listNowCastNames(harness.drawerEl);
+    return { ...harness, namesBefore, namesAfterClick, pillId };
   }
 
-  it('keeps the clicked card in place, shows its new state there, and keeps scroll and focus', async () => {
-    const { drawerEl, documentRef, namesBefore, pillId } = await clickPresentOnLastCard();
+  it('moves clicked character to Present without reordering remaining Absent cards, and keeps scroll and focus', async () => {
+    const { drawerEl, documentRef, namesBefore, namesAfterClick, pillId } = await clickPresentOnLastCard();
 
-    assert.deepEqual(listCardNames(drawerEl), namesBefore);
-    assert.equal(listCardNames(drawerEl).at(-1), PolishConstants.Text.LastName);
+    assert.equal(namesAfterClick[0], PolishConstants.Text.LastName);
+    assert.deepEqual(namesAfterClick.slice(1), namesBefore.slice(0, -1));
     assert.equal(drawerEl.querySelector(`#${pillId}`).classList.contains(PolishConstants.ActiveClass), true);
     assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
     assert.equal(documentRef.activeElement.id, pillId);
@@ -8476,39 +8501,28 @@ describe('Scene cast order across presence changes', () => {
     const { drawer, drawerEl } = await clickPresentOnLastCard();
     drawer.setTab(PolishConstants.Tab.Cast);
     drawer.setTab(PolishConstants.Tab.Scene);
-    assert.equal(listCardNames(drawerEl)[0], PolishConstants.Text.LastName);
+    assert.equal(listNowCastNames(drawerEl)[0], PolishConstants.Text.LastName);
 
     const reopened = await clickPresentOnLastCard();
     reopened.drawer.setOpen(false);
     reopened.drawer.setOpen(true);
-    assert.equal(listCardNames(reopened.drawerEl)[0], PolishConstants.Text.LastName);
+    assert.equal(listNowCastNames(reopened.drawerEl)[0], PolishConstants.Text.LastName);
   });
 
   it('keeps the order when a delivery brings the same characters', async () => {
-    const { drawer, drawerEl, namesBefore } = await clickPresentOnLastCard();
+    const { drawer, drawerEl, namesAfterClick } = await clickPresentOnLastCard();
     drawer.setSceneCast(buildNumberedCast(PolishConstants.SceneCastSize));
-    assert.deepEqual(listCardNames(drawerEl), namesBefore);
+    assert.deepEqual(listNowCastNames(drawerEl), namesAfterClick);
   });
 
   it('puts the card first when a delivery adds a character or swaps one for another', async () => {
     const added = await clickPresentOnLastCard();
     added.drawer.setSceneCast([...buildNumberedCast(PolishConstants.SceneCastSize), buildPolishCharacter(PolishConstants.Names.CharAnn, PolishConstants.Text.Ann)]);
-    assert.equal(listCardNames(added.drawerEl)[0], PolishConstants.Text.LastName);
+    assert.equal(listNowCastNames(added.drawerEl)[0], PolishConstants.Text.LastName);
 
     const swapped = await clickPresentOnLastCard();
     swapped.drawer.setSceneCast([...buildNumberedCast(PolishConstants.SceneCastSize - 1), buildPolishCharacter(PolishConstants.Names.CharAnn, PolishConstants.Text.Ann)]);
-    assert.equal(listCardNames(swapped.drawerEl)[0], PolishConstants.Text.Ann);
-  });
-
-  it('puts the card first when the filter text changes or is cleared', async () => {
-    const { drawerEl } = await clickPresentOnLastCard();
-    await typeInto(drawerEl, PolishConstants.Id.SceneSearch, PolishConstants.Text.NameFilter);
-    assert.equal(listCardNames(drawerEl)[0], PolishConstants.Text.LastName);
-
-    const cleared = await clickPresentOnLastCard();
-    await typeInto(cleared.drawerEl, PolishConstants.Id.SceneSearch, PolishConstants.Text.NameFilter);
-    await typeInto(cleared.drawerEl, PolishConstants.Id.SceneSearch, '');
-    assert.equal(listCardNames(cleared.drawerEl)[0], PolishConstants.Text.LastName);
+    assert.equal(listNowCastNames(swapped.drawerEl)[0], PolishConstants.Text.Ann);
   });
 
   it('puts the card first after a switch to another campaign and back with the cast delivered again', async () => {
@@ -8516,15 +8530,15 @@ describe('Scene cast order across presence changes', () => {
     drawer.setCampaign(buildPolishCampaign({ id: PolishConstants.CampaignId.Second }));
     drawer.setCampaign(buildPolishCampaign({ presentIds: [PolishConstants.Names.CharLast] }));
     drawer.setSceneCast(buildNumberedCast(PolishConstants.SceneCastSize));
-    assert.equal(listCardNames(drawerEl)[0], PolishConstants.Text.LastName);
+    assert.equal(listNowCastNames(drawerEl)[0], PolishConstants.Text.LastName);
   });
 
   it('moves no card when live encounter NPCs update', async () => {
-    const { drawer, drawerEl, namesBefore } = await clickPresentOnLastCard();
+    const { drawer, drawerEl, namesAfterClick } = await clickPresentOnLastCard();
     drawer.applyLiveEncounterNpcs([
       { id: 'npc-1', handle: 'tavin', name: PolishConstants.Text.Watchman, active: true },
     ]);
-    assert.deepEqual(listCardNames(drawerEl), namesBefore);
+    assert.deepEqual(listNowCastNames(drawerEl), namesAfterClick);
   });
 });
 
@@ -8537,7 +8551,7 @@ describe('Scene cast loading and failure lines (fake network)', () => {
     return drawerEl.querySelectorAll(PolishConstants.Selector.Alert).map((alertBox) => alertBox.textContent);
   }
 
-  it('shows Loading cast... without a count while a campaign loads, and No active characters only once it is ready', async () => {
+  it('shows Loading cast... without a count while a campaign loads, and empty Absent cast omitted once ready', async () => {
     const gate = createDeferred();
     let armed = false;
     const harness = createBrowserHarness({
@@ -8553,21 +8567,21 @@ describe('Scene cast loading and failure lines (fake network)', () => {
     });
     await harness.app.init();
     const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (1)`);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.HereRightNow), PolishConstants.Heading.HereRightNow);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`).querySelector('summary').textContent, `${PolishConstants.Heading.AbsentCast} (1)`);
 
     armed = true;
     const slowSelect = harness.app.selectCampaign(PolishConstants.CampaignId.Second);
     await waitUntil(() => harness.requests.some((request) => request.path.startsWith(PolishConstants.Path.SecondCampaignPrefix)));
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), PolishConstants.Heading.CastPresence);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.HereRightNow), PolishConstants.Heading.HereRightNow);
     assert.deepEqual(readAlertTexts(drawerEl), [PolishConstants.Message.CastLoading]);
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.SceneSearch}`), null);
-    assert.equal(drawerEl.textContent.includes(PolishConstants.Message.NoCharacters), false);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`), null);
 
     gate.resolve();
     await slowSelect;
     await settleApp();
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (0)`);
-    assert.equal(drawerEl.textContent.includes(PolishConstants.Message.NoCharacters), true);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.HereRightNow), PolishConstants.Heading.HereRightNow);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`), null);
     assert.equal(drawerEl.textContent.includes(PolishConstants.Message.CastLoading), false);
   });
 
@@ -8589,15 +8603,15 @@ describe('Scene cast loading and failure lines (fake network)', () => {
     failing = true;
     await harness.app.selectCampaign(PolishConstants.CampaignId.Second);
     assert.equal(readBannerText(harness), PolishConstants.Message.CastExploded);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), PolishConstants.Heading.CastPresence);
+    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.HereRightNow), PolishConstants.Heading.HereRightNow);
     assert.deepEqual(listAlertTexts(drawerEl, PolishConstants.Class.Danger), [PolishConstants.Message.CastFailed]);
-    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.SceneSearch}`), null);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`), null);
 
     failing = false;
     await openDrawerTab(harness, PolishConstants.Tab.Cast);
     await openDrawerTab(harness, PolishConstants.Tab.Scene);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (1)`);
-    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.BetaName]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`).querySelector('summary').textContent, `${PolishConstants.Heading.AbsentCast} (1)`);
+    assert.deepEqual(listNowCastNames(drawerEl), [PolishConstants.Text.BetaName]);
     assert.equal(drawerEl.textContent.includes(PolishConstants.Message.CastFailed), false);
   });
 
@@ -8619,8 +8633,8 @@ describe('Scene cast loading and failure lines (fake network)', () => {
     await openDrawerTab(harness, PolishConstants.Tab.Cast);
     await openDrawerTab(harness, PolishConstants.Tab.Scene);
     assert.equal(readBannerText(harness), PolishConstants.Message.CastExploded);
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (1)`);
-    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.AlphaName]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`).querySelector('summary').textContent, `${PolishConstants.Heading.AbsentCast} (1)`);
+    assert.deepEqual(listNowCastNames(drawerEl), [PolishConstants.Text.AlphaName]);
     assert.equal(drawerEl.textContent.includes(PolishConstants.Message.CastFailed), false);
   });
 });
@@ -8742,8 +8756,8 @@ describe('Cast tab during a campaign load (fake network)', () => {
 
     state.castGate.resolve();
     await settleApp();
-    assert.equal(findSectionTitle(drawerEl, PolishConstants.Heading.CastPresence), `${PolishConstants.Heading.CastPresence} (2)`);
-    assert.deepEqual(listCardNames(drawerEl), [PolishConstants.Text.BetaName, PolishConstants.Text.Betty]);
+    assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`).querySelector('summary').textContent, `${PolishConstants.Heading.AbsentCast} (2)`);
+    assert.deepEqual(listNowCastNames(drawerEl), [PolishConstants.Text.BetaName, PolishConstants.Text.Betty]);
   });
 });
 
@@ -8882,7 +8896,7 @@ describe('Include archived after a dropped reload and the lists after a supersed
     await openDrawerTab(harness, PolishConstants.Tab.Findings);
 
     state.refreshHold = true;
-    void drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Findings}`).dispatchEvent(PolishConstants.Event.Click);
+    void drawerEl.querySelector(`#${PolishConstants.Id.SubTabPrefix}${PolishConstants.Tab.Findings}`).dispatchEvent(PolishConstants.Event.Click);
     await waitUntil(() => state.refreshHeld);
     await buttonsLabelled(drawerEl, PolishConstants.Label.LoadMore)[0].dispatchEvent(PolishConstants.Event.Click);
     state.refreshGate.resolve();
@@ -8930,7 +8944,7 @@ describe('Include archived after a dropped reload and the lists after a supersed
 });
 
 describe('Scene cast order while the Scene tab refresh is open (fake network)', () => {
-  it('keeps the clicked card last when the Scene tab cast refresh lands after the click', async () => {
+  it('moves the clicked character to Present when the Scene tab cast refresh lands after the click', async () => {
     const state = { hold: false, held: false, gate: createDeferred() };
     const cast = buildNumberedCast(PolishConstants.SceneCastSize);
     const harness = createBrowserHarness({
@@ -8954,12 +8968,12 @@ describe('Scene cast order while the Scene tab refresh is open (fake network)', 
     state.hold = false;
     const pill = drawerEl.querySelector(`#${PolishConstants.Id.PresencePrefix}${PolishConstants.Names.CharLast}-${PolishConstants.Mode.Present}`);
     await pill.dispatchEvent(PolishConstants.Event.Click);
-    assert.equal(listCardNames(drawerEl).at(-1), PolishConstants.Text.LastName);
+    assert.equal(listNowCastNames(drawerEl)[0], PolishConstants.Text.LastName);
 
     state.gate.resolve();
     await settleApp();
-    assert.equal(listCardNames(drawerEl).at(-1), PolishConstants.Text.LastName);
-    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.ItemCard).length, PolishConstants.SceneCastSize);
+    assert.equal(listNowCastNames(drawerEl)[0], PolishConstants.Text.LastName);
+    assert.equal(drawerEl.querySelectorAll(PolishConstants.Selector.NowCastRow).length, PolishConstants.SceneCastSize);
   });
 });
 
@@ -9017,7 +9031,7 @@ describe('Malformed load, memory sections, Add Character during a load and the e
     await openDrawerTab(harness, PolishConstants.Tab.Memory);
 
     state.hold = true;
-    void drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Memory}`).dispatchEvent(PolishConstants.Event.Click);
+    void drawerEl.querySelector(`#${PolishConstants.Id.SubTabPrefix}${PolishConstants.Tab.Memory}`).dispatchEvent(PolishConstants.Event.Click);
     await waitUntil(() => state.held);
     await buttonsLabelled(drawerEl, PolishConstants.Names.FactsPill)[0].dispatchEvent(PolishConstants.Event.Click);
     state.gate.resolve();
@@ -9245,7 +9259,7 @@ describe('Memory and findings controls after a dropped answer (fake network)', (
     await openDrawerTab(harness, PolishConstants.Tab.Memory);
 
     state.hold = true;
-    void drawerEl.querySelector(`#${PolishConstants.Id.TabPrefix}${PolishConstants.Tab.Memory}`).dispatchEvent(PolishConstants.Event.Click);
+    void drawerEl.querySelector(`#${PolishConstants.Id.SubTabPrefix}${PolishConstants.Tab.Memory}`).dispatchEvent(PolishConstants.Event.Click);
     await waitUntil(() => state.held);
     const searchInput = drawerEl.querySelector(PolishConstants.Selector.Input);
     searchInput.value = PolishConstants.Names.ShortQuery;
@@ -12344,7 +12358,7 @@ describe('Brain tab Round block', () => {
       Cast: 'cast',
       Memory: 'memory',
       Settings: 'settings',
-      Labels: Object.freeze(['Scene', 'Cast', 'Encounters', 'World Lore', 'Memory', 'Findings', 'Brain', 'Settings']),
+      Labels: Object.freeze(['Now', 'Cast', 'World', 'Book', 'Settings']),
     }),
     Selector: Object.freeze({
       Drawer: '#inspector-drawer',
@@ -12365,7 +12379,9 @@ describe('Brain tab Round block', () => {
     }),
     InputType: Object.freeze({ Search: 'search' }),
     Id: Object.freeze({
-      BrainTab: 'drawer-tab-brain',
+      BrainTab: 'drawer-subtab-brain',
+      BookTab: 'drawer-tab-book',
+      EditSceneBtn: 'now-edit-scene-btn',
       Retry: 'brain-retry',
       RunAll: 'brain-run-all',
       Stop: 'brain-stop',
@@ -13419,7 +13435,7 @@ describe('Brain tab Round block', () => {
   }
 
   describe('in the drawer, with recorded callbacks', () => {
-    it('lists the six tabs in order, shows the pill from pending plus needs review, and resets it with the campaign', () => {
+    it('lists the five tabs in order, shows the pill from pending plus needs review, and resets it with the campaign', () => {
       const { drawer, drawerEl } = createBrainHarness();
       const labels = drawerEl
         .querySelectorAll(BRAIN_SUITE.Selector.TabButton)
@@ -13430,7 +13446,9 @@ describe('Brain tab Round block', () => {
        * @returns {object | null}
        * @throws {TypeError}
        */
-      const readPill = () => readById(drawerEl, BRAIN_SUITE.Id.BrainTab).querySelector(BRAIN_SUITE.Selector.Pill);
+      const readPill = () => (
+        readById(drawerEl, BRAIN_SUITE.Id.BrainTab) ?? readById(drawerEl, BRAIN_SUITE.Id.BookTab)
+      ).querySelector(BRAIN_SUITE.Selector.Pill);
       assert.equal(readPill(), null);
       drawer.setBrainStatus(buildStatus({
         pending: BRAIN_SUITE.Count.Two,
@@ -13453,7 +13471,9 @@ describe('Brain tab Round block', () => {
        * @returns {object | null}
        * @throws {TypeError}
        */
-      const readPill = () => readById(drawerEl, BRAIN_SUITE.Id.BrainTab).querySelector(BRAIN_SUITE.Selector.Pill);
+      const readPill = () => (
+        readById(drawerEl, BRAIN_SUITE.Id.BrainTab) ?? readById(drawerEl, BRAIN_SUITE.Id.BookTab)
+      ).querySelector(BRAIN_SUITE.Selector.Pill);
       drawer.setBrainWaitingCounts({ pending: BRAIN_SUITE.Count.Two, needsReview: BRAIN_SUITE.Count.One });
       assert.equal(readPill().textContent, BRAIN_SUITE.Text.PillThree);
       assert.equal(readById(drawerEl, ListId.ProposalsHeading).textContent, formatHeading(ListText.WaitingTitle, BRAIN_SUITE.Count.Two));
@@ -16016,6 +16036,12 @@ describe('Brain tab Round block', () => {
       for (const focusCase of APP_SUITE.FocusCases) {
         await openDrawerTab(harness, focusCase.tab);
         await settleApp();
+        if (focusCase.tab === BRAIN_SUITE.Tab.Other) {
+          const editSceneBtn = readById(drawerOf(harness), BRAIN_SUITE.Id.EditSceneBtn);
+          if (editSceneBtn !== null) {
+            await editSceneBtn.dispatchEvent(BRAIN_SUITE.Event.Click);
+          }
+        }
 
         /**
          * @returns {object}
@@ -16407,7 +16433,9 @@ describe('Brain tab Round block', () => {
      * @throws {TypeError}
      */
     function readPillText(harness) {
-      const pill = readById(drawerOf(harness), BRAIN_SUITE.Id.BrainTab).querySelector(BRAIN_SUITE.Selector.Pill);
+      const targetBtn = readById(drawerOf(harness), BRAIN_SUITE.Id.BrainTab)
+        ?? readById(drawerOf(harness), BRAIN_SUITE.Id.BookTab);
+      const pill = targetBtn === null ? null : targetBtn.querySelector(BRAIN_SUITE.Selector.Pill);
       return pill === null ? null : pill.textContent;
     }
 
@@ -17810,8 +17838,8 @@ const SoloUiSuite = Object.freeze({
     Settings: 'settings',
   }),
   ExpectedTabs: Object.freeze({
-    Solo: Object.freeze(['Scene', 'Encounters', 'World Lore', 'Cast', 'Settings']),
-    Ensemble: Object.freeze(['Scene', 'Cast', 'Encounters', 'World Lore', 'Memory', 'Findings', 'Brain', 'Settings']),
+    Solo: Object.freeze(['Now', 'Cast', 'World', 'Settings']),
+    Ensemble: Object.freeze(['Now', 'Cast', 'World', 'Book', 'Settings']),
   }),
   Preset: Object.freeze({
     Hostile: 'Hostile',
@@ -17838,6 +17866,12 @@ const SoloUiSuite = Object.freeze({
     CampaignForcedPresetZero: '#campaign-forced-preset-0',
     CampaignForcedPresetTwo: '#campaign-forced-preset-2',
     DrawerTabPrefix: '#drawer-tab-',
+    DrawerSubTabPrefix: '#drawer-subtab-',
+    NowTab: '#drawer-tab-now',
+    CastTab: '#drawer-tab-cast',
+    WorldTab: '#drawer-tab-world',
+    BookTab: '#drawer-tab-book',
+    EditSceneBtn: '#now-edit-scene-btn',
     GlossarySearchInput: '#glossary-search-input',
     GlossaryAddToggle: '#glossary-add-toggle',
     GlossaryAddForm: '#glossary-add-form',
@@ -19043,7 +19077,8 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     assert.deepEqual(ensembleTabLabels, SoloUiSuite.ExpectedTabs.Ensemble);
     assert.equal(harness.shell.querySelector(SoloUiSuite.Id.FindingsBadge).textContent, SoloUiSuite.UiText.OneBadge);
 
-    await drawerEl.querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Brain}`).dispatchEvent(SoloUiSuite.Event.Click);
+    await drawerEl.querySelector(SoloUiSuite.Id.BookTab).dispatchEvent(SoloUiSuite.Event.Click);
+    await drawerEl.querySelector(`${SoloUiSuite.Id.DrawerSubTabPrefix}${SoloUiSuite.Tab.Brain}`).dispatchEvent(SoloUiSuite.Event.Click);
     await settleApp();
 
     const requestCountBeforeSolo = harness.requests.length;
@@ -19056,7 +19091,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     assert.deepEqual(soloTabLabels, SoloUiSuite.ExpectedTabs.Solo);
     assert.equal(
       drawerEl
-        .querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Scene}`)
+        .querySelector(SoloUiSuite.Id.NowTab)
         .classList.contains(SoloUiSuite.Selector.ActiveClass),
       true,
     );
@@ -19066,6 +19101,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     );
     assert.equal(drawerEl.textContent.includes(SoloUiSuite.Sample.ScenePresenceHeading), false);
     assert.equal(drawerEl.textContent.includes(SoloUiSuite.Sample.ActiveEncounterNpcsHeading), false);
+    await drawerEl.querySelector(SoloUiSuite.Id.EditSceneBtn).dispatchEvent(SoloUiSuite.Event.Click);
     assert.equal(drawerEl.querySelector(SoloUiSuite.Id.SceneLocationInput).value, SoloUiSuite.Sample.Location);
 
     const soloRequests = harness.requests.slice(requestCountBeforeSolo);
@@ -19074,7 +19110,8 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       false,
     );
 
-    await drawerEl.querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Glossary}`).dispatchEvent(SoloUiSuite.Event.Click);
+    await drawerEl.querySelector(SoloUiSuite.Id.WorldTab).dispatchEvent(SoloUiSuite.Event.Click);
+    await drawerEl.querySelector(`${SoloUiSuite.Id.DrawerSubTabPrefix}lore`).dispatchEvent(SoloUiSuite.Event.Click);
     await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.TermOne));
     assert.equal(drawerEl.textContent.includes(SoloUiSuite.UiText.ShowingOneOfTwo), true);
 
@@ -19124,7 +19161,8 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     await findButton(modalRoot, SoloUiSuite.ButtonLabel.DeleteEntry).dispatchEvent(SoloUiSuite.Event.Click);
     await waitUntil(() => !drawerEl.textContent.includes(SoloUiSuite.Sample.TermTwo));
 
-    await drawerEl.querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Encounters}`).dispatchEvent(SoloUiSuite.Event.Click);
+    await drawerEl.querySelector(SoloUiSuite.Id.CastTab).dispatchEvent(SoloUiSuite.Event.Click);
+    await drawerEl.querySelector(`${SoloUiSuite.Id.DrawerSubTabPrefix}${SoloUiSuite.Tab.Encounters}`).dispatchEvent(SoloUiSuite.Event.Click);
     await waitUntil(() => drawerEl.textContent.includes(SoloUiSuite.Sample.NpcOne.name));
     assert.equal(drawerEl.textContent.includes(SoloUiSuite.UiText.ShowingOneOfTwo), true);
 
@@ -19230,7 +19268,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     assert.deepEqual(restoredTabLabels, SoloUiSuite.ExpectedTabs.Ensemble);
     assert.equal(
       drawerEl
-        .querySelector(`${SoloUiSuite.Id.DrawerTabPrefix}${SoloUiSuite.Tab.Encounters}`)
+        .querySelector(`${SoloUiSuite.Id.DrawerSubTabPrefix}${SoloUiSuite.Tab.Encounters}`)
         .classList.contains(SoloUiSuite.Selector.ActiveClass),
       true,
     );
@@ -20010,8 +20048,10 @@ const InspectorGeneratorUiSuite = Object.freeze({
     Div: 'div',
     Button: 'button',
     Drawer: '#inspector-drawer',
-    DrawerTabGlossary: '#drawer-tab-glossary',
-    DrawerTabEncounters: '#drawer-tab-encounters',
+    DrawerTabGlossary: '#drawer-tab-world',
+    DrawerSubTabLore: '#drawer-subtab-lore',
+    DrawerTabCast: '#drawer-tab-cast',
+    DrawerTabEncounters: '#drawer-subtab-encounters',
     GlossaryGenerateToggle: '#glossary-generate-toggle',
     GlossaryGenerateForm: '#glossary-generate-form',
     GlossaryGenerateGuidance: '#glossary-generate-guidance',
@@ -20371,6 +20411,7 @@ describe('In-Play Inspector Generators (GlossaryTab, EncountersTab, InspectorDra
     const drawerEl = harness.shell.querySelector(InspectorGeneratorUiSuite.Selector.Drawer);
 
     await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.DrawerTabGlossary).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.DrawerSubTabLore).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
     await waitUntil(() => drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateToggle) !== null);
     await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateToggle).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
     await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryGenerateForm).dispatchEvent(InspectorGeneratorUiSuite.Event.Submit);
@@ -20378,6 +20419,7 @@ describe('In-Play Inspector Generators (GlossaryTab, EncountersTab, InspectorDra
     await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.GlossaryPreviewAddZero).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
     await waitUntil(() => drawerEl.textContent.includes(InspectorGeneratorUiSuite.Sample.EntryOne.term));
 
+    await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.DrawerTabCast).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
     await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.DrawerTabEncounters).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
     await waitUntil(() => drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveToggle) !== null);
     await drawerEl.querySelector(InspectorGeneratorUiSuite.Selector.EncountersDeriveToggle).dispatchEvent(InspectorGeneratorUiSuite.Event.Click);
@@ -20549,7 +20591,8 @@ const BuilderUiSuite = Object.freeze({
     CreateCampaignBtn: '#builder-create-btn',
     ChatView: '#chat-view',
     Drawer: '#inspector-drawer',
-    DrawerTabEncounters: '#drawer-tab-encounters',
+    DrawerTabCast: '#drawer-tab-cast',
+    DrawerTabEncounters: '#drawer-subtab-encounters',
   }),
   Label: Object.freeze({
     Cancel: 'Cancel',
@@ -21444,6 +21487,7 @@ describe('CampaignBuilderModal 5-Step Wizard & WorldsApp Wiring', () => {
     await appModalRoot.querySelector(BuilderUiSuite.Selector.CreateCampaignBtn).dispatchEvent(BuilderUiSuite.Event.Click);
 
     await waitUntil(() => harness.shell.querySelector(BuilderUiSuite.Selector.ChatView).textContent.includes(BuilderUiSuite.Fixture.OpeningMessage));
+    await harness.shell.querySelector(BuilderUiSuite.Selector.DrawerTabCast).dispatchEvent(BuilderUiSuite.Event.Click);
     await harness.shell.querySelector(BuilderUiSuite.Selector.DrawerTabEncounters).dispatchEvent(BuilderUiSuite.Event.Click);
     await waitUntil(() => harness.shell.querySelector(BuilderUiSuite.Selector.Drawer).textContent.includes(BuilderUiSuite.Fixture.OpeningNpcGenerated.name));
 
@@ -22859,7 +22903,8 @@ const ClockUiSuite = Object.freeze({
     Select: 'SELECT',
   }),
   Label: Object.freeze({
-    SceneTab: 'Scene',
+    SceneTab: 'Now',
+    EditSceneBtn: '#now-edit-scene-btn',
     AutoAdvanceClock: 'Auto-advance clock',
   }),
   Value: Object.freeze({
@@ -22944,6 +22989,7 @@ describe('Time of day choices and time roll odds in the browser', () => {
     const drawerEl = harness.shell.querySelector(ClockUiSuite.Id.Drawer);
     await harness.shell.querySelector(ClockUiSuite.Id.InspectorToggle).dispatchEvent(SoloUiSuite.Event.Click);
     await findButton(drawerEl, ClockUiSuite.Label.SceneTab).dispatchEvent(SoloUiSuite.Event.Click);
+    await drawerEl.querySelector(ClockUiSuite.Label.EditSceneBtn).dispatchEvent(SoloUiSuite.Event.Click);
 
     const timeSelect = drawerEl.querySelector(ClockUiSuite.Id.SceneTime);
     assert.equal(timeSelect.tagName, ClockUiSuite.Tag.Select);
@@ -22959,6 +23005,9 @@ describe('Time of day choices and time roll odds in the browser', () => {
 
     assert.equal(patchBodies.length, SoloUiSuite.Sample.One);
     assert.equal(patchBodies[SoloUiSuite.Sample.Zero].sceneState.timeLabel, TimeOfDay.label(TimeOfDay.Evening));
+    assert.equal(drawerEl.querySelector(ClockUiSuite.Id.SceneTime), null);
+    assert.equal(drawerEl.textContent.includes(TimeOfDay.label(TimeOfDay.Evening)), true);
+    await drawerEl.querySelector(ClockUiSuite.Label.EditSceneBtn).dispatchEvent(SoloUiSuite.Event.Click);
     assert.equal(drawerEl.querySelector(ClockUiSuite.Id.SceneTime).value, TimeOfDay.label(TimeOfDay.Evening));
   });
 
@@ -25028,7 +25077,8 @@ const DISMISS_ALL_FINDINGS_UI_SUITE = Object.freeze({
     ConfirmMessage: '.item-copy',
     CampaignSelect: '#campaign-select',
     FindingsBadge: '#findings-badge',
-    FindingsTabBtn: '#drawer-tab-findings',
+    BookTabBtn: '#drawer-tab-book',
+    FindingsTabBtn: '#drawer-subtab-findings',
     DismissAllBtn: '#findings-dismiss-all-btn',
     HeadingThree: 'h3',
     ButtonTag: 'button',
@@ -25299,6 +25349,7 @@ describe(DISMISS_ALL_FINDINGS_UI_SUITE.SuiteName, () => {
     await harness.app.init();
     const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
     const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    await drawerEl.querySelector(suite.Selector.BookTabBtn).dispatchEvent(suite.Event.Click);
     await drawerEl.querySelector(suite.Selector.FindingsTabBtn).dispatchEvent(suite.Event.Click);
     await settleApp();
 
@@ -25321,6 +25372,7 @@ describe(DISMISS_ALL_FINDINGS_UI_SUITE.SuiteName, () => {
     await switchCampaign(campaignSelect, suite.CampaignId.Two);
     await switchCampaign(campaignSelect, suite.CampaignId.One);
 
+    await drawerEl.querySelector(suite.Selector.BookTabBtn).dispatchEvent(suite.Event.Click);
     await drawerEl.querySelector(suite.Selector.FindingsTabBtn).dispatchEvent(suite.Event.Click);
     await settleApp();
     assert.equal(drawerEl.querySelector(suite.Selector.HeadingThree).textContent, suite.ModalText.TwoHeading);
@@ -27534,6 +27586,7 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
     });
     drawer.setCampaign(campaign);
     drawer.setOpen(true);
+    drawer.openSceneEditor();
 
     const busySelect = drawerElement.querySelector(Stage3UiSuite.Selector.SceneBusy);
     const settingSelect = drawerElement.querySelector(Stage3UiSuite.Selector.SceneSetting);
@@ -27663,6 +27716,7 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
     });
     assert.equal(originalFacts.length, Stage3UiSuite.One);
 
+    drawer.openSceneEditor();
     for (let factIdx = Stage3UiSuite.Two; factIdx < Stage3UiSuite.Counts.MaxFacts; factIdx += Stage3UiSuite.One) {
       await drawerElement.querySelector(Stage3UiSuite.Selector.SceneFactAdd).dispatchEvent(Stage3UiSuite.Event.Click);
       const addedKey = drawerElement.querySelector(`${Stage3UiSuite.Selector.SceneFactKeyPrefix}${factIdx}`);
@@ -27703,7 +27757,8 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
     await harness.app.init();
     const appDrawer = harness.shell.querySelector(Stage3UiSuite.Selector.Drawer);
     await harness.shell.querySelector(Stage3UiSuite.Selector.InspectorToggle).dispatchEvent(Stage3UiSuite.Event.Click);
-    await findButton(appDrawer, Stage3UiSuite.Text.SceneTab).dispatchEvent(Stage3UiSuite.Event.Click);
+    await appDrawer.querySelector('#drawer-tab-now').dispatchEvent(Stage3UiSuite.Event.Click);
+    await appDrawer.querySelector('#now-edit-scene-btn').dispatchEvent(Stage3UiSuite.Event.Click);
 
     const appTimeSelect = appDrawer.querySelector(Stage3UiSuite.Selector.SceneTime);
     appTimeSelect.value = TimeOfDay.label(TimeOfDay.Dawn);
@@ -28340,6 +28395,7 @@ const Stage4UiSuite = Object.freeze({
     TurnActions: '.turn-actions',
     OocPill: '.turn-ooc-pill',
     TagPill: '.tag-pill',
+    NowHereCard: '.now-here-card',
     Button: 'button',
     Span: 'span',
     Script: 'script',
@@ -28364,7 +28420,9 @@ const Stage4UiSuite = Object.freeze({
     AddNpcLimit: '#encounters-add-npc-limit',
     GenerateNpcsToggle: '#encounters-generate-npcs-toggle',
     ActiveMore: '#encounters-active-more',
-    EncountersTabBtn: '#drawer-tab-encounters',
+    CastTabBtn: '#drawer-tab-cast',
+    EncountersTabBtn: '#drawer-subtab-encounters',
+    SubTabBtn: '.subtab-btn',
     CardPrefix: '#encounter-npc-card-',
     EditBtnPrefix: '#encounter-npc-edit-',
     EditFormPrefix: '#encounter-npc-edit-form-',
@@ -28386,7 +28444,7 @@ const Stage4UiSuite = Object.freeze({
     EnsembleId: 'camp-ensemble',
     SoloTitle: 'Solo Pier',
     EnsembleTitle: 'Ensemble Harbor',
-    EncountersTabLabel: 'Encounters',
+    EncountersTabLabel: 'Walk-ons',
     CastTabLabel: 'Cast',
     XssName: '<script>alert(1)</script>',
     NpcIdOne: 'npc-s4-1',
@@ -28575,8 +28633,7 @@ describe(Stage4UiSuite.SuiteName, () => {
     const tabLabels = drawerEl
       .querySelectorAll(suite.Selector.TabButton)
       .map((btn) => btn.querySelector(suite.Selector.Span).textContent);
-    const castIdx = tabLabels.indexOf(suite.Text.CastTabLabel);
-    assert.equal(tabLabels[castIdx + suite.Numbers.One], suite.Text.EncountersTabLabel);
+    assert.equal(tabLabels.includes(suite.Text.CastTabLabel), true);
     assert.equal(drawerEl.querySelector(suite.Selector.SceneWalkOnInput), null);
 
     drawer.applyLiveEncounterNpcs([
@@ -29099,11 +29156,12 @@ describe(Stage4UiSuite.SuiteName, () => {
 
     await harness.app.init();
     const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
-    await waitUntil(() => drawerEl.textContent.includes(suite.Text.ActiveHeaderTwentySix));
-    const chipTexts = drawerEl.querySelectorAll(suite.Selector.TagPill).map((chip) => chip.textContent);
+    await waitUntil(() => drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).length === suite.Numbers.TotalTwentySix);
+    const chipTexts = drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).map((chip) => chip.textContent);
     assert.equal(chipTexts.length, suite.Numbers.TotalTwentySix);
     assert.equal(chipTexts.includes(`${suite.Text.PagedNpcNamePrefix}${suite.Numbers.TotalTwentySix}`), true);
 
+    await drawerEl.querySelector(suite.Selector.CastTabBtn).dispatchEvent(suite.Event.Click);
     await drawerEl.querySelector(suite.Selector.EncountersTabBtn).dispatchEvent(suite.Event.Click);
     await waitUntil(() => drawerEl.textContent.includes(suite.Text.ShowingTwentyFiveOfTwentySix));
     assert.notEqual(drawerEl.querySelector(suite.Selector.ActiveMore), null);
@@ -29241,8 +29299,9 @@ const Stage5UiSuite = Object.freeze({
   CodeH1: 'H1',
   CodeH2: 'H2',
   EmptyText: '',
-  WorldLoreTabLabel: 'World Lore',
+  WorldLoreTabLabel: 'World',
   WorldLoreTabId: 'glossary',
+  HooksTabId: 'hooks',
   SecretDisplayPrefix: 'Secret (Director & Narrator only): ',
   TermRegency: 'The Calderon Regency',
   TermBrokenWard: 'The Broken Ward',
@@ -29306,7 +29365,9 @@ const Stage5UiSuite = Object.freeze({
     Span: 'span',
     Script: 'script',
     Alert: '.inline-alert',
-    GlossaryTabBtn: '#drawer-tab-glossary',
+    GlossaryTabBtn: '#drawer-tab-world',
+    SubTabLoreBtn: '#drawer-subtab-lore',
+    SubTabHooksBtn: '#drawer-subtab-hooks',
     CategoryFilter: '#glossary-category-filter',
     GlossaryAddToggle: '#glossary-add-toggle',
     GlossaryAddForm: '#glossary-add-form',
@@ -29432,7 +29493,7 @@ describe(Stage5UiSuite.SuiteName, () => {
       .map((btn) => btn.querySelector(suite.Selector.Span).textContent);
     assert.equal(tabLabels.includes(suite.WorldLoreTabLabel), true);
 
-    drawer.setTab(suite.WorldLoreTabId);
+    drawer.setTab(suite.HooksTabId);
     drawer.setGlossaryLoading(true);
     drawer.setHooks([
       {
@@ -29445,6 +29506,8 @@ describe(Stage5UiSuite.SuiteName, () => {
     ]);
     assert.equal(drawerEl.textContent.includes(suite.HookTextOne), true);
     assert.equal(drawerEl.textContent.includes(suite.CodeH1), true);
+
+    drawer.setTab(suite.WorldLoreTabId);
 
     drawer.setGlossaryPage({
       items: [
@@ -29656,6 +29719,7 @@ describe(Stage5UiSuite.SuiteName, () => {
     const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
 
     await drawerEl.querySelector(suite.Selector.GlossaryTabBtn).dispatchEvent(suite.Event.Click);
+    await drawerEl.querySelector(suite.Selector.SubTabHooksBtn).dispatchEvent(suite.Event.Click);
     await waitUntil(() => drawerEl.textContent.includes(suite.HookTextOne));
 
     await drawerEl.querySelector(suite.Selector.HookAddToggle).dispatchEvent(suite.Event.Click);
@@ -29783,6 +29847,7 @@ describe(Stage5UiSuite.SuiteName, () => {
     const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
     const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
     await drawerEl.querySelector(suite.Selector.GlossaryTabBtn).dispatchEvent(suite.Event.Click);
+    await drawerEl.querySelector(suite.Selector.SubTabHooksBtn).dispatchEvent(suite.Event.Click);
 
     await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
     await waitUntil(() => modalRoot.textContent.includes(suite.HookTextOne));
@@ -30545,8 +30610,11 @@ const Rp18UiSuite = Object.freeze({
     TurnRoleAssistant: '.turn-role-assistant',
     TurnOocPill: '.turn-ooc-pill',
     MemoryBookPassBtn: '#memory-book-pass-btn',
-    MemoryTabBtn: '#drawer-tab-memory',
-    GlossaryTabBtn: '#drawer-tab-glossary',
+    BookTabBtn: '#drawer-tab-book',
+    MemoryTabBtn: '#drawer-subtab-memory',
+    GlossaryTabBtn: '#drawer-tab-world',
+    LoreSubTabBtn: '#drawer-subtab-lore',
+    MuseSubTabBtn: '#drawer-subtab-muse',
     GlossaryMuseSection: '#glossary-muse-section',
     GlossaryMuseSuggestBtn: '#glossary-muse-suggest-btn',
     GlossaryMuseAnotherBtn: '#glossary-muse-another-btn',
@@ -31302,8 +31370,10 @@ describe('RP #18 Task 5 UI (9 slots, bookPassInterval, Go on..., Suggest a reply
 
     const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
     await drawerEl.querySelector(suite.Selector.GlossaryTabBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.MuseSubTabBtn), null);
     assert.equal(drawerEl.querySelector(suite.Selector.GlossaryMuseSection), null);
 
+    await drawerEl.querySelector(suite.Selector.BookTabBtn).dispatchEvent(suite.Event.Click);
     await drawerEl.querySelector(suite.Selector.MemoryTabBtn).dispatchEvent(suite.Event.Click);
     await waitForUiSyncCondition(() => drawerEl.querySelector(suite.Selector.MemoryBookPassBtn) !== null);
 
@@ -31470,6 +31540,7 @@ describe('RP #18 Task 5 UI (9 slots, bookPassInterval, Go on..., Suggest a reply
     const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
     const glossaryTabBtn = drawerEl.querySelector(suite.Selector.GlossaryTabBtn);
     await glossaryTabBtn.dispatchEvent(suite.Event.Click);
+    await drawerEl.querySelector(suite.Selector.MuseSubTabBtn).dispatchEvent(suite.Event.Click);
     await waitForUiSyncCondition(() => drawerEl.querySelector(suite.Selector.GlossaryMuseSection) !== null);
 
     await drawerEl.querySelector(suite.Selector.GlossaryMuseSuggestBtn).dispatchEvent(suite.Event.Click);
@@ -31543,7 +31614,9 @@ const RemoteEncounterUiSuite = Object.freeze({
     ComposerInput: '#composer-text-input',
     SuggestionChip: '.composer-suggestion-chip',
     TagPill: '.tag-pill',
-    EncountersTabBtn: '#drawer-tab-encounters',
+    NowHereCard: '.now-here-card',
+    CastTabBtn: '#drawer-tab-cast',
+    EncountersTabBtn: '#drawer-subtab-encounters',
     ActiveMore: '#encounters-active-more',
     RemoteMore: '#encounters-remote-more',
     PastMore: '#encounters-past-more',
@@ -31895,8 +31968,7 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
       pastPage: { items: [suite.Npc.PastOne], total: suite.One, nextCursor: null },
     });
 
-    assert.equal(drawerEl.textContent.includes(suite.Text.ActiveHeaderTwo), true);
-    const initialBadges = drawerEl.querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
+    const initialBadges = drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
     assert.deepEqual(initialBadges, [
       suite.Npc.ActiveOne.name,
       `${suite.Npc.RemoteOne.name}${suite.Text.RemoteBadgeSuffix}`,
@@ -31906,8 +31978,7 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
       activePage: { items: [suite.Npc.ActiveTwo], total: suite.Two, nextCursor: null },
       appendActive: true,
     });
-    assert.equal(drawerEl.textContent.includes(suite.Text.SceneHeaderThree), true);
-    const afterActiveAppendBadges = drawerEl.querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
+    const afterActiveAppendBadges = drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
     assert.deepEqual(afterActiveAppendBadges, [
       suite.Npc.ActiveOne.name,
       suite.Npc.ActiveTwo.name,
@@ -31918,8 +31989,7 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
       remotePage: { items: [suite.Npc.RemoteTwo], total: suite.Two, nextCursor: null },
       appendRemote: true,
     });
-    assert.equal(drawerEl.textContent.includes(suite.Text.SceneHeaderFour), true);
-    const afterRemoteAppendBadges = drawerEl.querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
+    const afterRemoteAppendBadges = drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
     assert.deepEqual(afterRemoteAppendBadges, [
       suite.Npc.ActiveOne.name,
       suite.Npc.ActiveTwo.name,
@@ -31973,9 +32043,9 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
 
     await harness.app.init();
     const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
-    await waitUntil(() => drawerEl.textContent.includes(suite.Text.SceneHeaderFour));
+    await waitUntil(() => drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).length === suite.Two + suite.Two);
 
-    const sceneBadges = drawerEl.querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
+    const sceneBadges = drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
     assert.deepEqual(sceneBadges, [
       suite.Npc.ActiveOne.name,
       suite.Npc.ActiveTwo.name,
@@ -31994,6 +32064,7 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
     assert.equal(suggestionLabels.includes(`${suite.Text.AtPrefix}${suite.Npc.RemoteTwo.name}`), true);
     assert.equal(suggestionLabels.includes(`${suite.Text.AtPrefix}${suite.Npc.PastOne.name}`), false);
 
+    await drawerEl.querySelector(suite.Selector.CastTabBtn).dispatchEvent(suite.Event.Click);
     await drawerEl.querySelector(suite.Selector.EncountersTabBtn).dispatchEvent(suite.Event.Click);
     await waitUntil(() => drawerEl.querySelector(suite.Selector.RemoteMore) !== null);
     assert.equal(drawerEl.querySelector(`${suite.Selector.RemoteCardPrefix}${suite.Npc.RemoteTwo.id}`), null);
@@ -33314,7 +33385,7 @@ describe('Playtest Reading UI Task 2 (ChatView speaker grammar, dividers, change
     assert.equal(walkOnCount, TaskTwoReadingUiSuite.Text.Two);
   });
 
-  it('wires SceneRibbon and ChatView character clicks through WorldsApp to CharacterModal', async () => {
+  it('wires SceneRibbon and ChatView character clicks through WorldsApp to CharacterSheetModal and Edit opens CharacterModal', async () => {
     const lyraChar = {
       ...buildCharacter({
         id: 'char-2',
@@ -33345,6 +33416,12 @@ describe('Playtest Reading UI Task 2 (ChatView speaker grammar, dividers, change
                 },
               },
             ]),
+          };
+        }
+        if (request.method === 'GET' && request.path === '/api/campaigns/camp-1/characters/char-2/entries') {
+          return {
+            status: 200,
+            body: buildPage([]),
           };
         }
         return null;
@@ -33379,6 +33456,8 @@ describe('Playtest Reading UI Task 2 (ChatView speaker grammar, dividers, change
 
     await ribbon.querySelector(TaskTwoReadingUiSuite.Selector.MemberChip).dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
     const modalRoot = shell.querySelector(TaskTwoReadingUiSuite.Selector.ModalRoot);
+    await waitUntil(() => modalRoot.querySelector('#character-sheet-title')?.textContent === lyraChar.name);
+    await modalRoot.querySelector('#character-sheet-edit-btn').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
     await waitUntil(() => modalRoot.querySelector('#char-name-input')?.value === lyraChar.name);
     assert.ok(modalRoot.textContent.includes('Edit Character'));
 
@@ -33389,15 +33468,1038 @@ describe('Playtest Reading UI Task 2 (ChatView speaker grammar, dividers, change
       .querySelector(TaskTwoReadingUiSuite.Selector.ChatView)
       .querySelector(TaskTwoReadingUiSuite.Selector.BeatSpeakerBtn)
       .dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
-    await waitUntil(() => modalRoot.querySelector('#char-name-input')?.value === lyraChar.name);
-    assert.ok(modalRoot.textContent.includes('Edit Character'));
+    await waitUntil(() => modalRoot.querySelector('#character-sheet-title')?.textContent === lyraChar.name);
+    await modalRoot.querySelector('#character-sheet-close').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
+    assert.equal(modalRoot.children.length, TaskTwoReadingUiSuite.Text.Zero);
 
-    await findButton(modalRoot, 'Cancel').dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
     await ribbon.querySelector(TaskTwoReadingUiSuite.Selector.SceneRibbonEdit).dispatchEvent(TaskTwoReadingUiSuite.Event.Click);
     assert.equal(
       shell.querySelector(TaskTwoReadingUiSuite.Selector.InspectorDrawer).classList.contains('is-open'),
       true,
     );
     assert.deepEqual(harness.unexpected, []);
+  });
+});
+
+const TaskThreeHudAndSheetSuite = Object.freeze({
+  SuiteName: 'Task 3 UI: Live Now HUD, Grouped Tabs, Collapsible Desktop Sidebar, CharacterSheetModal, Image Model Filtering, Pedant Copy',
+  Key: Object.freeze({
+    Escape: 'Escape',
+    SidebarCollapsedStorage: 'worlds.sidebarCollapsed',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+    Error: 'error',
+  }),
+  Attr: Object.freeze({
+    AriaExpanded: 'aria-expanded',
+  }),
+  Flag: Object.freeze({
+    TrueText: 'true',
+    FalseText: 'false',
+  }),
+  Number: Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Fifteen: 15,
+    TwoPointFive: 2.5,
+    PointThree: 0.3,
+    SmallContextWindow: 32768,
+    MaxDay: 7,
+    SceneNumberFour: 4,
+    DesktopWidth: 1280,
+    SheetScrollTop: 185,
+  }),
+  Tab: Object.freeze({
+    Scene: 'scene',
+    Now: 'now',
+    Cast: 'cast',
+    Encounters: 'encounters',
+    World: 'world',
+    Glossary: 'glossary',
+    Lore: 'lore',
+    Hooks: 'hooks',
+    Muse: 'muse',
+    Book: 'book',
+    Memory: 'memory',
+    Findings: 'findings',
+    Brain: 'brain',
+    Settings: 'settings',
+  }),
+  Presence: Object.freeze({
+    Present: 'present',
+    Remote: 'remote',
+    Absent: 'absent',
+  }),
+  LoreKind: Object.freeze({
+    Trait: 'trait',
+    SecretTrait: 'secret_trait',
+    Relationship: 'relationship',
+  }),
+  Css: Object.freeze({
+    SidebarCollapsed: 'is-sidebar-collapsed',
+  }),
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    WorkspaceGrid: '.workspace-grid',
+    InspectorToggleBtn: '#inspector-toggle-btn',
+    ModalRoot: '#modal-root',
+    DrawerBody: '.drawer-body',
+    TabBtn: '.tab-btn',
+    Span: 'span',
+    Summary: 'summary',
+    Div: 'div',
+    Button: 'button',
+    Form: 'form',
+    Input: 'input',
+    Select: 'select',
+    Textarea: 'textarea',
+    Option: 'option',
+    Optgroup: 'optgroup',
+    NowSceneCard: '.now-scene-card',
+    NowAlertsCard: '.now-alerts-card',
+    NowHooksCard: '.now-hooks-card',
+    NowFactKey: '.now-fact-key',
+    NowFactText: '.now-fact-text',
+    NowCastLink: '.now-cast-link',
+    NowEditSceneBtn: '#now-edit-scene-btn',
+    NowCancelSceneBtn: '#scene-edit-cancel-btn',
+    NowAlertFindingsBtn: '#now-alert-findings-btn',
+    NowAlertBrainBtn: '#now-alert-brain-btn',
+    NowManageHooksBtn: '#now-manage-hooks-btn',
+    NowAbsentSection: '#now-absent-cast-section',
+    SceneLocationInput: '#scene-location-input',
+    SceneFactAddBtn: '#scene-fact-add-btn',
+    SceneFactKeyPrefix: '#scene-fact-key-',
+    SceneFactRemovePrefix: '#scene-fact-remove-',
+    PresencePrefix: '#scene-presence-',
+    PresencePresentSuffix: '-present',
+    ApprovalBannerReview: '#approval-banner-review',
+    SceneRibbonEdit: '#scene-ribbon-edit-btn',
+    DrawerTabWorld: '#drawer-tab-world',
+    DrawerTabBook: '#drawer-tab-book',
+    DrawerSubTabHooks: '#drawer-subtab-hooks',
+    DrawerSubTabFindings: '#drawer-subtab-findings',
+    DrawerSubTabMuse: '#drawer-subtab-muse',
+    SettingsAvatarInput: '#settings-avatar-image-model',
+    SettingsAvatarSelect: '#settings-avatar-image-model-select',
+    CharModelPicker: '#char-model-picker',
+    CharAvatarPreviewImg: '.char-avatar-preview-img',
+    CharAvatarPreviewBadge: '.char-avatar-preview-badge',
+    CharChangeAvatarBtn: '#char-change-avatar-btn',
+    SheetTitle: '#character-sheet-title',
+    SheetBody: '.modal-card',
+    SheetEditBtn: '#character-sheet-edit-btn',
+    SheetPresencePrefix: '#character-sheet-presence-',
+    SheetIntimateSection: '#character-sheet-intimate-section',
+    SheetPortraitImg: '.sheet-portrait-img',
+    SheetPortraitBadge: '.sheet-portrait-badge',
+    GlossarySearchInput: '#glossary-search-input',
+    GlossaryHookAddToggle: '#glossary-hook-add-toggle',
+    GlossaryMuseSection: '#glossary-muse-section',
+    CampaignBuilderBtn: '#campaign-builder-btn',
+    BuilderStep1ModelSelect: '#builder-model-options',
+  }),
+  ElementId: Object.freeze({
+    SceneLocationInput: 'scene-location-input',
+    NowEditSceneBtn: 'now-edit-scene-btn',
+    SceneFactKeyZero: 'scene-fact-key-0',
+    SceneFactKeyOne: 'scene-fact-key-1',
+    SceneFactAddBtn: 'scene-fact-add-btn',
+    DrawerTabWorld: 'drawer-tab-world',
+    DrawerTabBook: 'drawer-tab-book',
+    DrawerSubTabHooks: 'drawer-subtab-hooks',
+    DrawerSubTabFindings: 'drawer-subtab-findings',
+    CharChangeAvatarBtn: 'char-change-avatar-btn',
+  }),
+  Label: Object.freeze({
+    EnsembleTabs: Object.freeze(['Now', 'Cast', 'World', 'Book', 'Settings']),
+    SoloTabs: Object.freeze(['Now', 'Cast', 'World', 'Settings']),
+    OverrideBook: 'Override book',
+    UnsavedAvatarHint: 'Save character first to add or generate an avatar.',
+    LorebookLoading: 'Loading lorebook...',
+    NoLorebook: 'No current lorebook entries yet.',
+    AbsentSummaryTwo: 'Absent cast (2)',
+    UnusedHooksOne: 'Unused hooks: 1',
+    NoneOption: 'None',
+    HiddenOption: 'Hidden by filter',
+    PortraitAltSuffix: ' portrait',
+    Comma: ',',
+    Colon: ':',
+    Empty: '',
+  }),
+  Sample: Object.freeze({
+    CampOne: 'camp-t3-1',
+    CampTwo: 'camp-t3-2',
+    Location: 'Moonlit Spire Balcony',
+    LocationDraft: 'Temporary unsaved dock draft',
+    Weekday: 'Frostday',
+    BusyLevelBusy: 'busy',
+    SettingIndoors: 'indoors',
+    FactOneKey: 'weather',
+    FactOneText: 'Freezing drizzle sweeps across the parapet stones.',
+    FactTwoKey: 'alarm',
+    FactTwoText: 'Watch bells ring along the harbor wall.',
+    HookIdOne: 'hook-t3-1',
+    HookCodeOne: 'H1',
+    HookTextOne: 'The brass beacon flashes a hidden naval cipher.',
+    HookConsequenceOne: 'Watchmen seal the lower pier gates.',
+    HookIdTwo: 'hook-t3-2',
+    HookCodeTwo: 'H2',
+    HookTextTwo: 'An unmarked barge drifts near the pilings.',
+    OffscreenNoteKael: 'Guarding the north gate until dawn.',
+    TriggerCharSheetId: 'trigger-char-sheet-btn',
+    TriggerLabel: 'Open Sheet',
+    AvatarUrlPrefix: '/api/campaigns/camp-t3-1/characters/',
+    AvatarUrlSuffix: '/avatar?v=1',
+    CatalogSource: 'openrouter',
+    CatalogFetchedAt: '2026-12-13T10:00:00.000Z',
+    ImageModelIdOne: 'google/gemini-2.5-flash-image',
+    ImageModelNameOne: 'Gemini Flash Image',
+    ImageModelIdTwo: 'black-forest-labs/flux-pro',
+    ImageModelNameTwo: 'Flux Pro',
+    TextModelIdOne: 'anthropic/claude-sonnet-4',
+    TextModelNameOne: 'Claude Sonnet 4',
+    CatalogGroupTwo: 'OpenRouter Catalog (2)',
+    CatalogGroupOneOfTwo: 'OpenRouter Catalog (1 of 2)',
+    CatalogFilterFlux: 'flux',
+    FindingIdOne: 'find-t3-1',
+    FindingSummaryOne: 'Lyra spoke of emerald eyes despite amber eyes in Scribe Book.',
+    FindingReplacement: 'Lyra has emerald eyes.',
+    RuledAction: 'ruled',
+    AppearanceAge: '29',
+    AppearanceHair: 'Silver-streaked auburn braid',
+    PersonalitySummary: 'Quietly observant navigator who hides grief behind crisp humor.',
+    SpeechExampleOne: 'Keep your lantern hooded until the tide turns.',
+    ScenarioText: 'Standing watch beside the flooded tide gate.',
+    CharacterNoteText: 'Never leaves her compass behind.',
+    IntimateOrientation: 'Bisexual',
+    IntimateLikes: 'Gentle banter after narrow escapes.',
+    LoreIdOne: 'lore-t3-1',
+    LoreTextOne: 'Sworn never to speak of the sunken vault beneath Pier Four.',
+    LoreIdTwo: 'lore-t3-2',
+    LoreAboutTwo: 'Kael',
+    LoreTextTwo: 'Trusts Kael with the spare cipher key.',
+    LoreOldId: 'lore-stale-1',
+    LoreOldText: 'Stale lore entry from superseded request.',
+    CharElaraId: 'char-elara',
+    CharElaraName: 'Elara',
+    CharElaraSlug: 'elara',
+    CharElaraInitials: 'EL',
+    CharElaraAlias: 'Nightingale',
+    CharKaelId: 'char-kael',
+    CharKaelName: 'Kael',
+    CharKaelSlug: 'kael',
+    CharKaelInitials: 'KA',
+    CharRowanId: 'char-rowan',
+    CharRowanName: 'Rowan',
+    CharRowanSlug: 'rowan',
+    CharRowanInitials: 'RO',
+    SceneSaveStaleError: 'Stale save failure from camp-1.',
+    MethodGet: 'GET',
+    StatusOk: 200,
+    BrainListPathPattern: /^\/api\/campaigns\/camp-1\/brain\/(characters|proposals|review)$/,
+    ModelsPath: '/api/models',
+    ProtocolPath: /^\/api\/campaigns\/camp-1\/protocol$/,
+    ProtocolDefaultsPath: '/api/protocol/defaults',
+  }),
+});
+
+/**
+ * @returns {{store: Map<string, string>, windowRef: {innerWidth: number, localStorage: {getItem: (key: string) => string | null, setItem: (key: string, value: string) => void}, addEventListener: (name: string, listener: Function) => void, removeEventListener: (name: string, listener: Function) => void}}}
+ */
+function createDesktopWindowMock() {
+  const store = new Map();
+  const listeners = new Map();
+  return {
+    store,
+    windowRef: {
+      innerWidth: TaskThreeHudAndSheetSuite.Number.DesktopWidth,
+      localStorage: {
+        getItem(key) {
+          return store.has(key) ? store.get(key) : null;
+        },
+        setItem(key, value) {
+          store.set(key, String(value));
+        },
+      },
+      addEventListener(eventName, handler) {
+        listeners.set(eventName, handler);
+      },
+      removeEventListener(eventName) {
+        listeners.delete(eventName);
+      },
+    },
+  };
+}
+
+describe(TaskThreeHudAndSheetSuite.SuiteName, () => {
+  it('renders read-only Now Live HUD by default, enforces Cancel/fact-focus/Edit-scene focus, campaign-switch save guard, Alerts jumps, live hooks, and Absent cast summon', async () => {
+    const suite = TaskThreeHudAndSheetSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const openedSheets = [];
+    const presenceCalls = [];
+    let saveGate = null;
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      avatarUrlBuilder: (characterId) => `${suite.Sample.AvatarUrlPrefix}${characterId}${suite.Sample.AvatarUrlSuffix}`,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveScene: async () => {
+          if (saveGate !== null) {
+            const outcome = await saveGate.promise;
+            if (outcome instanceof Error) {
+              throw outcome;
+            }
+          }
+        },
+        onSetPresence: async (characterId, mode) => {
+          presenceCalls.push([characterId, mode]);
+        },
+        onOpenCharacterSheet: (characterId, trigger) => {
+          openedSheets.push([characterId, trigger]);
+        },
+        onSaveSettings: async () => {},
+      },
+    });
+
+    const elara = {
+      ...buildCharacter({ id: suite.Sample.CharElaraId, name: suite.Sample.CharElaraName, slug: suite.Sample.CharElaraSlug }),
+      tier: CharacterTier.Main,
+      hasAvatar: true,
+      avatarToken: AvatarToken.Rose,
+      avatarInitials: suite.Sample.CharElaraInitials,
+    };
+    const kael = {
+      ...buildCharacter({ id: suite.Sample.CharKaelId, name: suite.Sample.CharKaelName, slug: suite.Sample.CharKaelSlug }),
+      tier: CharacterTier.Recurring,
+      hasAvatar: false,
+      avatarToken: AvatarToken.Amber,
+      avatarInitials: suite.Sample.CharKaelInitials,
+    };
+    const rowan = {
+      ...buildCharacter({ id: suite.Sample.CharRowanId, name: suite.Sample.CharRowanName, slug: suite.Sample.CharRowanSlug }),
+      tier: CharacterTier.Main,
+      hasAvatar: false,
+      avatarToken: AvatarToken.Teal,
+      avatarInitials: suite.Sample.CharRowanInitials,
+    };
+
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      id: suite.Sample.CampOne,
+      campaignType: CampaignType.Ensemble,
+      sceneState: {
+        sceneNumber: suite.Number.SceneNumberFour,
+        day: suite.Number.MaxDay,
+        timeLabel: TimeOfDay.label(TimeOfDay.Evening),
+        location: suite.Sample.Location,
+        sceneType: SceneType.Private,
+        busyLevel: suite.Sample.BusyLevelBusy,
+        setting: suite.Sample.SettingIndoors,
+        dayOfWeek: suite.Sample.Weekday,
+        facts: [
+          { key: suite.Sample.FactOneKey, text: suite.Sample.FactOneText },
+          { key: suite.Sample.FactTwoKey, text: suite.Sample.FactTwoText },
+        ],
+        presentIds: [elara.id],
+        remoteIds: [],
+        offscreenNotes: { [kael.id]: suite.Sample.OffscreenNoteKael },
+      },
+    });
+    drawer.setSceneCast([elara, kael, rowan]);
+
+    const nowSceneCard = drawerEl.querySelector(suite.Selector.NowSceneCard);
+    assert.notEqual(nowSceneCard, null);
+    assert.equal(nowSceneCard.querySelectorAll(suite.Selector.Input).length, suite.Number.Zero);
+    assert.equal(nowSceneCard.querySelectorAll(suite.Selector.Select).length, suite.Number.Zero);
+    assert.equal(nowSceneCard.querySelectorAll(suite.Selector.Textarea).length, suite.Number.Zero);
+    assert.equal(nowSceneCard.textContent.includes(suite.Sample.Location), true);
+    assert.equal(nowSceneCard.textContent.includes(suite.Sample.Weekday), true);
+    assert.equal(
+      nowSceneCard.querySelectorAll(suite.Selector.NowFactKey).map((node) => node.textContent).join(suite.Label.Comma),
+      `${suite.Sample.FactOneKey}${suite.Label.Comma}${suite.Sample.FactTwoKey}`,
+    );
+    assert.equal(
+      nowSceneCard.querySelectorAll(suite.Selector.NowFactText).map((node) => node.textContent).join(suite.Label.Comma),
+      `${suite.Sample.FactOneText}${suite.Label.Comma}${suite.Sample.FactTwoText}`,
+    );
+    assert.equal(drawerEl.querySelector(suite.Selector.NowAlertsCard), null);
+
+    drawer.setFindingsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [{ id: suite.Sample.FindingIdOne, kind: FindingKind.Contradiction, summary: suite.Sample.FindingSummaryOne }],
+    });
+    drawer.setBrainWaitingCounts({ pending: suite.Number.Two, needsReview: suite.Number.Zero });
+    drawer.render();
+    assert.notEqual(drawerEl.querySelector(suite.Selector.NowAlertsCard), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.NowAlertFindingsBtn), null);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.NowAlertBrainBtn), null);
+
+    await drawerEl.querySelector(suite.Selector.NowAlertFindingsBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawer.getActiveTab(), suite.Tab.Findings);
+    drawer.setTab(suite.Tab.Now);
+    await drawerEl.querySelector(suite.Selector.NowAlertBrainBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawer.getActiveTab(), suite.Tab.Brain);
+    drawer.setTab(suite.Tab.Now);
+
+    drawer.applyLiveHooks([
+      {
+        id: suite.Sample.HookIdOne,
+        code: suite.Sample.HookCodeOne,
+        text: suite.Sample.HookTextOne,
+        status: HookStatus.Active,
+        consequence: suite.Sample.HookConsequenceOne,
+      },
+      {
+        id: suite.Sample.HookIdTwo,
+        code: suite.Sample.HookCodeTwo,
+        text: suite.Sample.HookTextTwo,
+        status: HookStatus.Unused,
+        consequence: suite.Label.Empty,
+      },
+    ]);
+    const hooksCard = drawerEl.querySelector(suite.Selector.NowHooksCard);
+    assert.equal(hooksCard.textContent.includes(suite.Sample.HookCodeOne), true);
+    assert.equal(hooksCard.textContent.includes(suite.Sample.HookTextOne), true);
+    assert.equal(hooksCard.textContent.includes(suite.Sample.HookConsequenceOne), true);
+    assert.equal(hooksCard.textContent.includes(suite.Label.UnusedHooksOne), true);
+    await drawerEl.querySelector(suite.Selector.NowManageHooksBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawer.getActiveSubTab(), suite.Tab.Hooks);
+    drawer.setTab(suite.Tab.Now);
+
+    const absentDetails = drawerEl.querySelector(suite.Selector.NowAbsentSection);
+    assert.equal(absentDetails.open, false);
+    assert.equal(absentDetails.querySelector(suite.Selector.Summary).textContent, suite.Label.AbsentSummaryTwo);
+    assert.equal(absentDetails.textContent.includes(suite.Sample.OffscreenNoteKael), true);
+
+    const elaraLink = drawerEl.querySelector(suite.Selector.NowCastLink);
+    await elaraLink.dispatchEvent(suite.Event.Click);
+    assert.equal(openedSheets.length, suite.Number.One);
+    assert.equal(openedSheets[suite.Number.Zero][suite.Number.Zero], elara.id);
+
+    await absentDetails.querySelector(`${suite.Selector.PresencePrefix}${kael.id}${suite.Selector.PresencePresentSuffix}`).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(presenceCalls, [[kael.id, suite.Presence.Present]]);
+
+    const editSceneBtn = drawerEl.querySelector(suite.Selector.NowEditSceneBtn);
+    editSceneBtn.focus();
+    await editSceneBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.SceneLocationInput);
+
+    const locationInput = drawerEl.querySelector(suite.Selector.SceneLocationInput);
+    assert.notEqual(locationInput, null);
+    locationInput.value = suite.Sample.LocationDraft;
+    await locationInput.dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.NowCancelSceneBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.SceneLocationInput), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.NowSceneCard).textContent.includes(suite.Sample.Location), true);
+    assert.equal(drawerEl.querySelector(suite.Selector.NowSceneCard).textContent.includes(suite.Sample.LocationDraft), false);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.NowEditSceneBtn);
+
+    drawer.setTab(suite.Tab.Cast);
+    drawer.openSceneEditor();
+    assert.equal(drawer.getActiveTab(), suite.Tab.Scene);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.SceneLocationInput);
+
+    await drawerEl.querySelector(suite.Selector.SceneFactAddBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(documentRef.activeElement.id, `${suite.Selector.SceneFactKeyPrefix.slice(suite.Number.One)}${suite.Number.Two}`);
+    await drawerEl.querySelector(`${suite.Selector.SceneFactRemovePrefix}${suite.Number.Two}`).dispatchEvent(suite.Event.Click);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.SceneFactKeyOne);
+    await drawerEl.querySelector(`${suite.Selector.SceneFactRemovePrefix}${suite.Number.One}`).dispatchEvent(suite.Event.Click);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.SceneFactKeyZero);
+    await drawerEl.querySelector(`${suite.Selector.SceneFactRemovePrefix}${suite.Number.Zero}`).dispatchEvent(suite.Event.Click);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.SceneFactAddBtn);
+
+    saveGate = createDeferred();
+    const editSceneForm = drawerEl.querySelectorAll(suite.Selector.Form).find(
+      (formNode) => formNode.querySelector(suite.Selector.SceneLocationInput) !== null,
+    );
+    const inFlightSave = editSceneForm.dispatchEvent(suite.Event.Submit);
+    drawer.setCampaign({ ...BrowserCampaign, id: suite.Sample.CampTwo, campaignType: CampaignType.Ensemble });
+    saveGate.resolve(new Error(suite.Sample.SceneSaveStaleError));
+    await inFlightSave;
+    saveGate = null;
+    assert.equal(drawerEl.textContent.includes(suite.Sample.SceneSaveStaleError), false);
+    drawer.openSceneEditor();
+    assert.equal(drawerEl.querySelector(suite.Selector.SceneLocationInput).disabled, false);
+  });
+
+  it('supports 5-tab Ensemble vs 4-tab Solo navigation, tab focus preservation without double render, deep-links, campaign-type resets, and GlossaryTab view modes', async () => {
+    const suite = TaskThreeHudAndSheetSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: { onOpenChange: () => {}, onTabChange: async () => {}, onSaveSettings: async () => {} },
+    });
+
+    drawer.setCampaign({ ...BrowserCampaign, id: suite.Sample.CampOne, campaignType: CampaignType.Ensemble });
+    assert.deepEqual(
+      drawerEl.querySelectorAll(suite.Selector.TabBtn).map((btn) => btn.querySelector(suite.Selector.Span).textContent),
+      suite.Label.EnsembleTabs,
+    );
+
+    const renderOriginal = drawer.render.bind(drawer);
+    let renderCount = suite.Number.Zero;
+    drawer.render = () => {
+      renderCount += suite.Number.One;
+      renderOriginal();
+    };
+
+    const worldTabBtn = drawerEl.querySelector(suite.Selector.DrawerTabWorld);
+    worldTabBtn.focus();
+    await worldTabBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(renderCount, suite.Number.One);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.DrawerTabWorld);
+    assert.equal(documentRef.activeElement, drawerEl.querySelector(suite.Selector.DrawerTabWorld));
+
+    const hooksSubBtn = drawerEl.querySelector(suite.Selector.DrawerSubTabHooks);
+    hooksSubBtn.focus();
+    await hooksSubBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(renderCount, suite.Number.Two);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.DrawerSubTabHooks);
+    assert.equal(documentRef.activeElement, drawerEl.querySelector(suite.Selector.DrawerSubTabHooks));
+
+    const bookTabBtn = drawerEl.querySelector(suite.Selector.DrawerTabBook);
+    bookTabBtn.focus();
+    await bookTabBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(renderCount, suite.Number.Three);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.DrawerTabBook);
+    assert.equal(documentRef.activeElement, drawerEl.querySelector(suite.Selector.DrawerTabBook));
+
+    const findingsSubBtn = drawerEl.querySelector(suite.Selector.DrawerSubTabFindings);
+    findingsSubBtn.focus();
+    await findingsSubBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(renderCount, suite.Number.Four);
+    assert.equal(documentRef.activeElement.id, suite.ElementId.DrawerSubTabFindings);
+    assert.equal(documentRef.activeElement, drawerEl.querySelector(suite.Selector.DrawerSubTabFindings));
+
+    drawer.render = renderOriginal;
+
+    const ensembleDeepLinks = [
+      [suite.Tab.Scene, suite.Tab.Scene],
+      [suite.Tab.Now, suite.Tab.Scene],
+      [suite.Tab.Cast, suite.Tab.Cast],
+      [suite.Tab.Encounters, suite.Tab.Encounters],
+      [suite.Tab.Glossary, suite.Tab.Glossary],
+      [suite.Tab.Lore, suite.Tab.Glossary],
+      [suite.Tab.Hooks, suite.Tab.Glossary],
+      [suite.Tab.Memory, suite.Tab.Memory],
+      [suite.Tab.Findings, suite.Tab.Findings],
+      [suite.Tab.Brain, suite.Tab.Brain],
+      [suite.Tab.Settings, suite.Tab.Settings],
+    ];
+    for (const [targetTab, expectedLeaf] of ensembleDeepLinks) {
+      drawer.setTab(targetTab);
+      assert.equal(drawer.getActiveTab(), expectedLeaf);
+    }
+
+    drawer.setTab(suite.Tab.Brain);
+    drawer.setCampaign({ ...BrowserCampaign, id: suite.Sample.CampTwo, campaignType: CampaignType.Solo });
+    assert.deepEqual(
+      drawerEl.querySelectorAll(suite.Selector.TabBtn).map((btn) => btn.querySelector(suite.Selector.Span).textContent),
+      suite.Label.SoloTabs,
+    );
+    assert.equal(drawerEl.querySelector(suite.Selector.DrawerTabBook), null);
+    assert.equal(drawer.getActiveTab(), suite.Tab.Scene);
+
+    drawer.setTab(suite.Tab.Muse);
+    assert.equal(drawer.getActiveSubTab(), suite.Tab.Muse);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.GlossaryMuseSection), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.GlossarySearchInput), null);
+
+    drawer.setCampaign({ ...BrowserCampaign, id: suite.Sample.CampOne, campaignType: CampaignType.Ensemble });
+    drawer.setTab(suite.Tab.World);
+    assert.equal(drawerEl.querySelector(suite.Selector.DrawerSubTabMuse), null);
+    assert.equal(drawer.getActiveSubTab(), suite.Tab.Lore);
+
+    const glossaryHost = documentRef.createElement(suite.Selector.Div);
+    let glossaryRenders = suite.Number.Zero;
+    const glossaryTab = new GlossaryTab({
+      documentRef,
+      callbacks: {
+        onCreateHook: async () => null,
+      },
+      requestRender: () => {
+        glossaryRenders += suite.Number.One;
+        glossaryHost.replaceChildren(glossaryTab.build());
+      },
+    });
+    glossaryTab.setCampaign(suite.Sample.CampTwo, CampaignType.Solo);
+    const rendersAfterCampaign = glossaryRenders;
+
+    glossaryTab.setViewMode(GlossaryTab.ViewMode.Hooks, { render: false });
+    assert.equal(glossaryRenders, rendersAfterCampaign);
+
+    glossaryTab.setViewMode(GlossaryTab.ViewMode.Lore);
+    assert.notEqual(glossaryHost.querySelector(suite.Selector.GlossarySearchInput), null);
+    assert.equal(glossaryHost.querySelector(suite.Selector.GlossaryHookAddToggle), null);
+    assert.equal(glossaryHost.querySelector(suite.Selector.GlossaryMuseSection), null);
+
+    glossaryTab.setViewMode(GlossaryTab.ViewMode.Hooks);
+    assert.equal(glossaryHost.querySelector(suite.Selector.GlossarySearchInput), null);
+    assert.notEqual(glossaryHost.querySelector(suite.Selector.GlossaryHookAddToggle), null);
+    assert.equal(glossaryHost.querySelector(suite.Selector.GlossaryMuseSection), null);
+
+    glossaryTab.setViewMode(GlossaryTab.ViewMode.Muse);
+    assert.equal(glossaryHost.querySelector(suite.Selector.GlossarySearchInput), null);
+    assert.equal(glossaryHost.querySelector(suite.Selector.GlossaryHookAddToggle), null);
+    assert.notEqual(glossaryHost.querySelector(suite.Selector.GlossaryMuseSection), null);
+  });
+
+  it('collapses and persists desktop sidebar state, sets inert, uncollapses on Review or Edit scene, and filters image-only models from CampaignBuilderModal', async () => {
+    const suite = TaskThreeHudAndSheetSuite;
+    const desktopMock = createDesktopWindowMock();
+    desktopMock.store.set(suite.Key.SidebarCollapsedStorage, suite.Flag.TrueText);
+    const mixedCatalog = {
+      source: suite.Sample.CatalogSource,
+      fetchedAt: suite.Sample.CatalogFetchedAt,
+      stale: false,
+      warning: suite.Label.Empty,
+      recommended: [],
+      openrouter: [
+        {
+          id: suite.Sample.TextModelIdOne,
+          name: suite.Sample.TextModelNameOne,
+          contextLength: suite.Number.SmallContextWindow,
+          isModerated: false,
+          promptCostPerMillion: suite.Number.Three,
+          completionCostPerMillion: suite.Number.Fifteen,
+          isImageOnly: false,
+          supportsImageOutput: false,
+        },
+        {
+          id: suite.Sample.ImageModelIdTwo,
+          name: suite.Sample.ImageModelNameTwo,
+          contextLength: suite.Number.Zero,
+          isModerated: false,
+          promptCostPerMillion: suite.Number.Zero,
+          completionCostPerMillion: suite.Number.Zero,
+          isImageOnly: true,
+          supportsImageOutput: true,
+        },
+      ],
+    };
+
+    const harness = createBrowserHarness({
+      windowRef: desktopMock.windowRef,
+      catalogHandler: () => ({ status: suite.Sample.StatusOk, body: mixedCatalog }),
+      routeOverride: (request) => {
+        if (request.method === suite.Sample.MethodGet && suite.Sample.BrainListPathPattern.test(request.path)) {
+          return { status: suite.Sample.StatusOk, body: buildPage([]) };
+        }
+        if (
+          request.method === suite.Sample.MethodGet &&
+          (suite.Sample.ProtocolPath.test(request.path) || request.path === suite.Sample.ProtocolDefaultsPath)
+        ) {
+          return { status: suite.Sample.StatusOk, body: HarnessDefaults.Protocol };
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+
+    const grid = harness.shell.querySelector(suite.Selector.WorkspaceGrid);
+    const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
+    const toggleBtn = harness.shell.querySelector(suite.Selector.InspectorToggleBtn);
+
+    assert.equal(grid.classList.contains(suite.Css.SidebarCollapsed), true);
+    assert.equal(drawerEl.inert, true);
+    assert.equal(toggleBtn.getAttribute(suite.Attr.AriaExpanded), suite.Flag.FalseText);
+
+    await toggleBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(grid.classList.contains(suite.Css.SidebarCollapsed), false);
+    assert.equal(drawerEl.inert, false);
+    assert.equal(toggleBtn.getAttribute(suite.Attr.AriaExpanded), suite.Flag.TrueText);
+    assert.equal(desktopMock.store.get(suite.Key.SidebarCollapsedStorage), suite.Flag.FalseText);
+
+    await toggleBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(grid.classList.contains(suite.Css.SidebarCollapsed), true);
+    assert.equal(drawerEl.inert, true);
+
+    await harness.shell.querySelector(suite.Selector.SceneRibbonEdit).dispatchEvent(suite.Event.Click);
+    assert.equal(grid.classList.contains(suite.Css.SidebarCollapsed), false);
+    assert.equal(drawerEl.inert, false);
+
+    await toggleBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(grid.classList.contains(suite.Css.SidebarCollapsed), true);
+    await harness.shell.querySelector(suite.Selector.ApprovalBannerReview).dispatchEvent(suite.Event.Click);
+    assert.equal(grid.classList.contains(suite.Css.SidebarCollapsed), false);
+    assert.equal(drawerEl.inert, false);
+    assert.equal(desktopMock.store.get(suite.Key.SidebarCollapsedStorage), suite.Flag.FalseText);
+
+    await harness.shell.querySelector(suite.Selector.CampaignBuilderBtn).dispatchEvent(suite.Event.Click);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    const builderDirectorSelect = modalRoot.querySelector(suite.Selector.BuilderStep1ModelSelect);
+    assert.notEqual(builderDirectorSelect, null);
+    const builderModelValues = builderDirectorSelect
+      .querySelectorAll(suite.Selector.Option)
+      .map((opt) => opt.value)
+      .filter((val) => val.length > suite.Number.Zero);
+    assert.deepEqual(builderModelValues, [suite.Sample.TextModelIdOne]);
+    assert.equal(builderModelValues.includes(suite.Sample.ImageModelIdTwo), false);
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('renders CharacterSheetModal untruncated with optional Intimate section, async lorebook race & FocusKeeper scroll/focus preservation, presence update, and Escape focus restore', async () => {
+    const suite = TaskThreeHudAndSheetSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const triggerBtn = documentRef.createElement(suite.Selector.Button);
+    triggerBtn.id = suite.Sample.TriggerCharSheetId;
+    triggerBtn.textContent = suite.Sample.TriggerLabel;
+    shell.append(triggerBtn);
+    triggerBtn.focus();
+
+    const loreDeferreds = new Map();
+    const presenceActions = [];
+    const editCalls = [];
+    let sheetRef = null;
+    let presenceGate = null;
+    const sheetCharacters = new Map();
+
+    const sheet = new CharacterSheetModal({
+      modalRoot,
+      documentRef,
+      avatarUrlBuilder: (characterId) => `${suite.Sample.AvatarUrlPrefix}${characterId}${suite.Sample.AvatarUrlSuffix}`,
+      onEditCharacter: (character) => {
+        editCalls.push(character.id);
+      },
+      onSetPresence: async (characterId, mode) => {
+        presenceActions.push([characterId, mode]);
+        if (presenceGate !== null) {
+          await presenceGate.promise;
+        }
+        const targetChar = sheetCharacters.get(characterId);
+        if (targetChar !== undefined) {
+          sheetRef?.updateCharacter(targetChar, { presence: mode });
+        }
+      },
+      onLoadLorebook: async (campaignId, characterId) => {
+        const key = `${campaignId}${suite.Label.Colon}${characterId}`;
+        const deferred = createDeferred();
+        loreDeferreds.set(key, deferred);
+        return await deferred.promise;
+      },
+    });
+    sheetRef = sheet;
+
+    const elara = {
+      ...buildCharacter({
+        id: suite.Sample.CharElaraId,
+        name: suite.Sample.CharElaraName,
+        slug: suite.Sample.CharElaraSlug,
+        card: {
+          age: suite.Sample.AppearanceAge,
+          hair: suite.Sample.AppearanceHair,
+          personalitySummary: suite.Sample.PersonalitySummary,
+          speechExamples: [suite.Sample.SpeechExampleOne],
+          scenario: suite.Sample.ScenarioText,
+          characterNote: suite.Sample.CharacterNoteText,
+        },
+      }),
+      aliases: [suite.Sample.CharElaraAlias],
+      tier: CharacterTier.Main,
+      hasAvatar: true,
+      avatarToken: AvatarToken.Rose,
+      avatarInitials: suite.Sample.CharElaraInitials,
+    };
+    const kael = {
+      ...buildCharacter({
+        id: suite.Sample.CharKaelId,
+        name: suite.Sample.CharKaelName,
+        slug: suite.Sample.CharKaelSlug,
+        card: {
+          sexualityOrientation: suite.Sample.IntimateOrientation,
+          sexualityLikes: suite.Sample.IntimateLikes,
+        },
+      }),
+      tier: CharacterTier.Recurring,
+      hasAvatar: false,
+      avatarToken: AvatarToken.Amber,
+      avatarInitials: suite.Sample.CharKaelInitials,
+    };
+    sheetCharacters.set(elara.id, elara);
+    sheetCharacters.set(kael.id, kael);
+
+    const campaign = { ...BrowserCampaign, id: suite.Sample.CampOne, campaignType: CampaignType.Ensemble };
+    const firstOpenPromise = sheet.open({
+      campaign,
+      character: elara,
+      presence: suite.Presence.Absent,
+      triggerElement: triggerBtn,
+    });
+    assert.equal(sheet.isOpen(), true);
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetTitle).textContent, elara.name);
+    assert.equal(modalRoot.textContent.includes(suite.Label.LorebookLoading), true);
+    assert.equal(modalRoot.textContent.includes(suite.Sample.AppearanceHair), true);
+    assert.equal(modalRoot.textContent.includes(suite.Sample.PersonalitySummary), true);
+    assert.equal(modalRoot.textContent.includes(suite.Sample.SpeechExampleOne), true);
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetIntimateSection), null);
+
+    const portraitImg = modalRoot.querySelector(suite.Selector.SheetPortraitImg);
+    assert.notEqual(portraitImg, null);
+    assert.equal(portraitImg.alt, `${elara.name}${suite.Label.PortraitAltSuffix}`);
+    await portraitImg.dispatchEvent(suite.Event.Error);
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetPortraitImg), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.SheetPortraitBadge), null);
+
+    const secondOpenPromise = sheet.open({
+      campaign,
+      character: kael,
+      presence: suite.Presence.Present,
+      triggerElement: triggerBtn,
+    });
+
+    const editBtnBeforeLore = modalRoot.querySelector(suite.Selector.SheetEditBtn);
+    editBtnBeforeLore.focus();
+    modalRoot.querySelector(suite.Selector.SheetBody).scrollTop = suite.Number.SheetScrollTop;
+
+    loreDeferreds.get(`${campaign.id}${suite.Label.Colon}${elara.id}`).resolve({
+      items: [{ id: suite.Sample.LoreOldId, kind: suite.LoreKind.Trait, aboutName: null, text: suite.Sample.LoreOldText }],
+    });
+    await firstOpenPromise;
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetTitle).textContent, kael.name);
+    assert.equal(modalRoot.textContent.includes(suite.Sample.LoreOldText), false);
+
+    loreDeferreds.get(`${campaign.id}${suite.Label.Colon}${kael.id}`).resolve({
+      items: [
+        { id: suite.Sample.LoreIdOne, kind: suite.LoreKind.SecretTrait, aboutName: null, text: suite.Sample.LoreTextOne },
+        { id: suite.Sample.LoreIdTwo, kind: suite.LoreKind.Relationship, aboutName: suite.Sample.LoreAboutTwo, text: suite.Sample.LoreTextTwo },
+      ],
+    });
+    await secondOpenPromise;
+    assert.equal(modalRoot.textContent.includes(suite.Sample.LoreTextOne), true);
+    assert.equal(modalRoot.textContent.includes(suite.Sample.LoreTextTwo), true);
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetBody).scrollTop, suite.Number.SheetScrollTop);
+    assert.equal(documentRef.activeElement, modalRoot.querySelector(suite.Selector.SheetEditBtn));
+
+    const intimateDetails = modalRoot.querySelector(suite.Selector.SheetIntimateSection);
+    assert.notEqual(intimateDetails, null);
+    assert.equal(intimateDetails.open, false);
+    assert.equal(intimateDetails.textContent.includes(suite.Sample.IntimateOrientation), true);
+
+    presenceGate = createDeferred();
+    const remoteBtn = modalRoot.querySelector(`${suite.Selector.SheetPresencePrefix}${suite.Presence.Remote}`);
+    remoteBtn.focus();
+    modalRoot.querySelector(suite.Selector.SheetBody).scrollTop = suite.Number.SheetScrollTop;
+    const pendingPresence = remoteBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(`${suite.Selector.SheetPresencePrefix}${suite.Presence.Remote}`).disabled, true);
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetBody).scrollTop, suite.Number.SheetScrollTop);
+    presenceGate.resolve();
+    await pendingPresence;
+    presenceGate = null;
+    assert.deepEqual(presenceActions, [[kael.id, suite.Presence.Remote]]);
+    assert.equal(documentRef.activeElement, modalRoot.querySelector(`${suite.Selector.SheetPresencePrefix}${suite.Presence.Remote}`));
+    assert.equal(modalRoot.querySelector(suite.Selector.SheetBody).scrollTop, suite.Number.SheetScrollTop);
+
+    await modalRoot.querySelector(suite.Selector.SheetEditBtn).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(editCalls, [kael.id]);
+    assert.equal(sheet.isOpen(), true);
+    sheet.close({ restoreFocus: false });
+    assert.equal(sheet.isOpen(), false);
+
+    const thirdPromise = sheet.open({ campaign, character: elara, presence: suite.Presence.Present, triggerElement: triggerBtn });
+    loreDeferreds.get(`${campaign.id}${suite.Label.Colon}${elara.id}`).resolve({ items: [] });
+    await thirdPromise;
+    assert.equal(modalRoot.textContent.includes(suite.Label.NoLorebook), true);
+    await documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(sheet.isOpen(), false);
+    assert.equal(modalRoot.children.length, suite.Number.Zero);
+    assert.equal(documentRef.activeElement, triggerBtn);
+  });
+
+  it('shows CharacterModal 48px avatar preview on edit vs disabled hint on new, excludes image-only models on text slots, and saves avatarImageModel + Override book', async () => {
+    const suite = TaskThreeHudAndSheetSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const mixedCatalog = {
+      source: suite.Sample.CatalogSource,
+      fetchedAt: suite.Sample.CatalogFetchedAt,
+      stale: false,
+      warning: suite.Label.Empty,
+      recommended: [],
+      openrouter: [
+        {
+          id: suite.Sample.TextModelIdOne,
+          name: suite.Sample.TextModelNameOne,
+          contextLength: suite.Number.SmallContextWindow,
+          isModerated: false,
+          promptCostPerMillion: suite.Number.Three,
+          completionCostPerMillion: suite.Number.Fifteen,
+          isImageOnly: false,
+          supportsImageOutput: false,
+        },
+        {
+          id: suite.Sample.ImageModelIdOne,
+          name: suite.Sample.ImageModelNameOne,
+          contextLength: suite.Number.SmallContextWindow,
+          isModerated: false,
+          promptCostPerMillion: suite.Number.PointThree,
+          completionCostPerMillion: suite.Number.TwoPointFive,
+          isImageOnly: false,
+          supportsImageOutput: true,
+        },
+        {
+          id: suite.Sample.ImageModelIdTwo,
+          name: suite.Sample.ImageModelNameTwo,
+          contextLength: suite.Number.Zero,
+          isModerated: false,
+          promptCostPerMillion: suite.Number.Zero,
+          completionCostPerMillion: suite.Number.Zero,
+          isImageOnly: true,
+          supportsImageOutput: true,
+        },
+      ],
+    };
+
+    const avatarCalls = [];
+    const charModal = new CharacterModal({
+      modalRoot,
+      documentRef,
+      api: UnusedApi,
+      avatarUrlBuilder: (characterId) => `${suite.Sample.AvatarUrlPrefix}${characterId}${suite.Sample.AvatarUrlSuffix}`,
+      onChangeAvatar: (character, trigger) => {
+        avatarCalls.push([character.id, trigger.id]);
+      },
+      onSave: async () => {},
+    });
+
+    charModal.open({
+      character: null,
+      campaignId: suite.Sample.CampOne,
+      modelCatalog: mixedCatalog,
+      onRefreshModels: async () => {},
+    });
+    assert.equal(modalRoot.querySelector(suite.Selector.CharChangeAvatarBtn).disabled, true);
+    assert.equal(modalRoot.textContent.includes(suite.Label.UnsavedAvatarHint), true);
+    const textPickerValues = listOptionValues(modalRoot, suite.Selector.CharModelPicker);
+    assert.equal(textPickerValues.includes(suite.Sample.TextModelIdOne), true);
+    assert.equal(textPickerValues.includes(suite.Sample.ImageModelIdOne), true);
+    assert.equal(textPickerValues.includes(suite.Sample.ImageModelIdTwo), false);
+    assert.equal(modalRoot.querySelector(suite.Selector.CharModelPicker).querySelector(suite.Selector.Optgroup).label, suite.Sample.CatalogGroupTwo);
+
+    const existingElara = {
+      ...buildCharacter({ id: suite.Sample.CharElaraId, name: suite.Sample.CharElaraName, slug: suite.Sample.CharElaraSlug }),
+      hasAvatar: true,
+      avatarToken: AvatarToken.Rose,
+      avatarInitials: suite.Sample.CharElaraInitials,
+    };
+    charModal.open({
+      character: existingElara,
+      campaignId: suite.Sample.CampOne,
+      modelCatalog: mixedCatalog,
+      onRefreshModels: async () => {},
+    });
+    const previewImg = modalRoot.querySelector(suite.Selector.CharAvatarPreviewImg);
+    assert.notEqual(previewImg, null);
+    assert.equal(modalRoot.querySelector(suite.Selector.CharChangeAvatarBtn).disabled, false);
+    await previewImg.dispatchEvent(suite.Event.Error);
+    assert.equal(modalRoot.querySelector(suite.Selector.CharAvatarPreviewImg), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.CharAvatarPreviewBadge), null);
+    await modalRoot.querySelector(suite.Selector.CharChangeAvatarBtn).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(avatarCalls, [[existingElara.id, suite.ElementId.CharChangeAvatarBtn]]);
+    charModal.close();
+
+    const imageSelect = documentRef.createElement(suite.Selector.Select);
+    ModelCatalogView.populateSelect({
+      documentRef,
+      selectElement: imageSelect,
+      catalog: mixedCatalog,
+      filterQuery: suite.Label.Empty,
+      currentValue: suite.Label.Empty,
+      emptyOptionText: suite.Label.NoneOption,
+      hiddenOptionText: suite.Label.HiddenOption,
+      imageCapableOnly: true,
+    });
+    const imageValues = imageSelect.querySelectorAll(suite.Selector.Option).map((opt) => opt.value).filter((val) => val.length > suite.Number.Zero);
+    assert.deepEqual(imageValues, [suite.Sample.ImageModelIdOne, suite.Sample.ImageModelIdTwo]);
+    assert.equal(imageSelect.querySelector(suite.Selector.Optgroup).label, suite.Sample.CatalogGroupTwo);
+
+    ModelCatalogView.populateSelect({
+      documentRef,
+      selectElement: imageSelect,
+      catalog: mixedCatalog,
+      filterQuery: suite.Sample.CatalogFilterFlux,
+      currentValue: suite.Label.Empty,
+      emptyOptionText: suite.Label.NoneOption,
+      hiddenOptionText: suite.Label.HiddenOption,
+      imageCapableOnly: true,
+    });
+    assert.equal(imageSelect.querySelector(suite.Selector.Optgroup).label, suite.Sample.CatalogGroupOneOfTwo);
+
+    const savedSettings = [];
+    const resolvedFindings = [];
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async (payload) => {
+          savedSettings.push(payload);
+        },
+        onResolveFinding: async (findingId, payload) => {
+          resolvedFindings.push([findingId, payload]);
+        },
+      },
+    });
+    drawer.setCampaign({ ...BrowserCampaign, id: suite.Sample.CampOne, campaignType: CampaignType.Ensemble });
+    drawer.setSettings({ ...buildBrowserSettings(), avatarImageModel: suite.Sample.ImageModelIdOne });
+    drawer.setModelCatalog(mixedCatalog);
+    drawer.setTab(suite.Tab.Settings);
+
+    const avatarSelect = drawerEl.querySelector(suite.Selector.SettingsAvatarSelect);
+    assert.notEqual(avatarSelect, null);
+    assert.deepEqual(
+      avatarSelect.querySelectorAll(suite.Selector.Option).map((opt) => opt.value).filter((val) => val.length > suite.Number.Zero),
+      [suite.Sample.ImageModelIdOne, suite.Sample.ImageModelIdTwo],
+    );
+    avatarSelect.value = suite.Sample.ImageModelIdTwo;
+    await avatarSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(drawerEl.querySelector(suite.Selector.SettingsAvatarInput).value, suite.Sample.ImageModelIdTwo);
+    const settingsForm = drawerEl.querySelectorAll(suite.Selector.Form).find(
+      (formEl) => formEl.querySelector(suite.Selector.SettingsAvatarInput) !== null,
+    );
+    await settingsForm.dispatchEvent(suite.Event.Submit);
+    assert.equal(savedSettings.length, suite.Number.One);
+    assert.equal(savedSettings[suite.Number.Zero].avatarImageModel, suite.Sample.ImageModelIdTwo);
+
+    drawer.setTab(suite.Tab.Findings);
+    drawer.setFindingsPage({
+      total: suite.Number.One,
+      nextCursor: null,
+      items: [{ id: suite.Sample.FindingIdOne, kind: FindingKind.Contradiction, summary: suite.Sample.FindingSummaryOne }],
+    });
+    const overrideBtn = findButton(drawerEl, suite.Label.OverrideBook);
+    assert.notEqual(overrideBtn, null);
+    const replacementInput = drawerEl.querySelector(suite.Selector.DrawerBody).querySelector(suite.Selector.Input);
+    replacementInput.value = suite.Sample.FindingReplacement;
+    await replacementInput.dispatchEvent(suite.Event.Input);
+    await overrideBtn.dispatchEvent(suite.Event.Click);
+    assert.deepEqual(resolvedFindings, [
+      [suite.Sample.FindingIdOne, { action: suite.Sample.RuledAction, replacementText: suite.Sample.FindingReplacement }],
+    ]);
   });
 });

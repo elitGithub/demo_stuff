@@ -6,6 +6,8 @@ export class ModelCatalogView {
   static RefreshBusyLabel = 'Loading catalog...';
   static #ModeratedLabel = 'moderated';
   static #GroupTitle = 'OpenRouter Catalog';
+  static #EmptyText = '';
+  static #Zero = 0;
 
   /**
    * @param {unknown} filterQuery
@@ -18,15 +20,25 @@ export class ModelCatalogView {
   /**
    * @param {{openrouter: Array<object>} | null} catalog
    * @param {unknown} filterQuery
-   * @returns {Array<{id: string, name?: string, contextLength?: number, promptCostPerMillion?: number, completionCostPerMillion?: number, isModerated?: boolean}>}
+   * @param {{excludeImageOnly?: boolean, imageCapableOnly?: boolean}} [options]
+   * @returns {Array<{id: string, name?: string, contextLength?: number, promptCostPerMillion?: number, completionCostPerMillion?: number, isModerated?: boolean, supportsImageOutput?: boolean, isImageOnly?: boolean}>}
    */
-  static matchingModels(catalog, filterQuery) {
+  static matchingModels(catalog, filterQuery, { excludeImageOnly = true, imageCapableOnly = false } = {}) {
     const normalizedFilter = ModelCatalogView.#normalizeFilter(filterQuery);
-    const models = catalog === null ? [] : catalog.openrouter;
+    const rawModels = catalog === null ? [] : catalog.openrouter;
+    const eligibleModels = rawModels.filter((model) => {
+      if (imageCapableOnly) {
+        return Boolean(model.supportsImageOutput);
+      }
+      if (excludeImageOnly) {
+        return !Boolean(model.isImageOnly);
+      }
+      return true;
+    });
     if (normalizedFilter.length === 0) {
-      return models;
+      return eligibleModels;
     }
-    return models.filter((model) => {
+    return eligibleModels.filter((model) => {
       return [model.id, model.name].some((field) => {
         return typeof field === 'string' && field.toLowerCase().includes(normalizedFilter);
       });
@@ -72,7 +84,7 @@ export class ModelCatalogView {
   }
 
   /**
-   * @param {{documentRef: Document, selectElement: HTMLSelectElement, catalog: {openrouter: Array<object>} | null, currentValue: string, filterQuery: unknown, emptyOptionText: string, hiddenOptionText: string}} options
+   * @param {{documentRef: Document, selectElement: HTMLSelectElement, catalog: {openrouter: Array<object>} | null, currentValue: string, filterQuery: unknown, emptyOptionText: string, hiddenOptionText: string, excludeImageOnly?: boolean, imageCapableOnly?: boolean}} options
    * @returns {void}
    */
   static populateSelect({
@@ -83,10 +95,20 @@ export class ModelCatalogView {
     filterQuery,
     emptyOptionText,
     hiddenOptionText,
+    excludeImageOnly = true,
+    imageCapableOnly = false,
   }) {
     const isFiltered = ModelCatalogView.#normalizeFilter(filterQuery).length > 0;
-    const matching = ModelCatalogView.matchingModels(catalog, filterQuery);
-    const totalCount = catalog === null ? 0 : catalog.openrouter.length;
+    const matching = ModelCatalogView.matchingModels(catalog, filterQuery, {
+      excludeImageOnly,
+      imageCapableOnly,
+    });
+    const totalCount = catalog === null
+      ? ModelCatalogView.#Zero
+      : ModelCatalogView.matchingModels(catalog, ModelCatalogView.#EmptyText, {
+          excludeImageOnly,
+          imageCapableOnly,
+        }).length;
     const hasExactOption = matching.some((model) => model.id === currentValue);
     const isSavedValueHidden = isFiltered && currentValue.length > 0 && !hasExactOption;
 

@@ -333,3 +333,11 @@ CREATE TABLE IF NOT EXISTS campaign_scene_styles (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (campaign_id, style)
 );
+
+CREATE TABLE IF NOT EXISTS character_avatars (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/webp', 'image/jpeg', 'image/png')),
+  image_blob BLOB NOT NULL,
+  prompt TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);

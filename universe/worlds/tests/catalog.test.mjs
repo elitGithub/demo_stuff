@@ -136,7 +136,7 @@ function waitForAbort(signal) {
  */
 function buildCacheFile(overrides = {}) {
   return {
-    version: 2,
+    version: 3,
     fetchedAtMs: NowMs,
     fetchedAt: new Date(NowMs).toISOString(),
     models: [
@@ -406,7 +406,7 @@ describe('ModelCatalog refresh and provider check', () => {
     assert.equal(fake.catalog.modelCheckedAt('never/seen'), null);
 
     const written = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-    assert.equal(written.version, 2);
+    assert.equal(written.version, 3);
     assert.equal(written.fetchedAtMs, NowMs);
     assert.deepEqual(written.models.map((model) => model.providerCount), [1, 2]);
     assert.deepEqual(written.unservedIds, ['nf/notfound', 'zero/none']);
@@ -754,7 +754,7 @@ describe('ModelCatalog disk cache', () => {
       assert.equal(fake.listRequests, 1, caseName);
       assert.deepEqual(result.openrouter.map((model) => model.id), ['fresh/model'], caseName);
       const rewritten = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-      assert.equal(rewritten.version, 2, caseName);
+      assert.equal(rewritten.version, 3, caseName);
       assert.deepEqual(rewritten.models.map((model) => model.id), ['fresh/model'], caseName);
     }
   });

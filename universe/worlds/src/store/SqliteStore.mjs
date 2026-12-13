@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Clock } from '../engine/Clock.mjs';
+import { AvatarImage } from './AvatarImage.mjs';
 import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CampaignRule } from './CampaignRule.mjs';
@@ -504,8 +505,34 @@ export class SqliteStore {
           WHERE beats.turn_id = turns.id AND witness.value = ?
         )`,
     FailRoundCharacterSql: 'UPDATE brain_round_characters SET state = ?, message = ?, spend_id = ?, repair_spend_id = ?, finished_at = ? WHERE id = ?',
-    BrainCastSql: 'FROM characters WHERE campaign_id = ? AND archived = 0 AND tier = ? AND is_player = 0',
-    BrainCastOrderSql: 'ORDER BY name ASC, id ASC',
+    BrainCastSql: 'FROM characters c LEFT JOIN character_avatars ca ON ca.character_id = c.id WHERE c.campaign_id = ? AND c.archived = 0 AND c.tier = ? AND c.is_player = 0',
+    BrainCastOrderSql: 'ORDER BY c.name ASC, c.id ASC',
+    CharacterSelectFromSql: `SELECT c.*, ca.updated_at AS avatar_updated_at, ca.prompt AS avatar_prompt
+      FROM characters c
+      LEFT JOIN character_avatars ca ON ca.character_id = c.id`,
+    SelectCharacterAvatarSql: `SELECT ca.character_id, ca.mime_type, ca.image_blob, ca.prompt, ca.updated_at
+      FROM character_avatars ca
+      JOIN characters c ON c.id = ca.character_id
+      WHERE c.campaign_id = ? AND c.id = ?`,
+    UpsertCharacterAvatarSql: `INSERT INTO character_avatars (character_id, mime_type, image_blob, prompt, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(character_id) DO UPDATE SET
+        mime_type = excluded.mime_type,
+        image_blob = excluded.image_blob,
+        prompt = excluded.prompt,
+        updated_at = excluded.updated_at`,
+    DeleteCharacterAvatarSql: 'DELETE FROM character_avatars WHERE character_id = ?',
+    SelectCharacterIdInCampaignSql: 'SELECT id FROM characters WHERE campaign_id = ? AND id = ?',
+    AvatarImageModelKey: 'avatarImageModel',
+    AvatarImageModelStringError: 'avatarImageModel must be a string.',
+    AvatarImageModelControlCharError: 'avatarImageModel must not contain CR, LF, or NUL characters.',
+    AvatarImageModelControlPattern: /[\r\n\0]/,
+    AvatarBlobTypeError: 'imageBlob must be a Buffer or Uint8Array.',
+    AvatarPayloadObjectError: 'Avatar payload must be an object.',
+    AvatarBlobEmptyError: 'Avatar image must not be empty.',
+    AvatarBlobSizeError: 'Avatar image exceeds maximum allowed byte size.',
+    AvatarBlobMagicError: 'Avatar image binary header does not match declared MIME type.',
+    AvatarMimeError: 'Avatar image must be WebP, JPEG, or PNG.',
     SelectAllCampaignModelsSql: 'SELECT models_json FROM campaigns',
     InsertCampaignSql: `INSERT INTO campaigns (
       id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
@@ -670,7 +697,7 @@ export class SqliteStore {
   }
 
   /**
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number, bookPassInterval: number}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string}}
    * @throws {SyntaxError}
    */
   getSettings() {
@@ -688,6 +715,7 @@ export class SqliteStore {
       brainRoundTurns: SqliteStore.Settings.BrainRoundTurnsDefault,
       soloDirectorHistoryTurns: SqliteStore.Settings.SoloDirectorHistoryTurnsDefault,
       bookPassInterval: SqliteStore.Settings.BookPassIntervalDefault,
+      avatarImageModel: SqliteStore.Settings.EmptyText,
     };
     const rows = this.#db.prepare('SELECT key, value_json FROM settings').all();
     for (const row of rows) {
@@ -707,7 +735,7 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} patch
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number, bookPassInterval: number}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string}}
    * @throws {TypeError | RangeError | SyntaxError}
    */
   updateSettings(patch) {
@@ -728,6 +756,7 @@ export class SqliteStore {
       'brainRoundTurns',
       SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
       SqliteStore.Settings.BookPassIntervalKey,
+      SqliteStore.Settings.AvatarImageModelKey,
     ]);
     const editableStyleSet = new Set(SceneStyle.EditableValues);
     const patchEntries = Object.entries(patch);
@@ -833,6 +862,17 @@ export class SqliteStore {
             throw new RangeError('dailyWarnUsd must be null or a non-negative finite number.');
           }
           updates.push([patchKey, JSON.stringify(patchValue)]);
+        } else if (patchKey === SqliteStore.Settings.AvatarImageModelKey) {
+          if (typeof patchValue !== SqliteStore.Settings.StringType) {
+            throw new TypeError(SqliteStore.Settings.AvatarImageModelStringError);
+          }
+          if (SqliteStore.Settings.AvatarImageModelControlPattern.test(patchValue)) {
+            throw new RangeError(SqliteStore.Settings.AvatarImageModelControlCharError);
+          }
+          const trimmedAvatarModel = patchValue.trim();
+          if (trimmedAvatarModel !== current.avatarImageModel) {
+            updates.push([patchKey, JSON.stringify(trimmedAvatarModel)]);
+          }
         }
       }
 
@@ -1363,7 +1403,7 @@ export class SqliteStore {
       }
     }
 
-    const archivedClause = includeArchived ? '' : ' AND archived = 0';
+    const archivedClause = includeArchived ? '' : ' AND c.archived = 0';
     const escapeChar = SqliteStore.Settings.LikeEscapeChar;
     let queryClause = '';
     const filterParams = [campaignId];
@@ -1379,11 +1419,11 @@ export class SqliteStore {
       const likePattern = `%${escapedQuery}%`;
       queryClause = `
         AND (
-          lower(name) LIKE ? ESCAPE '${escapeChar}'
-          OR lower(slug) LIKE ? ESCAPE '${escapeChar}'
+          lower(c.name) LIKE ? ESCAPE '${escapeChar}'
+          OR lower(c.slug) LIKE ? ESCAPE '${escapeChar}'
           OR EXISTS (
             SELECT 1
-            FROM json_each(characters.aliases_json)
+            FROM json_each(c.aliases_json)
             WHERE lower(CAST(value AS TEXT)) LIKE ? ESCAPE '${escapeChar}'
           )
         )`;
@@ -1391,24 +1431,24 @@ export class SqliteStore {
     }
 
     const totalRow = this.#db.prepare(
-      `SELECT COUNT(*) AS total FROM characters WHERE campaign_id = ?${archivedClause}${queryClause}`,
+      `SELECT COUNT(*) AS total FROM characters c WHERE c.campaign_id = ?${archivedClause}${queryClause}`,
     ).get(...filterParams);
 
     let rows;
     if (after !== null) {
       const cursor = this.#decodeCursor(after, ['name', 'id']);
       rows = this.#db.prepare(
-        `SELECT * FROM characters
-         WHERE campaign_id = ?${archivedClause}${queryClause}
-           AND (name > ? OR (name = ? AND id > ?))
-         ORDER BY name ASC, id ASC
+        `${SqliteStore.Settings.CharacterSelectFromSql}
+         WHERE c.campaign_id = ?${archivedClause}${queryClause}
+           AND (c.name > ? OR (c.name = ? AND c.id > ?))
+         ORDER BY c.name ASC, c.id ASC
          LIMIT ?`,
       ).all(...filterParams, cursor.name, cursor.name, cursor.id, validLimit + 1);
     } else {
       rows = this.#db.prepare(
-        `SELECT * FROM characters
-         WHERE campaign_id = ?${archivedClause}${queryClause}
-         ORDER BY name ASC, id ASC
+        `${SqliteStore.Settings.CharacterSelectFromSql}
+         WHERE c.campaign_id = ?${archivedClause}${queryClause}
+         ORDER BY c.name ASC, c.id ASC
          LIMIT ?`,
       ).all(...filterParams, validLimit + 1);
     }
@@ -1435,7 +1475,7 @@ export class SqliteStore {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     this.#validateNonEmptyString(characterId, 'characterId');
     const row = this.#db.prepare(
-      'SELECT * FROM characters WHERE campaign_id = ? AND id = ?',
+      `${SqliteStore.Settings.CharacterSelectFromSql} WHERE c.campaign_id = ? AND c.id = ?`,
     ).get(campaignId, characterId);
     if (row === undefined) {
       return null;
@@ -1547,7 +1587,9 @@ export class SqliteStore {
         }
       }
       this.#bumpChangeSeq();
-      const insertedRow = this.#db.prepare('SELECT * FROM characters WHERE id = ?').get(characterId);
+      const insertedRow = this.#db.prepare(
+        `${SqliteStore.Settings.CharacterSelectFromSql} WHERE c.id = ?`,
+      ).get(characterId);
       return this.#mapCharacter(insertedRow);
     });
   }
@@ -1586,7 +1628,7 @@ export class SqliteStore {
 
     return this.#runTransaction(() => {
       const existingRow = this.#db.prepare(
-        'SELECT * FROM characters WHERE campaign_id = ? AND id = ?',
+        `${SqliteStore.Settings.CharacterSelectFromSql} WHERE c.campaign_id = ? AND c.id = ?`,
       ).get(campaignId, characterId);
       if (existingRow === undefined) {
         return null;
@@ -1709,7 +1751,7 @@ export class SqliteStore {
       }
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare(
-        'SELECT * FROM characters WHERE campaign_id = ? AND id = ?',
+        `${SqliteStore.Settings.CharacterSelectFromSql} WHERE c.campaign_id = ? AND c.id = ?`,
       ).get(campaignId, characterId);
       return this.#mapCharacter(updatedRow);
     });
@@ -2769,14 +2811,14 @@ export class SqliteStore {
     if (after !== null) {
       const cursor = this.#decodeCursor(after, settings.BrainCharacterCursorKeys);
       rows = this.#db.prepare(
-        `SELECT * ${settings.BrainCastSql}
-         AND (name > ? OR (name = ? AND id > ?))
+        `SELECT c.*, ca.updated_at AS avatar_updated_at, ca.prompt AS avatar_prompt ${settings.BrainCastSql}
+         AND (c.name > ? OR (c.name = ? AND c.id > ?))
          ${settings.BrainCastOrderSql}
          LIMIT ?`,
       ).all(campaignId, CharacterTier.Main, cursor.name, cursor.name, cursor.id, validLimit + 1);
     } else {
       rows = this.#db.prepare(
-        `SELECT * ${settings.BrainCastSql} ${settings.BrainCastOrderSql} LIMIT ?`,
+        `SELECT c.*, ca.updated_at AS avatar_updated_at, ca.prompt AS avatar_prompt ${settings.BrainCastSql} ${settings.BrainCastOrderSql} LIMIT ?`,
       ).all(campaignId, CharacterTier.Main, validLimit + 1);
     }
 
@@ -2801,7 +2843,7 @@ export class SqliteStore {
     this.#validateNonEmptyString(campaignId, 'campaignId');
     const settings = SqliteStore.Settings;
     const rows = this.#db.prepare(
-      `SELECT * ${settings.BrainCastSql} ${settings.BrainCastOrderSql}`,
+      `SELECT c.*, ca.updated_at AS avatar_updated_at, ca.prompt AS avatar_prompt ${settings.BrainCastSql} ${settings.BrainCastOrderSql}`,
     ).all(campaignId, CharacterTier.Main);
     return Object.freeze(this.#buildBrainCoverage(campaignId, rows));
   }
@@ -3079,7 +3121,7 @@ export class SqliteStore {
     }
     return this.#runTransaction(() => {
       const existingRow = this.#db.prepare(
-        'SELECT * FROM characters WHERE campaign_id = ? AND id = ?',
+        `${SqliteStore.Settings.CharacterSelectFromSql} WHERE c.campaign_id = ? AND c.id = ?`,
       ).get(campaignId, characterId);
       if (existingRow === undefined) {
         return null;
@@ -3093,9 +3135,115 @@ export class SqliteStore {
       ).run(JSON.stringify(card.toObject()), new Date().toISOString(), campaignId, characterId);
       this.#bumpChangeSeq();
       const updatedRow = this.#db.prepare(
-        'SELECT * FROM characters WHERE campaign_id = ? AND id = ?',
+        `${SqliteStore.Settings.CharacterSelectFromSql} WHERE c.campaign_id = ? AND c.id = ?`,
       ).get(campaignId, characterId);
       return this.#mapCharacter(updatedRow);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @returns {{characterId: string, mimeType: string, imageBlob: Buffer, prompt: string, updatedAt: string} | null}
+   * @throws {RangeError}
+   */
+  getCharacterAvatar(campaignId, characterId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    const row = this.#db.prepare(SqliteStore.Settings.SelectCharacterAvatarSql).get(campaignId, characterId);
+    if (row === undefined) {
+      return null;
+    }
+    const imageBlob = Buffer.isBuffer(row.image_blob) ? row.image_blob : Buffer.from(row.image_blob);
+    return {
+      characterId: row.character_id,
+      mimeType: row.mime_type,
+      imageBlob,
+      prompt: row.prompt,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{mimeType: string, imageBlob: Buffer | Uint8Array, prompt?: string}} payload
+   * @returns {object | null}
+   * @throws {TypeError | RangeError}
+   */
+  upsertCharacterAvatar(campaignId, characterId, payload) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    const settings = SqliteStore.Settings;
+    if (payload === null || typeof payload !== settings.ObjectType || Array.isArray(payload)) {
+      throw new TypeError(settings.AvatarPayloadObjectError);
+    }
+    const { mimeType, imageBlob, prompt = settings.EmptyText } = payload;
+    if (!AvatarImage.isAllowedMimeType(mimeType)) {
+      const mimeError = new RangeError(settings.AvatarMimeError);
+      mimeError.statusCode = AvatarImage.Settings.BadRequestStatus;
+      throw mimeError;
+    }
+    const normalizedMime = mimeType.trim().toLowerCase();
+    if (!(Buffer.isBuffer(imageBlob) || imageBlob instanceof Uint8Array)) {
+      throw new TypeError(settings.AvatarBlobTypeError);
+    }
+    const blobBuffer = Buffer.isBuffer(imageBlob) ? imageBlob : Buffer.from(imageBlob);
+    if (blobBuffer.length === settings.Zero) {
+      const emptyError = new RangeError(settings.AvatarBlobEmptyError);
+      emptyError.statusCode = AvatarImage.Settings.BadRequestStatus;
+      throw emptyError;
+    }
+    if (blobBuffer.length > AvatarImage.Settings.MaxBytes) {
+      const sizeError = new RangeError(settings.AvatarBlobSizeError);
+      sizeError.statusCode = AvatarImage.Settings.PayloadTooLargeStatus;
+      throw sizeError;
+    }
+    if (!AvatarImage.matchesMagicBytes(normalizedMime, blobBuffer)) {
+      const magicError = new RangeError(settings.AvatarBlobMagicError);
+      magicError.statusCode = AvatarImage.Settings.BadRequestStatus;
+      throw magicError;
+    }
+    const normalizedPrompt = AvatarImage.normalizePrompt(prompt);
+
+    return this.#runTransaction(() => {
+      const existingRow = this.#db.prepare(settings.SelectCharacterIdInCampaignSql).get(campaignId, characterId);
+      if (existingRow === undefined) {
+        return null;
+      }
+      const now = new Date().toISOString();
+      this.#db.prepare(settings.UpsertCharacterAvatarSql).run(
+        characterId,
+        normalizedMime,
+        blobBuffer,
+        normalizedPrompt,
+        now,
+      );
+      this.#bumpChangeSeq();
+      return this.getCharacter(campaignId, characterId);
+    });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @returns {object | null}
+   * @throws {RangeError}
+   */
+  deleteCharacterAvatar(campaignId, characterId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    this.#validateNonEmptyString(characterId, 'characterId');
+    const settings = SqliteStore.Settings;
+    return this.#runTransaction(() => {
+      const existingRow = this.#db.prepare(settings.SelectCharacterIdInCampaignSql).get(campaignId, characterId);
+      if (existingRow === undefined) {
+        return null;
+      }
+      const result = this.#db.prepare(settings.DeleteCharacterAvatarSql).run(characterId);
+      if (Number(result.changes) > settings.Zero) {
+        this.#bumpChangeSeq();
+      }
+      return this.getCharacter(campaignId, characterId);
     });
   }
 
@@ -6985,6 +7133,11 @@ export class SqliteStore {
       card: CharacterCard.fromObject(JSON.parse(row.card_json)),
       avatarToken: row.avatar_token,
       avatarInitials: row.avatar_initials,
+      hasAvatar: row.avatar_updated_at !== null && row.avatar_updated_at !== undefined,
+      avatarUpdatedAt: row.avatar_updated_at ?? null,
+      avatarPrompt: typeof row.avatar_prompt === SqliteStore.Settings.StringType
+        ? row.avatar_prompt
+        : SqliteStore.Settings.EmptyText,
       archived: row.archived === 1,
       createdAt: row.created_at,
       updatedAt: row.updated_at,

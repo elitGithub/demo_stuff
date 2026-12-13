@@ -1,6 +1,6 @@
 # Worlds Major Tasks Ledger
 
-Last updated: 2026-12-13 (OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default `none` complete; Multi-Model Refusal & Explicit-Content Routing complete; Regenerate Witnesses, Unified Remote NPCs & Zeta Seeder Guard complete; Hosted Deployment held)
+Last updated: 2026-12-13 (Playtest Reading UI, Image Avatars & Live HUD [Phase 1 of UI Overhaul] moved up, design approved & plan drafted; OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default `none` complete [`ee693a1`]; Multi-Model Refusal & Explicit-Content Routing complete [`440b279`])
 
 Living index of completed foundations and upcoming major initiatives discussed for `universe/worlds`. Nothing in the upcoming sections is approved for implementation until brainstormed, specified under `docs/superpowers/specs/`, planned under `docs/superpowers/plans/`, and ruled on by the operator.
 
@@ -38,8 +38,22 @@ Living index of completed foundations and upcoming major initiatives discussed f
 | RP #18 Scribe / Pedant / Muse Pipeline, `Go on...` + `Include me`, `Suggest a reply`, Format-Miss Retries & Project 3 Book Pass (9 model/sampling slots `pedant`/`muse`/`bookPass`, schema v11 + `bookPassInterval`, shared budgeted `FormatRepair` across 6 structured stages, Solo+Ensemble `MuseService` + epistemically isolated `suggestPlayerReplies`, standalone `Go on...` + `Include me` turns, `BookPassService` + `ScribeOperationFilter` + `ScribeLogCore` `recordRead: false`, and full UI controls) | `docs/superpowers/specs/2026-12-11-rp18-pipeline-muse-bookpass-design.md`, `docs/superpowers/plans/2026-12-11-rp18-pipeline-muse-bookpass.md` | Done (Tasks 1–5) | `0230a03` + Task 5 |
 | RP #22 Playtest Hygiene Pass 2 & Offline CLI R2 Sync (cast-alias collision guards, `DoorwaySceneRule` / `AntiLoopRule` / `PhysicalStateAndPropRule` prompt rules, 1-shot `SceneGate` Director re-plan with `ReplyLogAction.DirectorGateReplan`, paired relocation clamp & binding scene anchor, shared `R2CliSync`, `scripts/sync-r2.mjs`, opt-in `scripts/import-zeta-plot.mjs --sync`) | `docs/superpowers/specs/2026-12-12-rp22-playtest-hygiene-cli-sync-design.md`, `docs/superpowers/plans/2026-12-12-rp22-playtest-hygiene-cli-sync.md` | Done (Tasks 1–2) | `5ddab79` + Task 2 |
 | Regenerate Scene & Witness Retention, Unified `encounter_npcs` `remote` Presence Tier & Zeta Seeder Guard (`SqliteStore.commitAssistantTurn` atomic `userTurnUpdate` + `scene_state_after_json` + selective `brain_reads` rewind, `TurnEngine` regenerate diff & conditional Scribe withdrawal, `ZetaSeeder.isMalformedFactIdSubject` `stderr` warning; `EncounterNpcPresence` enum + schema v12 `presence` column, `<npc_remote>` / `<remote_encounters>`, scene-change drop unless `<npc_stay>`, API `?presence=` pagination, Encounters/Scene UI & `@` autocomplete for remote NPCs) | `docs/superpowers/specs/2026-12-12-regenerate-witnesses-remote-npcs-seeder-guard-design.md`, `docs/superpowers/plans/2026-12-12-regenerate-witnesses-remote-npcs-seeder-guard.md` | Done (Tasks 1–3) | `8ebb673` |
-| Multi-Model Refusal & Explicit-Content Routing (`ContentCeiling` & `RefusalPolicy` enums, optional `proseFallback` / `logicFallback` slots with blank-inherit semantics, schema v13, `RefusalDetector` across all 4 signals, `ContentRefusalError`, `RefusalStreamBuffer`, `RefusalRouter`, `ContentGuidance` calm fictional/editorial framing + `SceneStyle.Explicit` clamp, all prose & logic stage wiring with `FormatRepair` fallback re-budgeting, `beat_reset` SSE & UI controls) | `docs/superpowers/specs/2026-12-12-refusal-explicit-routing-design.md`, `docs/superpowers/plans/2026-12-12-refusal-explicit-routing.md` | Done (Tasks 1–4) | `6c4ad4b`, `1461308`, `6d9fa05` + Task 4 |
-| OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default (`OpenRouterClient.#completeInternal` loop-guarded 1-shot `reasoning: none` retry on `finish_reason: length` + missing/blank visible content, exhausted-attempt `spend_log` & `ReplyLog` usage recording, `#isMandatoryReasoningError`, `pedant` default `reasoning: none` in `CampaignModelSettings` & `InspectorDrawer`) | `docs/superpowers/specs/2026-12-13-reasoning-exhaustion-retry-design.md`, `docs/superpowers/plans/2026-12-13-reasoning-exhaustion-retry.md` | Done (Task 1) | Working tree |
+| Multi-Model Refusal & Explicit-Content Routing (`ContentCeiling` & `RefusalPolicy` enums, optional `proseFallback` / `logicFallback` slots with blank-inherit semantics, schema v13, `RefusalDetector` across all 4 signals, `ContentRefusalError`, `RefusalStreamBuffer`, `RefusalRouter`, `ContentGuidance` calm fictional/editorial framing + `SceneStyle.Explicit` clamp, all prose & logic stage wiring with `FormatRepair` fallback re-budgeting, `beat_reset` SSE & UI controls) | `docs/superpowers/specs/2026-12-12-refusal-explicit-routing-design.md`, `docs/superpowers/plans/2026-12-12-refusal-explicit-routing.md` | Done (Tasks 1–4) | `440b279` |
+| OpenRouter Reasoning-Exhaustion 1-Shot Retry & Pedant Default (`OpenRouterClient.#completeInternal` loop-guarded 1-shot `reasoning: none` retry on `finish_reason: length` + missing/blank visible content, exhausted-attempt `spend_log` & `ReplyLog` usage recording, `#isMandatoryReasoningError`, `pedant` default `reasoning: none` in `CampaignModelSettings` & `InspectorDrawer`) | `docs/superpowers/specs/2026-12-13-reasoning-exhaustion-retry-design.md`, `docs/superpowers/plans/2026-12-13-reasoning-exhaustion-retry.md` | Done (Task 1) | `ee693a1` |
+
+---
+
+## Active / Approved Next Initiative
+
+### UI & Workspace Overhaul — Phase 1: Playtest Reading UI, Image Avatars & Live HUD
+
+- **Spec / Plan:** `docs/superpowers/specs/2026-12-13-playtest-reading-ui-avatars-hud-design.md` (Approved 2026-12-13), `docs/superpowers/plans/2026-12-13-playtest-reading-ui-avatars-hud.md` (Tasks 1–4, pending plan approval)
+- **Status:** Moved ahead of Walk-On Promotion Wizard and split into Phase 1 / Phase 2 by operator ruling on 2026-12-13.
+- **Scope (Phase 1):**
+  - Messaging-app chat layout: right-aligned Zeta-purple Player bubbles, left-aligned Cast NPC cards with `avatarToken` accent bar & portraits, left-aligned muted Walk-on cards (`Walk-on` pill), borderless/boxless editorial Narrator prose, and demoted subtle turn actions. (Solo engine/prompts left untouched; Solo renders borderless Narrator prose + purple Player bubbles.)
+  - Situational awareness: Sticky Scene Ribbon above chat, inline Scene Dividers, and single-line mid-scene change pills (clock, location, conditions, cast & walk-on arrivals/departures).
+  - Image Avatars & AI Portrait Generation: SQLite `character_avatars` table (schema v14, R2-synced automatically), upload/drag-drop/clipboard paste + Canvas 2D interactive Zoom & Crop modal, and OpenRouter image-capable model generation (`output_modalities` filter, editable per-character prompt + art style presets, optional default `avatarImageModel`).
+  - Collapsible read-first **`Now` Live HUD**, grouped 5-tab Ensemble / 4-tab Solo navigation (`Now`, `Cast`, `World`, `Book`, `Settings`), full read-only **Character Sheet modal**, clarified Pedant `Override book` copy, and Stage 3 Scene Fact focus fixes.
 
 ---
 
@@ -62,19 +76,16 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ---
 
-### UI & Workspace Overhaul (`RP #14` + `RP #17` + Builder Screen & Draft Sync)
+### UI & Workspace Overhaul — Phase 2: Builder Screen, Draft Sync & Direct Book Editing (`RP #14` + `RP #17`)
 
 - **Reference:** `public/app.mjs`, `public/components/CampaignBuilderModal.mjs`, `public/components/InspectorDrawer.mjs`, `src/sync/WorldSync.mjs`
-- **Status:** Unified post-engine frontend umbrella (ruled 2026-12-07: collect all playtest UI pain points while finishing engine/data work, then redesign once).
-- **Scope bundled here:**
-  - Multi-campaign workspace UX & modal overhaul (`RP #14`).
-  - Unified Speaker Cards across Solo & Ensemble (avatar-ready `.beat-card` + `@Name:` / `@:` walk-on splitting in Solo linked to `encounter_npcs` IDs — folded in 2026-12-10).
-  - Campaign Builder as a dedicated screen (replacing the popup modal) + fix Step 3 Lorebook entries Remove-button column alignment.
+- **Status:** Deferred to Phase 2 by operator ruling on 2026-12-13 (waiting for exact Builder/Lorebook requirements after Phase 1 reading/HUD/avatar pass ships).
+- **Scope remaining here:**
+  - Campaign Builder as a dedicated screen (replacing the popup modal) + Step 3 Lorebook entries Remove-button alignment + auto-expand collapsed Step 4 `#builder-table-section` on table validation error.
   - SQLite-backed Campaign Builder drafts synced via Cloudflare R2 (`SchemaUpgrades`, bumping `sync_meta.local_change_seq`, replacing `localStorage`-only draft storage).
-  - Direct Book Editing in Inspector (`RP #17`: edit text, toggle pinned/hidden, end/delete/bulk-delete subjects, facts, relations, threads without routing through an LLM).
-  - UI component deduplication (~30 repeated blocks found 2026-12-04).
-  - Any UI polish for Wave 4 controls, World Lorebook pages, or speaker card avatars/images.
-  - Stage 3 UI polish (2026-12-09): auto-expand collapsed Builder Step 4 `#builder-table-section` on table validation error (`CampaignBuilderModal.mjs`), and move focus to `#scene-fact-key-{i}` on Add fact / `#scene-fact-add-btn` on removing the last fact (`InspectorDrawer.mjs`).
+  - Direct Book Editing in Inspector (`RP #17`: edit text, toggle pinned/hidden, end/delete/bulk-delete subjects, facts, relations, threads without routing through an LLM) + one-click Pedant ruling revoke.
+  - Deeper UI component deduplication (~30 repeated blocks found 2026-12-04).
+  - Unified Solo/Ensemble `@Name:` speaker cards (deferred to a dedicated engine unification pass per 2026-12-13 ruling).
 
 ---
 

@@ -106,6 +106,17 @@ export class WorldsApi {
     PathSuffix: '/memory/book-pass',
   });
 
+  static #Avatar = Object.freeze({
+    Segment: 'avatar',
+    GenerateSegment: 'generate',
+    MethodPut: 'PUT',
+    MethodDelete: 'DELETE',
+    MethodPost: 'POST',
+    VersionParam: 'v',
+    StringType: 'string',
+    Zero: 0,
+  });
+
   #baseUrl;
   #csrfToken;
   #fetchImpl;
@@ -712,6 +723,79 @@ export class WorldsApi {
       `${this.#entriesPath(campaignId, characterId)}/${encodeURIComponent(entryId)}/${WorldsApi.Entries.History}?${params.toString()}`,
       { signal },
     );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {string | null} [updatedAt]
+   * @returns {string}
+   */
+  characterAvatarUrl(campaignId, characterId, updatedAt = null) {
+    const base = this.#avatarPath(campaignId, characterId);
+    if (typeof updatedAt === WorldsApi.#Avatar.StringType && updatedAt.trim().length > WorldsApi.#Avatar.Zero) {
+      const params = new URLSearchParams({
+        [WorldsApi.#Avatar.VersionParam]: updatedAt.trim(),
+      });
+      return `${base}?${params.toString()}`;
+    }
+    return base;
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{mimeType: string, dataBase64: string, prompt?: string}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{character: object}>}
+   * @throws {Error}
+   */
+  async saveCharacterAvatar(campaignId, characterId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Avatar.MethodPut,
+      this.#avatarPath(campaignId, characterId),
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{character: object}>}
+   * @throws {Error}
+   */
+  async deleteCharacterAvatar(campaignId, characterId, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Avatar.MethodDelete,
+      this.#avatarPath(campaignId, characterId),
+      { signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @param {{model: string, prompt: string}} payload
+   * @param {{signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{mimeType: string, dataBase64: string, model: string, prompt: string, usage: object}>}
+   * @throws {Error}
+   */
+  async generateCharacterAvatar(campaignId, characterId, payload, { signal = null } = {}) {
+    return await this.#requestJson(
+      WorldsApi.#Avatar.MethodPost,
+      `${this.#avatarPath(campaignId, characterId)}/${WorldsApi.#Avatar.GenerateSegment}`,
+      { body: payload, signal },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} characterId
+   * @returns {string}
+   */
+  #avatarPath(campaignId, characterId) {
+    return `/api/campaigns/${encodeURIComponent(campaignId)}/characters/${encodeURIComponent(characterId)}/${WorldsApi.#Avatar.Segment}`;
   }
 
   /**

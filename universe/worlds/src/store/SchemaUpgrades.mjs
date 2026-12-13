@@ -8,7 +8,7 @@ import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 13;
+  static Latest = 14;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -108,6 +108,13 @@ export class SchemaUpgrades {
     RefusalPolicyColumn: 'refusal_policy',
     AddContentCeilingSql: "ALTER TABLE campaigns ADD COLUMN content_ceiling TEXT NOT NULL DEFAULT 'sensual' CHECK (content_ceiling IN ('fade_to_black', 'sensual', 'explicit'))",
     AddRefusalPolicySql: "ALTER TABLE campaigns ADD COLUMN refusal_policy TEXT NOT NULL DEFAULT 'non_explicit_then_fallback' CHECK (refusal_policy IN ('non_explicit_then_fallback', 'fallback_then_non_explicit', 'non_explicit_only', 'fallback_only'))",
+    CreateCharacterAvatarsTableSql: `CREATE TABLE IF NOT EXISTS character_avatars (
+      character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+      mime_type TEXT NOT NULL CHECK (mime_type IN ('image/webp', 'image/jpeg', 'image/png')),
+      image_blob BLOB NOT NULL,
+      prompt TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    )`,
   });
 
   static steps = Object.freeze([
@@ -563,6 +570,18 @@ export class SchemaUpgrades {
             updateCampaignStmt.run(JSON.stringify(campaignOutcome.models), campaignRow.id);
           }
         }
+      },
+    }),
+    Object.freeze({
+      version: 14,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        db.exec(SchemaUpgrades.Settings.CreateCharacterAvatarsTableSql);
       },
     }),
   ]);

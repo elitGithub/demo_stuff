@@ -18,6 +18,9 @@ export class ModelCatalog {
     NextCharOffset: 1,
     Zero: 0,
     StringType: 'string',
+    ModalityText: 'text',
+    ModalityImage: 'image',
+    DefaultOutputModalities: Object.freeze(['text']),
     /**
      * @param {string} slotKey
      * @returns {string}
@@ -44,7 +47,7 @@ export class ModelCatalog {
 
   static #DefaultSlots = CampaignModelSettings.Settings.Slots;
   static #ModelIdPattern = /^~?[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/;
-  static #CacheVersion = 2;
+  static #CacheVersion = 3;
   static #ProviderConcurrency = 10;
   static #HttpNotFound = 404;
   static #MalformedReason = 'malformed response';
@@ -80,6 +83,7 @@ export class ModelCatalog {
   #uncheckedIds = new Set();
   #verdicts = new Map();
   #contextLengths = new Map();
+  #modelsById = new Map();
   #refreshVerdicts = null;
 
   /**
@@ -284,6 +288,7 @@ export class ModelCatalog {
                 : null,
               isModerated: typeof entry.isModerated === 'boolean' ? entry.isModerated : null,
               supportsStructuredOutput: entry.supportsStructuredOutput === true,
+              ...ModelCatalog.#buildModalityFields(entry.outputModalities),
               providerCount: entry.providerCount,
             }));
           }
@@ -432,6 +437,7 @@ export class ModelCatalog {
               : null,
             supportsStructuredOutput:
               supportedParams.includes('response_format') || supportedParams.includes('structured_outputs'),
+            ...ModelCatalog.#buildModalityFields(rawEntry.architecture?.output_modalities),
           });
         }
         listedModels.sort((leftModel, rightModel) => leftModel.id.localeCompare(rightModel.id));
@@ -625,6 +631,17 @@ export class ModelCatalog {
   }
 
   /**
+   * @param {string} modelId
+   * @returns {object | null}
+   */
+  getModel(modelId) {
+    if (typeof modelId !== ModelCatalog.Settings.StringType) {
+      return null;
+    }
+    return this.#modelsById.get(modelId) ?? null;
+  }
+
+  /**
    * @returns {void}
    */
   close() {
@@ -638,6 +655,39 @@ export class ModelCatalog {
    */
   static #isPlainObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  /**
+   * @param {unknown} rawModalities
+   * @returns {{outputModalities: ReadonlyArray<string>, supportsImageOutput: boolean, isImageOnly: boolean}}
+   */
+  static #buildModalityFields(rawModalities) {
+    const settings = ModelCatalog.Settings;
+    const normalized = [];
+    const seen = new Set();
+    if (Array.isArray(rawModalities)) {
+      for (const rawEntry of rawModalities) {
+        if (typeof rawEntry !== settings.StringType) {
+          continue;
+        }
+        const trimmed = rawEntry.trim().toLowerCase();
+        if (trimmed.length === settings.Zero || seen.has(trimmed)) {
+          continue;
+        }
+        seen.add(trimmed);
+        normalized.push(trimmed);
+      }
+    }
+    const outputModalities = normalized.length > settings.Zero
+      ? Object.freeze(normalized)
+      : settings.DefaultOutputModalities;
+    const supportsImageOutput = outputModalities.includes(settings.ModalityImage);
+    const isImageOnly = supportsImageOutput && !outputModalities.includes(settings.ModalityText);
+    return {
+      outputModalities,
+      supportsImageOutput,
+      isImageOnly,
+    };
   }
 
   /**
@@ -687,7 +737,9 @@ export class ModelCatalog {
     this.#uncheckedIds = new Set(uncheckedIds);
     this.#verdicts = verdicts;
     this.#contextLengths = new Map();
+    this.#modelsById = new Map();
     for (const model of modelList) {
+      this.#modelsById.set(model.id, model);
       if (Number.isInteger(model.contextLength) && model.contextLength > 0) {
         this.#contextLengths.set(model.id, model.contextLength);
       }

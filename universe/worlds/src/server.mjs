@@ -76,11 +76,13 @@ export class WorldsServer {
     ServerLogFileName: 'worlds.log',
     ParentRelative: '..',
     ExitFailureCode: 1,
+    EmptyText: '',
     Newline: '\n',
     TypeNames: Object.freeze({
       Object: 'object',
       Function: 'function',
       Boolean: 'boolean',
+      String: 'string',
     }),
     Messages: Object.freeze({
       InvalidServerLog: 'serverLog must be null or provide info(), warn(), and error().',
@@ -269,13 +271,20 @@ export class WorldsServer {
        * @returns {string[]}
        */
       const configuredIdsProvider = () => {
-        const slotModels = Object.values(activeStore.getSettings().models)
+        const currentSettings = activeStore.getSettings();
+        const slotModels = Object.values(currentSettings.models)
           .map((slotModel) => slotModel.trim())
           .filter((slotModel) => slotModel.length > CampaignModelSettings.Settings.Zero);
+        const avatarImageModel = typeof currentSettings.avatarImageModel === WorldsServer.Settings.TypeNames.String
+          ? currentSettings.avatarImageModel.trim()
+          : WorldsServer.Settings.EmptyText;
+        const avatarModels = avatarImageModel.length > WorldsServer.Settings.Zero
+          ? [avatarImageModel]
+          : [];
         const campaignModels = typeof activeStore.listAllCampaignModels === CampaignModelSettings.Settings.TypeNames.Function
           ? activeStore.listAllCampaignModels()
           : [];
-        return [...new Set([...slotModels, ...campaignModels, ...activeStore.listModelOverrides()])];
+        return [...new Set([...slotModels, ...avatarModels, ...campaignModels, ...activeStore.listModelOverrides()])];
       };
       const activeModelCatalog = modelCatalog ?? new ModelCatalog({
         cachePath: resolvedConfig.modelCachePath,
@@ -382,6 +391,7 @@ export class WorldsServer {
       const router = new Router({
         config: resolvedConfig,
         store: activeStore,
+        client: activeClient,
         scribeService,
         pedantService,
         museService,

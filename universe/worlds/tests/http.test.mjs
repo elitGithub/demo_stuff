@@ -313,7 +313,7 @@ function assertSecurityHeaders(headers) {
   assert.equal(headers.get('referrer-policy'), 'no-referrer');
   assert.equal(
     headers.get('content-security-policy'),
-    "default-src 'self'; frame-ancestors 'none'; form-action 'none'",
+    "default-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; form-action 'none'",
   );
 }
 
@@ -2548,7 +2548,7 @@ describe('Model availability over HTTP', () => {
      */
     const writeFixture = (env, fetchedAtMs) => {
       fs.writeFileSync(path.join(env.config.localDir, 'cache.json'), JSON.stringify({
-        version: 2,
+        version: 3,
         fetchedAtMs,
         fetchedAt: new Date(fetchedAtMs).toISOString(),
         models: [],

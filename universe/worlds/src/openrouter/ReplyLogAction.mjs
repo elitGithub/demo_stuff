@@ -25,6 +25,7 @@ export const ReplyLogAction = Object.freeze({
   GenerateGlossary: 'generate_glossary',
   GenerateOpening: 'generate_opening',
   GenerateEncounterNpcs: 'generate_encounter_npcs',
+  GenerateAvatar: 'generate_avatar',
   ZetaImport: 'zeta_import',
   RefusalRetryNonExplicit: 'refusal_retry_non_explicit',
   RefusalFallback: 'refusal_fallback',
@@ -55,6 +56,7 @@ export const ReplyLogAction = Object.freeze({
     'generate_glossary',
     'generate_opening',
     'generate_encounter_npcs',
+    'generate_avatar',
     'zeta_import',
     'refusal_retry_non_explicit',
     'refusal_fallback',
@@ -144,6 +146,9 @@ export const ReplyLogAction = Object.freeze({
       }
       case ReplyLogAction.GenerateEncounterNpcs: {
         return 'Generate Encounter NPCs';
+      }
+      case ReplyLogAction.GenerateAvatar: {
+        return 'Generate Avatar';
       }
       case ReplyLogAction.ZetaImport: {
         return 'Zeta Import';

@@ -11,6 +11,7 @@ import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
 import { AbortError } from '../store/AbortError.mjs';
+import { AvatarImage } from '../store/AvatarImage.mjs';
 import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CardEntryRules } from '../store/CardEntryRules.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
@@ -25,6 +26,8 @@ import { FindingStatus } from '../store/enums/FindingStatus.mjs';
 import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { ModelCatalog } from '../openrouter/ModelCatalog.mjs';
+import { ReplyLogAction } from '../openrouter/ReplyLogAction.mjs';
 import { SyncPushReason } from '../sync/SyncPushReason.mjs';
 import { SyncStatus } from '../sync/SyncStatus.mjs';
 import { RateLimiter } from './RateLimiter.mjs';
@@ -50,11 +53,95 @@ export class Router {
     'brainRoundTurns',
     SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
     SqliteStore.Settings.BookPassIntervalKey,
+    SqliteStore.Settings.AvatarImageModelKey,
     'openRouterApiKey',
   ]);
   static #SettingsContextLabel = 'settings';
   static #NewCharacterName = 'The new character';
   static #CampaignBusyMessage = 'Something else is running for this campaign. Try again when it has finished.';
+  static #Avatar = Object.freeze({
+    CharactersSegment: 'characters',
+    Segment: 'avatar',
+    GenerateSegment: 'generate',
+    MethodGet: 'GET',
+    MethodPut: 'PUT',
+    MethodDelete: 'DELETE',
+    MethodPost: 'POST',
+    Label: 'avatar',
+    PutMaxBodyBytes: 384 * 1024,
+    PutKeys: Object.freeze(['mimeType', 'dataBase64', 'prompt']),
+    GenerateKeys: Object.freeze(['model', 'prompt']),
+    ImageOnlyModalities: Object.freeze(['image']),
+    MultimodalModalities: Object.freeze(['image', 'text']),
+    DefaultAspectRatio: '1:1',
+    VersionParam: 'v',
+    ImmutableCacheControl: 'private, max-age=31536000, immutable',
+    NoStoreCacheControl: 'no-store',
+    HeaderCacheControl: 'Cache-Control',
+    HeaderContentType: 'Content-Type',
+    HeaderContentLength: 'Content-Length',
+    HeaderETag: 'ETag',
+    HeaderIfNoneMatch: 'if-none-match',
+    ETagPrefix: '"avatar-',
+    ETagDash: '-',
+    ETagSuffix: '"',
+    WeakETagPrefix: 'W/',
+    WildcardETag: '*',
+    CommaSeparator: ',',
+    StatusOk: 200,
+    StatusNotModified: 304,
+    StatusBadRequest: 400,
+    StatusNotFound: 404,
+    StatusMethodNotAllowed: 405,
+    StatusServiceUnavailable: 503,
+    SegmentCountAvatar: 6,
+    SegmentCountGenerate: 7,
+    CharactersSegmentIndex: 3,
+    CharacterIdIndex: 4,
+    AvatarSegmentIndex: 5,
+    GenerateSegmentIndex: 6,
+    EmptyText: '',
+    Zero: 0,
+    ControlPattern: /[\r\n\0]/,
+    Messages: Object.freeze({
+      MissingApiKey: 'OpenRouter API key is not configured.',
+      UnavailableClient: 'Image generation client is not available.',
+      UnsupportedImageModel: 'Selected model does not support image generation.',
+      InvalidPrompt: 'prompt must be a non-empty string.',
+      InvalidModelType: 'model must be a non-empty OpenRouter model ID.',
+      InvalidAvatarModelType: 'avatarImageModel must be a string.',
+      InvalidAvatarModelChars: 'avatarImageModel must not contain CR, LF, or NUL characters.',
+      MethodNotAllowed: 'Method not allowed.',
+      /**
+       * @param {string} characterId
+       * @returns {string}
+       */
+      characterNotFound(characterId) {
+        return `Character not found: ${characterId}`;
+      },
+      /**
+       * @param {string} characterId
+       * @returns {string}
+       */
+      avatarNotFound(characterId) {
+        return `Avatar not found for character: ${characterId}`;
+      },
+      /**
+       * @param {string} modelId
+       * @returns {string}
+       */
+      invalidModelId(modelId) {
+        return `model is not a valid OpenRouter model ID: ${modelId}`;
+      },
+      /**
+       * @param {string} modelId
+       * @returns {string}
+       */
+      invalidAvatarModelId(modelId) {
+        return `avatarImageModel is not a valid OpenRouter model ID: ${modelId}`;
+      },
+    }),
+  });
   static #Entry = Object.freeze({
     Segment: 'entries',
     History: 'history',
@@ -458,6 +545,7 @@ export class Router {
 
   #config;
   #store;
+  #client;
   #scribeService;
   #pedantService;
   #museService;
@@ -482,7 +570,7 @@ export class Router {
   #deletingCampaigns = new Set();
 
   /**
-   * @param {{config: object, store: object, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
+   * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -493,6 +581,7 @@ export class Router {
     const {
       config,
       store,
+      client = null,
       scribeService,
       pedantService,
       museService,
@@ -615,6 +704,7 @@ export class Router {
 
     this.#config = config;
     this.#store = store;
+    this.#client = client;
     this.#scribeService = scribeService;
     this.#pedantService = pedantService;
     this.#museService = museService;
@@ -797,6 +887,11 @@ export class Router {
               (segments.length === 5 &&
                 segments[3] === Router.#Brain.Segment &&
                 segments[4] === Router.#Brain.Rounds) ||
+              (segments.length === Router.#Avatar.SegmentCountGenerate &&
+                segments[Router.#Avatar.CharactersSegmentIndex] === Router.#Avatar.CharactersSegment &&
+                segments[Router.#Avatar.CharacterIdIndex].length > Router.#Avatar.Zero &&
+                segments[Router.#Avatar.AvatarSegmentIndex] === Router.#Avatar.Segment &&
+                segments[Router.#Avatar.GenerateSegmentIndex] === Router.#Avatar.GenerateSegment) ||
               (segments.length >= 5 && segments[3] === Router.#Generator.Segment)
             ))
         );
@@ -903,6 +998,28 @@ export class Router {
                 if (typeof styleText !== 'string') {
                   throw this.#createHttpError(400, `sceneStyles.${styleKey} must be a string.`);
                 }
+              }
+            }
+
+            if (body.avatarImageModel !== undefined) {
+              if (typeof body.avatarImageModel !== Router.#Logging.TypeNames.String) {
+                throw this.#createHttpError(
+                  Router.#Avatar.StatusBadRequest,
+                  Router.#Avatar.Messages.InvalidAvatarModelType,
+                );
+              }
+              if (Router.#Avatar.ControlPattern.test(body.avatarImageModel)) {
+                throw this.#createHttpError(
+                  Router.#Avatar.StatusBadRequest,
+                  Router.#Avatar.Messages.InvalidAvatarModelChars,
+                );
+              }
+              const trimmedAvatarModel = body.avatarImageModel.trim();
+              if (trimmedAvatarModel.length > Router.#Avatar.Zero && !ModelCatalog.isValidModelId(trimmedAvatarModel)) {
+                throw this.#createHttpError(
+                  Router.#Avatar.StatusBadRequest,
+                  Router.#Avatar.Messages.invalidAvatarModelId(trimmedAvatarModel),
+                );
               }
             }
 
@@ -1886,6 +2003,210 @@ export class Router {
                 },
               });
             }, { sendTurnDone: false, campaignId });
+          });
+          return;
+        }
+
+        if (
+          segments.length === Router.#Avatar.SegmentCountAvatar &&
+          segments[Router.#Avatar.CharactersSegmentIndex] === Router.#Avatar.CharactersSegment &&
+          segments[Router.#Avatar.CharacterIdIndex].length > Router.#Avatar.Zero &&
+          segments[Router.#Avatar.AvatarSegmentIndex] === Router.#Avatar.Segment
+        ) {
+          const characterId = segments[Router.#Avatar.CharacterIdIndex];
+          if (method === Router.#Avatar.MethodGet) {
+            this.#requireCampaign(campaignId);
+            const character = this.#store.getCharacter(campaignId, characterId);
+            if (character === null) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusNotFound,
+                Router.#Avatar.Messages.characterNotFound(characterId),
+              );
+            }
+            const avatar = this.#store.getCharacterAvatar(campaignId, characterId);
+            if (avatar === null) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusNotFound,
+                Router.#Avatar.Messages.avatarNotFound(characterId),
+              );
+            }
+            const etag = `${Router.#Avatar.ETagPrefix}${characterId}${Router.#Avatar.ETagDash}${avatar.updatedAt}${Router.#Avatar.ETagSuffix}`;
+            const versionParam = searchParams.get(Router.#Avatar.VersionParam);
+            const cacheControl = versionParam !== null && versionParam === avatar.updatedAt
+              ? Router.#Avatar.ImmutableCacheControl
+              : Router.#Avatar.NoStoreCacheControl;
+            const ifNoneMatch = request.headers?.[Router.#Avatar.HeaderIfNoneMatch];
+            if (typeof ifNoneMatch === Router.#Logging.TypeNames.String) {
+              const etagTokens = ifNoneMatch.split(Router.#Avatar.CommaSeparator).map((token) => {
+                const trimmedToken = token.trim();
+                return trimmedToken.startsWith(Router.#Avatar.WeakETagPrefix)
+                  ? trimmedToken.slice(Router.#Avatar.WeakETagPrefix.length).trim()
+                  : trimmedToken;
+              });
+              if (etagTokens.includes(etag) || etagTokens.includes(Router.#Avatar.WildcardETag)) {
+                response.writeHead(Router.#Avatar.StatusNotModified, {
+                  ...Security.SecurityHeaders,
+                  [Router.#Avatar.HeaderCacheControl]: cacheControl,
+                  [Router.#Avatar.HeaderETag]: etag,
+                });
+                response.end();
+                return;
+              }
+            }
+            response.writeHead(Router.#Avatar.StatusOk, {
+              ...Security.SecurityHeaders,
+              [Router.#Avatar.HeaderCacheControl]: cacheControl,
+              [Router.#Avatar.HeaderContentType]: avatar.mimeType,
+              [Router.#Avatar.HeaderContentLength]: String(avatar.imageBlob.length),
+              [Router.#Avatar.HeaderETag]: etag,
+            });
+            response.end(avatar.imageBlob);
+            return;
+          }
+          if (method === Router.#Avatar.MethodPut) {
+            this.#requireCampaign(campaignId);
+            const existingCharacter = this.#store.getCharacter(campaignId, characterId);
+            if (existingCharacter === null) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusNotFound,
+                Router.#Avatar.Messages.characterNotFound(characterId),
+              );
+            }
+            const body = await Security.readJsonBody(request, { maxBytes: Router.#Avatar.PutMaxBodyBytes });
+            this.#assertAllowedKeys(body, Router.#Avatar.PutKeys, Router.#Avatar.Label);
+            const normalizedPrompt = body.prompt === undefined
+              ? Router.#Avatar.EmptyText
+              : AvatarImage.normalizePrompt(body.prompt);
+            const decoded = AvatarImage.decodeAndValidate(body.mimeType, body.dataBase64, {
+              maxBytes: AvatarImage.Settings.MaxBytes,
+            });
+            const updatedCharacter = this.#store.upsertCharacterAvatar(campaignId, characterId, {
+              mimeType: decoded.mimeType,
+              imageBlob: decoded.imageBlob,
+              prompt: normalizedPrompt,
+            });
+            if (updatedCharacter === null) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusNotFound,
+                Router.#Avatar.Messages.characterNotFound(characterId),
+              );
+            }
+            this.#sendJson(response, Router.#Avatar.StatusOk, { character: updatedCharacter });
+            return;
+          }
+          if (method === Router.#Avatar.MethodDelete) {
+            this.#requireCampaign(campaignId);
+            const updatedCharacter = this.#store.deleteCharacterAvatar(campaignId, characterId);
+            if (updatedCharacter === null) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusNotFound,
+                Router.#Avatar.Messages.characterNotFound(characterId),
+              );
+            }
+            this.#sendJson(response, Router.#Avatar.StatusOk, { character: updatedCharacter });
+            return;
+          }
+          this.#sendJson(response, Router.#Avatar.StatusMethodNotAllowed, {
+            error: Router.#Avatar.Messages.MethodNotAllowed,
+          });
+          return;
+        }
+
+        if (
+          segments.length === Router.#Avatar.SegmentCountGenerate &&
+          segments[Router.#Avatar.CharactersSegmentIndex] === Router.#Avatar.CharactersSegment &&
+          segments[Router.#Avatar.CharacterIdIndex].length > Router.#Avatar.Zero &&
+          segments[Router.#Avatar.AvatarSegmentIndex] === Router.#Avatar.Segment &&
+          segments[Router.#Avatar.GenerateSegmentIndex] === Router.#Avatar.GenerateSegment
+        ) {
+          if (method !== Router.#Avatar.MethodPost) {
+            this.#sendJson(response, Router.#Avatar.StatusMethodNotAllowed, {
+              error: Router.#Avatar.Messages.MethodNotAllowed,
+            });
+            return;
+          }
+          await this.#runWithAbortController(request, response, async (signal) => {
+            const campaign = this.#requireCampaign(campaignId);
+            const character = this.#store.getCharacter(campaignId, segments[Router.#Avatar.CharacterIdIndex]);
+            if (character === null) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusNotFound,
+                Router.#Avatar.Messages.characterNotFound(segments[Router.#Avatar.CharacterIdIndex]),
+              );
+            }
+            const body = await Security.readJsonBody(request);
+            this.#assertAllowedKeys(body, Router.#Avatar.GenerateKeys, Router.#Avatar.Label);
+            if (typeof body.model !== Router.#Logging.TypeNames.String || body.model.trim().length === Router.#Avatar.Zero) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusBadRequest,
+                Router.#Avatar.Messages.InvalidModelType,
+              );
+            }
+            const model = body.model.trim();
+            if (!ModelCatalog.isValidModelId(model)) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusBadRequest,
+                Router.#Avatar.Messages.invalidModelId(model),
+              );
+            }
+            if (typeof body.prompt !== Router.#Logging.TypeNames.String) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusBadRequest,
+                Router.#Avatar.Messages.InvalidPrompt,
+              );
+            }
+            const prompt = AvatarImage.normalizePrompt(body.prompt);
+            if (prompt.length === Router.#Avatar.Zero) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusBadRequest,
+                Router.#Avatar.Messages.InvalidPrompt,
+              );
+            }
+            const catalogEntry = typeof this.#modelCatalog.getModel === Router.#Logging.TypeNames.Function
+              ? this.#modelCatalog.getModel(model)
+              : null;
+            if (catalogEntry !== null && !catalogEntry.supportsImageOutput) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusBadRequest,
+                Router.#Avatar.Messages.UnsupportedImageModel,
+              );
+            }
+            const resolvedKey = WorldsConfig.resolveApiKey(this.#config);
+            if (resolvedKey.key === null || resolvedKey.key.trim().length === Router.#Avatar.Zero) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusServiceUnavailable,
+                Router.#Avatar.Messages.MissingApiKey,
+              );
+            }
+            if (this.#client === null || typeof this.#client.generateImage !== Router.#Logging.TypeNames.Function) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusServiceUnavailable,
+                Router.#Avatar.Messages.UnavailableClient,
+              );
+            }
+            const modalities = catalogEntry?.isImageOnly
+              ? Router.#Avatar.ImageOnlyModalities
+              : Router.#Avatar.MultimodalModalities;
+            const generated = await this.#client.generateImage({
+              model,
+              prompt,
+              modalities,
+              aspectRatio: Router.#Avatar.DefaultAspectRatio,
+              campaignId,
+              signal,
+              logContext: {
+                action: ReplyLogAction.GenerateAvatar,
+                characterName: character.name,
+                campaignTitle: campaign.title,
+              },
+            });
+            this.#sendJson(response, Router.#Avatar.StatusOk, {
+              mimeType: generated.mimeType,
+              dataBase64: generated.dataBase64,
+              model: generated.model,
+              prompt,
+              usage: generated.usage,
+            });
           });
           return;
         }

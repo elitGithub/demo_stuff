@@ -6374,7 +6374,7 @@ const PolishConstants = Object.freeze({
   CampaignId: Object.freeze({ First: 'camp-1', Second: 'camp-2' }),
   Heading: Object.freeze({
     HereRightNow: 'Here Right Now',
-    AbsentCast: 'Absent cast',
+    AbsentCast: 'Absent',
     Rulings: 'Active Rulings',
     RulingsEmpty: 'Active Rulings (0)',
     SubjectsEmpty: 'Subjects (0)',
@@ -7664,10 +7664,20 @@ describe('Scene tab presence and walk-on saves', () => {
 
     assert.equal(drawerEl.querySelector(`#${PolishConstants.Id.Location}`).value, PolishConstants.Text.Draft);
     assert.equal(readDrawerBody(drawerEl).scrollTop, PolishConstants.ScrollTop);
-    const chipTexts = drawerEl.querySelectorAll(PolishConstants.Selector.TagPill).map((chip) => chip.textContent);
-    assert.equal(chipTexts.includes(PolishConstants.Text.Watchman), true);
-    assert.equal(chipTexts.includes(PolishConstants.Text.Courier), true);
-    assert.equal(chipTexts.includes(PolishConstants.Text.GoneName), false);
+    const absentSection = drawerEl.querySelector(`#${PolishConstants.Id.AbsentSection}`);
+    assert.notEqual(absentSection, null);
+    const absentChips = absentSection.querySelectorAll(PolishConstants.Selector.TagPill);
+    assert.equal(
+      absentChips.map((chip) => chip.textContent).includes(PolishConstants.Text.GoneName),
+      true,
+    );
+    const liveChipTexts = drawerEl
+      .querySelectorAll(PolishConstants.Selector.TagPill)
+      .filter((chip) => !absentChips.includes(chip))
+      .map((chip) => chip.textContent);
+    assert.equal(liveChipTexts.includes(PolishConstants.Text.Watchman), true);
+    assert.equal(liveChipTexts.includes(PolishConstants.Text.Courier), true);
+    assert.equal(liveChipTexts.includes(PolishConstants.Text.GoneName), false);
 
     await drawerEl.querySelector(`#${PolishConstants.Id.ManageEncounters}`).dispatchEvent(PolishConstants.Event.Click);
     assert.equal(drawer.getActiveTab(), PolishConstants.Tab.Encounters);
@@ -18001,6 +18011,10 @@ const SoloUiSuite = Object.freeze({
     Input: 'input',
     Change: 'change',
     Submit: 'submit',
+    Keydown: 'keydown',
+  }),
+  Key: Object.freeze({
+    Enter: 'Enter',
   }),
   ButtonLabel: Object.freeze({
     Edit: 'Edit',
@@ -23560,6 +23574,10 @@ const EnsembleBeatCardsUiSuite = Object.freeze({
     Input: 'input',
     Change: 'change',
     Submit: 'submit',
+    Keydown: 'keydown',
+  }),
+  Key: Object.freeze({
+    Enter: 'Enter',
   }),
   Label: Object.freeze({
     Edit: 'Edit',
@@ -24402,6 +24420,10 @@ const PerCampaignSettingsUiSuite = Object.freeze({
     Input: 'input',
     Change: 'change',
     Submit: 'submit',
+    Keydown: 'keydown',
+  }),
+  Key: Object.freeze({
+    Enter: 'Enter',
   }),
   Status: Object.freeze({
     Ok: 200,
@@ -27608,6 +27630,7 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
     const backdropElement = shell.querySelector(SoloUiSuite.Id.Backdrop);
     const savedScenes = [];
     let saveGate = null;
+    let currentCampaign = null;
 
     const drawer = new InspectorDrawer({
       drawerElement,
@@ -27618,6 +27641,16 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
           savedScenes.push(patch);
           if (saveGate !== null) {
             await saveGate.promise;
+          }
+          if (currentCampaign !== null) {
+            currentCampaign = {
+              ...currentCampaign,
+              sceneState: {
+                ...currentCampaign.sceneState,
+                ...patch,
+              },
+            };
+            drawer.setCampaign(currentCampaign);
           }
         },
       },
@@ -27643,6 +27676,7 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, CampaignBuilderM
         activeWalkOns: [],
       },
     });
+    currentCampaign = campaign;
     drawer.setCampaign(campaign);
     drawer.setOpen(true);
     drawer.openSceneEditor();
@@ -29481,6 +29515,10 @@ const Stage5UiSuite = Object.freeze({
     Input: 'input',
     Change: 'change',
     Submit: 'submit',
+    Keydown: 'keydown',
+  }),
+  Key: Object.freeze({
+    Enter: 'Enter',
   }),
 });
 
@@ -31651,6 +31689,10 @@ const RemoteEncounterUiSuite = Object.freeze({
     Input: 'input',
     Change: 'change',
     Submit: 'submit',
+    Keydown: 'keydown',
+  }),
+  Key: Object.freeze({
+    Enter: 'Enter',
   }),
   Tag: Object.freeze({
     Div: 'div',
@@ -32032,6 +32074,7 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
     assert.deepEqual(initialBadges, [
       suite.Npc.ActiveOne.name,
       `${suite.Npc.RemoteOne.name}${suite.Text.RemoteBadgeSuffix}`,
+      suite.Npc.PastOne.name,
     ]);
 
     drawer.setEncounterNpcsPages({
@@ -32043,6 +32086,7 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
       suite.Npc.ActiveOne.name,
       suite.Npc.ActiveTwo.name,
       `${suite.Npc.RemoteOne.name}${suite.Text.RemoteBadgeSuffix}`,
+      suite.Npc.PastOne.name,
     ]);
 
     drawer.setEncounterNpcsPages({
@@ -32055,6 +32099,7 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
       suite.Npc.ActiveTwo.name,
       `${suite.Npc.RemoteOne.name}${suite.Text.RemoteBadgeSuffix}`,
       `${suite.Npc.RemoteTwo.name}${suite.Text.RemoteBadgeSuffix}`,
+      suite.Npc.PastOne.name,
     ]);
   });
 
@@ -32103,7 +32148,7 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
 
     await harness.app.init();
     const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
-    await waitUntil(() => drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).length === suite.Two + suite.Two);
+    await waitUntil(() => drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).length === suite.Two + suite.Two + suite.One);
 
     const sceneBadges = drawerEl.querySelector(suite.Selector.NowHereCard).querySelectorAll(suite.Selector.TagPill).map((badge) => badge.textContent);
     assert.deepEqual(sceneBadges, [
@@ -32111,6 +32156,7 @@ describe('Unified encounter_npcs remote presence UI (WorldsApi, EncountersTab, I
       suite.Npc.ActiveTwo.name,
       `${suite.Npc.RemoteOne.name}${suite.Text.RemoteBadgeSuffix}`,
       `${suite.Npc.RemoteTwo.name}${suite.Text.RemoteBadgeSuffix}`,
+      suite.Npc.PastOne.name,
     ]);
 
     const composerInput = harness.shell.querySelector(suite.Selector.ComposerInput);
@@ -33693,7 +33739,7 @@ const TaskThreeHudAndSheetSuite = Object.freeze({
     UnsavedAvatarHint: 'Save character first to add or generate an avatar.',
     LorebookLoading: 'Loading lorebook...',
     NoLorebook: 'No current lorebook entries yet.',
-    AbsentSummaryTwo: 'Absent cast (2)',
+    AbsentSummaryTwo: 'Absent (2)',
     UnusedHooksOne: 'Unused hooks: 1',
     NoneOption: 'None',
     HiddenOption: 'Hidden by filter',
@@ -37075,5 +37121,801 @@ describe(TaskTwoUnifiedCharModalSuite.SuiteName, () => {
     await warnModalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
     assert.deepEqual(listAlertTexts(warnModalRoot, suite.Selector.WarningClass), [suite.Label.SaveWarning]);
     assert.equal(warnModalRoot.querySelector(suite.Selector.HairHint).textContent, suite.Label.HairBookHintText);
+  });
+});
+
+const UNIFIED_SCENE_ROSTER_UI_SUITE = Object.freeze({
+  SuiteName: 'Unified SceneRoster Task 3 UI: Here Now Walk-ons, Absent (N) Pager, Edit scene Participants & Inline + Add NPC',
+  Selector: Object.freeze({
+    Drawer: '#inspector-drawer',
+    Backdrop: '#drawer-backdrop',
+    NowHereCard: '.now-here-card',
+    NowSceneCard: '.now-scene-card',
+    NowAbsentSection: '#now-absent-cast-section',
+    Summary: 'summary',
+    TagPill: '.tag-pill',
+    WalkOnPill: '.walkon-pill',
+    DangerAlert: 'is-danger',
+    Form: 'form',
+    EditSceneBtn: '#now-edit-scene-btn',
+    CancelSceneBtn: '#scene-edit-cancel-btn',
+    SaveSceneBtn: '#scene-edit-save-btn',
+    PagerFooter: '.pager-footer',
+    LocationInput: '#scene-location-input',
+    AbsentLoadMoreBtn: '#now-absent-load-more-btn',
+    EditNpcLoadMoreBtn: '#scene-edit-npc-load-more-btn',
+    QuickAddToggleBtn: '#scene-quick-add-npc-toggle',
+    QuickAddPanel: '.scene-quick-add-panel',
+    QuickAddNameInput: '#scene-quick-add-name',
+    QuickAddRoleInput: '#scene-quick-add-role',
+    QuickAddAppearanceInput: '#scene-quick-add-appearance',
+    QuickAddPresenceSelect: '#scene-quick-add-presence',
+    QuickAddSubmitBtn: '#scene-quick-add-submit',
+    RequiredMarker: '.required-marker',
+    WalkOnPresencePrefix: '#scene-walkon-presence-',
+    CastSelectPrefix: '#scene-edit-cast-',
+    NpcSelectPrefix: '#scene-edit-npc-',
+    ActionRowEnd: '.action-row-end',
+    ButtonTag: 'button',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+    Keydown: 'keydown',
+  }),
+  Key: Object.freeze({
+    Enter: 'Enter',
+  }),
+  Attr: Object.freeze({
+    AriaInvalid: 'aria-invalid',
+    TrueValue: 'true',
+  }),
+  Class: Object.freeze({
+    IsLoading: 'is-loading',
+  }),
+  Css: Object.freeze({
+    ParentDir: '..',
+    PublicDir: 'public',
+    StylesFile: 'styles.css',
+    Utf8Encoding: 'utf8',
+    CloseBrace: '}',
+    RequiredSelectors: Object.freeze([
+      '.scene-participants-list',
+      '.scene-participant-row',
+      '.scene-participant-identity',
+      '.scene-participant-name',
+      '.scene-participant-select',
+      '.scene-quick-add-panel',
+    ]),
+    RawColorPattern: /#[0-9a-fA-F]{3,8}\b|rgba?\(/,
+  }),
+  Sample: Object.freeze({
+    CampEnsembleId: 'camp-roster-ens',
+    CampSoloId: 'camp-roster-solo',
+    CampOtherId: 'camp-roster-other',
+    LocationInn: 'Broken Ward Inn',
+    LocationRoad: 'North Road',
+    LocationDraftUnsaved: 'Unsaved Road Draft',
+    CharFrostId: 'char-frost',
+    CharFrostName: 'Frost',
+    CharFrostSlug: 'frost',
+    CharBramId: 'char-bram',
+    CharBramName: 'Bram Oakhart',
+    CharBramSlug: 'bram-oakhart',
+    NpcAlricId: 'npc-alric',
+    NpcAlricHandle: 'alric',
+    NpcAlricName: 'Captain Alric',
+    NpcAlricRole: 'Watch captain',
+    NpcAlricStatus: 'On watch',
+    NpcMaraId: 'npc-mara',
+    NpcMaraHandle: 'mara',
+    NpcMaraName: 'Mara',
+    NpcTobinId: 'npc-tobin',
+    NpcTobinHandle: 'runner',
+    NpcTobinName: 'Tobin',
+    NpcTobinRole: 'Scout',
+    NpcTobinStatus: 'At the bridge',
+    NpcHedrikId: 'npc-hedrik',
+    NpcHedrikHandle: 'hedrik',
+    NpcHedrikName: 'Hedrik',
+    NpcHedrikRole: 'Quartermaster',
+    NpcNewId: 'npc-new-sable',
+    NpcNewHandle: 'sable',
+    NpcNewName: 'Sable',
+    NpcNewRole: 'Lantern bearer',
+    NpcNewAppearance: 'Weathered oilskin coat',
+    CursorPageTwo: 'departed-cursor-2',
+    UpdateFailedMessage: 'Walk-on update failed.',
+    LoadMoreFailedMessage: 'HTTP 500: Failed to load departed NPCs',
+    DepartedPagerLabel: 'Showing 1 of 2 departed walk-ons',
+    NpcPageTwoId: 'npc-p2',
+    NpcPageTwoHandle: 'p2-scout',
+    NpcPageTwoName: 'Page Two Scout',
+    NpcEnterId: 'npc-enter-add',
+    NpcEnterHandle: 'enter-add',
+    NpcEnterName: 'Bramwell',
+    ButtonTypeButton: 'button',
+    CancelLabel: 'Cancel',
+    AddToSceneLabel: 'Add to scene',
+    AbsentSummaryThree: 'Absent (3)',
+    AbsentSummaryTwo: 'Absent (2)',
+    PresentMode: 'present',
+    RemoteMode: 'remote',
+    AbsentMode: 'absent',
+    PresentIdsKey: 'presentIds',
+    RemoteIdsKey: 'remoteIds',
+    MetaSep: ' · ',
+    MethodGet: 'GET',
+    RouteCampaignPrefix: '/api/campaigns/',
+    RouteEncounterNpcsSuffix: '/encounter-npcs',
+    StatusOk: 200,
+    Zero: 0,
+    One: 1,
+    Two: 2,
+  }),
+});
+
+describe(UNIFIED_SCENE_ROSTER_UI_SUITE.SuiteName, () => {
+  it('renders Here Now Walk-on presence toggles with busy/error handling, paginated Absent (N) in Ensemble and Solo, preserves departed Walk-ons on setLiveActiveEncounterNpcs, and resets on campaign switch', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const updateCalls = [];
+    const loadMoreCalls = [];
+    let updateGate = null;
+    let nextUpdateError = null;
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onUpdateEncounterNpc: async (npcId, patch) => {
+          updateCalls.push([npcId, patch]);
+          if (updateGate !== null) {
+            await updateGate.promise;
+          }
+          if (nextUpdateError !== null) {
+            const toThrow = nextUpdateError;
+            nextUpdateError = null;
+            throw toThrow;
+          }
+        },
+        onLoadMoreEncounterNpcs: async (options) => {
+          loadMoreCalls.push(options);
+          drawer.setEncounterNpcsPages({
+            pastPage: {
+              items: [
+                {
+                  id: suite.Sample.NpcHedrikId,
+                  handle: suite.Sample.NpcHedrikHandle,
+                  name: suite.Sample.NpcHedrikName,
+                  role: suite.Sample.NpcHedrikRole,
+                  presence: EncountersTab.Presence.Departed,
+                },
+              ],
+              total: suite.Sample.Two,
+              nextCursor: null,
+            },
+            appendPast: true,
+          });
+        },
+      },
+    });
+
+    const frost = buildCharacter({
+      id: suite.Sample.CharFrostId,
+      name: suite.Sample.CharFrostName,
+      slug: suite.Sample.CharFrostSlug,
+      isPlayer: true,
+    });
+    const bram = buildCharacter({
+      id: suite.Sample.CharBramId,
+      name: suite.Sample.CharBramName,
+      slug: suite.Sample.CharBramSlug,
+    });
+    const alricNpc = {
+      id: suite.Sample.NpcAlricId,
+      handle: suite.Sample.NpcAlricHandle,
+      name: suite.Sample.NpcAlricName,
+      role: suite.Sample.NpcAlricRole,
+      status: suite.Sample.NpcAlricStatus,
+      presence: EncountersTab.Presence.Active,
+    };
+    const maraNpc = {
+      id: suite.Sample.NpcMaraId,
+      handle: suite.Sample.NpcMaraHandle,
+      name: suite.Sample.NpcMaraName,
+      presence: EncountersTab.Presence.Remote,
+    };
+    const tobinNpc = {
+      id: suite.Sample.NpcTobinId,
+      handle: suite.Sample.NpcTobinHandle,
+      name: suite.Sample.NpcTobinName,
+      role: suite.Sample.NpcTobinRole,
+      status: suite.Sample.NpcTobinStatus,
+      presence: EncountersTab.Presence.Departed,
+    };
+
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      id: suite.Sample.CampEnsembleId,
+      campaignType: CampaignType.Ensemble,
+      sceneState: {
+        ...BrowserCampaign.sceneState,
+        location: suite.Sample.LocationInn,
+        presentIds: [frost.id],
+        remoteIds: [],
+      },
+    });
+    drawer.setSceneCast([frost, bram]);
+    drawer.setEncounterNpcsPages({
+      activePage: { items: [alricNpc], total: suite.Sample.One, nextCursor: null },
+      remotePage: { items: [maraNpc], total: suite.Sample.One, nextCursor: null },
+      pastPage: { items: [tobinNpc], total: suite.Sample.Two, nextCursor: suite.Sample.CursorPageTwo },
+    });
+
+    const hereCard = drawerEl.querySelector(suite.Selector.NowHereCard);
+    const pillsBefore = hereCard.querySelectorAll(suite.Selector.TagPill).map((node) => node.textContent);
+    assert.equal(pillsBefore.includes(suite.Sample.NpcAlricName), true);
+    assert.equal(pillsBefore.includes(suite.Sample.NpcTobinName), true);
+    assert.equal(hereCard.querySelectorAll(suite.Selector.WalkOnPill).length > suite.Sample.Zero, true);
+    assert.notEqual(
+      hereCard.querySelector(`${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcAlricId}-${EncountersTab.Presence.Remote}`),
+      null,
+    );
+    assert.notEqual(
+      hereCard.querySelector(`${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcAlricId}-${EncountersTab.Presence.Departed}`),
+      null,
+    );
+    assert.equal(
+      hereCard.querySelector(`${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcAlricId}-${EncountersTab.Presence.Active}`),
+      null,
+    );
+    assert.notEqual(
+      hereCard.querySelector(`${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcMaraId}-${EncountersTab.Presence.Active}`),
+      null,
+    );
+    assert.notEqual(
+      hereCard.querySelector(`${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcMaraId}-${EncountersTab.Presence.Departed}`),
+      null,
+    );
+
+    const absentSection = drawerEl.querySelector(suite.Selector.NowAbsentSection);
+    assert.notEqual(absentSection, null);
+    assert.equal(absentSection.querySelector(suite.Selector.Summary).textContent, suite.Sample.AbsentSummaryThree);
+    assert.equal(
+      absentSection.textContent.includes(`${suite.Sample.NpcTobinRole}${suite.Sample.MetaSep}${suite.Sample.NpcTobinStatus}`),
+      true,
+    );
+
+    drawer.setLiveActiveEncounterNpcs([alricNpc, maraNpc]);
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.NowAbsentSection).querySelector(suite.Selector.Summary).textContent,
+      suite.Sample.AbsentSummaryThree,
+    );
+    assert.notEqual(drawerEl.querySelector(suite.Selector.AbsentLoadMoreBtn), null);
+
+    await drawerEl.querySelector(suite.Selector.AbsentLoadMoreBtn).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(loadMoreCalls, [
+      { presence: EncountersTab.Presence.Departed, after: suite.Sample.CursorPageTwo },
+    ]);
+    assert.equal(drawerEl.querySelector(suite.Selector.AbsentLoadMoreBtn), null);
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.NowAbsentSection).textContent.includes(suite.Sample.NpcHedrikName),
+      true,
+    );
+
+    updateGate = createDeferred();
+    const alricRemoteBtnId = `${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcAlricId}-${EncountersTab.Presence.Remote}`;
+    const pendingRemote = drawerEl.querySelector(alricRemoteBtnId).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(alricRemoteBtnId).disabled, true);
+    assert.equal(drawerEl.querySelector(alricRemoteBtnId).classList.contains(suite.Class.IsLoading), true);
+    updateGate.resolve();
+    await pendingRemote;
+    updateGate = null;
+    assert.deepEqual(updateCalls[suite.Sample.Zero], [
+      suite.Sample.NpcAlricId,
+      { presence: EncountersTab.Presence.Remote },
+    ]);
+
+    nextUpdateError = new Error(suite.Sample.UpdateFailedMessage);
+    await drawerEl
+      .querySelector(`${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcTobinId}-${EncountersTab.Presence.Active}`)
+      .dispatchEvent(suite.Event.Click);
+    assert.deepEqual(listAlertTexts(drawerEl, suite.Selector.DangerAlert), [suite.Sample.UpdateFailedMessage]);
+    assert.equal(
+      drawerEl.querySelector(`${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcTobinId}-${EncountersTab.Presence.Active}`).disabled,
+      false,
+    );
+
+    drawer.applyLiveEncounterNpcs([alricNpc, tobinNpc]);
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.NowAbsentSection).querySelector(suite.Selector.Summary).textContent,
+      suite.Sample.AbsentSummaryTwo,
+    );
+
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      id: suite.Sample.CampSoloId,
+      campaignType: CampaignType.Solo,
+      sceneState: {
+        ...BrowserCampaign.sceneState,
+        presentIds: [],
+        remoteIds: [],
+      },
+    });
+    assert.equal(drawerEl.querySelector(suite.Selector.NowAbsentSection), null);
+    drawer.setEncounterNpcsPages({
+      activePage: { items: [], total: suite.Sample.Zero, nextCursor: null },
+      remotePage: { items: [], total: suite.Sample.Zero, nextCursor: null },
+      pastPage: { items: [tobinNpc], total: suite.Sample.Two, nextCursor: suite.Sample.CursorPageTwo },
+    });
+    const soloAbsent = drawerEl.querySelector(suite.Selector.NowAbsentSection);
+    assert.notEqual(soloAbsent, null);
+    assert.equal(soloAbsent.querySelector(suite.Selector.Summary).textContent, suite.Sample.AbsentSummaryTwo);
+    assert.notEqual(
+      soloAbsent.querySelector(`${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcTobinId}-${EncountersTab.Presence.Active}`),
+      null,
+    );
+    assert.notEqual(
+      soloAbsent.querySelector(`${suite.Selector.WalkOnPresencePrefix}${suite.Sample.NpcTobinId}-${EncountersTab.Presence.Remote}`),
+      null,
+    );
+    assert.notEqual(soloAbsent.querySelector(suite.Selector.AbsentLoadMoreBtn), null);
+
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      id: suite.Sample.CampOtherId,
+      campaignType: CampaignType.Solo,
+    });
+    assert.equal(drawerEl.querySelector(suite.Selector.NowAbsentSection), null);
+  });
+
+  it('hydrates fresh Participants in Edit scene, keeps metadata-only save compatible, saves Cast + Walk-ons atomically, supports inline + Add NPC without losing unsaved edits, and uses tokenized CSS', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_UI_SUITE;
+    const stylesCss = fs.readFileSync(
+      path.resolve(import.meta.dirname, suite.Css.ParentDir, suite.Css.PublicDir, suite.Css.StylesFile),
+      suite.Css.Utf8Encoding,
+    );
+    for (const requiredSelector of suite.Css.RequiredSelectors) {
+      const ruleIdx = stylesCss.indexOf(requiredSelector);
+      assert.notEqual(ruleIdx, -suite.Sample.One, `Missing CSS rule ${requiredSelector}`);
+      const ruleEnd = stylesCss.indexOf(suite.Css.CloseBrace, ruleIdx);
+      const ruleBlock = stylesCss.slice(ruleIdx, ruleEnd);
+      assert.equal(suite.Css.RawColorPattern.test(ruleBlock), false, `Raw color in ${requiredSelector}`);
+    }
+
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const saveCalls = [];
+    const createNpcCalls = [];
+    const loadMoreCalls = [];
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveScene: async (...args) => {
+          saveCalls.push(args);
+        },
+        onCreateEncounterNpc: async (payload) => {
+          createNpcCalls.push(payload);
+          return {
+            id: suite.Sample.NpcNewId,
+            handle: suite.Sample.NpcNewHandle,
+            name: payload.name,
+            role: payload.role,
+            appearance: payload.appearance,
+            presence: payload.presence,
+          };
+        },
+        onLoadMoreEncounterNpcs: async (options) => {
+          loadMoreCalls.push(options);
+          drawer.setEncounterNpcsPages({
+            pastPage: {
+              items: [
+                {
+                  id: suite.Sample.NpcHedrikId,
+                  handle: suite.Sample.NpcHedrikHandle,
+                  name: suite.Sample.NpcHedrikName,
+                  presence: EncountersTab.Presence.Departed,
+                },
+              ],
+              total: suite.Sample.Two,
+              nextCursor: null,
+            },
+            appendPast: true,
+          });
+        },
+      },
+    });
+
+    const frost = buildCharacter({
+      id: suite.Sample.CharFrostId,
+      name: suite.Sample.CharFrostName,
+      slug: suite.Sample.CharFrostSlug,
+      isPlayer: true,
+    });
+    const bram = buildCharacter({
+      id: suite.Sample.CharBramId,
+      name: suite.Sample.CharBramName,
+      slug: suite.Sample.CharBramSlug,
+    });
+    const alricNpc = {
+      id: suite.Sample.NpcAlricId,
+      handle: suite.Sample.NpcAlricHandle,
+      name: suite.Sample.NpcAlricName,
+      presence: EncountersTab.Presence.Active,
+    };
+    const tobinNpc = {
+      id: suite.Sample.NpcTobinId,
+      handle: suite.Sample.NpcTobinHandle,
+      name: suite.Sample.NpcTobinName,
+      presence: EncountersTab.Presence.Departed,
+    };
+
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      id: suite.Sample.CampEnsembleId,
+      campaignType: CampaignType.Ensemble,
+      sceneState: {
+        ...BrowserCampaign.sceneState,
+        location: suite.Sample.LocationInn,
+        presentIds: [frost.id],
+        remoteIds: [],
+      },
+    });
+    drawer.setSceneCast([frost, bram]);
+    drawer.setEncounterNpcsPages({
+      activePage: { items: [alricNpc], total: suite.Sample.One, nextCursor: null },
+      remotePage: { items: [], total: suite.Sample.Zero, nextCursor: null },
+      pastPage: { items: [tobinNpc], total: suite.Sample.Two, nextCursor: suite.Sample.CursorPageTwo },
+    });
+
+    drawer.openSceneEditor();
+    assert.equal(drawerEl.querySelector(`${suite.Selector.CastSelectPrefix}${frost.id}`).value, suite.Sample.PresentMode);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.CastSelectPrefix}${bram.id}`).value, suite.Sample.AbsentMode);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${alricNpc.id}`).value, EncountersTab.Presence.Active);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${tobinNpc.id}`).value, EncountersTab.Presence.Departed);
+
+    const locInputMeta = drawerEl.querySelector(suite.Selector.LocationInput);
+    locInputMeta.value = suite.Sample.LocationRoad;
+    await locInputMeta.dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Selector.NowSceneCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(saveCalls.length, suite.Sample.One);
+    assert.equal(saveCalls[suite.Sample.Zero].length, suite.Sample.One);
+    assert.equal(Object.hasOwn(saveCalls[suite.Sample.Zero][suite.Sample.Zero], suite.Sample.PresentIdsKey), false);
+    assert.equal(Object.hasOwn(saveCalls[suite.Sample.Zero][suite.Sample.Zero], suite.Sample.RemoteIdsKey), false);
+
+    await drawerEl.querySelector(suite.Selector.EditSceneBtn).dispatchEvent(suite.Event.Click);
+    const locInputAtomic = drawerEl.querySelector(suite.Selector.LocationInput);
+    locInputAtomic.value = suite.Sample.LocationDraftUnsaved;
+    await locInputAtomic.dispatchEvent(suite.Event.Input);
+
+    const bramSelect = drawerEl.querySelector(`${suite.Selector.CastSelectPrefix}${bram.id}`);
+    bramSelect.value = suite.Sample.RemoteMode;
+    await bramSelect.dispatchEvent(suite.Event.Change);
+
+    const alricSelect = drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${alricNpc.id}`);
+    alricSelect.value = EncountersTab.Presence.Departed;
+    await alricSelect.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.EditNpcLoadMoreBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(loadMoreCalls.length, suite.Sample.One);
+    assert.equal(drawerEl.querySelector(suite.Selector.LocationInput).value, suite.Sample.LocationDraftUnsaved);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${alricNpc.id}`).value, EncountersTab.Presence.Departed);
+    assert.notEqual(drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${suite.Sample.NpcHedrikId}`), null);
+
+    await drawerEl.querySelector(suite.Selector.QuickAddToggleBtn).dispatchEvent(suite.Event.Click);
+    const quickPanel = drawerEl.querySelector(suite.Selector.QuickAddPanel);
+    assert.notEqual(quickPanel, null);
+    assert.equal(quickPanel.querySelectorAll(suite.Selector.Form).length, suite.Sample.Zero);
+    assert.notEqual(quickPanel.querySelector(suite.Selector.RequiredMarker), null);
+    const quickActionBtns = quickPanel
+      .querySelector(suite.Selector.ActionRowEnd)
+      .querySelectorAll(suite.Selector.ButtonTag);
+    assert.equal(quickActionBtns.length, suite.Sample.Two);
+    assert.equal(quickActionBtns[suite.Sample.Zero].textContent, suite.Sample.CancelLabel);
+    assert.equal(quickActionBtns[suite.Sample.One].textContent, suite.Sample.AddToSceneLabel);
+    assert.equal(quickActionBtns[suite.Sample.One].type, suite.Sample.ButtonTypeButton);
+
+    await drawerEl.querySelector(suite.Selector.QuickAddSubmitBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(createNpcCalls.length, suite.Sample.Zero);
+    assert.equal(
+      drawerEl.querySelector(suite.Selector.QuickAddNameInput).getAttribute(suite.Attr.AriaInvalid),
+      suite.Attr.TrueValue,
+    );
+
+    const quickName = drawerEl.querySelector(suite.Selector.QuickAddNameInput);
+    quickName.value = suite.Sample.NpcNewName;
+    await quickName.dispatchEvent(suite.Event.Input);
+    const quickRole = drawerEl.querySelector(suite.Selector.QuickAddRoleInput);
+    quickRole.value = suite.Sample.NpcNewRole;
+    await quickRole.dispatchEvent(suite.Event.Input);
+    const quickAppearance = drawerEl.querySelector(suite.Selector.QuickAddAppearanceInput);
+    quickAppearance.value = suite.Sample.NpcNewAppearance;
+    await quickAppearance.dispatchEvent(suite.Event.Input);
+    const quickPresence = drawerEl.querySelector(suite.Selector.QuickAddPresenceSelect);
+    quickPresence.value = EncountersTab.Presence.Remote;
+    await quickPresence.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.QuickAddSubmitBtn).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(createNpcCalls, [
+      {
+        name: suite.Sample.NpcNewName,
+        role: suite.Sample.NpcNewRole,
+        appearance: suite.Sample.NpcNewAppearance,
+        presence: EncountersTab.Presence.Remote,
+      },
+    ]);
+    assert.equal(drawerEl.querySelector(suite.Selector.QuickAddPanel), null);
+    assert.equal(drawerEl.querySelector(suite.Selector.LocationInput).value, suite.Sample.LocationDraftUnsaved);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.CastSelectPrefix}${bram.id}`).value, suite.Sample.RemoteMode);
+    assert.equal(drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${alricNpc.id}`).value, EncountersTab.Presence.Departed);
+    assert.equal(
+      drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${suite.Sample.NpcNewId}`).value,
+      EncountersTab.Presence.Remote,
+    );
+
+    const tobinSelect = drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${tobinNpc.id}`);
+    tobinSelect.value = EncountersTab.Presence.Active;
+    await tobinSelect.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.NowSceneCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(saveCalls.length, suite.Sample.Two);
+    const [atomicScenePatch, atomicExtraPatch] = saveCalls[suite.Sample.One];
+    assert.equal(atomicScenePatch.location, suite.Sample.LocationDraftUnsaved);
+    assert.deepEqual(atomicScenePatch.presentIds, [frost.id]);
+    assert.deepEqual(atomicScenePatch.remoteIds, [bram.id]);
+    assert.deepEqual(atomicExtraPatch, {
+      encounterNpcPresence: [
+        { id: alricNpc.id, presence: EncountersTab.Presence.Departed },
+        { id: tobinNpc.id, presence: EncountersTab.Presence.Active },
+      ],
+    });
+
+    const patchPayloads = [];
+    let encounterListCalls = suite.Sample.Zero;
+    const appHarness = createBrowserHarness({
+      castItems: [frost, bram],
+      campaignPatchHandler: async (request) => {
+        patchPayloads.push(request.body);
+        return {
+          status: suite.Sample.StatusOk,
+          body: {
+            ...BrowserCampaign,
+            sceneState: {
+              ...BrowserCampaign.sceneState,
+              ...request.body.sceneState,
+            },
+          },
+        };
+      },
+      routeOverride: (request) => {
+        if (
+          request.method === suite.Sample.MethodGet &&
+          request.path === `${suite.Sample.RouteCampaignPrefix}${BrowserCampaign.id}${suite.Sample.RouteEncounterNpcsSuffix}`
+        ) {
+          encounterListCalls += suite.Sample.One;
+          const presenceParam = request.search.get(WorldsApi.EncounterNpcs.PresenceParam);
+          if (presenceParam === EncountersTab.Presence.Active) {
+            return { status: suite.Sample.StatusOk, body: buildPage([alricNpc]) };
+          }
+          if (presenceParam === EncountersTab.Presence.Departed) {
+            return { status: suite.Sample.StatusOk, body: buildPage([tobinNpc]) };
+          }
+          return { status: suite.Sample.StatusOk, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+    await appHarness.app.init();
+    const appDrawerEl = appHarness.shell.querySelector(suite.Selector.Drawer);
+    await waitUntil(
+      () => appDrawerEl.querySelector(
+        `${suite.Selector.WalkOnPresencePrefix}${alricNpc.id}-${EncountersTab.Presence.Remote}`,
+      ) !== null,
+    );
+    await appDrawerEl.querySelector(suite.Selector.EditSceneBtn).dispatchEvent(suite.Event.Click);
+    const appAlricSelect = appDrawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${alricNpc.id}`);
+    appAlricSelect.value = EncountersTab.Presence.Remote;
+    await appAlricSelect.dispatchEvent(suite.Event.Change);
+    const listCallsBeforeSave = encounterListCalls;
+    await appDrawerEl.querySelector(suite.Selector.NowSceneCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(patchPayloads.length, suite.Sample.One);
+    assert.deepEqual(patchPayloads[suite.Sample.Zero].encounterNpcPresence, [
+      { id: alricNpc.id, presence: EncountersTab.Presence.Remote },
+    ]);
+    assert.equal(encounterListCalls > listCallsBeforeSave, true);
+  });
+
+  it('handles Enter in + Add NPC without submitting Edit scene, surfaces Now Load more errors, preserves page-2 departed edits across page-1 reload, disables outer Save/Cancel while quick-add saves, and clarifies pager count', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_UI_SUITE;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const saveCalls = [];
+    const createCalls = [];
+    let createGate = null;
+    let shouldFailLoadMore = false;
+    let triggerReloadOnCreate = false;
+
+    const alricNpc = {
+      id: suite.Sample.NpcAlricId,
+      handle: suite.Sample.NpcAlricHandle,
+      name: suite.Sample.NpcAlricName,
+      presence: EncountersTab.Presence.Active,
+    };
+    const tobinNpc = {
+      id: suite.Sample.NpcTobinId,
+      handle: suite.Sample.NpcTobinHandle,
+      name: suite.Sample.NpcTobinName,
+      presence: EncountersTab.Presence.Departed,
+    };
+    const pageTwoNpc = {
+      id: suite.Sample.NpcPageTwoId,
+      handle: suite.Sample.NpcPageTwoHandle,
+      name: suite.Sample.NpcPageTwoName,
+      presence: EncountersTab.Presence.Departed,
+    };
+
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveScene: async (...args) => {
+          saveCalls.push(args);
+        },
+        onCreateEncounterNpc: async (payload) => {
+          createCalls.push(payload);
+          if (createGate !== null) {
+            await createGate.promise;
+          }
+          const created = payload.name === suite.Sample.NpcEnterName
+            ? {
+                id: suite.Sample.NpcEnterId,
+                handle: suite.Sample.NpcEnterHandle,
+                name: payload.name,
+                presence: payload.presence,
+              }
+            : {
+                id: suite.Sample.NpcNewId,
+                handle: suite.Sample.NpcNewHandle,
+                name: payload.name,
+                presence: payload.presence,
+              };
+          if (triggerReloadOnCreate) {
+            drawer.setEncounterNpcsPages({
+              activePage: { items: [alricNpc, created], total: suite.Sample.Two, nextCursor: null },
+              remotePage: { items: [], total: suite.Sample.Zero, nextCursor: null },
+              pastPage: { items: [tobinNpc], total: suite.Sample.Two, nextCursor: suite.Sample.CursorPageTwo },
+            });
+          }
+          return created;
+        },
+        onLoadMoreEncounterNpcs: async () => {
+          if (shouldFailLoadMore) {
+            drawer.setEncountersError(suite.Sample.LoadMoreFailedMessage);
+            return;
+          }
+          drawer.setEncounterNpcsPages({
+            pastPage: {
+              items: [pageTwoNpc],
+              total: suite.Sample.Two,
+              nextCursor: null,
+            },
+            appendPast: true,
+          });
+        },
+      },
+    });
+
+    drawer.setCampaign({
+      ...BrowserCampaign,
+      id: suite.Sample.CampEnsembleId,
+      campaignType: CampaignType.Ensemble,
+      sceneState: {
+        ...BrowserCampaign.sceneState,
+        location: suite.Sample.LocationInn,
+        presentIds: [],
+        remoteIds: [],
+      },
+    });
+    drawer.setSceneCast([]);
+    drawer.setEncounterNpcsPages({
+      activePage: { items: [alricNpc], total: suite.Sample.One, nextCursor: null },
+      remotePage: { items: [], total: suite.Sample.Zero, nextCursor: null },
+      pastPage: { items: [tobinNpc], total: suite.Sample.Two, nextCursor: suite.Sample.CursorPageTwo },
+    });
+
+    const absentFooter = drawerEl.querySelector(suite.Selector.NowAbsentSection).querySelector(suite.Selector.PagerFooter);
+    assert.equal(absentFooter.textContent.includes(suite.Sample.DepartedPagerLabel), true);
+
+    shouldFailLoadMore = true;
+    await drawerEl.querySelector(suite.Selector.AbsentLoadMoreBtn).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(listAlertTexts(drawerEl, suite.Selector.DangerAlert), [suite.Sample.LoadMoreFailedMessage]);
+    assert.equal(drawerEl.querySelector(suite.Selector.AbsentLoadMoreBtn).disabled, false);
+    shouldFailLoadMore = false;
+
+    drawer.openSceneEditor();
+    await drawerEl.querySelector(suite.Selector.EditNpcLoadMoreBtn).dispatchEvent(suite.Event.Click);
+    const pageTwoSelect = drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${suite.Sample.NpcPageTwoId}`);
+    assert.notEqual(pageTwoSelect, null);
+    pageTwoSelect.value = EncountersTab.Presence.Active;
+    await pageTwoSelect.dispatchEvent(suite.Event.Change);
+
+    await drawerEl.querySelector(suite.Selector.QuickAddToggleBtn).dispatchEvent(suite.Event.Click);
+    const enterNameInput = drawerEl.querySelector(suite.Selector.QuickAddNameInput);
+    enterNameInput.value = suite.Sample.NpcEnterName;
+    await enterNameInput.dispatchEvent(suite.Event.Input);
+
+    let enterPrevented = false;
+    let enterStopped = false;
+    await enterNameInput.dispatchEvent(suite.Event.Keydown, {
+      key: suite.Key.Enter,
+      /**
+       * @returns {void}
+       */
+      preventDefault() {
+        enterPrevented = true;
+      },
+      /**
+       * @returns {void}
+       */
+      stopPropagation() {
+        enterStopped = true;
+      },
+    });
+    await waitUntil(() => createCalls.length === suite.Sample.One);
+    assert.equal(enterPrevented, true);
+    assert.equal(enterStopped, true);
+    assert.equal(saveCalls.length, suite.Sample.Zero);
+    assert.notEqual(drawerEl.querySelector(suite.Selector.LocationInput), null);
+    assert.notEqual(drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${suite.Sample.NpcEnterId}`), null);
+
+    await drawerEl.querySelector(suite.Selector.QuickAddToggleBtn).dispatchEvent(suite.Event.Click);
+    const sableNameInput = drawerEl.querySelector(suite.Selector.QuickAddNameInput);
+    sableNameInput.value = suite.Sample.NpcNewName;
+    await sableNameInput.dispatchEvent(suite.Event.Input);
+
+    triggerReloadOnCreate = true;
+    createGate = createDeferred();
+    const pendingQuickAdd = drawerEl.querySelector(suite.Selector.QuickAddSubmitBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Selector.SaveSceneBtn).disabled, true);
+    assert.equal(drawerEl.querySelector(suite.Selector.CancelSceneBtn).disabled, true);
+    await drawerEl.querySelector(suite.Selector.NowSceneCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(saveCalls.length, suite.Sample.Zero);
+
+    createGate.resolve();
+    await pendingQuickAdd;
+    createGate = null;
+
+    assert.equal(drawerEl.querySelector(suite.Selector.SaveSceneBtn).disabled, false);
+    assert.equal(drawerEl.querySelector(suite.Selector.CancelSceneBtn).disabled, false);
+    const preservedPageTwoSelect = drawerEl.querySelector(`${suite.Selector.NpcSelectPrefix}${suite.Sample.NpcPageTwoId}`);
+    assert.notEqual(preservedPageTwoSelect, null);
+    assert.equal(preservedPageTwoSelect.value, EncountersTab.Presence.Active);
+
+    await drawerEl.querySelector(suite.Selector.NowSceneCard).dispatchEvent(suite.Event.Submit);
+    assert.equal(saveCalls.length, suite.Sample.One);
+    const [, extraPatch] = saveCalls[suite.Sample.Zero];
+    assert.deepEqual(extraPatch, {
+      encounterNpcPresence: [
+        { id: suite.Sample.NpcPageTwoId, presence: EncountersTab.Presence.Active },
+      ],
+    });
   });
 });

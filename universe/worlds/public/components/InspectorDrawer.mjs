@@ -121,7 +121,7 @@ export class InspectorDrawer {
     WalkOnPillClass: 'walkon-pill',
     AbsentSectionId: 'now-absent-cast-section',
     AbsentSectionKey: 'absent',
-    AbsentTitlePrefix: 'Absent cast (',
+    AbsentTitlePrefix: 'Absent (',
     AbsentTitleSuffix: ')',
     HooksTitle: 'Active Story Hooks',
     HooksCardClass: 'inspector-section now-hooks-card',
@@ -698,6 +698,91 @@ export class InspectorDrawer {
     ResetLabel: 'Reset',
   });
 
+  static #SceneParticipants = Object.freeze({
+    Heading: 'Participants',
+    EmptyLabel: 'No cast or encounter NPCs loaded yet.',
+    ListClass: 'scene-participants-list',
+    RowClass: 'scene-participant-row',
+    IdentityClass: 'scene-participant-identity',
+    NameClass: 'scene-participant-name',
+    SelectClass: 'field-control scene-participant-select',
+    CastSelectPrefix: 'scene-edit-cast-',
+    NpcSelectPrefix: 'scene-edit-npc-',
+    LoadMoreBtnId: 'scene-edit-npc-load-more-btn',
+    LoadMoreLabel: 'Load more',
+    LoadingLabel: 'Loading...',
+    PresenceAriaSuffix: ' presence',
+    QuickAddToggleBtnId: 'scene-quick-add-npc-toggle',
+    QuickAddToggleLabel: '+ Add NPC',
+    QuickAddPanelClass: 'scene-quick-add-panel',
+    QuickAddHeaderLabel: 'Add encounter NPC',
+    QuickAddNameInputId: 'scene-quick-add-name',
+    QuickAddNameLabel: 'Name',
+    QuickAddNamePlaceholder: 'Name (e.g. Captain Alric)',
+    QuickAddRoleInputId: 'scene-quick-add-role',
+    QuickAddRoleLabel: 'Role',
+    QuickAddRolePlaceholder: 'Optional role (e.g. Watch captain)',
+    QuickAddAppearanceInputId: 'scene-quick-add-appearance',
+    QuickAddAppearanceLabel: 'Appearance / notes',
+    QuickAddAppearancePlaceholder: 'Optional appearance or quick notes',
+    QuickAddPresenceSelectId: 'scene-quick-add-presence',
+    QuickAddPresenceLabel: 'Presence',
+    QuickAddCancelBtnId: 'scene-quick-add-cancel',
+    QuickAddSubmitBtnId: 'scene-quick-add-submit',
+    QuickAddSubmitLabel: 'Add to scene',
+    QuickAddSavingLabel: 'Adding...',
+    QuickAddNameRequiredError: 'NPC name is required.',
+    QuickAddNameTooLongError: 'NPC name must be 80 characters or fewer.',
+    QuickAddRoleTooLongError: 'NPC role must be 120 characters or fewer.',
+    QuickAddAppearanceTooLongError: 'NPC appearance must be 600 characters or fewer.',
+    QuickAddForbiddenCharsError: 'NPC fields must not contain <, >, or control characters.',
+    RequiredMarkerClass: 'required-marker',
+    RequiredMarkerText: '*',
+    InvalidControlClass: 'field-control is-invalid',
+    AriaInvalidAttr: 'aria-invalid',
+    AriaRequiredAttr: 'aria-required',
+    PagerFooterClass: 'pager-footer',
+    ShowingPrefix: 'Showing ',
+    ShowingOf: ' of ',
+    ShowingDepartedSuffix: ' departed walk-ons',
+    WalkOnPresenceIdPrefix: 'scene-walkon-presence-',
+    DepartedLoadMoreBtnId: 'now-absent-load-more-btn',
+    PillBtnClass: 'pill-btn',
+    PillBtnLoadingClass: 'pill-btn is-loading',
+    PillGroupClass: 'pill-group',
+    ItemCardRowClass: 'item-card-row',
+    ItemMetaClass: 'item-meta',
+    ButtonTag: 'button',
+    ButtonType: 'button',
+    LabelTag: 'label',
+    ClickEvent: 'click',
+    KeydownEvent: 'keydown',
+    EnterKey: 'Enter',
+    ForAttr: 'for',
+    AriaHiddenAttr: 'aria-hidden',
+    StringType: 'string',
+    ObjectType: 'object',
+    FunctionType: 'function',
+    MaxNameLength: 80,
+    MaxRoleLength: 120,
+    MaxAppearanceLength: 600,
+    One: 1,
+    PlayerBadgeLabel: 'Player',
+    RecurringBadgeLabel: 'Recurring',
+    MainBadgeLabel: 'Main',
+    RecurringTier: 'recurring',
+    WarningBadgeClass: 'is-warning',
+    NpcPresenceOptions: Object.freeze([
+      Object.freeze({ value: EncountersTab.Presence.Active, label: 'Present' }),
+      Object.freeze({ value: EncountersTab.Presence.Remote, label: 'Remote' }),
+      Object.freeze({ value: EncountersTab.Presence.Departed, label: 'Absent' }),
+    ]),
+    QuickAddPresenceOptions: Object.freeze([
+      Object.freeze({ value: EncountersTab.Presence.Active, label: 'Present' }),
+      Object.freeze({ value: EncountersTab.Presence.Remote, label: 'Remote' }),
+    ]),
+  });
+
   #drawerElement;
   #backdropElement;
   #documentRef;
@@ -730,17 +815,36 @@ export class InspectorDrawer {
     setting: InspectorDrawer.#EmptyText,
     dayOfWeek: InspectorDrawer.#EmptyText,
     facts: [],
+    castPresence: new Map(),
+    npcPresence: new Map(),
+    npcInitialPresence: new Map(),
   };
   #sceneSaving = false;
   #sceneStyleBusy = false;
   #sceneStyleRequestSeq = 0;
   #presenceBusyId = null;
   #presenceRequestSeq = 0;
+  #walkOnBusyId = null;
+  #walkOnRequestSeq = 0;
   #sceneError = '';
   #sceneCast = [];
   #sceneCastOrder = [];
   #liveActiveEncounterNpcs = [];
   #liveRemoteEncounterNpcs = [];
+  #liveDepartedEncounterNpcs = [];
+  #liveDepartedEncounterNpcsTotal = 0;
+  #liveDepartedEncounterNpcsNextCursor = null;
+  #liveDepartedLoadingMore = false;
+  #quickAddNpcOpen = false;
+  #quickAddNpcSaving = false;
+  #quickAddNpcError = InspectorDrawer.#EmptyText;
+  #quickAddNpcNameInvalid = false;
+  #quickAddNpcDraft = {
+    name: InspectorDrawer.#EmptyText,
+    role: InspectorDrawer.#EmptyText,
+    appearance: InspectorDrawer.#EmptyText,
+    presence: EncountersTab.Presence.Active,
+  };
   #castLoadState = InspectorDrawer.#CastLoadState.Ready;
   #castRequestSeq = 0;
   #memoryBusySeq = {
@@ -1045,6 +1149,9 @@ export class InspectorDrawer {
    * @returns {void}
    */
   openSceneEditor() {
+    this.#hydrateSceneDraftFromCampaign(this.#campaign);
+    this.#resetQuickAddNpcState();
+    this.#sceneError = InspectorDrawer.#EmptyText;
     this.#sceneEditing = true;
     this.#activeGroup = InspectorDrawer.#Group.Now;
     this.#commitTabSelection({ focusId: InspectorDrawer.#SceneFields.LocationInputId });
@@ -1164,8 +1271,34 @@ export class InspectorDrawer {
       this.#worldSubTab = InspectorDrawer.#WorldSub.Lore;
       this.#glossaryTab.setViewMode(InspectorDrawer.#WorldSub.Lore, { render: false });
     }
+    if (previousId !== nextId) {
+      this.#sceneEditing = false;
+      this.#sceneSaving = false;
+      this.#liveHooks = [];
+      this.#nowAbsentOpen.clear();
+      this.#settingsData.editingGlobalDefaults = false;
+      this.#settingsData.error = InspectorDrawer.#EmptyText;
+      this.#settingsData.success = InspectorDrawer.#EmptyText;
+      this.#sceneStyleRequestSeq += InspectorDrawer.#SceneParticipants.One;
+      this.#presenceRequestSeq += InspectorDrawer.#SceneParticipants.One;
+      this.#walkOnRequestSeq += InspectorDrawer.#SceneParticipants.One;
+      this.#castRequestSeq += InspectorDrawer.#SceneParticipants.One;
+      this.#sceneStyleBusy = false;
+      this.#presenceBusyId = null;
+      this.#walkOnBusyId = null;
+      this.#sceneCast = [];
+      this.#sceneCastOrder = [];
+      this.#liveActiveEncounterNpcs = [];
+      this.#liveRemoteEncounterNpcs = [];
+      this.#liveDepartedEncounterNpcs = [];
+      this.#liveDepartedEncounterNpcsTotal = InspectorDrawer.#SettingsNumbers.Zero;
+      this.#liveDepartedEncounterNpcsNextCursor = null;
+      this.#liveDepartedLoadingMore = false;
+      this.#resetQuickAddNpcState();
+    }
     if (resetDraft || previousId !== nextId) {
       this.#hydrateSceneDraftFromCampaign(campaign);
+      this.#resetQuickAddNpcState();
       this.#sceneError = InspectorDrawer.#EmptyText;
       if (campaign !== null) {
         this.#hydrateCampaignModelDraft();
@@ -1176,22 +1309,6 @@ export class InspectorDrawer {
     this.#encountersTab.setCampaign(campaign, { resetDraft });
     this.#glossaryTab.setCampaign(nextId, campaign?.campaignType ?? null);
     if (previousId !== nextId) {
-      this.#sceneEditing = false;
-      this.#sceneSaving = false;
-      this.#liveHooks = [];
-      this.#nowAbsentOpen.clear();
-      this.#settingsData.editingGlobalDefaults = false;
-      this.#settingsData.error = InspectorDrawer.#EmptyText;
-      this.#settingsData.success = InspectorDrawer.#EmptyText;
-      this.#sceneStyleRequestSeq += 1;
-      this.#presenceRequestSeq += 1;
-      this.#castRequestSeq += 1;
-      this.#sceneStyleBusy = false;
-      this.#presenceBusyId = null;
-      this.#sceneCast = [];
-      this.#sceneCastOrder = [];
-      this.#liveActiveEncounterNpcs = [];
-      this.#liveRemoteEncounterNpcs = [];
       this.#castLoadState = nextId === null
         ? InspectorDrawer.#CastLoadState.Ready
         : InspectorDrawer.#CastLoadState.Loading;
@@ -1301,6 +1418,14 @@ export class InspectorDrawer {
       && this.#sceneCast.every((character) => keptIds.has(character.id));
     if (!isSameSet) {
       this.#resortSceneCast();
+    }
+    if (this.#sceneEditing) {
+      const modeOf = this.#buildModeResolver();
+      for (const character of this.#sceneCast) {
+        if (!this.#sceneDraft.castPresence.has(character.id)) {
+          this.#sceneDraft.castPresence.set(character.id, modeOf(character).value);
+        }
+      }
     }
     this.#renderKeepingFocus();
   }
@@ -1510,11 +1635,11 @@ export class InspectorDrawer {
    * @returns {void}
    */
   setEncounterNpcsPages(options = {}) {
-    if (options !== null && typeof options === 'object') {
+    if (options !== null && typeof options === InspectorDrawer.#SceneParticipants.ObjectType) {
       if (options.activePage !== undefined && options.activePage !== null) {
         const incomingActive = Array.isArray(options.activePage.items)
           ? options.activePage.items.filter(
-              (npc) => npc !== null && typeof npc === 'object' && EncountersTab.presenceOf(npc) === EncountersTab.Presence.Active,
+              (npc) => npc !== null && typeof npc === InspectorDrawer.#SceneParticipants.ObjectType && EncountersTab.presenceOf(npc) === EncountersTab.Presence.Active,
             )
           : [];
         this.#liveActiveEncounterNpcs = InspectorDrawer.#mergeLiveNpcBucket(
@@ -1522,11 +1647,14 @@ export class InspectorDrawer {
           incomingActive,
           options.appendActive === true,
         );
+        if (this.#sceneEditing) {
+          this.#mergeMissingDraftNpcPresence(incomingActive);
+        }
       }
       if (options.remotePage !== undefined && options.remotePage !== null) {
         const incomingRemote = Array.isArray(options.remotePage.items)
           ? options.remotePage.items.filter(
-              (npc) => npc !== null && typeof npc === 'object' && EncountersTab.presenceOf(npc) === EncountersTab.Presence.Remote,
+              (npc) => npc !== null && typeof npc === InspectorDrawer.#SceneParticipants.ObjectType && EncountersTab.presenceOf(npc) === EncountersTab.Presence.Remote,
             )
           : [];
         this.#liveRemoteEncounterNpcs = InspectorDrawer.#mergeLiveNpcBucket(
@@ -1534,6 +1662,58 @@ export class InspectorDrawer {
           incomingRemote,
           options.appendRemote === true,
         );
+        if (this.#sceneEditing) {
+          this.#mergeMissingDraftNpcPresence(incomingRemote);
+        }
+      }
+      if (options.pastPage !== undefined && options.pastPage !== null) {
+        const incomingPast = Array.isArray(options.pastPage.items)
+          ? options.pastPage.items.filter(
+              (npc) => npc !== null && typeof npc === InspectorDrawer.#SceneParticipants.ObjectType && EncountersTab.presenceOf(npc) === EncountersTab.Presence.Departed,
+            )
+          : [];
+        const previousDeparted = this.#liveDepartedEncounterNpcs;
+        let nextDeparted = InspectorDrawer.#mergeLiveNpcBucket(
+          previousDeparted,
+          incomingPast,
+          options.appendPast === true,
+        );
+        if (this.#sceneEditing && options.appendPast !== true) {
+          const incomingIds = new Set(
+            [...this.#liveActiveEncounterNpcs, ...this.#liveRemoteEncounterNpcs, ...nextDeparted]
+              .filter(
+                (npc) => npc !== null &&
+                  typeof npc === InspectorDrawer.#SceneParticipants.ObjectType &&
+                  typeof npc.id === InspectorDrawer.#SceneParticipants.StringType,
+              )
+              .map((npc) => npc.id),
+          );
+          const preservedEdited = previousDeparted.filter((npc) => {
+            if (
+              npc === null ||
+              typeof npc !== InspectorDrawer.#SceneParticipants.ObjectType ||
+              typeof npc.id !== InspectorDrawer.#SceneParticipants.StringType ||
+              incomingIds.has(npc.id)
+            ) {
+              return false;
+            }
+            const draftPresence = this.#sceneDraft.npcPresence.get(npc.id);
+            const initialPresence = this.#sceneDraft.npcInitialPresence.get(npc.id);
+            return draftPresence !== undefined && initialPresence !== undefined && draftPresence !== initialPresence;
+          });
+          if (preservedEdited.length > InspectorDrawer.#SettingsNumbers.Zero) {
+            nextDeparted = [...nextDeparted, ...preservedEdited];
+          }
+        }
+        this.#liveDepartedEncounterNpcs = nextDeparted;
+        this.#liveDepartedEncounterNpcsTotal = Number.isInteger(options.pastPage.total)
+          ? options.pastPage.total
+          : this.#liveDepartedEncounterNpcs.length;
+        this.#liveDepartedEncounterNpcsNextCursor = options.pastPage.nextCursor ?? null;
+        this.#liveDepartedLoadingMore = false;
+        if (this.#sceneEditing) {
+          this.#mergeMissingDraftNpcPresence(incomingPast);
+        }
       }
     }
     this.#encountersTab.setNpcsPages(options);
@@ -1555,7 +1735,16 @@ export class InspectorDrawer {
    * @returns {void}
    */
   setEncountersError(message) {
+    this.#liveDepartedLoadingMore = false;
     this.#encountersTab.setError(message);
+    if (
+      this.getActiveTab() === InspectorDrawer.#SceneTabId &&
+      typeof message === InspectorDrawer.#SceneParticipants.StringType &&
+      message.trim().length > InspectorDrawer.#SettingsNumbers.Zero
+    ) {
+      this.#sceneError = message;
+      this.#renderKeepingFocus();
+    }
   }
 
   /**
@@ -1569,7 +1758,7 @@ export class InspectorDrawer {
     const activeItems = [];
     const remoteItems = [];
     for (const npc of npcs) {
-      if (npc === null || typeof npc !== 'object') {
+      if (npc === null || typeof npc !== InspectorDrawer.#SceneParticipants.ObjectType) {
         continue;
       }
       const npcPresence = EncountersTab.presenceOf(npc);
@@ -1581,6 +1770,9 @@ export class InspectorDrawer {
     }
     this.#liveActiveEncounterNpcs = activeItems;
     this.#liveRemoteEncounterNpcs = remoteItems;
+    if (this.#sceneEditing) {
+      this.#mergeMissingDraftNpcPresence([...activeItems, ...remoteItems]);
+    }
     if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
       this.#renderKeepingFocus();
     }
@@ -1592,7 +1784,37 @@ export class InspectorDrawer {
    */
   applyLiveEncounterNpcs(npcs) {
     this.#encountersTab.applyLiveNpcs(npcs);
-    this.setLiveActiveEncounterNpcs(npcs);
+    if (!Array.isArray(npcs)) {
+      return;
+    }
+    const activeItems = [];
+    const remoteItems = [];
+    const departedItems = [];
+    for (const npc of npcs) {
+      if (npc === null || typeof npc !== InspectorDrawer.#SceneParticipants.ObjectType) {
+        continue;
+      }
+      const npcPresence = EncountersTab.presenceOf(npc);
+      if (npcPresence === EncountersTab.Presence.Active) {
+        activeItems.push(npc);
+      } else if (npcPresence === EncountersTab.Presence.Remote) {
+        remoteItems.push(npc);
+      } else {
+        departedItems.push(npc);
+      }
+    }
+    this.#liveActiveEncounterNpcs = activeItems;
+    this.#liveRemoteEncounterNpcs = remoteItems;
+    this.#liveDepartedEncounterNpcs = departedItems;
+    this.#liveDepartedEncounterNpcsTotal = departedItems.length;
+    this.#liveDepartedEncounterNpcsNextCursor = null;
+    this.#liveDepartedLoadingMore = false;
+    if (this.#sceneEditing) {
+      this.#mergeMissingDraftNpcPresence([...activeItems, ...remoteItems, ...departedItems]);
+    }
+    if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
+      this.#renderKeepingFocus();
+    }
   }
 
   /**
@@ -1969,6 +2191,30 @@ export class InspectorDrawer {
           [InspectorDrawer.#PinnedStyleKey]: null,
         };
         const isEnsemble = this.#campaign.campaignType !== InspectorDrawer.#SoloCampaignType;
+        const castReady = this.#castLoadState === InspectorDrawer.#CastLoadState.Ready;
+        const modeOf = this.#buildModeResolver();
+        const orderedCast = [];
+        const presentCast = [];
+        const remoteCast = [];
+        const absentCast = [];
+        if (castReady) {
+          const sceneCastById = new Map(this.#sceneCast.map((character) => [character.id, character]));
+          for (const characterId of this.#sceneCastOrder) {
+            const character = sceneCastById.get(characterId);
+            if (character === undefined) {
+              continue;
+            }
+            orderedCast.push(character);
+            const modeValue = modeOf(character).value;
+            if (modeValue === InspectorDrawer.#PresentMode.value) {
+              presentCast.push(character);
+            } else if (modeValue === InspectorDrawer.#RemoteMode.value) {
+              remoteCast.push(character);
+            } else {
+              absentCast.push(character);
+            }
+          }
+        }
 
         if (this.#sceneError.length > 0) {
           body.append(this.#buildAlert(this.#sceneError, 'danger'));
@@ -2040,6 +2286,8 @@ export class InspectorDrawer {
               variant: 'secondary',
               compact: true,
               onClick: () => {
+                this.#hydrateSceneDraftFromCampaign(this.#campaign);
+                this.#resetQuickAddNpcState();
                 this.#sceneEditing = true;
                 this.#sceneError = InspectorDrawer.#EmptyText;
                 this.#renderMovingFocus(InspectorDrawer.#SceneFields.LocationInputId);
@@ -2329,6 +2577,401 @@ export class InspectorDrawer {
           }
           sceneCard.append(factsGroup);
 
+          const participantsCfg = InspectorDrawer.#SceneParticipants;
+          const participantsGroup = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          participantsGroup.className = InspectorDrawer.#SceneFields.GroupClass;
+          const participantsHeader = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+          participantsHeader.className = InspectorDrawer.#SceneFields.HeaderClass;
+          const participantsLabel = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+          participantsLabel.className = InspectorDrawer.#SceneFields.LabelClass;
+          participantsLabel.textContent = participantsCfg.Heading;
+          participantsHeader.append(participantsLabel);
+          if (typeof this.#callbacks.onCreateEncounterNpc === participantsCfg.FunctionType) {
+            participantsHeader.append(
+              this.#buildButton(participantsCfg.QuickAddToggleLabel, {
+                id: participantsCfg.QuickAddToggleBtnId,
+                variant: InspectorDrawer.#SceneFields.SecondaryVariant,
+                compact: true,
+                disabled: this.#sceneSaving || this.#quickAddNpcSaving,
+                onClick: () => {
+                  this.#quickAddNpcOpen = !this.#quickAddNpcOpen;
+                  this.#quickAddNpcError = InspectorDrawer.#EmptyText;
+                  this.#quickAddNpcNameInvalid = false;
+                  this.#renderMovingFocus(
+                    this.#quickAddNpcOpen
+                      ? participantsCfg.QuickAddNameInputId
+                      : participantsCfg.QuickAddToggleBtnId,
+                  );
+                },
+              }),
+            );
+          }
+          participantsGroup.append(participantsHeader);
+
+          if (this.#quickAddNpcOpen && typeof this.#callbacks.onCreateEncounterNpc === participantsCfg.FunctionType) {
+            /**
+             * @returns {Promise<void>}
+             */
+            const submitQuickAdd = async () => {
+              if (this.#quickAddNpcSaving || this.#sceneSaving) {
+                return;
+              }
+              const rawName = this.#quickAddNpcDraft.name;
+              const rawRole = this.#quickAddNpcDraft.role;
+              const rawAppearance = this.#quickAddNpcDraft.appearance;
+              if (!rawName.isWellFormed() || !rawRole.isWellFormed() || !rawAppearance.isWellFormed()) {
+                this.#quickAddNpcError = InspectorDrawer.#SceneFields.MalformedTextError;
+                this.#renderKeepingFocus(participantsCfg.QuickAddNameInputId);
+                return;
+              }
+              if (
+                InspectorDrawer.#SceneFields.TextForbiddenPattern.test(rawName) ||
+                InspectorDrawer.#SceneFields.TextForbiddenPattern.test(rawRole) ||
+                InspectorDrawer.#SceneFields.TextForbiddenPattern.test(rawAppearance)
+              ) {
+                this.#quickAddNpcError = participantsCfg.QuickAddForbiddenCharsError;
+                this.#renderKeepingFocus(participantsCfg.QuickAddNameInputId);
+                return;
+              }
+              const trimmedName = rawName.trim();
+              const trimmedRole = rawRole.trim();
+              const trimmedAppearance = rawAppearance.trim();
+              if (Array.from(trimmedName).length === InspectorDrawer.#SettingsNumbers.Zero) {
+                this.#quickAddNpcNameInvalid = true;
+                this.#quickAddNpcError = participantsCfg.QuickAddNameRequiredError;
+                this.#renderMovingFocus(participantsCfg.QuickAddNameInputId);
+                return;
+              }
+              if (Array.from(trimmedName).length > participantsCfg.MaxNameLength) {
+                this.#quickAddNpcNameInvalid = true;
+                this.#quickAddNpcError = participantsCfg.QuickAddNameTooLongError;
+                this.#renderMovingFocus(participantsCfg.QuickAddNameInputId);
+                return;
+              }
+              if (Array.from(trimmedRole).length > participantsCfg.MaxRoleLength) {
+                this.#quickAddNpcError = participantsCfg.QuickAddRoleTooLongError;
+                this.#renderMovingFocus(participantsCfg.QuickAddRoleInputId);
+                return;
+              }
+              if (Array.from(trimmedAppearance).length > participantsCfg.MaxAppearanceLength) {
+                this.#quickAddNpcError = participantsCfg.QuickAddAppearanceTooLongError;
+                this.#renderMovingFocus(participantsCfg.QuickAddAppearanceInputId);
+                return;
+              }
+
+              const campaignAtAdd = this.#campaign?.id ?? null;
+              const targetPresence = this.#quickAddNpcDraft.presence === EncountersTab.Presence.Remote
+                ? EncountersTab.Presence.Remote
+                : EncountersTab.Presence.Active;
+              this.#quickAddNpcSaving = true;
+              this.#quickAddNpcError = InspectorDrawer.#EmptyText;
+              this.#quickAddNpcNameInvalid = false;
+              this.#renderKeepingFocus(participantsCfg.QuickAddSubmitBtnId);
+              try {
+                const createdNpc = await this.#callbacks.onCreateEncounterNpc({
+                  name: trimmedName,
+                  role: trimmedRole,
+                  appearance: trimmedAppearance,
+                  presence: targetPresence,
+                });
+                if ((this.#campaign?.id ?? null) !== campaignAtAdd) {
+                  return;
+                }
+                if (
+                  createdNpc !== null &&
+                  typeof createdNpc === participantsCfg.ObjectType &&
+                  typeof createdNpc.id === participantsCfg.StringType &&
+                  createdNpc.id.length > InspectorDrawer.#SettingsNumbers.Zero
+                ) {
+                  const createdPresence = EncountersTab.presenceOf(createdNpc);
+                  if (createdPresence === EncountersTab.Presence.Active) {
+                    this.#liveActiveEncounterNpcs = InspectorDrawer.#mergeLiveNpcBucket(
+                      this.#liveActiveEncounterNpcs,
+                      [createdNpc],
+                      true,
+                    );
+                  } else if (createdPresence === EncountersTab.Presence.Remote) {
+                    this.#liveRemoteEncounterNpcs = InspectorDrawer.#mergeLiveNpcBucket(
+                      this.#liveRemoteEncounterNpcs,
+                      [createdNpc],
+                      true,
+                    );
+                  }
+                  this.#sceneDraft.npcInitialPresence.set(createdNpc.id, createdPresence);
+                  this.#sceneDraft.npcPresence.set(createdNpc.id, createdPresence);
+                }
+                this.#resetQuickAddNpcState();
+                this.#renderMovingFocus(participantsCfg.QuickAddToggleBtnId);
+              } catch (addError) {
+                if ((this.#campaign?.id ?? null) === campaignAtAdd) {
+                  this.#quickAddNpcSaving = false;
+                  this.#quickAddNpcError = ErrorText.of(addError);
+                  this.#renderKeepingFocus(participantsCfg.QuickAddSubmitBtnId);
+                }
+              }
+            };
+
+            /**
+             * @param {KeyboardEvent} keyEvent
+             * @returns {void}
+             */
+            const onQuickAddKeydown = (keyEvent) => {
+              if (keyEvent.key === participantsCfg.EnterKey) {
+                keyEvent.preventDefault();
+                keyEvent.stopPropagation();
+                void submitQuickAdd();
+              }
+            };
+
+            const quickAddPanel = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            quickAddPanel.className = participantsCfg.QuickAddPanelClass;
+
+            const quickAddTitle = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+            quickAddTitle.className = InspectorDrawer.#SceneFields.LabelClass;
+            quickAddTitle.textContent = participantsCfg.QuickAddHeaderLabel;
+            quickAddPanel.append(quickAddTitle);
+
+            if (this.#quickAddNpcError.length > InspectorDrawer.#SettingsNumbers.Zero) {
+              quickAddPanel.append(
+                this.#buildAlert(this.#quickAddNpcError, InspectorDrawer.#SettingsText.DangerLevel),
+              );
+            }
+
+            const nameGroup = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            nameGroup.className = InspectorDrawer.#SceneFields.GroupClass;
+            const nameLabel = this.#documentRef.createElement(participantsCfg.LabelTag);
+            nameLabel.className = InspectorDrawer.#SceneFields.LabelClass;
+            nameLabel.setAttribute(participantsCfg.ForAttr, participantsCfg.QuickAddNameInputId);
+            nameLabel.textContent = participantsCfg.QuickAddNameLabel;
+            const requiredMarker = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+            requiredMarker.className = participantsCfg.RequiredMarkerClass;
+            requiredMarker.setAttribute(participantsCfg.AriaHiddenAttr, InspectorDrawer.#SubTabCopy.TrueValue);
+            requiredMarker.textContent = participantsCfg.RequiredMarkerText;
+            nameLabel.append(requiredMarker);
+
+            const nameInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
+            nameInput.id = participantsCfg.QuickAddNameInputId;
+            nameInput.type = InspectorDrawer.#SceneFields.TextType;
+            nameInput.className = this.#quickAddNpcNameInvalid
+              ? participantsCfg.InvalidControlClass
+              : InspectorDrawer.#SceneFields.ControlClass;
+            nameInput.maxLength = participantsCfg.MaxNameLength;
+            nameInput.placeholder = participantsCfg.QuickAddNamePlaceholder;
+            nameInput.setAttribute(participantsCfg.AriaRequiredAttr, InspectorDrawer.#SubTabCopy.TrueValue);
+            if (this.#quickAddNpcNameInvalid) {
+              nameInput.setAttribute(participantsCfg.AriaInvalidAttr, InspectorDrawer.#SubTabCopy.TrueValue);
+            }
+            nameInput.value = this.#quickAddNpcDraft.name;
+            nameInput.disabled = this.#sceneSaving || this.#quickAddNpcSaving;
+            nameInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
+              this.#quickAddNpcDraft.name = nameInput.value;
+              if (this.#quickAddNpcNameInvalid && nameInput.value.trim().length > InspectorDrawer.#SettingsNumbers.Zero) {
+                this.#quickAddNpcNameInvalid = false;
+                nameInput.className = InspectorDrawer.#SceneFields.ControlClass;
+                nameInput.removeAttribute(participantsCfg.AriaInvalidAttr);
+              }
+            });
+            nameInput.addEventListener(participantsCfg.KeydownEvent, onQuickAddKeydown);
+            nameGroup.append(nameLabel, nameInput);
+            quickAddPanel.append(nameGroup);
+
+            const roleAndPresenceRow = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            roleAndPresenceRow.className = InspectorDrawer.#SceneFields.GridTwoClass;
+
+            const roleInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
+            roleInput.id = participantsCfg.QuickAddRoleInputId;
+            roleInput.type = InspectorDrawer.#SceneFields.TextType;
+            roleInput.className = InspectorDrawer.#SceneFields.ControlClass;
+            roleInput.maxLength = participantsCfg.MaxRoleLength;
+            roleInput.placeholder = participantsCfg.QuickAddRolePlaceholder;
+            roleInput.value = this.#quickAddNpcDraft.role;
+            roleInput.disabled = this.#sceneSaving || this.#quickAddNpcSaving;
+            roleInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
+              this.#quickAddNpcDraft.role = roleInput.value;
+            });
+            roleInput.addEventListener(participantsCfg.KeydownEvent, onQuickAddKeydown);
+            roleAndPresenceRow.append(this.#buildField(participantsCfg.QuickAddRoleLabel, roleInput));
+
+            const presenceSelect = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SelectTag);
+            presenceSelect.id = participantsCfg.QuickAddPresenceSelectId;
+            presenceSelect.className = InspectorDrawer.#SceneFields.ControlClass;
+            presenceSelect.disabled = this.#sceneSaving || this.#quickAddNpcSaving;
+            for (const presenceOpt of participantsCfg.QuickAddPresenceOptions) {
+              const optionEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.OptionTag);
+              optionEl.value = presenceOpt.value;
+              optionEl.textContent = presenceOpt.label;
+              presenceSelect.append(optionEl);
+            }
+            presenceSelect.value = this.#quickAddNpcDraft.presence;
+            presenceSelect.addEventListener(InspectorDrawer.#SceneFields.ChangeEvent, () => {
+              this.#quickAddNpcDraft.presence = presenceSelect.value;
+            });
+            roleAndPresenceRow.append(this.#buildField(participantsCfg.QuickAddPresenceLabel, presenceSelect));
+            quickAddPanel.append(roleAndPresenceRow);
+
+            const appearanceInput = this.#documentRef.createElement(InspectorDrawer.#SceneFields.InputTag);
+            appearanceInput.id = participantsCfg.QuickAddAppearanceInputId;
+            appearanceInput.type = InspectorDrawer.#SceneFields.TextType;
+            appearanceInput.className = InspectorDrawer.#SceneFields.ControlClass;
+            appearanceInput.maxLength = participantsCfg.MaxAppearanceLength;
+            appearanceInput.placeholder = participantsCfg.QuickAddAppearancePlaceholder;
+            appearanceInput.value = this.#quickAddNpcDraft.appearance;
+            appearanceInput.disabled = this.#sceneSaving || this.#quickAddNpcSaving;
+            appearanceInput.addEventListener(InspectorDrawer.#SceneFields.InputEvent, () => {
+              this.#quickAddNpcDraft.appearance = appearanceInput.value;
+            });
+            appearanceInput.addEventListener(participantsCfg.KeydownEvent, onQuickAddKeydown);
+            quickAddPanel.append(this.#buildField(participantsCfg.QuickAddAppearanceLabel, appearanceInput));
+
+            const quickAddActions = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            quickAddActions.className = InspectorDrawer.#SettingsText.FooterClass;
+            quickAddActions.append(
+              this.#buildButton(InspectorDrawer.#NowHud.CancelLabel, {
+                id: participantsCfg.QuickAddCancelBtnId,
+                variant: InspectorDrawer.#SceneFields.SecondaryVariant,
+                compact: true,
+                disabled: this.#quickAddNpcSaving,
+                onClick: () => {
+                  if (this.#quickAddNpcSaving) {
+                    return;
+                  }
+                  this.#resetQuickAddNpcState();
+                  this.#renderMovingFocus(participantsCfg.QuickAddToggleBtnId);
+                },
+              }),
+              this.#buildButton(participantsCfg.QuickAddSubmitLabel, {
+                id: participantsCfg.QuickAddSubmitBtnId,
+                variant: InspectorDrawer.#SettingsText.PrimaryVariant,
+                compact: true,
+                type: participantsCfg.ButtonType,
+                busy: this.#quickAddNpcSaving,
+                busyLabel: participantsCfg.QuickAddSavingLabel,
+                disabled: this.#sceneSaving,
+                onClick: submitQuickAdd,
+              }),
+            );
+            quickAddPanel.append(quickAddActions);
+            participantsGroup.append(quickAddPanel);
+          }
+
+          const editCastList = isEnsemble && castReady ? orderedCast : [];
+          const editWalkOnList = this.#collectLoadedEncounterNpcs();
+          if (
+            editCastList.length === InspectorDrawer.#SettingsNumbers.Zero &&
+            editWalkOnList.length === InspectorDrawer.#SettingsNumbers.Zero
+          ) {
+            const emptyParticipantsMeta = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            emptyParticipantsMeta.className = participantsCfg.ItemMetaClass;
+            emptyParticipantsMeta.textContent = participantsCfg.EmptyLabel;
+            participantsGroup.append(emptyParticipantsMeta);
+          } else {
+            const participantsList = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            participantsList.className = participantsCfg.ListClass;
+
+            for (const character of editCastList) {
+              const rowEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+              rowEl.className = participantsCfg.RowClass;
+
+              const identityEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+              identityEl.className = participantsCfg.IdentityClass;
+              const nameSpan = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+              nameSpan.className = participantsCfg.NameClass;
+              nameSpan.textContent = character.name;
+              identityEl.append(nameSpan);
+              if (character.isPlayer) {
+                identityEl.append(this.#buildBadge(participantsCfg.PlayerBadgeLabel, participantsCfg.WarningBadgeClass));
+              } else {
+                identityEl.append(
+                  this.#buildBadge(
+                    character.tier === participantsCfg.RecurringTier
+                      ? participantsCfg.RecurringBadgeLabel
+                      : participantsCfg.MainBadgeLabel,
+                  ),
+                );
+              }
+
+              const castSelect = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SelectTag);
+              castSelect.id = `${participantsCfg.CastSelectPrefix}${character.id}`;
+              castSelect.className = participantsCfg.SelectClass;
+              castSelect.disabled = this.#sceneSaving;
+              castSelect.setAttribute(
+                InspectorDrawer.#SettingsText.AriaLabelAttr,
+                `${character.name}${participantsCfg.PresenceAriaSuffix}`,
+              );
+              for (const modeOpt of InspectorDrawer.#PresenceModes) {
+                const optionEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.OptionTag);
+                optionEl.value = modeOpt.value;
+                optionEl.textContent = modeOpt.label;
+                castSelect.append(optionEl);
+              }
+              castSelect.value = this.#sceneDraft.castPresence.get(character.id) ?? modeOf(character).value;
+              castSelect.addEventListener(InspectorDrawer.#SceneFields.ChangeEvent, () => {
+                this.#sceneDraft.castPresence.set(character.id, castSelect.value);
+              });
+
+              rowEl.append(identityEl, castSelect);
+              participantsList.append(rowEl);
+            }
+
+            for (const npc of editWalkOnList) {
+              const npcName = typeof npc.name === participantsCfg.StringType ? npc.name.trim() : InspectorDrawer.#EmptyText;
+              const npcHandle = typeof npc.handle === participantsCfg.StringType ? npc.handle.trim() : InspectorDrawer.#EmptyText;
+              const npcLabel = npcName.length > InspectorDrawer.#SettingsNumbers.Zero ? npcName : npcHandle;
+              if (
+                npcLabel.length === InspectorDrawer.#SettingsNumbers.Zero ||
+                typeof npc.id !== participantsCfg.StringType ||
+                npc.id.length === InspectorDrawer.#SettingsNumbers.Zero
+              ) {
+                continue;
+              }
+              const rowEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+              rowEl.className = participantsCfg.RowClass;
+
+              const identityEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+              identityEl.className = participantsCfg.IdentityClass;
+              const nameSpan = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+              nameSpan.className = participantsCfg.NameClass;
+              nameSpan.textContent = npcLabel;
+              const walkOnPill = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+              walkOnPill.className = InspectorDrawer.#NowHud.WalkOnPillClass;
+              walkOnPill.textContent = InspectorDrawer.#NowHud.WalkOnLabel;
+              identityEl.append(nameSpan, walkOnPill);
+
+              const npcSelect = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SelectTag);
+              npcSelect.id = `${participantsCfg.NpcSelectPrefix}${npc.id}`;
+              npcSelect.className = participantsCfg.SelectClass;
+              npcSelect.disabled = this.#sceneSaving;
+              npcSelect.setAttribute(
+                InspectorDrawer.#SettingsText.AriaLabelAttr,
+                `${npcLabel}${participantsCfg.PresenceAriaSuffix}`,
+              );
+              for (const npcOpt of participantsCfg.NpcPresenceOptions) {
+                const optionEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.OptionTag);
+                optionEl.value = npcOpt.value;
+                optionEl.textContent = npcOpt.label;
+                npcSelect.append(optionEl);
+              }
+              npcSelect.value = this.#sceneDraft.npcPresence.get(npc.id) ?? EncountersTab.presenceOf(npc);
+              npcSelect.addEventListener(InspectorDrawer.#SceneFields.ChangeEvent, () => {
+                this.#sceneDraft.npcPresence.set(npc.id, npcSelect.value);
+              });
+
+              rowEl.append(identityEl, npcSelect);
+              participantsList.append(rowEl);
+            }
+
+            participantsGroup.append(participantsList);
+          }
+
+          if (
+            this.#liveDepartedEncounterNpcsNextCursor !== null &&
+            typeof this.#callbacks.onLoadMoreEncounterNpcs === participantsCfg.FunctionType
+          ) {
+            participantsGroup.append(this.#buildDepartedLoadMoreRow(participantsCfg.LoadMoreBtnId));
+          }
+
+          sceneCard.append(participantsGroup);
+
           const saveSceneRow = this.#documentRef.createElement('div');
           saveSceneRow.className = 'action-row-end';
           saveSceneRow.append(
@@ -2336,12 +2979,13 @@ export class InspectorDrawer {
               id: InspectorDrawer.#NowHud.CancelSceneBtnId,
               variant: 'secondary',
               compact: true,
-              disabled: this.#sceneSaving,
+              disabled: this.#sceneSaving || this.#quickAddNpcSaving,
               onClick: () => {
-                if (this.#sceneSaving) {
+                if (this.#sceneSaving || this.#quickAddNpcSaving) {
                   return;
                 }
                 this.#hydrateSceneDraftFromCampaign(this.#campaign);
+                this.#resetQuickAddNpcState();
                 this.#sceneError = InspectorDrawer.#EmptyText;
                 this.#sceneEditing = false;
                 this.#renderMovingFocus(InspectorDrawer.#NowHud.EditSceneBtnId);
@@ -2354,13 +2998,14 @@ export class InspectorDrawer {
               type: 'submit',
               busy: this.#sceneSaving,
               busyLabel: 'Saving...',
+              disabled: this.#quickAddNpcSaving,
             }),
           );
           sceneCard.append(saveSceneRow);
 
           sceneCard.addEventListener('submit', async (event) => {
             event.preventDefault();
-            if (this.#sceneSaving) {
+            if (this.#sceneSaving || this.#quickAddNpcSaving) {
               return;
             }
             const dayNumber = Number.parseInt(this.#sceneDraft.day, 10);
@@ -2450,23 +3095,74 @@ export class InspectorDrawer {
               facts.push({ key: normalizedKey, text: normalizedText });
             }
 
+            const scenePatch = {
+              location: this.#sceneDraft.location,
+              day: dayNumber,
+              timeLabel: this.#sceneDraft.timeLabel,
+              sceneType: this.#sceneDraft.sceneType,
+              busyLevel,
+              setting,
+              dayOfWeek,
+              facts,
+            };
+
+            if (isEnsemble && castReady) {
+              const baselinePresentSet = new Set(Array.isArray(sceneState.presentIds) ? sceneState.presentIds : []);
+              const baselineRemoteSet = new Set(Array.isArray(sceneState.remoteIds) ? sceneState.remoteIds : []);
+              let castPresenceChanged = false;
+              const nextPresentIds = [];
+              const nextRemoteIds = [];
+              for (const character of this.#sceneCast) {
+                const baselineMode = baselinePresentSet.has(character.id)
+                  ? InspectorDrawer.#PresentMode.value
+                  : baselineRemoteSet.has(character.id)
+                    ? InspectorDrawer.#RemoteMode.value
+                    : InspectorDrawer.#AbsentMode.value;
+                const draftMode = this.#sceneDraft.castPresence.get(character.id) ?? baselineMode;
+                if (draftMode !== baselineMode) {
+                  castPresenceChanged = true;
+                }
+                if (draftMode === InspectorDrawer.#PresentMode.value) {
+                  nextPresentIds.push(character.id);
+                } else if (draftMode === InspectorDrawer.#RemoteMode.value) {
+                  nextRemoteIds.push(character.id);
+                }
+              }
+              if (castPresenceChanged) {
+                scenePatch.presentIds = nextPresentIds;
+                scenePatch.remoteIds = nextRemoteIds;
+              }
+            }
+
+            const loadedNpcPresenceById = new Map();
+            for (const npc of this.#collectLoadedEncounterNpcs()) {
+              if (typeof npc.id === InspectorDrawer.#SceneParticipants.StringType && !loadedNpcPresenceById.has(npc.id)) {
+                loadedNpcPresenceById.set(npc.id, EncountersTab.presenceOf(npc));
+              }
+            }
+            const changedNpcPresence = [];
+            for (const [npcId, draftPresence] of this.#sceneDraft.npcPresence.entries()) {
+              const baselinePresence = loadedNpcPresenceById.get(npcId) ?? this.#sceneDraft.npcInitialPresence.get(npcId);
+              if (baselinePresence !== undefined && draftPresence !== baselinePresence) {
+                changedNpcPresence.push({ id: npcId, presence: draftPresence });
+              }
+            }
+
             const campaignAtSave = this.#campaign?.id ?? null;
             this.#sceneSaving = true;
-            this.#sceneError = '';
+            this.#sceneError = InspectorDrawer.#EmptyText;
             this.render();
             try {
-              await this.#callbacks.onSaveScene({
-                location: this.#sceneDraft.location,
-                day: dayNumber,
-                timeLabel: this.#sceneDraft.timeLabel,
-                sceneType: this.#sceneDraft.sceneType,
-                busyLevel,
-                setting,
-                dayOfWeek,
-                facts,
-              });
+              if (changedNpcPresence.length > InspectorDrawer.#SettingsNumbers.Zero) {
+                await this.#callbacks.onSaveScene(scenePatch, {
+                  encounterNpcPresence: changedNpcPresence,
+                });
+              } else {
+                await this.#callbacks.onSaveScene(scenePatch);
+              }
               if ((this.#campaign?.id ?? null) === campaignAtSave) {
                 this.#sceneEditing = false;
+                this.#resetQuickAddNpcState();
               }
             } catch (saveError) {
               if ((this.#campaign?.id ?? null) === campaignAtSave) {
@@ -2631,47 +3327,28 @@ export class InspectorDrawer {
           }
         }
 
-        const castReady = this.#castLoadState === InspectorDrawer.#CastLoadState.Ready;
         if (this.#castLoadState === InspectorDrawer.#CastLoadState.Loading) {
           hereCard.append(this.#buildAlert(InspectorDrawer.#CastLoadingMessage, 'info'));
         } else if (this.#castLoadState === InspectorDrawer.#CastLoadState.Failed) {
           hereCard.append(this.#buildAlert(InspectorDrawer.#CastFailedMessage, 'danger'));
         }
 
-        const presentCast = [];
-        const remoteCast = [];
-        const absentCast = [];
-        if (castReady) {
-          const modeOf = this.#buildModeResolver();
-          const sceneCastById = new Map(this.#sceneCast.map((character) => [character.id, character]));
-          const orderedCast = this.#sceneCastOrder
-            .map((characterId) => sceneCastById.get(characterId))
-            .filter((character) => character !== undefined);
-          for (const character of orderedCast) {
-            const modeValue = modeOf(character).value;
-            if (modeValue === InspectorDrawer.#PresentMode.value) {
-              presentCast.push(character);
-            } else if (modeValue === InspectorDrawer.#RemoteMode.value) {
-              remoteCast.push(character);
-            } else {
-              absentCast.push(character);
-            }
-          }
-        }
-
-        if (castReady || this.#liveActiveEncounterNpcs.length > 0) {
-          const presentSubhead = this.#documentRef.createElement('div');
+        if (castReady || this.#liveActiveEncounterNpcs.length > InspectorDrawer.#SettingsNumbers.Zero) {
+          const presentSubhead = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
           presentSubhead.className = InspectorDrawer.#NowHud.SubheadingClass;
           presentSubhead.textContent = InspectorDrawer.#NowHud.PresentHeading;
           hereCard.append(presentSubhead);
 
-          if (presentCast.length === 0 && this.#liveActiveEncounterNpcs.length === 0) {
-            const noPresentMeta = this.#documentRef.createElement('div');
-            noPresentMeta.className = 'item-meta';
+          if (
+            presentCast.length === InspectorDrawer.#SettingsNumbers.Zero &&
+            this.#liveActiveEncounterNpcs.length === InspectorDrawer.#SettingsNumbers.Zero
+          ) {
+            const noPresentMeta = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+            noPresentMeta.className = InspectorDrawer.#SceneParticipants.ItemMetaClass;
             noPresentMeta.textContent = InspectorDrawer.#NowHud.NoPresentLabel;
             hereCard.append(noPresentMeta);
           } else {
-            const presentList = this.#documentRef.createElement('div');
+            const presentList = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
             presentList.className = InspectorDrawer.#NowHud.CastListClass;
             for (const character of presentCast) {
               presentList.append(
@@ -2684,7 +3361,11 @@ export class InspectorDrawer {
               );
             }
             for (const npc of this.#liveActiveEncounterNpcs) {
-              const walkOnRow = this.#buildHereWalkOnRow(npc, InspectorDrawer.#EmptyText);
+              const walkOnRow = this.#buildHereWalkOnRow(npc, {
+                currentPresence: EncountersTab.Presence.Active,
+                suffix: InspectorDrawer.#EmptyText,
+                showMeta: false,
+              });
               if (walkOnRow !== null) {
                 presentList.append(walkOnRow);
               }
@@ -2693,13 +3374,16 @@ export class InspectorDrawer {
           }
         }
 
-        if (remoteCast.length > 0 || this.#liveRemoteEncounterNpcs.length > 0) {
-          const remoteSubhead = this.#documentRef.createElement('div');
+        if (
+          remoteCast.length > InspectorDrawer.#SettingsNumbers.Zero ||
+          this.#liveRemoteEncounterNpcs.length > InspectorDrawer.#SettingsNumbers.Zero
+        ) {
+          const remoteSubhead = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
           remoteSubhead.className = InspectorDrawer.#NowHud.SubheadingClass;
           remoteSubhead.textContent = InspectorDrawer.#NowHud.RemoteHeading;
           hereCard.append(remoteSubhead);
 
-          const remoteList = this.#documentRef.createElement('div');
+          const remoteList = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
           remoteList.className = InspectorDrawer.#NowHud.CastListClass;
           for (const character of remoteCast) {
             remoteList.append(
@@ -2712,7 +3396,11 @@ export class InspectorDrawer {
             );
           }
           for (const npc of this.#liveRemoteEncounterNpcs) {
-            const walkOnRow = this.#buildHereWalkOnRow(npc, InspectorDrawer.#RemoteBadgeSuffix);
+            const walkOnRow = this.#buildHereWalkOnRow(npc, {
+              currentPresence: EncountersTab.Presence.Remote,
+              suffix: InspectorDrawer.#RemoteBadgeSuffix,
+              showMeta: false,
+            });
             if (walkOnRow !== null) {
               remoteList.append(walkOnRow);
             }
@@ -2720,28 +3408,50 @@ export class InspectorDrawer {
           hereCard.append(remoteList);
         }
 
-        if (castReady && isEnsemble && absentCast.length > 0) {
+        const absentCastCount = castReady && isEnsemble ? absentCast.length : InspectorDrawer.#SettingsNumbers.Zero;
+        const absentTotal = absentCastCount + this.#liveDepartedEncounterNpcsTotal;
+        if (absentTotal > InspectorDrawer.#SettingsNumbers.Zero) {
           const absentCollapsible = CollapsibleSection.build({
             documentRef: this.#documentRef,
             id: InspectorDrawer.#NowHud.AbsentSectionId,
             key: InspectorDrawer.#NowHud.AbsentSectionKey,
-            title: `${InspectorDrawer.#NowHud.AbsentTitlePrefix}${absentCast.length}${InspectorDrawer.#NowHud.AbsentTitleSuffix}`,
+            title: `${InspectorDrawer.#NowHud.AbsentTitlePrefix}${absentTotal}${InspectorDrawer.#NowHud.AbsentTitleSuffix}`,
             openKeys: this.#nowAbsentOpen,
           });
           const summonModes = [InspectorDrawer.#PresentMode, InspectorDrawer.#RemoteMode];
-          const absentList = this.#documentRef.createElement('div');
+          const absentList = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
           absentList.className = InspectorDrawer.#NowHud.CastListClass;
-          for (const character of absentCast) {
-            absentList.append(
-              this.#buildHereCastRow(character, {
-                currentMode: InspectorDrawer.#AbsentMode.value,
-                isEnsemble: true,
-                presenceModes: summonModes,
-                noteText: noteByCharacterId.get(character.id) ?? InspectorDrawer.#EmptyText,
-              }),
-            );
+          if (castReady && isEnsemble) {
+            for (const character of absentCast) {
+              absentList.append(
+                this.#buildHereCastRow(character, {
+                  currentMode: InspectorDrawer.#AbsentMode.value,
+                  isEnsemble: true,
+                  presenceModes: summonModes,
+                  noteText: noteByCharacterId.get(character.id) ?? InspectorDrawer.#EmptyText,
+                }),
+              );
+            }
+          }
+          for (const npc of this.#liveDepartedEncounterNpcs) {
+            const walkOnRow = this.#buildHereWalkOnRow(npc, {
+              currentPresence: EncountersTab.Presence.Departed,
+              suffix: InspectorDrawer.#EmptyText,
+              showMeta: true,
+            });
+            if (walkOnRow !== null) {
+              absentList.append(walkOnRow);
+            }
           }
           absentCollapsible.content.append(absentList);
+          if (
+            this.#liveDepartedEncounterNpcsNextCursor !== null &&
+            typeof this.#callbacks.onLoadMoreEncounterNpcs === InspectorDrawer.#SceneParticipants.FunctionType
+          ) {
+            absentCollapsible.content.append(
+              this.#buildDepartedLoadMoreRow(InspectorDrawer.#SceneParticipants.DepartedLoadMoreBtnId),
+            );
+          }
           hereCard.append(absentCollapsible.details);
         }
 
@@ -5584,8 +6294,29 @@ export class InspectorDrawer {
       ? scene.setting
       : InspectorDrawer.#EmptyText;
     const rawFacts = Array.isArray(scene?.facts) ? scene.facts : [];
+    const presentSet = new Set(Array.isArray(scene?.presentIds) ? scene.presentIds : []);
+    const remoteSet = new Set(Array.isArray(scene?.remoteIds) ? scene.remoteIds : []);
+    const castPresence = new Map();
+    for (const character of this.#sceneCast) {
+      if (presentSet.has(character.id)) {
+        castPresence.set(character.id, InspectorDrawer.#PresentMode.value);
+      } else if (remoteSet.has(character.id)) {
+        castPresence.set(character.id, InspectorDrawer.#RemoteMode.value);
+      } else {
+        castPresence.set(character.id, InspectorDrawer.#AbsentMode.value);
+      }
+    }
+    const npcPresence = new Map();
+    const npcInitialPresence = new Map();
+    for (const npc of this.#collectLoadedEncounterNpcs()) {
+      if (typeof npc.id === InspectorDrawer.#SceneParticipants.StringType && !npcPresence.has(npc.id)) {
+        const currentPresence = EncountersTab.presenceOf(npc);
+        npcPresence.set(npc.id, currentPresence);
+        npcInitialPresence.set(npc.id, currentPresence);
+      }
+    }
     this.#sceneDraft = {
-      location: typeof scene?.location === 'string' ? scene.location : InspectorDrawer.#EmptyText,
+      location: typeof scene?.location === InspectorDrawer.#SceneParticipants.StringType ? scene.location : InspectorDrawer.#EmptyText,
       day: Number.isInteger(scene?.day) ? String(scene.day) : InspectorDrawer.#SceneFields.DefaultDay,
       timeLabel: TimeOfDayOptions.labelOrDefault(scene?.timeLabel),
       sceneType: scene?.sceneType === InspectorDrawer.#SceneFields.PrivateType
@@ -5593,12 +6324,131 @@ export class InspectorDrawer {
         : InspectorDrawer.#SceneFields.PublicType,
       busyLevel: validBusy,
       setting: validSetting,
-      dayOfWeek: typeof scene?.dayOfWeek === 'string' ? scene.dayOfWeek : InspectorDrawer.#EmptyText,
+      dayOfWeek: typeof scene?.dayOfWeek === InspectorDrawer.#SceneParticipants.StringType ? scene.dayOfWeek : InspectorDrawer.#EmptyText,
       facts: rawFacts.map((factEntry) => ({
-        key: typeof factEntry?.key === 'string' ? factEntry.key : InspectorDrawer.#EmptyText,
-        text: typeof factEntry?.text === 'string' ? factEntry.text : InspectorDrawer.#EmptyText,
+        key: typeof factEntry?.key === InspectorDrawer.#SceneParticipants.StringType ? factEntry.key : InspectorDrawer.#EmptyText,
+        text: typeof factEntry?.text === InspectorDrawer.#SceneParticipants.StringType ? factEntry.text : InspectorDrawer.#EmptyText,
       })),
+      castPresence,
+      npcPresence,
+      npcInitialPresence,
     };
+  }
+
+  /**
+   * @returns {void}
+   */
+  #resetQuickAddNpcState() {
+    this.#quickAddNpcOpen = false;
+    this.#quickAddNpcSaving = false;
+    this.#quickAddNpcError = InspectorDrawer.#EmptyText;
+    this.#quickAddNpcNameInvalid = false;
+    this.#quickAddNpcDraft = {
+      name: InspectorDrawer.#EmptyText,
+      role: InspectorDrawer.#EmptyText,
+      appearance: InspectorDrawer.#EmptyText,
+      presence: EncountersTab.Presence.Active,
+    };
+  }
+
+  /**
+   * @param {Array<object>} npcs
+   * @returns {void}
+   */
+  #mergeMissingDraftNpcPresence(npcs) {
+    for (const npc of npcs) {
+      if (
+        npc !== null &&
+        typeof npc === InspectorDrawer.#SceneParticipants.ObjectType &&
+        typeof npc.id === InspectorDrawer.#SceneParticipants.StringType
+      ) {
+        const npcPresence = EncountersTab.presenceOf(npc);
+        if (!this.#sceneDraft.npcInitialPresence.has(npc.id)) {
+          this.#sceneDraft.npcInitialPresence.set(npc.id, npcPresence);
+        }
+        if (!this.#sceneDraft.npcPresence.has(npc.id)) {
+          this.#sceneDraft.npcPresence.set(npc.id, npcPresence);
+        }
+      }
+    }
+  }
+
+  /**
+   * @returns {Array<object>}
+   */
+  #collectLoadedEncounterNpcs() {
+    const combined = [];
+    const seenIds = new Set();
+    for (const npc of [
+      ...this.#liveActiveEncounterNpcs,
+      ...this.#liveRemoteEncounterNpcs,
+      ...this.#liveDepartedEncounterNpcs,
+    ]) {
+      if (npc === null || typeof npc !== InspectorDrawer.#SceneParticipants.ObjectType) {
+        continue;
+      }
+      if (typeof npc.id === InspectorDrawer.#SceneParticipants.StringType) {
+        if (seenIds.has(npc.id)) {
+          continue;
+        }
+        seenIds.add(npc.id);
+      }
+      combined.push(npc);
+    }
+    return combined;
+  }
+
+  /**
+   * @param {string} buttonId
+   * @returns {HTMLElement}
+   */
+  #buildDepartedLoadMoreRow(buttonId) {
+    const participantsCfg = InspectorDrawer.#SceneParticipants;
+    const footer = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+    footer.className = participantsCfg.PagerFooterClass;
+
+    const countSpan = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
+    countSpan.className = participantsCfg.ItemMetaClass;
+    countSpan.textContent = `${participantsCfg.ShowingPrefix}${this.#liveDepartedEncounterNpcs.length}${participantsCfg.ShowingOf}${this.#liveDepartedEncounterNpcsTotal}${participantsCfg.ShowingDepartedSuffix}`;
+    footer.append(countSpan);
+
+    footer.append(
+      this.#buildButton(participantsCfg.LoadMoreLabel, {
+        id: buttonId,
+        variant: InspectorDrawer.#SceneFields.SecondaryVariant,
+        compact: true,
+        type: participantsCfg.ButtonType,
+        busy: this.#liveDepartedLoadingMore,
+        busyLabel: participantsCfg.LoadingLabel,
+        onClick: async () => {
+          if (this.#liveDepartedLoadingMore || this.#liveDepartedEncounterNpcsNextCursor === null) {
+            return;
+          }
+          const requestSeq = this.#walkOnRequestSeq;
+          const afterCursor = this.#liveDepartedEncounterNpcsNextCursor;
+          this.#liveDepartedLoadingMore = true;
+          this.#renderKeepingFocus(buttonId);
+          try {
+            await this.#callbacks.onLoadMoreEncounterNpcs({
+              presence: EncountersTab.Presence.Departed,
+              after: afterCursor,
+            });
+          } catch (loadError) {
+            if (requestSeq === this.#walkOnRequestSeq) {
+              this.#sceneError = ErrorText.of(loadError);
+            }
+          } finally {
+            if (requestSeq === this.#walkOnRequestSeq) {
+              this.#liveDepartedLoadingMore = false;
+              if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
+                this.#renderKeepingFocus(buttonId);
+              }
+            }
+          }
+        },
+      }),
+    );
+    return footer;
   }
 
   /**
@@ -5744,30 +6594,102 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {{name?: unknown, handle?: unknown} | null | undefined} npc
-   * @param {string} suffix
+   * @param {{id?: unknown, name?: unknown, handle?: unknown, role?: unknown, status?: unknown} | null | undefined} npc
+   * @param {{currentPresence: string, suffix: string, showMeta: boolean}} options
    * @returns {HTMLElement | null}
    */
-  #buildHereWalkOnRow(npc, suffix) {
-    if (npc === null || typeof npc !== 'object') {
+  #buildHereWalkOnRow(npc, { currentPresence, suffix, showMeta }) {
+    const participantsCfg = InspectorDrawer.#SceneParticipants;
+    if (npc === null || typeof npc !== participantsCfg.ObjectType) {
       return null;
     }
-    const npcName = typeof npc.name === 'string' ? npc.name.trim() : InspectorDrawer.#EmptyText;
-    const npcHandle = typeof npc.handle === 'string' ? npc.handle.trim() : InspectorDrawer.#EmptyText;
-    const chipLabel = npcName.length > 0 ? npcName : npcHandle;
-    if (chipLabel.length === 0) {
+    const npcName = typeof npc.name === participantsCfg.StringType ? npc.name.trim() : InspectorDrawer.#EmptyText;
+    const npcHandle = typeof npc.handle === participantsCfg.StringType ? npc.handle.trim() : InspectorDrawer.#EmptyText;
+    const chipLabel = npcName.length > InspectorDrawer.#SettingsNumbers.Zero ? npcName : npcHandle;
+    if (chipLabel.length === InspectorDrawer.#SettingsNumbers.Zero) {
       return null;
     }
-    const walkOnRow = this.#documentRef.createElement('div');
+    const walkOnRow = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
     walkOnRow.className = InspectorDrawer.#NowHud.CastRowClass;
-    const walkOnMain = this.#documentRef.createElement('div');
+
+    const mainRow = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+    mainRow.className = participantsCfg.ItemCardRowClass;
+
+    const walkOnMain = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
     walkOnMain.className = InspectorDrawer.#NowHud.CastMainClass;
     walkOnMain.append(this.#buildBadge(`${chipLabel}${suffix}`));
-    const walkOnPill = this.#documentRef.createElement('span');
+    const walkOnPill = this.#documentRef.createElement(InspectorDrawer.#SceneFields.SpanTag);
     walkOnPill.className = InspectorDrawer.#NowHud.WalkOnPillClass;
     walkOnPill.textContent = InspectorDrawer.#NowHud.WalkOnLabel;
     walkOnMain.append(walkOnPill);
-    walkOnRow.append(walkOnMain);
+    mainRow.append(walkOnMain);
+
+    const npcId = typeof npc.id === participantsCfg.StringType ? npc.id : InspectorDrawer.#EmptyText;
+    if (
+      npcId.length > InspectorDrawer.#SettingsNumbers.Zero &&
+      typeof this.#callbacks.onUpdateEncounterNpc === participantsCfg.FunctionType
+    ) {
+      const isWalkOnBusy = this.#walkOnBusyId === npcId;
+      const pills = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+      pills.className = participantsCfg.PillGroupClass;
+      const targetOptions = participantsCfg.NpcPresenceOptions.filter(
+        (presenceOpt) => presenceOpt.value !== currentPresence,
+      );
+      for (const presenceOpt of targetOptions) {
+        const pill = this.#documentRef.createElement(participantsCfg.ButtonTag);
+        pill.id = `${participantsCfg.WalkOnPresenceIdPrefix}${npcId}-${presenceOpt.value}`;
+        pill.type = participantsCfg.ButtonType;
+        pill.className = isWalkOnBusy ? participantsCfg.PillBtnLoadingClass : participantsCfg.PillBtnClass;
+        pill.disabled = isWalkOnBusy;
+        pill.textContent = presenceOpt.label;
+        pill.addEventListener(participantsCfg.ClickEvent, async () => {
+          if (this.#walkOnBusyId !== null) {
+            return;
+          }
+          const requestSeq = this.#walkOnRequestSeq;
+          this.#walkOnBusyId = npcId;
+          this.#sceneError = InspectorDrawer.#EmptyText;
+          this.#renderKeepingFocus(pill.id);
+          try {
+            await this.#callbacks.onUpdateEncounterNpc(npcId, { presence: presenceOpt.value });
+          } catch (walkOnError) {
+            if (requestSeq === this.#walkOnRequestSeq) {
+              this.#sceneError = ErrorText.of(walkOnError);
+            }
+          } finally {
+            if (requestSeq === this.#walkOnRequestSeq) {
+              this.#walkOnBusyId = null;
+              if (this.getActiveTab() === InspectorDrawer.#SceneTabId) {
+                this.#renderKeepingFocus(pill.id);
+              }
+            }
+          }
+        });
+        pills.append(pill);
+      }
+      mainRow.append(pills);
+    }
+
+    walkOnRow.append(mainRow);
+
+    if (showMeta) {
+      const metaParts = [];
+      const roleText = typeof npc.role === participantsCfg.StringType ? npc.role.trim() : InspectorDrawer.#EmptyText;
+      const statusText = typeof npc.status === participantsCfg.StringType ? npc.status.trim() : InspectorDrawer.#EmptyText;
+      if (roleText.length > InspectorDrawer.#SettingsNumbers.Zero) {
+        metaParts.push(roleText);
+      }
+      if (statusText.length > InspectorDrawer.#SettingsNumbers.Zero) {
+        metaParts.push(statusText);
+      }
+      if (metaParts.length > InspectorDrawer.#SettingsNumbers.Zero) {
+        const metaEl = this.#documentRef.createElement(InspectorDrawer.#SceneFields.DivTag);
+        metaEl.className = participantsCfg.ItemMetaClass;
+        metaEl.textContent = metaParts.join(InspectorDrawer.#NowHud.DotSep);
+        walkOnRow.append(metaEl);
+      }
+    }
+
     return walkOnRow;
   }
 

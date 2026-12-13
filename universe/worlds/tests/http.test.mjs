@@ -16073,3 +16073,197 @@ describe(REFUSAL_ROUTING_TASK1_HTTP_SUITE.SuiteName, () => {
     }
   });
 });
+
+const ATOMIC_NPC_PRESENCE_HTTP_SUITE = Object.freeze({
+  SuiteName: 'HTTP PATCH /api/campaigns/:id atomic encounterNpcPresence & idle guard',
+  ApiKey: 'test-key-atomic-npc',
+  ModelDirector: 'openrouter/atomic-director',
+  ModelComposer: 'openrouter/atomic-composer',
+  PrimaryTitle: 'Atomic Roster HTTP',
+  ForeignTitle: 'Foreign Roster HTTP',
+  HeroSlug: 'frost',
+  HeroName: 'Frost',
+  CompanionSlug: 'seraphina',
+  CompanionName: 'Seraphina',
+  AlricHandle: 'alric',
+  AlricName: 'Captain Alric',
+  TobinHandle: 'runner',
+  TobinName: 'Tobin',
+  OutsiderHandle: 'outsider',
+  OutsiderName: 'Outsider',
+  InitialLocation: 'Inn Courtyard',
+  AtomicLocation: 'East Gatehouse',
+  BlockedLocation: 'Never Saved Gate',
+  TurnPrompt: 'We step onto the road.',
+  TurnAbortError: 'aborted test turn',
+  OriginHeader: 'Origin',
+  CsrfHeader: 'X-Worlds-CSRF',
+  ContentTypeHeader: 'Content-Type',
+  JsonMime: 'application/json',
+  MethodPatch: 'PATCH',
+  MethodPost: 'POST',
+  CampaignsPrefix: '/api/campaigns/',
+  TurnsSuffix: '/turns',
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  StatusConflict: 409,
+});
+
+describe(ATOMIC_NPC_PRESENCE_HTTP_SUITE.SuiteName, () => {
+  it('commits sceneState + encounterNpcPresence atomically, rolls back on 400 foreign id, and enforces 409 idle lock on encounterNpcPresence-only PATCH', async () => {
+    const suite = ATOMIC_NPC_PRESENCE_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const directorStarted = createGate();
+    const releaseTurn = createGate();
+    store.updateSettings({
+      models: {
+        director: suite.ModelDirector,
+        composer: suite.ModelComposer,
+        main: suite.ModelComposer,
+        recurring: suite.ModelComposer,
+        scribe: suite.ModelComposer,
+        brainRound: suite.ModelComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient(
+      [
+        async () => {
+          directorStarted.open();
+          await releaseTurn.promise;
+          return new Response(
+            JSON.stringify({ error: { message: suite.TurnAbortError } }),
+            { status: suite.StatusBadRequest },
+          );
+        },
+      ],
+      { store },
+    );
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.ModelDirector, suite.ModelComposer],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    try {
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+      const primary = store.createCampaign({
+        title: suite.PrimaryTitle,
+        sceneState: { location: suite.InitialLocation },
+      });
+      const foreign = store.createCampaign({ title: suite.ForeignTitle });
+      const hero = store.createCharacter(primary.id, {
+        slug: suite.HeroSlug,
+        name: suite.HeroName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      const companion = store.createCharacter(primary.id, {
+        slug: suite.CompanionSlug,
+        name: suite.CompanionName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      store.updateCampaign(primary.id, {
+        playerCharacterId: hero.id,
+        sceneState: { presentIds: [hero.id], remoteIds: [] },
+      });
+      const alric = store.createEncounterNpc(primary.id, {
+        handle: suite.AlricHandle,
+        name: suite.AlricName,
+        presence: EncounterNpcPresence.Active,
+      });
+      const tobin = store.createEncounterNpc(primary.id, {
+        handle: suite.TobinHandle,
+        name: suite.TobinName,
+        presence: EncounterNpcPresence.Departed,
+      });
+      const outsider = store.createEncounterNpc(foreign.id, {
+        handle: suite.OutsiderHandle,
+        name: suite.OutsiderName,
+        presence: EncounterNpcPresence.Active,
+      });
+
+      const campaignUrl = `${started.url}${suite.CampaignsPrefix}${primary.id}`;
+      const atomicRes = await fetch(campaignUrl, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({
+          sceneState: {
+            location: suite.AtomicLocation,
+            presentIds: [hero.id, companion.id],
+            remoteIds: [],
+          },
+          encounterNpcPresence: [
+            { id: alric.id, presence: EncounterNpcPresence.Remote },
+            { id: tobin.id, presence: EncounterNpcPresence.Active },
+          ],
+        }),
+      });
+      assert.equal(atomicRes.status, suite.StatusOk);
+      const atomicJson = await atomicRes.json();
+      assert.equal(atomicJson.sceneState.location, suite.AtomicLocation);
+      assert.deepEqual(atomicJson.sceneState.presentIds, [hero.id, companion.id]);
+      const npcsAfterAtomic = store.listAllEncounterNpcs(primary.id);
+      assert.equal(npcsAfterAtomic.find((npc) => npc.id === alric.id).presence, EncounterNpcPresence.Remote);
+      assert.equal(npcsAfterAtomic.find((npc) => npc.id === tobin.id).presence, EncounterNpcPresence.Active);
+
+      const badRes = await fetch(campaignUrl, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({
+          sceneState: { location: suite.BlockedLocation },
+          encounterNpcPresence: [
+            { id: alric.id, presence: EncounterNpcPresence.Departed },
+            { id: outsider.id, presence: EncounterNpcPresence.Active },
+          ],
+        }),
+      });
+      assert.equal(badRes.status, suite.StatusBadRequest);
+      assert.equal(store.getCampaign(primary.id).sceneState.location, suite.AtomicLocation);
+      assert.equal(
+        store.listAllEncounterNpcs(primary.id).find((npc) => npc.id === alric.id).presence,
+        EncounterNpcPresence.Remote,
+      );
+
+      const inFlightTurn = fetch(`${campaignUrl}${suite.TurnsSuffix}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ text: suite.TurnPrompt }),
+      });
+      await directorStarted.promise;
+
+      const busyRes = await fetch(campaignUrl, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({
+          encounterNpcPresence: [{ id: alric.id, presence: EncounterNpcPresence.Active }],
+        }),
+      });
+      assert.equal(busyRes.status, suite.StatusConflict);
+      assert.equal(
+        store.listAllEncounterNpcs(primary.id).find((npc) => npc.id === alric.id).presence,
+        EncounterNpcPresence.Remote,
+      );
+
+      releaseTurn.open();
+      const finishedTurn = await inFlightTurn;
+      await finishedTurn.text();
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});

@@ -224,6 +224,7 @@ export class Router {
     Field: Object.freeze({
       CampaignType: 'campaignType',
       EncounterConfig: 'encounterConfig',
+      EncounterNpcPresence: SqliteStore.Settings.EncounterNpcPresenceField,
     }),
     Label: Object.freeze({
       Campaign: 'campaign',
@@ -1472,7 +1473,8 @@ export class Router {
               if (
                 body.sceneState !== undefined ||
                 body.playerCharacterId !== undefined ||
-                body[Router.#Solo.Field.EncounterConfig] !== undefined
+                body[Router.#Solo.Field.EncounterConfig] !== undefined ||
+                body[Router.#Solo.Field.EncounterNpcPresence] !== undefined
               ) {
                 this.#requireIdleCampaign(campaignId);
               }

@@ -898,15 +898,29 @@ export class WorldsApp {
             this.#setGlobalBanner(ErrorText.of(tabError), 'danger');
           }
         },
-        onSaveScene: async (scenePatch) => {
+        /**
+         * @param {Record<string, unknown>} scenePatch
+         * @param {Record<string, unknown> | null} [extraPatch]
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
+        onSaveScene: async (scenePatch, extraPatch = null) => {
           const campaign = this.#getActiveCampaign();
           if (campaign === null) {
             return;
           }
-          const updated = await this.#api.updateCampaign(campaign.id, {
-            sceneState: scenePatch,
-          });
+          const payload = extraPatch !== null && extraPatch !== undefined
+            ? { sceneState: scenePatch, ...extraPatch }
+            : { sceneState: scenePatch };
+          const updated = await this.#api.updateCampaign(campaign.id, payload);
           this.#applyUpdatedCampaign(updated);
+          if (
+            Array.isArray(extraPatch?.encounterNpcPresence) &&
+            extraPatch.encounterNpcPresence.length > WorldsApp.#Zero &&
+            this.#activeCampaignId === campaign.id
+          ) {
+            await this.#loadEncounterNpcs(campaign.id);
+          }
         },
         onSetPinnedStyle: async (pinnedStyle) => {
           const campaign = this.#getActiveCampaign();
@@ -1608,18 +1622,19 @@ export class WorldsApp {
         },
         /**
          * @param {Record<string, string>} payload
-         * @returns {Promise<void>}
+         * @returns {Promise<object | null>}
          * @throws {Error}
          */
         onCreateEncounterNpc: async (payload) => {
           const campaignId = this.#activeCampaignId;
           if (campaignId === null) {
-            return;
+            return null;
           }
-          await this.#api.createEncounterNpc(campaignId, payload);
+          const createdNpc = await this.#api.createEncounterNpc(campaignId, payload);
           if (this.#activeCampaignId === campaignId) {
             await this.#loadEncounterNpcs(campaignId);
           }
+          return createdNpc;
         },
         /**
          * @param {string} npcId

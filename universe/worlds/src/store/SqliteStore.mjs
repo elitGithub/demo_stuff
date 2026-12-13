@@ -217,6 +217,21 @@ export class SqliteStore {
     TimeRollOddsField: 'timeRollOdds',
     AutoAdvanceClockField: 'autoAdvanceClock',
     AutoAdvanceClockTypeError: 'autoAdvanceClock must be a boolean.',
+    EncounterNpcPresenceField: 'encounterNpcPresence',
+    MaxBatchNpcPresenceUpdates: 200,
+    EncounterNpcPresenceEntryKeys: Object.freeze(['id', 'presence']),
+    EncounterNpcPresenceLabel: 'encounterNpcPresence entry',
+    EncounterNpcPresenceIdField: 'encounterNpcPresence[].id',
+    EncounterNpcPresenceMessages: Object.freeze({
+      NotArray: 'encounterNpcPresence must be an array.',
+      TooMany: 'encounterNpcPresence must contain at most 200 entries.',
+      DuplicateId: 'encounterNpcPresence must not contain duplicate id values.',
+      InvalidPresence: 'encounterNpcPresence[].presence must be active, remote, or departed.',
+      NotFoundPrefix: 'Encounter NPC does not belong to campaign: ',
+    }),
+    SelectEncounterNpcPresenceSql: 'SELECT id, presence, left_turn_seq FROM encounter_npcs WHERE campaign_id = ? AND id = ?',
+    SelectMaxTurnSeqSql: 'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
+    UpdateEncounterNpcPresenceSql: 'UPDATE encounter_npcs SET active = ?, presence = ?, left_turn_seq = ?, updated_at = ? WHERE campaign_id = ? AND id = ?',
     ZeroValue: 0,
     DefaultSlotMinutes: 0,
     StepOne: 1,
@@ -1119,6 +1134,7 @@ export class SqliteStore {
       SqliteStore.Settings.AutoAdvanceClockField,
       'rules',
       'sceneStyles',
+      SqliteStore.Settings.EncounterNpcPresenceField,
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
     ]);
@@ -1317,6 +1333,65 @@ export class SqliteStore {
             throw new TypeError(messages.StyleTextType);
           }
           this.#db.prepare(SqliteStore.Settings.UpdateCampaignStyleSql).run(styleText, now, campaignId, style);
+        }
+      }
+      if (patch.encounterNpcPresence !== undefined) {
+        const settings = SqliteStore.Settings;
+        const npcMessages = settings.EncounterNpcPresenceMessages;
+        if (!Array.isArray(patch.encounterNpcPresence)) {
+          throw new TypeError(npcMessages.NotArray);
+        }
+        if (patch.encounterNpcPresence.length > settings.MaxBatchNpcPresenceUpdates) {
+          throw new RangeError(npcMessages.TooMany);
+        }
+        const seenNpcIds = new Set();
+        const normalizedEncounterNpcPresence = [];
+        for (const presenceEntry of patch.encounterNpcPresence) {
+          this.#assertPlainObject(
+            presenceEntry,
+            settings.EncounterNpcPresenceLabel,
+            settings.EncounterNpcPresenceEntryKeys,
+          );
+          this.#validateNonEmptyString(presenceEntry.id, settings.EncounterNpcPresenceIdField);
+          const trimmedNpcId = presenceEntry.id.trim();
+          if (seenNpcIds.has(trimmedNpcId)) {
+            throw new RangeError(npcMessages.DuplicateId);
+          }
+          seenNpcIds.add(trimmedNpcId);
+          if (!EncounterNpcPresence.isValid(presenceEntry.presence)) {
+            throw new RangeError(npcMessages.InvalidPresence);
+          }
+          normalizedEncounterNpcPresence.push({
+            id: trimmedNpcId,
+            presence: presenceEntry.presence,
+          });
+        }
+        if (normalizedEncounterNpcPresence.length > settings.ZeroValue) {
+          let cachedMaxTurnSeq = null;
+          const selectNpcStmt = this.#db.prepare(settings.SelectEncounterNpcPresenceSql);
+          const updateNpcStmt = this.#db.prepare(settings.UpdateEncounterNpcPresenceSql);
+          for (const npcEntry of normalizedEncounterNpcPresence) {
+            const npcRow = selectNpcStmt.get(campaignId, npcEntry.id);
+            if (npcRow === undefined) {
+              throw new RangeError(`${npcMessages.NotFoundPrefix}${npcEntry.id}`);
+            }
+            const activeFlag = npcEntry.presence === EncounterNpcPresence.Active
+              ? settings.NpcActiveFlag
+              : settings.NpcInactiveFlag;
+            let leftTurnSeq = null;
+            if (npcEntry.presence === EncounterNpcPresence.Departed) {
+              if (npcRow.presence === EncounterNpcPresence.Departed && npcRow.left_turn_seq !== null) {
+                leftTurnSeq = Number(npcRow.left_turn_seq);
+              } else {
+                if (cachedMaxTurnSeq === null) {
+                  const maxTurnRow = this.#db.prepare(settings.SelectMaxTurnSeqSql).get(campaignId);
+                  cachedMaxTurnSeq = Number(maxTurnRow.max_seq);
+                }
+                leftTurnSeq = cachedMaxTurnSeq;
+              }
+            }
+            updateNpcStmt.run(activeFlag, npcEntry.presence, leftTurnSeq, now, campaignId, npcEntry.id);
+          }
         }
       }
       this.#bumpChangeSeq();
@@ -5986,9 +6061,7 @@ export class SqliteStore {
       if (patch.presence !== undefined || patch.active !== undefined) {
         if (presence === EncounterNpcPresence.Departed) {
           if (existing.presence !== EncounterNpcPresence.Departed || leftTurnSeq === null) {
-            const maxTurnRow = this.#db.prepare(
-              'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM turns WHERE campaign_id = ?',
-            ).get(campaignId);
+            const maxTurnRow = this.#db.prepare(settings.SelectMaxTurnSeqSql).get(campaignId);
             leftTurnSeq = Number(maxTurnRow.max_seq);
           }
         } else {

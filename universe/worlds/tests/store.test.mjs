@@ -11747,3 +11747,244 @@ describe(REFUSAL_ROUTING_TASK1_STORE_SUITE.SuiteName, () => {
     }
   });
 });
+
+const ATOMIC_NPC_PRESENCE_STORE_SUITE = Object.freeze({
+  SuiteName: 'SqliteStore atomic updateCampaign encounterNpcPresence',
+  MemoryDb: ':memory:',
+  PrimaryTitle: 'Eldoria March',
+  ForeignTitle: 'Other Kingdom',
+  HeroSlug: 'frost',
+  HeroName: 'Frost',
+  CompanionSlug: 'seraphina',
+  CompanionName: 'Seraphina',
+  AlricHandle: 'alric',
+  AlricName: 'Captain Alric',
+  TobinHandle: 'runner',
+  TobinName: 'Tobin',
+  ForeignHandle: 'outsider',
+  ForeignName: 'Outsider',
+  MissingNpcId: 'npc-missing-id',
+  InitialLocation: 'Broken Ward Inn',
+  UpdatedLocation: 'North Road',
+  RolledBackLocation: 'Must Never Commit',
+  NarratorName: 'Narrator',
+  TurnOneText: 'The column forms up.',
+  TurnOneReply: 'Boots crunch on gravel.',
+  TurnTwoText: 'We march north.',
+  TurnTwoReply: 'Cold rain begins.',
+  InvalidPresence: 'hovering',
+  BlankId: '   ',
+  ExtraFieldValue: 'bad',
+  NotArrayValue: 'not-an-array',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Four: 4,
+  OverLimitCount: 201,
+  NpcIdPrefix: 'npc-limit-',
+});
+
+describe(ATOMIC_NPC_PRESENCE_STORE_SUITE.SuiteName, () => {
+  it('commits sceneState and encounterNpcPresence atomically with one change-seq bump, handles left_turn_seq semantics, rolls back on foreign/missing id, and validates inputs', () => {
+    const suite = ATOMIC_NPC_PRESENCE_STORE_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const primary = store.createCampaign({
+        title: suite.PrimaryTitle,
+        sceneState: { location: suite.InitialLocation },
+      });
+      const foreign = store.createCampaign({ title: suite.ForeignTitle });
+      const hero = store.createCharacter(primary.id, {
+        slug: suite.HeroSlug,
+        name: suite.HeroName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      const companion = store.createCharacter(primary.id, {
+        slug: suite.CompanionSlug,
+        name: suite.CompanionName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Rose,
+      });
+      const alric = store.createEncounterNpc(primary.id, {
+        handle: suite.AlricHandle,
+        name: suite.AlricName,
+        presence: EncounterNpcPresence.Active,
+      });
+      const tobin = store.createEncounterNpc(primary.id, {
+        handle: suite.TobinHandle,
+        name: suite.TobinName,
+        presence: EncounterNpcPresence.Departed,
+      });
+      const outsider = store.createEncounterNpc(foreign.id, {
+        handle: suite.ForeignHandle,
+        name: suite.ForeignName,
+        presence: EncounterNpcPresence.Active,
+      });
+
+      store.commitTurnPair({
+        campaignId: primary.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.TurnOneText, witnessIds: [hero.id] },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: hero.id,
+          speakerName: suite.HeroName,
+          text: suite.TurnOneText,
+        },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.TurnOneReply, witnessIds: [hero.id] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.NarratorName,
+            text: suite.TurnOneReply,
+          },
+        ],
+        nextSceneState: primary.sceneState,
+      });
+
+      const seqBeforeAtomic = store.getLocalChangeSeq();
+      const updated = store.updateCampaign(primary.id, {
+        sceneState: {
+          location: suite.UpdatedLocation,
+          presentIds: [hero.id, companion.id],
+          remoteIds: [],
+        },
+        encounterNpcPresence: [
+          { id: alric.id, presence: EncounterNpcPresence.Departed },
+          { id: tobin.id, presence: EncounterNpcPresence.Remote },
+        ],
+      });
+      assert.equal(store.getLocalChangeSeq(), seqBeforeAtomic + suite.One);
+      assert.equal(updated.sceneState.location, suite.UpdatedLocation);
+      assert.deepEqual(updated.sceneState.presentIds, [hero.id, companion.id]);
+
+      const npcsAfterAtomic = store.listAllEncounterNpcs(primary.id);
+      const alricAfterDepart = npcsAfterAtomic.find((npc) => npc.id === alric.id);
+      const tobinAfterRemote = npcsAfterAtomic.find((npc) => npc.id === tobin.id);
+      assert.equal(alricAfterDepart.presence, EncounterNpcPresence.Departed);
+      assert.equal(alricAfterDepart.active, false);
+      assert.equal(alricAfterDepart.leftTurnSeq, suite.Two);
+      assert.equal(tobinAfterRemote.presence, EncounterNpcPresence.Remote);
+      assert.equal(tobinAfterRemote.active, false);
+      assert.equal(tobinAfterRemote.leftTurnSeq, null);
+
+      store.commitTurnPair({
+        campaignId: primary.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.TurnTwoText, witnessIds: [hero.id] },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: hero.id,
+          speakerName: suite.HeroName,
+          text: suite.TurnTwoText,
+        },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.TurnTwoReply, witnessIds: [hero.id] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.NarratorName,
+            text: suite.TurnTwoReply,
+          },
+        ],
+        nextSceneState: updated.sceneState,
+      });
+
+      const seqBeforeNpcOnly = store.getLocalChangeSeq();
+      store.updateCampaign(primary.id, {
+        encounterNpcPresence: [
+          { id: alric.id, presence: EncounterNpcPresence.Departed },
+          { id: tobin.id, presence: EncounterNpcPresence.Active },
+        ],
+      });
+      assert.equal(store.getLocalChangeSeq(), seqBeforeNpcOnly + suite.One);
+      const npcsAfterPreserve = store.listAllEncounterNpcs(primary.id);
+      const alricPreserved = npcsAfterPreserve.find((npc) => npc.id === alric.id);
+      const tobinActive = npcsAfterPreserve.find((npc) => npc.id === tobin.id);
+      assert.equal(alricPreserved.leftTurnSeq, suite.Two);
+      assert.equal(tobinActive.presence, EncounterNpcPresence.Active);
+      assert.equal(tobinActive.active, true);
+      assert.equal(tobinActive.leftTurnSeq, null);
+
+      store.updateCampaign(primary.id, {
+        encounterNpcPresence: [{ id: tobin.id, presence: EncounterNpcPresence.Departed }],
+      });
+      const tobinDepartedLater = store.listAllEncounterNpcs(primary.id).find((npc) => npc.id === tobin.id);
+      assert.equal(tobinDepartedLater.leftTurnSeq, suite.Four);
+
+      const seqBeforeRollback = store.getLocalChangeSeq();
+      assert.throws(
+        () => store.updateCampaign(primary.id, {
+          sceneState: { location: suite.RolledBackLocation, presentIds: [hero.id], remoteIds: [] },
+          encounterNpcPresence: [
+            { id: alric.id, presence: EncounterNpcPresence.Active },
+            { id: outsider.id, presence: EncounterNpcPresence.Remote },
+          ],
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateCampaign(primary.id, {
+          sceneState: { location: suite.RolledBackLocation },
+          encounterNpcPresence: [
+            { id: alric.id, presence: EncounterNpcPresence.Active },
+            { id: suite.MissingNpcId, presence: EncounterNpcPresence.Active },
+          ],
+        }),
+        RangeError,
+      );
+      assert.equal(store.getLocalChangeSeq(), seqBeforeRollback);
+      const campaignAfterRollback = store.getCampaign(primary.id);
+      assert.equal(campaignAfterRollback.sceneState.location, suite.UpdatedLocation);
+      assert.deepEqual(campaignAfterRollback.sceneState.presentIds, [hero.id, companion.id]);
+      const alricAfterRollback = store.listAllEncounterNpcs(primary.id).find((npc) => npc.id === alric.id);
+      assert.equal(alricAfterRollback.presence, EncounterNpcPresence.Departed);
+      assert.equal(alricAfterRollback.active, false);
+      assert.equal(alricAfterRollback.leftTurnSeq, suite.Two);
+
+      assert.throws(
+        () => store.updateCampaign(primary.id, { encounterNpcPresence: suite.NotArrayValue }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.updateCampaign(primary.id, {
+          encounterNpcPresence: [
+            { id: alric.id, presence: EncounterNpcPresence.Active },
+            { id: alric.id, presence: EncounterNpcPresence.Remote },
+          ],
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateCampaign(primary.id, {
+          encounterNpcPresence: [{ id: alric.id, presence: suite.InvalidPresence }],
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateCampaign(primary.id, {
+          encounterNpcPresence: [{ id: suite.BlankId, presence: EncounterNpcPresence.Active }],
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateCampaign(primary.id, {
+          encounterNpcPresence: [{ id: alric.id, presence: EncounterNpcPresence.Active, extra: suite.ExtraFieldValue }],
+        }),
+        RangeError,
+      );
+      const oversizedBatch = Array.from({ length: suite.OverLimitCount }, (unusedItem, idx) => ({
+        id: `${suite.NpcIdPrefix}${idx}`,
+        presence: EncounterNpcPresence.Active,
+      }));
+      assert.throws(
+        () => store.updateCampaign(primary.id, { encounterNpcPresence: oversizedBatch }),
+        RangeError,
+      );
+      assert.equal(store.getLocalChangeSeq(), seqBeforeRollback);
+    } finally {
+      store.close();
+    }
+  });
+});

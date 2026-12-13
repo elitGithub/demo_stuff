@@ -2508,6 +2508,55 @@ textarea.field-control {
   width: auto;
 }
 
+.scene-participants-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.scene-participant-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+}
+
+.scene-participant-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.scene-participant-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.scene-participant-select {
+  flex: 0 1 132px;
+  width: auto;
+  min-height: 44px;
+}
+
+.scene-quick-add-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+}
+
 .npc-locked-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3226,7 +3275,8 @@ textarea.field-control {
   }
 
   .weighted-row,
-  .scene-fact-row {
+  .scene-fact-row,
+  .scene-participant-row {
     flex-wrap: nowrap;
   }
 

@@ -393,7 +393,6 @@ function buildEnsembleDirectorXml(narratorIntent = Suite.NarratorReply) {
   return [
     `<scene changed="no">${Suite.Location} | day ${Suite.DayOne} | ${Suite.TimeLabel} | ${SceneType.Public}</scene>`,
     `<situation>${Suite.CampaignPremise}</situation>`,
-    `<present>${Suite.PlayerSlug}, ${Suite.MirraSlug}</present>`,
     '<pacing>focused_one</pacing>',
     `<narrator>${narratorIntent}</narrator>`,
     `<direction to="${Suite.MirraSlug}" reacting="player">Respond to Frost.</direction>`,

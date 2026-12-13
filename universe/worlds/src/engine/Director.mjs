@@ -27,6 +27,7 @@ import { PlayerMessageReader } from './PlayerMessageReader.mjs';
 import { PrivateThoughts } from './PrivateThoughts.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
+import { SceneRoster } from './SceneRoster.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
@@ -36,8 +37,6 @@ export class Director {
     Scene: 'scene',
     Situation: 'situation',
     Input: 'input',
-    Present: 'present',
-    Remote: 'remote',
     Offscreen: 'offscreen',
     Encounter: 'encounter',
     Pacing: 'pacing',
@@ -48,7 +47,6 @@ export class Director {
     NpcRemote: 'npc_remote',
     NpcUpdate: 'npc_update',
     NpcLeave: 'npc_leave',
-    NpcStay: 'npc_stay',
     NpcReturn: 'npc_return',
     HookStart: 'hook_start',
     HookResolve: 'hook_resolve',
@@ -104,8 +102,6 @@ export class Director {
       Director.#TagNames.Scene,
       Director.#TagNames.Situation,
       Director.#TagNames.Input,
-      Director.#TagNames.Present,
-      Director.#TagNames.Remote,
       Director.#TagNames.Offscreen,
       Director.#TagNames.Encounter,
       Director.#TagNames.Pacing,
@@ -116,7 +112,6 @@ export class Director {
       Director.#TagNames.NpcRemote,
       Director.#TagNames.NpcUpdate,
       Director.#TagNames.NpcLeave,
-      Director.#TagNames.NpcStay,
       Director.#TagNames.NpcReturn,
       Director.#TagNames.HookStart,
       Director.#TagNames.HookResolve,
@@ -139,7 +134,6 @@ export class Director {
       Director.#TagNames.NpcRemote,
       Director.#TagNames.NpcUpdate,
       Director.#TagNames.NpcLeave,
-      Director.#TagNames.NpcStay,
       Director.#TagNames.NpcReturn,
       Director.#TagNames.HookStart,
       Director.#TagNames.HookResolve,
@@ -182,11 +176,10 @@ export class Director {
     ]),
     NpcFormatLines: Object.freeze([
       '<npc_add handle="{slug}" name="{optional}" presence="active|remote" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}" manner="{behavioural manner}" wants="{scene goal}" limit="{line not crossed}">{appearance}</npc_add>',
-      '<npc_remote handle="{slug}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
+      '<npc_remote handle="{slug-or-handle}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
       '<npc_update handle="{slug}" name="{optional}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
-      '<npc_leave handle="{slug}"/>',
-      '<npc_stay handle="{slug}"/>',
-      '<npc_return handle="{slug}" role="{optional}" demeanor="{optional}" status="{optional}"/>',
+      '<npc_leave handle="{slug-or-handle}"/>',
+      '<npc_return handle="{slug-or-handle}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
     ]),
     HookFormatLines: Object.freeze([
       '<hook_start id="{H1}"/>',
@@ -194,12 +187,12 @@ export class Director {
     ]),
     SoloRepairLines: Object.freeze([
       'Your previous response did not contain the required XML tags.',
-      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <encounter>, <pacing>, <narrator>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_stay>, <npc_return>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
+      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <encounter>, <pacing>, <narrator>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_return>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
       'Do not include prose explanations outside the tags.',
     ]),
     EnsembleRepairLines: Object.freeze([
       'Your previous response did not contain the required XML tags.',
-      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <present>, <remote>, <offscreen>, <encounter>, <pacing>, <narrator>, <direction>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_stay>, <npc_return>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
+      'Re-output strictly using the required XML tags (<scene>, <duration>, <busy>, <setting>, <situation>, <input>, <offscreen>, <encounter>, <pacing>, <narrator>, <direction>, <style>, and any applicable <npc_add>, <npc_remote>, <npc_update>, <npc_leave>, <npc_return>, <hook_*>, <fact>, <time> tags) with double-quoted attributes.',
       'Do not include prose explanations outside the tags.',
     ]),
     CampaignHooksRule: 'Campaign hooks (unused & active): Bring an unused hook from <unused_hooks> into the scene via <hook_start id="H1"/> when the story needs conflict or a hook fits where the scene is, leaving the player free to answer. For active hooks in <active_hooks>, NEVER nag, repeat, or force an ignored hook onto the player—if the player walks away or ignores it, either let one natural off-screen consequence surface later when that faction or place becomes relevant, or close it cleanly with <hook_resolve id="H1">brief consequence</hook_resolve>.',
@@ -208,9 +201,9 @@ export class Director {
     GateCorrectionTag: 'gate_correction',
     GateCorrectionTypeError: 'gateCorrection must be null or a string.',
     EmptyEncounterInputCue: '[Forced encounter trigger — no player message; introduce the rolled encounter naturally into the current scene]',
-    BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active or remote NPCs in <active_encounters> or <remote_encounters> with blank manner, wants, or limit, fill them via <npc_update>.',
+    BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active or remote NPCs in <scene_roster> with blank manner, wants, or limit, fill them via <npc_update>.',
     SceneAwareStanceRule: 'Scene-checked encounter stance: When no forcedRelation is set, treat encounterRoll.stance as a scene-checked baseline, not a rigid mandate—weigh current location, scene visibility (public/private), busy level, and story context. In safe or controlled spaces (such as the player\'s own room in their castle, a friendly home, or a guarded ally hub), downgrade an enemy or hostile roll to a neutral, curious, or friendly arrival unless active story threats (ongoing siege, active bounty/assassin plot, enemy territory) make hostility plausible.',
-    EnsembleWalkOnIntentRule: 'Walk-on macro intent: When active or remote walk-ons exist in <active_encounters> or <remote_encounters>, note what those walk-ons want or press toward this turn in <narrator> while keeping named cast reactions strictly in <direction> tags.',
+    EnsembleWalkOnIntentRule: 'Walk-on direction & intent: Emit <direction to="{handle}"> for active or remote walk-ons in <scene_roster> who should take a beat this turn; use <narrator> for room ambience, transitions, arrivals, and unscripted background crowd.',
     EncounterTableKey: 'encounterTable',
     UnsetLabel: '(unset)',
     CurrentSceneStateHeader: 'CURRENT SCENE STATE (preState):\n',
@@ -233,7 +226,6 @@ export class Director {
     Zero: 0,
     One: 1,
     Radix: 10,
-    ForbiddenKeys: Object.freeze(['__proto__', 'constructor', 'prototype']),
     HistoryMaxTurns: 8,
     SoloHistoryMaxTurns: 24,
     SoloHistoryMinTurns: 2,
@@ -252,7 +244,6 @@ export class Director {
     SectionSeparator: '\n\n',
     LineSeparator: '\n',
     PipeSeparator: '|',
-    CommaSeparator: ',',
     CommaSpaceSeparator: ', ',
     RoleSystem: 'system',
     RoleUser: 'user',
@@ -473,50 +464,114 @@ export class Director {
   }
 
   /**
-   * @param {{npcs: ReadonlyArray<object>, systemPrompt: string, getUserText: () => string, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, targetSections: Array<string>}} options
-   * @returns {void}
-   * @throws {TypeError | RangeError}
+   * @param {ReadonlyArray<{body: string, attributes: Readonly<Record<string, string>>}>} tags
+   * @returns {Array<Readonly<{handle: string, name: string, role: string, demeanor: string, status: string, manner: string, wants: string, limit: string}>>}
    */
-  static #packRosterBlocks({ npcs, systemPrompt, getUserText, budget, targetSections }) {
-    if (npcs.length === Director.Settings.Zero) {
-      return;
+  static #parseNpcDeltaTags(tags) {
+    const settings = Director.Settings;
+    const entries = [];
+    for (const deltaTag of tags) {
+      const attrHandle = Director.#readAttr(deltaTag.attributes, settings.Attr.Handle);
+      const name = Director.#readAttr(deltaTag.attributes, settings.Attr.Name);
+      const bodyText = deltaTag.body.trim();
+      const handle = attrHandle.length > settings.Zero
+        ? attrHandle
+        : (name.length === settings.Zero ? bodyText : settings.EmptyText);
+      if (handle.length === settings.Zero && name.length === settings.Zero) {
+        continue;
+      }
+      const role = Director.#readAttr(deltaTag.attributes, settings.Attr.Role);
+      const demeanor = Director.#readAttr(deltaTag.attributes, settings.Attr.Demeanor);
+      const attrStatus = Director.#readAttr(deltaTag.attributes, settings.Attr.Status);
+      const status = attrStatus.length > settings.Zero
+        ? attrStatus
+        : (attrHandle.length > settings.Zero || name.length > settings.Zero ? bodyText : settings.EmptyText);
+      const manner = Director.#readAttr(deltaTag.attributes, settings.Attr.Manner);
+      const wants = Director.#readAttr(deltaTag.attributes, settings.Attr.Wants);
+      const limit = Director.#readAttr(deltaTag.attributes, settings.Attr.Limit);
+      entries.push(
+        Object.freeze({
+          handle,
+          name,
+          role,
+          demeanor,
+          status,
+          manner,
+          wants,
+          limit,
+        }),
+      );
     }
-    const separator = Director.Settings.SectionSeparator;
-    const activeUsedTokens =
+    return entries;
+  }
+
+  /**
+   * @param {{preRoster: SceneRoster, encounterNpcs: ReadonlyArray<object>, usesEncounterNpcs: boolean, isSolo: boolean, systemPrompt: string, beforeRoster: ReadonlyArray<string>, afterRoster: ReadonlyArray<string>, recentTurnsPlaceholder: string, afterHistory: ReadonlyArray<string>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, attemptModel: string}} options
+   * @returns {Array<string>}
+   * @throws {Error}
+   */
+  static #packSceneRosterBlocks({
+    preRoster,
+    encounterNpcs,
+    usesEncounterNpcs,
+    isSolo,
+    systemPrompt,
+    beforeRoster,
+    afterRoster,
+    recentTurnsPlaceholder,
+    afterHistory,
+    budget,
+    attemptModel,
+  }) {
+    const settings = Director.Settings;
+    const baseWithoutRosterText = [
+      ...beforeRoster,
+      ...afterRoster,
+      recentTurnsPlaceholder,
+      ...afterHistory,
+    ].join(settings.SectionSeparator);
+    const usedWithoutRoster =
       budget.estimate(systemPrompt) +
-      budget.estimate(`${getUserText()}${separator}`);
-    const activeBlock = EncounterNpcRoster.formatActiveBlock({
-      npcs,
+      budget.estimate(`${baseWithoutRosterText}${settings.SectionSeparator}`);
+    const rosterBlock = preRoster.formatForDirector({
       budget,
-      usedTokens: activeUsedTokens,
+      usedTokens: usedWithoutRoster,
+      isSolo,
     });
-    if (activeBlock.text.length > Director.Settings.Zero) {
-      targetSections.push(activeBlock.text);
+    const mandatoryUserText = [
+      ...beforeRoster,
+      rosterBlock.mandatoryText,
+      ...afterRoster,
+      recentTurnsPlaceholder,
+      ...afterHistory,
+    ].join(settings.SectionSeparator);
+    const mandatoryTokens = budget.estimate(systemPrompt) + budget.estimate(mandatoryUserText);
+    if (budget.limitTokens !== null && mandatoryTokens > budget.limitTokens) {
+      throw new Error(`Mandatory prompt exceeds context budget for Director on model ${attemptModel}.`);
     }
 
-    const remoteUsedTokens =
-      budget.estimate(systemPrompt) +
-      budget.estimate(`${getUserText()}${separator}`);
-    const remoteBlock = EncounterNpcRoster.formatRemoteBlock({
-      npcs,
-      budget,
-      usedTokens: remoteUsedTokens,
-    });
-    if (remoteBlock.text.length > Director.Settings.Zero) {
-      targetSections.push(remoteBlock.text);
+    const rosterSections = [rosterBlock.text];
+    if (usesEncounterNpcs && encounterNpcs.length > settings.Zero) {
+      const withRosterUserText = [
+        ...beforeRoster,
+        rosterBlock.text,
+        ...afterRoster,
+        recentTurnsPlaceholder,
+        ...afterHistory,
+      ].join(settings.SectionSeparator);
+      const departedUsedTokens =
+        budget.estimate(systemPrompt) +
+        budget.estimate(`${withRosterUserText}${settings.SectionSeparator}`);
+      const departedBlock = EncounterNpcRoster.formatDepartedIndex({
+        npcs: encounterNpcs,
+        budget,
+        usedTokens: departedUsedTokens,
+      });
+      if (departedBlock.text.length > settings.Zero) {
+        rosterSections.push(departedBlock.text);
+      }
     }
-
-    const departedUsedTokens =
-      budget.estimate(systemPrompt) +
-      budget.estimate(`${getUserText()}${separator}`);
-    const departedBlock = EncounterNpcRoster.formatDepartedIndex({
-      npcs,
-      budget,
-      usedTokens: departedUsedTokens,
-    });
-    if (departedBlock.text.length > Director.Settings.Zero) {
-      targetSections.push(departedBlock.text);
-    }
+    return rosterSections;
   }
 
   /**
@@ -783,16 +838,12 @@ export class Director {
 
     const nonArchivedChars = [];
     const nonArchivedById = new Map();
-    const slugToChar = new Map();
     for (const character of characters) {
       if (character === null || typeof character !== 'object' || character.archived === true) {
         continue;
       }
       nonArchivedChars.push(character);
       nonArchivedById.set(character.id, character);
-      if (typeof character.slug === 'string' && character.slug.trim().length > 0) {
-        slugToChar.set(character.slug.trim().toLowerCase(), character);
-      }
     }
 
     const playerChar = typeof campaign.playerCharacterId === 'string' && campaign.playerCharacterId.length > 0
@@ -805,6 +856,13 @@ export class Director {
 
     const prePresentSet = new Set(preState.presentIds);
     const preRemoteSet = new Set(preState.remoteIds);
+    const preRoster = SceneRoster.fromState({
+      characters: nonArchivedChars,
+      playerCharacterId: playerChar !== null ? playerChar.id : null,
+      preState,
+      preEncounterNpcs: usesEncounterNpcs ? encounterNpcs : [],
+      isSolo,
+    });
 
     const styleLines = SceneStyle.AllValues.map((styleName) => {
       return `- ${styleName}: ${settings.StyleDescriptions[styleName]}`;
@@ -936,11 +994,11 @@ export class Director {
         const soloStrictRules = [
           '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
           '2. Player-authored vs rolled encounters: if the player explicitly describes approaching or present people or groups, emit <npc_add> tags matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, and ageBracket, using group stance as a scene-checked baseline (or forcedRelation when set). When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered, and likewise when the player turns to someone—only as many as the current busyLevel fits. Otherwise, do not invent unprompted external arrivals. <npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely (phone calls, texts, group chats, letters, radio) or merely mentioned in conversation; for a new non-cast NPC actively communicating remotely (never merely mentioned), emit <npc_add presence="remote" ...>.',
-          '3. Locked trait immutability: for any existing handle in <active_encounters> or <remote_encounters>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or filling an unnamed NPC\'s name once), <npc_remote handle="..."/> to move an existing listed handle from <active_encounters> or <departed_encounters> into remote contact without placing them physically in the room, <npc_leave handle="..."/> when an active or remote NPC departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active NPC travels with the player or a remote NPC stays connected across the scene change (preserving their current presence), and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters> or <remote_encounters>. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body. <npc_return handle="..."/> is ONLY for bringing a listed handle from <departed_encounters> or <remote_encounters> physically back into the current location—never for phone calls, texts, group chats, or off-screen mentions. NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat; when the player addresses an existing group or chat without naming everyone, leave membership to the Narrator and keep <narrator> free of guessed participant lists.',
+          '3. Unified <scene_roster> & locked trait immutability: Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="..."/>. Never auto-drop companions on scene changes; emit <npc_leave handle="..."/> only for someone staying behind or departing. For any existing handle in <scene_roster>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or filling an unnamed NPC\'s name once), <npc_remote handle="..."/> to move an existing listed handle from <scene_roster> or <departed_encounters> into remote contact without placing them physically in the room, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters> or <scene_roster> Remote physically into the current location. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body. <npc_return handle="..."/> is ONLY for physical presence in the current location—never for phone calls, texts, group chats, or off-screen mentions. NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat; when the player addresses an existing group or chat without naming everyone, leave membership to the Narrator and keep <narrator> free of guessed participant lists.',
           '4. World lore canon: treat every entry in <glossary> as binding world canon. You may also draw from any entry listed in Available world lore entries; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
           '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
           `6. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
-          '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+          '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
           '8. Player-written NPC or walk-on lines in CURRENT TURN INPUT are established canon already spoken or performed; never undo or contradict them, and direct the scene forward from them.',
           `9. ${playerAgencyRule}`,
           `10. ${settings.TimeRule}`,
@@ -1008,8 +1066,10 @@ export class Director {
             preState,
             resolvedPriorSituation.length > 0 ? { situation: resolvedPriorSituation } : {},
           ),
-          `ENCOUNTER CONFIG:\n${JSON.stringify(promptEncounterConfig)}`,
         );
+        const soloAfterRoster = [
+          `ENCOUNTER CONFIG:\n${JSON.stringify(promptEncounterConfig)}`,
+        ];
 
         const soloFixedAfter = [
           `ENCOUNTER ROLL:\n${JSON.stringify({
@@ -1029,35 +1089,32 @@ export class Director {
           soloFixedAfter.push(...TagBlock.wrapTextIfAny(settings.GateCorrectionTag, trimmedGateCorrection));
         }
 
-        const mandatoryUserText = [
-          ...soloFixedBefore,
-          `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
-          ...soloFixedAfter,
-        ].join(settings.SectionSeparator);
-        const mandatoryTokens = attemptBudget.estimate(systemPrompt) + attemptBudget.estimate(mandatoryUserText);
-        if (attemptBudget.limitTokens !== null && mandatoryTokens > attemptBudget.limitTokens) {
-          throw new Error(`Mandatory prompt exceeds context budget for Director on model ${attemptModel}.`);
-        }
-
-        const packedSections = [];
-        Director.#packRosterBlocks({
-          npcs: encounterNpcs,
+        const recentTurnsPlaceholder = `${settings.RecentTurnsHeader}${settings.NoneLabel}`;
+        const soloRosterSections = Director.#packSceneRosterBlocks({
+          preRoster,
+          encounterNpcs,
+          usesEncounterNpcs,
+          isSolo: true,
           systemPrompt,
-          getUserText: () => [
-            ...soloFixedBefore,
-            ...packedSections,
-            `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
-            ...soloFixedAfter,
-          ].join(settings.SectionSeparator),
+          beforeRoster: soloFixedBefore,
+          afterRoster: soloAfterRoster,
+          recentTurnsPlaceholder,
+          afterHistory: soloFixedAfter,
           budget: attemptBudget,
-          targetSections: packedSections,
+          attemptModel,
         });
+        const soloPrefixSections = [
+          ...soloFixedBefore,
+          ...soloRosterSections,
+          ...soloAfterRoster,
+        ];
+        const packedSections = [];
 
         if (glossaryEntries.length > 0) {
           const glossaryUsedText = [
-            ...soloFixedBefore,
+            ...soloPrefixSections,
             ...packedSections,
-            `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
+            recentTurnsPlaceholder,
             ...soloFixedAfter,
           ].join(settings.SectionSeparator);
           const glossaryUsedTokens =
@@ -1078,9 +1135,9 @@ export class Director {
           hooks: campaignHooks,
           systemPrompt,
           getUserText: () => [
-            ...soloFixedBefore,
+            ...soloPrefixSections,
             ...packedSections,
-            `${settings.RecentTurnsHeader}${settings.NoneLabel}`,
+            recentTurnsPlaceholder,
             ...soloFixedAfter,
           ].join(settings.SectionSeparator),
           budget: attemptBudget,
@@ -1088,7 +1145,7 @@ export class Director {
         });
 
         const fixedForHistoryText = [
-          ...soloFixedBefore,
+          ...soloPrefixSections,
           ...packedSections,
           settings.RecentTurnsHeader,
           ...soloFixedAfter,
@@ -1105,7 +1162,7 @@ export class Director {
         const recentTurnsBody = historyWindow.turnCount > 0 ? historyWindow.text : settings.NoneLabel;
 
         userPromptSections = [
-          ...soloFixedBefore,
+          ...soloPrefixSections,
           ...packedSections,
           `${settings.RecentTurnsHeader}${recentTurnsBody}`,
           ...soloFixedAfter,
@@ -1132,21 +1189,6 @@ export class Director {
           return `- slug: ${character.slug} | name: ${character.name}${aliases} | tier: ${character.tier} | isPlayer: ${String(isPlayer)} | presence: ${presence}${summaryPart}`;
         });
 
-        const prePresentSlugs = [];
-        for (const characterId of preState.presentIds) {
-          const matchedChar = nonArchivedById.get(characterId);
-          if (matchedChar !== undefined && typeof matchedChar.slug === 'string') {
-            prePresentSlugs.push(matchedChar.slug);
-          }
-        }
-        const preRemoteSlugs = [];
-        for (const characterId of preState.remoteIds) {
-          const matchedChar = nonArchivedById.get(characterId);
-          if (matchedChar !== undefined && typeof matchedChar.slug === 'string') {
-            preRemoteSlugs.push(matchedChar.slug);
-          }
-        }
-
         const absentNonPlayerCast = nonArchivedChars
           .filter((character) => {
             return (
@@ -1165,19 +1207,19 @@ export class Director {
           : settings.EmptyText;
 
         const responderRuleLine = maxResponders === null
-          ? '5. <direction> tags list each non-player character who should speak or act this turn in reply order; every to slug must appear in <present> or <remote> and must NOT be the player character.'
-          : `5. Emit at most ${maxResponders} <direction> tags; every to slug must appear in <present> or <remote> and must NOT be the player character.`;
+          ? '5. <direction> tags list each non-player Present or Remote participant in <scene_roster> (named Cast or Walk-on) who should speak or act this turn in reply order; every to slug or handle must be Present or Remote in <scene_roster> (after this turn\'s deltas) and must NOT be the player character.'
+          : `5. Emit <direction> tags for non-player Present or Remote participants in <scene_roster> (named Cast or Walk-on), with at most ${maxResponders} named Cast responders; every to slug or handle must be Present or Remote in <scene_roster> (after this turn's deltas) and must NOT be the player character.`;
 
         const ensembleStrictRules = [
-          '1. Talking ABOUT an absent character NEVER makes them present or remote. A line marked "(away, not in the scene)" describes an absent character elsewhere; NEVER move them into <present> or <remote> and NEVER emit <direction> for them. Only explicit arrival, scene transition, or accepted encounter brings someone into <present> or <remote>.',
-          '2. Cut-away scenes where the player character is elsewhere MUST omit the player slug from <present> and <remote>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
+          '1. Unified <scene_roster> & explicit presence deltas: Code hands you <scene_roster> (all Present and Remote Cast + Walk-ons). Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="{slug-or-handle}"/>. When leaving someone behind on a scene change (e.g. an innkeeper staying at the tavern), emit <npc_leave handle="{slug-or-handle}"/>. Bring absent Cast or departed Walk-ons physically in with <npc_return handle="{slug-or-handle}"/> (only on explicit arrival, scene transition, player/OOC cue, or accepted encounter); connect remotely with <npc_remote handle="{slug-or-handle}"/>. Talking ABOUT an absent character NEVER makes them present or remote, and a line marked "(away, not in the scene)" describes an absent character elsewhere—NEVER bring them in or emit <direction> for them.',
+          '2. Cut-away scenes where the player character is elsewhere MUST emit <npc_leave handle="{playerSlug}"/>, set <input>narrator</input>, and note the player character location in <offscreen to="{playerSlug}">...</offscreen>.',
           '3. NEVER emit a <direction> tag for the player character (isPlayer: true).',
           '4. Place-native walk-ons: When a scene starts or changes, or when the player turns to someone, you may emit <npc_add> for walk-on people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered—only as many as the current busyLevel fits. Otherwise, NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
           responderRuleLine,
           '6. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
           '7. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
           '8. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
-          '9. Walk-on NPCs & locked trait immutability: <npc_add> (without presence="remote") is ONLY for non-cast walk-ons and strangers physically present in or entering the current location; <npc_add presence="remote" ...> is ONLY for a new non-cast NPC actively communicating remotely (never merely mentioned); <npc_remote handle="..."/> moves an existing non-cast handle from <active_encounters> or <departed_encounters> into remote contact without placing them physically in the room. NEVER emit <npc_add> for named cast members listed in CAST ROSTER (nor <npc_add presence="remote"> or <npc_remote>—named cast use <present>/<remote>). For any existing handle in <active_encounters> or <remote_encounters>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or naming an unnamed NPC once), <npc_leave handle="..."/> when an active or remote walk-on departs, <npc_stay handle="..."/> on <scene changed="yes"> when an active walk-on travels with the group or a remote walk-on stays connected across the scene change (preserving their current presence), and <npc_return handle="..."/> ONLY to bring a listed handle from <departed_encounters> or <remote_encounters> physically into the current location.',
+          '9. Walk-on NPCs & locked trait immutability: <npc_add> (without presence="remote") is ONLY for brand-new non-cast walk-ons and strangers physically present in or entering the current location; <npc_add presence="remote" ...> is ONLY for a brand-new non-cast NPC actively communicating remotely (never merely mentioned). NEVER emit <npc_add> for named cast members listed in CAST ROSTER—use <npc_return handle="{slug}"/> or <npc_remote handle="{slug}"/> with their cast slug instead. For any existing walk-on handle in <scene_roster>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or naming an unnamed NPC once), <npc_leave handle="{slug-or-handle}"/> when any Cast member or walk-on departs, <npc_remote handle="{slug-or-handle}"/> for remote contact, and <npc_return handle="{slug-or-handle}"/> ONLY to bring an absent Cast member or a listed handle from <departed_encounters> or Remote physically into the current location.',
           `10. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
           `11. ${settings.TimeRule}`,
         ];
@@ -1227,15 +1269,13 @@ export class Director {
             ...settings.ClockFormatLines,
             '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
             '<input>player|narrator</input>',
-            '<present>{slug}, {slug}</present>',
-            '<remote>{slug}</remote>',
             '<offscreen to="{slug}">{note}</offscreen>',
             '<encounter accepted="yes|no">{brief}</encounter>',
             '<pacing>intimate_deep|focused_one|group_banter|narrator_only</pacing>',
-            '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+            '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
             'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
             'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
-            '<direction to="{slug}" reacting="{slug or player}">{optional 1-line macro intent, emotional stake, or hook; leave phrasing, gestures, and pacing to the character}</direction>',
+            '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
             '<style>{name}</style>',
             ...settings.NpcFormatLines,
             ...settings.HookFormatLines,
@@ -1252,13 +1292,13 @@ export class Director {
         }
         fixedBeforeHistory.push(
           Director.#formatSceneStateSection(preState, {
-            presentSlugs: prePresentSlugs,
-            remoteSlugs: preRemoteSlugs,
             offscreenNotes: preState.offscreenNotes,
           }),
+        );
+        const ensembleAfterRoster = [
           `CAST ROSTER:\n${rosterLines.length > 0 ? rosterLines.join(settings.LineSeparator) : settings.NoneLabel}`,
           `OPEN THREADS:\n${openThreadTitles.length > 0 ? openThreadTitles.map((title) => `- ${title}`).join(settings.LineSeparator) : settings.NoneLabel}`,
-        );
+        ];
 
         const fixedAfterHistory = [
           `ENCOUNTER ROLL CANDIDATE:\n${JSON.stringify({
@@ -1278,7 +1318,25 @@ export class Director {
           fixedAfterHistory.push(...TagBlock.wrapTextIfAny(settings.GateCorrectionTag, trimmedGateCorrection));
         }
 
-        const beforeHistorySections = [...fixedBeforeHistory];
+        const recentTurnsPlaceholder = `${settings.RecentTurnsHeader}${settings.NoneLabel}`;
+        const ensembleRosterSections = Director.#packSceneRosterBlocks({
+          preRoster,
+          encounterNpcs,
+          usesEncounterNpcs,
+          isSolo: false,
+          systemPrompt,
+          beforeRoster: fixedBeforeHistory,
+          afterRoster: ensembleAfterRoster,
+          recentTurnsPlaceholder,
+          afterHistory: fixedAfterHistory,
+          budget: attemptBudget,
+          attemptModel,
+        });
+        const beforeHistorySections = [
+          ...fixedBeforeHistory,
+          ...ensembleRosterSections,
+          ...ensembleAfterRoster,
+        ];
 
         /**
          * @param {string} recentTurnsSection
@@ -1288,26 +1346,8 @@ export class Director {
           return [...beforeHistorySections, recentTurnsSection, ...fixedAfterHistory];
         };
 
-        const fixedUserTextWithNone = userSectionsWith(`${settings.RecentTurnsHeader}${settings.NoneLabel}`).join(
-          settings.SectionSeparator,
-        );
-        const mandatoryTokens = attemptBudget.estimate(systemPrompt) + attemptBudget.estimate(fixedUserTextWithNone);
-        if (attemptBudget.limitTokens !== null && mandatoryTokens > attemptBudget.limitTokens) {
-          throw new Error(`Mandatory prompt exceeds context budget for Director on model ${attemptModel}.`);
-        }
-
-        Director.#packRosterBlocks({
-          npcs: encounterNpcs,
-          systemPrompt,
-          getUserText: () => userSectionsWith(`${settings.RecentTurnsHeader}${settings.NoneLabel}`).join(
-            settings.SectionSeparator,
-          ),
-          budget: attemptBudget,
-          targetSections: beforeHistorySections,
-        });
-
         if (glossaryEntries.length > 0) {
-          const glossaryUsedText = userSectionsWith(`${settings.RecentTurnsHeader}${settings.NoneLabel}`).join(
+          const glossaryUsedText = userSectionsWith(recentTurnsPlaceholder).join(
             settings.SectionSeparator,
           );
           const glossaryUsedTokens =
@@ -1327,7 +1367,7 @@ export class Director {
         Director.#packHookBlocks({
           hooks: campaignHooks,
           systemPrompt,
-          getUserText: () => userSectionsWith(`${settings.RecentTurnsHeader}${settings.NoneLabel}`).join(
+          getUserText: () => userSectionsWith(recentTurnsPlaceholder).join(
             settings.SectionSeparator,
           ),
           budget: attemptBudget,
@@ -1521,13 +1561,14 @@ export class Director {
     let pacing = isSolo ? settings.Pacing.NarratorOnly : settings.Pacing.FocusedOne;
     let narratorDirective = settings.EmptyText;
     let responders = [];
+    let walkOnDirections = [];
     let style = SceneStyle.None;
-    let offscreenTags = [];
+    const rawDirections = [];
+    const rawOffscreenOps = [];
     const npcAdds = [];
     const npcRemotes = [];
     const npcUpdates = [];
     const npcLeaves = [];
-    const npcStayHandles = [];
     const npcReturns = [];
     const hookStarts = [];
     const hookResolves = [];
@@ -1722,66 +1763,6 @@ export class Director {
         }
       }
 
-      const presentSet = new Set();
-      const presentTags = isSolo ? [] : tagMap.get(settings.Tag.Present);
-      if (presentTags.length === 0) {
-        for (const characterId of preState.presentIds) {
-          if (nonArchivedById.has(characterId) && !presentSet.has(characterId)) {
-            presentSet.add(characterId);
-            presentIds.push(characterId);
-          }
-        }
-      } else {
-        for (const rawSlug of presentTags[0].body.split(settings.CommaSeparator)) {
-          const trimmedSlug = rawSlug.trim().toLowerCase();
-          if (trimmedSlug.length === 0) {
-            continue;
-          }
-          const matchedChar = slugToChar.get(trimmedSlug);
-          if (matchedChar !== undefined && !presentSet.has(matchedChar.id)) {
-            presentSet.add(matchedChar.id);
-            presentIds.push(matchedChar.id);
-          }
-        }
-      }
-
-      const remoteSet = new Set();
-      const remoteTags = isSolo ? [] : tagMap.get(settings.Tag.Remote);
-      if (remoteTags.length === 0) {
-        for (const characterId of preState.remoteIds) {
-          if (nonArchivedById.has(characterId) && !presentSet.has(characterId) && !remoteSet.has(characterId)) {
-            remoteSet.add(characterId);
-            remoteIds.push(characterId);
-          }
-        }
-      } else {
-        for (const rawSlug of remoteTags[0].body.split(settings.CommaSeparator)) {
-          const trimmedSlug = rawSlug.trim().toLowerCase();
-          if (trimmedSlug.length === 0) {
-            continue;
-          }
-          const matchedChar = slugToChar.get(trimmedSlug);
-          if (matchedChar !== undefined && !presentSet.has(matchedChar.id) && !remoteSet.has(matchedChar.id)) {
-            remoteSet.add(matchedChar.id);
-            remoteIds.push(matchedChar.id);
-          }
-        }
-      }
-
-      if (
-        playerChar !== null &&
-        userInputKind === settings.InputKind.PlayerInScene &&
-        !presentIds.includes(playerChar.id) &&
-        !remoteIds.includes(playerChar.id)
-      ) {
-        if (sceneChanged) {
-          presentIds = [playerChar.id];
-          remoteIds = [];
-        } else {
-          presentIds.push(playerChar.id);
-        }
-      }
-
       const encounterTags = tagMap.get(settings.Tag.Encounter);
       if (encounterTags.length > 0) {
         const encounterTag = encounterTags[0];
@@ -1807,6 +1788,19 @@ export class Director {
         narratorDirective = narratorTags[0].body.trim();
       }
 
+      npcRemotes.push(...Director.#parseNpcDeltaTags(tagMap.get(settings.Tag.NpcRemote)));
+      npcReturns.push(...Director.#parseNpcDeltaTags(tagMap.get(settings.Tag.NpcReturn)));
+
+      for (const leaveTag of tagMap.get(settings.Tag.NpcLeave)) {
+        const attrHandle = Director.#readAttr(leaveTag.attributes, settings.Attr.Handle);
+        const handle = attrHandle.length > settings.Zero ? attrHandle : leaveTag.body.trim();
+        const name = Director.#readAttr(leaveTag.attributes, settings.Attr.Name);
+        if (handle.length === settings.Zero && name.length === settings.Zero) {
+          continue;
+        }
+        npcLeaves.push(Object.freeze({ handle, name }));
+      }
+
       if (usesEncounterNpcs) {
         for (const addTag of tagMap.get(settings.Tag.NpcAdd)) {
           const handle = Director.#readAttr(addTag.attributes, settings.Attr.Handle);
@@ -1819,7 +1813,7 @@ export class Director {
           const gender = Director.#readAttr(addTag.attributes, settings.Attr.Gender);
           const age = Director.#readAttr(addTag.attributes, settings.Attr.Age);
           const bodyAppearance = addTag.body.trim();
-          const appearance = bodyAppearance.length > 0
+          const appearance = bodyAppearance.length > settings.Zero
             ? bodyAppearance
             : Director.#readAttr(addTag.attributes, settings.Attr.Appearance);
           const role = Director.#readAttr(addTag.attributes, settings.Attr.Role);
@@ -1829,18 +1823,18 @@ export class Director {
           const wants = Director.#readAttr(addTag.attributes, settings.Attr.Wants);
           const limit = Director.#readAttr(addTag.attributes, settings.Attr.Limit);
           if (
-            handle.length === 0 &&
-            name.length === 0 &&
-            species.length === 0 &&
-            gender.length === 0 &&
-            age.length === 0 &&
-            appearance.length === 0 &&
-            role.length === 0 &&
-            demeanor.length === 0 &&
-            status.length === 0 &&
-            manner.length === 0 &&
-            wants.length === 0 &&
-            limit.length === 0
+            handle.length === settings.Zero &&
+            name.length === settings.Zero &&
+            species.length === settings.Zero &&
+            gender.length === settings.Zero &&
+            age.length === settings.Zero &&
+            appearance.length === settings.Zero &&
+            role.length === settings.Zero &&
+            demeanor.length === settings.Zero &&
+            status.length === settings.Zero &&
+            manner.length === settings.Zero &&
+            wants.length === settings.Zero &&
+            limit.length === settings.Zero
           ) {
             continue;
           }
@@ -1863,49 +1857,16 @@ export class Director {
           );
         }
 
-        for (const remoteTag of tagMap.get(settings.Tag.NpcRemote)) {
-          const attrHandle = Director.#readAttr(remoteTag.attributes, settings.Attr.Handle);
-          const name = Director.#readAttr(remoteTag.attributes, settings.Attr.Name);
-          const bodyText = remoteTag.body.trim();
-          const handle = attrHandle.length > 0
-            ? attrHandle
-            : (name.length === 0 ? bodyText : settings.EmptyText);
-          if (handle.length === 0 && name.length === 0) {
-            continue;
-          }
-          const role = Director.#readAttr(remoteTag.attributes, settings.Attr.Role);
-          const demeanor = Director.#readAttr(remoteTag.attributes, settings.Attr.Demeanor);
-          const attrStatus = Director.#readAttr(remoteTag.attributes, settings.Attr.Status);
-          const status = attrStatus.length > 0
-            ? attrStatus
-            : (attrHandle.length > 0 || name.length > 0 ? bodyText : settings.EmptyText);
-          const manner = Director.#readAttr(remoteTag.attributes, settings.Attr.Manner);
-          const wants = Director.#readAttr(remoteTag.attributes, settings.Attr.Wants);
-          const limit = Director.#readAttr(remoteTag.attributes, settings.Attr.Limit);
-          npcRemotes.push(
-            Object.freeze({
-              handle,
-              name,
-              role,
-              demeanor,
-              status,
-              manner,
-              wants,
-              limit,
-            }),
-          );
-        }
-
         for (const updateTag of tagMap.get(settings.Tag.NpcUpdate)) {
           const handle = Director.#readAttr(updateTag.attributes, settings.Attr.Handle);
           const name = Director.#readAttr(updateTag.attributes, settings.Attr.Name);
-          if (handle.length === 0 && name.length === 0) {
+          if (handle.length === settings.Zero && name.length === settings.Zero) {
             continue;
           }
           const role = Director.#readAttr(updateTag.attributes, settings.Attr.Role);
           const demeanor = Director.#readAttr(updateTag.attributes, settings.Attr.Demeanor);
           const attrStatus = Director.#readAttr(updateTag.attributes, settings.Attr.Status);
-          const status = attrStatus.length > 0 ? attrStatus : updateTag.body.trim();
+          const status = attrStatus.length > settings.Zero ? attrStatus : updateTag.body.trim();
           const manner = Director.#readAttr(updateTag.attributes, settings.Attr.Manner);
           const wants = Director.#readAttr(updateTag.attributes, settings.Attr.Wants);
           const limit = Director.#readAttr(updateTag.attributes, settings.Attr.Limit);
@@ -1922,106 +1883,35 @@ export class Director {
             }),
           );
         }
-
-        for (const leaveTag of tagMap.get(settings.Tag.NpcLeave)) {
-          const attrHandle = Director.#readAttr(leaveTag.attributes, settings.Attr.Handle);
-          const handle = attrHandle.length > 0 ? attrHandle : leaveTag.body.trim();
-          const name = Director.#readAttr(leaveTag.attributes, settings.Attr.Name);
-          if (handle.length === 0 && name.length === 0) {
-            continue;
-          }
-          npcLeaves.push(Object.freeze({ handle, name }));
-        }
-
-        for (const stayTag of tagMap.get(settings.Tag.NpcStay)) {
-          const attrHandle = Director.#readAttr(stayTag.attributes, settings.Attr.Handle);
-          const rawHandles = attrHandle.length > 0 ? attrHandle : stayTag.body.trim();
-          for (const part of rawHandles.split(settings.CommaSeparator)) {
-            const trimmedHandle = part.trim();
-            if (trimmedHandle.length > 0) {
-              npcStayHandles.push(trimmedHandle);
-            }
-          }
-        }
-
-        for (const returnTag of tagMap.get(settings.Tag.NpcReturn)) {
-          const attrHandle = Director.#readAttr(returnTag.attributes, settings.Attr.Handle);
-          const handle = attrHandle.length > 0 ? attrHandle : returnTag.body.trim();
-          if (handle.length === 0) {
-            continue;
-          }
-          const role = Director.#readAttr(returnTag.attributes, settings.Attr.Role);
-          const demeanor = Director.#readAttr(returnTag.attributes, settings.Attr.Demeanor);
-          const attrStatus = Director.#readAttr(returnTag.attributes, settings.Attr.Status);
-          const status = attrStatus.length > 0
-            ? attrStatus
-            : (attrHandle.length > 0 ? returnTag.body.trim() : settings.EmptyText);
-          npcReturns.push(
-            Object.freeze({
-              handle,
-              role,
-              demeanor,
-              status,
-            }),
-          );
-        }
       }
 
       if (!isSolo) {
-        const participantIdSet = new Set([...presentIds, ...remoteIds]);
-        const seenResponderIds = new Set();
-        if (pacing !== settings.Pacing.NarratorOnly) {
-          for (const directionTag of tagMap.get(settings.Tag.Direction)) {
-            if (maxResponders !== null && responders.length >= maxResponders) {
-              break;
-            }
-            const rawTo = directionTag.attributes[settings.Attr.To];
-            if (typeof rawTo !== 'string') {
-              continue;
-            }
-            const matchedChar = slugToChar.get(rawTo.trim().toLowerCase());
-            if (matchedChar === undefined) {
-              continue;
-            }
-            if (
-              (campaign.playerCharacterId !== null && matchedChar.id === campaign.playerCharacterId) ||
-              matchedChar.isPlayer === true
-            ) {
-              continue;
-            }
-            if (!participantIdSet.has(matchedChar.id) || seenResponderIds.has(matchedChar.id)) {
-              continue;
-            }
-            seenResponderIds.add(matchedChar.id);
-
-            let reacting = settings.ReactingPlayer;
-            const rawReacting = directionTag.attributes[settings.Attr.Reacting];
-            if (typeof rawReacting === 'string') {
-              const lowerReacting = rawReacting.trim().toLowerCase();
-              if (lowerReacting.length > 0 && lowerReacting !== settings.ReactingPlayer) {
-                const reactingChar = slugToChar.get(lowerReacting);
-                if (
-                  reactingChar !== undefined &&
-                  participantIdSet.has(reactingChar.id) &&
-                  reactingChar.id !== matchedChar.id &&
-                  !(campaign.playerCharacterId !== null && reactingChar.id === campaign.playerCharacterId) &&
-                  reactingChar.isPlayer !== true
-                ) {
-                  reacting = reactingChar.slug;
-                }
-              }
-            }
-
-            responders.push(
-              Object.freeze({
-                characterId: matchedChar.id,
-                slug: matchedChar.slug,
-                name: matchedChar.name,
-                beatGoal: directionTag.body.trim(),
-                reacting,
-              }),
-            );
+        for (const directionTag of tagMap.get(settings.Tag.Direction)) {
+          const to = Director.#readAttr(directionTag.attributes, settings.Attr.To);
+          if (to.length === settings.Zero) {
+            continue;
           }
+          const reacting = Director.#readAttr(directionTag.attributes, settings.Attr.Reacting);
+          rawDirections.push(
+            Object.freeze({
+              to,
+              reacting,
+              beatGoal: directionTag.body.trim(),
+            }),
+          );
+        }
+
+        for (const offscreenTag of tagMap.get(settings.Tag.Offscreen)) {
+          const to = Director.#readAttr(offscreenTag.attributes, settings.Attr.To);
+          if (to.length === settings.Zero) {
+            continue;
+          }
+          rawOffscreenOps.push(
+            Object.freeze({
+              to,
+              body: offscreenTag.body.trim(),
+            }),
+          );
         }
       }
 
@@ -2032,8 +1922,6 @@ export class Director {
           style = candidateStyle;
         }
       }
-
-      offscreenTags = isSolo ? [] : tagMap.get(settings.Tag.Offscreen);
 
       const seenHookStarts = new Set();
       for (const startTag of tagMap.get(settings.Tag.HookStart)) {
@@ -2059,73 +1947,6 @@ export class Director {
             consequence: resolveTag.body.trim(),
           }),
         );
-      }
-    }
-
-    const presentSlugLowerSet = new Set();
-    for (const characterId of presentIds) {
-      const matchedChar = nonArchivedById.get(characterId);
-      if (matchedChar !== undefined && typeof matchedChar.slug === 'string') {
-        presentSlugLowerSet.add(matchedChar.slug.toLowerCase());
-      }
-    }
-
-    const forbiddenKeys = new Set(settings.ForbiddenKeys);
-    const offscreenNotes = {};
-    for (const [rawKey, rawNote] of Object.entries(preState.offscreenNotes)) {
-      if (forbiddenKeys.has(rawKey) || typeof rawNote !== 'string') {
-        continue;
-      }
-      const trimmedNote = rawNote.trim();
-      if (trimmedNote.length === 0) {
-        continue;
-      }
-      const lowerKey = rawKey.trim().toLowerCase();
-      if (forbiddenKeys.has(lowerKey)) {
-        continue;
-      }
-      const matchedChar = slugToChar.get(lowerKey);
-      const canonicalKey = matchedChar !== undefined ? matchedChar.slug : rawKey.trim();
-      if (canonicalKey.length === 0 || forbiddenKeys.has(canonicalKey)) {
-        continue;
-      }
-      if (presentSlugLowerSet.has(canonicalKey.toLowerCase())) {
-        continue;
-      }
-      Object.defineProperty(offscreenNotes, canonicalKey, {
-        value: trimmedNote,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-    }
-
-    for (const offscreenTag of offscreenTags) {
-      const rawTo = offscreenTag.attributes[settings.Attr.To];
-      if (typeof rawTo !== 'string') {
-        continue;
-      }
-      const lowerKey = rawTo.trim().toLowerCase();
-      if (lowerKey.length === 0 || forbiddenKeys.has(lowerKey)) {
-        continue;
-      }
-      const matchedChar = slugToChar.get(lowerKey);
-      if (matchedChar === undefined || forbiddenKeys.has(matchedChar.slug)) {
-        continue;
-      }
-      if (presentSlugLowerSet.has(matchedChar.slug.toLowerCase())) {
-        continue;
-      }
-      const trimmedNote = offscreenTag.body.trim();
-      if (trimmedNote.length === 0) {
-        delete offscreenNotes[matchedChar.slug];
-      } else {
-        Object.defineProperty(offscreenNotes, matchedChar.slug, {
-          value: trimmedNote,
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
       }
     }
 
@@ -2158,6 +1979,55 @@ export class Director {
       encounterBrief = rawEncounterBrief.length > 0 ? rawEncounterBrief : defaultEncounterBrief;
     }
 
+    if (!directorMissed) {
+      const awayMarker = PlayerMessageReader.Settings.AwayDirectorSuffix.trim();
+      const inSceneTurnInput = turnInput
+        .split(PlayerMessageReader.Settings.LineSplitPattern)
+        .filter((line) => !line.includes(awayMarker))
+        .join(settings.LineSeparator);
+      const turnSeq =
+        logContext !== null &&
+        typeof logContext === settings.ObjectType &&
+        Number.isInteger(logContext.turnSeq) &&
+        logContext.turnSeq >= settings.Zero
+          ? logContext.turnSeq
+          : settings.Zero;
+      const rosterResult = SceneRoster.applyPlan({
+        preRoster,
+        plan: {
+          npcLeaves,
+          npcReturns,
+          npcRemotes,
+          npcAdds,
+          npcUpdates,
+          rawDirections,
+        },
+        sceneChanged,
+        encounterAccepted,
+        playerText: inSceneTurnInput,
+        oocNudge,
+        mode,
+        playerChar,
+        userInputKind,
+        isSolo,
+        maxResponders,
+        pacing,
+        sceneNumber,
+        turnSeq,
+      });
+      presentIds = [...rosterResult.nextPresentIds];
+      remoteIds = [...rosterResult.nextRemoteIds];
+      responders = [...rosterResult.responders];
+      walkOnDirections = [...rosterResult.walkOnDirections];
+    }
+
+    const offscreenNotes = SceneRoster.resolveOffscreenNotes({
+      preOffscreenNotes: preState.offscreenNotes,
+      rawOffscreenOps,
+      nextPresentIds: presentIds,
+      nonArchivedChars,
+    });
+
     const presentSlugs = [];
     for (const characterId of presentIds) {
       const matchedChar = nonArchivedById.get(characterId);
@@ -2185,11 +2055,14 @@ export class Director {
       remoteIds: Object.freeze([...remoteIds]),
       remoteSlugs: Object.freeze(remoteSlugs),
       offscreenNotes: frozenOffscreenNotes,
+      rawDirections: Object.freeze(rawDirections),
+      rawOffscreenOps: Object.freeze(rawOffscreenOps),
       encounterAccepted,
       encounterBrief,
       pacing,
       situation,
       responders: Object.freeze(responders),
+      walkOnDirections: Object.freeze(walkOnDirections),
       narratorDirective,
       directorMissed,
       clockReport,
@@ -2204,7 +2077,6 @@ export class Director {
       npcRemotes: Object.freeze(npcRemotes),
       npcUpdates: Object.freeze(npcUpdates),
       npcLeaves: Object.freeze(npcLeaves),
-      npcStayHandles: Object.freeze(npcStayHandles),
       npcReturns: Object.freeze(npcReturns),
       hookStarts: Object.freeze(hookStarts),
       hookResolves: Object.freeze(hookResolves),

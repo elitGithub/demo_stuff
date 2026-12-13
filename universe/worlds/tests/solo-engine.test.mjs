@@ -1215,7 +1215,7 @@ describe('EncounterNpcRoster', () => {
     assert.equal(secondElf.appearance, Fixture.AppearanceRedHood);
   });
 
-  it('handles sceneChanged stay/leave, npcReturns, npcUpdates locking/active-only, and npcLeaves', () => {
+  it('preserves active NPCs across sceneChanged unless explicitly left, handles npcReturns, npcUpdates locking/active-only, and npcLeaves', () => {
     const preNpcs = [
       buildNpcRow({
         id: Fixture.NpcIdOne,
@@ -1250,7 +1250,6 @@ describe('EncounterNpcRoster', () => {
       preNpcs,
       plan: {
         sceneChanged: true,
-        npcStayHandles: [Fixture.HandleElfOne],
         npcReturns: [
           {
             handle: Fixture.HandleGuard,
@@ -1261,14 +1260,6 @@ describe('EncounterNpcRoster', () => {
           },
         ],
         npcUpdates: [
-          {
-            handle: Fixture.HandleOrcOne,
-            status: Fixture.StatusDepartedIgnoredHandle,
-          },
-          {
-            name: Fixture.NameGrok,
-            status: Fixture.StatusDepartedIgnoredName,
-          },
           {
             name: Fixture.NameLyraLower,
             species: Fixture.OrcLabel,
@@ -1291,8 +1282,8 @@ describe('EncounterNpcRoster', () => {
     });
 
     const orcAfter = sceneTransition.nextNpcs.find((npc) => npc.id === Fixture.NpcIdOne);
-    assert.equal(orcAfter.active, false);
-    assert.equal(orcAfter.leftTurnSeq, 8);
+    assert.equal(orcAfter.active, true);
+    assert.equal(orcAfter.leftTurnSeq, null);
     assert.equal(orcAfter.status, Fixture.StatusBridge);
 
     const elfAfter = sceneTransition.nextNpcs.find((npc) => npc.id === Fixture.NpcIdTwo);
@@ -1315,8 +1306,30 @@ describe('EncounterNpcRoster', () => {
     assert.deepEqual(sceneTransition.arrivedNpcs.map((npc) => npc.handle), [Fixture.HandleGuard]);
     assert.deepEqual(
       sceneTransition.leftNpcs.map((npc) => npc.handle),
-      [Fixture.HandleOrcOne, Fixture.HandleElfOne],
+      [Fixture.HandleElfOne],
     );
+
+    const departedUpdateAttempt = EncounterNpcRoster.applyPlan({
+      preNpcs: sceneTransition.nextNpcs,
+      plan: {
+        npcUpdates: [
+          {
+            handle: Fixture.HandleElfOne,
+            status: Fixture.StatusDepartedIgnoredHandle,
+          },
+          {
+            name: Fixture.NameLyra,
+            status: Fixture.StatusDepartedIgnoredName,
+          },
+        ],
+      },
+      sceneNumber: 2,
+      turnSeq: 9,
+      nowIso: Fixture.TimestampLater,
+    });
+    const elfStillDeparted = departedUpdateAttempt.nextNpcs.find((npc) => npc.id === Fixture.NpcIdTwo);
+    assert.equal(elfStillDeparted.active, false);
+    assert.equal(elfStillDeparted.status, Fixture.StatusRetreated);
   });
 
   it('ignores ambiguous active name matches in npcUpdates and npcLeaves', () => {
@@ -2815,7 +2828,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.deepEqual(result.plan.npcAdds, []);
       assert.deepEqual(result.plan.npcUpdates, []);
       assert.deepEqual(result.plan.npcLeaves, []);
-      assert.deepEqual(result.plan.npcStayHandles, []);
+      assert.equal(result.plan.npcStayHandles, undefined);
       assert.deepEqual(result.plan.npcReturns, []);
       assert.equal(result.sceneState.presentIds.includes(player.id), true);
       assert.equal(result.assistantTurn.beats[0].text, Fixture.NarrationMissed);
@@ -2926,7 +2939,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
         `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
         `<narrator>${Fixture.NarratorDirSceneChange}</narrator>`,
         `<style>${SceneStyle.Travel}</style>`,
-        `<npc_stay handle="${Fixture.HandleElfOne}"/>`,
+        `<npc_leave handle="${Fixture.HandleOrcOne}"/>`,
         `<npc_update handle="${Fixture.HandleElfOne}" status="${Fixture.StatusRoadMarch}"/>`,
       ].join(Fixture.LineSeparator);
 
@@ -4692,10 +4705,10 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     ForbiddenExplicitFragment: 'escalating tension',
     TonePremiseWord: 'premise',
     ToneWord: 'tone',
-    DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+    DirectorRuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
     DirectorSituationTemplate: '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
     DirectorNarratorTemplateSolo: '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
-    DirectorNarratorTemplateEnsemble: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    DirectorNarratorTemplateEnsemble: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     DirectorWrongSolo: 'WRONG <narrator>: Marisol braces against the table, her fingers drumming the folders. "Make it quick," she laughs, "I want my coffee before nine."',
     DirectorRightSolo: 'RIGHT <narrator>: Marisol playfully pulls Frost toward the quiet break room before the nine o\'clock rush while the lobby wakes up around them.',
     DirectorWrongEnsemble: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
@@ -6063,9 +6076,9 @@ describe('Wave 4 Task 3: Solo Narrator prose controls, proseSample, RequestBudge
 describe('Solo Director physical-presence rules and configurable history window', () => {
   const SOLO_HYGIENE_SUITE = Object.freeze({
     NpcAddPhysicalFragment: '<npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely',
-    NpcReturnPhysicalFragment: '<npc_return handle="..."/> is ONLY for bringing a listed handle from <departed_encounters> or <remote_encounters> physically back into the current location—never for phone calls, texts, group chats, or off-screen mentions.',
+    NpcReturnPhysicalFragment: '<npc_return handle="..."/> is ONLY for physical presence in the current location—never for phone calls, texts, group chats, or off-screen mentions.',
     NoGuessDepartedFragment: 'NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat',
-    RuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+    RuleSevenSolo: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
     PlaceNativeRuleFragment: 'When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place',
     DirectorReply: [
       `<scene changed="${Fixture.SceneChangedNo}">${Fixture.LocationNorthGate} | day 1 | ${Fixture.TimeMorning} | ${SceneType.Public}</scene>`,
@@ -6594,8 +6607,8 @@ describe('Task 2: Unified Encounter NPC remote presence (Roster state machine, S
     One: 1,
     Two: 2,
     Three: 3,
-    RemoteOpenTag: '<remote_encounters>',
-    ActiveOpenTag: '<active_encounters>',
+    SceneRosterOpenTag: '<scene_roster>',
+    RemoteHeading: 'Remote:',
     DepartedOpenTag: '<departed_encounters>',
     RemoteStagePrefix: 'Encounter NPCs on remote contact: ',
     ArrivedStagePrefix: 'Encounter NPCs arriving: ',
@@ -6747,7 +6760,7 @@ describe('Task 2: Unified Encounter NPC remote presence (Roster state machine, S
       preNpcs: stepOne.nextNpcs,
       plan: {
         sceneChanged: true,
-        npcStayHandles: [suite.HandleCaller],
+        npcLeaves: [{ handle: suite.HandleDeparted }],
         npcReturns: [{ handle: suite.HandleInRoom, status: suite.StatusReturned }],
       },
       sceneNumber: suite.SceneTwo,
@@ -6857,8 +6870,9 @@ describe('Task 2: Unified Encounter NPC remote presence (Roster state machine, S
       assert.equal(secondResult.userTurn.beats[suite.Zero].speakerType, SpeakerType.Character);
 
       const turnTwoDirectorUser = calls[suite.Two].payload.messages[suite.One].content;
-      assert.equal(turnTwoDirectorUser.includes(suite.RemoteOpenTag), true);
-      assert.equal(turnTwoDirectorUser.includes(suite.ActiveOpenTag), false);
+      assert.equal(turnTwoDirectorUser.includes(suite.SceneRosterOpenTag), true);
+      assert.equal(turnTwoDirectorUser.includes(suite.RemoteHeading), true);
+      assert.equal(turnTwoDirectorUser.includes(suite.HandleCaller), true);
       assert.equal(turnTwoDirectorUser.includes(suite.DepartedOpenTag), false);
       assert.equal(turnTwoDirectorUser.includes(suite.GlossaryDef), true);
     } finally {

@@ -56,8 +56,6 @@ const Fixture = Object.freeze({
   DayMonday: 'Monday',
   SlotMinutesNearBoundary: 170,
   LineSeparator: '\n',
-  CommaSpace: ', ',
-  EmptyRemoteTag: '<remote></remote>',
   NoEncounterTag: '<encounter accepted="no"></encounter>',
   ZeroOdds: 0,
   FinishReasonStop: 'stop',
@@ -329,7 +327,7 @@ function createTavernNightWorld({
 }
 
 /**
- * @param {{campaignType: string, sceneChanged: boolean, location: string, day: number, timeLabel: string, situation: string, narratorDirective: string, sceneType?: string, duration?: string, timeTag?: string | null, inputKind?: string, presentSlugs?: ReadonlyArray<string>, responderGoal?: string | null, extraLines?: ReadonlyArray<string>}} options
+ * @param {{campaignType: string, sceneChanged: boolean, location: string, day: number, timeLabel: string, situation: string, narratorDirective: string, sceneType?: string, duration?: string, timeTag?: string | null, inputKind?: string, npcLeaves?: ReadonlyArray<string>, responderGoal?: string | null, extraLines?: ReadonlyArray<string>}} options
  * @returns {string}
  */
 function buildDirectorXml({
@@ -344,7 +342,7 @@ function buildDirectorXml({
   duration = TurnDuration.Moment,
   timeTag = null,
   inputKind = Director.Settings.InputKind.PlayerAction,
-  presentSlugs = null,
+  npcLeaves = Fixture.EmptyArray,
   responderGoal = null,
   extraLines = Fixture.EmptyArray,
 }) {
@@ -359,10 +357,8 @@ function buildDirectorXml({
   }
   lines.push(`<situation>${situation}</situation>`);
   lines.push(`<input>${inputKind}</input>`);
-  if (isEnsemble) {
-    const resolvedPresent = presentSlugs ?? [Fixture.PlayerSlug, Fixture.CastSlug];
-    lines.push(`<present>${resolvedPresent.join(Fixture.CommaSpace)}</present>`);
-    lines.push(Fixture.EmptyRemoteTag);
+  for (const leaveSlug of npcLeaves) {
+    lines.push(`<npc_leave handle="${leaveSlug}"/>`);
   }
   lines.push(Fixture.NoEncounterTag);
   if (isEnsemble && responderGoal !== null) {
@@ -932,7 +928,7 @@ describe('TurnEngine 1-shot SceneGate Director re-plan and fallback safety', () 
         situation: Fixture.LoftDawnSituation,
         narratorDirective: Fixture.LoftDawnNarratorDirective,
         inputKind: Director.Settings.InputKind.NarratorDirection,
-        presentSlugs: [Fixture.CastSlug],
+        npcLeaves: [Fixture.PlayerSlug],
       });
       const attemptOnePlayerPresent = buildDirectorXml({
         campaignType: CampaignType.Ensemble,
@@ -943,7 +939,6 @@ describe('TurnEngine 1-shot SceneGate Director re-plan and fallback safety', () 
         situation: Fixture.TavernNightSituation,
         narratorDirective: Fixture.TavernNightNarratorDirective,
         inputKind: Director.Settings.InputKind.PlayerAction,
-        presentSlugs: [Fixture.PlayerSlug, Fixture.CastSlug],
         responderGoal: Fixture.TavernBeatGoal,
       });
       const { client, calls } = createScriptedClient([

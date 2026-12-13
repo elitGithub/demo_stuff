@@ -150,7 +150,7 @@ function buildBrainTaggedText({ thoughts = '', reply, next = CharacterBrain.Sett
 }
 
 /**
- * @param {{sceneChanged?: boolean, location: string, day: number, timeLabel: string, sceneType: string, presentSlugs: readonly string[], offscreenNotes?: Record<string, string>, pacing?: string, responders?: ReadonlyArray<{slug: string, beatGoal: string, reacting?: string}>, narratorDirective?: string, style?: string}} options
+ * @param {{sceneChanged?: boolean, location: string, day: number, timeLabel: string, sceneType: string, npcLeaves?: readonly string[], npcReturns?: readonly string[], npcRemotes?: readonly string[], offscreenNotes?: Record<string, string>, pacing?: string, responders?: ReadonlyArray<{slug: string, beatGoal: string, reacting?: string}>, narratorDirective?: string, style?: string}} options
  * @returns {string}
  */
 function buildTaggedDirectorReply({
@@ -159,7 +159,9 @@ function buildTaggedDirectorReply({
   day,
   timeLabel,
   sceneType,
-  presentSlugs,
+  npcLeaves = [],
+  npcReturns = [],
+  npcRemotes = [],
   offscreenNotes = {},
   pacing = Director.Settings.Pacing.FocusedOne,
   responders = [],
@@ -171,9 +173,16 @@ function buildTaggedDirectorReply({
     `<scene changed="${changedFlag}">${location} | day ${day} | ${timeLabel} | ${sceneType}</scene>`,
     '<situation>Scene beat in progress.</situation>',
     `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
-    `<present>${presentSlugs.join(', ')}</present>`,
-    '<remote></remote>',
   ];
+  for (const leaveSlug of npcLeaves) {
+    lines.push(`<npc_leave handle="${leaveSlug}"/>`);
+  }
+  for (const returnSlug of npcReturns) {
+    lines.push(`<npc_return handle="${returnSlug}"/>`);
+  }
+  for (const remoteSlug of npcRemotes) {
+    lines.push(`<npc_remote handle="${remoteSlug}"/>`);
+  }
   for (const [slug, note] of Object.entries(offscreenNotes)) {
     lines.push(`<offscreen to="${slug}">${note}</offscreen>`);
   }
@@ -8177,8 +8186,6 @@ const SoloHttp = Object.freeze({
       '<scene changed="no">Salt Bridge | day 1 | Morning | public</scene>',
       '<situation>Patrol watches the bridge.</situation>',
       '<input>player_tag</input>',
-      '<present>frost</present>',
-      '<remote></remote>',
       '<npc_add handle="sentry-1" name="Bram" species="Human" gender="Male" age="30s" appearance="Grey cloak and halberd." role="Gate sentry" demeanor="Wary" status="Holding the lantern"/>',
       '<pacing>narrator_only</pacing>',
       '<narrator>Describe Bram lowering the halberd slightly.</narrator>',
@@ -8188,9 +8195,6 @@ const SoloHttp = Object.freeze({
       '<scene changed="no">Salt Bridge | day 1 | Morning | public</scene>',
       '<situation>Lantern light reveals the toll stone.</situation>',
       '<input>player_tag</input>',
-      '<present>frost</present>',
-      '<remote></remote>',
-      '<npc_stay handle="sentry-1"/>',
       '<pacing>narrator_only</pacing>',
       '<narrator>Continue at the toll stone.</narrator>',
       '<style>none</style>',

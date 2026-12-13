@@ -136,8 +136,6 @@ const Fixture = Object.freeze({
     '<scene changed="no">Obsidian Keep Courtyard | day 1 | Morning | public</scene>',
     '<situation>A rider dismounts beside the courtyard fountain.</situation>',
     '<input>player</input>',
-    '<present>frost, mirra</present>',
-    '<remote></remote>',
     '<encounter accepted="no"></encounter>',
     '<pacing>focused_one</pacing>',
     '<narrator>A sealed dispatch arrives at the gate.</narrator>',

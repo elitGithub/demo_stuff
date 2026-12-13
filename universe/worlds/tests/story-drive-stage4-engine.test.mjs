@@ -6,6 +6,7 @@ import { Director } from '../src/engine/Director.mjs';
 import { EncounterNpcRoster } from '../src/engine/EncounterNpcRoster.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
+import { SceneRoster } from '../src/engine/SceneRoster.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { CampaignGeneratorService } from '../src/generator/CampaignGeneratorService.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
@@ -86,7 +87,7 @@ const Fixture = Object.freeze({
   RuleBehaviouralFragment: 'describe manner by concrete observable behaviour',
   RulePlaceNativeFragment: 'when the player turns to someone',
   RuleSceneAwareStanceFragment: 'Scene-checked encounter stance:',
-  RuleWalkOnIntentFragment: 'Walk-on macro intent:',
+  RuleWalkOnIntentFragment: 'Walk-on direction & intent:',
   RuleCastRosterNeverAddFragment: 'NEVER emit <npc_add> for named cast members listed in CAST ROSTER',
   RuleEnsembleNarratorDriveFragment: 'Drive active walk-on NPCs in <active_encounters> from their manner and wants within their limit',
   RuleEnsembleNarratorCanonFragment: '<active_encounters>',
@@ -99,6 +100,7 @@ const Fixture = Object.freeze({
   LimitTemplateAttr: 'limit="{line not crossed}"',
   MannerGenAttr: 'manner="..."',
   WalkOnsEnterField: 'walkOnsEnter',
+  NpcStayHandlesField: 'npcStayHandles',
   ClerkManner: 'wipes spectacles on sleeve',
   ClerkWants: 'deliver the harbor audit',
   ClerkLimit: 'never hands over sealed rolls',
@@ -117,6 +119,7 @@ const Fixture = Object.freeze({
   ImportedAssistantText: 'Rain patters on the slate roof.',
   DepartedOpenTag: '<departed_encounters>',
   ActiveOpenTag: '<active_encounters>',
+  SceneRosterOpenTag: SceneRoster.Settings.OpenTag,
   StageNoteOpen: '[Stage note]',
   StageNoteClose: '[/Stage note]',
   LegacyFallbackText: '*(Encounter)*',
@@ -138,8 +141,9 @@ const Fixture = Object.freeze({
   AbortedMessage: 'Stream aborted mid-reply.',
   ForcedRelationWary: 'Wary',
   BadCastString: 'not-an-array',
-  PersonalityRejectionKind: 'npc_personality',
-  PersonalityRejectionReason: 'npc_personality_blocked',
+  PersonalityRejectionKind: SceneRoster.RejectionKind,
+  PersonalityRejectionReason: SceneRoster.RejectionReason.NpcPersonalityBlocked,
+  CastCollisionReason: SceneRoster.RejectionReason.CastCollisionAdd,
   ActiveWalkOnsSectionHeader: 'ACTIVE WALK-ONS:',
   WalkOnsTagSnippet: '<walkons',
   LongPersonalityChar: 'p',
@@ -299,8 +303,6 @@ function buildEnsembleSchemaText(campaign) {
     `<scene changed="no">${campaign.sceneState.location} | day 1 | ${Fixture.TimeEvening} | ${SceneType.Public}</scene>`,
     '<situation>Lanterns sway over the counter.</situation>',
     '<input>player</input>',
-    `<present>${Fixture.PlayerSlug}, ${Fixture.CastSlugLize}</present>`,
-    '<remote></remote>',
     '<encounter accepted="yes">A harbor broker steps forward.</encounter>',
     '<pacing>focused_one</pacing>',
     `<narrator>${Fixture.NarratorDirectiveText}</narrator>`,
@@ -382,7 +384,6 @@ describe('Stage 4 Task 2: Profile split, Director Ensemble NPCs, and RuleLines i
         `<npc_add handle="new-scribe" name="Ivo" species="Human" gender="Male" age="40s" role="Clerk" demeanor="Nervous" status="Arriving" manner="${Fixture.ClerkManner}" wants="${Fixture.ClerkWants}" limit="${Fixture.ClerkLimit}">Stooped clerk in damp wool.</npc_add>`,
         `<npc_update handle="${Fixture.WalkOnHandleBroker}" status="Suspicious" manner="${Fixture.WalkOnUpdatedManner}" wants="${Fixture.WalkOnUpdatedWants}" limit="${Fixture.WalkOnUpdatedLimit}"/>`,
         `<npc_leave handle="${Fixture.WalkOnHandleGuard}"/>`,
-        `<npc_stay handle="${Fixture.WalkOnHandleBroker}"/>`,
         `<npc_return handle="${Fixture.WalkOnHandleGuard}" status="Returning"/>`,
         '<walkons enter="IgnoredWalkOn" leave="Bram"/>',
       ].join(Fixture.LineSeparator);
@@ -412,7 +413,7 @@ describe('Stage 4 Task 2: Profile split, Director Ensemble NPCs, and RuleLines i
       assert.equal(result.plan.npcUpdates[Fixture.Zero].wants, Fixture.WalkOnUpdatedWants);
       assert.equal(result.plan.npcUpdates[Fixture.Zero].limit, Fixture.WalkOnUpdatedLimit);
       assert.deepEqual(result.plan.npcLeaves, [{ handle: Fixture.WalkOnHandleGuard, name: Fixture.EmptyText }]);
-      assert.deepEqual(result.plan.npcStayHandles, [Fixture.WalkOnHandleBroker]);
+      assert.equal(Object.hasOwn(result.plan, Fixture.NpcStayHandlesField), false);
       assert.equal(result.plan.npcReturns.length, Fixture.One);
       assert.deepEqual(result.nextState.activeWalkOns, []);
       assert.equal(Object.hasOwn(result.plan, Fixture.WalkOnsEnterField), false);
@@ -426,7 +427,7 @@ describe('Stage 4 Task 2: Profile split, Director Ensemble NPCs, and RuleLines i
       assert.equal(systemPrompt.includes(Fixture.RuleSceneAwareStanceFragment), true);
       assert.equal(systemPrompt.includes(Fixture.RuleWalkOnIntentFragment), true);
       assert.equal(systemPrompt.includes(Fixture.RuleCastRosterNeverAddFragment), true);
-      assert.equal(userPrompt.includes(Fixture.ActiveOpenTag), true);
+      assert.equal(userPrompt.includes(Fixture.SceneRosterOpenTag), true);
       assert.equal(userPrompt.includes(Fixture.WalkOnMannerBroker), true);
       assert.equal(userPrompt.includes(Fixture.WalkOnWantsBroker), true);
       assert.equal(userPrompt.includes(Fixture.WalkOnLimitBroker), true);
@@ -563,6 +564,7 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
 
       const { client, calls } = createScriptedClient([
         { text: directorReply },
+        { text: directorReply },
         { text: Fixture.NarratorProseOne },
         { text: `<thoughts>${Fixture.CharacterThoughts}</thoughts><reply>${Fixture.CharacterReplyOne}</reply><next>none</next>` },
       ]);
@@ -579,13 +581,16 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
         text: Fixture.MentionedPlayerText,
       });
 
-      assert.equal(result.plan.npcAdds.length, Fixture.One);
-      assert.equal(result.plan.npcAdds[Fixture.Zero].handle, Fixture.WalkOnHandleGuard);
+      assert.equal(
+        result.plan.gateRejections.some((rej) => rej.reason === Fixture.CastCollisionReason),
+        true,
+      );
       const activeRows = store.listAllEncounterNpcs(campaign.id);
       assert.equal(activeRows.length, Fixture.Two);
       assert.equal(activeRows.some((npc) => npc.name === Fixture.CastNameLize || npc.name === Fixture.CastAliasLize), false);
+      assert.equal(activeRows.some((npc) => npc.handle === Fixture.WalkOnHandleGuard), true);
 
-      const narratorSystem = calls[Fixture.One].payload.messages[Fixture.Zero].content;
+      const narratorSystem = calls[Fixture.Two].payload.messages[Fixture.Zero].content;
       assert.equal(narratorSystem.includes(Fixture.ActiveOpenTag), true);
       assert.equal(narratorSystem.includes(Fixture.RuleEnsembleNarratorDriveFragment), true);
       assert.equal(narratorSystem.includes(Fixture.RuleEnsembleNarratorCanonFragment), true);
@@ -596,8 +601,8 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
       assert.equal(narratorSystem.includes(Fixture.WalkOnWantsBroker), true);
       assert.equal(narratorSystem.includes(Fixture.WalkOnLimitBroker), true);
 
-      const brainSystem = calls[Fixture.Two].payload.messages[Fixture.Zero].content;
-      assert.equal(calls[Fixture.Two].payload.messages[Fixture.Zero].content.includes(lize.name), true);
+      const brainSystem = calls[Fixture.Three].payload.messages[Fixture.Zero].content;
+      assert.equal(calls[Fixture.Three].payload.messages[Fixture.Zero].content.includes(lize.name), true);
       assert.equal(brainSystem.includes(Fixture.ActiveOpenTag), true);
       assert.equal(brainSystem.includes(Fixture.MannerLabel), true);
       assert.equal(brainSystem.includes(Fixture.WalkOnMannerBroker), true);
@@ -640,8 +645,6 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
         `<scene changed="no">${Fixture.LocationTavern} | day 1 | ${Fixture.TimeEvening} | ${SceneType.Public}</scene>`,
         '<situation>Rain patters outside.</situation>',
         '<input>player</input>',
-        `<present>${Fixture.PlayerSlug}, ${Fixture.CastSlugLize}</present>`,
-        '<remote></remote>',
         '<encounter accepted="no"></encounter>',
         '<pacing>focused_one</pacing>',
         '<narrator></narrator>',
@@ -654,8 +657,9 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
         `<scene changed="yes">${Fixture.LocationAlley} | day 1 | ${Fixture.TimeEvening} | ${SceneType.Private}</scene>`,
         '<situation>Viola meets them in the alley.</situation>',
         '<input>player</input>',
-        `<present>${Fixture.PlayerSlug}, ${Fixture.CastSlugLize}, ${Fixture.CastSlugViola}</present>`,
-        '<remote></remote>',
+        `<npc_leave handle="${Fixture.WalkOnHandleBroker}"/>`,
+        `<npc_leave handle="${Fixture.WalkOnHandleGuard}"/>`,
+        `<npc_return handle="${Fixture.CastSlugViola}"/>`,
         '<encounter accepted="no"></encounter>',
         '<pacing>focused_one</pacing>',
         '<narrator></narrator>',
@@ -667,8 +671,9 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
         `<scene changed="yes">${Fixture.LocationAlley} | day 1 | ${Fixture.TimeEvening} | ${SceneType.Private}</scene>`,
         '<situation>Viola watches from the shadows.</situation>',
         '<input>player</input>',
-        `<present>${Fixture.PlayerSlug}, ${Fixture.CastSlugLize}, ${Fixture.CastSlugViola}</present>`,
-        '<remote></remote>',
+        `<npc_leave handle="${Fixture.WalkOnHandleBroker}"/>`,
+        `<npc_leave handle="${Fixture.WalkOnHandleGuard}"/>`,
+        `<npc_return handle="${Fixture.CastSlugViola}"/>`,
         '<encounter accepted="no"></encounter>',
         '<pacing>focused_one</pacing>',
         '<narrator></narrator>',
@@ -714,7 +719,7 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
           (rej) =>
             rej.kind === Fixture.PersonalityRejectionKind &&
             rej.reason === Fixture.PersonalityRejectionReason &&
-            rej.handle === Fixture.WalkOnHandleBroker,
+            rej.target === Fixture.WalkOnHandleBroker,
         ),
         true,
       );
@@ -804,8 +809,6 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
         `<scene changed="no">${Fixture.LocationTavern} | day 1 | ${Fixture.TimeEvening} | ${SceneType.Public}</scene>`,
         '<situation>The broker eyes the door.</situation>',
         '<input>player</input>',
-        `<present>${Fixture.PlayerSlug}, ${Fixture.CastSlugLize}</present>`,
-        '<remote></remote>',
         '<encounter accepted="no"></encounter>',
         '<pacing>focused_one</pacing>',
         `<narrator>${Fixture.NarratorDirectiveText}</narrator>`,
@@ -856,6 +859,7 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
 
       const { client } = createScriptedClient([
         { text: directorReply },
+        { text: directorReply },
         { text: Fixture.NarratorProseOne },
         { text: `<thoughts>${Fixture.CharacterThoughts}</thoughts><reply>${Fixture.CharacterReplyOne}</reply><next>none</next>` },
       ]);
@@ -872,13 +876,9 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
         text: Fixture.MentionedPlayerText,
       });
 
-      assert.equal(result.plan.npcAdds.length, Fixture.Two);
-      assert.deepEqual(
-        result.plan.npcAdds.map((entry) => [entry.handle, entry.name]),
-        [
-          [Fixture.FallbackHandleNpc, Fixture.EmptyText],
-          [Fixture.NonLatinWalkOnHandle, Fixture.NonLatinWalkOnName],
-        ],
+      assert.equal(
+        result.plan.gateRejections.some((rej) => rej.reason === Fixture.CastCollisionReason),
+        true,
       );
       const savedNpcs = store.listAllEncounterNpcs(campaign.id);
       assert.equal(savedNpcs.length, Fixture.Two);
@@ -930,8 +930,6 @@ describe('Stage 4 Task 2: Standalone empty forced Encounter lifecycle', () => {
         `<scene changed="no">${Fixture.LocationTavern} | day 1 | ${Fixture.TimeEvening} | ${SceneType.Public}</scene>`,
         '<situation>A harbor guard steps inside.</situation>',
         '<input>player</input>',
-        `<present>${Fixture.PlayerSlug}, ${Fixture.CastSlugLize}</present>`,
-        '<remote></remote>',
         '<encounter accepted="yes">A harbor guard arrives.</encounter>',
         '<pacing>focused_one</pacing>',
         `<narrator>${Fixture.NarratorDirectiveText}</narrator>`,
@@ -944,8 +942,6 @@ describe('Stage 4 Task 2: Standalone empty forced Encounter lifecycle', () => {
         `<scene changed="no">${Fixture.LocationTavern} | day 1 | ${Fixture.TimeEvening} | ${SceneType.Public}</scene>`,
         '<situation>The broker snaps his ledger shut.</situation>',
         '<input>player</input>',
-        `<present>${Fixture.PlayerSlug}, ${Fixture.CastSlugLize}</present>`,
-        '<remote></remote>',
         '<encounter accepted="yes">The broker forces the issue.</encounter>',
         '<pacing>narrator_only</pacing>',
         `<narrator>${Fixture.NarratorDirectiveText}</narrator>`,

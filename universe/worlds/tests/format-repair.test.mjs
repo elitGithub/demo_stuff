@@ -104,7 +104,6 @@ const Fixture = Object.freeze({
     '<scene changed="no">Harbor Hall | day 1 | Morning | public</scene>',
     '<situation>Mara studies the shipping ledger.</situation>',
     '<input>player</input>',
-    '<present>rowan, mara</present>',
     '<pacing>focused_one</pacing>',
     '<narrator>The harbor bell tolls across the hall.</narrator>',
     '<direction to="mara" reacting="player">Answer Rowan about the shipment.</direction>',

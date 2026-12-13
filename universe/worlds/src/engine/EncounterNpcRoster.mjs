@@ -741,7 +741,7 @@ export class EncounterNpcRoster {
   }
 
   /**
-   * @param {{preNpcs: ReadonlyArray<object>, plan: {sceneChanged?: boolean, npcStayHandles?: ReadonlyArray<string>, npcReturns?: ReadonlyArray<string | object>, npcRemotes?: ReadonlyArray<string | object>, npcAdds?: ReadonlyArray<object>, npcUpdates?: ReadonlyArray<object>, npcLeaves?: ReadonlyArray<string | object>}, sceneNumber: number, turnSeq: number, playerText?: string, nowIso?: string}} [options]
+   * @param {{preNpcs: ReadonlyArray<object>, plan: {sceneChanged?: boolean, npcReturns?: ReadonlyArray<string | object>, npcRemotes?: ReadonlyArray<string | object>, npcAdds?: ReadonlyArray<object>, npcUpdates?: ReadonlyArray<object>, npcLeaves?: ReadonlyArray<string | object>}, sceneNumber: number, turnSeq: number, playerText?: string, nowIso?: string}} [options]
    * @returns {Readonly<{nextNpcs: ReadonlyArray<Readonly<object>>, arrivedNpcs: ReadonlyArray<Readonly<object>>, remoteConnectedNpcs: ReadonlyArray<Readonly<object>>, leftNpcs: ReadonlyArray<Readonly<object>>, rejectedChanges: ReadonlyArray<Readonly<object>>}>}
    * @throws {TypeError | RangeError}
    */
@@ -778,19 +778,11 @@ export class EncounterNpcRoster {
       throw new RangeError('nowIso must be a non-empty string.');
     }
 
-    const sceneChanged = plan.sceneChanged === undefined ? false : plan.sceneChanged;
-    if (typeof sceneChanged !== 'boolean') {
-      throw new TypeError('plan.sceneChanged must be a boolean.');
-    }
-    const npcStayHandles = plan.npcStayHandles === undefined ? [] : plan.npcStayHandles;
     const npcReturns = plan.npcReturns === undefined ? [] : plan.npcReturns;
     const npcRemotes = plan.npcRemotes === undefined ? [] : plan.npcRemotes;
     const npcAdds = plan.npcAdds === undefined ? [] : plan.npcAdds;
     const npcUpdates = plan.npcUpdates === undefined ? [] : plan.npcUpdates;
     const npcLeaves = plan.npcLeaves === undefined ? [] : plan.npcLeaves;
-    if (!Array.isArray(npcStayHandles)) {
-      throw new TypeError('plan.npcStayHandles must be an array.');
-    }
     if (!Array.isArray(npcReturns)) {
       throw new TypeError('plan.npcReturns must be an array.');
     }
@@ -848,25 +840,6 @@ export class EncounterNpcRoster {
     const arrivedIds = new Set();
     const remoteConnectedIds = new Set();
     const leftIds = new Set();
-
-    if (sceneChanged) {
-      const stayHandleSet = new Set();
-      for (const rawStayHandle of npcStayHandles) {
-        const normalizedStay = EncounterNpcRoster.slugify(rawStayHandle);
-        if (normalizedStay.length > 0) {
-          stayHandleSet.add(normalizedStay);
-        }
-      }
-      for (const npc of workingNpcs) {
-        if (npc.presence !== EncounterNpcPresence.Departed && !stayHandleSet.has(npc.handle)) {
-          npc.presence = EncounterNpcPresence.Departed;
-          npc.active = false;
-          npc.leftTurnSeq = turnSeq;
-          npc.updatedAt = nowIso;
-          leftIds.add(npc.id);
-        }
-      }
-    }
 
     for (const rawReturn of npcReturns) {
       let returnEntry;

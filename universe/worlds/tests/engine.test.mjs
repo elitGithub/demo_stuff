@@ -29,6 +29,7 @@ import { ReplyStream } from '../src/engine/ReplyStream.mjs';
 import { ReplyStreamSplitter } from '../src/engine/ReplyStreamSplitter.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
+import { SceneRoster } from '../src/engine/SceneRoster.mjs';
 import { SceneWants } from '../src/engine/SceneWants.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
@@ -393,7 +394,7 @@ function createWorldFixture({
 }
 
 /**
- * @param {{sceneChanged?: boolean, location?: string, day?: number, timeLabel?: string, sceneType?: string, userInputKind?: string, presentSlugs?: readonly string[] | null, remoteSlugs?: readonly string[] | null, offscreenNotes?: Record<string, string>, walkOnsEnter?: readonly string[], walkOnsLeave?: readonly string[], encounterAccepted?: boolean, encounterBrief?: string, pacing?: string, situation?: string, responders?: ReadonlyArray<{slug: string, beatGoal: string, reacting?: string}>, narratorDirective?: string, style?: string}} [options]
+ * @param {{sceneChanged?: boolean, location?: string, day?: number, timeLabel?: string, sceneType?: string, userInputKind?: string, npcLeaves?: readonly string[], npcReturns?: readonly string[], npcRemotes?: readonly string[], offscreenNotes?: Record<string, string>, walkOnsEnter?: readonly string[], walkOnsLeave?: readonly string[], encounterAccepted?: boolean, encounterBrief?: string, pacing?: string, situation?: string, responders?: ReadonlyArray<{slug: string, beatGoal: string, reacting?: string}>, narratorDirective?: string, style?: string}} [options]
  * @returns {string}
  */
 function buildTaggedDirectorPlan({
@@ -403,8 +404,9 @@ function buildTaggedDirectorPlan({
   timeLabel = 'Evening',
   sceneType = SceneType.Private,
   userInputKind = Director.Settings.InputKind.PlayerInScene,
-  presentSlugs = [],
-  remoteSlugs = [],
+  npcLeaves = [],
+  npcReturns = [],
+  npcRemotes = [],
   offscreenNotes = {},
   walkOnsEnter = [],
   walkOnsLeave = [],
@@ -427,11 +429,14 @@ function buildTaggedDirectorPlan({
     `<situation>${situation}</situation>`,
     `<input>${inputTagValue}</input>`,
   ];
-  if (presentSlugs !== null) {
-    lines.push(`<present>${presentSlugs.join(', ')}</present>`);
+  for (const leaveSlug of npcLeaves) {
+    lines.push(`<npc_leave handle="${leaveSlug}"/>`);
   }
-  if (remoteSlugs !== null) {
-    lines.push(`<remote>${remoteSlugs.join(', ')}</remote>`);
+  for (const returnSlug of npcReturns) {
+    lines.push(`<npc_return handle="${returnSlug}"/>`);
+  }
+  for (const remoteSlug of npcRemotes) {
+    lines.push(`<npc_remote handle="${remoteSlug}"/>`);
   }
   for (const [slug, note] of Object.entries(offscreenNotes)) {
     lines.push(`<offscreen to="${slug}">${note}</offscreen>`);
@@ -724,8 +729,7 @@ describe('Director tagged invariants and full-miss fallback', () => {
       '<scene changed="yes">  Market Square  | day 0 |   | invalid_type</scene>',
       '<situation>  Dawn crowds gather around the spice carts.  </situation>',
       '<input>player</input>',
-      '<present>FROST, lize, unknown_ghost, lize</present>',
-      '<remote>lize, collette</remote>',
+      '<npc_remote handle="collette"/>',
       '<offscreen to="__proto__">polluted</offscreen>',
       '<offscreen to="constructor">polluted</offscreen>',
       '<offscreen to="frost">Should be cleared because frost is present</offscreen>',
@@ -949,7 +953,8 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           timeLabel: 'Late Evening',
           sceneType: SceneType.Public,
           userInputKind: Director.Settings.InputKind.NarratorDirection,
-          presentSlugs: ['collette'],
+          npcLeaves: ['frost', 'lize'],
+          npcReturns: ['collette'],
           offscreenNotes: { frost: 'Upstairs in Oak Bedroom', lize: 'Upstairs in Oak Bedroom' },
           pacing: Director.Settings.Pacing.FocusedOne,
           responders: [{ slug: 'collette', beatGoal: 'Taste the stew' }],
@@ -1000,7 +1005,8 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           timeLabel: 'Night',
           sceneType: SceneType.Public,
           userInputKind: Director.Settings.InputKind.NarratorDirection,
-          presentSlugs: ['mirra', 'kira', 'maya'],
+          npcLeaves: ['frost', 'lize'],
+          npcReturns: ['mirra', 'kira', 'maya'],
           offscreenNotes: { frost: 'doing his rounds' },
           pacing: Director.Settings.Pacing.NarratorOnly,
           narratorDirective: 'Set the wagon scene without Frost.',
@@ -1012,7 +1018,6 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           location: 'Party Wagon',
           timeLabel: 'Night',
           sceneType: SceneType.Public,
-          presentSlugs: ['mirra', 'kira', 'maya'],
           offscreenNotes: { frost: 'doing his rounds' },
           pacing: Director.Settings.Pacing.FocusedOne,
           responders: [{ slug: 'mirra', beatGoal: 'Greet Frost' }],
@@ -1029,11 +1034,10 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           location: 'Watchtower Gate',
           timeLabel: 'Night',
           sceneType: SceneType.Public,
-          presentSlugs: ['mirra'],
-          remoteSlugs: ['kira'],
+          npcLeaves: ['mirra'],
           offscreenNotes: { frost: 'At the gatehouse' },
           pacing: Director.Settings.Pacing.FocusedOne,
-          responders: [{ slug: 'mirra', beatGoal: 'Should be dropped' }],
+          responders: [],
           narratorDirective: 'Cut back.',
         }),
       },
@@ -1097,7 +1101,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       {
         text: buildTaggedDirectorPlan({
           sceneType: SceneType.Public,
-          presentSlugs: ['frost', 'lize', 'collette'],
+          npcReturns: ['collette'],
           encounterAccepted: true,
           encounterBrief: 'Collette knocks and steps inside carrying fresh bread.',
           pacing: Director.Settings.Pacing.GroupBanter,
@@ -1633,7 +1637,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
     const { client: fullCycleClient } = createScriptedClient([
       {
         text: buildTaggedDirectorPlan({
-          presentSlugs: ['frost', 'lize', 'collette'],
+          npcReturns: ['collette'],
           encounterAccepted: true,
           encounterBrief: 'Collette arrives at the bedroom door.',
           pacing: Director.Settings.Pacing.GroupBanter,
@@ -1652,7 +1656,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       },
       {
         text: buildTaggedDirectorPlan({
-          presentSlugs: ['frost', 'lize', 'collette'],
+          npcReturns: ['collette'],
           encounterAccepted: true,
           encounterBrief: 'Collette arrives at the bedroom door.',
           pacing: Director.Settings.Pacing.GroupBanter,
@@ -1950,7 +1954,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       {
         text: buildTaggedDirectorPlan({
           sceneType: SceneType.Public,
-          presentSlugs: ['frost', 'lize', 'collette'],
+          npcReturns: ['collette'],
           encounterAccepted: true,
           encounterBrief: 'Collette walks up to the door.',
           pacing: Director.Settings.Pacing.FocusedOne,
@@ -1967,7 +1971,6 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
       {
         text: buildTaggedDirectorPlan({
           sceneType: SceneType.Public,
-          presentSlugs: ['frost', 'lize'],
           offscreenNotes: { collette: 'Downstairs' },
           pacing: Director.Settings.Pacing.FocusedOne,
           responders: [{ slug: 'lize', beatGoal: 'Whisper' }],
@@ -1981,7 +1984,7 @@ describe('TurnEngine end-to-end regressions and adversarial invariants', () => {
           location: 'Party Wagon',
           timeLabel: 'Night',
           sceneType: SceneType.Public,
-          presentSlugs: ['mirra', 'frost', 'maya'],
+          npcReturns: ['maya'],
           encounterAccepted: true,
           encounterBrief: 'Maya dashes up to the wagon.',
           pacing: Director.Settings.Pacing.GroupBanter,
@@ -2982,7 +2985,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
         timeLabel: AT_SUITE.CutAwayTime,
         sceneType: SceneType.Public,
         userInputKind: Director.Settings.InputKind.NarratorDirection,
-        presentSlugs: [AT_SUITE.LizeSlug],
+        npcLeaves: [AT_SUITE.FrostSlug],
         offscreenNotes: { [AT_SUITE.FrostSlug]: AT_SUITE.CutAwayOffscreenFrost },
         pacing: Director.Settings.Pacing.FocusedOne,
         responders: [{ slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact }],
@@ -3360,7 +3363,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
       store.saveScribeBook(campaign.id, { bookJson: JSON.stringify(log), lastTurnSeq: AT_SUITE.IndexZero, dirty: false });
 
       const arrivalDirectorReply = buildTaggedDirectorPlan({
-        presentSlugs: [AT_SUITE.FrostSlug, AT_SUITE.LizeSlug, AT_SUITE.ViolaSlug],
+        npcReturns: [AT_SUITE.ViolaSlug],
         pacing: Director.Settings.Pacing.GroupBanter,
         responders: [
           { slug: AT_SUITE.LizeSlug, beatGoal: AT_SUITE.DirectorGoalReact },
@@ -3387,6 +3390,7 @@ describe('Player @ lines, multi-beat turns, and per-beat witnesses', () => {
       const result = await engine.runTurn({
         campaignId: campaign.id,
         text: `@${AT_SUITE.FrostName}: ${AT_SUITE.SameTurnFrostLine}${AT_SUITE.LineSeparator}@${AT_SUITE.ViolaName}: ${AT_SUITE.SameTurnViolaLine}`,
+        oocNudge: AT_SUITE.DirectorDirectiveViolaArrives,
         mode: TurnMode.Normal,
       });
       await engine.awaitBookkeeping(campaign.id);
@@ -4539,14 +4543,12 @@ describe('HistoryWindow.buildMessages multi-turn hygiene and Director ambience g
     RuleFourteenPrefix: '14. Forced encounter disposition:',
     EnsembleRuleFourPlaceNative: '<npc_add> for walk-on people who naturally belong to the current place',
     EnsembleRuleFourNoExternal: 'NEVER invent unprompted named cast arrivals or external interruptions when encounterRoll.triggered is false and neither CURRENT TURN INPUT nor oocNudge explicitly brings them in.',
-    EnsembleNarratorAmbience: '1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here',
+    EnsembleNarratorAmbience: '1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here',
     EnsembleNarratorNoQuotes: 'NEVER write quoted dialogue ("...") or finished prose',
     DirectorReply: [
       '<scene changed="no">Slaver Hall | day 1 | Morning | public</scene>',
       '<situation>Rain drums outside the hall.</situation>',
       '<input>player</input>',
-      '<present>frost, lize</present>',
-      '<remote></remote>',
       '<encounter accepted="no"></encounter>',
       '<pacing>focused_one</pacing>',
       '<narrator>The lantern flickers.</narrator>',
@@ -7106,8 +7108,9 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
 
     const clearedPresentAutoInsert = await runDirectorWithReply(
       [
-        '<present></present>',
-        '<remote></remote>',
+        '<npc_leave handle="lize"/>',
+        '<npc_leave handle="collette"/>',
+        '<npc_leave handle="frost"/>',
         '<input>player</input>',
       ].join('\n'),
       { fixture, preState: preStateWithRemote },
@@ -7117,8 +7120,9 @@ describe('Director tagged parsing, styles, modes, and budgeted recent turns', ()
 
     const clearedPresentNarrator = await runDirectorWithReply(
       [
-        '<present></present>',
-        '<remote></remote>',
+        '<npc_leave handle="lize"/>',
+        '<npc_leave handle="collette"/>',
+        '<npc_leave handle="frost"/>',
         '<input>narrator</input>',
       ].join('\n'),
       { fixture, preState: preStateWithRemote },
@@ -7983,7 +7987,7 @@ describe('Clock roll and clock line through TurnEngine', () => {
     }),
     CutAwayPlan: Object.freeze({
       userInputKind: Director.Settings.InputKind.NarratorDirection,
-      presentSlugs: Object.freeze(['lize']),
+      npcLeaves: Object.freeze(['frost']),
       pacing: Director.Settings.Pacing.NarratorOnly,
       narratorDirective: DIRECTOR_CLOCK_SUITE.Directive,
     }),
@@ -12934,7 +12938,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           text: buildTaggedDirectorPlan({
             sceneType: SceneType.Public,
             sceneChanged: false,
-            presentSlugs: ['frost', 'lize', 'maya'],
+            npcReturns: ['maya'],
             pacing: Director.Settings.Pacing.GroupBanter,
             responders: [
               { slug: 'lize', beatGoal: 'Answer Frost' },
@@ -12950,7 +12954,6 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
           text: buildTaggedDirectorPlan({
             sceneType: SceneType.Public,
             sceneChanged: false,
-            presentSlugs: ['frost', 'lize', 'maya'],
             pacing: Director.Settings.Pacing.NarratorOnly,
             responders: [],
             narratorDirective: EMPTY_TEXT,
@@ -12969,6 +12972,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
       const arrivalResult = await engine.runTurn({
         campaignId: campaign.id,
         text: 'Secret pre-arrival message.',
+        oocNudge: 'Maya arrives.',
       });
 
       const narratorDirectionPrompt = combinedPromptText(calls[1]);
@@ -22226,12 +22230,12 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     EnsembleYesAndRule: '13. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
     EnsembleForcedWithoutScene: '14. Forced encounter disposition:',
     EnsembleForcedWithScene: '17. Forced encounter disposition:',
-    EnsembleNarratorTemplate: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or what walk-ons want/press toward (leave empty on tight rapid 1-on-1 exchanges); leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
+    EnsembleNarratorTemplate: '<narrator>{1–2 sentence macro intent note ONLY for room ambience, location shifts, arrivals, or unscripted background crowd (leave empty on tight rapid 1-on-1 exchanges); direct specific active or remote walk-ons via <direction to="{handle}"> instead; leave specific gestures, phrasing, and pacing to the Narrator; NEVER put named cast reactions or dialogue here and NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     EnsembleWrongExample: 'WRONG <narrator>: "Nine gold, take it or leave it," the slaver snaps, tapping his thumb against the wax tablet while Mirra glares from the post.',
     EnsembleRightExample: 'RIGHT <narrator>: The slaver presses his price and house rules for the sale while the noisy hall carries on around them.',
-    EnsembleDirectionTemplate: '<direction to="{slug}" reacting="{slug or player}">{optional 1-line macro intent, emotional stake, or hook; leave phrasing, gestures, and pacing to the character}</direction>',
+    EnsembleDirectionTemplate: '<direction to="{slug-or-handle}" reacting="{slug-or-handle or player}">{optional 1-line macro intent, emotional stake, or hook for a Present or Remote Cast member or Walk-on; leave phrasing, gestures, and pacing to the character or Narrator}</direction>',
     SoloRuleOne: '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
-    SoloRuleSeven: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, <present>, <remote>, or <offscreen>.',
+    SoloRuleSeven: '7. Always emit <pacing>narrator_only</pacing> and a concise 1–2 sentence <narrator> macro intent note naming what active NPCs want or press toward and any scene/environmental shifts—leave specific gestures, props, phrasing, and pacing to the Narrator. NEVER write quoted dialogue ("...") or finished prose inside <narrator>. NEVER emit <direction>, <walkons>, or <offscreen>.',
     SoloAgencyRule: '9. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
     SoloNarratorTemplate: '<narrator>{1–2 sentence macro intent or hook for the Narrator: what active NPCs want or press toward plus scene shifts; leave gestures, dialogue, and pacing to the Narrator; NEVER write quoted dialogue ("...") or finished prose}</narrator>',
     SoloWrongExample: 'WRONG <narrator>: Marisol braces against the table, her fingers drumming the folders. "Make it quick," she laughs, "I want my coffee before nine."',
@@ -22258,8 +22262,6 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
       '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
       '<situation>Lize faces Frost beside the table.</situation>',
       '<input>player</input>',
-      '<present>frost, lize</present>',
-      '<remote></remote>',
       '<walkons enter="" leave=""/>',
       '<encounter accepted="no"></encounter>',
       `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
@@ -25590,7 +25592,8 @@ describe(REGEN_USER_WITNESSES_SUITE.SuiteTitle, () => {
           text: buildTaggedDirectorPlan({
             sceneChanged: true,
             location: suite.SceneTwoLocation,
-            presentSlugs: [frost.slug, mirra.slug],
+            npcLeaves: [lize.slug],
+            npcReturns: [mirra.slug],
             pacing: Director.Settings.Pacing.NarratorOnly,
             narratorDirective: suite.NarrationRegen,
           }),
@@ -25831,10 +25834,9 @@ const ENSEMBLE_REMOTE_NPC_SUITE = Object.freeze({
   BusyRejectionKind: 'busy',
   SceneChangedNo: 'no',
   InputPlayerTag: '<input>player</input>',
-  RemoteEmptyTag: '<remote></remote>',
   EncounterNoTag: '<encounter accepted="no"></encounter>',
   DirectionGoal: 'React to Milo over the intercom.',
-  HijackStatus: 'Hijack attempt',
+  RemoteStatus: 'Speaking over intercom',
   NewCallerHandle: 'new-caller',
   NewCallerName: 'Voss',
   NewCallerRole: 'Watchman',
@@ -25882,14 +25884,12 @@ describe(ENSEMBLE_REMOTE_NPC_SUITE.SuiteName, () => {
         `<busy>${BusyLevel.Packed}</busy>`,
         `<situation>${suite.SituationStudy}</situation>`,
         suite.InputPlayerTag,
-        `<present>${frost.slug}, ${lize.slug}</present>`,
-        suite.RemoteEmptyTag,
         suite.EncounterNoTag,
         `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
         `<narrator>${suite.NarratorDirective}</narrator>`,
         `<direction to="${lize.slug}" reacting="${Director.Settings.ReactingPlayer}">${suite.DirectionGoal}</direction>`,
         `<style>${SceneStyle.Tension}</style>`,
-        `<npc_remote handle="${lize.slug}" status="${suite.HijackStatus}"/>`,
+        `<npc_remote handle="${lize.slug}" status="${suite.RemoteStatus}"/>`,
         `<npc_add handle="${suite.NewCallerHandle}" name="${suite.NewCallerName}" presence="${EncounterNpcPresence.Remote}" species="${suite.SpeciesHuman}" role="${suite.NewCallerRole}" status="${suite.NewCallerStatus}">${suite.NewCallerAppearance}</npc_add>`,
       ].join(suite.LineSeparator);
 
@@ -25913,7 +25913,12 @@ describe(ENSEMBLE_REMOTE_NPC_SUITE.SuiteName, () => {
 
       assert.equal(result.userTurn.beats[suite.Zero].speakerName, suite.NameRemote);
       assert.equal(result.userTurn.beats[suite.Zero].speakerType, SpeakerType.Character);
-      assert.equal(result.assistantTurn.directorPlan.npcRemotes.length, suite.Zero);
+      assert.equal(result.sceneState.remoteIds.includes(lize.id), true);
+      assert.equal(result.sceneState.presentIds.includes(lize.id), false);
+      assert.equal(
+        store.listAllEncounterNpcs(campaign.id).some((npc) => npc.handle === lize.slug),
+        false,
+      );
       assert.equal(result.sceneState.busyLevel, BusyLevel.Empty);
       assert.equal(
         result.assistantTurn.directorPlan.gateRejections.some((entry) => entry.kind === suite.BusyRejectionKind),
@@ -26767,6 +26772,450 @@ describe(REFUSAL_ROUTING_TASK3_SUITE.SuiteName, () => {
       }
       store.close();
       fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+});
+
+const UNIFIED_SCENE_ROSTER_SUITE = Object.freeze({
+  SuiteName: 'Unified SceneRoster TurnEngine integration (Turn 31 replay, DirectorGateReplan, fallback isolation, clamped relocation)',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  SceneThree: 3,
+  SceneFour: 4,
+  DayOne: 1,
+  DayTwo: 2,
+  TimeMorning: 'Morning',
+  TimeEvening: 'Evening',
+  TimeNight: 'Night',
+  LocationInn: 'The Broken Ward',
+  LocationNorthRoad: 'North Road',
+  LocationKeep: 'Northern Keep',
+  SeraphinaSlug: 'seraphina-valecrest',
+  SeraphinaName: 'Seraphina Valecrest',
+  BramSlug: 'bram-oakhart',
+  BramName: 'Bram Oakhart',
+  GarrickSlug: 'garrick-dorn',
+  GarrickName: 'Lord-Marshal Garrick Dorn',
+  AlricHandle: 'alric',
+  AlricName: 'Captain Alric',
+  AlricRole: 'Column captain',
+  AlricSpecies: 'Human',
+  AlricAppearance: 'Scarred cloak and iron gorget.',
+  AlricManner: 'counts paces with a gloved thumb on his pommel',
+  AlricWants: 'keep the column tight before the ridge',
+  AlricLimit: 'never leaves a scout behind',
+  RunnerHandle: 'runner',
+  TobinName: 'Tobin',
+  TobinQueryHandle: 'tobin',
+  TobinRole: 'Scout runner',
+  TobinAppearance: 'Mud-spattered leather vest.',
+  GhostHandle: 'ghost-npc',
+  NewScoutHandle: 'new-scout',
+  NewScoutName: 'Maren',
+  NewScoutRole: 'Outrider',
+  NewScoutAppearance: 'Windburned face and ash-grey cloak.',
+  GarrickOffscreenNote: 'At the northern keep',
+  Turn31PlayerText: 'We step out of The Broken Ward and form the column on the North Road.',
+  Turn32PlayerText: 'I signal the column to hold at the ridge.',
+  QuietPlayerText: 'I sit by the hearth and warm my hands.',
+  AlricBeatGoal: 'Reads the ground ahead and sets the column spacing.',
+  SeraphinaBeatGoal: 'Checks the rear flank.',
+  GarrickBadBeatGoal: 'March in from the keep.',
+  NarratorProseTurn31: '@Captain Alric:\nAlric raised two fingers to space the files while Tobin jogged up beside the lead cart.',
+  NarratorProseTurn32: 'Wind swept across the North Road as the column halted.',
+  NarratorProseHearth: 'Embers settled gently inside the grate.',
+  SeraphinaThoughts: 'Keep the rear clear.',
+  SeraphinaReply: '*Seraphina checks the lane behind them.* "All clear at the inn gate."',
+  LizeThoughts: 'Stay alert.',
+  LizeReply: '*Lize stirs the coals.* "Quiet night."',
+  SituationRoad: 'The column forms along the North Road while Bram remains at the inn.',
+  SituationRidge: 'The column holds along the ridge.',
+  SituationHearth: 'Embers glow inside the quiet room.',
+  SituationKeep: 'The keep gates loom in the dark.',
+  NarratorDirectiveHearth: 'Describe the quiet embers.',
+  LogScopeGate: 'scene.gate',
+  PresentSlugsKey: '"presentSlugs"',
+  RemoteSlugsKey: '"remoteSlugs"',
+  CastRosterHeader: 'CAST ROSTER:',
+  AlricLeavingLine: 'Encounter NPCs leaving: Captain Alric',
+  ExpectedWalkOnLine: '- Captain Alric (alric): Reads the ground ahead and sets the column spacing.',
+  AbsentDirectionGarrick: 'absent_direction("garrick-dorn")',
+  CurrentSceneRosterPrefix: 'Current <scene_roster> Present: [',
+  LineSeparator: '\n',
+});
+
+describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
+  it('replays Echoes of Eldoria Turn 31: preserves Alric on sceneChanged, leaves Bram, returns Tobin via name, forwards walk-on beat to Narrator, and builds Turn 32 <scene_roster>', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign, frost } = fixture;
+    try {
+      const seraphina = store.createCharacter(campaign.id, {
+        name: suite.SeraphinaName,
+        slug: suite.SeraphinaSlug,
+        tier: CharacterTier.Main,
+      });
+      const bram = store.createCharacter(campaign.id, {
+        name: suite.BramName,
+        slug: suite.BramSlug,
+        tier: CharacterTier.Main,
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          sceneNumber: suite.SceneThree,
+          day: suite.DayTwo,
+          timeLabel: suite.TimeMorning,
+          location: suite.LocationInn,
+          sceneType: SceneType.Public,
+          presentIds: [frost.id, seraphina.id, bram.id],
+          remoteIds: [],
+          offscreenNotes: {},
+        },
+      });
+
+      const alric = store.createEncounterNpc(campaign.id, {
+        handle: suite.AlricHandle,
+        name: suite.AlricName,
+        species: suite.AlricSpecies,
+        appearance: suite.AlricAppearance,
+        role: suite.AlricRole,
+        manner: suite.AlricManner,
+        wants: suite.AlricWants,
+        limit: suite.AlricLimit,
+        presence: EncounterNpcPresence.Active,
+      });
+      const tobinCreated = store.createEncounterNpc(campaign.id, {
+        handle: suite.RunnerHandle,
+        name: suite.TobinName,
+        species: suite.AlricSpecies,
+        appearance: suite.TobinAppearance,
+        role: suite.TobinRole,
+        presence: EncounterNpcPresence.Active,
+      });
+      const tobinDeparted = store.updateEncounterNpc(campaign.id, tobinCreated.id, {
+        presence: EncounterNpcPresence.Departed,
+      });
+      assert.equal(tobinDeparted.presence, EncounterNpcPresence.Departed);
+
+      const turn31Director = [
+        `<scene changed="${Director.Settings.Bool.Yes}">${suite.LocationNorthRoad} | day ${suite.DayTwo} | ${suite.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${suite.SituationRoad}</situation>`,
+        `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
+        `<npc_leave handle="${suite.BramSlug}"/>`,
+        `<npc_return handle="${suite.TobinQueryHandle}"/>`,
+        `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
+        `<pacing>${Director.Settings.Pacing.GroupBanter}</pacing>`,
+        '<narrator></narrator>',
+        `<direction to="${suite.AlricHandle}" reacting="${Director.Settings.ReactingPlayer}">${suite.AlricBeatGoal}</direction>`,
+        `<direction to="${suite.SeraphinaSlug}" reacting="${Director.Settings.ReactingPlayer}">${suite.SeraphinaBeatGoal}</direction>`,
+        `<style>${SceneStyle.Travel}</style>`,
+      ].join(suite.LineSeparator);
+
+      const turn32Director = [
+        `<scene changed="${Director.Settings.Bool.No}">${suite.LocationNorthRoad} | day ${suite.DayTwo} | ${suite.TimeMorning} | ${SceneType.Public}</scene>`,
+        `<situation>${suite.SituationRidge}</situation>`,
+        `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
+        `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${suite.SituationRidge}</narrator>`,
+        `<style>${SceneStyle.Travel}</style>`,
+      ].join(suite.LineSeparator);
+
+      const { client, calls } = createScriptedClient([
+        { text: turn31Director },
+        buildNarratorStreamEntry(suite.NarratorProseTurn31),
+        buildBrainStreamEntry({ thoughts: suite.SeraphinaThoughts, reply: suite.SeraphinaReply }),
+        { text: turn32Director },
+        buildNarratorStreamEntry(suite.NarratorProseTurn32),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const turn31Result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.Turn31PlayerText,
+      });
+
+      assert.equal(turn31Result.sceneState.sceneNumber, suite.SceneFour);
+      assert.deepEqual(turn31Result.sceneState.presentIds, [frost.id, seraphina.id]);
+      assert.equal(turn31Result.sceneState.presentIds.includes(bram.id), false);
+      assert.equal(turn31Result.plan.responders.length, suite.One);
+      assert.equal(turn31Result.plan.responders[suite.Zero].slug, suite.SeraphinaSlug);
+      assert.equal(turn31Result.plan.walkOnDirections.length, suite.One);
+      assert.equal(turn31Result.plan.walkOnDirections[suite.Zero].handle, suite.AlricHandle);
+
+      const npcsAfterTurn31 = store.listAllEncounterNpcs(campaign.id);
+      const alricAfter = npcsAfterTurn31.find((npc) => npc.id === alric.id);
+      const tobinAfter = npcsAfterTurn31.find((npc) => npc.id === tobinCreated.id);
+      assert.equal(alricAfter.presence, EncounterNpcPresence.Active);
+      assert.equal(alricAfter.active, true);
+      assert.equal(alricAfter.leftTurnSeq, null);
+      assert.equal(tobinAfter.presence, EncounterNpcPresence.Active);
+      assert.equal(tobinAfter.active, true);
+      assert.equal(tobinAfter.leftTurnSeq, null);
+
+      const narratorUserTurn31 = NarratorMessageShape.finalUserContent(calls[suite.One].payload.messages);
+      assert.equal(narratorUserTurn31.includes(suite.AlricLeavingLine), false);
+      assert.equal(narratorUserTurn31.includes(TurnEngine.Settings.DefaultSceneDirection), false);
+      assert.equal(narratorUserTurn31.includes(TurnEngine.Settings.EnsembleQuietRoomNote), false);
+      assert.equal(narratorUserTurn31.includes(TurnEngine.Settings.WalkOnBeatsHeading), true);
+      assert.equal(narratorUserTurn31.includes(suite.ExpectedWalkOnLine), true);
+      assert.equal(calls[suite.Two].payload.messages[suite.Zero].content.includes(suite.SeraphinaName), true);
+
+      await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.Turn32PlayerText,
+      });
+
+      const turn32DirectorUser = calls[suite.Three].payload.messages[suite.One].content;
+      const stateIndex = turn32DirectorUser.indexOf(Director.Settings.CurrentSceneStateHeader);
+      const rosterIndex = turn32DirectorUser.indexOf(SceneRoster.Settings.OpenTag);
+      const castIndex = turn32DirectorUser.indexOf(suite.CastRosterHeader);
+      assert.equal(stateIndex >= suite.Zero, true);
+      assert.equal(rosterIndex > stateIndex, true);
+      assert.equal(castIndex > rosterIndex, true);
+      assert.equal(turn32DirectorUser.includes(suite.PresentSlugsKey), false);
+      assert.equal(turn32DirectorUser.includes(suite.RemoteSlugsKey), false);
+      const rosterBlocks = TagReader.read(turn32DirectorUser, SceneRoster.Settings.OpenTag.slice(suite.One, -suite.One));
+      assert.equal(rosterBlocks.length, suite.One);
+      assert.equal(rosterBlocks[suite.Zero].body.includes(frost.slug), true);
+      assert.equal(rosterBlocks[suite.Zero].body.includes(suite.SeraphinaSlug), true);
+      assert.equal(rosterBlocks[suite.Zero].body.includes(suite.AlricHandle), true);
+      assert.equal(rosterBlocks[suite.Zero].body.includes(suite.RunnerHandle), true);
+      assert.equal(rosterBlocks[suite.Zero].body.includes(suite.TobinName), true);
+      assert.equal(rosterBlocks[suite.Zero].body.includes(suite.BramSlug), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('triggers 1-shot DirectorGateReplan with exact <scene_roster> diff when Attempt 0 directs an absent Cast member and adopts Attempt 1', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      store.createCharacter(campaign.id, {
+        name: suite.GarrickName,
+        slug: suite.GarrickSlug,
+        tier: CharacterTier.Main,
+      });
+
+      const attemptZeroXml = [
+        `<scene changed="${Director.Settings.Bool.No}">${campaign.sceneState.location} | day ${suite.DayOne} | ${suite.TimeEvening} | ${SceneType.Private}</scene>`,
+        `<situation>${suite.SituationHearth}</situation>`,
+        `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
+        `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
+        `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
+        `<narrator>${suite.NarratorDirectiveHearth}</narrator>`,
+        `<direction to="${suite.GarrickSlug}" reacting="${Director.Settings.ReactingPlayer}">${suite.GarrickBadBeatGoal}</direction>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(suite.LineSeparator);
+
+      const attemptOneXml = [
+        `<scene changed="${Director.Settings.Bool.No}">${campaign.sceneState.location} | day ${suite.DayOne} | ${suite.TimeEvening} | ${SceneType.Private}</scene>`,
+        `<situation>${suite.SituationHearth}</situation>`,
+        `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
+        `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
+        `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
+        `<narrator>${suite.NarratorDirectiveHearth}</narrator>`,
+        `<direction to="${lize.slug}" reacting="${Director.Settings.ReactingPlayer}">${suite.SituationHearth}</direction>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(suite.LineSeparator);
+
+      const { client, calls } = createScriptedClient([
+        { text: attemptZeroXml },
+        { text: attemptOneXml },
+        buildNarratorStreamEntry(suite.NarratorProseHearth),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.QuietPlayerText,
+      });
+
+      assert.equal(calls.length, suite.Four);
+      const replanUserPrompt = calls[suite.One].payload.messages[suite.One].content;
+      assert.equal(replanUserPrompt.includes(suite.AbsentDirectionGarrick), true);
+      assert.equal(replanUserPrompt.includes(suite.CurrentSceneRosterPrefix), true);
+      assert.equal(replanUserPrompt.includes(frost.slug), true);
+      assert.equal(replanUserPrompt.includes(lize.slug), true);
+      assert.equal(replanUserPrompt.includes(TurnEngine.Settings.GateCorrectionPrefix), false);
+      assert.equal(result.plan.responders.length, suite.One);
+      assert.equal(result.plan.responders[suite.Zero].slug, lize.slug);
+      assert.equal(
+        result.plan.gateRejections.some((entry) => entry.reason === SceneRoster.RejectionReason.AbsentDirection),
+        true,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('caps persistent roster-mismatch replans at 2 Director calls, preserves SceneRoster, logs to scene.gate, and keeps needsFallbackAnchor false', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      store.createCharacter(campaign.id, {
+        name: suite.GarrickName,
+        slug: suite.GarrickSlug,
+        tier: CharacterTier.Main,
+      });
+
+      const loggedGateEvents = [];
+      const serverLog = {
+        info: (scope, fields) => loggedGateEvents.push({ scope, fields }),
+        warn: () => {},
+        error: () => {},
+      };
+
+      const badRosterXml = [
+        `<scene changed="${Director.Settings.Bool.No}">${campaign.sceneState.location} | day ${suite.DayOne} | ${suite.TimeEvening} | ${SceneType.Private}</scene>`,
+        `<situation>${suite.SituationHearth}</situation>`,
+        `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
+        `<npc_leave handle="${suite.GhostHandle}"/>`,
+        `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
+        `<pacing>${Director.Settings.Pacing.FocusedOne}</pacing>`,
+        `<narrator>${suite.NarratorDirectiveHearth}</narrator>`,
+        `<direction to="${suite.GarrickSlug}" reacting="${Director.Settings.ReactingPlayer}">${suite.GarrickBadBeatGoal}</direction>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(suite.LineSeparator);
+
+      const { client, calls } = createScriptedClient([
+        { text: badRosterXml },
+        { text: badRosterXml },
+        buildNarratorStreamEntry(suite.NarratorProseHearth),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+        modelCatalog: createContextCatalog(),
+        serverLog,
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.QuietPlayerText,
+      });
+
+      assert.equal(calls.length, suite.Three);
+      assert.deepEqual(result.sceneState.presentIds, [frost.id, lize.id]);
+      assert.deepEqual(result.plan.responders, []);
+      assert.equal(loggedGateEvents.length, suite.One);
+      assert.equal(loggedGateEvents[suite.Zero].scope, suite.LogScopeGate);
+      assert.equal(
+        loggedGateEvents[suite.Zero].fields.rejectedChanges.some(
+          (entry) => entry.reason === SceneRoster.RejectionReason.UnknownHandle,
+        ),
+        true,
+      );
+      assert.equal(
+        loggedGateEvents[suite.Zero].fields.rejectedChanges.some(
+          (entry) => entry.reason === SceneRoster.RejectionReason.AbsentDirection,
+        ),
+        true,
+      );
+      const narratorPrompt = JSON.stringify(calls[suite.Two].payload.messages);
+      assert.equal(narratorPrompt.includes(TurnEngine.Settings.BindingSceneAnchorPrefix), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('re-runs SceneRoster.applyPlan under clampPairedRelocation: blocks unprompted absent Cast arrival, keeps introducedScene at preState.sceneNumber, and preserves prior offscreenNotes', async () => {
+    const suite = UNIFIED_SCENE_ROSTER_SUITE;
+    const fixture = createWorldFixture({ scribeInterval: suite.Zero, pedantEnabled: false });
+    const { store, campaign, frost, lize } = fixture;
+    try {
+      const garrick = store.createCharacter(campaign.id, {
+        name: suite.GarrickName,
+        slug: suite.GarrickSlug,
+        tier: CharacterTier.Main,
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          sceneNumber: suite.SceneThree,
+          day: suite.DayOne,
+          timeLabel: suite.TimeEvening,
+          location: suite.LocationInn,
+          sceneType: SceneType.Public,
+          presentIds: [frost.id, lize.id],
+          remoteIds: [],
+          offscreenNotes: {
+            [suite.GarrickSlug]: suite.GarrickOffscreenNote,
+          },
+        },
+      });
+
+      const unrequestedJumpXml = [
+        `<scene changed="${Director.Settings.Bool.Yes}">${suite.LocationKeep} | day ${suite.DayOne} | ${suite.TimeNight} | ${SceneType.Public}</scene>`,
+        `<situation>${suite.SituationKeep}</situation>`,
+        `<input>${Director.Settings.InputKind.PlayerTag}</input>`,
+        `<npc_return handle="${suite.GarrickSlug}"/>`,
+        `<npc_add handle="${suite.NewScoutHandle}" name="${suite.NewScoutName}" species="${suite.AlricSpecies}" role="${suite.NewScoutRole}">${suite.NewScoutAppearance}</npc_add>`,
+        `<encounter accepted="${Director.Settings.Bool.No}"></encounter>`,
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator>${suite.NarratorDirectiveHearth}</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(suite.LineSeparator);
+
+      const { client, calls } = createScriptedClient([
+        { text: unrequestedJumpXml },
+        { text: unrequestedJumpXml },
+        buildNarratorStreamEntry(suite.NarratorProseHearth),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store, client }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: suite.QuietPlayerText,
+      });
+
+      assert.equal(calls.length, suite.Three);
+      assert.equal(result.plan.sceneChanged, false);
+      assert.equal(result.sceneState.sceneNumber, suite.SceneThree);
+      assert.equal(result.sceneState.location, suite.LocationInn);
+      assert.equal(result.sceneState.presentIds.includes(garrick.id), false);
+      assert.equal(result.sceneState.offscreenNotes[suite.GarrickSlug], suite.GarrickOffscreenNote);
+      assert.equal(
+        result.plan.gateRejections.some(
+          (entry) => entry.reason === SceneRoster.RejectionReason.UnpromptedCastArrival && entry.target === suite.GarrickSlug,
+        ),
+        true,
+      );
+      const savedScout = store.listAllEncounterNpcs(campaign.id).find((npc) => npc.handle === suite.NewScoutHandle);
+      assert.ok(savedScout !== undefined);
+      assert.equal(savedScout.introducedScene, suite.SceneThree);
+      const narratorPrompt = JSON.stringify(calls[suite.Two].payload.messages);
+      assert.equal(narratorPrompt.includes(TurnEngine.Settings.BindingSceneAnchorPrefix), true);
+    } finally {
+      store.close();
     }
   });
 });

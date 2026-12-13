@@ -49,6 +49,7 @@ import { PrivateThoughts } from './PrivateThoughts.mjs';
 import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SceneGate } from './SceneGate.mjs';
+import { SceneRoster } from './SceneRoster.mjs';
 import { SceneWants } from './SceneWants.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { StorySlice } from './StorySlice.mjs';
@@ -101,7 +102,10 @@ export class TurnEngine {
       Pair: 'pair',
       StandaloneEncounter: 'standalone_encounter',
     }),
-    EmptyNpcRejections: Object.freeze([]),
+    EmptyRosterRejections: Object.freeze([]),
+    EmptyCastIds: Object.freeze([]),
+    EmptyWalkOnDirections: Object.freeze([]),
+    EmptyOffscreenOps: Object.freeze([]),
     EmptyHooks: Object.freeze([]),
     EmptyHookRejections: Object.freeze([]),
     DefaultPageLimit: 50,
@@ -129,6 +133,11 @@ export class TurnEngine {
     SoloArrivedPrefix: 'Encounter NPCs arriving: ',
     SoloRemotePrefix: 'Encounter NPCs on remote contact: ',
     SoloLeftPrefix: 'Encounter NPCs leaving: ',
+    WalkOnBeatsHeading: 'Walk-on beats:',
+    WalkOnBeatBulletPrefix: '- ',
+    WalkOnBeatHandleOpen: ' (',
+    WalkOnBeatHandleClose: ')',
+    WalkOnBeatGoalSeparator: ': ',
     GateLogScope: 'scene.gate',
     DirectorGateReplanWarnPrefix: 'Director gate re-plan failed: ',
     GateCorrectionPrefix: 'Your previous plan had a rejected ',
@@ -1278,20 +1287,6 @@ export class TurnEngine {
   }
 
   /**
-   * @param {string} rawValue
-   * @returns {string}
-   */
-  static #asciiSlug(rawValue) {
-    const rosterSettings = EncounterNpcRoster.Settings;
-    return rawValue
-      .toLowerCase()
-      .replace(rosterSettings.HandleSlugStripPattern, rosterSettings.HandleHyphen)
-      .replace(rosterSettings.HandleTrimHyphenPattern, rosterSettings.EmptyText)
-      .slice(TurnEngine.Settings.Zero, rosterSettings.MaxHandleLength)
-      .replace(rosterSettings.HandleTrimHyphenPattern, rosterSettings.EmptyText);
-  }
-
-  /**
    * @param {unknown} npc
    * @returns {boolean}
    */
@@ -1559,8 +1554,8 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, initialMode: string, campaign: object, profile: Readonly<{usesCharacterBrains: boolean}>, nonArchivedChars: ReadonlyArray<object>, playerChar: object | null, preState: object, effectivePreState: object, preParticipantSet: ReadonlySet<string>, preHooks: ReadonlyArray<object>, existingUserTurn: object | null, isStandalone: boolean, parsedBeats: ReadonlyArray<object> | null, regenBeatEntries: ReadonlyArray<{beat: object, isAway: boolean}> | null, playerHeader: object | null, headerSceneChanged: boolean, targetTurnSeq: number}} options
-   * @returns {Readonly<{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, plan: object, nextParticipantSet: Set<string>, resolvedBeats: ReadonlyArray<object> | null, attemptMode: string, filteredNpcAdds: ReadonlyArray<object>, filteredNpcRemotes: ReadonlyArray<object>, nextHooks: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, hookRejectedChanges: ReadonlyArray<object>, encounterArrived: boolean, autoAdvanceClock: boolean, visiblePlayerText: string, gateResult: object, clockWasRejected: boolean, locationWasRejected: boolean, hasClockOrLocationRejection: boolean, isPairedUnrequestedRelocation: boolean}>}
+   * @param {{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, initialMode: string, campaign: object, profile: Readonly<{usesCharacterBrains: boolean, usesEncounterNpcs: boolean}>, nonArchivedChars: ReadonlyArray<object>, playerChar: object | null, preState: object, effectivePreState: object, preEncounterNpcs: ReadonlyArray<object>, preHooks: ReadonlyArray<object>, existingUserTurn: object | null, isStandalone: boolean, parsedBeats: ReadonlyArray<object> | null, regenBeatEntries: ReadonlyArray<{beat: object, isAway: boolean}> | null, playerHeader: object | null, headerSceneChanged: boolean, normalizedOocNudge: string | null, targetTurnSeq: number}} options
+   * @returns {Readonly<{planResult: Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>, plan: object, preRoster: SceneRoster, rosterResult: Readonly<object>, nextParticipantSet: Set<string>, nextOffscreenNotes: Readonly<Record<string, string>>, resolvedBeats: ReadonlyArray<object> | null, attemptMode: string, nextHooks: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, hookRejectedChanges: ReadonlyArray<object>, encounterArrived: boolean, autoAdvanceClock: boolean, visiblePlayerText: string, gateResult: object, clockWasRejected: boolean, locationWasRejected: boolean, hasClockOrLocationRejection: boolean, hasRosterRejection: boolean, isPairedUnrequestedRelocation: boolean}>}
    * @throws {TypeError | RangeError}
    */
   #evaluateDirectorAttempt({
@@ -1572,7 +1567,7 @@ export class TurnEngine {
     playerChar,
     preState,
     effectivePreState,
-    preParticipantSet,
+    preEncounterNpcs,
     preHooks,
     existingUserTurn,
     isStandalone,
@@ -1580,11 +1575,79 @@ export class TurnEngine {
     regenBeatEntries,
     playerHeader,
     headerSceneChanged,
+    normalizedOocNudge,
     targetTurnSeq,
   }) {
     const engineSettings = TurnEngine.Settings;
     const { plan } = planResult;
-    const nextParticipantSet = new Set([...planResult.nextState.presentIds, ...planResult.nextState.remoteIds]);
+    let visiblePlayerText = engineSettings.EmptyText;
+    if (!isStandalone) {
+      visiblePlayerText = existingUserTurn === null
+        ? parsedBeats
+            .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
+            .map((beat) => PrivateThoughts.forBeat(beat, TurnRole.User))
+            .join(engineSettings.LineSeparator)
+        : regenBeatEntries
+            .filter(({ isAway }) => !isAway)
+            .map(({ beat }) => PrivateThoughts.forBeat(beat, TurnRole.User))
+            .join(engineSettings.LineSeparator);
+    }
+
+    const isSolo = !profile.usesCharacterBrains;
+    const preRoster = SceneRoster.fromState({
+      characters: nonArchivedChars,
+      playerCharacterId: playerChar !== null ? playerChar.id : null,
+      preState: effectivePreState,
+      preEncounterNpcs: profile.usesEncounterNpcs ? preEncounterNpcs : engineSettings.EmptyEncounterNpcs,
+      isSolo,
+    });
+    const attemptSceneChanged = headerSceneChanged || Boolean(plan.sceneChanged);
+    const attemptSceneNumber = attemptSceneChanged
+      ? preState.sceneNumber + engineSettings.One
+      : preState.sceneNumber;
+
+    let rosterResult;
+    if (plan.directorMissed) {
+      const missedPresentIds = [...preRoster.presentCastIds];
+      if (isSolo && playerChar !== null && !missedPresentIds.includes(playerChar.id)) {
+        missedPresentIds.push(playerChar.id);
+      }
+      rosterResult = Object.freeze({
+        nextRoster: preRoster,
+        nextPresentIds: Object.freeze(missedPresentIds),
+        nextRemoteIds: preRoster.remoteCastIds,
+        nextEncounterNpcs: preRoster.encounterNpcs,
+        arrivedCastIds: engineSettings.EmptyCastIds,
+        remoteConnectedCastIds: engineSettings.EmptyCastIds,
+        leftCastIds: engineSettings.EmptyCastIds,
+        arrivedEncounterNpcs: engineSettings.EmptyEncounterNpcs,
+        remoteConnectedEncounterNpcs: engineSettings.EmptyEncounterNpcs,
+        leftEncounterNpcs: engineSettings.EmptyEncounterNpcs,
+        responders: plan.responders,
+        walkOnDirections: engineSettings.EmptyWalkOnDirections,
+        rosterRejections: engineSettings.EmptyRosterRejections,
+        hasActionableRosterRejection: false,
+      });
+    } else {
+      rosterResult = SceneRoster.applyPlan({
+        preRoster,
+        plan,
+        sceneChanged: attemptSceneChanged,
+        encounterAccepted: plan.encounterAccepted,
+        playerText: visiblePlayerText,
+        oocNudge: normalizedOocNudge,
+        mode: initialMode,
+        playerChar,
+        userInputKind: plan.userInputKind,
+        isSolo,
+        maxResponders: null,
+        pacing: plan.pacing,
+        sceneNumber: attemptSceneNumber,
+        turnSeq: targetTurnSeq,
+      });
+    }
+
+    const nextParticipantSet = new Set([...rosterResult.nextPresentIds, ...rosterResult.nextRemoteIds]);
     const convertUnmarkedToNarrator =
       initialMode === TurnMode.Narrator ||
       playerChar === null ||
@@ -1616,57 +1679,14 @@ export class TurnEngine {
       attemptMode = TurnMode.Narrator;
     }
 
-    let filteredNpcAdds = plan.npcAdds;
-    let filteredNpcRemotes = plan.npcRemotes;
-    if (
-      profile.usesCharacterBrains &&
-      !plan.directorMissed &&
-      (plan.npcAdds.length > engineSettings.Zero || plan.npcRemotes.length > engineSettings.Zero)
-    ) {
-      const castCollisionKeys = new Set();
-      for (const character of nonArchivedChars) {
-        const candidateKeys = [
-          character.name,
-          character.slug,
-          ...(Array.isArray(character.aliases) ? character.aliases : []),
-        ];
-        for (const candidateKey of candidateKeys) {
-          if (typeof candidateKey !== engineSettings.StringType) {
-            continue;
-          }
-          const trimmedKey = candidateKey.trim().toLowerCase();
-          if (trimmedKey.length > engineSettings.Zero) {
-            castCollisionKeys.add(trimmedKey);
-            const slug = TurnEngine.#asciiSlug(trimmedKey);
-            if (slug.length > engineSettings.Zero) {
-              castCollisionKeys.add(slug);
-            }
-          }
-        }
-      }
-      /**
-       * @param {{name: string, handle: string}} entry
-       * @returns {boolean}
-       */
-      const doesNotCollideWithCast = (entry) => {
-        for (const rawField of [entry.name, entry.handle]) {
-          const trimmedField = rawField.trim().toLowerCase();
-          if (trimmedField.length === engineSettings.Zero) {
-            continue;
-          }
-          if (castCollisionKeys.has(trimmedField)) {
-            return false;
-          }
-          const slug = TurnEngine.#asciiSlug(trimmedField);
-          if (slug.length > engineSettings.Zero && castCollisionKeys.has(slug)) {
-            return false;
-          }
-        }
-        return true;
-      };
-      filteredNpcAdds = Object.freeze(plan.npcAdds.filter(doesNotCollideWithCast));
-      filteredNpcRemotes = Object.freeze(plan.npcRemotes.filter(doesNotCollideWithCast));
-    }
+    const nextOffscreenNotes = Object.freeze(
+      SceneRoster.resolveOffscreenNotes({
+        preOffscreenNotes: effectivePreState.offscreenNotes,
+        rawOffscreenOps: plan.rawOffscreenOps ?? engineSettings.EmptyOffscreenOps,
+        nextPresentIds: rosterResult.nextPresentIds,
+        nonArchivedChars,
+      }),
+    );
 
     let nextHooks = preHooks;
     let startedHooks = engineSettings.EmptyHooks;
@@ -1682,31 +1702,12 @@ export class TurnEngine {
       hookRejectedChanges = hookResult.rejectedChanges;
     }
 
-    const arrivingCastCount = [...nextParticipantSet].filter((characterId) => {
-      return !preParticipantSet.has(characterId) && characterId !== campaign.playerCharacterId;
-    }).length;
-    const physicalNpcAdds = filteredNpcAdds.filter((addEntry) => {
-      return addEntry.presence !== EncounterNpcPresence.Remote;
-    });
     const encounterArrived =
       plan.encounterAccepted ||
-      (!plan.directorMissed &&
-        (physicalNpcAdds.length > engineSettings.Zero || plan.npcReturns.length > engineSettings.Zero)) ||
-      (profile.usesCharacterBrains && arrivingCastCount > engineSettings.Zero) ||
+      rosterResult.arrivedCastIds.some((characterId) => characterId !== campaign.playerCharacterId) ||
+      rosterResult.arrivedEncounterNpcs.length > engineSettings.Zero ||
       startedHooks.length > engineSettings.Zero;
     const autoAdvanceClock = campaign.autoAdvanceClock ?? (campaign.timeRollOdds > engineSettings.Zero);
-    let visiblePlayerText = engineSettings.EmptyText;
-    if (!isStandalone) {
-      visiblePlayerText = existingUserTurn === null
-        ? resolvedBeats
-            .filter((beat) => beat.kind !== PlayerBeatKind.Absent)
-            .map((beat) => PrivateThoughts.forBeat(beat, TurnRole.User))
-            .join(engineSettings.LineSeparator)
-        : regenBeatEntries
-            .filter(({ isAway }) => !isAway)
-            .map(({ beat }) => PrivateThoughts.forBeat(beat, TurnRole.User))
-            .join(engineSettings.LineSeparator);
-    }
     const gateResult = SceneGate.evaluate({
       preState,
       effectivePreState,
@@ -1725,6 +1726,7 @@ export class TurnEngine {
       (entry) => entry.kind === SceneGate.Settings.RejectionKind.Location,
     );
     const hasClockOrLocationRejection = clockWasRejected || locationWasRejected;
+    const hasRosterRejection = rosterResult.hasActionableRosterRejection;
     const locationDiffersFromPreState =
       plan.location.trim().toLowerCase() !== effectivePreState.location.trim().toLowerCase();
     const isPairedUnrequestedRelocation =
@@ -1737,11 +1739,12 @@ export class TurnEngine {
     return Object.freeze({
       planResult,
       plan,
+      preRoster,
+      rosterResult,
       nextParticipantSet,
+      nextOffscreenNotes,
       resolvedBeats,
       attemptMode,
-      filteredNpcAdds,
-      filteredNpcRemotes,
       nextHooks,
       startedHooks,
       hookRejectedChanges,
@@ -1752,6 +1755,7 @@ export class TurnEngine {
       clockWasRejected,
       locationWasRejected,
       hasClockOrLocationRejection,
+      hasRosterRejection,
       isPairedUnrequestedRelocation,
     });
   }
@@ -2134,8 +2138,7 @@ export class TurnEngine {
     }
     this.#throwIfAborted(signal);
 
-    const attemptZero = this.#evaluateDirectorAttempt({
-      planResult: attemptZeroResult,
+    const baseEvalOptions = {
       initialMode,
       campaign,
       profile,
@@ -2143,7 +2146,7 @@ export class TurnEngine {
       playerChar,
       preState,
       effectivePreState,
-      preParticipantSet,
+      preEncounterNpcs,
       preHooks,
       existingUserTurn,
       isStandalone,
@@ -2151,50 +2154,70 @@ export class TurnEngine {
       regenBeatEntries,
       playerHeader,
       headerSceneChanged,
+      normalizedOocNudge,
       targetTurnSeq,
+    };
+    const attemptZero = this.#evaluateDirectorAttempt({
+      ...baseEvalOptions,
+      planResult: attemptZeroResult,
     });
 
     let adoptedAttempt = attemptZero;
     let needsFallbackAnchor = false;
     if (
       !attemptZero.plan.directorMissed &&
-      attemptZero.hasClockOrLocationRejection &&
+      (attemptZero.hasClockOrLocationRejection || attemptZero.hasRosterRejection) &&
       (signal === null || !signal.aborted)
     ) {
-      const rejectionSummary = attemptZero.gateResult.rejectedChanges
-        .filter(
+      const gateCorrectionParts = [];
+      if (attemptZero.hasClockOrLocationRejection) {
+        const rejectionSummary = attemptZero.gateResult.rejectedChanges
+          .filter(
+            (entry) =>
+              entry.kind === SceneGate.Settings.RejectionKind.Clock ||
+              entry.kind === SceneGate.Settings.RejectionKind.Location,
+          )
+          .map((entry) => `${entry.kind}${engineSettings.GateCorrectionReasonSeparator}${entry.reason}`)
+          .join(engineSettings.GateCorrectionJoinSeparator);
+        const preClock = Clock.of(
+          effectivePreState.day,
+          effectivePreState.timeLabel,
+          effectivePreState.slotMinutes ?? engineSettings.Zero,
+        );
+        const hasStoryStepCapped = attemptZero.gateResult.rejectedChanges.some(
           (entry) =>
-            entry.kind === SceneGate.Settings.RejectionKind.Clock ||
-            entry.kind === SceneGate.Settings.RejectionKind.Location,
-        )
-        .map((entry) => `${entry.kind}${engineSettings.GateCorrectionReasonSeparator}${entry.reason}`)
-        .join(engineSettings.GateCorrectionJoinSeparator);
-      const preClock = Clock.of(
-        effectivePreState.day,
-        effectivePreState.timeLabel,
-        effectivePreState.slotMinutes ?? engineSettings.Zero,
-      );
-      const hasStoryStepCapped = attemptZero.gateResult.rejectedChanges.some(
-        (entry) =>
-          entry.kind === SceneGate.Settings.RejectionKind.Clock &&
-          entry.reason === SceneGate.Settings.RejectionReason.StoryStepCapped,
-      );
-      const targetClock =
-        playerHeader === null && !attemptZero.isPairedUnrequestedRelocation && hasStoryStepCapped
-          ? Clock.advance(preClock, engineSettings.One)
-          : preClock;
-      const targetTimeLabel = Clock.timeLabel(targetClock);
-      const targetLocation =
-        attemptZero.locationWasRejected || attemptZero.isPairedUnrequestedRelocation
-          ? effectivePreState.location
-          : attemptZero.gateResult.nextLocation;
-      const keepSameScene =
-        targetLocation.trim().toLowerCase() === effectivePreState.location.trim().toLowerCase() &&
-        !headerSceneChanged;
-      const sceneTagInstruction = keepSameScene
-        ? engineSettings.GateCorrectionStayNoScene
-        : engineSettings.GateCorrectionKeepLockedScene;
-      const gateCorrection = `${engineSettings.GateCorrectionPrefix}${rejectionSummary}${engineSettings.GateCorrectionClockPrefix}${targetClock.day}${engineSettings.CommaSpace}${targetTimeLabel}${engineSettings.GateCorrectionLocationPrefix}${targetLocation}${sceneTagInstruction}${engineSettings.GateCorrectionRewriteSuffix}`;
+            entry.kind === SceneGate.Settings.RejectionKind.Clock &&
+            entry.reason === SceneGate.Settings.RejectionReason.StoryStepCapped,
+        );
+        const targetClock =
+          playerHeader === null && !attemptZero.isPairedUnrequestedRelocation && hasStoryStepCapped
+            ? Clock.advance(preClock, engineSettings.One)
+            : preClock;
+        const targetTimeLabel = Clock.timeLabel(targetClock);
+        const targetLocation =
+          attemptZero.locationWasRejected || attemptZero.isPairedUnrequestedRelocation
+            ? effectivePreState.location
+            : attemptZero.gateResult.nextLocation;
+        const keepSameScene =
+          targetLocation.trim().toLowerCase() === effectivePreState.location.trim().toLowerCase() &&
+          !headerSceneChanged;
+        const sceneTagInstruction = keepSameScene
+          ? engineSettings.GateCorrectionStayNoScene
+          : engineSettings.GateCorrectionKeepLockedScene;
+        gateCorrectionParts.push(
+          `${engineSettings.GateCorrectionPrefix}${rejectionSummary}${engineSettings.GateCorrectionClockPrefix}${targetClock.day}${engineSettings.CommaSpace}${targetTimeLabel}${engineSettings.GateCorrectionLocationPrefix}${targetLocation}${sceneTagInstruction}${engineSettings.GateCorrectionRewriteSuffix}`,
+        );
+      }
+      if (attemptZero.hasRosterRejection) {
+        const rosterCorrection = SceneRoster.formatGateCorrection({
+          preRoster: attemptZero.preRoster,
+          rosterRejections: attemptZero.rosterResult.rosterRejections,
+        });
+        if (rosterCorrection.length > engineSettings.Zero) {
+          gateCorrectionParts.push(rosterCorrection);
+        }
+      }
+      const gateCorrection = gateCorrectionParts.join(engineSettings.LineSeparator);
 
       try {
         const replanResult = await Director.planTurn({
@@ -2211,26 +2234,11 @@ export class TurnEngine {
         }
         this.#throwIfAborted(signal);
         if (replanResult.plan.directorMissed) {
-          needsFallbackAnchor = true;
+          needsFallbackAnchor = attemptZero.hasClockOrLocationRejection;
         } else {
           const attemptOne = this.#evaluateDirectorAttempt({
+            ...baseEvalOptions,
             planResult: replanResult,
-            initialMode,
-            campaign,
-            profile,
-            nonArchivedChars,
-            playerChar,
-            preState,
-            effectivePreState,
-            preParticipantSet,
-            preHooks,
-            existingUserTurn,
-            isStandalone,
-            parsedBeats,
-            regenBeatEntries,
-            playerHeader,
-            headerSceneChanged,
-            targetTurnSeq,
           });
           adoptedAttempt = attemptOne;
           if (attemptOne.hasClockOrLocationRejection) {
@@ -2247,17 +2255,14 @@ export class TurnEngine {
           turnSeq: targetTurnSeq,
           message: replanWarning,
         });
-        needsFallbackAnchor = true;
+        needsFallbackAnchor = attemptZero.hasClockOrLocationRejection;
       }
     }
 
     const {
       planResult,
       plan,
-      nextParticipantSet,
       resolvedBeats,
-      filteredNpcAdds,
-      filteredNpcRemotes,
       nextHooks,
       startedHooks,
       hookRejectedChanges,
@@ -2266,8 +2271,46 @@ export class TurnEngine {
     effectiveMode = adoptedAttempt.attemptMode;
 
     const clampPairedRelocation = needsFallbackAnchor && adoptedAttempt.isPairedUnrequestedRelocation;
+    let finalRosterResult = adoptedAttempt.rosterResult;
+    let nextParticipantSet = adoptedAttempt.nextParticipantSet;
+    let finalNextOffscreenNotes = adoptedAttempt.nextOffscreenNotes;
     let gateResult = adoptedAttempt.gateResult;
     if (clampPairedRelocation) {
+      if (!plan.directorMissed) {
+        finalRosterResult = SceneRoster.applyPlan({
+          preRoster: adoptedAttempt.preRoster,
+          plan,
+          sceneChanged: false,
+          encounterAccepted: plan.encounterAccepted,
+          playerText: visiblePlayerText,
+          oocNudge: normalizedOocNudge,
+          mode: initialMode,
+          playerChar,
+          userInputKind: plan.userInputKind,
+          isSolo: !profile.usesCharacterBrains,
+          maxResponders: null,
+          pacing: plan.pacing,
+          sceneNumber: preState.sceneNumber,
+          turnSeq: targetTurnSeq,
+        });
+        nextParticipantSet = new Set([
+          ...finalRosterResult.nextPresentIds,
+          ...finalRosterResult.nextRemoteIds,
+        ]);
+        finalNextOffscreenNotes = Object.freeze(
+          SceneRoster.resolveOffscreenNotes({
+            preOffscreenNotes: effectivePreState.offscreenNotes,
+            rawOffscreenOps: plan.rawOffscreenOps ?? engineSettings.EmptyOffscreenOps,
+            nextPresentIds: finalRosterResult.nextPresentIds,
+            nonArchivedChars,
+          }),
+        );
+      }
+      const clampedEncounterArrived =
+        plan.encounterAccepted ||
+        finalRosterResult.arrivedCastIds.some((characterId) => characterId !== campaign.playerCharacterId) ||
+        finalRosterResult.arrivedEncounterNpcs.length > engineSettings.Zero ||
+        startedHooks.length > engineSettings.Zero;
       const clampedGate = SceneGate.evaluate({
         preState,
         effectivePreState,
@@ -2275,7 +2318,7 @@ export class TurnEngine {
         mode: effectiveMode,
         playerHeader,
         headerSceneChanged,
-        encounterArrived: adoptedAttempt.encounterArrived,
+        encounterArrived: clampedEncounterArrived,
         autoAdvanceClock: adoptedAttempt.autoAdvanceClock,
         plan: {
           ...plan,
@@ -2296,42 +2339,26 @@ export class TurnEngine {
       ? preState.sceneNumber + engineSettings.One
       : preState.sceneNumber;
 
-    let nextEncounterNpcs = null;
-    let arrivedEncounterNpcs = engineSettings.EmptyEncounterNpcs;
-    let remoteConnectedEncounterNpcs = engineSettings.EmptyEncounterNpcs;
-    let leftEncounterNpcs = engineSettings.EmptyEncounterNpcs;
-    let npcRejectedChanges = engineSettings.EmptyNpcRejections;
-    if (profile.usesEncounterNpcs) {
-      if (plan.directorMissed) {
-        nextEncounterNpcs = preEncounterNpcs;
-      } else {
-        const rosterPlan = {
-          ...plan,
-          sceneChanged: gateResult.sceneChanged,
-          npcAdds: filteredNpcAdds,
-          npcRemotes: filteredNpcRemotes,
-        };
-        const rosterResult = EncounterNpcRoster.applyPlan({
-          preNpcs: preEncounterNpcs,
-          plan: rosterPlan,
-          sceneNumber: nextSceneNumber,
-          turnSeq: targetTurnSeq,
-          playerText: visiblePlayerText,
-        });
-        nextEncounterNpcs = rosterResult.nextNpcs;
-        arrivedEncounterNpcs = rosterResult.arrivedNpcs;
-        remoteConnectedEncounterNpcs = rosterResult.remoteConnectedNpcs;
-        leftEncounterNpcs = rosterResult.leftNpcs;
-        npcRejectedChanges = rosterResult.rejectedChanges;
-      }
-    }
+    const nextEncounterNpcs = profile.usesEncounterNpcs ? finalRosterResult.nextEncounterNpcs : null;
+    const arrivedEncounterNpcs = profile.usesEncounterNpcs
+      ? finalRosterResult.arrivedEncounterNpcs
+      : engineSettings.EmptyEncounterNpcs;
+    const remoteConnectedEncounterNpcs = profile.usesEncounterNpcs
+      ? finalRosterResult.remoteConnectedEncounterNpcs
+      : engineSettings.EmptyEncounterNpcs;
+    const leftEncounterNpcs = profile.usesEncounterNpcs
+      ? finalRosterResult.leftEncounterNpcs
+      : engineSettings.EmptyEncounterNpcs;
 
     const combinedGateRejections = adoptedAttempt === attemptZero
       ? gateResult.rejectedChanges
       : [...attemptZero.gateResult.rejectedChanges, ...gateResult.rejectedChanges];
+    const combinedRosterRejections = adoptedAttempt === attemptZero
+      ? finalRosterResult.rosterRejections
+      : [...attemptZero.rosterResult.rosterRejections, ...finalRosterResult.rosterRejections];
     const allRejectedChanges = Object.freeze([
       ...combinedGateRejections,
-      ...npcRejectedChanges,
+      ...combinedRosterRejections,
       ...hookRejectedChanges,
     ]);
     if (allRejectedChanges.length > engineSettings.Zero) {
@@ -2341,13 +2368,32 @@ export class TurnEngine {
         rejectedChanges: allRejectedChanges,
       });
     }
+    const nextPresentSlugs = [];
+    for (const characterId of finalRosterResult.nextPresentIds) {
+      const matchedChar = nonArchivedById.get(characterId);
+      if (matchedChar !== undefined && typeof matchedChar.slug === engineSettings.StringType) {
+        nextPresentSlugs.push(matchedChar.slug);
+      }
+    }
+    const nextRemoteSlugs = [];
+    for (const characterId of finalRosterResult.nextRemoteIds) {
+      const matchedChar = nonArchivedById.get(characterId);
+      if (matchedChar !== undefined && typeof matchedChar.slug === engineSettings.StringType) {
+        nextRemoteSlugs.push(matchedChar.slug);
+      }
+    }
     const gatedPlanPayload = {
       ...plan,
       sceneChanged: gateResult.sceneChanged,
       location: gateResult.nextLocation,
       sceneType: effectiveSceneType,
-      npcAdds: filteredNpcAdds,
-      npcRemotes: filteredNpcRemotes,
+      presentIds: finalRosterResult.nextPresentIds,
+      presentSlugs: Object.freeze(nextPresentSlugs),
+      remoteIds: finalRosterResult.nextRemoteIds,
+      remoteSlugs: Object.freeze(nextRemoteSlugs),
+      offscreenNotes: finalNextOffscreenNotes,
+      responders: finalRosterResult.responders,
+      walkOnDirections: finalRosterResult.walkOnDirections,
       gateRejections: allRejectedChanges,
       ...(isStandaloneContinue ? { continueScene: true, includePlayer: effectiveIncludePlayer } : {}),
     };
@@ -2374,6 +2420,9 @@ export class TurnEngine {
       dayOfWeek: gateResult.nextDayOfWeek,
       location: gateResult.nextLocation,
       sceneType: effectiveSceneType,
+      presentIds: finalRosterResult.nextPresentIds,
+      remoteIds: finalRosterResult.nextRemoteIds,
+      offscreenNotes: finalNextOffscreenNotes,
       busyLevel: gateResult.nextBusyLevel,
       setting: gateResult.nextSetting,
       facts: gateResult.nextFacts,
@@ -2394,7 +2443,7 @@ export class TurnEngine {
       missed: plan.directorMissed,
       intent: plan.narratorDirective ?? engineSettings.EmptyText,
       situation: plan.situation ?? engineSettings.EmptyText,
-      responders: plan.responders.map((responder) => responder.name ?? responder.slug),
+      responders: finalRosterResult.responders.map((responder) => responder.name ?? responder.slug),
     };
 
     await this.#emitEvent(emit, engineSettings.Event.Phase, {
@@ -2404,7 +2453,7 @@ export class TurnEngine {
     });
 
     if (profile.usesCharacterBrains) {
-      for (const responderEntry of plan.responders) {
+      for (const responderEntry of finalRosterResult.responders) {
         const responderChar = nonArchivedById.get(responderEntry.characterId);
         if (responderChar === undefined) {
           throw new Error(`Responder character not found: ${responderEntry.characterId}`);
@@ -2536,6 +2585,7 @@ export class TurnEngine {
     const earlierBoxes = [];
     let nextStreamBeatIndex = 0;
 
+    const hasWalkOnDirections = finalRosterResult.walkOnDirections.length > engineSettings.Zero;
     const shouldRunNarrator =
       profile.alwaysRunNarrator ||
       plan.narratorDirective.length > 0 ||
@@ -2543,8 +2593,9 @@ export class TurnEngine {
       arrivedEncounterNpcs.length > engineSettings.Zero ||
       remoteConnectedEncounterNpcs.length > engineSettings.Zero ||
       leftEncounterNpcs.length > engineSettings.Zero ||
+      hasWalkOnDirections ||
       plan.pacing === Director.Settings.Pacing.NarratorOnly ||
-      (isStandaloneContinue && (effectiveIncludePlayer || plan.responders.length === engineSettings.Zero));
+      (isStandaloneContinue && (effectiveIncludePlayer || finalRosterResult.responders.length === engineSettings.Zero));
 
     if (shouldRunNarrator) {
       this.#throwIfAborted(signal);
@@ -2574,7 +2625,7 @@ export class TurnEngine {
         );
       } else if (usedEncounterBriefAsPrimary) {
         directionParts.push(plan.encounterBrief);
-      } else {
+      } else if (!hasWalkOnDirections) {
         directionParts.push(engineSettings.DefaultSceneDirection);
       }
       if (plan.encounterAccepted && plan.encounterBrief.length > 0 && !usedEncounterBriefAsPrimary) {
@@ -2600,6 +2651,15 @@ export class TurnEngine {
           directionParts.push(`${engineSettings.SoloLeftPrefix}${leftLabels.join(engineSettings.CommaSpace)}`);
         }
       }
+      if (hasWalkOnDirections) {
+        const walkOnLines = finalRosterResult.walkOnDirections.map((walkOnEntry) => {
+          const baseLabel = `${engineSettings.WalkOnBeatBulletPrefix}${walkOnEntry.name}${engineSettings.WalkOnBeatHandleOpen}${walkOnEntry.handle}${engineSettings.WalkOnBeatHandleClose}`;
+          return walkOnEntry.beatGoal.length > engineSettings.Zero
+            ? `${baseLabel}${engineSettings.WalkOnBeatGoalSeparator}${walkOnEntry.beatGoal}`
+            : baseLabel;
+        });
+        directionParts.push([engineSettings.WalkOnBeatsHeading, ...walkOnLines].join(engineSettings.LineSeparator));
+      }
       if (!profile.usesSoloEncounterSlots) {
         const activeNpcCount = nextEncounterNpcs.filter((npc) => {
           return EncounterNpcPresence.isValid(npc.presence)
@@ -2609,6 +2669,7 @@ export class TurnEngine {
         if (
           activeNpcCount === engineSettings.Zero &&
           arrivedEncounterNpcs.length === engineSettings.Zero &&
+          !hasWalkOnDirections &&
           !plan.encounterAccepted &&
           (nextState.sceneType === SceneType.Private || nextState.busyLevel === BusyLevel.Empty)
         ) {
@@ -3214,7 +3275,7 @@ export class TurnEngine {
       }
     }
 
-    const queue = profile.usesCharacterBrains ? plan.responders.map((entry) => ({ ...entry })) : [];
+    const queue = profile.usesCharacterBrains ? finalRosterResult.responders.map((entry) => ({ ...entry })) : [];
     const queuedIds = new Set(queue.map((entry) => entry.characterId));
     const replyCounts = new Map();
 

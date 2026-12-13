@@ -35826,6 +35826,7 @@ const TaskOneWidescreenLayoutSuite = Object.freeze({
   SuiteName: 'Task 1 UI: Crushed Tabs Fix, Encounters & Walk-ons Label, AvatarEditorModal Top Alerts/Validation, and Widescreen Modals',
   Number: Object.freeze({
     Zero: 0,
+    One: 1,
     Two: 2,
   }),
   Selector: Object.freeze({
@@ -35838,12 +35839,14 @@ const TaskOneWidescreenLayoutSuite = Object.freeze({
     ModelGroup: '.model-slot-group',
     TabUpload: '#avatar-tab-upload',
     TabGenerate: '#avatar-tab-generate',
+    FileInput: '#avatar-file-input',
     ModelSelect: '#avatar-model-select',
     ModelInput: '#avatar-model-input',
     SetDefaultBtn: '#avatar-set-default-model-btn',
     PromptInput: '#avatar-prompt-input',
     ResetPromptBtn: '#avatar-reset-prompt-btn',
     GenerateBtn: '#avatar-generate-btn',
+    SaveBtn: '#avatar-save-btn',
     AlertDanger: '.is-danger',
     AlertSuccess: '.is-success',
     AlertWarning: '.is-warning',
@@ -35902,6 +35905,10 @@ const TaskOneWidescreenLayoutSuite = Object.freeze({
   }),
   Mime: Object.freeze({
     Png: 'image/png',
+    Svg: 'image/svg+xml',
+  }),
+  ScrollBlock: Object.freeze({
+    Nearest: 'nearest',
   }),
   Label: Object.freeze({
     EnsembleEncounters: 'Encounters & Walk-ons',
@@ -35909,6 +35916,7 @@ const TaskOneWidescreenLayoutSuite = Object.freeze({
     NoImageModelsWarning: 'No image-capable models in the current catalog. Click Refresh OpenRouter models or enter a model ID manually.',
     ConfirmTitle: 'Confirm action',
     ConfirmMessage: 'Proceed?',
+    SaveRejected: 'Avatar upload rejected by server.',
   }),
   Sample: Object.freeze({
     Empty: '',
@@ -36265,5 +36273,154 @@ describe(TaskOneWidescreenLayoutSuite.SuiteName, () => {
     assert.notEqual(confirmCard, null);
     assert.equal(confirmCard.classList.contains(suite.Attr.ModalCardClass), true);
     confirmModal.close();
+  });
+
+  it('reveals top alerts via FocusKeeper.reveal without scroll-fighting focus, clears invalid model on setSettings, and distinguishes empty loaded vs uncached catalog', async () => {
+    const suite = TaskOneWidescreenLayoutSuite;
+    const env = createAvatarFakeEnvironment({ webpSupported: true, byteMode: 'small' });
+    const shell = env.createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const focusCallLog = [];
+
+    const origCreateElement = env.documentRef.createElement.bind(env.documentRef);
+    env.documentRef.createElement = (tagName) => {
+      const element = origCreateElement(tagName);
+      const origFocus = element.focus.bind(element);
+      element.focus = (focusOptions = undefined) => {
+        focusCallLog.push({ id: element.id, options: focusOptions ?? null });
+        origFocus(focusOptions);
+      };
+      return element;
+    };
+
+    const modal = new AvatarEditorModal({
+      modalRoot,
+      documentRef: env.documentRef,
+      windowRef: env.windowRef,
+      onSaveAvatar: async () => {
+        throw new Error(suite.Label.SaveRejected);
+      },
+      onDeleteAvatar: async () => ({}),
+      onGenerateAvatar: async () => ({ mimeType: suite.Mime.Png, dataBase64: suite.Sample.Base64Chunk }),
+      onSaveDefaultImageModel: async () => {},
+      onRequestConfirm: () => {},
+    });
+
+    const uncachedCatalog = {
+      source: suite.Sample.CatalogSource,
+      fetchedAt: null,
+      stale: false,
+      warning: suite.Sample.Empty,
+      recommended: [],
+      openrouter: [],
+    };
+    const emptyLoadedCatalog = {
+      ...uncachedCatalog,
+      fetchedAt: suite.Sample.CatalogFetchedAt,
+    };
+
+    const character = {
+      ...buildCharacter({
+        id: suite.Sample.CharId,
+        name: suite.Sample.CharName,
+        slug: suite.Sample.CharSlug,
+      }),
+      hasAvatar: false,
+      avatarPrompt: suite.Sample.Empty,
+    };
+
+    modal.open({
+      campaign: { ...BrowserCampaign, id: suite.Sample.CampEnsemble },
+      character,
+      catalog: uncachedCatalog,
+      settings: { ...buildBrowserSettings(), avatarImageModel: suite.Sample.Empty },
+    });
+
+    const fileInput = modalRoot.querySelector(suite.Selector.FileInput);
+    fileInput.files = [{ type: suite.Mime.Svg }];
+    const scrollBeforeUploadErr = env.documentRef.scrollLog.length;
+    await fileInput.dispatchEvent(suite.Event.Change);
+    assert.equal(env.documentRef.scrollLog.length, scrollBeforeUploadErr + suite.Number.One);
+    const uploadErrAlert = modalRoot.querySelector(suite.Selector.AlertDanger);
+    assert.equal(env.documentRef.scrollLog[scrollBeforeUploadErr].element, uploadErrAlert);
+    assert.equal(env.documentRef.scrollLog[scrollBeforeUploadErr].options.block, suite.ScrollBlock.Nearest);
+
+    await modalRoot.querySelector(suite.Selector.TabGenerate).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Selector.ModelGroup).querySelector(suite.Selector.AlertWarning), null);
+
+    modal.setCatalog(emptyLoadedCatalog, { loading: false, errorMessage: suite.Sample.Empty });
+    const emptyWarning = modalRoot.querySelector(suite.Selector.ModelGroup).querySelector(suite.Selector.AlertWarning);
+    assert.notEqual(emptyWarning, null);
+    assert.equal(emptyWarning.textContent, suite.Label.NoImageModelsWarning);
+
+    const scrollBeforeDefaultFail = env.documentRef.scrollLog.length;
+    focusCallLog.length = suite.Number.Zero;
+    await modalRoot.querySelector(suite.Selector.SetDefaultBtn).dispatchEvent(suite.Event.Click);
+    const defaultAlert = modalRoot.querySelector(suite.Selector.AlertDanger);
+    assert.equal(env.documentRef.scrollLog.length, scrollBeforeDefaultFail + suite.Number.One);
+    assert.equal(env.documentRef.scrollLog[scrollBeforeDefaultFail].element, defaultAlert);
+    assert.equal(env.documentRef.scrollLog[scrollBeforeDefaultFail].options.block, suite.ScrollBlock.Nearest);
+    assert.equal(
+      focusCallLog.some(
+        (entry) => entry.id === suite.Sample.ModelInputId && entry.options?.preventScroll === true,
+      ),
+      true,
+    );
+    assert.equal(
+      modalRoot.querySelector(suite.Selector.ModelInput).getAttribute(suite.Attr.AriaInvalid),
+      suite.Attr.TrueText,
+    );
+
+    modal.setSettings({ ...buildBrowserSettings(), avatarImageModel: suite.Sample.ImageModel });
+    const hydratedModelInput = modalRoot.querySelector(suite.Selector.ModelInput);
+    assert.equal(hydratedModelInput.value, suite.Sample.ImageModel);
+    assert.equal(hydratedModelInput.getAttribute(suite.Attr.AriaInvalid), null);
+    assert.equal(hydratedModelInput.classList.contains(suite.Attr.InvalidClass), false);
+
+    const scrollBeforeDefaultOk = env.documentRef.scrollLog.length;
+    await modalRoot.querySelector(suite.Selector.SetDefaultBtn).dispatchEvent(suite.Event.Click);
+    const defaultSuccessAlert = modalRoot.querySelector(suite.Selector.AlertSuccess);
+    assert.notEqual(defaultSuccessAlert, null);
+    assert.equal(env.documentRef.scrollLog.length, scrollBeforeDefaultOk + suite.Number.One);
+    assert.equal(env.documentRef.scrollLog[scrollBeforeDefaultOk].element, defaultSuccessAlert);
+
+    const promptInput = modalRoot.querySelector(suite.Selector.PromptInput);
+    promptInput.value = suite.Sample.Empty;
+    await promptInput.dispatchEvent(suite.Event.Input);
+    const scrollBeforePromptFail = env.documentRef.scrollLog.length;
+    focusCallLog.length = suite.Number.Zero;
+    await modalRoot.querySelector(suite.Selector.GenerateBtn).dispatchEvent(suite.Event.Click);
+    const promptAlert = modalRoot.querySelector(suite.Selector.AlertDanger);
+    assert.equal(env.documentRef.scrollLog.length, scrollBeforePromptFail + suite.Number.One);
+    assert.equal(env.documentRef.scrollLog[scrollBeforePromptFail].element, promptAlert);
+    assert.equal(
+      focusCallLog.some(
+        (entry) => entry.id === suite.Sample.PromptInputId && entry.options?.preventScroll === true,
+      ),
+      true,
+    );
+
+    const promptToGenerate = modalRoot.querySelector(suite.Selector.PromptInput);
+    promptToGenerate.value = suite.Sample.PromptBody;
+    await promptToGenerate.dispatchEvent(suite.Event.Input);
+    const scrollBeforeGenerate = env.documentRef.scrollLog.length;
+    await modalRoot.querySelector(suite.Selector.GenerateBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.AlertSuccess) !== null);
+    const generateSuccessAlert = modalRoot.querySelector(suite.Selector.AlertSuccess);
+    assert.ok(env.documentRef.scrollLog.length > scrollBeforeGenerate);
+    assert.equal(
+      env.documentRef.scrollLog[env.documentRef.scrollLog.length - suite.Number.One].element,
+      generateSuccessAlert,
+    );
+
+    const scrollBeforeSaveFail = env.documentRef.scrollLog.length;
+    await modalRoot.querySelector(suite.Selector.SaveBtn).dispatchEvent(suite.Event.Click);
+    const saveFailAlert = modalRoot.querySelector(suite.Selector.AlertDanger);
+    assert.notEqual(saveFailAlert, null);
+    assert.equal(saveFailAlert.textContent, suite.Label.SaveRejected);
+    assert.equal(env.documentRef.scrollLog.length, scrollBeforeSaveFail + suite.Number.One);
+    assert.equal(env.documentRef.scrollLog[scrollBeforeSaveFail].element, saveFailAlert);
+
+    modal.close({ restoreFocus: false, runAfterClose: false });
   });
 });

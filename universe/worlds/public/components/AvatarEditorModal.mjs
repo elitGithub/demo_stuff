@@ -26,6 +26,11 @@ export class AvatarEditorModal {
     Removing: 'removing',
   });
 
+  static #InvalidField = Object.freeze({
+    Model: 'model',
+    Prompt: 'prompt',
+  });
+
   static #Id = Object.freeze({
     Title: 'avatar-editor-title',
     CloseBtn: 'avatar-editor-close-btn',
@@ -58,6 +63,8 @@ export class AvatarEditorModal {
     Header: 'modal-header',
     Title: 'modal-title',
     Body: 'modal-body',
+    Layout: 'avatar-editor-layout',
+    Controls: 'avatar-editor-controls',
     Footer: 'modal-footer',
     FooterLeft: 'avatar-footer-left',
     FooterActions: 'modal-footer-actions',
@@ -79,6 +86,9 @@ export class AvatarEditorModal {
     FieldGroup: 'field-group',
     FieldLabel: 'field-label',
     FieldControl: 'field-control',
+    FieldControlInvalid: 'field-control is-invalid',
+    IsInvalid: 'is-invalid',
+    RequiredMarker: 'required-marker',
     Meta: 'item-meta',
     AlertDanger: 'inline-alert is-danger',
     AlertSuccess: 'inline-alert is-success',
@@ -117,6 +127,8 @@ export class AvatarEditorModal {
     AriaLabelledBy: 'aria-labelledby',
     AriaLabel: 'aria-label',
     AriaSelected: 'aria-selected',
+    AriaInvalid: 'aria-invalid',
+    AriaHidden: 'aria-hidden',
     For: 'for',
     TabIndex: 'tabindex',
     True: 'true',
@@ -220,6 +232,8 @@ export class AvatarEditorModal {
     ErrorInvalidGeneration: 'Image generation did not return a valid portrait payload.',
     ErrorOversizedExport: 'Exported portrait exceeds 256 KB. Try zooming in or using another image.',
     ErrorCanvasUnavailable: 'Canvas 2D context is unavailable.',
+    WarningNoImageModels: 'No image-capable models in the current catalog. Click Refresh OpenRouter models or enter a model ID manually.',
+    RequiredMarker: '*',
     DataUriPrefix: 'data:',
     DataBase64Marker: ';base64,',
     DoublePad: '==',
@@ -448,6 +462,7 @@ export class AvatarEditorModal {
       catalogLoading: false,
       catalogError: AvatarEditorModal.#Copy.Empty,
       refreshFocusPending: false,
+      invalidField: null,
       errorMessage: AvatarEditorModal.#Copy.Empty,
       statusMessage: AvatarEditorModal.#Copy.Empty,
       generateAbortController: null,
@@ -528,7 +543,7 @@ export class AvatarEditorModal {
         if (pastedFile === null) {
           this.#state.errorMessage = AvatarEditorModal.#Copy.ErrorClipboardMissing;
           this.#state.statusMessage = AvatarEditorModal.#Copy.Empty;
-          this.#render();
+          this.#render({ revealAlert: true });
           return;
         }
         this.#handleImageFile(pastedFile);
@@ -587,6 +602,9 @@ export class AvatarEditorModal {
       : AvatarEditorModal.#Copy.Empty;
     if (this.#state.selectedModel.length === AvatarEditorModal.#Numbers.Zero && savedDefault.length > AvatarEditorModal.#Numbers.Zero) {
       this.#state.selectedModel = savedDefault;
+      if (this.#state.invalidField === AvatarEditorModal.#InvalidField.Model) {
+        this.#state.invalidField = null;
+      }
     }
     this.#render();
   }
@@ -687,7 +705,7 @@ export class AvatarEditorModal {
     if (!AvatarEditorModal.AllowedMimeTypes.includes(rawMime)) {
       this.#state.errorMessage = AvatarEditorModal.#Copy.ErrorUnsupportedFile;
       this.#state.statusMessage = AvatarEditorModal.#Copy.Empty;
-      this.#render();
+      this.#render({ revealAlert: true });
       return;
     }
 
@@ -695,7 +713,7 @@ export class AvatarEditorModal {
     if (urlApi === null || typeof urlApi.createObjectURL !== AvatarEditorModal.#Type.Function) {
       this.#state.errorMessage = AvatarEditorModal.#Copy.ErrorUrlApiMissing;
       this.#state.statusMessage = AvatarEditorModal.#Copy.Empty;
-      this.#render();
+      this.#render({ revealAlert: true });
       return;
     }
 
@@ -725,7 +743,7 @@ export class AvatarEditorModal {
       }
       if (reportError && this.#state === state) {
         state.errorMessage = AvatarEditorModal.#Copy.ErrorImageLoad;
-        this.#render();
+        this.#render({ revealAlert: true });
       }
       return Promise.resolve(false);
     }
@@ -745,7 +763,7 @@ export class AvatarEditorModal {
           }
           if (reportError) {
             state.errorMessage = AvatarEditorModal.#Copy.ErrorImageLoad;
-            this.#render();
+            this.#render({ revealAlert: true });
           }
           resolve(false);
           return;
@@ -776,7 +794,7 @@ export class AvatarEditorModal {
         }
         if (reportError) {
           state.errorMessage = AvatarEditorModal.#Copy.ErrorImageLoad;
-          this.#render();
+          this.#render({ revealAlert: true });
         }
         resolve(false);
       };
@@ -888,10 +906,15 @@ export class AvatarEditorModal {
   }
 
   /**
-   * @param {{focusClose?: boolean, returnFocusId?: string}} [options]
+   * @param {{focusClose?: boolean, returnFocusId?: string, forceFocusId?: string, revealAlert?: boolean}} [options]
    * @returns {void}
    */
-  #render({ focusClose = false, returnFocusId = AvatarEditorModal.#Copy.Empty } = {}) {
+  #render({
+    focusClose = false,
+    returnFocusId = AvatarEditorModal.#Copy.Empty,
+    forceFocusId = AvatarEditorModal.#Copy.Empty,
+    revealAlert = false,
+  } = {}) {
     if (this.#state === null || this.#documentRef === null) {
       return;
     }
@@ -942,6 +965,33 @@ export class AvatarEditorModal {
     const body = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
     body.className = AvatarEditorModal.#Class.Body;
 
+    let topAlertEl = null;
+    if (state.errorMessage.length > AvatarEditorModal.#Numbers.Zero) {
+      const errorBox = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
+      errorBox.className = AvatarEditorModal.#Class.AlertDanger;
+      errorBox.setAttribute(AvatarEditorModal.#Attr.Role, AvatarEditorModal.#Attr.Alert);
+      errorBox.textContent = state.errorMessage;
+      body.append(errorBox);
+      topAlertEl = errorBox;
+    }
+
+    if (state.statusMessage.length > AvatarEditorModal.#Numbers.Zero) {
+      const statusBox = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
+      statusBox.className = AvatarEditorModal.#Class.AlertSuccess;
+      statusBox.setAttribute(AvatarEditorModal.#Attr.Role, AvatarEditorModal.#Attr.Status);
+      statusBox.textContent = state.statusMessage;
+      body.append(statusBox);
+      if (topAlertEl === null) {
+        topAlertEl = statusBox;
+      }
+    }
+
+    const layout = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
+    layout.className = AvatarEditorModal.#Class.Layout;
+
+    const controls = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
+    controls.className = AvatarEditorModal.#Class.Controls;
+
     const tabsRow = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
     tabsRow.className = AvatarEditorModal.#Class.SourceTabs;
     tabsRow.setAttribute(AvatarEditorModal.#Attr.Role, AvatarEditorModal.#Attr.Tablist);
@@ -963,6 +1013,7 @@ export class AvatarEditorModal {
     uploadTabBtn.addEventListener(AvatarEditorModal.#Event.Click, () => {
       if (!isBusy && state.mode !== AvatarEditorModal.#Mode.Upload) {
         state.mode = AvatarEditorModal.#Mode.Upload;
+        state.invalidField = null;
         state.errorMessage = AvatarEditorModal.#Copy.Empty;
         this.#render({ returnFocusId: AvatarEditorModal.#Id.TabUpload });
       }
@@ -984,12 +1035,13 @@ export class AvatarEditorModal {
     generateTabBtn.addEventListener(AvatarEditorModal.#Event.Click, () => {
       if (!isBusy && state.mode !== AvatarEditorModal.#Mode.Generate) {
         state.mode = AvatarEditorModal.#Mode.Generate;
+        state.invalidField = null;
         state.errorMessage = AvatarEditorModal.#Copy.Empty;
         this.#render({ returnFocusId: AvatarEditorModal.#Id.TabGenerate });
       }
     });
     tabsRow.append(uploadTabBtn, generateTabBtn);
-    body.append(tabsRow);
+    controls.append(tabsRow);
 
     if (state.mode === AvatarEditorModal.#Mode.Upload) {
       const uploadPanel = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
@@ -1040,7 +1092,7 @@ export class AvatarEditorModal {
 
       dropzone.append(this.#buildFieldGroup(AvatarEditorModal.#Copy.FileLabel, fileInput), dropHint);
       uploadPanel.append(dropzone);
-      body.append(uploadPanel);
+      controls.append(uploadPanel);
     } else {
       const generatePanel = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
       generatePanel.className = AvatarEditorModal.#Class.GeneratePanel;
@@ -1071,13 +1123,19 @@ export class AvatarEditorModal {
         imageCapableOnly: true,
       });
 
+      const isModelInvalid = state.invalidField === AvatarEditorModal.#InvalidField.Model;
       const modelInput = this.#documentRef.createElement(AvatarEditorModal.#Tag.Input);
       modelInput.id = AvatarEditorModal.#Id.ModelInput;
       modelInput.type = AvatarEditorModal.#Type.Text;
-      modelInput.className = AvatarEditorModal.#Class.FieldControl;
+      modelInput.className = isModelInvalid
+        ? AvatarEditorModal.#Class.FieldControlInvalid
+        : AvatarEditorModal.#Class.FieldControl;
       modelInput.placeholder = AvatarEditorModal.#Copy.ModelInputPlaceholder;
       modelInput.value = state.selectedModel;
       modelInput.disabled = isBusy;
+      if (isModelInvalid) {
+        modelInput.setAttribute(AvatarEditorModal.#Attr.AriaInvalid, AvatarEditorModal.#Attr.True);
+      }
 
       filterInput.addEventListener(AvatarEditorModal.#Event.Input, () => {
         state.modelFilter = filterInput.value;
@@ -1096,10 +1154,16 @@ export class AvatarEditorModal {
       modelSelect.addEventListener(AvatarEditorModal.#Event.Change, () => {
         state.selectedModel = modelSelect.value;
         modelInput.value = modelSelect.value;
+        if (modelSelect.value.trim().length > AvatarEditorModal.#Numbers.Zero) {
+          this.#clearInvalidField(state, AvatarEditorModal.#InvalidField.Model, modelInput);
+        }
       });
 
       modelInput.addEventListener(AvatarEditorModal.#Event.Input, () => {
         state.selectedModel = modelInput.value;
+        if (modelInput.value.trim().length > AvatarEditorModal.#Numbers.Zero) {
+          this.#clearInvalidField(state, AvatarEditorModal.#InvalidField.Model, modelInput);
+        }
         ModelCatalogView.populateSelect({
           documentRef: this.#documentRef,
           selectElement: modelSelect,
@@ -1128,11 +1192,13 @@ export class AvatarEditorModal {
           }
           const trimmedModel = state.selectedModel.trim();
           if (trimmedModel.length === AvatarEditorModal.#Numbers.Zero) {
+            state.invalidField = AvatarEditorModal.#InvalidField.Model;
             state.errorMessage = AvatarEditorModal.#Copy.ErrorNoImageModel;
             state.statusMessage = AvatarEditorModal.#Copy.Empty;
-            this.#render({ returnFocusId: AvatarEditorModal.#Id.ModelInput });
+            this.#render({ forceFocusId: AvatarEditorModal.#Id.ModelInput, revealAlert: true });
             return;
           }
+          state.invalidField = null;
           state.busyAction = AvatarEditorModal.#Busy.SavingDefault;
           state.errorMessage = AvatarEditorModal.#Copy.Empty;
           state.statusMessage = AvatarEditorModal.#Copy.Empty;
@@ -1142,13 +1208,13 @@ export class AvatarEditorModal {
             if (this.#state === state) {
               state.busyAction = null;
               state.statusMessage = AvatarEditorModal.#Copy.DefaultModelSaved;
-              this.#render({ returnFocusId: AvatarEditorModal.#Id.SetDefaultModelBtn });
+              this.#render({ returnFocusId: AvatarEditorModal.#Id.SetDefaultModelBtn, revealAlert: true });
             }
           } catch (saveDefaultError) {
             if (this.#state === state) {
               state.busyAction = null;
               state.errorMessage = ErrorText.of(saveDefaultError);
-              this.#render({ returnFocusId: AvatarEditorModal.#Id.SetDefaultModelBtn });
+              this.#render({ returnFocusId: AvatarEditorModal.#Id.SetDefaultModelBtn, revealAlert: true });
             }
           }
         },
@@ -1176,7 +1242,7 @@ export class AvatarEditorModal {
       modelGroup.append(
         this.#buildFieldGroup(AvatarEditorModal.#Copy.ModelFilterLabel, filterInput),
         this.#buildFieldGroup(AvatarEditorModal.#Copy.ModelSelectLabel, modelSelect),
-        this.#buildFieldGroup(AvatarEditorModal.#Copy.ModelInputLabel, modelInput),
+        this.#buildFieldGroup(AvatarEditorModal.#Copy.ModelInputLabel, modelInput, { required: true }),
         modelActions,
       );
 
@@ -1193,6 +1259,21 @@ export class AvatarEditorModal {
         catalogAlert.setAttribute(AvatarEditorModal.#Attr.Role, AvatarEditorModal.#Attr.Alert);
         catalogAlert.textContent = state.catalogError;
         modelGroup.append(catalogAlert);
+      }
+      if (
+        state.catalog !== null &&
+        !state.catalogLoading &&
+        state.catalogError.length === AvatarEditorModal.#Numbers.Zero &&
+        typeof state.catalog.fetchedAt === AvatarEditorModal.#Type.String &&
+        state.catalog.fetchedAt.trim().length > AvatarEditorModal.#Numbers.Zero &&
+        ModelCatalogView.matchingModels(state.catalog, AvatarEditorModal.#Copy.Empty, {
+          imageCapableOnly: true,
+        }).length === AvatarEditorModal.#Numbers.Zero
+      ) {
+        const noImageModelsAlert = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
+        noImageModelsAlert.className = AvatarEditorModal.#Class.AlertWarning;
+        noImageModelsAlert.textContent = AvatarEditorModal.#Copy.WarningNoImageModels;
+        modelGroup.append(noImageModelsAlert);
       }
       if (
         typeof state.catalog?.warning === AvatarEditorModal.#Type.String &&
@@ -1217,14 +1298,20 @@ export class AvatarEditorModal {
       }
       styleSelect.value = state.stylePresetId;
 
+      const isPromptInvalid = state.invalidField === AvatarEditorModal.#InvalidField.Prompt;
       const promptInput = this.#documentRef.createElement(AvatarEditorModal.#Tag.Textarea);
       promptInput.id = AvatarEditorModal.#Id.PromptInput;
-      promptInput.className = AvatarEditorModal.#Class.FieldControl;
+      promptInput.className = isPromptInvalid
+        ? AvatarEditorModal.#Class.FieldControlInvalid
+        : AvatarEditorModal.#Class.FieldControl;
       promptInput.rows = AvatarEditorModal.#Numbers.PromptRows;
       promptInput.maxLength = AvatarPromptBuilder.MaxPromptChars;
       promptInput.placeholder = AvatarEditorModal.#Copy.PromptPlaceholder;
       promptInput.value = state.promptText;
       promptInput.disabled = isBusy;
+      if (isPromptInvalid) {
+        promptInput.setAttribute(AvatarEditorModal.#Attr.AriaInvalid, AvatarEditorModal.#Attr.True);
+      }
 
       styleSelect.addEventListener(AvatarEditorModal.#Event.Change, () => {
         const nextStyleId = styleSelect.value;
@@ -1237,11 +1324,17 @@ export class AvatarEditorModal {
         state.promptText = nextPrompt;
         state.promptDirty = true;
         promptInput.value = nextPrompt;
+        if (nextPrompt.trim().length > AvatarEditorModal.#Numbers.Zero) {
+          this.#clearInvalidField(state, AvatarEditorModal.#InvalidField.Prompt, promptInput);
+        }
       });
 
       promptInput.addEventListener(AvatarEditorModal.#Event.Input, () => {
         state.promptText = promptInput.value;
         state.promptDirty = true;
+        if (promptInput.value.trim().length > AvatarEditorModal.#Numbers.Zero) {
+          this.#clearInvalidField(state, AvatarEditorModal.#InvalidField.Prompt, promptInput);
+        }
       });
 
       const promptActions = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
@@ -1264,6 +1357,9 @@ export class AvatarEditorModal {
           state.promptText = rebuilt;
           state.promptDirty = true;
           promptInput.value = rebuilt;
+          if (rebuilt.trim().length > AvatarEditorModal.#Numbers.Zero) {
+            this.#clearInvalidField(state, AvatarEditorModal.#InvalidField.Prompt, promptInput);
+          }
         },
       });
 
@@ -1281,18 +1377,21 @@ export class AvatarEditorModal {
           const model = state.selectedModel.trim();
           const prompt = state.promptText.trim();
           if (model.length === AvatarEditorModal.#Numbers.Zero) {
+            state.invalidField = AvatarEditorModal.#InvalidField.Model;
             state.errorMessage = AvatarEditorModal.#Copy.ErrorNoImageModel;
             state.statusMessage = AvatarEditorModal.#Copy.Empty;
-            this.#render({ returnFocusId: AvatarEditorModal.#Id.ModelInput });
+            this.#render({ forceFocusId: AvatarEditorModal.#Id.ModelInput, revealAlert: true });
             return;
           }
           if (prompt.length === AvatarEditorModal.#Numbers.Zero) {
+            state.invalidField = AvatarEditorModal.#InvalidField.Prompt;
             state.errorMessage = AvatarEditorModal.#Copy.ErrorNoPrompt;
             state.statusMessage = AvatarEditorModal.#Copy.Empty;
-            this.#render({ returnFocusId: AvatarEditorModal.#Id.PromptInput });
+            this.#render({ forceFocusId: AvatarEditorModal.#Id.PromptInput, revealAlert: true });
             return;
           }
 
+          state.invalidField = null;
           if (state.generateAbortController !== null) {
             state.generateAbortController.abort();
           }
@@ -1327,7 +1426,7 @@ export class AvatarEditorModal {
               state.generateAbortController = null;
               state.busyAction = null;
               state.errorMessage = AvatarEditorModal.#Copy.ErrorInvalidGeneration;
-              this.#render({ returnFocusId: AvatarEditorModal.#Id.GenerateBtn });
+              this.#render({ returnFocusId: AvatarEditorModal.#Id.GenerateBtn, revealAlert: true });
               return;
             }
             const dataUri = `${AvatarEditorModal.#Copy.DataUriPrefix}${mimeType}${AvatarEditorModal.#Copy.DataBase64Marker}${dataBase64}`;
@@ -1340,7 +1439,7 @@ export class AvatarEditorModal {
             if (loaded) {
               state.statusMessage = AvatarEditorModal.#Copy.GeneratedLoaded;
             }
-            this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn });
+            this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn, revealAlert: true });
           } catch (generateError) {
             if (this.#state !== state || controller.signal.aborted) {
               return;
@@ -1348,7 +1447,7 @@ export class AvatarEditorModal {
             state.generateAbortController = null;
             state.busyAction = null;
             state.errorMessage = ErrorText.of(generateError);
-            this.#render({ returnFocusId: AvatarEditorModal.#Id.GenerateBtn });
+            this.#render({ returnFocusId: AvatarEditorModal.#Id.GenerateBtn, revealAlert: true });
           }
         },
       });
@@ -1356,10 +1455,10 @@ export class AvatarEditorModal {
 
       generatePanel.append(
         this.#buildFieldGroup(AvatarEditorModal.#Copy.StyleLabel, styleSelect),
-        this.#buildFieldGroup(AvatarEditorModal.#Copy.PromptLabel, promptInput),
+        this.#buildFieldGroup(AvatarEditorModal.#Copy.PromptLabel, promptInput, { required: true }),
         promptActions,
       );
-      body.append(generatePanel);
+      controls.append(generatePanel);
     }
 
     const cropStage = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
@@ -1523,23 +1622,8 @@ export class AvatarEditorModal {
 
     zoomRow.append(zoomLabel, zoomSlider, zoomValue, resetCropBtn);
     cropStage.append(zoomRow);
-    body.append(cropStage);
-
-    if (state.errorMessage.length > AvatarEditorModal.#Numbers.Zero) {
-      const errorBox = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
-      errorBox.className = AvatarEditorModal.#Class.AlertDanger;
-      errorBox.setAttribute(AvatarEditorModal.#Attr.Role, AvatarEditorModal.#Attr.Alert);
-      errorBox.textContent = state.errorMessage;
-      body.append(errorBox);
-    }
-
-    if (state.statusMessage.length > AvatarEditorModal.#Numbers.Zero) {
-      const statusBox = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
-      statusBox.className = AvatarEditorModal.#Class.AlertSuccess;
-      statusBox.setAttribute(AvatarEditorModal.#Attr.Role, AvatarEditorModal.#Attr.Status);
-      statusBox.textContent = state.statusMessage;
-      body.append(statusBox);
-    }
+    layout.append(controls, cropStage);
+    body.append(layout);
 
     const footer = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
     footer.className = AvatarEditorModal.#Class.Footer;
@@ -1615,7 +1699,7 @@ export class AvatarEditorModal {
           if (context === null) {
             state.busyAction = null;
             state.errorMessage = AvatarEditorModal.#Copy.ErrorCanvasUnavailable;
-            this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn });
+            this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn, revealAlert: true });
             return;
           }
 
@@ -1671,7 +1755,7 @@ export class AvatarEditorModal {
           if (exportedPayload === null) {
             state.busyAction = null;
             state.errorMessage = AvatarEditorModal.#Copy.ErrorOversizedExport;
-            this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn });
+            this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn, revealAlert: true });
             return;
           }
 
@@ -1702,7 +1786,7 @@ export class AvatarEditorModal {
           }
           state.busyAction = null;
           state.errorMessage = ErrorText.of(saveError);
-          this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn });
+          this.#render({ returnFocusId: AvatarEditorModal.#Id.SaveBtn, revealAlert: true });
         }
       },
     });
@@ -1721,6 +1805,9 @@ export class AvatarEditorModal {
       if (!isLocked && typeof closeBtn.focus === AvatarEditorModal.#Type.Function) {
         closeBtn.focus();
       }
+      if (revealAlert && topAlertEl !== null) {
+        FocusKeeper.reveal(topAlertEl);
+      }
       return;
     }
 
@@ -1733,17 +1820,43 @@ export class AvatarEditorModal {
       },
       returnFocusId,
     });
+    if (forceFocusId.length > AvatarEditorModal.#Numbers.Zero) {
+      const targetEl = this.#modalRoot.querySelector(`#${forceFocusId}`);
+      if (targetEl !== null && typeof targetEl.focus === AvatarEditorModal.#Type.Function) {
+        targetEl.focus({ preventScroll: revealAlert && topAlertEl !== null });
+      }
+    }
+    if (revealAlert && topAlertEl !== null) {
+      FocusKeeper.reveal(topAlertEl);
+    }
     if (state.imageLoaded) {
       this.#drawCanvas();
     }
   }
 
   /**
+   * @param {object} state
+   * @param {string} fieldKey
+   * @param {HTMLElement} controlEl
+   * @returns {void}
+   */
+  #clearInvalidField(state, fieldKey, controlEl) {
+    if (state.invalidField === fieldKey) {
+      state.invalidField = null;
+    }
+    controlEl.classList.remove(AvatarEditorModal.#Class.IsInvalid);
+    if (typeof controlEl.removeAttribute === AvatarEditorModal.#Type.Function) {
+      controlEl.removeAttribute(AvatarEditorModal.#Attr.AriaInvalid);
+    }
+  }
+
+  /**
    * @param {string} labelText
    * @param {HTMLElement} controlEl
+   * @param {{required?: boolean}} [options]
    * @returns {HTMLElement}
    */
-  #buildFieldGroup(labelText, controlEl) {
+  #buildFieldGroup(labelText, controlEl, { required = false } = {}) {
     const group = this.#documentRef.createElement(AvatarEditorModal.#Tag.Div);
     group.className = AvatarEditorModal.#Class.FieldGroup;
     const label = this.#documentRef.createElement(AvatarEditorModal.#Tag.Label);
@@ -1752,6 +1865,13 @@ export class AvatarEditorModal {
       label.setAttribute(AvatarEditorModal.#Attr.For, controlEl.id);
     }
     label.textContent = labelText;
+    if (required) {
+      const marker = this.#documentRef.createElement(AvatarEditorModal.#Tag.Span);
+      marker.className = AvatarEditorModal.#Class.RequiredMarker;
+      marker.setAttribute(AvatarEditorModal.#Attr.AriaHidden, AvatarEditorModal.#Attr.True);
+      marker.textContent = AvatarEditorModal.#Copy.RequiredMarker;
+      label.append(marker);
+    }
     group.append(label, controlEl);
     return group;
   }

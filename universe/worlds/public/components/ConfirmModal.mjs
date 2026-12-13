@@ -1,6 +1,10 @@
 import { ErrorText } from './ErrorText.mjs';
 
 export class ConfirmModal {
+  static #Css = Object.freeze({
+    Card: 'modal-card confirm-modal-card',
+  });
+
   #modalRoot;
   #documentRef;
   #activeState = null;
@@ -99,7 +103,7 @@ export class ConfirmModal {
     });
 
     const card = this.#documentRef.createElement('div');
-    card.className = 'modal-card';
+    card.className = ConfirmModal.#Css.Card;
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     card.setAttribute('aria-labelledby', 'confirm-modal-title');

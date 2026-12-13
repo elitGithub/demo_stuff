@@ -181,7 +181,7 @@ export class CampaignModal {
 
   static #Css = Object.freeze({
     Backdrop: 'modal-backdrop',
-    Card: 'modal-card',
+    Card: 'modal-card campaign-modal-card',
     Header: 'modal-header',
     Title: 'modal-title',
     Body: 'modal-body',
@@ -191,7 +191,7 @@ export class CampaignModal {
     FieldLabel: 'field-label',
     FieldControl: 'field-control',
     RequiredMarker: 'required-marker',
-    GridTwo: 'form-grid-two',
+    FieldPair: 'campaign-field-pair',
     AlertDanger: 'inline-alert is-danger',
     FieldHint: 'field-hint',
     SectionTitle: 'section-title',
@@ -769,7 +769,7 @@ export class CampaignModal {
     body.append(this.#createField(CampaignModal.#Text.StyleLabel, styleInput));
 
     const proseRow = this.#documentRef.createElement(CampaignModal.#Tag.Div);
-    proseRow.className = CampaignModal.#Css.GridTwo;
+    proseRow.className = CampaignModal.#Css.FieldPair;
     proseRow.append(
       this.#createField(
         CampaignModal.#Text.ReplyLengthLabel,
@@ -914,7 +914,7 @@ export class CampaignModal {
     body.append(forcedField);
 
     const oddsRow = this.#documentRef.createElement('div');
-    oddsRow.className = CampaignModal.#Css.GridTwo;
+    oddsRow.className = CampaignModal.#Css.FieldPair;
 
     oddsRow.append(this.#createField(
       CampaignModal.#Text.PublicOddsLabel,
